@@ -15,3 +15,7 @@
 ## How to fix
 
 Add `varroaSeasonFactor` and `miteDynamics` to the `apiaryQuality` row in `foundation.ts:634-662`, computed with the same `varroaSeasonFactor(clock.day)` helper used by `projectApiaryBlocks`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Guard shows mite load/withdrawal; quality tool omits seasonality. Governing symbols re-verified in `src/`: `normalizeCalibratedSpeciesId`, `DROUGHT_DEARTH_SEVERITY`. Leading caveat: [Medium] the mite alert still fires all summer at any load and the quality tool omits seasonality.

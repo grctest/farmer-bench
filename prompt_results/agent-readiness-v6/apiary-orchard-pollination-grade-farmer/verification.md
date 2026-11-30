@@ -25,3 +25,7 @@ Seed `7`, ruleset `standard`, opening `mixed crop farm with apiary and perennial
 ## Limits
 
 Source reasoning establishes the wiring, the bearing impossibility and the fee-only spray effect; it cannot prove a dispatcher path succeeds at runtime, that a provisional strawberry band is economically sound, or that a real orchard pays back in one season. Economic verdict for a standard orchard: **Not verifiable**.
+
+## Renewal verification
+
+Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `contractBloomSpray`, `rentedHivesForField`, `harvestBlock`, `settledValueFactor`, `computeNav`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.

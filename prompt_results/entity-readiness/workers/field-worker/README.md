@@ -1,6 +1,6 @@
-# Field worker — audit index (re-run 2026-11-28)
+# Field worker — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** The `field` worker loop is source-verified present — band, 14-day ramp, `FIELD_WORK_MIN_SKILL`, fatigue formula, soil-test read-gate, bounded tools, Night settlement. Gaps remain in capacity modelling (1.5× vague not budgeted), conditional nightly recovery, two-phase wage settlement, and soil-test latency disclosure. No fixed-seed 365-day dispatcher run was authorized.
+**Overall verdict: Partially functional.** Core gap now: Low — Low — `field` band 1500–2600¢ enforced from `context.catalog.labour.wage_bands` keyed by `ROLE_WAGE_BAND[field]='field'`; when the dispatcher co.
 
 - **Technical support:** Partially functional — mechanics present; four Medium gaps plus one High unprobed item.
 - **Economic result:** Not established — source-only; no fixed-seed run.
@@ -43,3 +43,25 @@ Seed `farmbench-audit-049-field`; ruleset `standard`; opening farm hires `field`
 - Night recovery no longer skipped merely for having booked day hours → fixed (still conditional on overtime/injury/night-work).
 
 See `findings-and-fixes.md` and `verification.md`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — `field` band 1500–2600¢ enforced from `context.catalog.labour.wage_bands` keyed by `ROLE_WAGE_BAND[field]='field'`; when the dispatcher co.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `FW-01` — Low — Low — `field` band 1500–2600¢ enforced from `context.catalog.labour.wage_bands` keyed by `ROLE_WAGE_BAND[field]='field'`; when the dispatcher context omit
+- `FW-02` — Medium — Medium — 1.5× vague-instruction multiplier is chore/ticket pricing, separate from the 1.25× onboarding factor; `capacityResourcesForState` consumes onl
+- `FW-03` — Low — Low — `WORKER_SPECIALTIES`/`CERT_EXAM_IDS` are documented as relevant to field work, but no field chore requires a specialty or certification; only `FIELD
+- `FW-04` — Medium — Medium — Night −12 now applies to ordinary day workers (at Night `orderHours` is forced 0, so the `orderHours===0` gate no longer blocks a hand who wor
+- `FW-05` — Medium — Medium — Night settles wages to `labour.wagesPayableCents` only; cash debits solely through `pay_payroll`. `payrollPenaltyCents`/`workersCompPremiumCen
+- `FW-06` — Medium — Medium — `soil_test` writes a full pre-generated record gated by `availableAt` at read time (1–3 business days), not a pending flag resolved by Night. 
+- `FW-07` — High — High — No fixed-seed 365-day public-dispatcher run authorized; full-season technical support and entity profitability not runtime-probed. Committed refer
+
+Resolved since the prior audit:
+
+- Per-role wage bands / overtime / Night recovery / standing — **Re-verified fixed:** `ROLE_WAGE_BAND` (`labour-management.ts:139-145`), `orderHours=0` at Night (`labor-system.ts:876-893`), `regulatorStandingView` (`reputation.ts:434`), `MAX_SPEND_AUTHORITY_CENTS` (`workforce.ts:839`), `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` (`delegation.ts:39`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

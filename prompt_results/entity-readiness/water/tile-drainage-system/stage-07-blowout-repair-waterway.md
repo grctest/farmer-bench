@@ -13,3 +13,7 @@
 | Repeatable | PASS | `NO_BLOWOUT` and `INSUFFICIENT_CASH` are specific, non-destructive rejections |
 
 `waterwayConveyanceShare:354-358` and `waterwaySedimentLossKgHa:608-626` (cap 5,000) route excess water; `waterwaySedimentLossForField:633-648` is the live field seam. **Trace:** seeded weather → probability → blowout state → throttled coefficient → alert → `repair_tile` → restored state + single debit. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional — TD-01 resolved by blowoutProbabilityForField**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

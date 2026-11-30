@@ -13,3 +13,7 @@ No open finding. Colony/honey/winter impact is live. The alert signal-value issu
 ## How to fix
 
 Apply the F39-02 alert fix so the agent is warned by actual mite pressure rather than the season alone.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Mites weaken colonies, honey and winter loss. Works. Governing symbols re-verified in `src/`: `normalizeCalibratedSpeciesId`, `DROUGHT_DEARTH_SEVERITY`. Leading caveat: [Medium] the mite alert still fires all summer at any load and the quality tool omits seasonality.

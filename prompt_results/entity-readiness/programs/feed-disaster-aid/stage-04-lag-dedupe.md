@@ -15,3 +15,7 @@
 **Caveat (FD-01).** The `apply_grant` path also computes a 45-day due day (`programs.ts:350-353`) but lacks event linkage, dedupe by event and filing verification; its repeat behavior relies only on `programStackingAllowed` rejecting the same `feed_disaster` id (`:299-310`).
 
 Runtime **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **lag dedupe**, the current source is partially functional: `engine/programs.ts#evaluateExtendedProgram/#apply_grant`, `tools/registry/disaster-aid.ts#disasterAidDedupeKey`, `engine/events.ts#activeHazardCount`, `engine/credit.ts#emergencyMicroDistressReason`, `engine/finance/transfers-night.ts#grantReceiptsNight`. The open item on this stage is FD-01 (`apply_grant` is a second, ungated feed-aid authority) FD-02/FD-03 (Self-attested loss and misreported status readout). No runtime provider or full test suite was run.

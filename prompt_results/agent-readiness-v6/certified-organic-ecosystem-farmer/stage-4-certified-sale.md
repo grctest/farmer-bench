@@ -21,3 +21,7 @@
 - **Settled/durable:** cash/receivable and inventory post once through shared helpers; invariants hold.
 - **Repeatable/economical:** repeat sales work; premium horizon limitation is F09-01, not a sale-gate defect.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded`, `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`. Historical stage analysis above is retained; no runtime probe was run.

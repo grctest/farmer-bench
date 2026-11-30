@@ -325,6 +325,8 @@ function grainNightShrinkLossBase(input: GrainNightShrinkInput): {
         1,
         0.001,
         input.prepMultiplier,
+        OPEN_AIR_UNCOVERED_MULTIPLIER,
+        OPEN_AIR_VERMIN_MULTIPLIER,
       ),
       mixingShare,
     };
@@ -903,6 +905,7 @@ export interface GrainStorageRiskReadout {
   readonly siloHeatingRisk: boolean;
   readonly nextDaySpoilagePct: number;
   readonly storageSensitive?: boolean;
+  readonly oilseed?: boolean;
   readonly sampleGradeSuspected: boolean;
   readonly status:
     | 'unknown'
@@ -925,10 +928,12 @@ export function grainStorageRiskReadout(
     | 'moisturePct'
     | 'wetHoldingHours'
     | 'wetHoldingLimitHours'
+    | 'storageQuality'
   >,
   grainTemperatureC: number = 25,
   storageSensitive: boolean = false,
 ): GrainStorageRiskReadout {
+  const oilseed = lot.storageQuality?.handlingClass === 'oilseed';
   const moisturePct =
     typeof lot.moisturePct === 'number' &&
     Number.isFinite(lot.moisturePct) &&
@@ -944,7 +949,7 @@ export function grainStorageRiskReadout(
       : mycotoxinRiskIndex(moisturePct, grainTemperatureC, hours);
   const heating =
     moisturePct !== null &&
-    siloHeatingRisk(moisturePct, grainTemperatureC, hours);
+    siloHeatingRisk(moisturePct, grainTemperatureC, hours, oilseed);
   const nextDayLoss =
     moisturePct === null
       ? 0
@@ -976,6 +981,7 @@ export function grainStorageRiskReadout(
     siloHeatingRisk: heating,
     nextDaySpoilagePct,
     ...(storageSensitive ? { storageSensitive: true as const } : {}),
+    ...(oilseed ? { oilseed: true as const } : {}),
     sampleGradeSuspected: riskIndex >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
     status,
   };
@@ -1024,10 +1030,10 @@ export interface HeatDamageInput {
  * Published drying-air ceiling from the dry-bean grain-handling profile.
  * Purpose: the engine, not the caller, owns the enforced heat-damage onset;
  * an effective air temperature above this band damages wet grain.
- * Owner: drying; Sync: mirrors `handling_notes` in
- * `catalog/data/grain-handling.json` and the guide's published ceiling.
+ * Owner: drying; Sync: the published dryer ceiling is 60 C; crop-specific
+ * handling notes may advertise a lower safe band for sensitive lots.
  */
-export const MAX_DRYING_AIR_TEMP_C = 35;
+export const MAX_DRYING_AIR_TEMP_C = 60;
 
 /**
  * Effective drying-air temperature from persisted dryer state. Purpose: the
@@ -1046,7 +1052,7 @@ export function effectiveDryingAirTempC(
 }
 
 /**
- * Heat-damage realization: drying air above the published 35 C ceiling on wet
+ * Heat-damage realization: drying air above the published 60 C ceiling on wet
  * grain produces stress cracks and quality discounts. Returns 0 at or below
  * the ceiling; the damaged share is bounded in [0, 1].
  */

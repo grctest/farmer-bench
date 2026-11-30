@@ -1,13 +1,8 @@
-# Findings and fixes — controlled drainage outlet
+# Findings and fixes — controlled drainage outlet (renewed analysis, 2026-11-30 current-source trace)
 
-All active findings **source-verified** against current `src/` (2026-11-28); none runtime-probed. 0 Critical, 0 High, 1 Medium, 1 Low active. Prior packs are **historical/committed-artifact**.
-## F-D1 [Low] `get_drainage_status` omits outlet mode, blocked state and retention
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 1 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-**Evidence (source-verified).** The status tool (`tools/registry/infrastructure.ts` 841-877) reports tile installation, condition, blowout, effective mm/day and blowout probability, but never `outletControl`, `outletBlocked`, `outletSetDay` or `controlledDrainageRetention`. `buildObservation` does disclose mode/blocked (`observe-views.ts` 1595-1605), so this is localized drift, not hidden state. The tool layer also writes `outletBlocked` twice (`water-operations.ts` 605 and `tools/registry/water-operations.ts` 186) — idempotent but redundant.
-
-**Fix.** Add the four outlet fields to the `get_drainage_status` projection and drop the redundant second write.
-
-**Regression.** + a controlled outlet on day 100 shows mode/retention and effective mm/day drops; − an untile-drained field returns no outlet fields.
+## Open findings (still present in current source)
 
 ## F-D2 [Medium] economic viability not established
 
@@ -17,8 +12,8 @@ All active findings **source-verified** against current `src/` (2026-11-28); non
 
 **Regression.** + retained water changes work windows and yield once in the ledger/settlement; − free outlet shows the documented lower retention.
 
-## Re-verification / now-fixed items
+## Resolved since the prior audit
 
+- **F-D1.** Closed by `src/farmbench/tools/registry/infrastructure.ts#get_drainage_status projecting outletControl / outletBlocked / outletSetDay / retentionPct from water-operations.ts#controlledDrainageRetention`; the status tool now publishes mode, blocked state, set day and retention; observation also discloses mode/blocked.
 
-- **Still present:** F-D1, F-D2.
-- No source, test, config, catalog or `lat.md/` file was modified during this audit.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

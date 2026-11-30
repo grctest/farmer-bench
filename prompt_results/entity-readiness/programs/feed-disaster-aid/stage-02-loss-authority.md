@@ -13,3 +13,7 @@
 | Repeatable | NOT PROBED | Per-event dedupe by `disasterAidDedupeKey`. |
 
 **Fix and regressions** for FD-01/FD-02 in `findings-and-fixes.md`. Runtime **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **loss authority**, the current source is fully functional at the source-wiring level: `engine/programs.ts#evaluateExtendedProgram/#apply_grant`, `tools/registry/disaster-aid.ts#disasterAidDedupeKey`, `engine/events.ts#activeHazardCount`, `engine/credit.ts#emergencyMicroDistressReason`, `engine/finance/transfers-night.ts#grantReceiptsNight`. The entity-level caveat (FD-01 (`apply_grant` is a second, ungated feed-aid authority) FD-02/FD-03 (Self-attested loss and misreported status readout)) is covered in `findings-and-fixes.md` and does not change this stage's wiring. No runtime provider or full test suite was run.

@@ -46,3 +46,11 @@ Seed **7**, ruleset `standard`, default opening (owned field with a filed `plant
 | 5 | [stage-05-clawback-nav.md](stage-05-clawback-nav.md) | PARTIAL (EC-03) |
 
 Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** Acre-year stacking/dedupe/term and evidence-authority gaps remain; economics not runtime-probed.
+- **Resolved since prior audit:** 2 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 3 finding group(s): EC-01; EC-02; EC-03.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

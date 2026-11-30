@@ -70,3 +70,10 @@ Keep scope focused on agentic farming operations and system functionality — th
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/agent-readiness-v6/custom-hire-operator-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/community.ts#waterSetbackGate`, `src/farmbench/engine/reputation.ts#regulatorStandingView`.
+Changed files: `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`.
+Resolved since audit: F26-01 (High) is fixed - `customJobFieldEffect` now keeps the ordered operation (`custom_harvest` -> `combine_harvest`) instead of replacing it with `till`.
+Still open (Low): F26-02 - `quote_custom_job`/`accept_custom_job` have no hand-written schema or fallback entry.

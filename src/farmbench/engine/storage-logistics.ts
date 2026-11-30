@@ -281,8 +281,20 @@ export function binPrepSpoilageMultiplier(
       >
     | undefined,
   clock: Pick<SimClock, 'yearIndex' | 'day'> | undefined,
+  storedQuantity?: number,
 ): number {
   if (structure === undefined || clock === undefined) {
+    return BIN_PREP_MULTIPLIER_UNPREPPED;
+  }
+  const capacity = (structure as { capacity?: number }).capacity;
+  if (
+    typeof storedQuantity === 'number' &&
+    Number.isFinite(storedQuantity) &&
+    typeof capacity === 'number' &&
+    Number.isFinite(capacity) &&
+    capacity > 0 &&
+    storedQuantity <= Math.max(1, capacity * BIN_PREP_EMPTY_FRACTION)
+  ) {
     return BIN_PREP_MULTIPLIER_UNPREPPED;
   }
   const { lastBinPrepYearIndex, lastBinPrepDay, binBaited } = structure;
@@ -730,7 +742,7 @@ export const BIN_MOISTURE_SPREAD_LIMIT_PCT = 2;
 /** Outcome of checking a new lot against the lots already in a bin. */
 export interface BinMixingDecision {
   readonly allowed: boolean;
-  readonly code?: 'BIN_MOISTURE_SPREAD';
+  readonly code?: 'BIN_MOISTURE_SPREAD' | 'BIN_HANDLING_CLASS_MISMATCH';
   readonly spreadPct: number;
   readonly detail: string;
 }
@@ -744,7 +756,23 @@ export function binMixingDecision(
   newMoisturePct: number | null | undefined,
   residentMoisturesPct: readonly (number | null | undefined)[],
   limitPct: number = BIN_MOISTURE_SPREAD_LIMIT_PCT,
+  newHandlingClass?: string | null,
+  residentHandlingClasses?: readonly (string | null | undefined)[],
 ): BinMixingDecision {
+  if (
+    typeof newHandlingClass === 'string' &&
+    residentHandlingClasses?.some(
+      (resident) =>
+        typeof resident === 'string' && resident !== newHandlingClass,
+    ) === true
+  ) {
+    return {
+      allowed: false,
+      code: 'BIN_HANDLING_CLASS_MISMATCH',
+      spreadPct: 0,
+      detail: `handling class ${newHandlingClass} cannot share a bin with a different class`,
+    };
+  }
   if (typeof newMoisturePct !== 'number' || residentMoisturesPct.length === 0) {
     return { allowed: true, spreadPct: 0, detail: 'no moisture comparison' };
   }
@@ -822,10 +850,22 @@ export function binSpoilageLossBu(
 
 /** Moisture spread between a lot and the residents of its bin. */
 export function binMixingSpreadPct(
-  lot: { readonly moisturePct?: number | null },
+  lot: {
+    readonly moisturePct?: number | null;
+    readonly storageQuality?: {
+      readonly handlingClass?: string | null;
+    };
+  },
   residentMoisturesPct: readonly (number | null | undefined)[],
+  residentHandlingClasses?: readonly (string | null | undefined)[],
 ): number {
-  return binMixingDecision(lot.moisturePct, residentMoisturesPct).spreadPct;
+  return binMixingDecision(
+    lot.moisturePct,
+    residentMoisturesPct,
+    BIN_MOISTURE_SPREAD_LIMIT_PCT,
+    lot.storageQuality?.handlingClass,
+    residentHandlingClasses,
+  ).spreadPct;
 }
 
 /**

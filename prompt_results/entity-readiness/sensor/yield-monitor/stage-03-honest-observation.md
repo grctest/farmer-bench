@@ -25,3 +25,7 @@ Matrix cells reference numbered facts in the complete trace below.
 ## Verdict for this stage
 
 PASS. All mechanics above are source-verified; runtime behavior was not re-probed.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **honest observation**, the current source is fully functional at the source-wiring level: `engine/info-sensors.ts#publishedSensorNoiseMultiplier/#duplicateActiveSensor/#sensorResidualCents/#marketSensorMultiplier`, `engine/info-subscriptions.ts#pruneExpiredSubscriptions/#hasActiveSubscription`, `engine/automation-assets.ts#sellAutomationAsset`, `engine/sensor-irrigation.ts:58`, `engine/scoring.ts#computeNav`, `engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS`. The entity-level caveat (MD-01/YM-02 (Duplicate active-sensor installs are not refused)) is covered in `findings-and-fixes.md` and does not change this stage's wiring. No runtime provider or full test suite was run.

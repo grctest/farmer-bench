@@ -35,3 +35,7 @@ Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening 
 | FF-05 no flower NAV bucket | still open | source-verified (`scoring.ts:1490`) |
 
 `lat check` was not run because this audit made no `lat.md/` changes; no files outside the eight assigned `prompt_results/agent-readiness-v6/` folders were modified.
+
+## Renewal verification
+
+Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `FLOWER_CROP_IDS`, `applyFlowerHarvestCompletion`, `flowerCoolingGate`, `buyerStandingBlock`, `flower_cull`, `harvestGradeForCrop`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.

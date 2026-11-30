@@ -15,3 +15,7 @@ Zone alerts, ledger/NAV, and invariants persist after Night and a year boundary.
 **Trace:** cuts → zone alerts → ledger/NAV → Night/year settlement → invariants. Technical support **partial** (ZO-04 reachability, AUD-02 calibration). Economic viability **not verifiable** from source and reported separately.
 
 **Verdict: partial (technical); economic verdict not verifiable.**
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `zoneStandPlanterParity` (0 callers), `zone-observability.ts#cutCount/flowerGrade`, `buildZoneAlerts`, `get_zone_detail`. Historical stage analysis above is retained.

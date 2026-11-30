@@ -1,32 +1,10 @@
-# Findings and fixes — neighbour town (Milltown) (source-first re-audit)
+# Findings and fixes — Neighbour town (Milltown) (renewed analysis, 2026-11-30 current-source trace)
 
-All findings below are **source-verified** against current source. None of the prior findings was resolved. Each has an exact file/symbol fix and positive/negative regression scenarios.
+Scope: only Neighbour town (Milltown). Re-derived from current `src/` by direct symbol/caller reads; claims are `source-verified` unless marked `committed-artifact`. No live model provider, `bun test`, or full suite was run, and dispatcher success is **not runtime-probed**. 3 prior finding(s) resolved since the prior audit; 1 finding(s) remain open.
 
-### NB-01 (Medium) — Generic `trade_with_neighbour` accepts non-commercial neighbour kinds
+## Open findings
 
-`tools/registry/community.ts:720-760` prices any neighbour by id without a `kind` gate; `neighbour-town` (kind `town`, `catalog/data/community/neighbours.json`) can be used as a cash counterparty. Sales consume a lot and post through the ledger — role-boundary gap, not a mint.
-
-- **Fix:** published `TRADE_COUNTERPARTY_KINDS` allow-list in `src/farmbench/engine/community.ts`, enforced before pricing in `src/farmbench/tools/registry/community.ts#trade_with_neighbour`.
-- **Positive regression:** farm neighbour trade succeeds and mirrors standing.
-- **Negative regression:** town/water body/food bank/co-op trade returns `INVALID_COUNTERPARTY` with no state change.
-
-### TO-01 (Medium) — Town donation eligibility is kind-based; distance unused by a town-facing gate
-
-`neighbour-town` is donation-eligible because `DONATION_COUNTERPARTY_KINDS` includes `town` (`engine/community.ts:88-91`) and `counterpartyKindForNeighbour` returns `community` (`:100-106`). The persisted 2.5 km south distance is published in `get_community` and used only by generic drift weighting (`neighbourIsDriftExposed` true for towns, `:554-562`). No tool resolves the town id for a donation/setback gate, so the documented distance requirement has no hard consequence. A source-wide search finds `neighbour-town` only in `neighbours.json`.
-
-- **Fix:** publish a town-facing distance/buffer rule and resolve `neighbour-town` (or all `kind === 'town'`) in the relevant donation/trade gate; keep kind as eligibility authority.
-- **Positive regression:** a donation to `neighbour-town` is accepted under the published kind/distance rule and `get_community` shows 2.5 km.
-- **Negative regression:** a cash grain trade with the town is rejected with `INVALID_COUNTERPARTY` when towns are excluded from the trade allow-list.
-
-### NB-02 (Low) — Town drift exposure is unconditional
-
-`community.ts#neighbourIsDriftExposed:554-562` returns true for `kind === 'town'` before distance checks; the 2.5 km south placement only weights continuous risk (`driftComplaintRisk:571-609`).
-
-- **Fix:** publish a per-kind maximum distance used in `src/farmbench/engine/community.ts#neighbourIsDriftExposed`, keeping sensitivity as a multiplier.
-- **Positive regression:** a town beyond the published buffer is not drift-exposed.
-- **Negative regression:** an exposed town inside the setback yields `get_drift_risk` with enabling tool; caller distance cannot forge the band.
-
-### NB-03 (Low) — NAV prices neighbour standing but donated points undisclosed
+### NB-03 — Low — Low — (Low) — NAV prices neighbour standing but donated points undisclosed
 
 `engine/scoring.ts:399-422` prices neighbour standing net of `foodBank.donationStandingPoints`; `get_community` (`tools/registry/community.ts:362`) reports standing without the split and says relationships do not affect NAV.
 
@@ -34,6 +12,22 @@ All findings below are **source-verified** against current source. None of the p
 - **Positive regression:** sales-raised standing shows a higher NAV standing line.
 - **Negative regression:** donation-only gain shows the same band with a flat NAV line and disclosed donated points.
 
-## Now-fixed items
+## Resolved since the prior audit
 
-None. Every finding above remains reproducible in current source (evidence class: **source-verified**). The catalog identity, donation-kind eligibility and persisted-standing math were re-checked and are intact.
+| Prior ID / item | Prior claim | Current resolution (exact symbol) | Evidence |
+|---|---|---|---|
+| NB-01 | generic trade accepts non-commercial neighbour kinds | `TRADE_COUNTERPARTY_KINDS = ['farm','beekeeper']` (`community.ts:93-96`) enforced at `tools/registry/community.ts:803-810`, returning `INVALID_COUNTERPARTY` with `validKinds` | source-verified |
+| TO-01 | town donation eligibility was kind-based with distance unused | `TOWN_DONATION_MAX_DISTANCE_KM = 5` (`community.ts:98`) is enforced at `tools/registry/community.ts:218-228`, returning `INVALID_COUNTERPARTY` with `maxDistanceKm` | source-verified |
+| NB-02 | town drift exposure was unconditional | drift exposure is now kind/bounded by `neighbourWithinDriftDistance` and `DRIFT_KIND_MAX_DISTANCE_KM` (`community.ts:576-611`), with `driftExposureForPlacement` (`apiary-quality.ts:740`) and `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` (`certifications.ts:303`) | source-verified |
+
+## Finding inventory
+
+| ID | Severity | Status |
+|---|---|---|
+| NB-03 | Low | OPEN — Low — (Low) — NAV prices neighbour standing but donated points undisclosed |
+| NB-01 | — | RESOLVED in current source (see above) |
+| TO-01 | — | RESOLVED in current source (see above) |
+| NB-02 | — | RESOLVED in current source (see above) |
+
+Verdict: **Partially functional**. Technical support is source-verified; economic viability is not runtime-established because no fixed-seed dispatcher run was authorized.
+

@@ -17,3 +17,7 @@ Each day must update soil water with infiltration, ET and drainage rather than h
 ## How to fix
 
 Pass `hours: 0.25` (or the phase fraction) from the settlement caller so `infiltrationCapacityMm(texture, OM) × hours` governs live infiltration; add a sand-vs-clay band test.
+
+## Renewal (current source)
+
+Stage is fully functional: `agronomy-field-weather.ts:295-299` passes `hours: 6` into `updateSoilWithFlux`, so `infiltrationCapacityMm(texture, OM) × hours` governs live infiltration, ET and drainage. Former W-05 is resolved.

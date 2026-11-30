@@ -75,3 +75,13 @@ Keep scope on the single `herbicide carryover` state and its control decision. A
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/weeds/herbicide-carryover/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`, `src/farmbench/engine/application-constraints.ts#weedChargeMemo`, `src/farmbench/engine/pests.ts#weedSpeciesTreatmentChargeCents`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`.
+Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/agronomy.ts`.
+Resolved in current source (do not re-report as open):
+- WD-01 is resolved: `carryoverPlantBackMet` is live at `tools/registry/field-work.ts:240`, returning `PLANT_BACK_RESIDUE` with `requiredDays` from `carryoverPlantBackDays` and `CARRYOVER_PLANT_BACK_DAYS_PER_UNIT`.
+- Audit now-fixed items hold: `decayHerbicideCarryover` has a Night writer and carryover reaches graded settlement.
+- `weedChargeMemo` stamps a traceable charge on the spray/weed pass.
+Remaining caveat: `projectWeedSeedbank` remains an advisory status reader by design (WD-03) and economics were not runtime-probed.

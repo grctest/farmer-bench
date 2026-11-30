@@ -26,3 +26,7 @@
 ## Verdict reconciliation
 
 Overall **Partially functional**: the technical loop is source-verified present and all five prior engine/tool defects are fixed; the verdict is held back by two stale prompt specifications (formula, cap) and by the absence of any authorized runtime/economic probe. Entity profitability is explicitly **not claimed**.
+
+## Renewal verification
+
+Renewed 2026-11-30 from direct source reads only: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/tick.ts`, `src/farmbench/engine/wildlife.ts`. Exact symbol/caller checks are listed in `findings-and-fixes.md`; 3 prior finding(s) resolved, 4 remain open. No live model provider, `bun test`, full check chain, or fixed-seed dispatcher run was performed; prior result folders were used as historical leads only.

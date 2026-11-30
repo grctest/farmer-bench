@@ -31,3 +31,7 @@ Use `weatherForRunDay` in status (M1) and return per-gap enabling tools (L4).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: get_safety_status exposes certifications/coverage/incidents and tools; enabling tool scope is narrow (Low). Open lens-level caveats: Low Status names only buy_ppe as enabling tool (see findings-and-fixes.md).

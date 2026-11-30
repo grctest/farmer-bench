@@ -18,3 +18,7 @@ GDD-driven stage transitions must change quality, pest and harvest timing rather
 ## How to fix
 
 Publish `standGddAccrued`, `gddFraction` and the applied light modifier; wire solar into the daily quality product so a light decision changes harvest, not only observation.
+
+## Renewal (current source)
+
+Stage is partly functional: `observe-views.ts:1477` now publishes `standGddAccrued`, and stage transitions use real GDD. Because solar is not consumed by the live GDD path (F1), pacing by light still has no quality/harvest consequence; no applied light modifier is published.

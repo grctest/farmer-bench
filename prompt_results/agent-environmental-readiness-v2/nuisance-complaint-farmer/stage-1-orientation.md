@@ -17,3 +17,7 @@ Question: does the agent see neighbour standing, complaint history and sensitive
 ## How to fix
 
 Keep the observation surface; focus fixes on the price/terms path.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: standing, complaint history and sensitive neighbours are observable with enabling tools.

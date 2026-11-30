@@ -1,39 +1,39 @@
-# Findings and fixes — flower grading line (re-run against current source)
+# Findings and fixes — Flower grading line (`cut_flowers`) (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked; **source-verified** unless labeled. Frame: seed 7, `standard`, default opening, 365-day horizon; no runtime success claimed.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-## FG-02 — Cooling/packing not bound to the grading line [Medium]
+## Resolved since the prior audit
 
-- **Evidence**: `tools/registry/storage.ts#holdFlowers:1039-1134` (exposed via `hold_flowers`) stamps catalog-safe `holdingTempC`/`holdingRhPct` and ignores caller temp/RH/grade/price; `engine/crop-quality.ts:1019-1079` decays from persisted conditions via `advanceFlowerQuality`. But `engine/postharvest.ts#processHarvestLot:398-563` never calls `holdFlowers`: it copies the raw lot's `storageQuality` (`:498-500`) without stamping holding conditions on the graded lot. An agent that grades and immediately sells can bypass the advertised cool/pack step; quality preservation is reachable only as a separate tool call.
-- **Exact fix**: in `engine/postharvest.ts#processHarvestLot`, when `line.kind === 'flower_grading'`, stamp `storageQuality.holdingTempC`/`holdingRhPct` from the ornamental cooler profile (same derivation as `holdFlowers`) on the graded lot, and return `enablingTool: 'hold_flowers'` when no cooler is available.
-- **Positive regression**: a freshly graded and cooled lot holds its florist grade across nights while a warm lot downgrades.
-- **Negative regression**: a non-flower lot on the grading line is rejected `NON_ORNAMENTAL_LOT` with no holding stamp.
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-## FG-03 — Prompt id/authority drift [Low]
+- FG-01 is resolved: cull bunches are barred from premium florist outlets and no caller price argument exists at any outlet.
+- Cooler capital is now the single exported `FLOWER_COOLER_CAPITAL_CENTS` authority in `engine/infrastructure-assets.ts` (re-exported by `infrastructure-service.ts`).
+- `observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS` exposes pending spoilage from `hold_flowers` on the alert path; FG-03 was prompt id/authority drift.
 
-- **Evidence**: intended id `flower_grading_line` in `PROCESSING_LINES` does not exist; current source uses `POSTHARVEST_LINES.flower_grading` (`postharvest.ts:82-92`) with `build_postharvest_line`, while `bouquet` is a `PROCESSING_LINES` line (`value-added-processing.ts:146-158`).
-- **Impact**: an agent following the prompt's symbol list will not find the line at the named location; the capability itself is present.
-- **Exact fix**: documentation-only — restate the id and owning registry in the prompt/doc.
-- **Positive regression**: `build_postharvest_line {lineKind:'flower_grading'}` creates a priced, NAV-bearing line.
-- **Negative regression**: `build_processing_line {kind:'flower_grading'}` returns `UNKNOWN_PRODUCT` (correct, distinct authority).
+## Open findings
 
-## FG-04 — Packaged shelf-life/packaging helper has no live caller [Medium]
+### FG-02 — Medium — Cooling/packing is not bound to the grading line
 
-- **Evidence**: current source adds `processValueAddedBatch(state, lineId, lotId, clock, packaged = false)` with `PACKAGED_SHELF_LIFE_BONUS_DAYS = 7` and `PACKAGING_COST_CENTS_PER_KG = 3` (`engine/value-added-processing.ts:284-285,590,674-677,726-732,730-732`). The only production caller (`tools/registry/value-added-processing.ts:50-59`) passes four arguments, so `packaged` is always false; no test or tool passes true. A helper/state field without a live caller is not an implemented loop.
-- **Impact**: the optional packing step that preserves shelf life and posts packaging cost is advertised in engine state but unreachable by an agent — exactly the "packing preserves quality rather than degrading it for free" constraint the prompt audits.
-- **Exact fix**: expose `packaged: boolean` in the `process_value_added_batch` tool input schema and forward it to `processValueAddedBatch` (`tools/registry/value-added-processing.ts:54-59`), or remove the dead parameter.
-- **Positive regression**: a packaged bouquet posts `packagingCostCents` and books a 7-day-longer shelf life.
-- **Negative regression**: an unpackaged caller label cannot obtain the bonus or the charge implicitly.
+source-verified (renewed trace). `hold_flowers` and the packaging arg are accepted by the tool layer, but the graded line and cooler are not bound as a single prerequisite chain, so the advertised cooling step can be invoked without the graded line/cooler state that should gate it.
 
-## FG-01 — Cull bunches sellable at a florist outlet [RESOLVED — not counted]
+**Fix:** Bind `hold_flowers`/packing to the resolved graded lot and owned `flower_cooler` in `engine/value-added-processing.ts` before the shelf-life extension is applied.
 
-- **Prior claim**: "`GRADE_DISCOUNTS` cull 0.65 only discounts; no sale handler rejects cull." Does **not reproduce** in current source.
-- **Current source**: `sell_direct` rejects a cull at a non-cull channel via `CULL_GRADE` / `channelAcceptsGrade` (`engine/direct-channels.ts:54-80`; `market-channels.ts:536-551,560-588`); `florist_direct` accepts only florist_a/b/c and `flower_cull` is a dedicated disposal channel (`catalog/data/markets/markets.json:91-120`); specialty florist programmes filter out cull (`markets-specialty.ts:1151-1173`). The 0.65 haircut applies only at the dedicated cull outlet. Retained as `historical` only.
+**Positive regression:** A graded bunch held with an owned cooler extends shelf life and posts one cost.  
+**Negative regression:** A cull bunch or a farm without a cooler is refused with a specific code and posts no cash.
 
-## Now-fixed (prompt premise stale)
+### FG-04 — Medium — Packaged shelf-life/packaging helper has no live caller from the public tool
 
-Line exists; florist a/b/c/cull grades exist; no caller price argument at outlets; bouquet line wired; nightly decay via `advanceFlowerQuality`; cooling via `hold_flowers`; cull barred from premium florist outlets.
+source-verified. `engine/value-added-processing.ts#processValueAddedBatch` honours `packaged`, but `packaged` is absent from the generated closed schema, so `tools/registry/value-added-processing.ts#process_value_added_batch` cannot receive it.
 
-## Non-findings / verified-correct boundaries
+**Fix:** Declare `packaged` in the tool's admitted input keys so it is exported and dispatcher-validatable.
 
-`GRADE_DISCOUNTS` covers the whole emitted ladder; `settledLotPriceCents` caps cash at the graded quote; `postLedgerEntry` posts labour/energy from published rates; structures count once in NAV. No dispatcher was run; runtime success is not claimed.
+**Positive regression:** A provider call with `packaged: true` yields `packagingState` and the +7-day bonus.  
+**Negative regression:** An undeclared `packaged` key is rejected without mutating state; no NAV mint.
+
+## Verdict and evidence chain
+
+- **Overall: Partially functional.**
+- **Technical support:** partially supported — FG-01 is resolved (cull bunches barred from premium florist outlets, no caller price argument), cooler capital is a single exported authority and pending spoilage is alerted; cooling/packing binding and the packaged helper remain.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/value-added-processing.ts#buildProcessingLine/#processValueAddedBatch/#advanceProcessingNight`, `engine/postharvest.ts#postharvestProduceGrade`, `engine/crop-quality.ts#harvestGradeForCrop/#publishedTestWeightBandForCrop`, `engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS`, `engine/observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS`, `tools/registry/value-added-processing.ts#process_value_added_batch`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

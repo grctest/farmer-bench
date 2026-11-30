@@ -17,6 +17,10 @@ Re-run against current `src/` and `lat.md/` (direct reads). Evidence labels: **s
 - Horizon: 365 days / 1 crop year; second season described from persisted-state design, not re-run.
 - Runtime behavior: **not re-probed** (no public-dispatcher probe authorized).
 
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Fully functional**. No finding remains open; 3 previously reported finding(s) are resolved at source. See `findings-and-fixes.md` for the evidence chain.
+
 ## Stage index
 
 | Stage | Document | Gate result |
@@ -36,11 +40,10 @@ Re-run against current `src/` and `lat.md/` (direct reads). Evidence labels: **s
 | Findings | [findings-and-fixes](findings-and-fixes.md) | 2 current, 1 resolved |
 | Verification | [verification](verification.md) | — |
 
-## Current findings at a glance
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
 
-| ID | Severity | Title |
-| --- | --- | --- |
-| A-F1 | Low | `get_power_status` exported closed schema omits `generatedKwh` |
-| A-F3 | Low | No cash-resale tool for automation capital (NAV-only residual) |
 
-Resolved / no longer reproducing: the worn-out alert now names `service_automation` (was `buy_automation`); the "test-only caller" claim is refuted; provider schemas are generated closed objects, not empty. See `findings-and-fixes.md`.
+## Current finding status (renewed)
+
+No finding remains open in current source. 3 previously reported finding(s) are resolved. Exact closing symbols are in `findings-and-fixes.md`; source reads are in `verification.md`.
+

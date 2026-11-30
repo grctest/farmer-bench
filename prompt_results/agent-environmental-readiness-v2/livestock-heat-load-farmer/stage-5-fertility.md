@@ -18,3 +18,7 @@ Ambient heat should reach the nightly reproduction pass through `heatFertilityFa
 ## How to fix
 
 - Derive the fertility threshold from the shared `HEAT_BANDS` table and publish a pre-loss conception-risk note in the herd read.
+
+## Renewal (current source)
+
+Stage is fully functional: `advanceReproductionNight` (`advanced-reproduction.ts:227-237`) passes regime-aware `tMaxC` into `conceptionProbability` (the suspected dead path never reproduced), and the tool breeding path uses `weatherForRunDay` (`registry-livestock-husbandry.ts:421-426`). `thiConceptionPenalty` (`livestock-breeding.ts`) is live. Residual: the 27 °C threshold literal (F4).

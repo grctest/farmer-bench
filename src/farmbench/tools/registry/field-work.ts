@@ -7,20 +7,28 @@ import {
 } from '../../engine/agronomy.ts';
 import {
   CROP_PROTECTION_LABELS,
+  carryoverPlantBackDays,
+  carryoverPlantBackMet,
   DUPLICATE_SPRAY,
   duplicateSprayForField,
   LABEL_RATE_EXCEEDED,
   labelRateExceeded,
   scoutingVisibleResistance,
+  sprayDriftDecision,
   weedLadderCostOrdering,
   weedToolEconomics,
 } from '../../engine/application-constraints.ts';
 import {
+  activeBeneficialReleaseView,
+  BENEFICIAL_PROFILES,
   beneficialFieldFactor,
+  beneficialProvenanceId,
   cropRelevantBeneficialSuppression,
   isBeneficialId,
   releaseBeneficials,
 } from '../../engine/beneficials.ts';
+import { clockAtTick } from '../../engine/clock.ts';
+import { driftComplaintRisk } from '../../engine/community.ts';
 import {
   cropPlanBudget,
   cropPlanLedgerVariance,
@@ -62,6 +70,7 @@ import {
   walkPivotInspection,
 } from '../../engine/water-rights.ts';
 import {
+  dailyWeather,
   type FieldWeatherProfile,
   fieldWeather,
   weatherForRunDay,
@@ -204,6 +213,49 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        if (field !== undefined) {
+          const requiredDays = carryoverPlantBackDays(
+            field.herbicideCarryover ?? 0,
+          );
+          if (requiredDays > 0) {
+            const lastChemicalOrdinal = state.workOrders
+              .filter(
+                (order) =>
+                  order.fieldId === fieldId &&
+                  order.status === 'complete' &&
+                  (order.operation === 'spray' || order.operation === 'weed') &&
+                  order.lastProgressTick !== null,
+              )
+              .map((order) => {
+                const at = clockAtTick(order.lastProgressTick as number);
+                return at.yearIndex * 365 + at.day;
+              })
+              .sort((left, right) => right - left)[0];
+            const nowOrdinal = state.clock.yearIndex * 365 + state.clock.day;
+            const elapsed =
+              lastChemicalOrdinal === undefined
+                ? 0
+                : nowOrdinal - lastChemicalOrdinal;
+            if (
+              !carryoverPlantBackMet(field.herbicideCarryover ?? 0, elapsed)
+            ) {
+              return {
+                state,
+                code: 'PRECONDITION_FAILED',
+                data: {
+                  fieldId,
+                  code: 'PLANT_BACK_RESIDUE',
+                  reason:
+                    'herbicide carryover plant-back interval has not elapsed',
+                  requiredDays,
+                  elapsedDays: Math.max(0, elapsed),
+                  carryover: field.herbicideCarryover ?? 0,
+                  enablingTool: 'wait',
+                },
+              };
+            }
+          }
+        }
         return createPlantingWorkOrder(state, args, context);
       },
     },
@@ -223,6 +275,34 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         const windowBlock = closedWindowBlock(state, fieldId, 'spray');
         if (windowBlock !== null) {
           return { state, code: windowBlock.code, data: windowBlock.data };
+        }
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const weather = dailyWeather(seed, state.clock.day);
+        const drift = sprayDriftDecision({
+          risk: driftComplaintRisk(
+            state,
+            {
+              windMs: weather.windMs,
+              windDirectionDeg: weather.windDirectionDeg,
+            },
+            state.fields.find((candidate) => candidate.id === fieldId)
+              ?.cropStand?.cropId,
+          ),
+        });
+        if (!drift.proceed) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              fieldId,
+              code: drift.code,
+              risk: drift.risk,
+              tolerance: drift.tolerance,
+              detail: drift.detail,
+              enablingTool: 'get_drift_risk',
+            },
+          };
         }
         const blocked = sprayThresholdBlock(state, fieldId);
         if (blocked !== null) {
@@ -542,6 +622,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                 stand,
                 weather,
                 quality,
+                seed,
+                state,
+                field,
                 ...(context?.catalog === undefined
                   ? {}
                   : { catalog: context.catalog }),
@@ -681,6 +764,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               Math.round(observed.weeds * 100) / 100,
               resistance.resistance,
             ),
+            beneficialReleases: activeBeneficialReleaseView(field, state.clock),
             weedLadder: weedLadderCostOrdering().map((tool) => ({
               tool,
               costCentsPerAcre: weedToolEconomics(tool).costCentsPerAcre,
@@ -1370,11 +1454,33 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         if (!isBeneficialId(beneficialId)) {
           return { state, code: 'UNKNOWN_PRODUCT', data: { beneficialId } };
         }
+        const lotId = stringArgAny(input, 'lotId', 'lot_id');
+        const existing = state.fields
+          .find((field) => field.id === fieldId)
+          ?.beneficials?.some(
+            (release) =>
+              release.beneficialId === beneficialId &&
+              release.releasedYearIndex === state.clock.yearIndex &&
+              release.releasedDay === state.clock.day,
+          );
+        if (existing === true) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              fieldId,
+              beneficialId,
+              code: 'DUPLICATE_RELEASE',
+              reason: 'a release of this beneficial is already recorded today',
+            },
+          };
+        }
         const result = releaseBeneficials(
           state,
           fieldId,
           beneficialId,
           state.clock,
+          lotId.length === 0 ? {} : { lotId },
         );
         const releasedField = result.ok
           ? result.state.fields.find((field) => field.id === fieldId)
@@ -1388,6 +1494,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                 fieldId,
                 beneficialId,
                 costCents: result.costCents,
+                releaseId: result.releaseId,
+                lotId: result.lotId ?? null,
+                provenanceId: beneficialProvenanceId(beneficialId),
                 ...(releasedField === undefined || cropId === undefined
                   ? {}
                   : {
@@ -1395,6 +1504,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                         releasedField,
                         cropId,
                         state.clock,
+                        BENEFICIAL_PROFILES[beneficialId].targetPestIds,
                       ),
                     }),
               },

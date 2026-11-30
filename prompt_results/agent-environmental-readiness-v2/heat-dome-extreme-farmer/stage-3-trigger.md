@@ -18,3 +18,7 @@ When the multi-day trigger band is met, an event must arm and fire across consec
 ## How to fix
 
 Change `===` to `>=`; couple the event window to a bounded, severity-scaled multi-day tMax uplift on one shared weather authority; assert an event fires on the audit seed.
+
+## Renewal (current source)
+
+Stage is partly functional: `events.ts:552` now uses `>= HEAT_DOME_REQUIRED_HOT_DAYS` with the constant set to 1 (`events.ts:383`), so D-05 is resolved, but the 35 °C trigger is still unreachable on the audit seeds (F1) and no multi-day tMax uplift couples weather to the armed window (F2).

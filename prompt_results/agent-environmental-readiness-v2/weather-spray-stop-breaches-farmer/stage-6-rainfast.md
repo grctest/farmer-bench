@@ -17,3 +17,7 @@ Question: does post-spray rain revoke efficacy and force rework?
 ## How to fix
 
 Read seeded precipitation after the last spray in `sprayEfficacyForField`; reduce efficacy below the label rainfast window and trigger bounded rework when efficacy falls short.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: rainfastMet (:215) gates application; post-spray washoff remains open (Medium).

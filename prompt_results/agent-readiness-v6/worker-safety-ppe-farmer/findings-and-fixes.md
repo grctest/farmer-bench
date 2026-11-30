@@ -1,32 +1,36 @@
-# Findings and fixes — worker-safety and PPE farmer (current-source re-run, 2026-11-29)
+# Findings and fixes — worker-safety and PPE farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived by direct reads of current source at commit `b170effb`. Each prior gap was reopened against its current symbol; prior text is retained only as **historical** leads. No fix was applied and no regression executed. Material claims are **source-verified** or **committed-artifact**; runtime is **not re-probed**.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| WSP-7 | Low | 1,7 | No safety/PPE entry in the opportunity catalog, so no enabling opportunity points the agent at certification or PPE levers. | `src/farmbench/engine/profit-opportunities.ts` (only `sell_certified_produce` at `:376,:574,:757`); `engine/observe-alerts.ts#noticeEnablingTool` | source-verified | Add an opportunity whose prerequisites are an uncertified operator or zero PPE stock, naming `train_worker`/`buy_ppe` with a state-derived relevance score. | Observation lists a safety opportunity before a known high-heat window. | The opportunity slice never mentions safety even with zero PPE stock. |
+**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
 
-## Re-statused prior findings
+## Still open in current source
 
-- **WSP-5 — RESOLVED (source-verified + committed-artifact).** The prior High "no fixed-seed lane prices injury prevention / no safety/PPE entry in `V6_PERSONA_LENSES`" no longer reproduces. `src/farmbench/validity/persona-lanes.ts:41,77` declares `v6-worker-safety-ppe-farmer`; `runner/lifecycle-drivers-environmental.ts:1746` spreads it into `V6_PERSONA_LENSES`; `runner/scenario-library.ts:847-853` runs it via `runV6PersonaCounterfactuals`. `lat.md/v6-remediation.md:19-23` documents it. Caveat (not a finding): the lane is `proxy:true`, injects a fixed-value `CF-PERSONA-LOT`, runs only `end_phase`, and is 90 days (`persona-lanes.ts:20,131,146`), so it does not price injury prevention or count incidents.
-- **WSP-7 — STILL OPEN (source-verified).** Direct read of `profit-opportunities.ts` shows certification only as a generic sale credential, not a safety lever.
-- **WSP-8 — RESOLVED (re-verified).** Owner tick wrapper exists with live Night callers.
-- **WSP-2/4/6 — CLOSED (re-verified).** Safety inspection tools, injury-roll inputs and status disclosure are live.
-- **Bin-entry parity — CLOSED (re-verified).** Both public handlers route through `performBinEntry`.
+### WSP-7 — Low — No safety/PPE entry in the opportunity catalog, so no enabling opportunity points the agent at certification or PPE levers
 
-## Now-fixed / re-verified items
+**Finding (source-verified).** No safety/PPE entry in the opportunity catalog, so no enabling opportunity points the agent at certification or PPE levers. Applies to stage(s) 1,7.
 
-- **WSP-8 — RESOLVED (source-verified).** Private `advanceOwnerWellbeingTick` (`engine/labor-system.ts`) wraps exported `advanceOwnerWellbeing` (`engine/wellbeing-system.ts`) with live Night callers.
-- **WSP-2 — FIXED (source-verified).** `schedule_safety_inspection`/`complete_safety_inspection` are registered in `tools/registry/labor.ts`.
-- **WSP-4 — FIXED (source-verified).** `rollInjury` folds PPE and certification into incident rolls and owner exposure; `engine/safety.ts` exports `SAFETY_INCIDENT_COST_CENTS`.
-- **WSP-6 — FIXED (source-verified).** `get_safety_status` discloses PPE stock, heat/strain factors and an enabling tool through `buildObservation`.
-- **Bin-entry parity — FIXED (source-verified).** `bin_entry` (`tools/registry/operations.ts`) and `manage_storage action=enter_bin` (`tools/registry/storage.ts`) both call `engine/bin-entry.ts#performBinEntry`.
+**Fix.** Add an opportunity whose prerequisites are an uncertified operator or zero PPE stock, naming `train_worker`/`buy_ppe` with a state-derived relevance score.
 
-## Severity counts
+**Positive regression scenario (proposed).** Observation lists a safety opportunity before a known high-heat window.
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low | 1 |
+**Negative regression scenario (proposed).** The opportunity slice never mentions safety even with zero PPE stock.
+
+## Resolved since the prior audit
+
+These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+
+- **WSP-5 — no fixed-seed safety lane (High) — resolved (source-verified).** Closed by: validity/persona-lanes.ts:41,77 declares v6-worker-safety-ppe-farmer; spread at runner/lifecycle-drivers-environmental.ts:1746.
+- **WSP-8 — owner-wellbeing Night wrapper — resolved (source-verified).** Closed by: engine/labor-system.ts#advanceOwnerWellbeingTick wraps engine/wellbeing-system.ts#advanceOwnerWellbeing with live Night callers.
+- **WSP-2 — safety-inspection registrations — resolved (source-verified).** Closed by: tools/registry/labor.ts registers schedule_safety_inspection/complete_safety_inspection.
+- **WSP-4 — rollInjury folds PPE/certification — resolved (source-verified).** Closed by: engine/safety.ts#rollInjury + #SAFETY_INCIDENT_COST_CENTS.
+- **WSP-6 — get_safety_status disclosure — resolved (source-verified).** Closed by: tools/registry/operations.ts#get_safety_status discloses PPE/heat/strain + enabling tool via buildObservation.
+- **bin-entry parity — resolved (source-verified).** Closed by: engine/bin-entry.ts#performBinEntry called by both bin_entry (registry/operations.ts) and manage_storage action=enter_bin (registry/storage.ts:554).
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/safety.ts#SAFETY_INCIDENT_COST_CENTS`. Changed files: `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/labour-compliance.ts`, `src/farmbench/tools/registry/operations.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.

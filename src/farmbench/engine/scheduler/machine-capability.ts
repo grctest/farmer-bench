@@ -231,7 +231,7 @@ export function machineCapabilityVerdict(
       ? soilTemperatureC
       : undefined;
   if (
-    machine.winterDiesel === false &&
+    machine.winterDiesel !== true &&
     coldStartFailureRisk(
       false,
       isFreezingSeason(state.clock.day, temperatureC),

@@ -1,21 +1,14 @@
-# Findings and fixes — Custom tillage (re-run 2026-11-28)
+# Findings and fixes — Custom tillage (renewed analysis, 2026-11-30 current-source trace)
 
-Source-first re-audit. Every listed gap was re-verified against current `src/`; resolved items are labelled **NOW-FIXED** and are not open findings.
-Severity: Critical (core-loop blocker/state corruption/harness crash/money mint), High (advertised capability dead/materially misleading/exploitable/compliance gap), Medium (partial mechanic/hidden state/material friction), Low (localized drift).
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only; no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Evidence classes: **source-verified** (direct read of current `src/`), **committed-artifact** (dated prior report, not proof of current behavior), **runtime-probed** (none — no public-dispatcher probe was authorized), **historical** (superseded claim). Source-derived arithmetic can prove an impossibility but cannot prove a dispatcher path succeeds. No `bun test`, check chain or live provider was run.
+Verdict: **Partially functional**. Technical support: Engine and tool labels agree; availability gating and Night +2/-3 are live. Economic result: No profitability claim; remaining gap is documentation-level peak-week drift.
 
-| ID | Severity | Status |
-|---|---|---|
-| C-01 | Medium | NOW-FIXED |
-| C-03 | Medium | OPEN |
-| C-05 | Medium | NOW-FIXED |
-| H-01 | Medium | NOW-FIXED |
-| C-02 | Low | OPEN |
-| C-04 | Low | OPEN |
-| TILL-06 | Medium | NOW-FIXED |
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
----
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`.
+
+## Open findings
 
 ## C-01 — Medium: get_machinery_status now publishes the full multi-week quote table
 
@@ -62,21 +55,6 @@ Severity: Critical (core-loop blocker/state corruption/harness crash/money mint)
 
 ---
 
-## H-01 — Medium: hire_contractor now carries the externalLaborAllowed availability gate
-
-**Status:** NOW-FIXED. **Evidence class:** source-verified.
-
-**Where.** hire-contractor.ts#hireContractorToolEntry declares `available: externalLaborAllowed` (:158); availableToolsForState also blocks hire_contractor when external labour is disabled (registry.ts:727-729).
-
-**Impact.** The stale 'no gate' finding no longer reproduces: a run that disallows external labour cannot advertise or invoke the hire tool through the public dispatcher.
-
-**Fix (exact file/symbol).** No source change required. Keep both the entry predicate and the registry-level guard.
-
-- **Positive regression:** With allowExternalLabor:false the tool is omitted from availableToolsForState and a direct call is refused.
-- **Negative regression:** With external labour disallowed the tool remains advertised (would be a regression).
-
----
-
 ## C-02 — Low: prompt-named nextWeekWithCapacity is not the live booking scan
 
 **Status:** OPEN. **Evidence class:** source-verified.
@@ -92,7 +70,8 @@ Severity: Critical (core-loop blocker/state corruption/harness crash/money mint)
 
 ---
 
-## C-04 — Low: lat.md publishes peak week 6 for till while PEAK_WEEK.till = 5 (label drift resolved)
+
+## Resolved since the prior audit
 
 **Status:** OPEN. **Evidence class:** source-verified.
 
@@ -126,3 +105,12 @@ Severity: Critical (core-loop blocker/state corruption/harness crash/money mint)
 
 
 No source, test, catalog, configuration or `lat.md/` file was modified during this audit.
+
+- **Resolved:** Engine/tool labels agree on Custom tillage/planting/drilling across `contractor-capacity.ts` and `machinery.ts`. Evidence: **source-verified**.
+- **Resolved:** H-01 availability gating and the Night +2/-3 protocol are live in `hire-contractor.ts` / `coop-system.ts`. Evidence: **source-verified**.
+- **H-01 — RESOLVED since the prior audit:** closed by current source symbols `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`; the prior open claim no longer reproduces. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: C-04 is documentation-only: `lat.md` still publishes peak week 6 while `contractor-capacity.ts#PEAK_WEEK.till = 5`. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

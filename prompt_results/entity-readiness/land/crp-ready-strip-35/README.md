@@ -1,6 +1,9 @@
 # Entity-readiness re-run — CRP-ready strip 35
+## Renewal verdict (current source, 2026-11-30)
 
-**Overall verdict: Partially functional.** Entity: `crp_ready_strip_35` — 35 acres, soil C, 180,000¢/acre, feature program_eligible. Technical support and economic viability are reported separately below.
+**Overall: Partially functional.** Core gap: L-01 — Module-private constants are cited as public symbols [Low]; L-02 — Land-rights quotes are advisory read values, not settlement [Medium]; L-03 — Parcel-attributable profit is not established [Low]; L-04 — Harvest writes per-zone history inline but does not refresh field.zoneHistories [Medium]; L-05 — Three documented history helpers have no production caller [Low]; L-06 — No invariant rejects out-of-order or duplicate crop-history rows [Medium]; +2 more
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Evidence and persona
 

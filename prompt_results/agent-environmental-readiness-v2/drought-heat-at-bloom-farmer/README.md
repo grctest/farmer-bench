@@ -1,8 +1,8 @@
-# Drought-heat-at-bloom farmer — audit index (current-source re-run)
+# Drought-heat-at-bloom farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 ## Scope and evidence basis
 
-Re-run of prompt 34 against current source at HEAD `b170effb`. Narrow lens: dry/hot regimes desiccate nectar and extreme heat at anthesis blasts pollination; does the model work end-to-end through the public tool surface over a fixed-seed 365-day season (`--seed 1` persona)? Irrigation hardware, tillage, crop marketing and greenhouses are out of scope.
+Renewed 2026-11-30 by current-source trace for prompt 34. Narrow lens and scope are unchanged from the prompt. No live model provider invoked; fixed seed `--seed 1` is the persona's planning seed.
 
 **Evidence labels**
 
@@ -12,7 +12,7 @@ Re-run of prompt 34 against current source at HEAD `b170effb`. Narrow lens: dry/
 
 ## Verdict
 
-**PARTIAL — mechanics live, calibration and perception gaps remain.** Regime application mutates weather/humidity; drought desiccation reaches apiary forage; anthesis heat yield/heat-kill gates are live in agronomy; heat-dome probability is calibrated via `CALIBRATED_EXTREMES`. But the **five-day heat-dome streak gate is unreachable on the audit seed**, the **catalog-free climate fallback disagrees with the shipped regime order**, the **advisory forage tool omits drought severity**, and several signals are missing from the primary quality/observation tools.
+**Renewed 2026-11-30: `HEAT_DOME_REQUIRED_HOT_DAYS = 1` resolves the five-day streak; hedge lens, regime application, drought→honey path and calibrated extremes are live. 7 findings remain (1 High, 4 Medium, 2 Low): 35 C trigger above seed peak tMax, drought desiccation floors at 0.30/0.44, and five lesser gaps.**
 
 **Current open finding count: 7** (1 HIGH, 4 MEDIUM, 2 LOW). Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
 

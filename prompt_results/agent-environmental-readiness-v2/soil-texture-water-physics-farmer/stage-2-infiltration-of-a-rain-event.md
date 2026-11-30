@@ -13,3 +13,7 @@ Pass `hours` per quarter-day tick, or consolidate to a daily soil update with `h
 
 ## Evidence
 [S] source-verified, [R] runtime-probed. Note `lat.md/weather.md#Per-field weather and soil settlement` describes the quarter-day flux.
+
+## Renewal (current source)
+
+Stage is fully functional: `agronomy-field-weather.ts:295-299` now passes `hours: 6` into `updateSoilWithFlux`, so `infiltrationCapacityMm(texture, OM) × hours` splits rain into infiltrated water and runoff. The former flat 50 mm cap finding is resolved.

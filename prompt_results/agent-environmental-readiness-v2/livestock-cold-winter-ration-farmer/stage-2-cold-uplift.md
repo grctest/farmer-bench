@@ -17,3 +17,7 @@
 ## How to fix
 
 - Move the `tMinC < 0` uplift branch outside the `winterActive` guard so any freezing day applies it.
+
+## Renewal (current source)
+
+Stage is functionally live but season-gated: `RUMINANT_COLD_UPLIFT`/`MONOGASTRIC_COLD_UPLIFT` and `winterRationForHousing` (`grazing.ts`) apply real demand raises, but the tick's freezing fallback sits under `winterActive` (`livestock-tick.ts:1005-1033`), so growing-season freezes get no uplift (F3).

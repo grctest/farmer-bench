@@ -21,3 +21,7 @@
 - **Settled/durable:** one posting per settlement; contracts persist with `status:'settled'`; finance cash synced.
 - **Repeatable/economical:** a second contract repeats the correct-direction posting; runtime success and profitability not re-probed.
 - **Finding links:** none open (F100-01 resolved — see `findings-and-fixes.md`).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `bees.ts` rent-out branch, `rentedHivesForField`, `cancel_contract`, `invokeApiaryTool`, `apiarySeams`. Historical stage analysis above is retained.

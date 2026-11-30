@@ -31,3 +31,7 @@ Remap the alert to `store_root_crop` or extend `configure_root_store` (M1).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: rootCellarConditionMultiplier (:1014) changes outcome; alert cannot set protection (Medium).

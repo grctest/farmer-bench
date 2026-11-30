@@ -59,3 +59,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Write results to `prompt_results/agent-readiness-v6/neighbour-standing-complaint-farmer/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/community.ts#neighbourWithinDriftDistance`, `src/farmbench/engine/community.ts#waterSetbackGate`, `src/farmbench/engine/community.ts#SPRAY_DRIFT_RISK_TOLERANCE`.
+Changed files: `src/farmbench/engine/community.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/tools/registry/community.ts`.
+Resolved since audit: No prior v6 folder existed; no claim was removed as resolved. All four named helpers (`driftComplaintRisk`, `recordNeighbourComplaint`, `neighbourSaleBlock`, `resolveDonationLot`) were re-opened and have live callers.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (High) NSC-01 - `deliver_to_coop` calls `neighbourSaleBlock(state, lot.productId)` without the persisted lot, so held/residue-failed lots bypass the shared safety gate.

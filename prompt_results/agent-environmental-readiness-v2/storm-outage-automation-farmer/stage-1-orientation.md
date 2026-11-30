@@ -19,3 +19,7 @@ Publish combined outage probability and last-night `executions` in `get_power_st
 ## Evidence
 
 [S] `src/farmbench/tools/registry/operations.ts:974-1010`, `src/farmbench/engine/power-system.ts:155,333-385`, `lat.md/land-water.md#Farm utilities`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Orientation'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_FUEL_L`, `GENERATOR_REGISTRATION_KW`, `sellAutomationAsset`. Leading caveat: [High] the profit lens is a 1-day power proxy and repeated `report_grid_outage` can silently extend an outage.

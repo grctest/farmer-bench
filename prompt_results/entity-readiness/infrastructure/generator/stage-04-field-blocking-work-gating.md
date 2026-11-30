@@ -24,3 +24,7 @@
 ## Fix / next step
 
 No fix needed; prior F-03 resolved.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `scheduler/index.ts#infrastructureFieldGate`, `FIELD_BLOCKED_BY_<KIND>`, `repair_infrastructure_asset`. No dispatcher probe, live provider, `bun test` or full suite was run.

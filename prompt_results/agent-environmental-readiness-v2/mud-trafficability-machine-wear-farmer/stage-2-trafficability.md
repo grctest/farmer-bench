@@ -19,3 +19,7 @@ Recompute the reason at order activation and align the doc with the published co
 ## Evidence
 
 [S] `src/farmbench/engine/soil.ts:400,408,462-472,631`, `src/farmbench/engine/scheduler/index.ts:832,1085,1445,1503`, `src/farmbench/engine/machinery-system.ts:262`, `lat.md/weather.md#Work windows`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Reason-specific block exists (`F-02`)** against current source: stage 'Trafficability'. Governing symbols re-verified in `src/`: `workWindowOperationForOrder`, `COLD_WEAR_MULTIPLIER`, `coverFractionForField`. Leading caveat: [High] `createWorkOrder` still maps only spray/harvest and the scheduler gates on the cached boolean.

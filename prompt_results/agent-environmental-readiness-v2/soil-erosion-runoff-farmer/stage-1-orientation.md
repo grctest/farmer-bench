@@ -13,3 +13,7 @@ Route both paths through one shared `runoffForField` helper (`findings-and-fixes
 
 ## Evidence
 [S] source-verified, [R] runtime-probed.
+
+## Renewal (current source)
+
+Stage is fully functional: `runoffForField` (`soil.ts`) is the single authority used by `buildObservation`, settlement and `get_erosion_status` (`tools/registry/observability.ts:2372-2388`), fed by `slopePctForField`/`coverFractionForField`. The former tool-vs-settlement runoff mismatch is resolved.

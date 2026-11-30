@@ -17,3 +17,7 @@ Question: do credits enter NAV or remain off the balance sheet?
 ## How to fix
 
 Add typed `settledYearIndex`/`settledDay` to `EcosystemMarketRecordState` and filter on those instead of the note string.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: ecosystemNavCents (:715) is live; free-text settlement marker (Low) remains open.

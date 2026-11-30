@@ -46,3 +46,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/soil-erosion-runoff-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/soil.ts#runoffForField`, `src/farmbench/engine/soil.ts#slopePctForField`, `src/farmbench/engine/soil.ts#coverFractionForField`.
+- Relevant changed files: `src/farmbench/engine/soil.ts`, `src/farmbench/engine/agronomy-field-weather.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/tools/registry/observability.ts`.
+- Resolved since the matching audit: former H-1 (agent-visible runoff ignored slope), `applyErosionSoilDebit` dead code and settlement bypassing conveyance-aware sediment are resolved; one `runoffForField` authority now serves both reads.
+- Remaining high-priority caveat: [Medium] the published lens remains a starting-pool soil proxy and the three reference seeds are unprofitable.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/soil-erosion-runoff-farmer/findings-and-fixes.md`.

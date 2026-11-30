@@ -16,3 +16,8 @@
 There is no public `wean` action; newborns age and `growth_curve`/`weightAtAgeKg` reach a saleable state, as the prompt anticipates. All sale outlets route through `livestockSaleGate`, which enforces standstill, quarantine, withdrawal, movement-certificate, deadstock and head-count gates, rejects caller prices, removes herd value once and posts balanced cash exactly once. `v6-weaned-calf-premium-farmer` is a `proxyLens` (`runner/lifecycle-drivers-environmental.ts:1595-1599`), not a live wean gate (**committed-artifact**).
 
 Finding link: none (the single-authority sale gate is intact; see [C-01](../findings-and-fixes.md#c-01--mortalitycheck-is-a-compatibility-stub-not-the-mortality-engine) for the mortality authority).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) C-01 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
+Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/observe-views.ts`. Historical stage analysis above is retained; no runtime probe was run.

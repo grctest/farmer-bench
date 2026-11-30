@@ -19,3 +19,7 @@ A fixed-seed 365-day year should reward heat mitigation through gains, milk and 
 ## How to fix
 
 - Unify herd weather and shelter relief, then assert a mitigated-vs-unmitigated profit delta in the lens.
+
+## Renewal (current source)
+
+Stage is functionally consequential — intake, mitigation and conception all settle — and herd weather is now unified. The remaining profit attribution gaps are species-limited shelter recovery (F2) and the split intake computation (F3); no measured mitigated-vs-unmitigated NAV band is published.

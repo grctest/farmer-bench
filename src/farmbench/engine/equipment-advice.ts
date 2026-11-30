@@ -4,6 +4,7 @@
  * buy_machine call is always required to create an asset or post cash.
  */
 // @lat: [[information-programs#Information, programs, and insurance#Advice and rumours]]
+import { uniform } from '../core/rng.ts';
 import { adviceSource } from './info-network.ts';
 import type { EquipmentAdviceRecommendation } from './info-state.ts';
 
@@ -23,6 +24,7 @@ export interface DealerEquipmentAdviceInput {
   readonly accuracy: number;
   readonly fidelity: number;
   readonly machines: readonly EquipmentAdviceCatalogRow[];
+  readonly seed?: string;
 }
 
 /**
@@ -54,7 +56,18 @@ export function dealerEquipmentRecommendation(
       input.accuracy * input.fidelity * (1 - Math.max(0, input.bias)),
     ),
   );
-  const preferredNew = input.bias > 0.15 && input.accuracy >= 0.6;
+  const newOdds = Math.max(
+    0.05,
+    Math.min(0.95, 0.5 + (input.bias - 0.15) + (input.accuracy - 0.6)),
+  );
+  const draw = uniform(
+    input.seed ?? 'farmbench',
+    'advice',
+    1,
+    `dealer-new:${input.sourceId}`,
+    0,
+  );
+  const preferredNew = draw < newOdds;
   const stock = [...input.machines]
     .filter((machine) =>
       preferredNew

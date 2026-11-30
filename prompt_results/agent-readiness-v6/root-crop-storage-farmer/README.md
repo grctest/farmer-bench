@@ -1,4 +1,6 @@
 # Root-crop storage specialist (potatoes and sugar beets) — agent readiness v6
+**Overall verdict: Partially functional. Root holding-window alerts and shrink settlement are live; clamp condition remains caller-declared for free. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 Current-source re-run (rerun3 / batch-047), re-derived from direct reads of current `src/` and `lat.md/`. One overall verdict: **Partially functional**.
 
@@ -45,3 +47,9 @@ Open findings — Critical 0, High 1, Medium 0, Low 0. Findings now fixed in cur
 - None.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 1 open finding — F24-01 High. No prior root-storage finding closed this wave.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

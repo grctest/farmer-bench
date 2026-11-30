@@ -35,3 +35,7 @@ OWN-03 (Medium, no ledger line), OWN-04 (Low). See `findings-and-fixes.md`.
 - Positive (after fix): available owner's off-farm income posts exactly one cash credit and raises NAV.
 - Negative: injured owner's income is 0, no line posts, no double posting.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `OWN-03`, `OWN-04`. No runtime provider or full suite was run.

@@ -27,3 +27,7 @@ All material claims are **source-verified** against current `src/` unless the ro
 ## Gap / agent consequence
 
 Both credentials are persisted and enforced; documentation should disclose cert-equivalence.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `DRIFT_MIN_WIND_MS`, `MPH_PER_MS`, `SPRAY_REQUIRED_CERTIFICATION`, `WPS_REQUIRED_CERTIFICATION`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

@@ -32,3 +32,9 @@
 **Guard checks.** Caller temp/RH/grade/price keys ignored on hold (`holdingSource:'cooler'`); only integer positive bunch lots accepted; over-capacity refuses non-destructively; no cooler build tool exists; no recurring energy posting exists.
 
 **Limitation.** Source reads prove defects, reachability gaps and arithmetic impossibilities; they cannot prove a `invokeTool` path succeeds, that a 365-day run reaches terminal state without harness faults, or that the entity is profitable. Those claims stay **Not verifiable** until an authorized fixed-seed dispatcher probe is run.
+
+## Renewal verification
+
+Renewal date 2026-11-30. Verified by direct `grep`/read of current `src/farmbench/**` for the exact symbols cited in the prompt "Current implementation notes (post-remediation)" and in the stage renewal paragraphs; the `lat.md/` implementation map was used only for orientation. No live model provider, dispatcher probe, `bun test`, check chain or full test suite was run, so nothing here is runtime-probed. Prior artifacts remain labelled committed-artifact/historical.
+
+Exact source reads used (direct `src/farmbench/**` reads, this renewal): `FLOWER_COOLER_CAPITAL_CENTS`, `scoring.ts#computeNav`, `infrastructureDueDay`, `COLD_STORE_FLOOD_DAMAGE_FACTOR / COLD_STORE_FLOOD_PROTECTION_FACTOR`, `computeNav`, `infrastructure-assets.ts#buildFlowerCoolerStructure (no tool caller)`, `infrastructure-assets.ts#flowerCoolerCapacityGate`, `tools/registry/storage.ts#holdFlowers`, `flowerCoolingGate`, `flower-quality.ts#advanceFlowerQuality (stamped values)`, `infrastructure-assets.ts#failedStorageSpoilageFactor`, `flowerCoolingGate at hold only`, `sale path ungated (F-C3)`, `flower-enterprise.ts#coolerCostCents (no recurring poster)`.

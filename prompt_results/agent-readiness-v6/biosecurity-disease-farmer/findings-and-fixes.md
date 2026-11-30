@@ -1,21 +1,42 @@
-# Findings and fixes — Biosecurity and reportable-disease farmer
+# Findings and fixes — biosecurity and reportable-disease farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift). Every open finding carries an exact file/symbol fix plus a positive and negative regression scenario.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-Status re-derived from current source on 2026-11-29. RESOLVED items no longer reproduce and are not carried forward. Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
 
-## Open findings
+## Still open in current source
 
-| ID | Sev | Stage(s) | Current-source finding | Source path / symbol | Fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|---|
-| BF-02 | Medium | 3,5 | issueMovementCertificate persists evasionMarker and the permit handler posts a violation plus notices, but postEvasionFine runs only inside livestockSaleGate; with no later sale no deterministic fine is observable. | engine/livestock-movements.ts#issueMovementCertificate (:272); tools/livestock/registry-livestock-followups.ts#invoke (:262-324); engine/livestock-sale-gate.ts#postEvasionFine (:492 only caller) | Call postEvasionFine in registry-livestock-followups.ts#invoke immediately when permit.evasion is non-null; the once-only map prevents double charge; emit AVIAN_EVASION at permit time. | An unreported HPAI move posts the 25,000-cent fine and notice on the same call even with no later sale. | A reported, certified movement posts no fine. |
-| BF-04 | Low | 3 | NOTICE-EVASION-SPREAD and NOTICE-EVASION ids are built from year/day/herdId with no unique suffix while other notices use core/ids.ts#uniqueNoticeId; two same-day evasions for one herd collide. | tools/livestock/registry-livestock-followups.ts:295 and :315; contrast :441/:566 and core/ids.ts#uniqueNoticeId | Use core/ids.ts#uniqueNoticeId for EVASION_SPREAD and AVIAN_EVASION ids in registry-livestock-followups.ts. | Two same-day evasions from one herd produce two distinct notice ids. | A single evasion produces exactly one notice. |
+### BF-02 — Medium — issueMovementCertificate persists evasionMarker and the permit handler posts a violation plus notices, but postEvasionFine runs only inside …
 
-## Now resolved since the prior v6 audit (source-verified, not open)
+**Finding (source-verified).** issueMovementCertificate persists evasionMarker and the permit handler posts a violation plus notices, but postEvasionFine runs only inside livestockSaleGate; with no later sale no deterministic fine is observable. Applies to stage(s) 3,5.
 
-| ID | Prior sev | Current-source observation | Evidence class |
-|---|---|---|---|
-| BF-01 | High | livestockSaleGate is called before mutation in markets.ts, registry-livestock-sales.ts, animal-care.ts, registry-livestock.ts and registry-livestock-depth.ts; each echoes gate.evasionFinePosted. | source-verified |
-| BF-03 | Medium | appendHerdMovement now retains earliestPurchase.certificateId in purchaseOnFile after the 256-row ring evicts the purchase row, certificateForHerd consults purchaseOnFile, and issueMovementCertificate persists evasionMarker independently of the capped list. | source-verified |
+**Fix.** Call postEvasionFine in registry-livestock-followups.ts#invoke immediately when permit.evasion is non-null; the once-only map prevents double charge; emit AVIAN_EVASION at permit time.
 
-Continuity: each resolved item was re-read this session and removed from the open set rather than silently dropped.
+**Positive regression scenario (proposed).** An unreported HPAI move posts the 25,000-cent fine and notice on the same call even with no later sale.
+
+**Negative regression scenario (proposed).** A reported, certified movement posts no fine.
+
+### BF-04 — Low — NOTICE-EVASION-SPREAD and NOTICE-EVASION ids are built from year/day/herdId with no unique suffix while other notices use core/ids
+
+**Finding (source-verified).** NOTICE-EVASION-SPREAD and NOTICE-EVASION ids are built from year/day/herdId with no unique suffix while other notices use core/ids.ts#uniqueNoticeId; two same-day evasions for one herd collide. Applies to stage(s) 3.
+
+**Fix.** Use core/ids.ts#uniqueNoticeId for EVASION_SPREAD and AVIAN_EVASION ids in registry-livestock-followups.ts.
+
+**Positive regression scenario (proposed).** Two same-day evasions from one herd produce two distinct notice ids.
+
+**Negative regression scenario (proposed).** A single evasion produces exactly one notice.
+
+## Resolved since the prior audit
+
+These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+
+- **BF-01 — livestockSaleGate parity (High) — resolved (source-verified).** Closed by: engine/livestock-sale-gate.ts#livestockSaleGate called before mutation at markets.ts, registry-livestock-sales.ts, animal-care.ts, registry-livestock.ts, registry-livestock-depth.ts; echoes evasionFinePosted.
+- **BF-03 — purchase certificate retained after ring eviction — resolved (source-verified).** Closed by: engine/livestock-cohorts.ts#appendHerdMovement retains purchaseOnFile.certificateId; engine/livestock-movements.ts#issueMovementCertificate persists evasionMarker.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Changed files: `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock-health.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.

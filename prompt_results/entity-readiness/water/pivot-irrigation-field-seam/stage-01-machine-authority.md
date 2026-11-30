@@ -13,3 +13,7 @@
 | Repeatable | PASS | pure factor helper |
 
 A broken pivot cannot act as a functioning applicator: `uniformityPct` below 85 reduces delivered mm, floored at 0.5. **Trace:** `manage_water_ops` → `servicePivot` → `field.pivotUniformityPct` → `applyIrrigateCompletion` → delivered water. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

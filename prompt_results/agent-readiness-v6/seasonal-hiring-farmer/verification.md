@@ -32,3 +32,8 @@ Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening 
 | H-04 no reserve readout | still open | source-verified |
 
 No `lat.md/` changes were made, so `lat check` was not run. No files outside the eight assigned folders were modified.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/labor-system.ts:729 new Night caller of resolveNightEmergency; engine/labour-management.ts#resolveNightEmergency (273). New/relevant symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
+Changed files: `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/labour-compliance.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

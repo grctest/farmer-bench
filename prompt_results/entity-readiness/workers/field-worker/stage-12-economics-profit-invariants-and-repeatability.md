@@ -40,3 +40,7 @@ FW-07 (High), FW-02/FW-04/FW-05 (Medium), FW-01 (Low), generic-reference caveat.
 - Positive (authorized operator): fixed-seed 365-day run posts one wage line per settlement and stable NAV across the year boundary.
 - Negative: sub-skill binding and out-of-band wage leave cash unchanged; pending soil test is not lost on quit.
 - Probe status: **not run**; economic viability **not established**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `FW-01`, `FW-02`, `FW-04`, `FW-05`, `FW-07`. No runtime provider or full suite was run.

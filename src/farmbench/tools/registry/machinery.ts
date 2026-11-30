@@ -325,6 +325,13 @@ function kitCalibrationDays(
   ordinal: number,
 ): Record<string, number> | undefined {
   if (!optionIds.includes('calibration_kit')) return undefined;
+  return deliveredCalibrationDays(capabilities, ordinal);
+}
+
+function deliveredCalibrationDays(
+  capabilities: readonly string[],
+  ordinal: number,
+): Record<string, number> | undefined {
   const kinds: Record<string, string> = {
     plant: 'planter',
     spray: 'sprayer',
@@ -1205,11 +1212,14 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               }
             : {}),
           ...(() => {
-            const stamped = kitCalibrationDays(
-              parsedOptions.ids,
-              equipment.capabilities ?? [],
-              dayOrdinal(state.clock.yearIndex, state.clock.day),
-            );
+            const ordinal = dayOrdinal(state.clock.yearIndex, state.clock.day);
+            const stamped =
+              kitCalibrationDays(
+                parsedOptions.ids,
+                equipment.capabilities ?? [],
+                ordinal,
+              ) ??
+              deliveredCalibrationDays(equipment.capabilities ?? [], ordinal);
             return stamped === undefined ? {} : { calibrationDays: stamped };
           })(),
         };

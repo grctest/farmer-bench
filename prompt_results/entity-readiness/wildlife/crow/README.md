@@ -1,4 +1,4 @@
-# Crow pressure — agentic-readiness audit
+# Crow pressure — individual-entity audit index (renewed 2026-11-30)
 
 ## Verdicts
 
@@ -43,3 +43,25 @@ stages 1–8: [identity-profile](stage-01-identity-profile.md), [seeded-seasonal
 ## Supporting documents
 
 [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md). Re-audited 2026-11-28 at HEAD `b170effb`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Medium — Medium — Medium — OPEN — stale damage cap.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `WLD-crow-01` — Medium — Medium — Medium — OPEN — stale damage cap
+- `WLD-crow-02` — High — High — High — OPEN — stale seasonal-pressure formula
+- `WLD-crow-05` — Verdict-level — Verdict-level — Verdict-level — economic viability not verifiable
+- `WLD-crow-06` — Low — Low — Low — OPEN — observation caps are module constants
+- `WLD-crow-07` — Low — Low — Low — OPEN — prompt active-days window stale
+
+Resolved since the prior audit:
+
+- WLD-*-09 / WLD-*-05 (schema / payback enforcement) — **Re-verified fixed:** `install_wildlife_control` declares `advisoryOnly` (`tools/registry/wildlife.ts:111-117`) and passes `requireEconomicPayback: input["advisoryOnly"] !== true` (`:130`), so payback is enforced by default
+- WLD-*-03 / WLD-*-04 (threshold / acre scaling) — **Re-verified fixed:** `economicThresholdForSpecies` (`wildlife.ts:310`) is the single authority; `wildlifeTreatmentDecision` (`:333`) reports acre-scaled `preventableLossCents`/`netBenefitCents`
+- WLD-*-08 (all-zero scout) — **Re-verified fixed:** `recordWildlifeObservation` (`wildlife.ts:701`) returns unchanged state for an unseamed field with all-zero values
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

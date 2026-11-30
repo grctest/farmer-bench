@@ -12,3 +12,7 @@
 **Trace:** catalog constant → `publishedLandEnterpriseBands` → `get_land_enterprise_status` → observation. The row is a state authority, not a caller label; unknown kinds reject with `UNKNOWN_PRODUCT`.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `catalog/data/parcels.json`, `tools/registry/land-auctions.ts#get_land_auctions`. No dispatcher probe, live provider, `bun test` or full suite was run.

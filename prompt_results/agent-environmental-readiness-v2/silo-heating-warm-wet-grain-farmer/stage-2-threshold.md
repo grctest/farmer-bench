@@ -20,3 +20,7 @@
 ## How to fix
 
 - Make the proposal's gate a function that calls `siloHeatingRiskLots` with the live inventory, and have the readout pass the same oilseed flag (S-01/S-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: siloHeatingRisk (:905) applies shared grain and lower oilseed thresholds from state.

@@ -61,3 +61,14 @@ Keep scope focused on these two products and the herds they feed. Do not audit u
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/input/mineral-mix-species-safety/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD` and `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId` are current welfare/species authorities.
+- Changed files: `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
+- Resolved in audit: default species gate refuses cattle mineral on sheep; dose-based toxicity, 28-day withdrawal and sale block are live; `sheep-mineral` is a clean recovery SKU.
+- Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
+F-01 `allowHazard:true` books copper toxicity without a withdrawal/vet stamp; F-02 copper composition engine-only; F-03 economics not evidenced.
+- Remaining caveat: - Verified present: distinct catalog ids/prices, one purchase expense, unique lot id, at-most-once consumption and specific non-destructive rejections.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

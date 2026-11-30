@@ -16,3 +16,7 @@ Verdict: **Saturates after six nights** (`F-04`).
 ## Evidence
 
 [S] `src/farmbench/engine/machinery-system.ts:1688-1746`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Saturates after six nights (`F-04`)** against current source: stage 'Cold exposure'. Governing symbols re-verified in `src/`: `COLD_WEAR_MULTIPLIER`, `sellAutomationAsset`, `workWindowGateForOrder`. Leading caveat: [High] `applyMachineLayUp` is still private and the six-night cold-loss cap remains.

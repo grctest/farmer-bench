@@ -13,3 +13,7 @@ Add a no-drainage/late versus tiled/immediate driver with a profitable seed and 
 
 ## Evidence
 [A] committed-artifact, [S] source-verified. No artifact modified.
+
+## Renewal (current source)
+
+Stage is only partially functional: `lifecycle-drivers-environmental.ts:719-725` still defines the lens as `soilLens(FERTILE, DEPLETED, ['drained','waterlogged'])`, so the published delta is a starting-soil proxy rather than a drainage/response-speed proof (F3), and no profitable reference seed is published.

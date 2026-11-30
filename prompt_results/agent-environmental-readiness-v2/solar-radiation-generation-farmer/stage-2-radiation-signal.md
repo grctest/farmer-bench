@@ -19,3 +19,7 @@ Expose `regimeSolarMultiplier` and the season anchor gap through `buildObservati
 ## Evidence
 
 [S] `src/farmbench/engine/weather.ts:575,1633,1651-1671`, `src/farmbench/engine/calibrated-weather.ts:18,44`, `lat.md/weather.md#Daily weather, #Forecasts`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Radiation signal'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_KW`, `GENERATOR_REGISTRATION_FUEL_L`, `solarGddModifier`. Leading caveat: [High] the profit lens is a 1-day availability proxy, payback ignores metered output and mid-season calls settle a full year.

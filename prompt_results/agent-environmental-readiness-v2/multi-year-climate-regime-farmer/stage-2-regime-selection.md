@@ -19,3 +19,7 @@
 ## How to fix
 
 - Have `advanceClimateState` call `climateRegimeSequence` (or extract a shared `suppressWhiplash` helper); add `weatherYearFor(seed, climate?, catalog?)` delegating to `weatherForRunDay` and deprecate the raw form.
+
+## Renewal (current source)
+
+Stage is functionally complete at the live layer: `climateRegimeForYear`/`createClimateSystem` draw catalog-backed regimes. Both named APIs now exist — `weatherYearFor` (`weather.ts:1478`) delegates to `weatherForRunDay` — but neither has a production caller (F1/F2), an API-drift gap rather than a broken draw.

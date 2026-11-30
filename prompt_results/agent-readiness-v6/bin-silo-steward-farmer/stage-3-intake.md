@@ -39,3 +39,7 @@ L-42-4 (Low).
 
 ## Evidence caveat
 Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — L-42-4 remains open in current source. Current relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_PROTECTION_FACTOR`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`. Historical stage analysis above is retained; no runtime probe was run.

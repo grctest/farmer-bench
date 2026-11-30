@@ -19,3 +19,7 @@ Evening harvest mints the saleable lot after capacity/contract/withdrawal/labor/
 ## How to fix
 
 Add dedicated grade/standing status aliases with `gradeSource: 'state'`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Now fully functional — HNY-02 closed by the current symbols listed below. Current relevant symbols: `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`, `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`, `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L`. Historical stage analysis above is retained; no runtime probe was run.

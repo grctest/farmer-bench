@@ -13,3 +13,7 @@ Accumulate the ledger in the nightly write-back, expose it in the read tool, and
 
 ## Evidence
 [S] source-verified. `lat.md/crops.md#Soil` names `nutrientMassBalance` as the reconciliation authority.
+
+## Renewal (current source)
+
+Stage is partly functional: `assertNutrientMassBalance` now fails closed inside `updateSoilWithFlux` (`soil.ts:602`) and retention is passed at completion (`crop-operations.ts:261-276`), but `accumulateNitrogenProcessFlux`/`NitrogenProcessLedger` (`soil.ts:996-1019`) still have no production caller (finding F1). Season-to-date totals remain unpublished.

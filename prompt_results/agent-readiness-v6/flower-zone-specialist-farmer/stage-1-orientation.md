@@ -14,3 +14,7 @@ The agent can enumerate zone ids/acres, soil/quality state, stands, and the next
 **Trace:** read-only entries → `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; availability via `availableToolsForState`; dispatch via `invokeTool` + validation/normalization; reachability gated by `realism_v1` (ZO-04).
 
 **Verdict: supported (ZO-05 resolved; ZO-04 reachability qualifier).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `zoneStandPlanterParity` (0 callers), `zone-observability.ts#cutCount/flowerGrade`, `buildZoneAlerts`, `get_zone_detail`. Historical stage analysis above is retained.

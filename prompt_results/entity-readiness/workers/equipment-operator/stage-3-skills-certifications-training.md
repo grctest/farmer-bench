@@ -36,3 +36,7 @@ None stage-specific; OPE-02 resolved. See `findings-and-fixes.md`.
 - Positive: paid exams earn both spray certs and the operator binds spray work.
 - Negative: declared cert at hire returns `VALIDATION_ERROR`; missing cert blocks spray at booking.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

@@ -34,3 +34,7 @@ None open; rollback runtime proof absent (LW-06). See `findings-and-fixes.md`.
 - Positive: feeding_assist delegated to foreman; vaccinate requires stockperson/owner.
 - Negative: rejected duty leaves hours and herd state unchanged.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `LW-06`. No runtime provider or full suite was run.

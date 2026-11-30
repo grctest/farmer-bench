@@ -25,3 +25,8 @@ Current-source re-audit 2026-11-29 produced without executing the benchmark. Cit
 ## Unresolved checks
 
 - No fixed-seed 365-day persona run; economic viability unmeasured.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/systems.ts#catalogSystemOptions (90-101); programs sources have no `refuge` document. New/relevant symbols: `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/emergency-response.ts#REPLANT_YIELD_FACTOR`.
+Changed files: `src/farmbench/engine/systems.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/engine/agronomy.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

@@ -18,3 +18,7 @@ A crew that cuts is invisible as a cut-specific assignment, so the agent cannot 
 ## How to fix
 
 Add `flower_cut_round` to `TASK_KIND_SPECS` and `setStandingDuty`; expose via `manage_workforce action=roster` and `assign_task`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `F-04`. No runtime provider or full suite was run.

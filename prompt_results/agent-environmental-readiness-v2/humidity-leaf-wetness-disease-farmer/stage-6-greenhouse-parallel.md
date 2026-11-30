@@ -19,3 +19,7 @@
 ## How to fix
 
 - Pass `weatherForRunDay` (with `state.climate`) into `greenhouseDiseaseFactorForDay`, add an optional bounded vent-rate argument, and publish `greenhouseDiseaseRisk` in the field observation.
+
+## Renewal (current source)
+
+Stage is functional but coarse: `greenhouseSettlementDiseaseFactor` is consumed by agronomy (`agronomy.ts:1154-1158`) and the factor is observed (`observe-views.ts:1674`), but `greenhouse-climate.ts:224,258` still uses raw `dailyWeather` (F2) and exchange is fixed with no pressure read (F4).

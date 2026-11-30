@@ -15,3 +15,7 @@
 **Trace:** each guard returns a specific code with non-destructive state and a disclosed enabling tool; no path mints cash or mass. `manureReconciliation.fillKg` clamps negative deltas to zero (`:416`).
 
 **Findings:** [M-05](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `observe-alerts.ts#noticeEnablingTool`, `repair / status path`. No dispatcher probe, live provider, `bun test` or full suite was run.

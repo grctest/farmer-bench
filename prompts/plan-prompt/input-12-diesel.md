@@ -61,3 +61,14 @@ Keep scope focused on this one product and the machines that consume it. Do not 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/input/diesel/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` and `#COLD_START_UPSET_PCT` are current cold-weather machinery/burn authorities.
+- Changed files: `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/machinery-system.ts`, `src/farmbench/tools/registry/machinery-logistics.ts`, `src/farmbench/tools/registry/machinery.ts`.
+- Resolved in audit: catalog price authority, volume-only tiers, one-time delivery posting with unique lot, burn authority with 5 L reserve and active-only shock expiry are all confirmed live.
+- Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
+F-01 `fuelDeliveryCostCents` accepts an unvalidated sub-floor price (latent, not dispatcher-reachable); F-02 `refuelTank` silently clamps; F-03 economics not attributable.
+- Remaining caveat: - Verified present: `dieselQuoteCentsPerL` derives price from catalog + shocks + market; no caller price enters a refuel/delivery tool.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

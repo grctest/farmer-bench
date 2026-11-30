@@ -10,3 +10,7 @@
 | Fits 365-day horizon | source-verified arithmetic | 180 d finish |
 
 Selling early forfeits carcass weight; holding past market burns feed at FCR 6. No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 6 — Breeding and lifecycle timing** is **fully functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `canonicalSpeciesId`, `buyLivestock`, `cattlePhaseGainFactor`, `thiConceptionPenalty`, `beefCarcassGrade`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

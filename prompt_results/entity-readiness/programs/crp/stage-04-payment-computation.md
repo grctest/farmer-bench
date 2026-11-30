@@ -17,3 +17,7 @@
 **Verified-correct boundary.** `postFsaArcPlc` (`engine/programs.ts:1219-1396`) filters only `arc_plc:` keys (`:1222-1225`) and cannot pay CRP. `allocateExtendedPrograms` (`programs.ts:463-495`) is advisory; it is re-exported from `public/engine.ts:277` and `public/engine-finance.ts:206` but has no dispatcher caller.
 
 Runtime **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **payment computation**, the current source is partially functional: `engine/programs.ts#crpEnrollmentEffects`, `tools/registry/leases.ts:1809`, `engine/finance/transfers-night.ts#crpRentalNight`, `tools/registry/programs.ts#get_programs`. The open item on this stage is CR-01 (Enrollment quote uses a provisional rate, not the calibrated Night rate) CR-02 (No FSA-style acreage/deadline gates on CRP enrollment) CR-03 (Unknown catalog parcel passes the eligibility feature gate) CR-04 (CRP read-out is conditional and omits the once-guard). No runtime provider or full test suite was run.

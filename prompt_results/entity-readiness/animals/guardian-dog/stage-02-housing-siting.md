@@ -22,3 +22,7 @@ Verified current: yard housing is persisted; the cap exists (GD-03); outdoor exp
 
 - GD-03 (Medium): cap is 4, handled safely (no implicit unlimited cap, no crash).
 - Now-fixed: no missing-housing crash; outdoor exposure is consequential.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 2 — Housing and siting (guardian dog, rerun3)** is **fully functional** against current source. Live symbols for this path include `buyLivestock`, `assignGuardian`, `assignedGuardianReduction`, `guardianWalkReduction`, `predationRisk`, `species-husbandry.ts#SPECIES_CHORES`, `perform_species_chore`, `herdWelfare`, `livestockSaleGate`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

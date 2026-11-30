@@ -23,3 +23,7 @@
 - **Settled/durable:** fuel ledger entry and reserve persist; asset condition wears through Night.
 - **Repeatable/economical:** repeat outages burn fuel each carried night; profitability not re-probed.
 - **Finding link:** M104-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: M104-02 resolved — `generatorUsable` no longer false without the asset. Current symbols: `reportGridOutage`, `generatorUsable`, `lienSaleGuard`, `credit_request_seq` notice ids, `settlePowerExport`. Historical stage analysis above is retained.

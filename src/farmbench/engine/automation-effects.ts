@@ -6,6 +6,9 @@
  * serviced, powered asset and are idempotent within a day by fixed lot ids.
  */
 
+import livestockProducts from '../catalog/data/products/livestock.json' with {
+  type: 'json',
+};
 import type { AutomationAssetKind } from './automation-assets.ts';
 import { phaseWindow, type SimClock } from './clock.ts';
 import { grainMoistureBandsForCrop } from './crop-quality.ts';
@@ -42,7 +45,13 @@ export const AUTO_EGG_DOZENS_PER_HEAD = 0.08;
 export interface AutomationEffectNote {
   readonly code: string;
   readonly message: string;
+  readonly enablingTool?: string;
 }
+
+export const EGG_CENTS_PER_DOZEN =
+  livestockProducts.products.find(
+    (product) => product.id === 'eggs' && product.base_price.unit === 'dozen',
+  )?.base_price.amount_cents ?? 320;
 
 /** Result of one Night automation effect. */
 export interface AutomationEffectResult {
@@ -64,6 +73,19 @@ function scopedHerds(
 
 /** Draws feed from inventory and tops up herd reserves. */
 function autoFeed(state: FarmState, linkedId?: string): AutomationEffectResult {
+  if (linkedId === undefined || linkedId === '') {
+    return {
+      state,
+      notes: [
+        {
+          code: 'AUTOMATION_NO_HERD',
+          message:
+            'Automatic feeder idled: bind one herd with set_automation herdId before it draws feed',
+          enablingTool: 'set_automation',
+        },
+      ],
+    };
+  }
   const herds = scopedHerds(state, linkedId);
   const head = herds.reduce((total, herd) => total + Math.max(0, herd.head), 0);
   if (head <= 0) return { state, notes: [] };
@@ -165,7 +187,7 @@ function autoEggCollection(
     };
   });
   if (collected <= 0) return { state, notes: [] };
-  const valueCents = Math.round((collected / 12) * 320);
+  const valueCents = Math.round((collected / 12) * EGG_CENTS_PER_DOZEN);
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
@@ -383,6 +405,19 @@ function autoGrainDrying(
   state: FarmState,
   clock: SimClock,
 ): AutomationEffectResult {
+  if (state.dryer === undefined) {
+    return {
+      state,
+      notes: [
+        {
+          code: 'AUTOMATION_NO_DRYER',
+          message:
+            'Dryer controller idled: no persisted dryer asset; use manage_storage to dry lots manually',
+          enablingTool: 'manage_storage',
+        },
+      ],
+    };
+  }
   const night = phaseWindow('night');
   const availableHours = (night.endHour - night.startHour + 24) % 24;
   const dryer: DryerState = {

@@ -1,10 +1,14 @@
 # Beef cow-calf (`beef_cow_calf`) — agentic readiness re-audit (current source, 2026-11-28)
 
-**Overall verdict: Partially functional.** Technical support is broad and mostly live; economic viability is **not verifiable** from a source-only audit.
+**Overall verdict: Partially functional.** Breeding, THI conception loss, gestation, routines, cull quoting and settlement are live; remaining findings are verification-limit items (in-run calving, dystocia, manure persistence) plus a missing pre-sale calf grade. Economic viability is not verifiable.
 
 **Context** — Seed: none pinned (no fixed-seed dispatcher probe authorized → runtime **not re-probed**). Ruleset: shipped catalog/animals + calibration registry; no live model provider. Opening scenario: 6–40 bred cows on pasture with hay barn, hay+mineral ration, sire `beef-001`; 4 ticks/day, 365-day horizon. Evidence: **source-verified**. No `bun test`/`lat check`/check chain run.
 
 Source arithmetic: 283-day gestation and 343-day calving interval fit a 365-day horizon (≈82/22 days slack) and span roughly three ~91-day phases — feasibility, not dispatcher success.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Partially functional**. 4 finding(s) remain open; 4 previously reported finding(s) are resolved. See `findings-and-fixes.md` for exact closing symbols.
 
 ## Stage index
 
@@ -23,4 +27,7 @@ Source arithmetic: 283-day gestation and 343-day calving interval fit a 365-day 
 | 11 Death/disposal | `stage-11-death-disposal.md` | Mostly (source) |
 | 12 Profit/invariants/repeat | `stage-12-profit-invariants.md` | Technical only |
 
-Findings: `findings-and-fixes.md` (C-F1/C-F2 Medium; C-F3/C-F4/C-F5 Low). Method: `verification.md`. Now-fixed items are at the end of `findings-and-fixes.md`.
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
+
+
+Renewal 2026-11-30: 4 open finding(s); 4 resolved since the prior audit. See `findings-and-fixes.md` and `verification.md`.

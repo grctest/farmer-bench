@@ -89,3 +89,12 @@ Keep scope focused on the market analyst and the advice systems that make it wor
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/contractors/market-analyst/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` is newly exported and drives the persisted trusted-standing band used by contractor counterparties. `src/farmbench/engine/market-system.ts#depositFuturesMargin` and `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_ENABLING_TOOL` are exported futures-margin authorities.
+Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consultation.ts`, `src/farmbench/tools/registry/machinery/hire-contractor.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/market-system.ts`
+Resolved (verified in current source; do not re-report as open):
+- Missing sourceId alias, absent rejection codes and the zero-cost cash gate are resolved in info-advice.ts and tool-codes.ts.
+- Idempotency, Night delivery and the persisted delivered signal are resolved.
+Remaining caveat: MA-01 (basis/HTA/options/supply-shock/buyer-reputation advice cannot change any settlement) remains High; no runtime probe was performed.

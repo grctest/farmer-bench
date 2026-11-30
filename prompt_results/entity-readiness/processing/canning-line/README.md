@@ -51,3 +51,11 @@ The checked-in predecessor pack reported CF1–CF5 as open. All five are **resol
 ## Verification
 
 `verification.md` records exact files read, caller searches, source-derived arithmetic and what could not be verified without runtime authorization. No source, test, catalog, config, `lat.md/`, prompt or golden artifact was modified by this re-audit — only the deliverables in this folder were rewritten.
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** Packaged shelf-life bonus unreachable from its tool (VF4); economics not verified by runtime probe.
+- **Resolved since prior audit:** 4 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 1 finding group(s): VF4.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

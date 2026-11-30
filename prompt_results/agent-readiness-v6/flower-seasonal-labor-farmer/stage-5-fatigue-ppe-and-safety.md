@@ -15,3 +15,7 @@ Rest, PPE, and safety incidents change cut capacity/cost through state-derived f
 **Trace:** fatigue/PPE state → safety evaluation → skill/hazard factor → cut value and per-cut labour charge → ledger/observation. Incidents and missing PPE are actionable alerts, not silent misses.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `applyFlowerHarvestCompletion` (Flower cut labour line), `setStandingDuty`, `handHarvestLabourRequirementForCrop`, `workerSkillFactor`. Historical stage analysis above is retained.

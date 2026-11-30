@@ -37,6 +37,7 @@ export const WORK_ORDER_OPERATIONS = [
   'mow_forage',
   'rake_forage',
   'bale_forage',
+  'cut_flowers',
   'milking',
   // Storage fill/draw vocabulary (GB-08). Reserved for a future queue-backed
   // path; today the synchronous storage tools reject capacity failures with an

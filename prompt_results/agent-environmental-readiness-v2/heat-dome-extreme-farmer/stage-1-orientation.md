@@ -18,3 +18,7 @@ The agent must see the climate regime, dome trigger bands and return interval be
 ## How to fix
 
 Add `get_climate` to fallback JSON; make the outlook use `weatherForRunDay` so regime-adjusted streaks match settlement.
+
+## Renewal (current source)
+
+Stage is functionally complete: `get_extreme_outlook` (`tools/registry/events.ts:94-147`) publishes trigger, return interval and severity midpoint, and `get_disaster_campaign` publishes the compound factor. D-06 is resolved; the only residual is `get_climate` absent from the fallback JSON.

@@ -13,3 +13,7 @@ No new profit finding. The lens is a **priced proxy** (a seam-value patch), and 
 ## How to fix
 
 After F34-01 lands, drive the careful/control arms through `applyClimateRegime`/heat event exposure plus real hive placement and pollination contracts, rather than a patched crop-yield seam.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Committed `irrigated` vs `bloom-drought` lens exists (priced proxy). Governing symbols re-verified in `src/`: `HEAT_DOME_REQUIRED_HOT_DAYS`, `DROUGHT_DEARTH_SEVERITY`, `WET_REGIME_PROBABILITY_MULTIPLIER`. Leading caveat: [High] the 35 C corn flowering-heat threshold is still above the audit seeds' peak tMax and drought desiccation floors at 0.30/0.44.

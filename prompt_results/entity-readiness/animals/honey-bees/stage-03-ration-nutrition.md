@@ -22,3 +22,7 @@ Verified current: sugar-syrup, 15 kg winter target, 0.08 kg/day nectar (days 60â
 ## Findings / now-fixed
 
 - No current finding at this stage.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 3 â€” Ration and nutrition (honey bees, rerun3)** is **fully functional** against current source. Live symbols for this path include `bees.ts`, `apiary-quality.ts#driftExposureForPlacement/#extractionLabour/#honeyGrade`, `apiary-gates.ts#splitGate`, `certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `manage_bees`, `assertApiaryContracts`, `buildObservation`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

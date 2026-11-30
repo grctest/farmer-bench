@@ -61,3 +61,14 @@ Keep scope on the single instrument and its cash flows. Audit farms and other cr
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/finance/emergency-microloan/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason` and `#EMERGENCY_MICRO_PERIOD_DAYS` implement the distress gate and 10-day charge period.
+- Changed files: `src/farmbench/engine/credit.ts`, `src/farmbench/engine/finance.ts`, `src/farmbench/tools/registry/finance.ts`.
+- Resolved since audit: EM-01 — the draw handler calls the distress predicate and returns `NOT_ELIGIBLE` with `enablingTool:'get_insolvency_status'` for a solvent farm.
+- Resolved since audit: EM-02 — the draw response now publishes `periodRatePct`, `periodDays`, `annualEquivalentPct`/`Bps` and `interestChargedPerPeriodCents`.
+- Verified present: cap, once-per-period accrual, Night wiring, due-day servicing, remembered default and NAV debt bucket.
+- Remaining caveat: EM-04 same-day id reuse after repayment; `annualInterestBps` still reads 0 on the loan row despite the derived fields.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

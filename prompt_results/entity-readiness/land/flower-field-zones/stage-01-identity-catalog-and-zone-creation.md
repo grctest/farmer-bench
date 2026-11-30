@@ -14,3 +14,7 @@
 **Trace:** `TOOL_REGISTRY` → zone tool → `assertFieldZones` → `createFieldZones`/`commitZonePlan` → `FieldState.zones/zoneSoils/zoneHistories` → observation. `withFieldZoneHistories` seeds the per-zone store at creation (source-verified).
 
 **Findings:** none. Flower identity gap is **now-fixed**; see [findings](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `catalog/data/parcels.json`, `tools/registry/land-auctions.ts#get_land_auctions`. No dispatcher probe, live provider, `bun test` or full suite was run.

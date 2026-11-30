@@ -25,3 +25,8 @@
 - **Repeatability:** repeat collect/sale.
 
 **MC-01 (High, sale half):** remove the clamp so `milkAndBlock` sees the real aggregated tank temperature; keep one dump computation. Positive/negative regressions as in stage 5.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) MC-01 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC`, `src/farmbench/engine/dairy-operations.ts#milkSccDiscountFactor`.
+Changed files: `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/herd-health-programme.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Historical stage analysis above is retained; no runtime probe was run.

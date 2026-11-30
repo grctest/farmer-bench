@@ -42,7 +42,7 @@ import {
 } from './crop-quality.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import {} from './drying.ts';
-import { withFieldHistory } from './field-history.ts';
+import { withFieldHistoryOncePerCropYear } from './field-history.ts';
 import {
   createFlowerCuttingState,
   FLOWER_HANDLING_CLASS,
@@ -50,13 +50,19 @@ import {
   flowerBunchesToPounds,
   isFlowerCropId,
 } from './flower-contract.ts';
-import { isFlowerGrade } from './flower-quality.ts';
+import {
+  isFlowerGrade,
+  NO_COOLER_RH_PCT,
+  NO_COOLER_TEMPERATURE_C,
+} from './flower-quality.ts';
 import { harvestToInventory } from './harvest.ts';
 import {
   calibratedFieldDrydownRate,
   estimateCalibratedHarvestMoisturePct,
   estimateHayHarvestMoisturePct,
 } from './harvest-moisture.ts';
+import { flowerCoolingGate } from './infrastructure-assets.ts';
+import { postFlowerCutLabour } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dayOrdinal } from './machinery.ts';
 import {
@@ -117,7 +123,7 @@ import {
   applyIrrigateCompletion,
   applyWinteriseCompletion,
 } from './water-rights.ts';
-import { dailyWeather } from './weather.ts';
+import { weatherForRunDay } from './weather.ts';
 import { workerSkillFactor } from './workforce.ts';
 import {
   biologicalYield,
@@ -494,6 +500,7 @@ export function estimateHarvestMoisture(
   completedClock: SimClock,
   seed: string | undefined,
   drydownRateOverridePctPerDay?: number,
+  climate?: FarmState['climate'],
 ): number | null {
   if (profile?.handling_class === 'produce') {
     // Fruit water is a maturity signal, not grain moisture: no field drydown
@@ -512,7 +519,12 @@ export function estimateHarvestMoisture(
     }
     const weatherDays = Array.from({ length: 4 }, (_, index) => {
       const day = ((((completedClock.day - index - 1) % 365) + 365) % 365) + 1;
-      return dailyWeather(seed, day);
+      return weatherForRunDay({
+        seed,
+        climate,
+        yearIndex: completedClock.yearIndex,
+        day,
+      });
     });
     return estimateHayHarvestMoisturePct({
       idealMoisturePct: midpoint(profile.ideal_harvest_moisture_pct),
@@ -546,7 +558,15 @@ export function estimateHarvestMoisture(
   }
   const weatherDays = Array.from(
     { length: harvestOrdinal - maturityOrdinal },
-    (_, index) => dailyWeather(seed, ((maturityOrdinal + index) % 365) + 1),
+    (_, index) => {
+      const ordinal = maturityOrdinal + index;
+      return weatherForRunDay({
+        seed,
+        climate,
+        yearIndex: Math.floor(ordinal / 365),
+        day: (ordinal % 365) + 1,
+      });
+    },
   );
   const humidity = weatherDays.map((weather) => weather.relativeHumidityPct);
   const rate = calibratedFieldDrydownRate(stand.cropId, weatherDays, humidity);
@@ -963,9 +983,17 @@ function applyPlantCompletion(
       ? { vernalizationIncluded: true }
       : {}),
     populationFactor: planterPopulationFactor,
-    ...(canolaTargetPlantsPerAcre === null
+    ...(effectData.targetPopulationPerAcre !== undefined
+      ? { targetPlantsPerAcre: effectData.targetPopulationPerAcre }
+      : canolaTargetPlantsPerAcre === null
+        ? {}
+        : { targetPlantsPerAcre: Math.round(canolaTargetPlantsPerAcre) }),
+    ...(effectData.planterDepthIn === undefined
       ? {}
-      : { targetPlantsPerAcre: Math.round(canolaTargetPlantsPerAcre) }),
+      : { planterDepthIn: effectData.planterDepthIn }),
+    ...(effectData.downForcePsi === undefined
+      ? {}
+      : { downForcePsi: effectData.downForcePsi }),
     seedQuality,
     soilClassMultiplier,
     plantingFitness,
@@ -1264,6 +1292,22 @@ export function applyFlowerHarvestCompletion(
     daysBeforeMaturity: 0,
   });
   const storageQuality = quality.quality;
+  const cooling = flowerCoolingGate(state);
+  const heldStorageQuality =
+    storageQuality === undefined
+      ? undefined
+      : {
+          ...storageQuality,
+          ...(cooling.ok
+            ? {
+                holdingTempC: cooling.holdingTempC,
+                holdingRhPct: cooling.holdingRhPct,
+              }
+            : {
+                holdingTempC: NO_COOLER_TEMPERATURE_C,
+                holdingRhPct: NO_COOLER_RH_PCT,
+              }),
+        };
   if (
     quality.moisturePct !== null ||
     quality.testWeight !== null ||
@@ -1313,7 +1357,9 @@ export function applyFlowerHarvestCompletion(
     testWeight: null,
     grade: quality.grade,
     valueCentsPerUnit,
-    storageQuality,
+    ...(heldStorageQuality === undefined
+      ? {}
+      : { storageQuality: heldStorageQuality }),
     harvestReport: {
       yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
       biologicalYieldPerAcre,
@@ -1327,7 +1373,7 @@ export function applyFlowerHarvestCompletion(
   const fields = [...state.fields];
   if (finalCut) {
     const { cropStand: _removed, ...cleared } = field;
-    fields[fieldIndex] = withFieldHistory(
+    fields[fieldIndex] = withFieldHistoryOncePerCropYear(
       {
         ...cleared,
         soil: nutrientSettlement.soil,
@@ -1370,8 +1416,17 @@ export function applyFlowerHarvestCompletion(
               Math.max(0.5, skillFactor),
           ),
         );
-  const ledger =
-    cutLabourCents > 0
+  const cutLabour = postFlowerCutLabour(state, {
+    cropId: crop.id,
+    yearIndex: completedClock.yearIndex,
+    cut: cutsThisYear,
+    acres: field.acres,
+    workerId: order.operatorId ?? '',
+  });
+  const workerPosted = cutLabour.posting !== undefined;
+  const ledger = workerPosted
+    ? cutLabour.state.ledger
+    : cutLabourCents > 0
       ? postLedgerEntry(
           state.ledger,
           completedClock,
@@ -1394,14 +1449,23 @@ export function applyFlowerHarvestCompletion(
     ...state,
     fields,
     ledger,
-    ...(cutLabourCents > 0
+    ...(workerPosted
       ? {
-          finance: {
-            ...state.finance,
-            cashCents: accountBalanceCents(ledger, 'cash'),
-          },
+          ...(cutLabour.state.labour === undefined
+            ? {}
+            : { labour: cutLabour.state.labour }),
+          ...(cutLabour.state.extendedSystems === undefined
+            ? {}
+            : { extendedSystems: cutLabour.state.extendedSystems }),
         }
-      : {}),
+      : cutLabourCents > 0
+        ? {
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          }
+        : {}),
     inventory: [...state.inventory, baseLot],
     harvestLog: [
       ...(state.harvestLog ?? []),

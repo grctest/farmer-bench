@@ -1,10 +1,10 @@
-# seasonal-predation farmer — audit index (re-run)
+# seasonal-predation farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 **Lens:** Predator activity peaks on seeded seasonal bands and introductions drive disease, so nightly losses vary with the calendar.
 
-**Verdict:** Seeded risk bands, event flags and nightly kill settlement are live; seasonal observation is fixed. 4 open findings (2 medium, 2 low) are about divergent projections, hygiene scope and missing observed flags/losses; one prior high item resolved.
+**Verdict:** Renewed 2026-11-30: seeded seasonal risk bands and the counterfactual are resolved; nightly kill/injury settlement with movement records is live. **4 findings remain (2 Medium, 2 Low)**: divergent risk projections, hygiene not reducing kills, missing event flags and realized loss attribution.
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
+Renewed 2026-11-30 by current-source trace. Findings were re-checked against current `src/` and only those still reproducing are listed as open; closed items are recorded in `findings-and-fixes.md`.
 
 ## Evidence legend
 
@@ -12,7 +12,7 @@ Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliv
 - `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
 - `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this renewal.
 
 ## Stage map
 

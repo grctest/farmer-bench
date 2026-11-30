@@ -13,3 +13,7 @@ Run a concentrated-versus-dispersed driver with soil held constant, wire grid de
 
 ## Evidence
 [A] committed-artifact, [S] source-verified. No artifact modified.
+
+## Renewal (current source)
+
+Stage is only partially functional: `lifecycle-drivers-environmental.ts:1011+` still defines the lens as a `soilLens(FERTILE, DEPLETED, ...)`, so the published delta is a generic soil proxy rather than a diversification proof (F3), and no profitable reference seed is published.

@@ -30,3 +30,7 @@ None.
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: applyRootFrostExposure (agronomy.ts:1739) books the loss once on Night.

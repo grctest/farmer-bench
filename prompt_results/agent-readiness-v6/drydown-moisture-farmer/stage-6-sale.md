@@ -17,3 +17,7 @@
 ## Complete trace
 
 `settle_elevator` and `sell_spot` share grade/lien/delivery/caller-price gates. `sell_spot` renames the preview discount but omits the explicit disclosure present at `observability.ts:1777` (V31-02, Low). No money-mint is source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`, `src/farmbench/engine/calibrated-weather.ts#majorFloodTrafficabilityDays`. Historical stage analysis above is retained; no runtime probe was run.

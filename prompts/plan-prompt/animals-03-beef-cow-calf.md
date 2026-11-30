@@ -90,3 +90,13 @@ Keep scope focused on the cow-calf herd and the systems that make it work. Do no
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/animals/beef-cow-calf/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty` is exported and added inside `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, which now accepts tMaxC/rhPct supplied by `advanceHerdGestation`; `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` is live in the livestock registry.
+Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`.
+Resolved (verified in current source; do not re-report as open):
+- C-F1 (no THI/conception or early-embryonic-loss authority) is resolved: heat stress now lowers conception and raises loss chance from day weather, bounded at 0.15.
+- Stale "dehorn/castrate/tag are not distinct routine ids" is resolved by `ROUTINE_PROCEDURES` with `allowedSpecies` including `beef_cow_calf`.
+- Stale "no cull quote exposed" is resolved for culls by the state-derived `get_cull_quote`.
+Remaining caveat: C-F2 (no fixed-seed proof of in-run calving) and C-F4 (no pre-sale calf grade) are still open; C-F3 is a verification limit only. No runtime probe was performed.

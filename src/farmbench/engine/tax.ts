@@ -33,6 +33,9 @@ export interface TaxElectionState {
   readonly qualifiedFarmer: boolean;
 }
 
+/** Application marker prefix for a recorded tax election in one crop year. */
+export const TAX_ELECTION_PREFIX = 'tax_election:';
+
 /** Funds key for the recorded acquisition basis of one asset. */
 export function taxBasisKey(assetId: string): string {
   if (assetId.trim().length === 0) {
@@ -102,9 +105,24 @@ export function measuredTaxIncomeCents(state: FarmState): number {
 }
 
 /** Derives every calibrated tax election from state rather than tool args. */
+export function recordedTaxElectionAssetClass(
+  state: FarmState,
+): TaxAssetClass | null {
+  const applications = state.programsState?.applications ?? [];
+  for (const entry of [...applications].reverse()) {
+    if (!entry.startsWith(TAX_ELECTION_PREFIX)) continue;
+    const value = entry.slice(TAX_ELECTION_PREFIX.length).split(':')[1] ?? '';
+    if (Object.hasOwn(CALIBRATED_TAX.macrsLifeYears, value)) {
+      return value as TaxAssetClass;
+    }
+  }
+  return null;
+}
+
 export function taxElectionState(
   state: FarmState,
-  assetClass: TaxAssetClass = 'machinery',
+  assetClass: TaxAssetClass = recordedTaxElectionAssetClass(state) ??
+    'machinery',
 ): TaxElectionState {
   const eligibleSpendCents = recordedPurchaseBasisCents(state);
   const expensingLimitCents = section179DeductionCents(eligibleSpendCents);
@@ -205,6 +223,94 @@ export function validateTaxElection(
     ignoredArgs,
     supportedDeductionsCents,
     unsupportedDeductionsCents,
+  };
+}
+
+export interface TaxElectionApplyResult {
+  readonly ok: boolean;
+  readonly code:
+    | 'OK'
+    | 'NO_BASIS'
+    | 'INVALID_ASSET_CLASS'
+    | 'ALREADY_ELECTED'
+    | 'UNSUPPORTED_ELECTION';
+  readonly state: FarmState;
+  readonly election: TaxElectionState;
+  readonly ignoredArgs: readonly string[];
+  readonly violations: readonly string[];
+}
+
+export function applyTaxElection(
+  state: FarmState,
+  clock: SimClock,
+  input: {
+    readonly assetClass?: string;
+    readonly expensingLimitCents?: number;
+    readonly assetCostCents?: number;
+  } = {},
+): TaxElectionApplyResult {
+  const election = taxElectionState(state);
+  const ignoredArgs = [
+    ...(input.expensingLimitCents === undefined
+      ? []
+      : (['expensingLimitCents'] as const)),
+    ...(input.assetCostCents === undefined
+      ? []
+      : (['assetCostCents'] as const)),
+  ];
+  const assetClass = input.assetClass ?? 'machinery';
+  const baseResult = {
+    state,
+    election,
+    ignoredArgs,
+    violations: [] as readonly string[],
+  };
+  if (!Object.hasOwn(CALIBRATED_TAX.macrsLifeYears, assetClass)) {
+    return { ...baseResult, ok: false, code: 'INVALID_ASSET_CLASS' };
+  }
+  if (!(recordedPurchaseBasisCents(state) > 0)) {
+    return { ...baseResult, ok: false, code: 'NO_BASIS' };
+  }
+  const marker = `${TAX_ELECTION_PREFIX}${clock.yearIndex}:${assetClass}`;
+  const applications = state.programsState?.applications ?? [];
+  if (
+    applications.some((entry) =>
+      entry.startsWith(`${TAX_ELECTION_PREFIX}${clock.yearIndex}:`),
+    )
+  ) {
+    return { ...baseResult, ok: false, code: 'ALREADY_ELECTED' };
+  }
+  const validation = validateTaxElection(state, {
+    assetClass: assetClass as TaxAssetClass,
+    ...(input.expensingLimitCents === undefined
+      ? {}
+      : { expensingLimitCents: input.expensingLimitCents }),
+    ...(input.assetCostCents === undefined
+      ? {}
+      : { assetCostCents: input.assetCostCents }),
+  });
+  if (!validation.ok) {
+    return {
+      ...baseResult,
+      ok: false,
+      code: 'UNSUPPORTED_ELECTION',
+      violations: validation.violations,
+    };
+  }
+  const next: FarmState = {
+    ...state,
+    programsState: {
+      applications: [...applications, marker],
+      funds: { ...(state.programsState?.funds ?? {}) },
+    },
+  };
+  return {
+    ok: true,
+    code: 'OK',
+    state: next,
+    election: taxElectionState(next, assetClass as TaxAssetClass),
+    ignoredArgs,
+    violations: [],
   };
 }
 

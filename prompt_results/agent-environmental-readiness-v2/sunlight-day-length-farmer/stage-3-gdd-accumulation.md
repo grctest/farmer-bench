@@ -18,3 +18,7 @@ Each day must add heat units from actual daily temperature with the right base a
 ## How to fix
 
 Add a bounded, catalog-declared solar modifier consumed by `effectiveGddForDay` or `dailyQualityProduct` with an isolated weather RNG stream; delete dead aliases and the `.new` artifact or route them through `quarterlyCropGdd → effectiveGddForDay → advanceCropStandTick`.
+
+## Renewal (current source)
+
+Stage remains partially functional: `gddForDay` (`phenology.ts:407-430`) and the live `agronomy.ts:770-798` path are real, but solar enters only `advanceStandDayWithClimate` (`:1087`, `:1121`), which has no production caller (F1). Dead aliases and `agronomy.ts.new` remain (F5).

@@ -1,5 +1,11 @@
 # FSA insolvency-recovery farmer — agent readiness v6 (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Fully functional by source.** **Core gap:** no findings remain; insolvency read tool now provided (FSA-01 resolved). **Still open:** none remain. **Resolved since prior audit:** FSA-01 (newly resolved) — `get_insolvency_status`.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
 **Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` (2026-11-28 21:23 UTC). No earlier v6 folder existed for this persona; findings are formed from direct current-source reads. Prior audit folders are **historical** leads only. No source, test, config, catalog, `lat.md/`, prompt, or golden artifact was modified.
 
 ## Overall verdict: Partially functional

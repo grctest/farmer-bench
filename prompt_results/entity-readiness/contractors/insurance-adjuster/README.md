@@ -1,53 +1,36 @@
-# Insurance adjuster (claim relationship) — entity-readiness audit (re-run 2026-11-28)
+# Audit index — Insurance adjuster (claim relationship) (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Technical support: Enrollment, notice/hold/appeal clocks, four appeal outcomes and indemnity settlement re-verified live. Economic result: No profitability claim; the relationship lacks a named adjuster person.
 
-## Results
+**Core gap:** No named adjuster, dual late-notice codes, appeal deadline anchored on the denial day.
 
-- **Technical support:** All eight insurance tools are provider-visible; 72-hour notice, 7-day hold, 60-day appeal window and four outcomes are live and settle through the ledger. Gaps are identity discovery and two date/label drifts.
-- **Economic viability:** Premium vs indemnity over a fixed-seed season is not proven; no fixed-seed dispatcher probe was authorized.
+**Renewal note.** Source-only renewal on 2026-11-30 against current `src/farmbench`. Evidence labels: **source-verified** (direct current-source read), **committed-artifact** (prior dated report), **runtime-probed** (none), **historical** (superseded). No live provider, full suite or `bun test` was run.
 
-**Persona parameters:** seed `rerun3-ins-20261128` (recorded, not executed), current default ruleset/calibrated tables, opening scenario with an active policy and a covered loss, horizon 365 days (yearIndex 0), claim reported within 72 hours and appealed within 60 days. No dispatcher probe authorized.
+## Renewal (current source, 2026-11-30)
 
-## Evidence policy
+Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`, `src/farmbench/engine/waste-system.ts#pollutionRiderPremiumCents`.
 
-Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+Verdict after renewal: **Partially functional**. Core-gap summary: No named adjuster, dual late-notice codes, appeal deadline anchored on the denial day.
 
-Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+## Stages
 
-## Documents
+- [Stage 1: Identity, service ID and discovery — Insurance adjuster (claim relationship)](stage-01-identity-service-id-and-discovery.md)
+- [Stage 2: What it actually does versus what it only records — Insurance adjuster (claim relationship)](stage-02-what-it-actually-does-versus-what-it-only-records.md)
+- [Stage 3: Best time to engage — Insurance adjuster (claim relationship)](stage-03-best-time-to-engage.md)
+- [Stage 4: Worst time to engage and lag/window consequences — Insurance adjuster (claim relationship)](stage-04-worst-time-to-engage-and-lag-window-consequences.md)
+- [Stage 5: Booking, lead time and capacity — Insurance adjuster (claim relationship)](stage-05-booking-lead-time-and-capacity.md)
+- [Stage 6: Pricing and reputation — Insurance adjuster (claim relationship)](stage-06-pricing-and-reputation.md)
+- [Stage 7: Service quality and gates — Insurance adjuster (claim relationship)](stage-07-service-quality-and-gates.md)
+- [Stage 8: Cancellation, penalties and failure modes — Insurance adjuster (claim relationship)](stage-08-cancellation-penalties-and-failure-modes.md)
+- [Stage 9: Interaction with fields, herds, machines and staff — Insurance adjuster (claim relationship)](stage-09-interaction-with-fields-herds-machines-and-staff.md)
+- [Stage 10: Settlement, ledger and NAV — Insurance adjuster (claim relationship)](stage-10-settlement-ledger-and-nav.md)
+- [Stage 11: Standing and reputation — Insurance adjuster (claim relationship)](stage-11-standing-and-reputation.md)
+- [Stage 12: Profit and repeatability — Insurance adjuster (claim relationship)](stage-12-profit-and-repeatability.md)
+- [Stage 13: Invariants, guard paths and 365-day durability — Insurance adjuster (claim relationship)](stage-13-invariants-guard-paths-and-365-day-durability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-| Document | Contents |
-|---|---|
-| [README.md](./README.md) | This index, verdict and technical/economic split |
-| [stage-01-identity-service-id-and-discovery.md](./stage-01-identity-service-id-and-discovery.md) | Section-3 stage 1: Identity, service ID and discovery |
-| [stage-02-what-it-actually-does-versus-what-it-only-records.md](./stage-02-what-it-actually-does-versus-what-it-only-records.md) | Section-3 stage 2: What it actually does versus what it only records |
-| [stage-03-best-time-to-engage.md](./stage-03-best-time-to-engage.md) | Section-3 stage 3: Best time to engage |
-| [stage-04-worst-time-to-engage-and-lag-window-consequences.md](./stage-04-worst-time-to-engage-and-lag-window-consequences.md) | Section-3 stage 4: Worst time to engage and lag/window consequences |
-| [stage-05-booking-lead-time-and-capacity.md](./stage-05-booking-lead-time-and-capacity.md) | Section-3 stage 5: Booking, lead time and capacity |
-| [stage-06-pricing-and-reputation.md](./stage-06-pricing-and-reputation.md) | Section-3 stage 6: Pricing and reputation |
-| [stage-07-service-quality-and-gates.md](./stage-07-service-quality-and-gates.md) | Section-3 stage 7: Service quality and gates |
-| [stage-08-cancellation-penalties-and-failure-modes.md](./stage-08-cancellation-penalties-and-failure-modes.md) | Section-3 stage 8: Cancellation, penalties and failure modes |
-| [stage-09-interaction-with-fields-herds-machines-and-staff.md](./stage-09-interaction-with-fields-herds-machines-and-staff.md) | Section-3 stage 9: Interaction with fields, herds, machines and staff |
-| [stage-10-settlement-ledger-and-nav.md](./stage-10-settlement-ledger-and-nav.md) | Section-3 stage 10: Settlement, ledger and NAV |
-| [stage-11-standing-and-reputation.md](./stage-11-standing-and-reputation.md) | Section-3 stage 11: Standing and reputation |
-| [stage-12-profit-and-repeatability.md](./stage-12-profit-and-repeatability.md) | Section-3 stage 12: Profit and repeatability |
-| [stage-13-invariants-guard-paths-and-365-day-durability.md](./stage-13-invariants-guard-paths-and-365-day-durability.md) | Section-3 stage 13: Invariants, guard paths and 365-day durability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, exact fixes, positive/negative regressions, now-fixed items |
-| [verification.md](./verification.md) | Verification matrix, verdict reconciliation, runtime status |
+## Findings and verification
 
-## Findings summary
-
-| ID | Severity | Status | Finding |
-|---|---|---|---|
-| H-1 | High | OPEN | No named adjuster person exists; the service descriptor is not a provider identity |
-| M-1 | Medium | OPEN | Prompt’s CLAIM_LATE code is emitted as INSURANCE_CLAIM_LATE on the notice |
-| M-2 | Medium | OPEN | 60-day appeal window is anchored on the denial day, not the reported loss day |
-
-## Now-fixed (no longer reproducing)
-
-none
-
-## Scope
-
-Adjuster relationship and claim systems; the full crop-insurance program, premium subsidies and other specialists are out of scope.
+- [Ranked open findings, resolved items and regression scenarios](findings-and-fixes.md)
+- [Source-read verification record](verification.md)

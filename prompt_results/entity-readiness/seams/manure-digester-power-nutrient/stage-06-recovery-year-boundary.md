@@ -17,3 +17,7 @@
 **Evidence labels.** All source lines are **source-verified**; `lat.md/enterprise-economics.md:59-71`, `lat.md/scoring.md:9-27` and `lat.md/crops.md#Nutrients and fertilizer` are **committed-artifact** design context; no **runtime-probed** evidence exists for this seam in this re-run.
 
 Runtime **not re-probed**; technical support and economics reported separately.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **recovery year boundary**, the current source is fully functional at the source-wiring level: `engine/diversified-enterprises.ts#DIGESTATE_HANDLING_COST_CENTS_PER_KG/#applyDigestate`, `engine/waste-system.ts#pollutionRiderPremiumCents`, `engine/market-system.ts#byproductSaleGate`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`. The entity-level caveat (CLN-01 (Overdraft distress fee compounds nightly) SM-03 (Advertised NAV delta does not match `computeNav`)) is covered in `findings-and-fixes.md` and does not change this stage's wiring. No runtime provider or full test suite was run.

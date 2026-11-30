@@ -13,3 +13,7 @@
 | Repeatable | PASS | second install is a specific rejection, not a doubled grid |
 
 **Trace:** `invokeTool` → `install_tile` (`:1045-1150`) → `validateTileSystem` (`tile-drainage.ts:93`) → `installTile` (`:154`) → `postLedgerEntry` once → `assertStateInvariants`. **Evidence class:** `source-verified`. No runtime probe.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

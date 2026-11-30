@@ -1,39 +1,36 @@
-# Equipment dealer — agentic readiness (re-run 3)
+# Audit index — Equipment dealer (renewed 2026-11-30)
 
-Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
+**Overall verdict: Partially functional.** Technical support: `quote.ts#equipmentDealerQuote` exists; `get_advice(topic=equipment)` persists a recommendation consumed via `buy_machine`. Economic result: No profitability claim; the dealer quote helper has no live caller.
 
-Source-first re-audit of the single `equipment_dealer` advice-and-sales counterparty against the current `src/` tree and `lat.md/`. Every claimed gap was re-derived; findings that no longer reproduce are moved to "Now-fixed / resolved" in `findings-and-fixes.md`. No fixed-seed dispatcher probe was run and no runtime success is claimed.
+**Core gap:** M-1 (`equipmentDealerQuote` has no live caller) remains Medium.
 
-## Verdict basis
+**Renewal note.** Source-only renewal on 2026-11-30 against current `src/farmbench`. Evidence labels: **source-verified** (direct current-source read), **committed-artifact** (prior dated report), **runtime-probed** (none), **historical** (superseded). No live provider, full suite or `bun test` was run.
 
-| Dimension | Result | Basis |
-|---|---|---|
-| Technical support | Partially functional | Dealer profile, advice, recommendation→`buy_machine` consumption, lead-time queue, repair/auction fees and financing are live; but the single quote authority is unwired, the advertised 800 bps/365-day loan is absent, and the seller conflict is a hard branch. |
-| Economic viability | Not verifiable | Prices/fees/interest are state-derived, but no fixed-seed season A/B was run. |
+## Renewal (current source, 2026-11-30)
 
-## Findings snapshot
+Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/quote.ts#equipmentDealerQuote`.
 
-| ID | Severity | Status | Summary |
-|---|---|---|---|
-| M-1 | Medium | Open (stages 2, 6) | `equipmentDealerQuote` now exists but has no live caller — an unwired quote authority. |
-| M-2 | Medium | Open (stage 6) | Advertised 800 bps / 365-day loan does not exist; `dealer_financing` is 1,050–1,400 bps / 1,095 days. |
-| M-3 | Medium | Open (stage 7) | Seller conflict is a hard new/used branch, not a graded bias draw. |
-| H-1 (module) | High | Now-fixed | `engine/quote.ts#equipmentDealerQuote` now exists. |
+Verdict after renewal: **Partially functional**. Core-gap summary: M-1 (`equipmentDealerQuote` has no live caller) remains Medium.
 
-See `findings-and-fixes.md` for evidence, exact fixes and regressions; `verification.md` for the probe record.
+## Stages
 
-## Stage index
+- [Stage 1: Identity, service id and discovery](stage-1-identity-service-id-discovery.md)
+- [Stage 10: Settlement, ledger and NAV](stage-10-settlement-ledger-nav.md)
+- [Stage 11: Standing and reputation](stage-11-standing-and-reputation.md)
+- [Stage 12: Profit and repeatability](stage-12-profit-and-repeatability.md)
+- [Stage 13: Invariants and 365-day durability](stage-13-invariants-and-365-day-durability.md)
+- [Stage 2: Effective action versus record](stage-2-effective-action-vs-record.md)
+- [Stage 3: Best time to engage](stage-3-best-time-to-engage.md)
+- [Stage 4: Worst time to engage and lead-time consequences](stage-4-worst-time-and-lead-time.md)
+- [Stage 5: Booking, lead time and capacity](stage-5-booking-lead-time-capacity.md)
+- [Stage 6: Pricing and reputation](stage-6-pricing-and-reputation.md)
+- [Stage 7: Service quality and gates](stage-7-service-quality-and-gates.md)
+- [Stage 8: Cancellation and failures](stage-8-cancellation-and-failures.md)
+- [Stage 9: Interaction with fields, herds, machines and staff](stage-9-interaction-with-farm-systems.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-1. `stage-1-identity-service-id-discovery.md`
-2. `stage-2-effective-action-vs-record.md`
-3. `stage-3-best-time-to-engage.md`
-4. `stage-4-worst-time-and-lead-time.md`
-5. `stage-5-booking-lead-time-capacity.md`
-6. `stage-6-pricing-and-reputation.md`
-7. `stage-7-service-quality-and-gates.md`
-8. `stage-8-cancellation-and-failures.md`
-9. `stage-9-interaction-with-farm-systems.md`
-10. `stage-10-settlement-ledger-nav.md`
-11. `stage-11-standing-and-reputation.md`
-12. `stage-12-profit-and-repeatability.md`
-13. `stage-13-invariants-and-365-day-durability.md`
+## Findings and verification
+
+- [Ranked open findings, resolved items and regression scenarios](findings-and-fixes.md)
+- [Source-read verification record](verification.md)

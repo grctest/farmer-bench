@@ -85,3 +85,13 @@ Keep scope on the single `auto_feeder` asset and the rule it serves. Audit herds
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/automation/auto-feeder/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` is exported and live through `src/farmbench/tools/registry/operations.ts`; `src/farmbench/engine/automation-assets.ts#useAutomationAsset` is called by `src/farmbench/engine/automation.ts` and wears condition each Night.
+Changed files: `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation-effects.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/tools/registry/operations.ts`.
+Resolved (verified in current source; do not re-report as open):
+- The stale "no resale/liquidation path for automation capital" finding (A-F3) is resolved by the live `sell_automation_asset` handler.
+- The stale "condition never decays" finding is resolved: `useAutomationAsset` decrements condition and worn assets stop being returned by `assetForRule`.
+- The worn-out alert now names `service_automation` as the enabling tool, and provider schemas are generated closed objects, not empty.
+Remaining caveat: AF-03 (`applied` counts no-op notes as applied) and AF-04 (unbound feeder targets every herd) are still open. No runtime probe was performed.

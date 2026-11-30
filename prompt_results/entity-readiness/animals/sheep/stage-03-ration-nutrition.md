@@ -12,3 +12,7 @@
 | Water intake / switch penalty | source-verified | `livestock-ration.ts:783-842`, `:380` |
 
 No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 3 — Ration and nutrition (copper trap)** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `buyLivestock`, `SPECIES_RATIONS`, `evaluateRation`, `observe-alerts.ts` copper domain alert, `BREEDING_WINDOWS`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `assertStateInvariants`. Mostly functional: SH-01 leaves sheep-mineral as an optional substitute, not a required line. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

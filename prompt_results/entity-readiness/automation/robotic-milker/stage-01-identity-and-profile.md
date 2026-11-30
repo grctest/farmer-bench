@@ -22,3 +22,7 @@ Verified current: `robotic_milker` is a profile-derived capital asset (18,000,00
 
 - RM-04 (Low): cite the leaf owner `automation-profiles.ts`.
 - Now-fixed: all numbers are profile-derived.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 1 — Identity and profile (robotic milker, rerun3)** is **fully functional** against current source. Live symbols for this path include `AUTOMATION_RULE_KINDS`, `set_automation`, `runNightAutomations`, `assetForRule`, `useAutomationAsset`, `automation-effects.ts#autoMilking`, `dairy-operations.ts#milkAndBlock`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

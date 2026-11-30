@@ -30,3 +30,7 @@ Verdict: **Partial**. Catalog/state-derived terms are live; the prompt-cited 15/
 
 ## Findings raised here
 CI-01 (Medium, source-verified, open): the two deadline tables coexist; the prompt's "terms" citation is stale and an internal caller that omits `deadlines` would silently get 15/137/200.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. CI-01 stale prompt deadlines; CI-02 fraud fine skipped when cash short; CI-03 economics; CI-04 standing-neutral. Post-remediation context:  Current authoritative symbols: `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

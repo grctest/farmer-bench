@@ -30,3 +30,7 @@ One indemnity posts via `claimPayoutCents` with coinsurance and deductible appli
 ## Finding
 
 - **INS-01 (High):** derive `lossDay` from `resolveNonCropLoss`'s evidence (incident `openedYearIndex/openedDay`, event `startTick`, or asset purchase day) instead of accepting a caller value. Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: INS-01 resolved — claim notice day derives from persisted `claimLossDay`. Current symbols: `claimNoticeMet`, `noticedLossDay`, `underwriterInspection` (0 callers), `indemnityCentsFromPolicy`. Historical stage analysis above is retained.

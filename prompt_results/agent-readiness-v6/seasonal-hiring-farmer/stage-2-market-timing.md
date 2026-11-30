@@ -16,3 +16,8 @@
 `invokeTool` → `laborToolEntries` → hire handler selects a seeded candidate by `index`, applies `hireSurgeMultiplier` and `hiringCostCents`, posts the cost to the ledger, and guards duplicate ids/headcount with cash rollback on failure. Skill is capped to the selected week's ceiling, but reliability and no-show probability are accepted from the caller and only range-checked (`:512-534`), while the desperation premium applies only below reliability 0.85 (`:569`). An agent can therefore declare 0.98 reliability and 0 no-show at base cost — H-02 (High). Omitting the fields binds the seeded candidate, but supplying them defeats the trade-off.
 
 Finding link: [H-02](../findings-and-fixes.md#h-02--reliability-and-no-show-odds-are-caller-authored-without-a-market-ceiling).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) H-02 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
+Changed files: `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/labour-compliance.ts`. Historical stage analysis above is retained; no runtime probe was run.

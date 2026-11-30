@@ -17,3 +17,7 @@ The agent must see wind direction, field locations and a hail threat before an e
 ## How to fix
 
 Add `get_hail_outlook` publishing per-field swath intensity and predicted damage from wind/geometry; add `get_climate` to fallback JSON.
+
+## Renewal (current source)
+
+Stage is partly functional: wind, field centroid and `hailDamagePct` are published, and `observe-alerts.ts:1029-1034` emits a hail-damage alert with an enabling tool (former H-04 resolved). No pre-event `get_hail_outlook` exists (F4).

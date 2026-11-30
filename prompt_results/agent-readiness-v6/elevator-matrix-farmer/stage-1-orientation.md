@@ -17,3 +17,7 @@
 ## Complete trace
 
 Read tools expose lot moisture/grade, buyer alternatives, queue state, freight and enabling tools. `get_elevator_matrix` uses engine basis/premium (`logistics.ts:494-495`) rather than caller marks. No finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`. Historical stage analysis above is retained; no runtime probe was run.

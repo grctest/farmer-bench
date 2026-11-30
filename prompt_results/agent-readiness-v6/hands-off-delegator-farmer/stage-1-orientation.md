@@ -15,3 +15,8 @@
 `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → the six reads expose supervisors, direct reports, task status, review backlog, quality/reliability, spend authority and owner capacity. `orgChart` derives from persisted hierarchy, so reads do not imply a hierarchy the state lacks, and write-side tools unlock only after a real hire. `noticeEnablingTool` and `buildObservation` carry actionable alerts. `get_delegation_status` is registered exactly once (`delegation.ts:330`); the shadow filter at `registry.ts:200` (D-03) is vestigial, not a second entry.
 
 Finding link: [D-03](../findings-and-fixes.md#d-03--vestigial-shadow-filter-for-get_delegation_status).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) D-03 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`.
+Changed files: `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/facade.ts`. Historical stage analysis above is retained; no runtime probe was run.

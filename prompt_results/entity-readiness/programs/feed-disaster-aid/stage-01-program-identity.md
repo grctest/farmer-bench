@@ -13,3 +13,7 @@
 | Repeatable | NOT PROBED | — |
 
 **Doc check (committed-artifact).** `lat.md/information-programs.md:29` describes event-linked feed/grazing aid with current-event checks, 30-day notice, document validation, pools and a 45-day lag; this matches `claim_disaster_aid` but not the `apply_grant` path (FD-01). Runtime **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **program identity**, the current source is fully functional at the source-wiring level: `engine/programs.ts#evaluateExtendedProgram/#apply_grant`, `tools/registry/disaster-aid.ts#disasterAidDedupeKey`, `engine/events.ts#activeHazardCount`, `engine/credit.ts#emergencyMicroDistressReason`, `engine/finance/transfers-night.ts#grantReceiptsNight`. The entity-level caveat (FD-01 (`apply_grant` is a second, ungated feed-aid authority) FD-02/FD-03 (Self-attested loss and misreported status readout)) is covered in `findings-and-fixes.md` and does not change this stage's wiring. No runtime provider or full test suite was run.

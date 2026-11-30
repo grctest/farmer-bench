@@ -1,15 +1,18 @@
-# Findings and fixes — Reputation-as-collateral farmer
+# Findings and fixes — the reputation-as-collateral farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived from current source at commit `b170effb` (2026-11-28). No earlier v6 folder existed for this persona; there are no prior finding IDs to re-status. Regression scenarios are **proposed, not executed**. Evidence is **source-verified** unless labelled otherwise.
+Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. Regression scenarios are proposed, not executed. No fix was applied.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| REP-01 | Medium | 3 | `requestConsultation` discounts only the vet fee: `specialistId === 'vet' ? reputationServiceFeeMultiplier(...) : 1` (consultation.ts:391-396). Yet `manage_consultation status` publishes `nutritionistStanding.price/terms` and `cropConsultantStanding.price/terms` (registry/consultation.ts:210-212), so an agent building nutritionist/agronomist standing sees a multiplier that never reduces cash. `contractorRate` (commercial-helpers.ts:16-29) is also reputation-blind; reputation only adjusts contractor *capacity* (contractor-capacity.ts:483). | src/farmbench/engine/consultation.ts#requestConsultation:389-403; src/farmbench/tools/registry/consultation.ts:210-212; src/farmbench/engine/commercial-helpers.ts#contractorRate:16 | source-verified | Apply `reputationServiceFeeMultiplier(getReputationScore(state, specialistId))` for nutritionist and agronomist bookings (and fold contractor reputation into `contractorRate`), or change the status readouts to label those multipliers advisory-only rather than payable terms. | Build nutritionist standing to 90, book a consult; assert fee `< SPECIALISTS.nutritionist.costCents` and that the published multiplier equals the applied multiplier. | Book with neutral standing (50); assert fee exactly equals the published base fee and multiplier 1, with no hidden discount. |
+## Resolved since the prior audit
 
-## Re-statused claims
+- **None.** No prior v6 folder existed; no claim removed as resolved. `counterpartyReputationMultipliers`, `buyerStandingBlock`, `regulatorComplianceFactor` and `recordDefaultReputation` are live; `regulatorStandingView` (`engine/reputation.ts`) is published in `observe-views.ts`.
 
-- No prior v6 deliverables existed for this persona; no claim removed as resolved. `counterpartyReputationMultipliers`, `buyerStandingBlock`, `regulatorComplianceFactor` and `recordDefaultReputation` all still reproduce as live.
+## Still open
 
-## Now-fixed items
+### REP-01 — Medium — standing multipliers published but not paid out
 
-- None established in this run.
+**source-verified.** `requestConsultation` (`engine/consultation.ts:389-403`) discounts only the vet fee (`specialistId === 'vet' ? reputationServiceFeeMultiplier(...) : 1`), yet `manage_consultation status` (`tools/registry/consultation.ts:210-212`) publishes `nutritionistStanding.price/terms` and `cropConsultantStanding.price/terms`. An agent building nutritionist/agronomist standing sees a multiplier that never reduces cash; `contractorRate` (`engine/commercial-helpers.ts`) is also reputation-blind.
+
+**Fix (exact symbol):** apply `reputationServiceFeeMultiplier` for nutritionist and agronomist bookings in `src/farmbench/engine/consultation.ts#requestConsultation`, or label the status multipliers advisory-only.
+
+**Positive regression:** build nutritionist standing to 90, book a consult; assert fee below base and published multiplier equals applied multiplier; **Negative regression:** book with neutral standing (50); assert fee equals base and multiplier 1.
+

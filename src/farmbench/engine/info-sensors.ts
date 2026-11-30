@@ -98,6 +98,12 @@ const SENSOR_BY_ID: ReadonlyMap<string, SensorDefinition> = new Map(
   SENSOR_CATALOG.map((sensor) => [sensor.id, sensor]),
 );
 
+export function publishedSensorNoiseMultiplier(
+  sensorId: string,
+): number | undefined {
+  return SENSOR_BY_ID.get(sensorId)?.noiseMultiplier;
+}
+
 /** Looks up a catalog sensor or throws for an unknown id. */
 export function sensorDefinition(sensorId: string): SensorDefinition {
   const sensor = SENSOR_BY_ID.get(sensorId);
@@ -111,8 +117,12 @@ export function sensorDefinition(sensorId: string): SensorDefinition {
 export function sensorAppliesToField(
   sensor: SensorDefinition,
   fieldId: string | null,
+  farm?: { readonly fields: readonly { readonly id: string }[] },
 ): boolean {
-  return sensor.coverageAcres === null || fieldId !== null;
+  if (sensor.coverageAcres === null) return true;
+  if (fieldId === null) return false;
+  if (farm === undefined) return true;
+  return farm.fields.some((field) => field.id === fieldId);
 }
 
 /** Builds a bounded installed-sensor record from a catalog definition. */
@@ -121,10 +131,11 @@ export function createInstalledSensor(input: {
   readonly sensorId: string;
   readonly fieldId: string | null;
   readonly installedAt: InfoDate;
+  readonly farm?: { readonly fields: readonly { readonly id: string }[] };
 }): InstalledSensor {
   const sensor = sensorDefinition(input.sensorId);
-  if (!sensorAppliesToField(sensor, input.fieldId)) {
-    throw new RangeError(`${sensor.id} requires a field assignment`);
+  if (!sensorAppliesToField(sensor, input.fieldId, input.farm)) {
+    throw new RangeError(`${sensor.id} requires a valid field assignment`);
   }
   const expires = addInfoDays(input.installedAt, sensor.lifetimeDays);
   return {
@@ -157,6 +168,19 @@ export function activeSensors(
   );
 }
 
+export function duplicateActiveSensor(
+  sensors: readonly InstalledSensor[] | undefined,
+  sensorId: string,
+  fieldId: string | null,
+  current: InfoDate,
+): InstalledSensor | undefined {
+  return activeSensors(sensors, current).find(
+    (sensor) =>
+      sensor.sensorId === sensorId &&
+      (sensor.coverageAcres === null || sensor.fieldId === fieldId),
+  );
+}
+
 /** Returns the combined noise multiplier from sensors of the supplied kinds. */
 export function sensorNoiseMultiplier(
   sensors: readonly InstalledSensor[] | undefined,
@@ -165,9 +189,13 @@ export function sensorNoiseMultiplier(
   current: InfoDate,
 ): number {
   let multiplier = 1;
+  const seen = new Set<string>();
   for (const sensor of activeSensors(sensors, current)) {
     if (!kinds.includes(sensor.kind)) continue;
     if (sensor.fieldId !== null && sensor.fieldId !== fieldId) continue;
+    const key = `${sensor.sensorId}:${sensor.fieldId ?? '*'}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     multiplier *= sensor.noiseMultiplier;
   }
   return Math.max(0.15, Math.min(1, multiplier));
@@ -178,7 +206,9 @@ export function sensorKindsForFocus(
   focus: ScoutingFocus,
 ): readonly SensorKind[] {
   if (focus === 'nutrient') return ['soil_probe'];
-  if (focus === 'moisture') return ['weather_station', 'soil_probe'];
+  if (focus === 'moisture') {
+    return ['weather_station', 'soil_probe', 'field_sensor'];
+  }
   if (focus === 'pest' || focus === 'weed' || focus === 'stand') {
     return ['field_sensor'];
   }
@@ -224,6 +254,7 @@ export function marketSensorMultiplier(
 export function sensorResidualCents(kind: string): number {
   const catalogId: Record<string, string> = {
     soil_moisture: 'rain_gauge',
+    field_sensor: 'rain_gauge',
     soil_probe: 'soil_moisture_probe',
     weather_station: 'farm_weather_station',
     yield_monitor: 'yield_monitor',

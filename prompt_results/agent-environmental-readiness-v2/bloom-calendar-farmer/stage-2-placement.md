@@ -15,3 +15,7 @@ No open finding specific to placement. One reachability nuance: `BLOOM_CROPS` in
 ## How to fix
 
 No placement fix required; resolve F1 (stage 4) to make the bloom→cut→blackout pairing reachable for cash-crop bloom sources.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: `near_bloom` + `bloomBonusForField` reach honey gain. Works. Governing symbols re-verified in `src/`: `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`, `stageForStandGdd`. Leading caveat: [Medium] mowing a blooming cash crop cannot stamp the nectar blackout and the calendar uses flat 30-day months.

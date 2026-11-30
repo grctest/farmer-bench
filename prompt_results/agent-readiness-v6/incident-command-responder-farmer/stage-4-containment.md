@@ -26,3 +26,7 @@
 - **Ledger / NAV:** one `losses` debit and balancing `cash` credit; no second recovery mint.
 - **Source symbols:** `emergency-response.ts#incidentContainmentRate:538`, `#advanceIncidentsNight:451`, `#incidentContainmentFraction:161`; `labor-system.ts:689`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries`, `scoreEventResponse`. Historical stage analysis above is retained.

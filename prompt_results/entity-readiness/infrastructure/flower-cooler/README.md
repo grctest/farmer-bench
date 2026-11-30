@@ -1,4 +1,9 @@
 # Entity readiness audit — flower cooler (`flower_cooler`)
+## Renewal verdict (current source, 2026-11-30)
+
+**Overall: Partially functional.** Core gap: F-C1 — F-C1 [Critical] cooler engine assets are unreachable — no build tool or opening instance; F-C3 — F-C3 [Medium] sale/grading tools still do not require a working cooler; F-C4 — F-C4 [Medium] no operating/energy cost posted on live ticks; F-C5 — F-C5 [Medium] nightly decay reads stamped lot values, not live cooler condition; F-C6 — F-C6 [Medium] economic viability not established
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Overall verdict
 

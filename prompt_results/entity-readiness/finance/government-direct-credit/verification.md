@@ -18,3 +18,7 @@ Direct reads of current `src/farmbench/**` and permitted `lat.md/**` docs on 202
 ## Limits
 
 Source-derived arithmetic establishes the duplicate-disbursement defect, the advisory-only fallback and the horizon impossibility, but cannot prove that a dispatcher path succeeds. Economic viability is therefore **not verifiable** here. No prior pack existed at this path, so there are no now-fixed items.
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: `src/farmbench/engine/credit.ts#lenderStandingTermFactor`. The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Partially functional** — GOV-01 duplicate approved request still stacks a loan (money-mint risk); GOV-02..05 remain.

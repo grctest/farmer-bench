@@ -1316,6 +1316,7 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
                 settledValueFactor: (
                   lot as { settledValueFactor?: number | null }
                 ).settledValueFactor,
+                stateDerivedValueFactor: true,
               }
             : {}),
           ...(typeof (lot as { qualityIndex?: unknown }).qualityIndex ===

@@ -1,6 +1,9 @@
 # Audit pack — field history and rotation memory (`field-rotation-history`)
+## Renewal verdict (current source, 2026-11-30)
 
-Source-only re-run against CURRENT `src/` and `lat.md/`. No dispatcher probe, no `bun test`, no `bun run check`, no live model provider. Evidence classes: **source-verified** (direct read this session), **committed-artifact** (catalog JSON / README / CHANGELOG read from disk — dated evidence, not proof of runtime), **historical** (prior dated audit packs), **runtime-probed** (none in this pack — no operator authorization). Fixed frame for orientation only: catalog opening `yearIndex:0, day:1`, four phases, 365-day horizon. No seed/ruleset was probed, so no runtime success is claimed.
+**Overall: Partially functional.** Core gap: F-04 — Per-zone rotation memory is mirrored only at zone creation; harvest never refreshes `field; F-06 — Per-zone series lack invariant/dedup coverage; dedicated dedup helpers remain unwired [Low
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Overall verdict
 

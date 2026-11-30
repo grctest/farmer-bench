@@ -1,42 +1,29 @@
-# Entity readiness — Lady beetle (`lady_beetle`)
+# Lady beetle (`lady_beetle`) — agentic readiness (renewed 2026-11-30)
 
-Re-run against current `src/` and `lat.md/`. Evidence: **source-verified**, **committed-artifact**, **runtime-probed** (none authorized), **historical** (stale claims only in resolved section).
+Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
 
-## Verdict
+Renewed source-first analysis against the current `src/` tree (2026-11-30). The release, cap, floor, live suppression seam, expiry, provenance, duplicate guard and scouting view are all source-live. One disclosure finding remains: the 1,800c price is per acre and the tool result does not state that basis.
 
-**Partially functional.** The biological control is simulated end to end: profile, per-acre priced release, six-release cap, live suppression into harvest quality, deterministic expiry, observation and settlement are present. Four Low gaps remain: B-F1 (flat "1,800¢" in the prompt vs per-acre engine price, though disclosed in the catalog), B-F2 (release tool cannot select an explicit input lot), B-F3 (`MIN_SUPPRESSION` private), B-F4 (`lat.md` names the scouting helper as the settlement helper). The stale "dead live path / `beneficialFieldFactor` only read-only" claim does **not** reproduce.
+## Verdict basis
 
-- **Technical support:** supported with four Low gaps.
-- **Economic viability:** **not verifiable** from source alone (1,800¢/ acre charge, 30-day window; no authorized fixed-seed run).
+| Dimension | Result | Basis |
+|---|---|---|
+| Technical support | Partially functional | Priced bounded release, six-release cap, MIN_SUPPRESSION floor, crop-aware settlement path, provenance and same-day duplicate guard are all live; a per-acre price-basis disclosure gap remains. |
+| Economic viability | Not verifiable | No fixed-seed 365-day entity-season P&L was run; profitability cannot be inferred from a scripted reference or one seed. |
 
-## Persona and evidence frame
+## Findings snapshot
 
-- Seed `'farmbench'` default; horizon 365 days / 1 crop year; second season described, not re-run.
-- Opening: soybean field with `soybean_aphid` pressure, cash ≥ 1,800¢/acre.
-- Ruleset: release chosen instead of a spray; ruleset default. Runtime **not re-probed**.
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| B-F1 | Medium | Open (stage 2) | Published 1,800c price is per acre but the tool result omits the basis |
+| B-F2 | — | **Resolved since prior audit** | Public release tool could not select a specific lot — closed by `tools/registry/field-work.ts#release_beneficials:1457-1484`. |
+| B-F3 | — | **Resolved since prior audit** | `MIN_SUPPRESSION` was module-private — closed by `engine/beneficials.ts#MIN_SUPPRESSION:66`. |
+| B-F4 | — | **Resolved since prior audit** | Doc named the scouting helper as the settlement helper — closed by `engine/agronomy.ts#fieldPestSuppression:509 → #cropRelevantBeneficialSuppression:521`. |
+| BEN-09/BEN-10 | — | **Resolved since prior audit** | Missing release id / duplicate release charged again — closed by `tools/registry/field-work.ts#release_beneficials:1458-1477`. |
+| BEN-07 | — | **Resolved since prior audit** | Provenance never exposed — closed by `tools/registry/field-work.ts#release_beneficials:1499`. |
 
 ## Stage index
 
-| Stage | Document | Gate result |
-| --- | --- | --- |
-| 1 Identity and profile | [stage-01](stage-01-identity-and-profile.md) | Pass with gap B-F3 |
-| 2 Release action and cost | [stage-02](stage-02-release-action-and-cost.md) | Pass with gaps B-F1, B-F2 |
-| 3 Suppression math and live seam | [stage-03](stage-03-suppression-math-and-live-seam.md) | Pass with gap B-F4 |
-| 4 Pest interaction | [stage-04](stage-04-pest-interaction.md) | Pass |
-| 5 Expiry and repeatability | [stage-05](stage-05-expiry-and-repeatability.md) | Pass |
-| 6 Observation and alerts | [stage-06](stage-06-observation-and-alerts.md) | Pass |
-| 7 Failure modes and recovery | [stage-07](stage-07-failure-modes-and-recovery.md) | Pass |
-| 8 Profit, invariants, repeatability | [stage-08](stage-08-profit-invariants-and-repeatability.md) | Technical pass; economics not verifiable |
-| Findings | [findings-and-fixes](findings-and-fixes.md) | 4 current, 4 resolved |
-| Verification | [verification](verification.md) | — |
+`stage-01-identity-and-profile.md`, `stage-02-release-action-and-cost.md`, `stage-03-suppression-math-and-live-seam.md`, `stage-04-pest-interaction.md`, `stage-05-expiry-and-repeatability.md`, `stage-06-observation-and-alerts.md`, `stage-07-failure-modes-and-recovery.md`, `stage-08-profit-invariants-and-repeatability.md`
 
-## Current findings at a glance
-
-| ID | Severity | Title |
-| --- | --- | --- |
-| B-F1 | Medium | Published 1,800¢ price is per-acre, not a flat release cost |
-| B-F2 | Low | Public release tool cannot select a specific input lot |
-| B-F3 | Low | `MIN_SUPPRESSION` floor not exported |
-| B-F4 | Low | `lat.md` names the scouting helper as the settlement helper |
-
-Resolved: stale "beneficialFieldFactor read-only / dead live path" claim; empty-schema claim; hidden-release claim; remediation history. See `findings-and-fixes.md`.
+See `findings-and-fixes.md` and `verification.md` for the full source-verified trace.

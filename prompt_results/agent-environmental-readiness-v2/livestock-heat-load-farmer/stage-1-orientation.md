@@ -17,3 +17,7 @@
 ## How to fix
 
 - Extract a shared `herdWeatherFor(state, context)` returning `weatherForRunDay`, and call it from `foundation.ts:221,246` and `observe-views.ts`.
+
+## Renewal (current source)
+
+Stage is fully functional: `get_herd_status` (`tools/registry/foundation.ts:84,219,245`) now uses `weatherForStateRead` with the run seed/climate, matching the tick (`livestock.ts:377-386`) and observation (`observe-views.ts:2144`). Former H1 is resolved; thermal bands and notices are published.

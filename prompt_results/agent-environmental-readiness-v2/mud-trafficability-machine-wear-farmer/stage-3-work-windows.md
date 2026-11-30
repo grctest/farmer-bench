@@ -19,3 +19,7 @@ Fold `!trafficable` into the spray verdict and reasons; update the doc claim.
 ## Evidence
 
 [S] `src/farmbench/engine/work-windows.ts:124-202`, `src/farmbench/tools/registry/field-work.ts:148-173`, `lat.md/weather.md#Work windows`. [R] Node TS-strip probe of `assessWorkWindow(state, false)`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Partially fixed (`F-03`)** against current source: stage 'Work windows'. Governing symbols re-verified in `src/`: `workWindowOperationForOrder`, `COLD_WEAR_MULTIPLIER`, `coverFractionForField`. Leading caveat: [High] `createWorkOrder` still maps only spray/harvest and the scheduler gates on the cached boolean.

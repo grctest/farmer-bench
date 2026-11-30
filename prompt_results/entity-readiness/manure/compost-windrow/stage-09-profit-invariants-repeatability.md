@@ -13,3 +13,7 @@
 **Trace:** feedstock → windrow → cure → soil amendment → ledger → NAV → year boundary. No profitability claim from a scripted reference or one seed; labour economics are not charged (M-07).
 
 **Findings:** [M-07](../findings-and-fixes.md), [M-04](../findings-and-fixes.md), [M-05](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — M-05/M-06 hardcoded caps and stale table premise**. Current authority/authorities: `scoring.ts#computeNav`, `no fixed-seed facility margin`. No dispatcher probe, live provider, `bun test` or full suite was run.

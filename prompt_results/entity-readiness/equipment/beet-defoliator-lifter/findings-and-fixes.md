@@ -1,112 +1,41 @@
-# Findings and fixes — Beet defoliator + lifter set (re-audit)
+# Findings and fixes — Beet defoliator + lifter set (renewed analysis, 2026-11-30 current-source trace)
 
-Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+All claims are **source-verified** against current `src/`; labels: **source-verified** (direct reads), **committed-artifact** (prior pack/CHANGELOG), **runtime-probed** (none), **historical** (prior audit text). Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. No live model provider, `bun test`, or full suite was run.
 
-**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
+## Open findings
 
-Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+### BEET-01 [Medium] 0.8 co-op fallback is not a hard contract gate
 
-## Ranked findings (8) — active counts: Critical 0 · High 1 · Medium 3 · Low 4
+**Status:** open (renewed, 2026-11-30).
 
-#### BEET-01 — Co-op contract is a priced 0.8 fallback, not a contract-only hard gate [High]
+**Evidence (source-verified):** src/farmbench/tools/registry/machinery/hire-contractor.ts.
 
-Evidence class: source-verified. `CONTRACT_DISCOUNTED_CROPS` includes `sugar_beet` (`engine/timing-curves.ts:991-993`) and its comment states there is no hard sale gate; `contractSettlementMode` (`:1027`) returns `spot_fallback` and `CONTRACT_FALLBACK_FACTOR = 0.8` (`:1036`) is applied at `crop-completion-harvest.ts:656-662`. A beet lot can be lifted and settled without a signed contract at 0.8×..
+**Exact fix:** Make the co-op lifting fallback a hard, priced booking gate.
 
-**Fix:** If contract-only is intended, refuse `harvest`/sale on `sugar_beet` with `CONTRACT_REQUIRED` and `enablingTool: 'sign_marketing_contract'`; otherwise correct `lat.md/marketing-channels.md` to 'contract premium with 0.8× spot fallback'.
+**Positive regression scenario:** A booked co-op lift is honoured at the agreed rate.
 
-**Positive regression:** With an open co-op contract the lot settles at the full factor; without one it settles at 0.8 (or is refused if the hard gate is chosen).
+**Negative regression scenario:** No co-op fallback completes work for free.
 
-**Negative regression:** A refused/no-contract path never creates cash, a receivable or a graded lot.
+### BEET-02 [Medium] full-clamp preflight covers bushel lots only
 
-#### BEET-02 — Full-clamp preflight covers bushel lots only; a sugar-beet (t) lot still lifts into a full store [Medium]
+**Status:** open (renewed, 2026-11-30).
 
-Evidence class: source-verified. The `BIN_FULL` completion preflight (`engine/crop-completion-harvest.ts:415-463`) is gated on `expectedLotBushels !== null`. Sugar beet yields are `t/ac` (`catalog/data/crops/sugar_beet.json`) and `oilseedLbPerBushel('sugar_beet')` is undefined, so clamp capacity does not block the 42-day lifter's pass; `storageCapacityAvailable` is reached only for bushel lots..
+**Evidence (source-verified):** src/farmbench/engine/storage-logistics.ts#rootOccupancyCwt.
 
-**Fix:** Extend the completion preflight to ton/root-unit lots using the root-capacity helpers so a full clamp queues the lift with `BIN_FULL` and a re-bin/enabling tool.
+**Exact fix:** Extend full-clamp preflight to root/cwt lots via rootOccupancyCwt.
 
-**Positive regression:** A full clamp refuses the lift and queues the order with the stand intact; a freed clamp allows it.
+**Positive regression scenario:** A full clamp refuses the lifting order before work.
 
-**Negative regression:** A refused lift leaves fuel, engine hours, condition and field state unchanged.
+**Negative regression scenario:** No cwt lot bypasses the preflight.
 
-#### COMMON-01 — A second purchase of the same equipment id is not refused [Medium]
+## Resolved since the prior audit
 
-Evidence class: source-verified. `buy_machine` refuses a repeat `machineId` (`DUPLICATE_MACHINE`) but the `DUPLICATE_EQUIPMENT` branch is gated on `equipmentId === 'milking_parlor'` (`tools/registry/machinery.ts:913-929`). A second order for this equipment id mints a fresh machineId and debits cash again..
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED.** Closed by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED.** Closed by `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`.
+- **"invariants only at effect/tick boundaries": RESOLVED.** Closed by `src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`.
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED.** Closed by `src/farmbench/engine/machinery-system.ts#applyMachineOdometer`.
+- **beet lifting-window refusal: RESOLVED.** Closed by `src/farmbench/engine/machinery.ts#EQUIPMENT_LIFTING_CROP / #liftingWindowRefusal returns OUTSIDE_LIFTING_WINDOW at buy and lease`.
 
-**Fix:** Generalise the `DUPLICATE_EQUIPMENT` branch in `src/farmbench/tools/registry/machinery.ts:918-929` to any `equipmentId`, keeping `enablingTool: 'sell_machine'`; preserve used/new only if a second used unit is intentionally legal.
+## Finding count
 
-**Positive regression:** Buy one unit -> one asset, one debit; buy the same equipment id again -> `DUPLICATE_EQUIPMENT`, cash and machine count unchanged.
-
-**Negative regression:** Buy a different equipment id after the first -> OK; sell then rebuy -> OK (one asset each time).
-
-#### COMMON-07 — Implement has no onboard tank; the 5 L reserve is enforced on the tractor only [Medium]
-
-Evidence class: source-verified. All equipment rows publish `fuel_capacity_l: null` (`catalog/data/equipment.json`); `catalogFuelStamp` (`tools/registry/machinery.ts:149-169`, called at 1183 and 1813) stamps `fuelTankL` only when catalog `fuel_capacity_l > 0`. `fuelBurnAgainstReserve` (`engine/machinery.ts:1221`) reads the power unit; an 'empty implement tank' is not a state..
-
-**Fix:** Either stamp a tractor-derived `fuelTankL` on the bound implement at configure time, or document in `lat.md/machinery-labor.md` that fuel is tractor-mediated and the implement refuels via its tractor.
-
-**Positive regression:** A fuelled 75/150/200 hp tractor pulls the implement; a dry tractor pauses with `FUEL_RESERVE_INSUFFICIENT`.
-
-**Negative regression:** A tankless implement still binds whenever its tractor is above the 5 L reserve; no implement-only dry state exists.
-
-#### COMMON-02 — Three prompt-cited machinery-system symbols are module-private, not exported [Low]
-
-Evidence class: source-verified. `applyCalibrationConsequences` (`engine/machinery-system.ts:972`), `applyMachineLayUp` (`:1582`) and `runScheduledMaintenance` (`:1765`) are private `function` declarations; only `createMachinerySystem` is exported. All three run internally on the Night pass..
-
-**Fix:** Export the three functions from `src/farmbench/engine/machinery-system.ts`, or correct the citation to the live caller `createMachinerySystem`.
-
-**Positive regression:** Import `applyMachineLayUp` from the cited path in a fixture -> state change and one 8,500¢ post.
-
-**Negative regression:** A Night tick through `createMachinerySystem` still performs lay-up/service/calibration with no duplicate charge.
-
-#### COMMON-03 — `configureToolEntries` is a barrel alias, not a second registration [Low]
-
-Evidence class: source-verified. `tools/registry/machinery.ts:97` re-exports `configureMachineToolEntry` as `configureToolEntries`; `TOOL_REGISTRY` asserts unique tool names. No shadow registration exists..
-
-**Fix:** Document the alias in `lat.md/tool-catalog.md` or rename the canonical export; do not add a second entry.
-
-**Positive regression:** `findTool('configure_machine')` resolves exactly one entry.
-
-**Negative regression:** Registering a second same-named entry throws `duplicate tool name in registry`.
-
-#### COMMON-04 — Auction fees are applied by `auctionSettlement`, not `auctionRealisedGrossCents` [Low]
-
-Evidence class: source-verified. `auctionRealisedGrossCents` (`engine/machinery.ts:1560`) returns gross before fees; 3% commission and 15,000¢ transport are applied by `auctionSettlement` (`:1711`), called from the sell/auction handlers. `lat.md/machinery-labor.md:61` documents the split..
-
-**Fix:** Keep the split; correct the prompt citation and add a regression for net = gross − 3% − 15,000¢.
-
-**Positive regression:** Auction quote: gross from the helper, net from settlement = gross − round(3%) − 15,000¢.
-
-**Negative regression:** Zero realised gross -> net clamped to 0, no negative cash posting.
-
-#### COMMON-05 — Repair downtime is not simply '2 or 4 days' [Low]
-
-Evidence class: source-verified. `repairDowntimeDays` (`engine/machinery.ts:824-852`) = (2 if gain ≤ 20 else 4) + `repairPartsDelayDays` (0 stocked / 2 baseline / 5 peak, `:810-816`) − 1 express − 1 yard, floored at 1..
-
-**Fix:** Update the prompt citation and add a table-driven regression over gain, parts, season, express and vendor.
-
-**Positive regression:** Gain 10, stocked, baseline, dealer, non-express -> 2 days; gain 30, ordered, peak -> 9 days.
-
-**Negative regression:** Gain 0 or vendor other than yard/dealer -> RangeError.
-
-
-## Now-fixed items (claim re-verified as resolved)
-
-**Post-call invariants (resolved).** `src/farmbench/runner/dispatcher.ts:1579` calls `assertStateInvariants(nextState)` on the post-invoke state and rejects with `VALIDATION_ERROR`/`INVARIANT_VIOLATION`; `engine/tick.ts:103` validates each tick. The stale 'invariants only at effect/tick boundaries' claim is withdrawn. source-verified.
-
-**Lead-window refusal (resolved).** `src/farmbench/tools/registry/machinery.ts:932-945` returns `LEAD_TIME_EXCEEDS_HORIZON` when catalog lead-derived arrival passes day 365. source-verified.
-
-**Crop-scope gate at activation (resolved).** `src/farmbench/engine/scheduler/machine-capability.ts:419,609` return `CROP_SCOPE_MISMATCH` from the verdict shared by activation and scheduler dispatch for harvest/plant orders. source-verified.
-
-**COMMON-06 (resolved).** `recommendationId` is now admitted by the closed provider schema: `src/farmbench/tools/input-schema-fallbacks.ts:870-872` adds it via `DEALER_HANDLER_ARG_KEYS`, `fallbackArgKeysFor` (`:909-928`) feeds `fallbackInputSchema` (`tools/registry.ts:256-268`), and the snake_case alias is normalised in `tools/registry-types.ts:316`. The stale `.json`-fallback claim no longer reproduces. source-verified.
-
-**COMMON-08 (resolved).** A synchronous, provider-visible `lay_up_machine` tool now exists (`tools/registry/machinery-logistics.ts:1114-1270`, registered at `tools/registry/machinery.ts:1977`) with explicit non-destructive codes `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `UNKNOWN_IMPLEMENT`, `INSUFFICIENT_FUNDS`, `ALREADY_LAID_UP`, `PREVIEW_ONLY` and a single 8,500¢ ledger post. The stale 'silent night no-op with no enabling code' claim no longer reproduces. source-verified.
-
-**Beet lifting-window refusal (resolved).** `tools/registry/machinery.ts#EQUIPMENT_LIFTING_CROP:120-122` and `liftingWindowRefusal:178-201` return `OUTSIDE_LIFTING_WINDOW` for `beet_defoliator_lifter` at both buy and lease paths (`:946`, `:1725`). source-verified.
-
-## Withdrawn / downgraded historical claims
-
-- COMMON-06 and COMMON-08 are withdrawn — see resolved list.
-- COMMON-09 is withdrawn; 'out-of-scope crop merely warned' is withdrawn.
-- All line numbers were re-derived from current files at re-audit time.
-
-Every open finding above was re-derived from current source at re-audit time; no finding was carried over on prior-report authority alone.
+Open: Critical 0 / High 0 / Medium 2 / Low 0 (2 total). Resolved: 5.

@@ -15,3 +15,7 @@
 **Residual EC-02 (source-verified).** No acre-year stacking check prevents the same field from also carrying water-quality/biodiversity records, so the "once per acre-year" economic claim is wider than what the code enforces. Fix and regressions in `findings-and-fixes.md`.
 
 Runtime **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **payment**, the current source is partially functional: `engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState/#ecosystemEvidenceValid/#ecosystemCreditsNavCents`, `engine/certifications.ts#certificationHabitatWorkRecorded`, `tools/registry/advanced-systems.ts`, `engine/scoring.ts#computeNav`. The open item on this stage is EC-01 (No one-enrollment-per-field/season dedupe) EC-02 (No cross-program acre-year stacking gate) EC-03 (Short-term term keeps catalog 10-year permanence). No runtime provider or full test suite was run.

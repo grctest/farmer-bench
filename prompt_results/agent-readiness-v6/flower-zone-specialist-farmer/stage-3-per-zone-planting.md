@@ -15,3 +15,7 @@ Zone-scoped planting parses scope, fans out plant work orders, and validates acr
 **Trace:** `plantZone` → `parseZoneScope` → `planPlantFanout` → bound work orders → scheduler → `applyCropWorkOrderCompletion` → per-zone stand → observation. Flower crops are valid zone crops (`crop-zones.ts` flowerCycle).
 
 **Verdict: supported (ZO-04 reachability qualifier).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `zoneStandPlanterParity` (0 callers), `zone-observability.ts#cutCount/flowerGrade`, `buildZoneAlerts`, `get_zone_detail`. Historical stage analysis above is retained.

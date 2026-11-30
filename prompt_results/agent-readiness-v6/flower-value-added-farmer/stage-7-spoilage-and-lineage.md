@@ -15,3 +15,7 @@ Finished-good lineage now resolves to the raw stem/bunch lot; spoilage is one-ti
 **Trace:** batch → `processedFromLotId` stamped → Night spoilage (guarded) → provenance read resolves raw bunch → sale gate refuses spoiled goods. A spoiled batch cannot be sold twice or haircut twice.
 
 **Verdict: supported (VA-05 resolved; no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `getLotProvenance`, `processValueAddedBatch` (`packaged` arg now passed), `PROCESSING_LINES`, `finishedGoodPriceCentsPerKg`. Historical stage analysis above is retained.

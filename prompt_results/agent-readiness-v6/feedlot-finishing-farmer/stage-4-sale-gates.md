@@ -17,3 +17,7 @@
 - **Observable/recoverable:** specific rejection codes and enabling tools; non-destructive refusals.
 - **Settled/durable / repeatable:** one cash/receivable posting; invariants bound head/value; second batch sale works.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `breedable`, `breedingSpeciesForHerd`, `rationSwitchPenalty`, `herdDiscipline`, `cattlePhaseGainFactor`. Historical stage analysis above is retained.

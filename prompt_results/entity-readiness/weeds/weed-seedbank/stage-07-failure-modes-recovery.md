@@ -13,3 +13,7 @@
 | Repeatable | PASS | deterministic |
 
 **Evidence class:** `source-verified`. No runtime probe.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `beneficials.ts`, `community.ts`, `observe.ts`, `pests.ts`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

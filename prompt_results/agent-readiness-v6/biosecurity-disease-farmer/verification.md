@@ -30,3 +30,7 @@ No fixed-seed public-dispatcher probe was executed (no operator authorization), 
 ## Source drift since the prior deliverable
 
 Re-read 2026-11-29. Changed since prior deliverable: engine/livestock-movements.ts (18:22), engine/livestock-sale-gate.ts (18:24), tools/livestock/registry-livestock-sales.ts (17:45), runner/dispatcher.ts (17:13), engine/observe.ts (17:21), engine/observe-alerts.ts (17:09), core/ids.ts (18:49). BF-03 resolved by these changes; BF-02/BF-04 still reproduce.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`; changed files `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock-health.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

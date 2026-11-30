@@ -21,3 +21,7 @@
 ## How to fix
 
 - Add `outletBlockedSetDay` to `FieldDrainage`, stamp it in `setDrainageBlocked`, and derive the blocked derate from `controlledDrainageRetention` (or a dedicated growing blocked-retention curve) instead of the fixed 0.25 (D-01).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: controlledDrainageRetention is consumed (:282); fixed 0.25 derate (Medium) remains open.

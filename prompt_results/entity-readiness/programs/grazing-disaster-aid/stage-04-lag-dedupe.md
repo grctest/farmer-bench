@@ -15,3 +15,7 @@
 **Caveat (GD-01).** `apply_grant` computes its own 45-day due day (`programs.ts:350-353`) with event-free eligibility and only program-id stacking dedupe, so lag/dedupe parity holds on the event-linked path, not uniformly across both definitions.
 
 Runtime **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **lag dedupe**, the current source is partially functional: `engine/programs.ts#evaluateExtendedProgram/#apply_grant`, `tools/registry/disaster-aid.ts#disasterAidDedupeKey`, `engine/emergency-response.ts#REPLANT_SEED_UNITS/#REPLANT_YIELD_FACTOR`, `engine/water-operations.ts#applyReplantFieldCompletion`, `engine/finance/transfers-night.ts#grantReceiptsNight`. The open item on this stage is GD-01 (`apply_grant` is a second, ungated grazing-aid authority) GD-04 (No double-recovery cap against feed aid or insurance). No runtime provider or full test suite was run.

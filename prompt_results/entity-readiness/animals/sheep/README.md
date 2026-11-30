@@ -1,8 +1,12 @@
 # Sheep flock — agentic readiness (source-first re-audit, 2026-11-28)
 
-**Overall verdict: Partially functional.** Technical support is broad and mostly live; economic viability is **not verifiable** from a source-only audit.
+**Overall verdict: Partially functional.** Caps, four-part ration, copper withdrawal, 147-day gestation, wool shear gate and an aged-ewe cull are live; remaining gaps are a pre-purchase siting brief, the mineral-substitute wording, and several Low documentation/terminology drifts. Economic viability is not verifiable.
 
 **Recorded context** — Seed: none pinned (no fixed-seed public-dispatcher probe authorized → runtime **not re-probed**). Ruleset: shipped catalog (`animals.json`, `provisional.ts`, calibration registry). Opening scenario: empty farm, 8–80 head via `buy_livestock`, pasture with paddock rest, hay/mineral (never cattle mineral-mix); 4 ticks/day, 365-day horizon. Evidence: **source-verified** by direct reads; dated prior outputs are **committed-artifact** only. No `bun test`/`lat check`/check chain run.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Partially functional**. 5 finding(s) remain open; 5 previously reported finding(s) are resolved. See `findings-and-fixes.md` for exact closing symbols.
 
 ## Stage index
 
@@ -20,5 +24,8 @@
 | 10 Manure | `stage-10-manure.md` | Fully functional (source) |
 | 11 Death/disposal | `stage-11-death-disposal.md` | Fully functional (source) |
 | 12 Profit/invariants/repeat | `stage-12-profit-invariants-repeatability.md` | Technical only |
+
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
+
 
 Current findings (7): `findings-and-fixes.md`. **SH-02 (formerly High) is RESOLVED** — see the now-fixed section there. No claim in this folder is `runtime-probed`.

@@ -80,6 +80,45 @@ export const MMP_CALIBRATED_FRAMEWORK = {
 /** Synthetic-NMP enforcement stays disabled: no statutory N threshold exists. */
 export const SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT = 'disabled' as const;
 
+/** One season's state-derived MMP cadence, read by status and compliance sweeps. */
+export interface MmpCadenceStatus {
+  readonly pIndexUpdateDue: boolean;
+  readonly soilTestDue: boolean;
+  readonly soilSamplesRequired: number;
+  readonly anniversaryMonthDue: boolean;
+  readonly recordRetentionYears: number;
+}
+
+export function mmpCadenceStatus(
+  state: FarmState,
+  mmpRequired: boolean,
+): MmpCadenceStatus {
+  const plan = state.extendedSystems?.compliance?.manureManagementPlan;
+  const filedYear = plan?.initialFiledAt?.yearIndex;
+  const acres = state.fields.reduce(
+    (total, field) => total + Math.max(0, field.acres),
+    0,
+  );
+  return {
+    pIndexUpdateDue:
+      mmpRequired && filedYear !== undefined
+        ? mmpPIndexUpdateDue(filedYear, state.clock.yearIndex)
+        : false,
+    soilTestDue:
+      mmpRequired && filedYear !== undefined
+        ? mmpSoilTestDue(filedYear, state.clock.yearIndex)
+        : false,
+    soilSamplesRequired: mmpRequired ? mmpSoilSamplesRequired(acres) : 0,
+    anniversaryMonthDue:
+      mmpRequired &&
+      plan?.anniversaryMonth !== null &&
+      plan?.anniversaryMonth !== undefined
+        ? mmpAnniversaryMonthDue(state.clock.day, plan.anniversaryMonth)
+        : false,
+    recordRetentionYears: MMP_RECORD_RETENTION_YEARS,
+  };
+}
+
 const CROP_YEAR_MONTH_END_DAYS = [
   31, 61, 92, 122, 153, 184, 214, 245, 275, 306, 337, 365,
 ] as const;
@@ -148,7 +187,8 @@ export function manureManagementStatus(
       ) * 100,
     ) / 100;
   const effectiveAnimalUnits = Math.max(animalUnitCapacity, herdAnimalUnits);
-  const mmpRequired = effectiveAnimalUnits > MMP_ANIMAL_UNIT_THRESHOLD;
+  const mmpRequired =
+    effectiveAnimalUnits > MMP_CALIBRATED_FRAMEWORK.cfoAnimalUnitThreshold;
   const mmpState = state.extendedSystems?.compliance?.manureManagementPlan;
   const annualFeeCents = mmpRequired
     ? manureManagementAnnualFeeCents(effectiveAnimalUnits)
@@ -166,6 +206,7 @@ export function manureManagementStatus(
   const anniversaryMonth = mmpRequired
     ? (mmpState?.anniversaryMonth ?? null)
     : null;
+  const cadence = mmpCadenceStatus(state, mmpRequired);
 
   return {
     animalUnitCapacity,
@@ -198,12 +239,17 @@ export function manureManagementStatus(
             : 'current',
     anniversaryMonth,
     manureApplicationRecordCount: manureApplications.length,
-    annualUpdateEnforcement: 'unconfigured',
+    annualUpdateCadence: cadence,
+    annualUpdateEnforcement: mmpRequired ? 'cadence_tracked' : 'not_required',
     feeCollection: 'implemented_provisional_simulation_only',
     filingWorkflow: 'simulation_recorded_unverified',
     externalSubmission: 'not_performed',
-    constructionPermitReviewRequired: effectiveAnimalUnits >= 1_000,
-    masterMatrixReviewRequired: effectiveAnimalUnits >= 1_000,
+    constructionPermitReviewRequired:
+      effectiveAnimalUnits >=
+      MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold,
+    masterMatrixReviewRequired:
+      effectiveAnimalUnits >=
+      MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold,
     constructionPermitFeeQuoteCents:
       mmpConstructionPermitFeeCents(effectiveAnimalUnits),
     pIndexUpdateYears: MMP_CALIBRATED_FRAMEWORK.pIndexUpdateYears,

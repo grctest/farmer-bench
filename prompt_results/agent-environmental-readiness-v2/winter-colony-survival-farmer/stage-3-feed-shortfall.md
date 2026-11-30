@@ -13,3 +13,7 @@ No open finding. Feed shortage is a real health/population debit and raises the 
 ## How to fix
 
 No feed-shortfall fix required (F37-04 only improves perception of the reserve quantities).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Day-365/start ration penalty + starvation ticks live. Works. Governing symbols re-verified in `src/`: `normalizeCalibratedSpeciesId`, `DROUGHT_DEARTH_SEVERITY`. Leading caveat: [Medium] the calibrated survivor curve is still advisory and the day-1 queen checkpoint preempts orientation.

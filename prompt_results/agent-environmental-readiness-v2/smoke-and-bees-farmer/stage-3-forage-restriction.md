@@ -13,3 +13,7 @@ No open finding. The smoke→flight→nectar link is live, not a dead end.
 ## How to fix
 
 No fix required.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Smoke reaches `forageIndex` and nectar. Works. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `DROUGHT_DEARTH_SEVERITY`, `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`. Leading caveat: [Medium] `get_apiary_quality` still omits `smokeTaintPct` and honey uses a separate grade label from grain.

@@ -26,3 +26,7 @@
 - **Ledger / NAV:** purchase expense posted once; herd value enters NAV.
 - **Source symbols:** `engine/calibrated-livestock.ts#SPECIES_LIFECYCLE_BASELINES`, `engine/housing.ts#checkHousingCapacity`, `engine/grazing.ts#grazePaddock`, `tools/registry/animal-care.ts#animalCareToolEntries`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

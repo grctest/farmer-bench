@@ -20,3 +20,7 @@ A hired cutter's wage posts once with withholding, but owner cutting time is sil
 ## How to fix
 
 Pass `operatorHoursWorkedOnDay(...)` (or F-01 per-cut hours) into `ownerLaborCostCents` at `labor-system.ts:839` and post through `postLedgerEntry`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `F-01`, `F-03`. No runtime provider or full suite was run.

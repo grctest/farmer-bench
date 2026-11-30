@@ -39,3 +39,7 @@ None. H-37-1 becomes observable only at sale time because status reads do not ca
 
 ## Evidence caveat
 Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona: seed `--seed 1` (recorded, not executed), `standard`, default opening, 365 days (1,460 ticks).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

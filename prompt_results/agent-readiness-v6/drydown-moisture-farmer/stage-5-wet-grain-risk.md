@@ -17,3 +17,7 @@
 ## Complete trace
 
 `createMarketSystem` Night pass calls `advanceWetHoldingClocks`, bin prep/mixing, and shrink helpers; staged and stored lots are handled differently, with warm/wet warnings emitted before loss. A dried lot carries persisted moisture so elevator drying is not charged twice. No source-verified finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`, `src/farmbench/engine/calibrated-weather.ts#majorFloodTrafficabilityDays`. Historical stage analysis above is retained; no runtime probe was run.

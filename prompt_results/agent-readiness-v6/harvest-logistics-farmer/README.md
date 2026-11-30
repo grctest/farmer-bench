@@ -44,3 +44,10 @@ Seven stages of prompt 33 §3. Combine tuning, drying, marketing and selling cus
 - **V33-02 — FIXED (re-verified).** `bookCustomCrew` records are consumed by `handHarvestCrewCovers` (`registry-work-order-harvest.ts:48-60`, called at `:491`): an uncovered hand-harvest window returns `QUEUED` with `HAND_HARVEST_CREW_REQUIRED` and `crewEnablingTool:'manage_harvest'`. Machine-harvest crew bookings remain advisory-only (residual, no new finding). **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** High 2 open finding(s). Resolved: V33-02 — crew booking gates hand harvest. No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

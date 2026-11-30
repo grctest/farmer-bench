@@ -19,3 +19,7 @@
 ## How to fix
 
 - Always publish the resolved profile fields in `FieldObservation` with an `explicit: boolean` marker; derive `microclimateForIdentity(field.id, parcelId)` for every field in the canonical creation path.
+
+## Renewal (current source)
+
+Stage is partly functional: `get_field_microclimate`/`set_field_microclimate` and `fieldWeatherProfileForField` are live, but `observe-views.ts:1693-1721` still hides implicit profiles (F2) and only `F-001` ships profiled (F3).

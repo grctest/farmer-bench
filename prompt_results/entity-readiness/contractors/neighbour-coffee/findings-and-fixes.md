@@ -1,8 +1,14 @@
-# Findings and fixes — neighbour coffee (re-run 3)
+# Findings and fixes — Neighbour coffee advice (renewed analysis, 2026-11-30 current-source trace)
 
-All findings were re-derived from the current `src/` tree. Evidence classes: **source-verified** = direct read of the current symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not runtime proof; **historical** = prior-report pointer only; **runtime-probed** = fixed-seed dispatcher probe (none run). No runtime success is claimed.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-## Ranked findings
+Verdict: **Partially functional**. Technical support: adviceRequestKeys, advanceAdviceNight and deliveredSignals are live with a 0.15 band floor. Economic result: No profitability claim; the free read moves price only inside the 100 bps cap.
+
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
+
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`.
+
+## Open findings
 
 ### NC-01 — Medium: Free source can move a spot price, but only inside the 100 bps cap
 
@@ -44,10 +50,18 @@ All findings were re-derived from the current `src/` tree. Evidence classes: **s
 
 **Negative regression scenario.** A caller passes a negative owner-hours value; no negative charge is produced.
 
-## Now-fixed / resolved items (verified against current source)
+
+## Resolved since the prior audit
 
 - **No idempotency / no Night delivery / no persisted signal — FIXED.** `adviceRequestKeys` (`info-advice.ts:402-407`), `advanceAdviceNight` (`finance-system.ts:146`), `deliveredSignals` (`market-advice.ts:368-393`).
 - **Zero-cost reads no longer blocked by negative cash — FIXED** (`info-advice.ts:409`).
 - **Published band no longer reveals hidden truth — FIXED.** Coarse bucket derived from published parameters and floored at 0.15 (`info-network.ts:296,355-366`).
 
 Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks. Seeds 1-3 are referenced only via committed baseline artifacts and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+
+- **Resolved:** Idempotency/Night delivery/persisted signal, zero-cost negative-cash blocking and hidden-truth bands resolved. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: NC-01/NC-02/NC-03 (100 bps cap, owner-hour charge, unverifiable economics) remain Medium. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

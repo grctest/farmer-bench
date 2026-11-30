@@ -40,3 +40,7 @@ No engine defect at this stage. Cross-stage: WLD-rabbit-01 (cap), WLD-rabbit-02 
 - Positive: scouted planted wheat field at day 60, pressure 0.60 → factor `1 − min(0.18,0.021) = 0.979`, reduced persisted quality.
 - Negative: unscouted / fallow field or day 91 → factor 1.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `community.ts`, `emergency-response.ts`, `events.ts`, `observe-alerts.ts`. Open finding(s) carried here: `WLD-rabbit-01`, `WLD-rabbit-02`. No runtime provider or full suite was run.

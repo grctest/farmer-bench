@@ -18,3 +18,7 @@ Direct reads of current `src/farmbench/**` and permitted `lat.md/**` docs on 202
 ## Limits
 
 Source-derived arithmetic establishes the shadow paths and the auto-default behavior, but cannot prove that a dispatcher path succeeds. Economic viability is therefore **not verifiable**. No prior pack existed at this path, so there are no now-fixed items.
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: . The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Partially functional** — COOP-01 shadow call posts cash immediately; COOP-02 can stack a second call id in one year.

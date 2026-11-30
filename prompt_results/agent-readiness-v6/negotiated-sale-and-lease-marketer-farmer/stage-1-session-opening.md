@@ -22,3 +22,7 @@
 - **Settled/durable:** session persists in `state.negotiation.sessions`.
 - **Repeatable/economical:** a fresh session needs a new id; no free re-open of a settled session.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `negotiationRelationshipFactor`, `createNegotiationSession`, `submitNegotiationOffer`, `counterQuoteForRound`. Historical stage analysis above is retained.

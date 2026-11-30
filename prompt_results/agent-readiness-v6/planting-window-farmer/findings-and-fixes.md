@@ -1,19 +1,37 @@
-# Findings and fixes — Planting-window farmer
+# Findings and fixes — planting window farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Current-source findings re-derived by direct reads. Fixes and regression scenarios are **proposed only**. Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-## Open findings
+## Still open in current source
 
-| ID | Severity | Stage | Grounded finding (source-verified) | Current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| V28-02 | Medium | 4 Damage and replant | `getReplantAdvice` prefers caller `plantingDay` over `stand.plantingDay` (`observability.ts`) and feeds the caller value to `replantTriggered`; crust loss prefers a caller-shaped `rainMmLast48h` over `stand.crustRain48hMm`. `replantRecommended` prefers a persisted `stand.replantRecommended` when present, so steering applies when that field is absent; the response still echoes the caller planting day. Two agents with the same stand can receive different verdicts. | src/farmbench/tools/registry/observability.ts#getReplantAdvice; src/farmbench/engine/timing-curves.ts#replantTriggered | Ignore caller `plantingDay` for the verdict, or label it `whatIf` and return both engine-derived and hypothetical verdicts; read rain from persisted `stand.crustRain48hMm` only. | Call with no `plantingDay`: verdict uses `stand.plantingDay` and matches the completed stand. | Call with an extreme `plantingDay`: verdict and echoed day must equal the no-argument call (or be clearly marked `whatIf`). |
-| V28-03 | Low | 5 Coverage protection | The prompt maps `file_acreage_report` to `insurance.ts#insuranceToolEntries`, but current source registers it in `finance.ts` (`financeToolEntries`). `get_insurance_status` is in `observe.ts`, `enroll_insurance`/`claim_prevented_planting` in `insurance.ts`, and `activate_work_order` in `scheduler.ts`. Tool names and phases are correct; only ownership citations are stale. | src/farmbench/tools/registry/finance.ts#financeToolEntries; src/farmbench/tools/registry/observe.ts#observeToolEntries; src/farmbench/tools/registry/insurance.ts#insuranceToolEntries; src/farmbench/tools/registry/scheduler.ts | Update the prompt/doc map to current owners using narrow symbol links (the tool behavior itself needs no change). | A lookup of `file_acreage_report` resolves to `finance.ts#financeToolEntries` with phase M/A/E. | A lookup under `insurance.ts#insuranceToolEntries` finds no such tool and reports a stale citation. |
+### V28-02 — Medium — `getReplantAdvice` prefers caller `plantingDay` over `stand
 
-## Resolved since the prior audit (no longer reproduce)
+**Finding (source-verified).** `getReplantAdvice` prefers caller `plantingDay` over `stand.plantingDay` (`observability.ts`) and feeds the caller value to `replantTriggered`; crust loss prefers a caller-shaped `rainMmLast48h` over `stand.crustRain48hMm`. `replantRecommended` prefers a persisted `stand.replantRecommended` when present, so steering applies when that field is absent; the response still echoes the caller planting day. Two agents with the same stand can receive different verdicts.
 
-- **V28-01 (was High) — FIXED (source-verified).** `registry-work-order-planting.ts#createPlantingWorkOrder` now returns `VALIDATION_ERROR` (`'coverage is derived from published state'`) when `finalPlantingOverride`/`final_planting_override` is supplied, no longer stores it in `effectData`, and the past-final warning branch is unconditional (`if (finalDay !== null && isPastFinalPlanting(...))`). `crop-completion.ts` still defensively reads `effectData.finalPlantingOverride` (always undefined) and `timing-curves.ts#finalPlantingCoverage` still accepts an `override` argument, but no live caller can set it true: the 0.7 `FINAL_PLANTING_VOID_FACTOR` applies to post-deadline planting. The High defect no longer reproduces.
+**Fix.** Ignore caller `plantingDay` for the verdict, or label it `whatIf` and return both engine-derived and hypothetical verdicts; read rain from persisted `stand.crustRain48hMm` only.
 
-## Historical / remediated leads (not current findings)
+**Positive regression scenario (proposed).** Call with no `plantingDay`: verdict uses `stand.plantingDay` and matches the completed stand.
 
-- V28-01's only residue is dead code: the `override === true` branch in `finalPlantingCoverage` and the defensive read in `crop-completion.ts` have no live setter. Not an implemented loop.
-- The four-phase/365-day phase clock and work-order carry-over/resume are wired through `scheduler.ts#runScheduler`; no new defect found in this re-run.
+**Negative regression scenario (proposed).** Call with an extreme `plantingDay`: verdict and echoed day must equal the no-argument call (or be clearly marked `whatIf`).
+
+### V28-03 — Low — The prompt maps `file_acreage_report` to `insurance
+
+**Finding (source-verified).** The prompt maps `file_acreage_report` to `insurance.ts#insuranceToolEntries`, but current source registers it in `finance.ts` (`financeToolEntries`). `get_insurance_status` is in `observe.ts`, `enroll_insurance`/`claim_prevented_planting` in `insurance.ts`, and `activate_work_order` in `scheduler.ts`. Tool names and phases are correct; only ownership citations are stale.
+
+**Fix.** Update the prompt/doc map to current owners using narrow symbol links (the tool behavior itself needs no change).
+
+**Positive regression scenario (proposed).** A lookup of `file_acreage_report` resolves to `finance.ts#financeToolEntries` with phase M/A/E.
+
+**Negative regression scenario (proposed).** A lookup under `insurance.ts#insuranceToolEntries` finds no such tool and reports a stale citation.
+
+## Resolved since the prior audit
+
+- **V28-01 (High) resolved** — `registry-work-order-planting.ts#createPlantingWorkOrder` returns `VALIDATION_ERROR` for `finalPlantingOverride`/`final_planting_override` and never stores it in `effectData`; the residual `override===true` branch has no live setter.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/phenology.ts#stageForStandGdd`, `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/phenology.ts#solarGddModifier`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`. Changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry/insurance.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

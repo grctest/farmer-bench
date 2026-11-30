@@ -21,3 +21,7 @@
 ## How to fix
 
 - Centralise the predicate in one helper used by ledger, notice and observation; pass the regime-aware grain temperature from Night context (S-01/S-04).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Night loss is applied (market-system.ts:456); event predicate hardcodes 25 C (High). Open lens-level caveats: High Night predicate hardcodes 25 C (see findings-and-fixes.md).

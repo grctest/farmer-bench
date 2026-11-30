@@ -32,3 +32,7 @@ Partially functional: settlement wired, but VRI depth defect distorts water actu
 ## Findings touching this stage
 
 - **F27-01 (High)** under-waters zoned fields relative to charges.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/water-rights.ts#boundedFieldSetback`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`, `src/farmbench/engine/water-rights.ts#withFieldSetbacks`. Historical stage analysis above is retained; no runtime probe was run.

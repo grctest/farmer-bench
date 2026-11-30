@@ -26,3 +26,7 @@
 - **Ledger / NAV:** reputation itself posts no cash; it prices sales/fees in later stages.
 - **Source symbols:** `reputation.ts#counterpartyReputationMultipliers:183`, `#getReputationScore`, `#adjustReputation:199`; `buyer-standing.ts#buyerStandingKey:31`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `requestConsultation`, `reputationServiceFeeMultiplier`, `counterpartyReputationMultipliers`, `buyerStandingBlock`, `regulatorStandingView`. Historical stage analysis above is retained.

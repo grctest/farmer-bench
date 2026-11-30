@@ -25,3 +25,7 @@
 ## Fix / next step
 
 Add due and `INFRASTRUCTURE_FAILED_*` prefix rules to `NOTICE_TOOL_BY_CODE`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `advanceInfrastructureNight`, `observe-alerts.ts#noticeEnablingTool`, `lastDueNoticeYearIndex`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -23,3 +23,7 @@
 ## How to fix
 
 - Add a bounded consecutive-wet-day accumulator (e.g. `min(24, todayWetness + 0.5 * priorDayWetness)`) in `leafWetnessHours` with a named band test, and publish the profile threshold on the field read.
+
+## Renewal (current source)
+
+Stage is functionally live but shallow: `leafWetnessHours` (`pests.ts:473-498`) blends rain and dew and is recomputed by the scout advisory, but wetness remains single-day with a hidden 10–16 h threshold and no carry-over (F3).

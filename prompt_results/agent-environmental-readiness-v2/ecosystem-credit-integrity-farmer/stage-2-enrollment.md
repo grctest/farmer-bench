@@ -17,3 +17,7 @@ Question: can the agent enroll land and does it mutate state?
 ## How to fix
 
 Add a `programKind` discriminator to both tool descriptions and results, naming which path issues credits.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: enrollLandEnterprise (:147) is a real state change; path confusion and rejection labels (Low) remain open.

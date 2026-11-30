@@ -15,3 +15,7 @@ All outlets gate finished goods on traceability/spoilage and ignore caller price
 **Trace:** `sell_direct`/`sell_product` → finished-good gate + traceability/withdrawal + standing → state-derived price → one-time inventory consumption → ledger/NAV. Spoiled or untraceable goods are rejected; caller price keys are ignored.
 
 **Verdict: supported (AUD-03 resolved; VA-06 carried).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: VA-06 open — `PROCESSING_LINES` prices are in-code, no catalog `processed_*` rows. Current symbols: `getLotProvenance`, `processValueAddedBatch` (`packaged` arg now passed), `PROCESSING_LINES`, `finishedGoodPriceCentsPerKg`. Historical stage analysis above is retained.

@@ -22,3 +22,7 @@ Verified current: capital, service, power and nightly residual labour post throu
 ## Findings / now-fixed
 
 - Carries AF-01…AF-04. Partial mitigation from `boundAssetIdsForRules` noted in README. No resolved finding this re-run.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 12 — Profit, invariants and repeatability (auto feeder, rerun3)** is **fully functional** against current source. Live symbols for this path include `automation-profiles.ts#PROFILES`, `buyAutomationAsset`, `assetForRule`, `boundAssetIdsForRules`, `useAutomationAsset`, `serviceAutomationAsset`, `sellAutomationAsset`, `runNightAutomations`, `automation.ts#executeAutomationAsset`, `automation-effects.ts#autoFeed`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

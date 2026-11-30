@@ -26,3 +26,7 @@ Verdict: **Partially functional**. All evidence **source-verified** unless noted
 `manure-storage.ts#advanceManureStorageNight`, `#manureReconciliation`; `manure-invariants.ts#assertManureManagementPlanState`; `invariants-extra.ts#assertManureStorageState`; `scoring-nav-helpers.ts#manureFacilityNavValueCents`.
 
 Persona/evidence: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**; no profit claim from source alone.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — M-05/M-06 hardcoded caps and stale table premise**. Current authority/authorities: `scoring.ts#computeNav`, `no fixed-seed facility margin`. No dispatcher probe, live provider, `bun test` or full suite was run.

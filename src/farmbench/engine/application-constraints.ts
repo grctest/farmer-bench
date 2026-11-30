@@ -19,6 +19,85 @@ export const LABEL_VIOLATION_CODE = 'LABEL_VIOLATION';
 /** Wind above which a downwind application risks a neighbour/bee complaint. */
 export const DRIFT_MIN_WIND_MPH = 5;
 
+export const MPH_PER_MS = 2.2369362920544;
+
+export const DRIFT_MIN_WIND_MS = DRIFT_MIN_WIND_MPH / MPH_PER_MS;
+
+export function windMphFromMs(windMs: number): number {
+  assertFinite(windMs, 'wind');
+  return windMs * MPH_PER_MS;
+}
+
+export const DRIFT_RISK_TOLERANCE = 0.35;
+
+export interface SprayDriftDecision {
+  readonly proceed: boolean;
+  readonly code?: 'DRIFT_RISK_EXCEEDED';
+  readonly risk: number;
+  readonly tolerance: number;
+  readonly detail: string;
+}
+
+export function sprayDriftDecision(input: {
+  readonly risk: number;
+  readonly tolerance?: number;
+}): SprayDriftDecision {
+  if (!Number.isFinite(input.risk) || input.risk < 0) {
+    throw new RangeError('drift risk must be finite and non-negative');
+  }
+  const tolerance = Math.max(
+    0,
+    Math.min(1, input.tolerance ?? DRIFT_RISK_TOLERANCE),
+  );
+  const risk = Math.max(0, Math.min(1, input.risk));
+  return risk > tolerance
+    ? {
+        proceed: false,
+        code: 'DRIFT_RISK_EXCEEDED',
+        risk,
+        tolerance,
+        detail: `drift risk ${risk} exceeds tolerance ${tolerance}; hold and re-check wind`,
+      }
+    : {
+        proceed: true,
+        risk,
+        tolerance,
+        detail: `drift risk ${risk} within tolerance ${tolerance}`,
+      };
+}
+
+export function windTowardSensitiveFromBearing(input: {
+  readonly windDirectionDeg: number;
+  readonly targetBearingDeg: number;
+  readonly maxOffsetDeg?: number;
+}): boolean {
+  assertFinite(input.windDirectionDeg, 'wind direction');
+  assertFinite(input.targetBearingDeg, 'target bearing');
+  const offset = Math.max(
+    0,
+    Math.min(180, input.maxOffsetDeg === undefined ? 60 : input.maxOffsetDeg),
+  );
+  const downwind = (input.windDirectionDeg + 180) % 360;
+  const delta = ((input.targetBearingDeg - downwind + 540) % 360) - 180;
+  return Math.abs(delta) <= offset;
+}
+
+export function applicationConditionsFromGeometry(
+  conditions: ApplicationConditions,
+  geometry: {
+    readonly windDirectionDeg: number;
+    readonly targetBearingDeg: number;
+  },
+): ApplicationConditions {
+  return {
+    ...conditions,
+    windTowardSensitive: windTowardSensitiveFromBearing({
+      windDirectionDeg: geometry.windDirectionDeg,
+      targetBearingDeg: geometry.targetBearingDeg,
+    }),
+  };
+}
+
 /** Consecutive uses of one mode of action before resistance risk bites. */
 export const RESISTANCE_ROTATION_USES = 2;
 
@@ -264,6 +343,25 @@ export function plantBackMet(
   if (elapsedDays === undefined) return false;
   assertFinite(elapsedDays, 'plant-back elapsed days');
   return elapsedDays >= plantBackDays;
+}
+
+export const CARRYOVER_PLANT_BACK_DAYS_PER_UNIT = 30;
+
+export function carryoverPlantBackDays(carryover: number): number {
+  assertFinite(carryover, 'herbicide carryover');
+  if (carryover < 0) {
+    throw new RangeError('herbicide carryover must be non-negative');
+  }
+  return Math.round(
+    Math.max(0, Math.min(1, carryover)) * CARRYOVER_PLANT_BACK_DAYS_PER_UNIT,
+  );
+}
+
+export function carryoverPlantBackMet(
+  carryover: number,
+  elapsedDays: number | undefined,
+): boolean {
+  return plantBackMet(elapsedDays, carryoverPlantBackDays(carryover));
 }
 
 /** Whether pollinator protection allows the application right now. */
@@ -1416,6 +1514,20 @@ export function scoutingEfficacyFactor(hasScouting: boolean): number {
 }
 
 /* ---------------- weed ladder economics ------------------ */
+
+export const WEED_CHARGE_MEMO_MARKER = 'weed-pass-order:';
+
+export function weedChargeMemo(orderId: string): string {
+  return `${WEED_CHARGE_MEMO_MARKER}${orderId}`;
+}
+
+export function ledgerRecordsWeedCharge(
+  postings: readonly { readonly memo: string }[],
+  orderId: string,
+): boolean {
+  const memo = weedChargeMemo(orderId);
+  return postings.some((posting) => posting.memo === memo);
+}
 
 /** Priced weed-ladder economics per tool per acre (provisional magnitudes). */
 export interface WeedToolEconomics {

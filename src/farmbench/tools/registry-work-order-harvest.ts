@@ -12,6 +12,7 @@ import {
 } from '../engine/harvest.ts';
 import { logisticsFor } from '../engine/harvest-logistics.ts';
 import { flowerStandHarvestReady } from '../engine/phenology.ts';
+import { frostBufferC } from '../engine/protected-cultivation.ts';
 import { handHarvestLabourRequirementForCrop } from '../engine/scheduler/capacity.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
@@ -168,15 +169,25 @@ export function createHarvestWorkOrder(
   // catalog harvest window; an early mature stand must wait instead of
   // silently paying shatter/delay loss. Other crops keep their legacy
   // maturity/trafficability/frost-only gating.
+  const datedHarvest =
+    crop.harvest.kind === 'date_range' ? crop.harvest : undefined;
   if (
-    (crop.id === 'dry_bean' || crop.id === 'sugar_beet') &&
-    crop.harvest.kind === 'date_range'
+    datedHarvest !== undefined &&
+    (crop.id === 'dry_bean' ||
+      crop.id === 'sugar_beet' ||
+      (datedHarvest.year_offset ?? 0) >= 1)
   ) {
-    const window = cropCalendarWindow(
-      crop.harvest.window,
-      crop.harvest.year_offset ?? 0,
-    );
-    if (state.clock.day < window.startDay || state.clock.day > window.endDay) {
+    const yearOffset = datedHarvest.year_offset ?? 0;
+    const window = cropCalendarWindow(datedHarvest.window, yearOffset);
+    const absoluteDay = state.clock.yearIndex * 365 + state.clock.day;
+    const startOrdinal =
+      yearOffset >= 1 ? 365 + window.startDay : window.startDay;
+    const endOrdinal = window.endDay;
+    const outside =
+      yearOffset >= 1
+        ? absoluteDay < startOrdinal || absoluteDay > endOrdinal
+        : state.clock.day < window.startDay || state.clock.day > window.endDay;
+    if (outside) {
       return {
         state,
         code: 'OUTSIDE_HARVEST_WINDOW',
@@ -184,7 +195,15 @@ export function createHarvestWorkOrder(
           fieldId,
           cropId: crop.id,
           day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+          absoluteDay,
           window,
+          ...(yearOffset >= 1
+            ? {
+                requiredHorizonDays: (yearOffset + 1) * 365,
+                reason: 'year-offset harvest is unreachable in a 365-day run',
+              }
+            : {}),
           enablingTool: 'end_day',
         },
       };
@@ -445,6 +464,7 @@ export function createHarvestWorkOrder(
       ? {}
       : { forecastMinC: frostForecastMinC }),
     ...(frostOverride === undefined ? {} : { override: frostOverride }),
+    protectedBufferC: frostBufferC(field),
   });
   if (frostGate.requiresOverride) {
     return {

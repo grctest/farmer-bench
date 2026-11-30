@@ -34,3 +34,18 @@ No fixed-seed season run; no greenhouse profitability claim; no runtime disease/
 
 ## Still-open claims (re-verified, not inherited)
 G2-01, G2-02, G2-03, G2-04 reproduce against current source.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used for this trace (no live model provider, no `bun test`, no full check chain, no fixed-seed dispatcher run):
+
+- `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER:141, #travelSpeedKphFor:664, #dieselQuoteCentsPerL:1153, #COLD_START_UPSET_PCT:1307, #AUCTION_RELIST_COST_CENTS:1438, #duplicateEquipmentAcquisition:601, equipmentCatalog workingWidthM:678`
+- `src/farmbench/engine/machinery-system.ts:555/#applyMachineOdometer:1601, #MACHINE_LAY_UP_COST_CENTS:1596, #applyCalibrationConsequences, #applyCombineLoss, #layUpCoverActive`
+- `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine:1117 (NO_COVERED_STORAGE/SHED_FAILED)`
+- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor:877/904 (buy_machine recommendationId)`
+- `src/farmbench/runner/dispatcher.ts:1580 -> src/farmbench/engine/state/invariants.ts#assertStateInvariants`
+- `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight` (Night climate authority)
+- `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_PROTECTION_FACTOR` (protected flood authority)
+- Resolved-symbol check: `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight has a live Night caller (src/farmbench/engine/labor-system.ts); disableGreenhouseClimate clears the seam`
+
+No runtime provider or full season suite was run; all open findings above are source-verified symbol/behavior claims, not runtime-probed outcomes.

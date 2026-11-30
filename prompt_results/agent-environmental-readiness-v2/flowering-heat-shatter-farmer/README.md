@@ -1,8 +1,8 @@
-# Flowering-heat / shatter farmer — audit index (current re-run)
+# Flowering-heat / shatter farmer — audit index (renewed 2026-11-30)
 
-Re-run against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[R] runtime-probed**, **[A] committed-artifact**. All stale findings re-verified; two are now partial (F-04 stage-mismatch resolved, F-05 perception improved).
+Re-verified against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[A] committed-artifact**. All stale findings re-verified against current source; resolved items are listed in `findings-and-fixes.md`.
 
-**Lens:** heat at anthesis cutting grain set and dry weather driving shatter loss before harvest. **Persona:** fixed-seed 365-day heat-aware season; steer flowering away from hot windows, watch late dryness; no fertility, irrigation or marketing. **Verdict:** the heat/shatter factors are real and applied, but corn/soybean thresholds are unreachable on audited seeds, no steering tool exists, and profit is an injected-yield proxy. Six findings (1 Critical, 2 High, 2 Medium, 1 Low); two partial improvements.
+**Lens:** heat at anthesis cutting grain set and dry weather driving shatter loss before harvest. **Persona:** fixed-seed 365-day heat-aware season; steer flowering away from hot windows, watch late dryness; no fertility, irrigation or marketing. **Verdict:** stage mapping, regime-aware drydown, the calibrated shatter curve and heat-kill are live. Five findings remain (2 High, 2 Medium, 1 Low): unreachable grain heat thresholds, an injected-yield profit lens, no steering tool, missing shatter/factor reads, and a dead alias. Two former findings are resolved.
 
 ## Stage map
 

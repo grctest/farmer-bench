@@ -12,3 +12,7 @@
 **Trace:** `harvestZone` → `ZoneCommodityLot` (bunch unit) → sale path → ledger. `grainGradeAfterStorageDays` is not applied to flower lots (flower grade rides on `flowerQuality` overlay).
 
 **Findings:** none. Cut-ordinal provenance gap is [F-07](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `scoring.ts#computeNav`. No dispatcher probe, live provider, `bun test` or full suite was run.

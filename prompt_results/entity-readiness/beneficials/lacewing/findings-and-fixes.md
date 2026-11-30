@@ -1,76 +1,32 @@
-# Findings and fixes — `lacewing` (re-run, source-verified)
+# Findings and fixes — Green lacewing (`lacewing`) (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived from current `src/`; no prior report establishes status. Severity: Critical (core-loop blocker/state corruption/harness crash/money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material friction), Low (localized schema/doc/helper drift). Every finding is **source-verified**; no runtime probe.
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated repository file, not runtime proof; **historical** = prior-audit pointer only; **runtime-probed** = fixed-seed dispatcher probe (none were run). No runtime success is claimed.
 
-## Current findings (still reproducing)
+## Remaining findings (current source)
 
-### BEN-02 [High] — Persisted input-lot purchase path unreachable from the public tool surface
+### BEN-02 — Lot selection is wired but no `beneficial:` catalog product exists (cash-only release) (Medium)
 
-**Evidence (source-verified).** `releaseBeneficials` accepts `options.lotId` (`beneficials.ts:105–111, 144–156`), but `field-work.ts#release_beneficials.invoke` calls it with no options (1348–1364) and the generated closed schema uses `input-schema-fallbacks.json#tools["release_beneficials"] = ["action","beneficialId","beneficial_id","fieldId","field_id"]` (no `lotId`). A directory-wide grep finds no `beneficial:*` product in `catalog/data/products/**`, so an agent cannot buy or select a lot; releases are cash-only and `INSUFFICIENT_INVENTORY` is unreachable.
+**Evidence (source-verified).** `field-work.ts#release_beneficials:1457-1484` forwards `lotId` as `options.lotId` and `beneficials.ts#beneficialInputProductId:72-74` builds `beneficial:<id>`; `releaseBeneficials:144-160` consumes a matching lot when present and otherwise takes the cash-only path. A source-wide search of `src/farmbench/catalog/` finds no `beneficial:` product row (only provisional/source-register provenance IDs), so no lot can be bought through `buy_input`.
 
-**Exact fix.** In `field-work.ts#release_beneficials`, forward `stringArgAny(input,'lotId','lot_id')` as `options` and return `result.lotId`; add `lotId/lot_id` to the schema row; add a purchasable `beneficial:lacewing` product to the catalog — otherwise remove the lot path and its advertised rejection code.
+**Exact fix.** Add purchasable `beneficial:<id>` rows to `src/farmbench/catalog/data/products*` and expose them through `buy_input`, or document the cash-only path as the only supported one.
 
-**Regression — positive.** Order `beneficial:lacewing`, release with `lotId`, assert lot −1 and one ledger debit. **Negative:** forged `lotId` → `INSUFFICIENT_INVENTORY` with no ledger/inventory write.
+**Positive regression scenario.** A bought `beneficial:<id>` lot is decremented by one unit and the result carries its `lotId`.
 
-### BEN-04 [Medium] — `scout_field` omits active releases
+**Negative regression scenario.** With no matching lot the release charges cash only and leaves inventory unchanged.
 
-**Evidence (source-verified).** `field-work.ts#scout_field` result data (645–692) returns pressure/quality/resistance/advice but no `beneficialReleases`; the view is attached only by `observe-alerts.ts:2079` into `buildObservation`. Scouting `pestQuality` includes the factor (`field-work.ts:511`) but not the release list.
+## Resolved since the prior audit
 
-**Exact fix.** Add `beneficialReleases: activeBeneficialReleaseView(field, state.clock)` to the `scout_field` result, or document `get_field_status`/`observe` as the mandatory release-status surface.
+- **BEN-03 — `MIN_SUPPRESSION` was module-private** — closed by `engine/beneficials.ts#MIN_SUPPRESSION:66`. Exported 0.4 and used by the strongest-release floor (`beneficials.ts:287,367`).
+- **BEN-04 — `scout_field` omitted active releases** — closed by `tools/registry/field-work.ts:767`. `beneficialReleases: activeBeneficialReleaseView(field, state.clock)` is published in `scout_field`; `observe-alerts.ts:2224` exposes it in alerts.
+- **BEN-07 — Provenance never exposed** — closed by `tools/registry/field-work.ts#release_beneficials:1499`. `beneficialProvenanceId` (`beneficials.ts:221`) is returned as `provenanceId`.
+- **BEN-09/BEN-10 — Missing release id / duplicate charged again** — closed by `tools/registry/field-work.ts#release_beneficials:1458-1477`. Same-day duplicates return `DUPLICATE_RELEASE` before any ledger post; success returns `releaseId` (:1497).
+- **Dead settlement path — Stale `beneficialFieldFactor`-only / dead-settlement claim** — closed by `engine/agronomy.ts#fieldPestSuppression:509 → #cropRelevantBeneficialSuppression:521`. Reaches `fieldPestQuality` at `agronomy.ts:1255`; floor is `Math.max(MIN_SUPPRESSION, 1 - efficacy)`.
 
-**Regression — positive.** After release, `scout_field` and `buildObservation` both report id, targets, daysRemaining, suppression. **Negative:** after expiry both omit it.
+## Re-verified as functional (no open finding)
 
-### BEN-07 [Medium] — Efficacy-band provenance computed but never exposed
+- Caller-controlled sale pricing stays fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (sell-spot:563, market-channels:944, markets-specialty:1300, logistics:1629, markets:632, engine/markets:767). **source-verified**.
+- Proposed work orders bind or queue before seed consumption (`registry-work-order-activation.ts`, `isBoundWorkOrder`). **source-verified**.
+- `timing-curves.ts#MULCH_BONUS_CROPS` (1087-1095) is consumed at harvest (`crop-completion.ts`). **source-verified**.
+- `tick.ts#runTick` → `state/invariants.ts#assertStateInvariants` and `scoreFarmRun` persist lots/receivables/NAV across ticks and the year boundary. **source-verified**.
 
-**Evidence (source-verified + committed-artifact).** `beneficials.ts#beneficialProvenanceId` (221–229) has no callers (grep across `src/`). `PROVISIONAL_REGISTER`/`SOURCE_REGISTER` rows exist (`catalog/provisional.ts`, `catalog/source-register.ts`, committed-artifact) but no tool links a release to them.
-
-**Exact fix.** Include `beneficialProvenanceId(beneficialId)` in the `release_beneficials` result and in `activeBeneficialReleaseView`.
-
-**Regression — positive.** Result and status both return `beneficial-lacewing-release-band`. **Negative:** caller-supplied `provenance` is echoed in `ignoredArgs` and cannot relabel the band.
-
-### BEN-03 [Low] — `MIN_SUPPRESSION` floor private and absent from status
-
-**Evidence (source-verified).** `beneficials.ts:66` module-private; read at 287/367 only; no status/tool publishes 0.4.
-
-**Exact fix.** Export `MIN_SUPPRESSION` and include it in `activeBeneficialReleaseView`/status.
-
-**Regression — positive.** Status reports `minSuppression:0.4` from the constant. **Negative:** caller-supplied `min_suppression` is ignored.
-
-### BEN-09 [Low] — Tool description promises a release id the result never returns
-
-**Evidence (source-verified).** `field-work.ts:1346–1347` says "Returns cost, release id and damage factor"; result data (1373–1385) returns `costCents` and `suppression` only.
-
-**Exact fix.** Add `releaseId: result.releaseId` to the success data.
-
-**Regression — positive.** Result includes a unique `releaseId` matching the persisted record. **Negative:** a forged `releaseId` in args is ignored; two calls produce distinct ids.
-
-### BEN-01 [Low] — Price is per-acre; tool description omits the basis
-
-**Evidence (source-verified).** `beneficials.ts:38,157–160` charges acres × 2,200; `observe.ts:300–307` honestly publishes `costCentsPerAcre:2200`. The misleading-price aspect is resolved by catalog disclosure; the prompt's flat "2,200¢" is shorthand, not a published contract.
-
-**Exact fix.** Add "per acre" to the `release_beneficials` description in `field-work.ts`.
-
-**Regression — positive.** Tool description and catalog agree. **Negative:** caller-supplied `acres`/`costCents` overrides are ignored.
-
-### BEN-05 [Low] — `lat.md` names `beneficialFieldFactor` as the settlement helper
-
-**Evidence (source-verified).** Settlement is `agronomy.ts#fieldPestSuppression` → `#cropRelevantBeneficialSuppression` → `beneficials.ts#beneficialSuppression` → `fieldPestQuality` (`agronomy.ts:1148`). `lat.md/precision-agronomy.md:55` names `beneficialFieldFactor` instead. The seam is live; this is doc drift only.
-
-**Exact fix.** Correct the paragraph to name `cropRelevantBeneficialSuppression` as the settlement path and `beneficialFieldFactor` as the scouting projection.
-
-**Regression — positive.** A release changes harvested quality while scouting reads the same factor. **Negative:** disabling the settlement helper removes the quality response.
-
-### BEN-06 [Low] — Release record stores no target pest; expired rows pruned
-
-**Evidence (source-verified).** `BeneficialRelease` stores id/beneficialId/dates (`state/field-state.ts:291–292`); targets derive from `isBeneficialId`; `beneficials.ts:189` writes `[...active, release]`.
-
-**Exact fix.** Decide explicitly whether expiry history is retained; if so, cap retained rows and keep cap on active-only counts.
-
-**Regression — positive.** Two releases yield unique ids and both active ones suppress. **Negative:** an expired row cannot consume the cap and leaves no stale suppression.
-
-## Now-resolved / reclassified (verified against current source)
-
-- **Stale "beneficialFieldFactor only a read-only scouting helper / dead live path" — resolved:** `cropRelevantBeneficialSuppression`/`beneficialSuppression` are live inputs to `fieldPestQuality` (`agronomy.ts:1148`); BEN-05 is now doc drift only. [source-verified]
-- **Stale High "advertised fixed price is false" — reclassified to Low (BEN-01):** the agent-facing catalog publishes `costCentsPerAcre` (`observe.ts:304`). No commit changed the per-acre math; disclosure resolved the misleading aspect. [source-verified]
-- **Active releases disclosed in observation:** `activeBeneficialReleaseView` is called by `observe-alerts.ts:2079`. [source-verified]
-- **Remediation history:** `CHANGELOG.md` records the biological-control wave. [committed-artifact]
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

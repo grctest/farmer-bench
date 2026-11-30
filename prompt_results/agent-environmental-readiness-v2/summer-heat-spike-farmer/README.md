@@ -1,19 +1,33 @@
-# The summer heat-spike farmer — audit index
+# summer-heat-spike-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-**Verdict: Partially functional.** The suspected dead/advisory seam is **now fixed**: `HEAT_SPIKE_PROBABILITY` is consumed by both climate-application helpers and reaches realised `tMaxC`/`tMinC` on eligible summer days through the single source of truth `weatherForRunDay`. Crop flowering heat, livestock heat intake/health and worker injury risk all consume that weather. Remaining gaps are observability (no published probability/band; plain forecast reads unspiked truth) and a symbol/doc drift — plus no seeded profit counterfactual.
+## Verdict
 
-**Technical support:** largely present in source. **Economic viability:** not established — no dispatcher probe was authorized; no seed comparison run.
+**Seeded spike temperature reaches flowering yield, livestock intake and worker injury through weatherForRunDay; the central notice-only suspicion stays resolved. Two gaps remain (1 Medium, 1 Low): the spike probability/band are unpublished and the plain forecast cannot show the spike, and the prompt's floweringHeatYieldFactor citation still drifts from its current owner.**
 
-Evidence labels: **source-verified** throughout (direct reads of current `src/` and `lat.md/`). Runtime dispatcher behavior **not re-probed**; committed artifacts are not current proof.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Stage map (prompt §3)
+## Lens
 
-| # | Stage | Doc | State |
-|---|---|---|---|
-| 1 | Orientation — probability/band before hot day | `stage-1-orientation.md` | partial |
-| 2 | Trigger — seeded summer uplift reaches weather | `stage-2-trigger.md` | **works (now fixed)** |
-| 3 | Crop reach — flowering heat → grade | `stage-3-crop-reach.md` | works |
-| 4 | Animal/worker reach — heat load, safety, mitigation | `stage-4-animal-worker-reach.md` | works (source) |
-| 5 | Profit — spike-year loss vs counterfactual seed | `stage-5-profit.md` | not established |
+One narrow environmental lens: a seeded summer heat spike adds several degrees to daily maximum and minimum temperature and reaches crops, livestock and worker safety
 
-Findings and exact fixes: `findings-and-fixes.md`. **Now-fixed:** the notice-only seam (the central suspicion) no longer reproduces — see the resolved section there.
+## Design docs read first
+
+`lat.md/weather.md#Daily weather` — maximum and minimum temperature. `lat.md/weather.md#Climate regimes` — seeded extremes and probability. `lat.md/crops.md#Planting timing and weather losses` — flowering heat. `lat.md/community-welfare.md#Animal care` — livestock heat load. root `README.md`.
+
+## Key source symbols (source-verified)
+
+- weather.ts#HEAT_SPIKE_PROBABILITY=0.05 (:183), #dailyWeather, #climateRegimeForYear (:887), #cropCoefficient
+- events.ts#HEAT_DOME_REQUIRED_HOT_DAYS, #activeHazardCount (:1099)
+- agronomy.ts#floweringHeatYieldFactor (:117, called :1411); weather.ts#weatherForRunDay; livestock-tick.ts; labor-system.ts; observe-alerts.ts; scoring.ts#computeNav
+
+## Stage documents
+
+1. [Orientation](stage-1-orientation.md) · 2. [Trigger](stage-2-trigger.md) · 3. [Crop Reach](stage-3-crop-reach.md) · 4. [Animal Worker Reach](stage-4-animal-worker-reach.md) · 5. [Profit](stage-5-profit.md)
+
+## Finding count: 2 (1 Medium, 1 Low); 1 resolved since the prior audit
+
+1. **Medium** — Spike probability/band unpublished; plain forecast cannot see the spike.
+2. **Low** — floweringHeatYieldFactor citation drifts.
+- **Resolved:** Central notice-only suspicion: spike probability used only for a notice.
+
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

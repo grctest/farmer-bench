@@ -16,3 +16,7 @@ Dated shelf life and one-time spoilage are live; the packaging shelf-life bonus 
 **Trace:** Night → shelf-life countdown → one-time `SHELF_LIFE_SPOILAGE_SHARE` haircut → persisted lot value → observation/alert (`valueAddedAlerts`, `postharvestAlerts`). Packaging cannot be toggled from the agent surface, so the persona's packaging step has no live effect.
 
 **Verdict: partial — VA-04 (Medium).** Fix and regression scenarios in `findings-and-fixes.md`. Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: VA-04 resolved — public tool now accepts and passes `packaged`. Current symbols: `getLotProvenance`, `processValueAddedBatch` (`packaged` arg now passed), `PROCESSING_LINES`, `finishedGoodPriceCentsPerKg`. Historical stage analysis above is retained.

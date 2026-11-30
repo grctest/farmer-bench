@@ -52,3 +52,8 @@ Runtime behavior, one-seed profitability and the 365-day terminal-state path wer
 
 ## Scope guardrails
 The label gate and its consequences only. Pest-threshold strategy, sprayer cleaning, ticket writing and marketing are out of scope except where a label decision directly changes them.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/application-constraints.ts (170-189, 532-565): caller numeric harvestDay/hoursSinceApplication/plantBackElapsedDays/distanceToSensitiveM still override state-derived values. New/relevant symbols: `src/farmbench/engine/application-constraints.ts#applicationConditionsFromGeometry`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`.
+Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/tools/registry-work-order-activation.ts`, `src/farmbench/engine/crop-operations.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

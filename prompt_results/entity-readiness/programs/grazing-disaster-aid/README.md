@@ -45,3 +45,11 @@ Seed **7**, ruleset `standard`, default opening (filed acreage report, active cr
 | 5 | [stage-05-payment-stacking.md](stage-05-payment-stacking.md) | PARTIAL (GD-04) |
 
 Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** GD-01 and GD-04 remain open; no runtime probe.
+- **Resolved since prior audit:** 1 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 2 finding group(s): GD-01; GD-04.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

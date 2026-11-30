@@ -1,6 +1,6 @@
-# Foreman — individual-entity audit index (re-run 2026-11-28)
+# Foreman — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** The foreman is source-verified as a distinct `foreman` role reachable via `hire_worker`/`promote_worker`, with real span 5, allowlist/blocklist gates, autonomy policy and review enforcement. Failed critical work stays owner-only, the allowlist is enforced at the tool layer (not the scheduler), and durability was not runtime-probed.
+**Overall verdict: Partially functional.** Core gap now: Low — Low — Low — OPEN — allowlist at tool layer, blocklist at scheduler/delegation.
 
 - **Technical support:** source-verified present with one substantive review limitation and citation drift.
 - **Economic result:** not established; wage/penalty/comp paths source-traced, no fixed-seed run.
@@ -40,3 +40,23 @@ Seed `farmbench-audit-049-foreman`; ruleset `standard`; owner-only opening that 
 None. The commits between the prior audit HEAD and `b170effb` touched owner-health availability and capacity machine slots; neither resolves a foreman-specific finding. All five findings above still reproduce.
 
 See `findings-and-fixes.md` and `verification.md`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — Low — OPEN — allowlist at tool layer, blocklist at scheduler/delegation.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `FOR-02` — Low — Low — Low — OPEN — allowlist at tool layer, blocklist at scheduler/delegation
+- `FOR-03` — Low — Low — Low — OPEN — `rollInjury` is private
+- `FOR-04` — Medium — Medium — Medium — OPEN — durability not runtime-probed
+- `FOR-05` — Low — Low — Low — OPEN — private Night helper cited as public symbol
+
+Resolved since the prior audit:
+
+- `FOR-01` — **Resolved:** `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE = 0.9` (`delegation.ts:39`) is consulted at `delegation.ts:281`, so a high-scoring foreman can override a failed critical review instead of owner-only
+- Per-role wage bands / overtime / Night recovery — **Re-verified fixed:** `ROLE_WAGE_BAND` (`labour-management.ts:139-145`), overtime multiplier in `assign_task`, `orderHours=0` at Night (`labor-system.ts:876-878`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

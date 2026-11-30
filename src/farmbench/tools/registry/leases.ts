@@ -1,8 +1,12 @@
 /** Defines agent tools for leasing and managing farm land agreements. */
+
 import { errorMessage } from '../../core/errors.ts';
 import { uniqueId, uniqueNoticeId } from '../../core/ids.ts';
-
-import { STORY_COUNTY_LAND } from '../../engine/calibrated-finance.ts';
+import {
+  crpAnnualPaymentCents,
+  STORY_COUNTY_LAND,
+} from '../../engine/calibrated-finance.ts';
+import { clockAtTick } from '../../engine/clock.ts';
 import {
   COVENANT_COLLATERAL_SALE_MARKER,
   withCovenantMarker,
@@ -51,6 +55,8 @@ import {
 } from '../../engine/parcel-transfers.ts';
 import {
   crpEnrollmentEffects,
+  FSA_ACREAGE_REPORT_DEADLINE_DAY,
+  parseAcreageReportKey,
   programStackingAllowed,
   programStackingConflict,
 } from '../../engine/programs.ts';
@@ -1260,9 +1266,35 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         if (structure === 'flex') {
           const cycle = commodityCycleIndex(state.market);
           const flexPct = 50;
+          const leaseParcelId = agreement.parcelId ?? agreement.leaseId;
+          const leasedFieldIds = new Set(
+            state.fields
+              .filter((field) => field.parcelId === leaseParcelId)
+              .map((field) => field.id),
+          );
           const revenueCents = Math.max(
             0,
-            accountBalanceCents(state.ledger, 'crop_sales'),
+            state.ledger.postings
+              .filter(
+                (posting) =>
+                  clockAtTick(posting.tick).yearIndex === state.clock.yearIndex,
+              )
+              .filter((posting) => {
+                if (leasedFieldIds.size === 0) return true;
+                return (
+                  posting.memo.includes(leaseParcelId) ||
+                  [...leasedFieldIds].some((fieldId) =>
+                    posting.memo.includes(fieldId),
+                  )
+                );
+              })
+              .flatMap((posting) => posting.entries)
+              .filter(
+                (entry) =>
+                  entry.accountId === 'crop_sales' &&
+                  entry.direction === 'credit',
+              )
+              .reduce((total, entry) => total + entry.amountCents, 0),
           );
           const triggerCents = agreement.annualRentCents;
           const bonusSharePct = 50;
@@ -1669,7 +1701,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           (candidate) => candidate.id === parcelId,
         );
         const featureGate =
-          catalogParcel === undefined ||
+          catalogParcel !== undefined &&
           catalogParcel.features.includes('program_eligible');
         const eligible =
           featureGate &&
@@ -1691,8 +1723,31 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const currentApplications = state.programsState?.applications ?? [];
+        const timelyAcreageReport = currentApplications.some((entry) => {
+          const report = parseAcreageReportKey(entry);
+          return (
+            report !== null &&
+            report.yearIndex === state.clock.yearIndex &&
+            (report.filedDay === undefined ||
+              report.filedDay <= FSA_ACREAGE_REPORT_DEADLINE_DAY)
+          );
+        });
+        if (!timelyAcreageReport) {
+          return {
+            state,
+            code: 'MISSING_ACREAGE_REPORT',
+            data: {
+              parcelId,
+              reason:
+                'a timely acreage report for the crop year is required before CRP enrollment',
+              enablingTool: 'file_acreage_report',
+              acreageReportDeadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+            },
+          };
+        }
         const key = `crp:${parcelId}`;
-        const applications = state.programsState?.applications ?? [];
+        const applications = currentApplications;
         if (applications.includes(key)) {
           return {
             state,
@@ -1750,7 +1805,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             parcelId,
             leaseId: signedLease?.leaseId,
-            annualPaymentCents: (held?.acres ?? 0) * CRP_PAYMENT_CENTS_PER_ACRE,
+            annualPaymentCents: crpAnnualPaymentCents(held?.acres ?? 0),
             enrollmentEffects: crpEnrollmentEffects(
               held?.acres ?? 0,
               held?.acres ?? 0,

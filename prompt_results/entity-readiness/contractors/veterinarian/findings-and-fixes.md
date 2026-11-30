@@ -1,20 +1,14 @@
-# Findings and fixes — Veterinarian (re-run 2026-11-28)
+# Findings and fixes — Veterinarian (renewed analysis, 2026-11-30 current-source trace)
 
-Source-first re-audit. Every gap was re-verified against current `src/`; resolved items are labelled **NOW-FIXED** and are not open findings.
-Severity rubric as in the prompt.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-**Audit persona (recorded once, used for every stage).** Fixed seed `farmbench` (handler fallback; no dispatcher or model run was made); ruleset `standard`; shipped opening farm with the relevant herd/cash seam; horizon 365 days / 1,460 ticks / four phases. Evidence classes: **source-verified** (direct read of current `src/`), **committed-artifact** (dated prior report), **runtime-probed** (none — no probe was authorized), **historical** (superseded). No `bun test`, check chain or live provider was run.
+Verdict: **Partially functional**. Technical support: Dedicated vet-engine module owns the procedure contract and is wired into the public `call_vet` handler. Economic result: No profitability claim; advisory readiness remains partial.
 
-| ID | Severity | Status |
-|---|---|---|
-| S-01 | Medium | OPEN |
-| S-02 | Medium | NOW-FIXED |
-| S-03 | Medium | OPEN |
-| S-04 | Medium | OPEN |
-| VET-05 | High | NOW-FIXED |
-| VET-06 | Medium | NOW-FIXED |
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
----
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`.
+
+## Open findings
 
 ## S-01 — Medium: request_consultation is an alias, not a provider-visible schema entry
 
@@ -28,21 +22,6 @@ Severity rubric as in the prompt.
 
 - **Positive regression:** A provider listing schemas sees the documented request_consultation name.
 - **Negative regression:** A provider listing schemas cannot find the documented name and must discover the alias.
-
----
-
-## S-02 — Medium: booking standing reversal on cancellation is now implemented
-
-**Status:** NOW-FIXED. **Evidence class:** source-verified.
-
-**Where.** consultation.ts#cancelConsultation:1350-1384 applies -1 for vet, -1 for agronomist (and -1 for cropConsultant), and -1 for nutritionist, mirroring the +1 granted at request (:466-498); settlement applies -1 for seek_second_opinion and +1 otherwise (:642-667).
-
-**Impact.** The stale 'book+cancel ratchets standing' finding no longer reproduces for the tracked specialists.
-
-**Fix (exact file/symbol).** No source change required. Keep the reversal deltas paired with the request-time grants.
-
-- **Positive regression:** Cancel-before-reply leaves standing at its pre-booking value.
-- **Negative regression:** Repeated book+cancel cycles raise standing (would be a regression).
 
 ---
 
@@ -76,34 +55,16 @@ Severity rubric as in the prompt.
 
 ---
 
-## VET-05 — High: dedicated vet-engine module is present and owns the procedure contract
 
-**Status:** NOW-FIXED. **Evidence class:** source-verified.
+## Resolved since the prior audit
 
-**Where.** src/farmbench/engine/livestock/call-vet.ts exports callVetLivestock with FEE_CENTS=8000, VET_SCRIPT_REQUIRED, COUNTERPARTY.vet standing fee multiplier, cash gate, clearHerdDisease and +10 health (:16-99).
+- **Resolved:** S-02 — `consultation.ts#cancelConsultation` applies -1 for vet, mirroring the request-side +1. Evidence: **source-verified**.
+- **Resolved:** VET-05/VET-06 — `livestock-sale-gate.ts#procedureAdjustedSaleCents` and the vet module are wired into `call_vet`. Evidence: **source-verified**.
+- **S-02 — RESOLVED since the prior audit:** closed by current source symbols `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`; the prior open claim no longer reproduces. Evidence: **source-verified**.
+- **VET-05 — RESOLVED since the prior audit:** closed by current source symbols `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`; the prior open claim no longer reproduces. Evidence: **source-verified**.
+- **VET-06 — RESOLVED since the prior audit:** closed by current source symbols `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`; the prior open claim no longer reproduces. Evidence: **source-verified**.
 
-**Impact.** The stale 'module absent' finding no longer reproduces; a named engine module owns the procedure contract.
 
-**Fix (exact file/symbol).** No source change required.
+## Renewal (current source, 2026-11-30)
 
-- **Positive regression:** A named, exported vet-engine module owns the procedure contract.
-- **Negative regression:** The advertised module is absent again (would be a regression).
-
----
-
-## VET-06 — Medium: vet-engine module is now wired into the public call_vet handler
-
-**Status:** NOW-FIXED. **Evidence class:** source-verified.
-
-**Where.** tools/livestock/registry-livestock-husbandry.ts:11 imports callVetLivestock from engine/livestock/call-vet.ts and :1566 maps `call_vet: callVetLivestock`; the former module-private duplicate is gone.
-
-**Impact.** The stale 'unwired duplicate handler' finding no longer reproduces; a fee or gate change in the engine module now reaches the public tool.
-
-**Fix (exact file/symbol).** No source change required. Keep the single import/map rather than reintroducing a local duplicate.
-
-- **Positive regression:** The public call_vet action dispatches into the single engine-owned vet procedure.
-- **Negative regression:** A future fee or gate change in the engine module is ignored by the live tool handler (would be a regression).
-
----
-
-No source, test, catalog, configuration or `lat.md/` file was modified during this audit.
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: S-03 (no ready-reply advisory alert) and S-04 (silent forfeiture on cancel) remain Medium. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

@@ -17,3 +17,7 @@ Question: does the Night pass dry windrows on the forage stream and charge spoil
 ## How to fix
 
 Expose `expectedNightlyCombustionLossKg` so the agent can decide whether to bale before a wet night.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: advanceForageNight (:409) dries windrows and charges spoilage on real Night ticks.

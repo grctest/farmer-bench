@@ -1,6 +1,6 @@
-# Storm-outage automation farmer — agent readiness (re-run vs current source)
+# Storm-outage automation farmer — agent readiness (renewed analysis, 2026-11-30 current-source trace)
 
-Verdict: **PARTIAL / IMPROVED — outages are genuinely modelled and campaign steps now cut the grid; 4 findings remain.** 1 High, 2 Medium, 1 Low. One previously reported High finding is **resolved** this pass (see below).
+Verdict: **F-01 is resolved — the campaign power-outage step now cuts the grid; bounded outages and ledger fuel burn remain live. 4 findings remain (1 High, 2 Medium, 1 Low): 1-day power proxy, undisclosed dual outage probabilities, repeated reports extending outages, no fuel-exhaustion notice.**
 
 Scope: storm-driven grid outages, generator fuel, standing Night automation rules that skip safely, and compound-disaster playbooks. Fixed seed, public tools, no live provider.
 

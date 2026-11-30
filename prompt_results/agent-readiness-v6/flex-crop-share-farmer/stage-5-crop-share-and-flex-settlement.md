@@ -34,3 +34,8 @@ All applicable gates: **Exposed** (exactly one registry entry, correct phase/dom
 
 ## Findings
 F2 (Medium), F3 (Medium).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) F2, F3 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`.
+Changed files: `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/systems.ts`. Historical stage analysis above is retained; no runtime probe was run.

@@ -1,17 +1,35 @@
-# Agent environmental readiness — layer-photoperiod egg-output farmer (v2 re-audit)
+# layer-photoperiod-egg-output-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose only edge is maintaining light around the 14-hour stimulatory point and avoiding molt so egg output and shell grade earn more. No live model provider was invoked; evidence comes from direct reads of current `src/`, `lat.md/`, `README.md` and a Node 26 type-stripping probe.
+## Verdict
 
-Evidence labels: **[source-verified]** = current-tree file/symbol read; **[runtime-probed]** = probe executed on current source; **[committed-artifact]** = checked-in reference/driver config. Items that no longer reproduce are removed from the open set and listed under "Now resolved" in `findings-and-fixes.md`.
+**The lay multiplier reaches the nightly egg lot, molt suppresses output, the light tool enforces 8-18 h invariants and the programme advances nightly; those prior items stay resolved. Four gaps remain (3 Medium, 1 Low): status omits the clock/age factor, lighting is free, no paired lighting counterfactual exists, and the posting-authority citation is stale.**
 
-Overall verdict: **Mostly agent-ready.** The suspected dead seam is resolved: light hours drive a published lay multiplier that is applied to nightly egg accrual and collection. Remaining edges: the status readout computes the multiplier without the clock (so it disagrees with settlement), setting light has no electricity cost, and no counterfactual lens is registered.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Stage index
+## Lens
 
-1. [Orientation](stage-1-orientation.md) — light hours, lay multiplier, molt state.
-2. [Light programme](stage-2-light-programme.md) — tool, bounds, cost, persisted value.
-3. [Lay response](stage-3-lay-response.md) — multiplier from light and molt.
-4. [Night write](stage-4-night-write.md) — egg accrual, collection, lot posting.
-5. [Profit](stage-5-profit.md) — maintained vs short-day lighting revenue.
+One narrow environmental lens: light hours around the 14-hour stimulatory point multiply egg output, with molt suppressing it further
 
-[Findings and fixes](findings-and-fixes.md) — severity-ranked, with exact symbol-level fixes and resolved items.
+## Design docs read first
+
+`lat.md/livestock.md#Poultry lifecycle and hatchery` — layers and lighting. `lat.md/livestock-systems.md#Nutrition and growth` — feed and production. `lat.md/crops.md#Crop development` — seasonal day length. `lat.md/enterprise-economics.md#Chains and sale paths` — how egg grade reaches cash. root `README.md`.
+
+## Key source symbols (source-verified)
+
+- poultry.ts#layerLayMultiplier (:444), #STIMULATORY_LIGHT_HOURS=14 (:35), #advanceLayerProgramNight (called labor-system.ts:779), #poultryFlockObservation, #poultryNextActions (:757)
+- automation-effects.ts#EGG_CENTS_PER_DOZEN (:51)
+- tools/registry/poultry.ts; market-system.ts; scoring.ts#computeNav
+
+## Stage documents
+
+1. [Orientation](stage-1-orientation.md) · 2. [Light Programme](stage-2-light-programme.md) · 3. [Lay Response](stage-3-lay-response.md) · 4. [Night Write](stage-4-night-write.md) · 5. [Profit](stage-5-profit.md)
+
+## Finding count: 4 (3 Medium, 1 Low); 1 resolved since the prior audit
+
+1. **Medium** — Status omits the clock/age factor.
+2. **Medium** — Lighting is free.
+3. **Medium** — No paired lighting counterfactual lens.
+4. **Low** — Stale posting-authority citation.
+- **Resolved:** Lay multiplier not reaching egg lot / molt not suppressing / unbounded tool / no Night advance.
+
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

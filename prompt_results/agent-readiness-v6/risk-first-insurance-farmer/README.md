@@ -1,4 +1,6 @@
 # Risk-first / insurance-and-survival farmer — agent readiness v6 (re-run)
+**Overall verdict: Partially functional. Claim documents and indemnities are state-derived; unreported incidents accrue one charge only. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 **Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (`265dcc16`, re-run `b22a8a34`) retained only as **historical** leads. Every claimed gap was re-verified by direct reads; no open gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
@@ -46,3 +48,9 @@ Defensive risk loop — insurance, filings, upkeep, payables, incidents, claims/
 - Current `emergency-response.ts` adds event linkage/severity/deadline fields but does not change the single-charge escalation behavior; F16-02 remains open. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 1 open finding — F16-02 Low. F16-01 resolved; `advanceIncidentsNight` still flips to escalated after one charge.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

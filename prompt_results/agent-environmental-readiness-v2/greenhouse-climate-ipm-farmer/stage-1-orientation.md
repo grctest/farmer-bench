@@ -27,3 +27,7 @@ Add settlement factor, fault risk and prerequisite fields; return full alert obj
 ## Evidence
 
 [source-verified] + [committed-artifact].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: mode/humidity/fault/energy rate are exposed, but status factors and fault risk are incomplete (Low). Open lens-level caveats: Low Status understates settlement disease risk and drops alert detail; Low Structure prerequisite and fault risk opaque to the agent (see findings-and-fixes.md).

@@ -27,3 +27,7 @@ Document the boundary or add owner heat exposure (L2).
 ## Evidence
 
 [source-verified].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Incident cash is live; no owner-capability coupling (Low) remains open.

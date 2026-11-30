@@ -27,3 +27,7 @@ All material claims are **source-verified** against current `src/` unless the ro
 ## Gap / agent consequence
 
 The named lessor is reachable; the negotiation session starts from the wrong standing key.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `LD-01`. No runtime provider or full suite was run.

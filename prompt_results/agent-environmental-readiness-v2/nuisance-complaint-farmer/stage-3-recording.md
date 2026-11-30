@@ -17,3 +17,7 @@ Question: do events create real complaints?
 ## How to fix
 
 Derive the dedup window per complaint kind from the catalog event band.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: recordNeighbourComplaint (:549) and applyCommunityComplaintEvents (:1196) are live; 7-day dedup (Low) remains open.

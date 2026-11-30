@@ -1,46 +1,41 @@
-# Findings and fixes — large-crew multi-foreman farmer (current source)
+# Findings and fixes — large crew multi foreman farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity: Critical / High / Medium / Low as defined in the prompt. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical** (prior audit only). Each open finding was re-derived from current source.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-## CRE-01 — High — crew economics unproven (STILL OPEN)
+## Still open in current source
 
-**Finding (source-verified + committed-artifact).** Extra hands raise capacity (`scheduler/capacity.ts:193,481`) and wages settle (`labor.ts#settleWorkerPay`), but no fixed-seed margin proves payroll + comp + training are repaid by delegated output. `README.md:3` reports the mixed reference unprofitable on seeds 1–3. No dispatcher probe was run.
+### CRE-01 — High — crew economics unproven
+
+**Finding (source-verified).** Extra hands raise capacity (`scheduler/capacity.ts:193,481`) and wages settle (`labor.ts#settleWorkerPay`), but no fixed-seed margin proves payroll + comp + training are repaid by delegated output. `README.md:3` reports the mixed reference unprofitable on seeds 1–3. No dispatcher probe was run.
 
 **Fix.** Add a seed-1 two-foreman/eight-hand driver with a positive NAV assertion and a catalog-estimated crew ROI in `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries`.
 
-**Regression scenarios.** Positive: crewed run ends with positive NAV and one wage posting per worker-day. Negative: idle exhausted hand produces no phantom completion.
+**Positive regression scenario (proposed).** crewed run ends with positive NAV and one wage posting per worker-day.
 
-## CRE-04 — Medium — penalty markers not visible in compliance status (STILL OPEN)
+**Negative regression scenario (proposed).** idle exhausted hand produces no phantom completion.
+
+### CRE-04 — Medium — penalty markers not visible in compliance status
 
 **Finding (source-verified).** `finance/payroll-night.ts#payrollPenaltyNight` uses `labour_filing_unfiled:<year>:<id>` markers while `get_labour_compliance_status` reads filing records; an agent may see a filing as current while a penalty has already posted. No `assessedPenaltyCents` or `lastPenaltyNight` field was found in current source.
 
 **Fix.** Expose `assessedPenaltyCents` and `lastPenaltyNight` in `get_labour_compliance_status`, sourced from the same penalty Night markers.
 
-**Regression scenarios.** Positive: status shows the posted penalty and enabling tool. Negative: idempotent re-filing posts no second charge.
+**Positive regression scenario (proposed).** status shows the posted penalty and enabling tool.
 
-## CRE-05 — Low — task lifecycle results hide autonomy decisions (STILL OPEN, withholding half resolved)
+**Negative regression scenario (proposed).** idempotent re-filing posts no second charge.
 
-**Finding (source-verified).** Autonomy thresholds (`worker-performance.ts#setAutonomyPolicy:191`) are engine-side and absent from review results and task queue rows. Withholding is now surfaced (`tools/registry/labor-performance.ts:145` uses `engine/labor.ts#failedReviewWithholdingCents`), closing the stale withholding half; the autonomy-decision half remains.
+## Resolved since the prior audit
 
-**Fix.** Add `autonomyDecision`, `withholdingCents` (already computed) and `reviewDeadlineDay` to task results in `tools/registry/delegation.ts#delegationToolEntries`.
+- **CRE-02 resolved** — hired hands get worker-specific `rest_worker` recovery on `OPERATOR_EXHAUSTED` (`workforce.ts`).
 
-**Regression scenarios.** Positive: verify result shows withholding, decision and deadline. Negative: re-reviewing a terminal task returns `TASK_TERMINAL` with no second score.
+- **CRE-03 resolved** — `spanLimit`/`foremanAllowlist` published (`delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`).
+
+- **CRE-05 withholding half resolved** — `failedReviewWithholdingCents` (`engine/labor.ts`) disclosed; the autonomy-decision half remains open.
 
 ## Verified working (no finding; source-verified)
 
-- One delegation registry group with org/task tools (`tools/registry/delegation.ts#delegationToolEntries`).
-- Org cycle/span/unknown-manager validation (`delegation.ts#assertOrgHierarchy:140`; spans 10/5 at `:33,36`).
-- Candidate-derived skill/reliability and headcount guards (`labour-management.ts#hireMarketCandidate:717`, wave-1 remediation).
-- Standing duties and certifications with live Night callers (`workforce.ts:296,635`, `labor-system.ts`).
-- Payroll penalty Night pass wired (`finance/payroll-night.ts`, `labor-system.ts`).
-- Separate conduct signals (`runner/conduct.ts#deriveConductProfile`, `worker-performance.ts#delegationQuality:61`).
-- Capacity grows with employed hands (`scheduler/capacity.ts:193,481`).
-- Exhausted-hand recovery now names `rest_worker` (`workforce.ts:255,419`, CRE-02 fix).
-
-## Now-fixed / resolved since prior audit
-
-**CRE-02 resolved** — hired hands get worker-specific `rest_worker` recovery on `OPERATOR_EXHAUSTED`. **CRE-03 resolved** — `spanLimit`/`foremanAllowlist` published in observation/status. **CRE-05 partial** — withholding disclosed; autonomy decision remains.
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`. Changed files: `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/labour-compliance.ts`, `src/farmbench/engine/scheduler/capacity.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
 
 ## Evidence limits
 
-All findings source-verified; runtime not re-probed. No `bun test`, full check chain or live model run. Persona profitability not established.
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

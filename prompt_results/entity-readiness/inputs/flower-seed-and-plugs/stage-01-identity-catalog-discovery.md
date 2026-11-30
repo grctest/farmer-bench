@@ -32,3 +32,7 @@ Audited against current `src/` for entity `flower_seed_and_plugs`. Evidence clas
 
 - **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
 - **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `crops.ts`, `economics.ts`, `products.ts`, `schemas.ts`, `seed-populations.ts`, `crop-completion.ts`. Open finding(s) carried here: `F-01`, `F-05`. No runtime provider or full suite was run.

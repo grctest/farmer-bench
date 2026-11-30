@@ -1,6 +1,6 @@
-# Cold-start machinery farmer — agent readiness (re-run vs current source)
+# Cold-start machinery farmer — agent readiness (renewed analysis, 2026-11-30 current-source trace)
 
-Verdict: **PARTIAL — freezing weather genuinely disables equipment and doubles wear, but the named constant the prompt cites is absent and no season-level proof exists.** 5 open findings (1 High, 3 Medium, 1 Low). All re-verified this pass; none resolved.
+Verdict: **F-02 and F-04 are resolved by exported `COLD_START_UPSET_PCT` and `COLD_WEAR_MULTIPLIER = 4`. 3 findings remain (1 High, 2 Medium): 1-day condition proxy, no-tank machines excluded from cold-start rolls, undefined winter-diesel grade passing the gate.**
 
 Scope: cold-weather machinery failure — summer diesel in freezing months, breakdown hazard, doubled cold-season wear and mitigations (warm/refuel/lay up). Fixed seed, public tools, no live provider.
 

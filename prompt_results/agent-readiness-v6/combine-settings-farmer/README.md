@@ -44,3 +44,10 @@ Seven stages of prompt 32 §3. Custom crews, drying, marketing and machine acqui
 - **V32-03 — FIXED (re-verified).** The header-mismatch rejection response no longer displays `mismatchLossPct` (`registry-work-order-harvest.ts:239-250` returns only `fieldId`, `headerId`, `cropId`, `detail`); priced loss requires explicit `mismatchOverride:true`, an acknowledged risk decision. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** High 1, Low 1 open finding(s). Resolved: V32-03 — header-mismatch projected-loss field. No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

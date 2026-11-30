@@ -14,3 +14,7 @@ Verdict **Fully functional**. Evidence **source-verified**; runtime not re-probe
 **Complete trace**: public tool `register_infrastructure_asset` (M/A/E, `kind`, optional `assetId`/`fieldId`) → handler derives 100,000c cost and checks cash, posts `structures`/`cash` ledger pair → `addInfrastructureAsset` (490-530) sets `dueDay = infrastructureDueDay('culvert') = 120` and `registeredYearIndex`; caller `conditionPct`/`dueDay`/`repairCostCents` ignored → persisted in `extendedSystems.infrastructure.assets` and validated by `assertInfrastructureState` (unique id, 1..365 due day, 0..100 condition, ≤100 assets) → Night consumer `advanceInfrastructureNight` via `automation.ts:385` → status tool discloses condition/due/overdue/failed/serviceFactor → no separate NAV posting beyond the priced asset bucket. No shadow registration exists; a caller cannot forge a longer due day.
 
 **Finding**: none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `INFRASTRUCTURE_ASSET_KINDS`, `register_infrastructure_asset (conditionPct:100)`. No dispatcher probe, live provider, `bun test` or full suite was run.

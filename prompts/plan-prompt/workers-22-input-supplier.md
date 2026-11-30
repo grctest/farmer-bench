@@ -75,3 +75,13 @@ Keep scope on the single `input_supplier` stakeholder and its reputation/land in
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/workers/input-supplier/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L`, `src/farmbench/engine/sprayer-hygiene.ts#STORAGE_EFFICACY_HALF_LIFE_DAYS`, `src/farmbench/engine/reputation.ts#regulatorStandingView`.
+Changed files: `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/work-windows.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/community.ts`.
+Resolved in current source (do not re-report as open):
+- Audit resolved items hold: `inputAvailability` consumes persisted standing, quotes apply `reputationServiceFeeMultiplier`, and settlement writes standing once.
+- `PESTICIDE_STORAGE_CENTS_PER_L`/`STORAGE_EFFICACY_HALF_LIFE_DAYS` are the exported storage-cost/efficacy authorities.
+- `recordInputSupplierStanding` is the single-writer authority.
+Remaining caveat: flower-cutting-crew F-01..F-06 and the food-bank findings were still OPEN in the matching audits; re-verify before closing. No runtime probe was performed.

@@ -38,3 +38,7 @@ Current-source snapshot for stage 6. Verdict: **Partially functional**.
 - **HW-04 [RESOLVED]** feed-hazard trigger has a live Night caller — no longer reproduces.
 
 A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

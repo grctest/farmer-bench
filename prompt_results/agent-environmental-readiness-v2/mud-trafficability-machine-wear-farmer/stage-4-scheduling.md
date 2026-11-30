@@ -19,3 +19,7 @@ Recompute trafficability from soil at activation and price the override through 
 ## Evidence
 
 [S] `src/farmbench/engine/scheduler/index.ts:592-593,749-849,832,1085,1445,1503`, `src/farmbench/engine/machinery-system.ts:262`, `src/farmbench/tools/registry/field-work.ts:153-157`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Cached-boolean gate (`F-02`)** against current source: stage 'Scheduling'. Governing symbols re-verified in `src/`: `workWindowOperationForOrder`, `COLD_WEAR_MULTIPLIER`, `coverFractionForField`. Leading caveat: [High] `createWorkOrder` still maps only spray/harvest and the scheduler gates on the cached boolean.

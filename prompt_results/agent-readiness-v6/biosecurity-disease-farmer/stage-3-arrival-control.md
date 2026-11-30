@@ -40,3 +40,7 @@ Current-source snapshot for stage 3. Verdict: **Partially functional**.
 - **BF-03 [RESOLVED]** certificate identity survives movement-cap eviction — no longer reproduces.
 
 A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — BF-02, BF-04 remain open in current source. Current relevant symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

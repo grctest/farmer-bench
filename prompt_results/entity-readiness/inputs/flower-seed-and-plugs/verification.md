@@ -40,3 +40,7 @@ Source-first re-run against current `src/` and `lat.md/`, as required by the pro
 ## Deliverable scope
 
 Only this `prompt_results/entity-readiness/...` folder was rewritten. Source, tests, configuration, `lat.md/`, prompts and golden/reference artifacts were left untouched.
+
+## Renewal verification
+
+Renewed 2026-11-30 from direct source reads only: `src/farmbench/catalog/crops.ts`, `src/farmbench/catalog/economics.ts`, `src/farmbench/catalog/products.ts`, `src/farmbench/catalog/schemas.ts`, `src/farmbench/catalog/seed-populations.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/input-market.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/state/invariants.ts`, `src/farmbench/engine/tick.ts`, `src/farmbench/engine/varieties.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry.ts`. Exact symbol/caller checks are listed in `findings-and-fixes.md`; 1 prior finding(s) resolved, 5 remain open. No live model provider, `bun test`, full check chain, or fixed-seed dispatcher run was performed; prior result folders were used as historical leads only.

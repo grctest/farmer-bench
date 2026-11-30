@@ -16,3 +16,7 @@
 
 - Lower `HEAT_DOME_REQUIRED_HOT_DAYS` to a reachable streak, or arm the agronomy kill from `heatDomeArmedForYear` (`events.ts:388`) so the calibrated event and the field kill share one trigger.
 - Remove the unused `floweringHeatFactor` export and delete `agronomy.ts.new`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Heat yield/kill live; 5-day streak unreachable on seed 1. Governing symbols re-verified in `src/`: `HEAT_DOME_REQUIRED_HOT_DAYS`, `DROUGHT_DEARTH_SEVERITY`, `WET_REGIME_PROBABILITY_MULTIPLIER`. Leading caveat: [High] the 35 C corn flowering-heat threshold is still above the audit seeds' peak tMax and drought desiccation floors at 0.30/0.44.

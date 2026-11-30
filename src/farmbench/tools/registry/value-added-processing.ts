@@ -51,11 +51,13 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const lineId = stringArgAny(input, 'lineId', 'line_id');
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
+        const packaged = input['packaged'] === true;
         const result = processValueAddedBatch(
           state,
           lineId,
           lotId,
           state.clock,
+          packaged,
         );
         if (!result.ok) {
           return { state, code: result.code, data: { lineId, lotId } };

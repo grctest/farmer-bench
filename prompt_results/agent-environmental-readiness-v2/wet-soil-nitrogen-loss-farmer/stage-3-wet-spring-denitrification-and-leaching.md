@@ -13,3 +13,7 @@ Add `leachingKgHa` to both reads (`findings-and-fixes.md#F3`); `lat.md/crops.md#
 
 ## Evidence
 [S] source-verified, [R] runtime-probed.
+
+## Renewal (current source)
+
+Stage is fully functional: `dailyDenitrificationLossKgHa` and `nitrateLeachingKgHa` (`soil.ts`) debit the nitrate pool, and `observe-views.ts:1784` publishes the leaching term alongside mineralization/denitrification. The former "leaching invisible" finding is resolved.

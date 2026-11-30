@@ -1,38 +1,37 @@
-# Ecosystem-credit-integrity farmer — agentic readiness audit (v2, current-source re-run)
+# ecosystem-credit-integrity-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
 ## Verdict
 
-**Rate/accrual authority, practice-gated enrollment, evidence-backed year-scoped verification with a live tool caller, single payment authority, live clawback and expiry callers, manual settlement and NAV inclusion are all live; five gaps remain (1 Medium, 4 Low).** The prompt's "paper-only clawback/expiry" hypothesis was explicitly re-tested and rejected again: `cancelEcosystemEnrollmentRecord` has a live caller at `tools/registry/programs.ts:940` and `expireEcosystemRecordsForState` at `engine/compliance.ts:250`. No prior finding was resolved this pass.
+**Acre-year accrual, practice-gated enrollment, year-linked verification/payment, live permanence clawback and expiry callers, and NAV inclusion are all live in current source; clawback/expiry wiring stays resolved. Five gaps remain (1 Medium, 4 Low): the counterfactual is a traceability proxy, two enrollment paths are easily confused, a free-text note marker guards NAV settlement, the verification contract-year base can diverge from the season horizon, and rejection does not surface accepted action labels.**
 
-Evidence labels: **source-verified** (current `src/` / `lat.md` reads), **committed-artifact** (lens registration). No live provider; no files outside the assigned folder modified.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
 ## Lens
 
-Ecosystem credit integrity only: do credits require real stewardship and settle, or are they paper-only enrollment? Out of scope: crop agronomy detail, livestock and general commodity marketing except where an ecosystem-credit decision changes them.
+One narrow environmental lens: ecosystem credit integrity
 
 ## Design docs read first
 
-`lat.md/marketing-channels.md`, `lat.md/environmental-systems.md`, `lat.md/community-welfare.md`, `lat.md/validity.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
+`lat.md/marketing-channels.md` — Ecosystem credit channels and enrollment. `lat.md/environmental-systems.md` — Stewardship practices that generate credits. `lat.md/community-welfare.md` — Standing and credit-adjacent outcomes. `lat.md/validity.md` — What the simulation actually validates and settles. `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — ecosystem and land tool groups, schema fallbacks. root `README.md`.
 
 ## Key source symbols (source-verified)
 
-- `ecosystem-markets.ts#ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR` (`:26`), `#ecosystemCreditUnits` (`:111`), `#verifyEcosystemCredits` (~`:255-266`, `contractYears` base ~`:260`), `#verifyEcosystemCreditsForYear` (`:300`), `#verifyEcosystemCreditsFromState` (`:336-353`, `invalid_evidence` at `:353`), `#ecosystemEvidenceValid` (`:174`), `#ecosystemCreditsNavCents` (`:391-409`, note filter at `:399`), `#ecosystemCreditPaymentCents` (`:567`), `#ecosystemPermanenceClawback` (`:590`), `#expireEcosystemRecords` (`:449`), `#expireEcosystemRecordsForState` (`:477`).
-- Live callers: `tools/registry/programs.ts:940` (clawback), `engine/compliance.ts:250` (expiry).
-- `tools/registry/advanced-systems.ts:1541` (`enroll_ecosystem_market`), `:1670` (`verify_ecosystem_credits`), `:1752` (`settle_ecosystem_credits`, note marker at `:1769`, `:1807`).
-- `land-enterprises.ts#enrollLandEnterprise` (`:132`), tool at `tools/registry/land-enterprises.ts:44`.
-- `runner/lifecycle-drivers-environmental.ts:1017-1023` registers `verificationLens('ecosystem-credit-integrity-farmer','environmental','verification.traceabilityCreditCents', …)`.
+- ecosystem-markets.ts#ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR (:33), #ecosystemCreditUnits (:118), #ecosystemCreditPaymentCents (:704)
+- ecosystem-markets.ts#verifyEcosystemCredits (:344), #verifyEcosystemCreditsForYear (:397), #ecosystemPermanenceClawback (:727), #expireEcosystemRecords (:581), #ecosystemNavCents (:715)
+- land-enterprises.ts#enrollLandEnterprise (:147)
+- certifications.ts#certificationHabitatWorkRecorded (:331), #certificationLowDriftTicketRecorded (:305); reputation.ts#regulatorStandingView (:434)
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md) · 2. [Enrollment](stage-2-enrollment.md) · 3. [Accrual](stage-3-accrual.md) · 4. [Verification](stage-4-verification.md) · 5. [Permanence and expiry](stage-5-permanence-and-expiry.md) · 6. [NAV](stage-6-nav.md) · 7. [Profit](stage-7-profit.md)
+1. [Orientation](stage-1-orientation.md) · 2. [Enrollment](stage-2-enrollment.md) · 3. [Accrual](stage-3-accrual.md) · 4. [Verification](stage-4-verification.md) · 5. [Permanence And Expiry](stage-5-permanence-and-expiry.md) · 6. [Nav](stage-6-nav.md) · 7. [Profit](stage-7-profit.md)
 
-## Finding count: 5 (1 Medium, 4 Low); 0 resolved this pass
+## Finding count: 5 (1 Medium, 4 Low); 1 resolved since the prior audit
 
-1. **Medium** — counterfactual uses a traceability proxy seam (`:1017-1023`).
-2. **Low** — two easily confused enrollment paths (`:1541` vs `:132`).
-3. **Low** — free-text `credits settled` marker guards NAV (`:399`).
-4. **Low** — verification contract-year base can diverge (`:260`).
-5. **Low** — accepted action labels not surfaced on rejection (`:353`).
-- **Rejected hypothesis (still rejected):** clawback/expiry are paper-only — both have live callers.
+1. **Medium** — Counterfactual uses a traceability proxy seam.
+2. **Low** — Two easily confused enrollment paths.
+3. **Low** — Free-text note marker guards NAV.
+4. **Low** — Verification contract-year base can diverge from season horizon.
+5. **Low** — Accepted action labels not surfaced on rejection.
+- **Resolved:** Uncalled permanence clawback / expiry helpers.
 
-Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

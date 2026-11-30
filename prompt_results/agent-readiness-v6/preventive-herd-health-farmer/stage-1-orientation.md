@@ -17,3 +17,7 @@ Status reads disclose schedules, due work, coverage and alerts. The synthetic fr
 - **PHH-8 (Low) — synthetic zero-excursion fridge visible in status without recorded state.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

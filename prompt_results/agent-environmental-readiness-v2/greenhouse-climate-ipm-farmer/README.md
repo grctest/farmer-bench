@@ -1,44 +1,36 @@
-# Audit: greenhouse-climate-ipm farmer — audit index (re-run against current source)
+# greenhouse-climate-ipm-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-**Lens:** Protected-structure vent/heat/closed modes integrating outside weather into humidity, disease pressure, beneficial releases and nightly energy cash.
+## Verdict
 
-**Verdict:** Loop works end to end: modes mutate state and charge energy on the shared Night pass, outside RH is blended, scouting is seeded-noisy, beneficials suppress disease and heat nights reach crop quality. 5 open findings (2 medium, 3 low); none of the five prior findings were fixed.
+**Modes mutate state and charge energy on the shared Night pass, outside humidity is blended, scouting is seeded-noisy, beneficials suppress disease and heat nights reach crop quality; none of the prior five findings was resolved. Five gaps remain (2 Medium, 3 Low): Night climate energy silently fails open when cash is short, no paired climate/IPM counterfactual exists, scouting writes a sticky count even when its charge is skipped, status understates settlement disease risk/drops alert detail, and structure prerequisite/fault risk are opaque.**
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. Every file in this folder was fully rewritten; stale prior content was replaced. Every claimed gap was re-checked and only gaps that still reproduce are listed as open; items that no longer reproduce are in the resolved table of `findings-and-fixes.md`.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Evidence legend
+## Lens
 
-- `[source-verified]` — direct read of the cited symbol in current `src/` at working tree `b170effb`.
-- `[runtime-probed]` — pure-function probe with `node --experimental-strip-types` against current `src/` (no live model provider, no state writes).
-- `[committed-artifact]` — design intent read from `lat.md/*.md` (non-test) and root `README.md`, both read only.
+One narrow environmental lens: a protected structure's vent, heat and closed modes integrate outside weather into humidity, disease pressure, beneficial releases and nightly energy cash
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified.
+## Design docs read first
 
-## Stage map
+`lat.md/crops.md#Greenhouse climate and IPM` — modes, humidity, disease and beneficial releases. `lat.md/weather.md#Daily weather` — outside temperature and humidity driving the seam. `lat.md/weather.md#Field weather` — field-level conditions for the greenhouse site. `lat.md/precision-agronomy.md#Beneficial insects` — scouting and release mechanics. `lat.md/crops.md#Crop development` — warm degree-hours and crop quality. `lat.md/tool-catalog.md#Crop and animal expansion` — the exposed greenhouse actions. root `README.md`.
 
-| Stage | Status | One-line current result |
-|---|---|---|
-| Stage 1 — Orientation | Partial | Mode/humidity/fault/energy are readable, but settlement risk and fault odds are not. |
-| Stage 2 — Mode changes | Partial | Modes mutate state and charge energy, but a cash shortfall makes the charge free and silent. |
-| Stage 3 — Night integration | Works | Outside RH blends into the cover and can cross the 78% mould threshold; humidity is persisted. |
-| Stage 4 — Scouting and release | Partial | Seeded noisy cards, capped beneficials and high-count alerts are live; scouting can be free. |
-| Stage 5 — Heat carry | Works | Warm degree-hours and heat nights reach crop quality at settlement; forged inputs cannot enter. |
+## Key source symbols (source-verified)
 
-## Design docs consulted
+- greenhouse-climate.ts#enableGreenhouseClimate (:90), #setGreenhouseClimate (:148), #advanceGreenhouseNight (:313), #CLIMATE_ENERGY_CENTS (:20)
+- greenhouse-climate.ts#greenhouseDiseaseFactorForDay (:215), #greenhouseSettlementDiseaseFactor (used agronomy.ts:1266)
+- beneficials.ts#MIN_SUPPRESSION=0.4 (:66); pests.ts#pestAdvisoryPressure (:634); phenology.ts#solarGddModifier (:1061)
+- labor-system.ts shared Night caller; tools/registry/greenhouse.ts; weather.ts#dailyWeather/#fieldWeather
 
-`lat.md/crops.md#Greenhouse climate and IPM`, `lat.md/weather.md#Daily weather`/`#Field weather`, `lat.md/precision-agronomy.md#Beneficial insects`, `lat.md/crops.md#Crop development`, `lat.md/tool-catalog.md#Crop and animal expansion`, `lat.md/machinery-labor.md`, plus root `README.md`. [committed-artifact]
+## Stage documents
 
-## File index
+1. [Orientation](stage-1-orientation.md) · 2. [Mode Changes](stage-2-mode-changes.md) · 3. [Night Integration](stage-3-night-integration.md) · 4. [Scouting And Release](stage-4-scouting-and-release.md) · 5. [Heat Carry](stage-5-heat-carry.md)
 
-- `stage-1-orientation.md` — Stage 1 — Orientation.
-- `stage-2-mode-changes.md` — Stage 2 — Mode changes.
-- `stage-3-night-integration.md` — Stage 3 — Night integration.
-- `stage-4-scouting-and-release.md` — Stage 4 — Scouting and release.
-- `stage-5-heat-carry.md` — Stage 5 — Heat carry.
-- `findings-and-fixes.md` — severity-ranked open findings, exact file/symbol fixes, and re-verified resolved items.
+## Finding count: 5 (2 Medium, 3 Low); 0 resolved since the prior audit
 
-## Bottom line
+1. **Medium** — Night climate energy silently fails open when cash is short.
+2. **Medium** — No paired climate/IPM counterfactual lens.
+3. **Low** — Scouting writes a sticky count even when its charge is skipped.
+4. **Low** — Status understates settlement disease risk and drops alert detail.
+5. **Low** — Structure prerequisite and fault risk opaque to the agent.
 
-- **Works:** all five stages live; weather blend, mould threshold, beneficial suppression, seeded controller fault/service loop and nightly energy are real.
-- **Broken/missing:** energy and scout fail open on a cash shortfall; status understates settlement disease risk; prerequisites and fault risk are not disclosed; no paired-lens evidence.
-- **Resolved since prior run:** none — all five prior findings still reproduce.
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

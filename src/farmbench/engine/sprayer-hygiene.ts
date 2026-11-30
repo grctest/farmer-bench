@@ -11,6 +11,7 @@
 import { bernoulli, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { machineDelivered } from './machinery.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published mode-of-action classes for the four catalog crop-protection products. */
@@ -37,6 +38,8 @@ export const MAX_STORAGE_RECORDS = 24;
 export const CLEANOUT_LABOUR_HOURS = 0.5;
 export const CLEANOUT_WATER_LITRES = 200;
 export const CLEANOUT_COST_CENTS = 4_000;
+export const PESTICIDE_STORAGE_CENTS_PER_L = 1_200;
+export const STORAGE_EFFICACY_HALF_LIFE_DAYS = 180;
 export const RINSATE_DISPOSAL_COST_CENTS = 1_500;
 export const ILLEGAL_RINSATE_FINE_CENTS = 25_000;
 export const RINSATE_DETECTION_PROBABILITY = 0.25;
@@ -174,9 +177,18 @@ function pay(
 export function registerSprayer(
   state: FarmState,
   machineId: string,
-  _clock: SimClock,
+  clock: SimClock,
 ): HygieneResult {
   if (machineId.length === 0) return { ok: false, code: 'VALIDATION_ERROR' };
+  const deliveredMachine = state.machinery.machines.find(
+    (candidate) => candidate.machineId === machineId,
+  );
+  if (deliveredMachine === undefined) {
+    return { ok: false, code: 'MACHINE_NOT_FOUND' };
+  }
+  if (!machineDelivered(deliveredMachine, clock.yearIndex, clock.day)) {
+    return { ok: false, code: 'MACHINE_NOT_DELIVERED' };
+  }
   const current = hygieneFor(state);
   const machines = current?.machines ?? [];
   if (machines.some((machine) => machine.machineId === machineId)) {
@@ -557,14 +569,30 @@ export function inventoryPesticide(
   quantityL: number,
   shelfLifeDays: number,
   clock: SimClock,
+  unitCostCentsPerL?: number,
 ): HygieneResult {
   const current = hygieneFor(state);
   if (current === undefined) return { ok: false, code: 'NOT_FOUND' };
-  if (productMode(productId) === undefined || quantityL <= 0) {
+  if (
+    productMode(productId) === undefined ||
+    !Number.isFinite(quantityL) ||
+    quantityL <= 0
+  ) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
   if (current.storage.length >= MAX_STORAGE_RECORDS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
+  const price =
+    unitCostCentsPerL === undefined
+      ? PESTICIDE_STORAGE_CENTS_PER_L
+      : unitCostCentsPerL;
+  if (!Number.isFinite(price) || price < 0) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  const costCents = Math.round(quantityL * price);
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
   const record: PesticideStorageRecord = {
     productId,
@@ -577,13 +605,19 @@ export function inventoryPesticide(
     storedYearIndex: clock.yearIndex,
     storedDay: clock.day,
   };
-  return {
-    ok: true,
-    state: withHygiene(state, {
+  const paid = pay(
+    withHygiene(state, {
       ...current,
       storage: [...current.storage, record],
     }),
-    data: { id: productId, costCents: 0 },
+    clock,
+    costCents,
+    `Pesticide storage: ${productId}`,
+  );
+  return {
+    ok: true,
+    state: paid,
+    data: { id: productId, costCents },
   };
 }
 
@@ -623,21 +657,28 @@ export function sprayEfficacyMultiplier(
   );
 }
 
-/** Efficacy multiplier of stored stock: 1 while fresh, degraded after expiry. */
 export function storageEfficacyFactor(
   state: FarmState,
   productId: string,
   clock: SimClock,
 ): number {
-  const record = hygieneFor(state)?.storage.find(
-    (item) => item.productId === productId,
+  const records = (hygieneFor(state)?.storage ?? []).filter(
+    (item) => item.productId === productId && item.quantityL > 0,
   );
-  if (record === undefined) return 1;
+  if (records.length === 0) return 1;
   const now = clock.yearIndex * 365 + clock.day;
-  const expiry = record.expiryYearIndex * 365 + record.expiryDay;
-  if (now <= expiry) return 1;
-  const overdueDays = now - expiry;
-  return Math.round(Math.max(0.5, 1 - overdueDays / 180) * 1000) / 1000;
+  let weighted = 0;
+  let total = 0;
+  for (const record of records) {
+    const expiry = record.expiryYearIndex * 365 + record.expiryDay;
+    const factor =
+      now <= expiry
+        ? 1
+        : Math.max(0.5, 1 - (now - expiry) / STORAGE_EFFICACY_HALF_LIFE_DAYS);
+    weighted += factor * record.quantityL;
+    total += record.quantityL;
+  }
+  return total > 0 ? Math.round((weighted / total) * 1000) / 1000 : 1;
 }
 
 /** Outstanding hygiene work needing attention. */

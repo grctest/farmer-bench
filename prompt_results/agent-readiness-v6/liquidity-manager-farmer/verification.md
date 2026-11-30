@@ -35,3 +35,7 @@ No fixed-seed 365-day run; terminal ledger, both NAV bases, liabilities and solv
 ## Caveat
 
 Source snapshot only; nothing outside this folder was modified. Source-only audit cannot assert dispatcher success or persona solvency/profitability.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/lender.ts#warehouseReceiptKey`; changed files `src/farmbench/engine/credit.ts`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/finance-credit.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

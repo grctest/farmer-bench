@@ -22,3 +22,8 @@
 - **Repeatability:** repeated walks refresh stamp.
 
 **F1 (High):** stop filtering `guardian_dog` controls in `predationRisk` once efficacy derives from `guardianWalkReduction`, or delete the dead control-condition refresh in `performSpeciesChore` and point the comment at `assignGuardian`/`assignedGuardianReduction`. Positive: walking an assigned healthy dog raises `assignedGuardianReduction` and lowers nightly kill probability. Negative: an installed `guardian_dog` control on the dog's own herd, walked, leaves its own-herd `predationRisk` unchanged (documents the dead branch).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Fully functional by source** — no still-open finding in `findings-and-fixes.md` maps to this stage. Implementation context: New/relevant symbols: `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN`, `src/farmbench/engine/poultry.ts#poultryFlockObservation`.
+Changed files: `src/farmbench/engine/species-husbandry.ts`, `src/farmbench/engine/poultry.ts`, `src/farmbench/engine/automation-effects.ts`, `src/farmbench/tools/registry/species-husbandry.ts`. Historical stage analysis above is retained; no runtime probe was run.

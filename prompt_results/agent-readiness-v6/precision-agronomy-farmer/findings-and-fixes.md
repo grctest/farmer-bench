@@ -1,21 +1,39 @@
-# Findings and fixes — precision-agronomy farmer
+# Findings and fixes — precision agronomy farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived from current source at HEAD `b170effb` (2026-11-28). All three prior findings **still reproduce**; every exact symbol was re-opened. Regression scenarios are **proposed, not executed**. No runtime probe is claimed. Every material claim below is **source-verified**.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-| ID | Sev | Stage | Grounded finding (current source) | Exact source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| F08-01 | High | 6,7 | `stripTrialEstimate` skips every year with `clock.yearIndex <= yearIndex` (`strip-trials.ts:157-161`); a 1-year trial started in year 0 reports `completedYears:0`, null mean/SE/CI for the whole season. `settleStripTrialRecord` uses the same `>` boundary (`:272-281`), and `settleStripTrialsNight` mirrors results only once `settledResults.length >= durationYears` (`:312-329`), so no estimate can inform an in-season decision. `STRIP_TRIAL_MIN_YEARS` is now `1` (`:33`), so 1-year trials are allowed but unusable in-year. | `src/farmbench/engine/strip-trials.ts#stripTrialEstimate:151`, `#settleStripTrialRecord:266`, `#settleStripTrialsNight:303`, `#STRIP_TRIAL_MIN_YEARS:33`; `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` (`run_strip_trial`) | Support intra-year completion for `durationYears === 1`: derive the result at the trial's planned harvest day within the same year (keep the `>` boundary for multi-year trials), and let `settleStripTrialsNight` mirror the one-year result on that day. | Start a 1-year trial on day 1, advance to day 365, assert non-null `annualMeanDifference` and `confidence80`. | Start a 2-year trial and assert no result until year 1 completes. |
-| F08-02 | Medium | 1,2,7 | `sensorNoiseMultiplier`/`subscriptionNoiseMultiplier` are consumed only by observation/advice/imagery (`info-sensors.ts:195-216`; `info-subscriptions.ts:206-212`; `observe.ts:2807`; `info-economy.ts:524,598,834`). `get_value_of_information` is labelled "This is descriptive only." (`info-value.ts:80`), and no ledger/scoring path consumes observation precision (direct grep found no noise-multiplier reference in `ledger.ts` or `scoring.ts`), so information spend cannot be shown to change yield or NAV. | `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier:161`; `src/farmbench/engine/info-subscriptions.ts#subscriptionNoiseMultiplier:151`; `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries:68-80`; `src/farmbench/engine/scoring.ts#scoreFarmRun` | Add a priced decision seam (e.g. a scouting-derived spray/fertilizer recommendation whose reduced uncertainty lowers a state-derived loss), or document information products as advisory and exclude their cost from persona-profit claims. | Buy a sensor, scout, apply the recommended action and assert a yield/cash delta versus a no-sensor control. | Buy a sensor but take no action and assert no yield/NAV change. |
-| F08-03 | Low | 6 | No strip-trial alert exists: `observe-alerts.ts` has no trial source, and the no-result branch sets `nextResultYearIndex` to the already-elapsed start year (`strip-trials.ts:175`), giving no actionable next-result deadline or enabling tool. `noticeEnablingTool` has no trial code. | `src/farmbench/engine/observe-alerts.ts` (no trial source); `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`; `src/farmbench/engine/strip-trials.ts#stripTrialEstimate:175` | Add a `stripTrialAlerts` source in `observe-views-slices.ts` publishing pending/available results with `enablingTool:'get_trial_results'`, and set `nextResultYearIndex` to `yearIndex + 1` while the current year's result is pending. | Day 364 of a 1-year trial shows a pending-result alert with the next lookup tool. | After results appear, assert the alert clears and `get_trial_results` returns the estimate. |
+## Still open in current source
 
-## Now-fixed / resolved since prior audit (source-verified)
+### F08-01 — High — `stripTrialEstimate` skips every year with `clock
 
-- **Prior imagery/sensor drift — RESOLVED.** `imagery.ts#orderImagery:171` now multiplies by `weatherSensorMultiplier`. This does **not** resolve F08-02 (imagery noise is still advisory, not priced).
-- **Prior VRI/management-zone reachability — RESOLVED** (`lat.md/agent-readiness.md`, committed-artifact; live callers confirmed by source at current HEAD).
+**Finding (source-verified).** `stripTrialEstimate` skips every year with `clock.yearIndex <= yearIndex` (`strip-trials.ts:157-161`); a 1-year trial started in year 0 reports `completedYears:0`, null mean/SE/CI for the whole season. `settleStripTrialRecord` uses the same `>` boundary (`:272-281`), and `settleStripTrialsNight` mirrors results only once `settledResults.length >= durationYears` (`:312-329`), so no estimate can inform an in-season decision. `STRIP_TRIAL_MIN_YEARS` is now `1` (`:33`), so 1-year trials are allowed but unusable in-year.
 
-## Checked non-findings
+**Fix.** Support intra-year completion for `durationYears === 1`: derive the result at the trial's planned harvest day within the same year (keep the `>` boundary for multi-year trials), and let `settleStripTrialsNight` mirror the one-year result on that day.
 
-- `variable_rate_apply` is one exported definition registered once via `observability.ts` — no shadow registration.
-- `buildManagementZones`/`variableRatePrescription` are engine helpers with live soil-test/field-work callers, not public tools.
-- Beneficial/wildlife factors have live Night/settlement callers; rejected label applications mutate nothing.
-- `STRIP_TRIAL_MIN_YEARS = 1` admits 1-year trials; the impossibility is the year-boundary result gate, not a validation rejection.
+**Positive regression scenario (proposed).** Start a 1-year trial on day 1, advance to day 365, assert non-null `annualMeanDifference` and `confidence80`.
+
+**Negative regression scenario (proposed).** Start a 2-year trial and assert no result until year 1 completes.
+
+### F08-03 — Low — No strip-trial alert exists: `observe-alerts
+
+**Finding (source-verified).** No strip-trial alert exists: `observe-alerts.ts` has no trial source, and the no-result branch sets `nextResultYearIndex` to the already-elapsed start year (`strip-trials.ts:175`), giving no actionable next-result deadline or enabling tool. `noticeEnablingTool` has no trial code.
+
+**Fix.** Add a `stripTrialAlerts` source in `observe-views-slices.ts` publishing pending/available results with `enablingTool:'get_trial_results'`, and set `nextResultYearIndex` to `yearIndex + 1` while the current year's result is pending.
+
+**Positive regression scenario (proposed).** Day 364 of a 1-year trial shows a pending-result alert with the next lookup tool.
+
+**Negative regression scenario (proposed).** After results appear, assert the alert clears and `get_trial_results` returns the estimate.
+
+## Resolved since the prior audit
+
+- **Prior imagery/sensor drift resolved** — `imagery.ts#orderImagery` multiplies by `weatherSensorMultiplier`; does **not** resolve F08-02 (noise still advisory, not priced).
+
+- **Prior VRI/management-zone reachability resolved** — `setVariableIrrigation`/`settleVariableIrrigation` live callers confirmed; no shadow `variable_rate_apply` registration.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/strip-trials.ts#stripTrialAlerts`, `src/farmbench/engine/strip-trials.ts#stripTrialYearReady`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`. Changed files: `src/farmbench/engine/strip-trials.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/tools/registry/info-economy.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

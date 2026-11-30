@@ -1,6 +1,6 @@
-# Flower cutting crew — entity readiness re-audit (current source)
+# Flower cutting crew — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Not functional for the flower-cutting-crew entity. Technical support: partial (generic labour systems live, cut-specific binding absent). Economic viability: not verifiable.** Evidence class: **source-verified** for every finding; **committed-artifact** for the dated reference baseline; **runtime-probed: none** (no dispatcher probe authorized); **historical** only where a prior audit is named.
+**Overall verdict: Partially functional.** Core gap now: Critical — Critical — Critical — a flower cut books no per-cut hours and has no cut-rate derivation (STILL OPEN).
 
 This re-run re-derived the whole loop from current `src/` and current `lat.md/` (direct reads). Persona/evidence parameters recorded: **seed 1–3 (reference baseline only), ruleset `standard`, opening scenario scripted crop-and-layer (`scripted_farm_year`), horizon 365 days**; no persona-specific flower-cut driver exists, so no crew profitability is claimed. Workers are treated strictly as working capacity; home life is out of scope.
 
@@ -31,3 +31,24 @@ None of the six open flower-cut findings was fixed since the prior audit. Re-con
 ## Evidence limits
 
 No `bun test`, no full check chain, no live model provider, no fixed-seed public-dispatcher probe. Source-derived arithmetic establishes the impossibility of a skilled, per-cut, fatigue/PPE-governed flower cut; it does not prove any dispatcher path succeeds. The shipped scripted-year baseline is a dated committed artifact, not proof that today's source behaves identically or that the crew is profitable.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Critical — Critical — Critical — a flower cut books no per-cut hours and has no cut-rate derivation (STILL OPEN).
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-01` — Critical — Critical — Critical — a flower cut books no per-cut hours and has no cut-rate derivation (STILL OPEN)
+- `F-02` — High — High — High — no flower-cutting specialty or operation mapping (STILL OPEN)
+- `F-03` — High — High — High — owner labour settles at zero hours at Night (STILL OPEN)
+- `F-04` — High — High — High — no standing-duty or task kind for a flower cut (STILL OPEN)
+- `F-05` — Medium — Medium — Medium — PPE and heat safety live but not flower-cut specific (STILL OPEN)
+- `F-06` — Low — Low — Low — skill is a value multiplier, not a shared hours source (STILL OPEN)
+
+Resolved since the prior audit:
+
+- Work-window / cooler-capital exports — **Re-verified fixed:** `workWindowGateForOrder`/`workWindowOperationForOrder` (`work-windows.ts`), `FLOWER_COOLER_CAPITAL_CENTS` (`infrastructure-assets.ts`); these do not close the per-cut hours, specialty, owner-labour or standing-duty gaps
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

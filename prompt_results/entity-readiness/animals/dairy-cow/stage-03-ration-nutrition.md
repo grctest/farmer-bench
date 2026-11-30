@@ -22,3 +22,7 @@ Verified current: TMR components via `TMR_COMPONENTS`, persisted-mix-authoritati
 ## Findings / now-fixed
 
 - No current finding. Note: when no persisted `mixedComponents` are supplied, a `tmr-ration` lot is treated complete by design; this is the documented persisted-mix authority, not a finding.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 3 — Ration and nutrition (dairy cow, rerun3)** is **fully functional** against current source. Live symbols for this path include `buyLivestock`, `thiConceptionPenalty`, `gestationLossProbability`, `dairyDryOffDue`, `milkSettlementMultiplier`, `milkSccDiscountFactor`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

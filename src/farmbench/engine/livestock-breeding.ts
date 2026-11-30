@@ -1,13 +1,19 @@
 /** Models breeding readiness, gestation, calving, culling, and feed conversion. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import {
+  CALIBRATED_DAIRY,
+  DAIRY_DRY_OFF_LACTATION_DAY,
+} from './calibrated-livestock.ts';
 import { shouldDryOff } from './dairy-operations.ts';
+import {
+  heatStressIndex,
+  heatStressThresholdForHumidity,
+} from './livestock-depth.ts';
 import {
   REPRODUCTION_CURVES,
   SPECIES_GROWTH_CURVES,
 } from './livestock-growth.ts';
 import type { HerdState } from './state/types.ts';
-
-const DRY_OFF_LACTATION_DAY = 305;
 
 /** Named breeding status variant used across livestock breeding. */
 export type BreedingStatus = 'open' | 'bred' | 'dry' | 'lactating';
@@ -237,6 +243,8 @@ export function advanceHerdGestation(
     readonly seed?: string;
     readonly yearIndex: number;
     readonly day: number;
+    readonly tMaxC?: number;
+    readonly rhPct?: number;
   } = { yearIndex: 0, day: 0 },
 ): Partial<
   Pick<
@@ -254,9 +262,9 @@ export function advanceHerdGestation(
   if (
     herd.speciesId === 'dairy_cow' &&
     herd.breeding?.status !== 'bred' &&
-    shouldDryOff(herd.lactationDay ?? 0)
+    shouldDryOff(herd.lactationDay ?? 0, CALIBRATED_DAIRY.dryPeriodDays)
   ) {
-    return { lactationDay: DRY_OFF_LACTATION_DAY };
+    return { lactationDay: DAIRY_DRY_OFF_LACTATION_DAY };
   }
   if (herd.breeding?.status !== 'bred') return {};
   const window = BREEDING_WINDOWS[herd.breeding.species];
@@ -272,7 +280,11 @@ export function advanceHerdGestation(
     herd.breeding.species,
   );
   if (advanced.calved) {
-    const lossChance = gestationLossProbability(herd);
+    const lossChance = gestationLossProbability(
+      herd,
+      context.tMaxC,
+      context.rhPct,
+    );
     const loss =
       lossChance > 0 &&
       uniform(
@@ -310,11 +322,28 @@ export function advanceHerdGestation(
 }
 
 /**
- * Seeded gestation-loss chance from the condition and health the herd already
- * carries. Thin/overconditioned or sick dams lose the pregnancy; a managed
- * herd keeps the published low baseline.
+ * THI-driven conception and embryonic-loss penalty. The heat stress index is
+ * derived from the weather a day actually carries; only degrees above the
+ * humidity-matched danger threshold reduce conception, bounded to 0.15.
  */
-export function gestationLossProbability(herd: HerdState): number {
+export function thiConceptionPenalty(tMaxC: number, rhPct: number): number {
+  if (!Number.isFinite(tMaxC) || !Number.isFinite(rhPct)) return 0;
+  const excess =
+    heatStressIndex(tMaxC, rhPct) - heatStressThresholdForHumidity(rhPct);
+  if (excess <= 0) return 0;
+  return Math.round(Math.min(0.15, excess * 0.005) * 1000) / 1000;
+}
+
+/**
+ * Seeded gestation-loss chance from the condition and health the herd already
+ * carries. Thin/overconditioned, sick or heat-stressed dams lose the pregnancy;
+ * a managed herd in thermoneutral conditions keeps the published low baseline.
+ */
+export function gestationLossProbability(
+  herd: HerdState,
+  tMaxC?: number,
+  rhPct?: number,
+): number {
   const condition = herd.conditionScore;
   let chance = 0.01;
   if (condition !== undefined && (condition < 2.5 || condition > 4.5)) {
@@ -322,6 +351,9 @@ export function gestationLossProbability(herd: HerdState): number {
   }
   if ((herd.healthPct ?? 100) < 70) chance += 0.04;
   if (herd.disease !== undefined) chance += 0.05;
+  if (tMaxC !== undefined && rhPct !== undefined) {
+    chance += thiConceptionPenalty(tMaxC, rhPct);
+  }
   return Math.round(Math.min(0.25, chance) * 1000) / 1000;
 }
 

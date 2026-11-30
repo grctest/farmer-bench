@@ -18,3 +18,7 @@ Publish a `layUpAvoidedLossEstimate` alongside the posted cost in the machinery 
 ## Evidence
 
 [S] `src/farmbench/engine/machinery-system.ts:1496,1529-1553,1619-1624`, `src/farmbench/tools/registry/machinery-logistics.ts:1236-1241`, `src/farmbench/engine/scoring.ts#scoreFarmRun`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Cost and NAV'. Governing symbols re-verified in `src/`: `COLD_WEAR_MULTIPLIER`, `sellAutomationAsset`, `workWindowGateForOrder`. Leading caveat: [High] `applyMachineLayUp` is still private and the six-night cold-loss cap remains.

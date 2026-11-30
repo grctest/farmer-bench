@@ -19,3 +19,7 @@ Lightning probability should close harvest and crew safety work, with a restart 
 ## How to fix
 
 - Add `resumeAfter` to `ResumeDecisionContext` and consume it in the Morning/Night resume driver; reorder the work-window hold ahead of the agronomic cancel for smoke/lightning/trafficability codes.
+
+## Renewal (current source)
+
+Stage is partially functional: lightning closes spray/harvest and paused orders are held (`carry-over.ts:535-553`), but `restartDelayHours` has no timer consumer (F2) and an agronomic cancel can preempt the hold (F3).

@@ -6,9 +6,11 @@
 
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
+import { applyPlaybookAssetEffect } from './emergency-response.ts';
 import { infrastructureKindFactor } from './infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
+import { frostBufferC } from './protected-cultivation.ts';
 import type { FarmState } from './state/types.ts';
 import type { IrrigationEventState } from './state/water-state.ts';
 import {
@@ -18,7 +20,11 @@ import {
   frostGuardActiveOn,
   frostProtectionOutcome,
 } from './water-rights.ts';
-import { dailyWeather } from './weather.ts';
+import {
+  dailyWeather,
+  type FrostHarvestGate,
+  frostHarvestGate,
+} from './weather.ts';
 
 declare module './state/field-state.ts' {
   interface FieldState {
@@ -42,6 +48,7 @@ export const PIVOT_SERVICE_GAIN = 8;
 export const TROUGH_HEATER_COST_CENTS = 3_500;
 /** Paid ice-breaking labour when a stock-water round finds a frozen trough. */
 export const STOCK_WATER_ICE_BREAKING_CENTS = 600;
+export const MAX_FROST_ARMS_PER_NIGHT = 4;
 
 /** One armed frost protection for the next night. */
 export interface FrostArmRecord {
@@ -57,6 +64,7 @@ export interface FrostArmRecord {
    * arms without a crop stay eligible so recorded seasons keep their outcome.
    */
   readonly cropId?: string;
+  readonly forecastMinC?: number;
 }
 
 /** One stock-water check. */
@@ -100,6 +108,11 @@ export type WaterOpsResult =
         readonly costCents: number;
         readonly clear?: boolean;
         readonly frozenFraction?: number;
+        readonly targetDay?: number;
+        readonly capacityUsed?: number;
+        readonly capacity?: number;
+        readonly forecastMinC?: number;
+        readonly outletBlocked?: boolean;
       };
     }
   | {
@@ -274,20 +287,57 @@ export function armFrostProtection(
   fieldId: string,
   clock: SimClock,
   cropId?: string,
+  options?: {
+    readonly targetDay?: number;
+    readonly forecastMinC?: number;
+  },
 ): WaterOpsResult {
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
-  const ops = waterOpsFor(state);
-  const targetOrdinal = clock.yearIndex * 365 + clock.day;
+  const requestedDay = options?.targetDay ?? clock.day;
   if (
-    ops.frostArms.some(
-      (arm) =>
-        arm.fieldId === fieldId &&
-        !arm.resolved &&
-        arm.targetYearIndex * 365 + arm.targetDay === targetOrdinal,
-    )
+    !Number.isInteger(requestedDay) ||
+    requestedDay < clock.day ||
+    requestedDay > 365
   ) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { fieldId, targetDay: requestedDay },
+    };
+  }
+  const forecastMinC = options?.forecastMinC;
+  if (forecastMinC !== undefined && !Number.isFinite(forecastMinC)) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { fieldId, forecastMinC },
+    };
+  }
+  const ops = waterOpsFor(state);
+  const targetOrdinal = clock.yearIndex * 365 + requestedDay;
+  const pendingForNight = ops.frostArms.filter(
+    (arm) =>
+      !arm.resolved &&
+      arm.targetYearIndex * 365 + arm.targetDay === targetOrdinal,
+  );
+  if (pendingForNight.some((arm) => arm.fieldId === fieldId)) {
     return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  }
+  if (pendingForNight.length >= MAX_FROST_ARMS_PER_NIGHT) {
+    return {
+      ok: false,
+      state,
+      code: 'CAPACITY_EXCEEDED',
+      data: {
+        fieldId,
+        targetDay: requestedDay,
+        capacity: MAX_FROST_ARMS_PER_NIGHT,
+        pendingArms: pendingForNight.length,
+      },
+    };
   }
   if (state.finance.cashCents < FROST_PROTECTION_COST_CENTS) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
@@ -298,9 +348,10 @@ export function armFrostProtection(
     armedYearIndex: clock.yearIndex,
     armedDay: clock.day,
     targetYearIndex: clock.yearIndex,
-    targetDay: clock.day,
+    targetDay: requestedDay,
     resolved: false,
     ...(cropId === undefined ? {} : { cropId }),
+    ...(forecastMinC === undefined ? {} : { forecastMinC }),
   };
   return {
     ok: true,
@@ -314,7 +365,14 @@ export function armFrostProtection(
       ),
       { ...ops, frostArms: [...ops.frostArms, record] },
     ),
-    data: { id: record.id, costCents: FROST_PROTECTION_COST_CENTS },
+    data: {
+      id: record.id,
+      costCents: FROST_PROTECTION_COST_CENTS,
+      targetDay: requestedDay,
+      capacityUsed: pendingForNight.length + 1,
+      capacity: MAX_FROST_ARMS_PER_NIGHT,
+      ...(forecastMinC === undefined ? {} : { forecastMinC }),
+    },
   };
 }
 
@@ -340,7 +398,8 @@ export function advanceWaterOpsNight(
       )
       .map((field) => [field.id, field.frostGuardSurvivalFactor ?? 1] as const),
   );
-  const weather = dailyWeather(seed, clock.day);
+  const weatherFor = (arm: FrostArmRecord) =>
+    dailyWeather(seed, Math.max(1, Math.min(365, Math.round(arm.targetDay))));
   // An arm bought through the tool names its tender crop; a non-tender crop
   // cannot earn a survival guard even if a stale arm was stamped by a caller.
   const protectedCropFor = (arm: FrostArmRecord): boolean =>
@@ -348,7 +407,7 @@ export function advanceWaterOpsNight(
   const guarded = new Map<string, number>();
   const notices = due.map((arm) => {
     const outcome = frostProtectionOutcome({
-      forecastMinC: weather.tMinC,
+      forecastMinC: weatherFor(arm).tMinC,
       protectedCrop: protectedCropFor(arm),
     });
     if (!protectedCropFor(arm)) return undefined;
@@ -598,15 +657,8 @@ export function setDrainageBlocked(
     };
   return {
     ok: true,
-    state: {
-      ...state,
-      fields: state.fields.map((item) =>
-        item.id === fieldId && item.drainage !== undefined
-          ? { ...item, drainage: { ...item.drainage, outletBlocked: blocked } }
-          : item,
-      ),
-    },
-    data: { id: fieldId, costCents: 0 },
+    state,
+    data: { id: fieldId, costCents: 0, outletBlocked: blocked },
   };
 }
 
@@ -624,6 +676,45 @@ export function controlledDrainageRetention(
   const setDay = drainage.outletSetDay ?? currentDay;
   const age = Math.max(0, currentDay - setDay);
   return Math.min(0.6, 0.35 + Math.min(age, 30) / 100);
+}
+
+export function frostHarvestGateForField(
+  field: FarmState['fields'][number],
+  forecastMinC?: number,
+  override?: boolean,
+): FrostHarvestGate {
+  const cropId = field.cropStand?.cropId;
+  if (cropId === undefined) {
+    return {
+      gated: false,
+      requiresOverride: false,
+      qualityRisk: 0,
+      warnings: [],
+    };
+  }
+  return frostHarvestGate({
+    cropId,
+    ...(forecastMinC === undefined ? {} : { forecastMinC }),
+    ...(override === undefined ? {} : { override }),
+    protectedBufferC: frostBufferC(field),
+  });
+}
+
+export function applyReplantFieldCompletion(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+): FarmState {
+  const firstFailed = state.fields.find(
+    (item) => item.cropStand?.stage === 'failed',
+  );
+  if (firstFailed?.id !== fieldId) return state;
+  return applyPlaybookAssetEffect(
+    state,
+    'replant_squeeze',
+    'replant_field',
+    clock,
+  );
 }
 
 /** Alerts for unresolved frost arms and frozen water. */

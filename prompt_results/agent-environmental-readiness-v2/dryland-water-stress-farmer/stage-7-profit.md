@@ -17,6 +17,10 @@ A fixed-seed 365-day year must reward moisture-aware rainfed decisions and punis
 
 Real ET/Ky counterfactual with paired drought/control arms using the arming tool, a published NAV band and a profitable seed.
 
+## Renewal (current source)
+
+Stage remains only partially functional: `lifecycle-drivers-environmental.ts:752-758` still uses `soilLens('soil.N/P/K + organic matter', FERTILE, DEPLETED, ...)` — a fertility proxy shared with other lenses (F2) — and the default seed never fires a drought (F1), so no fixed-seed drought reward is demonstrated.
+
 ## Previously reported — now resolved / partial
 
 Ky overlay is gated by real crop/stage mapping rather than a bare `Math.min` (`agronomy.ts:149-167`, `yield.ts:240-309`) [S]; tile drainage reaches soil water through `updateSoilWithFlux` [S]; `waterStressFactor` is documented as advisory in `lat.md/crops.md#Yield and harvest` [S]; `droughtActiveForState` now detects drought from event OR regime (`events.ts:304-309`) and is observed [S]; NEW public `arm_disaster_campaign(eventId)` can stage drought [S].

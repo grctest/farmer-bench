@@ -1,6 +1,9 @@
 # Audit pack — manure pit (`pit`)
+## Renewal verdict (current source, 2026-11-30)
 
-Source-only re-run against CURRENT `src/` and `lat.md/`. Evidence: **source-verified** (direct read this session), **committed-artifact** (catalog JSON / README / CHANGELOG), **historical** (dated packs), **runtime-probed** (none — no dispatcher probe authorized). Fixed orientation frame only: opening `yearIndex:0, day:1`, four phases, 365-day horizon; seed/ruleset not probed.
+**Overall: Partially functional.** Core gap: M-04 — No field-scout read of facility fill/days-to-full [Medium]; M-05 — Storage invariant hardcodes facility/windrow/haul caps [Low]; M-06 — Prompt identity premise is stale: facility, species and duty tables are distinct [Low]
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Overall verdict
 

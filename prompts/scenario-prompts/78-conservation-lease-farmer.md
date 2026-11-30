@@ -62,7 +62,7 @@ Keep scope focused on annual land enterprises. Specifically verify:
 - `src/farmbench/engine/state/field-state.ts#FieldState` and `src/farmbench/engine/agronomy.ts#createAgronomySystem`; verify the `enterpriseUse` gate at every planting/development path.
 - `src/farmbench/engine/events.ts#createEventSystem`; verify `advanceLandEnterpriseNight` is called on the intended Night phase for owner-only and crew farms.
 - `src/farmbench/tools/registry/land-enterprises.ts#landEnterpriseToolEntries`; verify all four public tools, exact schemas, M/A/E versus `*` phases, operations domain, aliases, and result codes.
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, and `src/farmbench/engine/scoring.ts#computeDetailedNav`; prove the annual payment is not counted again as a receivable or NAV asset.
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/state/foundation-seams.ts#scoreFarmRun`, and `src/farmbench/engine/state/foundation-seams.ts#computeDetailedNav`; prove the annual payment is not counted again as a receivable or NAV asset.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts`, and `src/farmbench/engine/observe-alerts.ts`; verify obligations and enabling tools survive truncation.
 - `src/farmbench/engine/state/invariants-extra.ts#assertLandEnterpriseState` and `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
@@ -77,3 +77,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/agent-readiness-v6/conservation-lease-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: No new-export symbol maps directly; re-verified authorities are `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` and `src/farmbench/engine/scoring.ts#assembleNav`.
+Changed files: `src/farmbench/engine/state/foundation-seams.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/engine/systems.ts`.
+Resolved since audit: F2 (High) resolved - partial-acre easements set `enterpriseUse:'conservation_easement'` unconditionally for `restrictsCropping` profiles, so enrolled acres are no longer plantable.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (High) F1 - `landEnterpriseNavBucket` value is exposed only as `breakdown.landEnterpriseReceivable` and never added to `assembleNav.total`; F3/F4 id reuse and cash-capped clawback remain Medium.

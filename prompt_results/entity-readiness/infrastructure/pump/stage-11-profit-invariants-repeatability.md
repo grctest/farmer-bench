@@ -24,3 +24,7 @@
 ## Fix / next step
 
 Run an authorized fixed-seed 365-day probe before claiming profitability or terminal-state reachability.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — mechanics hold, no fixed-seed entity margin exists**. Current authority/authorities: `scoring.ts#computeNav`, `capped service factors`, `no fixed-seed entity margin`. No dispatcher probe, live provider, `bun test` or full suite was run.

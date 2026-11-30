@@ -18,3 +18,7 @@ Persisted weight/condition/reserve changes are driven by the tick. Two gaps: FCR
 - **RF-05 (Low) — species key divergence between growth and calibrated tables.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — RF-04, RF-05 remain open in current source. Current relevant symbols: `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

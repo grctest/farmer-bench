@@ -32,3 +32,7 @@ Fully functional on settlement truth; the only open issue is the missed deadline
 ## Findings touching this stage
 
 - **F25-01 (Medium)** can cause an unnoticed delivery-window miss.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`. Historical stage analysis above is retained; no runtime probe was run.

@@ -92,3 +92,13 @@ Keep scope focused on the fish pond and the systems that make it work. Do not au
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/animals/fish-pond/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/animal-enterprises.ts#pondWaterDeliveredL` and `src/farmbench/engine/animal-enterprises.ts#pondDroughtSeverity` are the live drought/delivery path; `src/farmbench/engine/community.ts#WATER_SETBACK_MIN_DISTANCE_M` is a newly exported siting constant.
+Changed files: `src/farmbench/engine/animal-enterprises.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/tools/registry/water-operations.ts`.
+Resolved (verified in current source; do not re-report as open):
+- FP-01 (formerly High, no pond drought water behaviour) is fixed: delivered litres fall with `pondDroughtSeverity` when no wells/rights exist.
+- The 500c/lb fish price is catalogue-authoritative; the old 180c/lb premise has no implementation in current source.
+- The 60-330 season chain, 120-day growth, 0.005 daily mortality and A/B/C grade multipliers match the brief at source, and harvest requires an active work order.
+Remaining caveat: FP-02 (pond care charges wages but binds no worker) and FP-04 (no named pond disease/treatment model) are still open. No runtime probe.

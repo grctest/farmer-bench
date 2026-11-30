@@ -1,10 +1,14 @@
-# Findings and fixes — `hauling` (Custom grain haul)
+# Findings and fixes — `hauling` (Custom grain haul) (renewed analysis, 2026-11-30 current-source trace)
 
-Verdict: **Partially functional** — every finding below was re-derived from current source; none relies on a prior report for its status.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
+Verdict: **Partially functional**. Technical support: Booked hires are honestly recorded-only; productless immediate hires now refuse with `ENABLING_TOOL_REQUIRED`. Economic result: No profitability claim; an immediate haul with a lot still moves grain outside the slot-checked delivery gates.
 
-**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
+
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`.
+
+## Open findings
 
 ## HL-01 — High: Immediate hire is not recorded-only and bypasses delivery gates
 
@@ -96,7 +100,8 @@ Verdict: **Partially functional** — every finding below was re-derived from cu
 
 ---
 
-## Now-fixed items (verified resolved — removed from the active finding set)
+
+## Resolved since the prior audit
 
 - **Recorded-only future booking persisted** — `hire-contractor.ts:570,593` writes `effectKind:"recorded_only"`, and `coop-system.ts:1141-1146,1190` settles cost without grain movement and says so in the notice. Evidence: `source-verified`.
 - **Productless immediate haul refused with enabling tool** — `hire-contractor.ts:728-739` returns `ENABLING_TOOL_REQUIRED` naming `schedule_delivery`. Evidence: `source-verified`.
@@ -104,3 +109,12 @@ Verdict: **Partially functional** — every finding below was re-derived from cu
 - **Night +2/−3 and forfeiture** — `coop-system.ts:501-559,1171-1198`. Evidence: `source-verified`.
 
 No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.
+
+- **Resolved:** Recorded-only future booking — `hire-contractor.ts` writes `effectKind:'recorded_only'`; `coop-system.ts` settles cost without grain movement. Evidence: **source-verified**.
+- **Resolved:** Productless immediate haul refuses with `ENABLING_TOOL_REQUIRED` naming `schedule_delivery`. Evidence: **source-verified**.
+- **Resolved:** Idempotent haul writer keys the received lot id and returns unchanged state on replay. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: HL-01 (immediate haul moves grain while labelled recorded-only) remains High. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

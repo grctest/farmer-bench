@@ -13,3 +13,7 @@
 | Repeatable | NOT VERIFIABLE | no fixed-seed second season |
 
 **Trace:** work order → completion → unresolved-right branch (SF-01) → no notice; contrast burst branch with notice + `repair_burst_pipe`. **Evidence class:** `source-verified`; economics `committed-artifact` only.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

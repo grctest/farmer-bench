@@ -21,3 +21,7 @@
 - **Settled/durable:** cost posts once; id reuse after consumption possible because counter is `batches.length + 1` (F102-03).
 - **Repeatable/economical:** repeat raising works; forged id cannot mint capacity, but a consumed id can be reissued.
 - **Finding link:** F102-03.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `createPlantingWorkOrder`, `transplantWeatherFactor`, `TransplantBatchState` (no health field), `transplantAlerts`. Historical stage analysis above is retained.

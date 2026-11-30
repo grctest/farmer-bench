@@ -13,3 +13,7 @@ Attach `evidenceStatus:'provisional'` to texture-derived fields (`findings-and-f
 
 ## Evidence
 [S] source-verified, [R] runtime-probed (observation keys).
+
+## Renewal (current source)
+
+Stage is functional: `observe-views.ts:1753-1768` publishes texture-derived capacity, wilting point, conductivity and infiltration capacity from `createSoil`/`soil.ts`. The residual is that these fields carry no `evidenceStatus:'provisional'` (F1).

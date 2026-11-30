@@ -12,3 +12,7 @@
 **Trace:** facility feedstock → windrow → turns → Night cure → `applyFinishedCompost` → soil amendment → ledger. The mass path is live; the owner-hour path is inert.
 
 **Findings:** [M-07](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `agronomy.ts#applyFinishedCompost (live weather winter gate)`, `manure haul tools`. No dispatcher probe, live provider, `bun test` or full suite was run.

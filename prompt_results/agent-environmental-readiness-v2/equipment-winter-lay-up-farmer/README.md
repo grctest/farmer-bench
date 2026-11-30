@@ -1,6 +1,6 @@
-# Equipment winter-lay-up farmer — agent readiness (re-run vs current source)
+# Equipment winter-lay-up farmer — agent readiness (renewed analysis, 2026-11-30 current-source trace)
 
-Verdict: **PARTIAL — lay-up is a real, priced state mutation that protects machines, but the tool and Night pass duplicate the authority and exposure saturates early.** 5 open findings (1 High, 3 Medium, 1 Low). All re-verified this pass; none resolved.
+Verdict: **lay-up tool registration, the 8,500-cent posting and cover protection remain live; none of the five findings was resolved. 5 findings remain (1 High, 3 Medium, 1 Low): 1-day proxy, private `applyMachineLayUp` duplicated by the tool, ignored `daysUntilFreeze`/`fuelLitres`, six-night cold-loss cap, lay-up of a busy machine.**
 
 Scope: fogging, fuelling and storing idle machines before the freeze. Fixed seed, public tools, no live provider. Crops/livestock/marketing out of scope except where a lay-up decision changes them.
 

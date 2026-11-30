@@ -30,3 +30,7 @@ None.
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: droughtSeverityForState derives from active event state, not a caller label.

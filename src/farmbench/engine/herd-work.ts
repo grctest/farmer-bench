@@ -364,7 +364,7 @@ export function runDrenchDecision(
   );
   const sessions = [...current.sessions];
   sessions[index] = { ...session, complete: true };
-  const withdrawalTicks = Math.round(14 * 4);
+  const withdrawalTicks = rule?.defaultWithdrawalTicks ?? 56;
   const treatment = recordTreatment(
     herd.id,
     product,

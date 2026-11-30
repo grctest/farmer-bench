@@ -30,3 +30,7 @@ None.
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: head-blight timing adjustment persists onto the harvested lot via donAdjustedMycotoxinRisk (:1591).

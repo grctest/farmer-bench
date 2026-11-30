@@ -13,3 +13,7 @@ Verifies the authoritative N recommendation consumes the same credit, never a se
 
 **Trace:** `soilTestNitrateCredit` (state) ⇢ **not connected** ⇢ `authoritativeCreditedNRecommendation({previousCropId})` → warning text only. The advisory band (`observe.ts`) is the sole consumer of the measured credit.
 **Verdict:** **FAIL — STN-01.** The two authorities are disjoint: the measured credit reaches an advisory band, while the "authoritative" helper computes a rate from rotation/manure/OM inputs with nitrate defaulting to zero.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **recommendation authority**, the current source is partially functional: `engine/soil.ts#createSoilTestRecord`, `engine/strip-trials.ts#stripTrialAlerts/#stripTrialYearReady`, `engine/crop-zones.ts#zoneStandPlanterParity`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`. The open item on this stage is CLN-01 (Overdraft distress fee compounds nightly) SM-03 (Advertised NAV delta does not match `computeNav`). No runtime provider or full test suite was run.

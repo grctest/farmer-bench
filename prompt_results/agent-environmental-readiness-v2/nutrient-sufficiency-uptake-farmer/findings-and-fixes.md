@@ -1,46 +1,21 @@
-# Findings and fixes — nutrient-sufficiency uptake farmer (current re-run)
+# Findings and fixes — nutrient-sufficiency uptake farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-audit of every prior finding against current `src/`, `lat.md/` and the committed reference artifact. Evidence labels: **[S] source-verified** (direct file/symbol read), **[R] runtime-probed** (Node 26 `--experimental-strip-types`), **[A] committed-artifact** (`docs/reference/scripted-year-baseline.json`). No live provider; no source, `lat.md/`, golden or reference files modified.
+Severity-ranked against current `src/`. Evidence: **[S]** source-verified, **[A]** committed-artifact. No live provider, full suite or `bun test` run; no source/test/lat.md edits. Scope: nutrient uptake physiology, not MRTN rate math.
 
-## Verdict
+## Current findings
 
-Nutrient-physics mechanics are live and observable; four gaps remain, none Critical. The uptake profile is now published (previously reported gap resolved).
+### F1 — Medium-High [S][A] Profit lens is a starting-pool sensitivity, not a physiology proof
+`lensCounterfactuals['nutrient-sufficiency-uptake-farmer']` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:741-746`) is `soilLens('soil.N/P/K', FERTILE, DEPLETED, ['sufficient','deficient'])` — identical in hash/delta to the dryland and wind-drift soil lenses; the published seeds in `docs/reference/scripted-year-baseline.json` are unprofitable. The persona edge (timing uptake against thermal time) is not priced. **Fix:** dedicated stage-timed-driver counterfactual comparing sufficiency-driven applications with a blanket rate at equal spend, plus a profitable seed. **Positive regression:** stage-timed arm NAV > blanket-rate arm NAV at equal nutrient spend. **Negative regression:** equal-timing arms differing only in starting pools reproduce the old shared delta (proxy remains).
 
-## Severity-ranked findings
+If no other finding remains after this one, this is the sole open gap: uptake profile, conversion, beta demand and Liebig/pH gates are all live and consistent.
 
-| ID | Severity | Finding | Status | Evidence |
-|---|---|---|---|---|
-| N-01 | Medium-High | Wet-spring retention stored but not passed to conversion | OPEN | [S] |
-| N-03 | Medium-High | Profit lens is starting-pool sensitivity, not physiology | OPEN | [A][S] |
-| N-02 | Medium | OM mineralization credited without pool debit | OPEN | [S] |
-| N-04 | Low | Sufficiency strings reuse P/K runoff thresholds | OPEN | [S] |
+## Resolved since the prior audit
 
-### N-01 — Wet-spring retention dropped at completion
-`src/farmbench/tools/registry-work-orders.ts:1295-1297` persists `effectData.nitrogenRetentionFactor`, but `src/farmbench/engine/crop-operations.ts:261-265` calls `fertilizerNutrientApplication` with three arguments, so `src/farmbench/engine/fertilizer.ts:36` defaults retention to 1. Split-N/incorporation efficacy (`:248-260`) is separate and does not cover this. **[S]**
-**Fix:** pass `effectData.nitrogenRetentionFactor` as the 4th argument; band-test wet-vs-dry fall N.
+- **Former N-01 — retention stored but dropped at completion:** RESOLVED. `crop-operations.ts:261-276` calls `nitrogenRetentionForApplication(persistedRetentionFactor)` and passes it as the fourth argument to `fertilizerNutrientApplication` (`:271-276`). [S]
+- **Former N-02 — OM mineralization free credit:** RESOLVED. The `max(0, OM−3)×0.125` credit with no pool debit no longer appears in `crop-nutrients.ts`; N mineralization runs through `updateSoilWithFlux`. [S]
+- **Former N-04 — conflicting sufficiency strings:** RESOLVED. `observability.ts:2401` now derives sufficiency via `sufficiencyBand(nutrientQuality, phQuality)` (`:2473,2477`), replacing the fixed 12/90 kg/ha strings. [S]
+- **Old H-1/M-2/M-3 — uptake hidden, pH live only, no physiology proof:** RESOLVED — `nutrientUptakeProfile` (`nutrient-demand.ts:712-762`) with `phQuality` is published by `get_nutrient_status`, and a paired counterfactual exists (its weakness retained as F1). [S][A]
 
-### N-03 — Counterfactual prices pool sensitivity, not uptake physiology
-`docs/reference/scripted-year-baseline.json`: lens seed 3, delta 142479, `pass:true`; `src/farmbench/runner/lifecycle-drivers-environmental.ts:740-746` uses `soilLens('soil.N/P/K', FERTILE, DEPLETED, ...)` — identical delta to other soil lenses. Seeds 1/2/3 all `profitable:false`. **[A][S]**
-**Fix:** dedicated stage-timed-driver counterfactual and a profitable seed.
+## Verified working (not findings)
 
-### N-02 — Mineralized N is a free credit
-`src/farmbench/engine/crop-nutrients.ts:245-261` adds `max(0, OM−3)×0.125` to available N but caps the pool debit at `min(uptake, pool)`; the comment acknowledges the credit is not in the pool. **[S]**
-**Fix:** post mineralization as an explicit pool flux or remove the credit.
-
-### N-04 — Conflicting sufficiency strings
-`src/farmbench/tools/registry/observability.ts:2392-2399` still emits fixed 12/90 kg/ha P/K strings (the runoff cutoffs at `soil.ts:1240-1242`) beside the derived `profile`. **[S]**
-**Fix:** derive strings from `profile.nutrientQuality`/`phQuality`.
-
-## Previously reported — now resolved (do not reproduce)
-
-- **Old H-1** (`get_nutrient_status` hides uptake): RESOLVED — `observability.ts:2364-2399` calls `nutrientUptakeProfile` and publishes `profile` with `uptakeFraction`, `betaPeakRelativeThermalTime`, `limitingNutrient`, `nutrientQuality`, `phQuality` (`nutrient-demand.ts:712-762`). [S] [R]
-- **Old M-2** (pH only in live product): RESOLVED via `profile.phQuality`; pH 4/8 → 0.7, pH 6 → 1. [R]
-- **Old M-3** (no physiology proof at all): RESOLVED at artifact level — a paired counterfactual is published (weakness retained as N-03). [A]
-
-## Confirmed working (not findings)
-
-Product conversion validated and applied (`fertilizer.ts:32-67`, `crop-operations.ts:261-285`, `soil.ts:637`) [S][R]; beta uptake draws staged demand from real pools (`nutrient-demand.ts:407,617`, `crop-nutrients.ts:187-280`, `agronomy.ts` daily tick) [S][R]; Liebig min × pH gates daily quality and `biologicalYield` (`crop-nutrients.ts:303-319`, `yield.ts:28-33`) [S]; harvest export debits pools (`crop-completion.ts`) [S].
-
-## Recommended fix order
-
-N-01 → N-03 → N-02 → N-04.
+`fertilizerNutrientApplication` (`fertilizer.ts:32-67`) converts products to elemental N/P/K and is applied via `applyNutrients` (`soil.ts:637`); `cropUptakeShapes`/`cumulativeBetaUptake` (`nutrient-demand.ts:407,617`) feed `applyCropNutrientUptake` (`crop-nutrients.ts:187-280`); Liebig min × `phQualityFactor` gates `biologicalYield` (`yield.ts:28-33`); `nitrogenStressFactor` is the single N-sufficiency writer; harvest export debits pools (`crop-completion.ts`). No runtime probe or artifact regeneration.

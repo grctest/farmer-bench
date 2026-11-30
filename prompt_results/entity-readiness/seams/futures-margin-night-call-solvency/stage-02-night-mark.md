@@ -12,3 +12,7 @@ Verifies the Night pass marks once per position with a deterministic, state-deri
 
 **Trace:** Night → mark → `position.markCents`/`unrealizedCents` → (floor breach) → `futuresSettlementEntries` → ledger.
 **Verdict:** PASS.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **night mark**, the current source is partially functional: `engine/market-system.ts#depositFuturesMargin/#FUTURES_MARGIN_ENABLING_TOOL/#FUTURES_MARGIN_CURE_DAYS/#futuresMaintenanceFloorCents/#settleExpiredFutures`, `tools/registry/markets.ts:1145`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`. The open item on this stage is CLN-01 (Overdraft distress fee compounds nightly) SM-03 (Advertised NAV delta does not match `computeNav`). No runtime provider or full test suite was run.

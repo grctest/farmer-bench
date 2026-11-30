@@ -1,44 +1,32 @@
-# Findings and fixes — Lady beetle (`lady_beetle`)
+# Findings and fixes — Lady beetle (`lady_beetle`) (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived from current `src/`. All findings **source-verified**; no runtime probe.
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated repository file, not runtime proof; **historical** = prior-audit pointer only; **runtime-probed** = fixed-seed dispatcher probe (none were run). No runtime success is claimed.
 
-## Current findings (still reproducing)
+## Remaining findings (current source)
 
-### B-F1 [Medium] — Published 1,800¢ price is per acre, not a flat release cost
+### B-F1 — Published 1,800c price is per acre but the tool result omits the basis (Medium)
 
-**Evidence (source-verified).** `beneficials.ts#BENEFICIAL_PROFILES.lady_beetle.costCentsPerAcre = 1800` (29) and `releaseBeneficials` (157–160) computes `costCents = Math.max(1, Math.round(field.acres × 1800))`. A 40-acre release posts 72,000¢, while the entity description says "1,800¢". The catalog (`observe.ts:300–307`) discloses `costCentsPerAcre` and the result carries authoritative `costCents`, so an agent can price it correctly.
+**Evidence (source-verified).** `beneficials.ts#BENEFICIAL_PROFILES.lady_beetle.costCentsPerAcre:30` is 1,800 and `releaseBeneficials:157-160` computes `costCents = max(1, round(field.acres * 1800))`; a 40-acre release posts 72,000c. The `release_beneficials` success data (`field-work.ts:1493-1510`) returns `costCents`, `releaseId`, `lotId` and `provenanceId` but no per-acre basis or acreage.
 
-**Exact fix.** Expose/quote the per-acre basis in the `release_beneficials` tool result and economics readout, and reconcile the entity description to "1,800¢ per acre"; do not change the engine math.
+**Exact fix.** Add `priceBasis: 'per_acre'` and `acres` to the `release_beneficials` result data in `tools/registry/field-work.ts#release_beneficials` and restate the entity text as '1,800c per acre'; do not change engine math.
 
-**Regression — positive.** A 1-acre soybean field posts exactly 1,800¢ and returns `costCents:1800`. **Negative:** a 0-acre/unknown field returns UNKNOWN_FIELD/validation failure and posts no cash or inventory.
+**Positive regression scenario.** A 1-acre soybean field posts exactly 1,800c and the result states the per-acre basis.
 
-### B-F2 [Low] — Public release tool cannot select a specific input lot
+**Negative regression scenario.** An unknown/zero-acre field returns `UNKNOWN_FIELD` or a validation failure and posts no cash or inventory.
 
-**Evidence (source-verified).** `releaseBeneficials` accepts `options.lotId` (`beneficials.ts:105–111, 145–153`), but the `field-work.ts#release_beneficials` handler (1348–1364) calls it with only `(state, fieldId, beneficialId, state.clock)` — no options. It auto-consumes the first matching lot. Cash/inventory still settle.
+## Resolved since the prior audit
 
-**Exact fix.** Forward `stringArgAny(input,'lotId','lot_id')` as a fourth `options` argument and return `result.lotId`.
+- **B-F2 — Public release tool could not select a specific lot** — closed by `tools/registry/field-work.ts#release_beneficials:1457-1484`. `stringArgAny(input,'lotId','lot_id')` is forwarded as `options.lotId`; the generated schema admits `lot_id` (`input-schema-fallbacks.ts:725`) and the result returns `lotId` (:1498).
+- **B-F3 — `MIN_SUPPRESSION` was module-private** — closed by `engine/beneficials.ts#MIN_SUPPRESSION:66`. Exported as 0.4 and used by `beneficialSuppression:367` / `beneficialFieldFactor:287`.
+- **B-F4 — Doc named the scouting helper as the settlement helper** — closed by `engine/agronomy.ts#fieldPestSuppression:509 → #cropRelevantBeneficialSuppression:521`. The settlement path reaches `fieldPestQuality` (`agronomy.ts:1255`); `beneficialFieldFactor` is the advisory scouting helper (`field-work.ts:767`).
+- **BEN-09/BEN-10 — Missing release id / duplicate release charged again** — closed by `tools/registry/field-work.ts#release_beneficials:1458-1477`. Same-day duplicates return `DUPLICATE_RELEASE` before any charge; success returns `releaseId` (:1497).
+- **BEN-07 — Provenance never exposed** — closed by `tools/registry/field-work.ts#release_beneficials:1499`. `beneficialProvenanceId` (`beneficials.ts:221`) is returned as `provenanceId`.
 
-**Regression — positive.** An explicit lotId consumes exactly that lot by one unit and returns `lotId`. **Negative:** absent/mismatched lotId returns `INSUFFICIENT_INVENTORY` with no ledger post.
+## Re-verified as functional (no open finding)
 
-### B-F3 [Low] — `MIN_SUPPRESSION` floor not exported
+- Caller-controlled sale pricing stays fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (sell-spot:563, market-channels:944, markets-specialty:1300, logistics:1629, markets:632, engine/markets:767). **source-verified**.
+- Proposed work orders bind or queue before seed consumption (`registry-work-order-activation.ts`, `isBoundWorkOrder`). **source-verified**.
+- `timing-curves.ts#MULCH_BONUS_CROPS` (1087-1095) is consumed at harvest (`crop-completion.ts`). **source-verified**.
+- `tick.ts#runTick` → `state/invariants.ts#assertStateInvariants` and `scoreFarmRun` persist lots/receivables/NAV across ticks and the year boundary. **source-verified**.
 
-**Evidence (source-verified).** `beneficials.ts:66` declares `const MIN_SUPPRESSION = 0.4` (module-private), read at 287/367; `MAX_BENEFICIAL_RELEASES_PER_FIELD` is exported. An external verifier must restate the literal.
-
-**Exact fix.** Change to `export const MIN_SUPPRESSION = 0.4;` and import in assertion helpers.
-
-**Regression — positive.** An import from `beneficials.ts` returns 0.4. **Negative:** a package API check no longer reports a missing export.
-
-### B-F4 [Low] — `lat.md` names the scouting helper as the settlement helper
-
-**Evidence (source-verified).** `lat.md/precision-agronomy.md:55` says `beneficialFieldFactor` scales pest damage in `fieldPestQuality`. Current settlement passes `fieldPestSuppression` → `cropRelevantBeneficialSuppression` at `agronomy.ts:1148`; `beneficialFieldFactor` feeds the tool-side scouting preview (`field-work.ts:511`) and `activeBeneficialReleaseView` (260). Both are live; only the named helper in the doc is imprecise.
-
-**Exact fix.** Update the paragraph to name `cropRelevantBeneficialSuppression`/`fieldPestSuppression` as the settlement path and describe `beneficialFieldFactor` as the scouting/result-view helper.
-
-**Regression — positive.** A doc-to-code link check resolves harvest suppression through `fieldPestSuppression`. **Negative:** removing the settlement helper changes harvest quality; removing the scouting helper does not.
-
-## Resolved / now-fixed (verified; not counted)
-
-- **Stale "beneficialFieldFactor only read-only / dead live path" claim resolved.** `agronomy.ts#fieldPestSuppression` (440–452) calls `cropRelevantBeneficialSuppression` → `beneficialSuppression`, and the tick passes it into `fieldPestQuality` at 1148; `beneficialFieldFactor` is also live in scouting. [source-verified]
-- **"Schema hides every argument" resolved.** `registry.ts` injects a generated closed schema and `input-schema-fallbacks.json` lists `beneficialId`/`beneficial_id`/`fieldId`/`field_id` for `release_beneficials`. [source-verified]
-- **Active releases disclosed.** `activeBeneficialReleaseView` is called live by `observe-alerts.ts:2079`, exposing id, targets, days remaining and settlement suppression. [source-verified]
-- **Remediation history.** `CHANGELOG.md` records the biological-control remediation wave. [committed-artifact]
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

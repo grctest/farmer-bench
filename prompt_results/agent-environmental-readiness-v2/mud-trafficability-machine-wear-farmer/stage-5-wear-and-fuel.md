@@ -18,3 +18,7 @@ Fold the weather term into a single fuel wrapper and publish `appliedFuelUplift`
 ## Evidence
 
 [S] `src/farmbench/engine/machinery.ts:1280-1304,178,232,136-175`, `src/farmbench/engine/machinery-system.ts:333`. [R] Node TS-strip probes of `weatherWearMultiplier` and `terrainFuelUplift`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Real but external uplift (`F-04`)** against current source: stage 'Wear and fuel'. Governing symbols re-verified in `src/`: `workWindowOperationForOrder`, `COLD_WEAR_MULTIPLIER`, `coverFractionForField`. Leading caveat: [High] `createWorkOrder` still maps only spray/harvest and the scheduler gates on the cached boolean.

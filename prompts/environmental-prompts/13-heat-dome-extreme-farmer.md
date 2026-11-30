@@ -46,3 +46,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/heat-dome-extreme-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/events.ts#HEAT_DOME_REQUIRED_HOT_DAYS`, `src/farmbench/engine/events.ts#hotDayStreak`, `src/farmbench/engine/events.ts#activeHazardCount`, `src/farmbench/engine/events.ts#compoundLossFactor`.
+- Relevant changed files: `src/farmbench/engine/events.ts`, `src/farmbench/engine/events-breadth.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/tools/registry/events.ts`.
+- Resolved since the matching audit: D-05 is resolved: the strict `===5` gate is now `>=` with `HEAT_DOME_REQUIRED_HOT_DAYS = 1`; D-06 interval/severity publishing and public arming are live.
+- Remaining high-priority caveat: [High] the dome still cannot fire from weather on the audit seeds and severity/compounding do not reach crop stress; profit is a proxy.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/heat-dome-extreme-farmer/findings-and-fixes.md`.

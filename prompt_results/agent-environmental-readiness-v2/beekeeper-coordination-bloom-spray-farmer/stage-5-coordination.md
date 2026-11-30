@@ -13,3 +13,7 @@ No open finding that it is a no-op — that prior framing is resolved. Residual 
 ## How to fix
 
 Apply F36-04/F36-05 from stages 1 and 3.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Notice is state-changing, not a no-op. Works; narrow preconditions. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `certificationLowDriftTicketRecorded`, `PESTICIDE_STORAGE_CENTS_PER_L`. Leading caveat: [Medium] the bee-hazard yield factor is still a flat boolean and notice protection is field-wide.

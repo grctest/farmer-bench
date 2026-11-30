@@ -1,10 +1,10 @@
-# Agent environmental readiness — smoke / lightning work-window farmer (v2 re-audit)
+# Agent environmental readiness — smoke / lightning work-window farmer (renewed 2026-11-30)
 
-Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose only edge is a consolidated smoke-and-lightning work window gating spray, harvest and outdoor work. No live provider was invoked.
+Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose only edge is a consolidated smoke-and-lightning work window gating spray, harvest and outdoor work. No live provider, test suite or `bun test` run was used.
 
 Evidence labels: **[source-verified]** = current-tree source read; **[runtime-probed]** = Node 26 probe on current source; **[committed-artifact]** = checked-in doc/driver. Open findings are severity-ranked in `findings-and-fixes.md`; fixed items are listed under "Now resolved".
 
-Overall verdict: **Partially agent-ready.** The window is seeded and consolidated (smoke>=55 closes, lightning adds a 2 h restart), night caching is correct, and spray/harvest creation is gated. But outdoor/crew order creation bypasses the gate, `restartDelayHours` has no timer consumer, a smoke hold can be cancelled by the agronomic-window check first, the top-level observation collapses per-field trafficability, the dedicated tool drops alert detail, and the human-play briefing is seedless. The stale harvest-trafficability finding is now **resolved**.
+Overall verdict: **Partially agent-ready.** The window is seeded and consolidated, night caching is correct, spray/harvest creation is gated, and the stale harvest-trafficability finding is resolved. Five findings remain (2 High, 2 Medium, 1 Low): outdoor/crew orders bypass the gate, `restartDelayHours` has no consumer, an agronomic cancel can preempt a smoke hold, farm-level trafficability is aggregated, and the read tool drops alert detail.
 
 ## Stage index
 

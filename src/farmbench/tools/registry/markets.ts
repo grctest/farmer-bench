@@ -57,7 +57,10 @@ import {
   gradeMultiplier,
   settledLotPriceCents,
 } from '../../engine/market-sale-paths.ts';
-import { futuresSettlementEntries } from '../../engine/market-system.ts';
+import {
+  depositFuturesMargin,
+  futuresSettlementEntries,
+} from '../../engine/market-system.ts';
 import {
   priceHtaContract,
   signForwardContract,
@@ -153,10 +156,6 @@ function sellFinishedGoodLot(
     return { ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' };
   }
   const batches = state.extendedSystems?.valueAdded?.batches ?? [];
-  const spoiled = batches.some(
-    (batch) => batch.outputLotId === lot.id && batch.spoiled,
-  );
-  if (spoiled === true) return { ok: false, code: 'EXPIRED_PRODUCT' };
   const isProcessed = product.startsWith('processed_');
   const originBatch = batches.find((batch) => batch.outputLotId === lot.id);
   if (isProcessed && originBatch === undefined) {
@@ -186,7 +185,9 @@ function sellFinishedGoodLot(
       code:
         saleBlock === 'WITHDRAWAL_ACTIVE'
           ? 'WITHDRAWAL_ACTIVE'
-          : 'RESIDUE_REJECTED',
+          : saleBlock === 'EXPIRED_PRODUCT'
+            ? 'EXPIRED_PRODUCT'
+            : 'RESIDUE_REJECTED',
     };
   }
   const sale = sellSpotLot(
@@ -642,9 +643,19 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             ),
           ),
         });
+        const callerForageCrop = stringArgAny(input, 'cropId', 'crop');
+        const provenanceCrop = lot.storageQuality?.cropId;
         const cropId = marketCropId(
-          stringArgAny(input, 'cropId', 'crop') || 'alfalfa',
+          typeof provenanceCrop === 'string' && provenanceCrop.length > 0
+            ? provenanceCrop
+            : callerForageCrop || 'alfalfa',
         );
+        const ignoredForageCrop =
+          callerForageCrop.length > 0 &&
+          callerForageCrop !== cropId &&
+          provenanceCrop !== undefined
+            ? { cropId: callerForageCrop }
+            : undefined;
         const certificationOutcome = resolveCertificationSale({
           state,
           definitions: certificationsWithTransitional(
@@ -686,7 +697,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               (key) =>
                 FINISHED_GOOD_PRICE_ARGS.has(key) ||
                 IGNORED_SALE_PRICE_ARGS.includes(key) ||
-                key === 'grade',
+                key === 'grade' ||
+                (ignoredForageCrop !== undefined &&
+                  (key === 'cropId' || key === 'crop')),
             ),
           },
         };
@@ -1108,6 +1121,40 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             marginReleasedCents: position.marginCents,
           },
         };
+      },
+    },
+  },
+  {
+    order: 64.5,
+    tool: {
+      name: 'deposit_futures_margin',
+      domain: 'markets',
+      action: 'deposit_futures_margin',
+      phase: '*',
+      description:
+        'Deposit cash margin into an open futures position to cure a maintenance margin call before the forced-liquidation deadline.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const positionId =
+          stringArg(input, 'positionId') || stringArg(input, 'position');
+        const amountRaw = input['amountCents'] ?? input['amount'];
+        const amountCents =
+          typeof amountRaw === 'number' && Number.isSafeInteger(amountRaw)
+            ? amountRaw
+            : NaN;
+        const result = depositFuturesMargin(
+          state,
+          positionId,
+          amountCents,
+          state.clock,
+        );
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: result.data,
+            }
+          : { state, code: result.code, data: { positionId, amountCents } };
       },
     },
   },

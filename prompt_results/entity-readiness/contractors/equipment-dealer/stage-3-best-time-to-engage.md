@@ -43,3 +43,7 @@ A 0-day lag and 0¢ fee make advice cheap and fast, but a new machine carries a 
 Freshness and lead-time are observable and enforced; advisory timing is not assumed.
 
 Legend: **source-verified** = direct read of current `src/`; **source-derived** = consequence of source, not executed.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. M-1 (`equipmentDealerQuote` has no live caller) remains Medium. Post-remediation context: H-1 module — `quote.ts#equipmentDealerQuote` exists with an ignored-caller-price key list. Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/quote.ts#equipmentDealerQuote`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

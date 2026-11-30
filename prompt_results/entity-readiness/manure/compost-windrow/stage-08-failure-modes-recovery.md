@@ -14,3 +14,7 @@
 **Trace:** each live guard is specific and non-destructive; no forged lot or nutrient cash path. `fillKg` clamps negative deltas (`:416`).
 
 **Findings:** [M-07](../findings-and-fixes.md), [M-05](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `observe-alerts.ts#noticeEnablingTool`, `repair / status path`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -41,3 +41,7 @@ None open. Resolved: WLD-rabbit-05, WLD-rabbit-08, WLD-rabbit-09. See `findings-
 - Positive: after expiry, reinstalling `repellent` succeeds and posts cost once.
 - Negative: duplicate / 5th-control / insufficient-cash leaves cash and ledger byte-identical.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `community.ts`, `emergency-response.ts`, `events.ts`, `observe-alerts.ts`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

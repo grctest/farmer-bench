@@ -13,3 +13,7 @@ Add a `pick_stones` alias tool or document the operation in `lat.md/tool-catalog
 
 ## Evidence
 [S] source-verified, [R] runtime-probed.
+
+## Renewal (current source)
+
+Stage is functional: `stoneDamageProbability`/`stoneBruiseDockagePct` (`soil-grading.ts:240-246,459`) drive real repair cost and quality dockage (`crop-completion-harvest.ts:226-259,612-628`). Only discoverability remains — no dedicated `pick_stones` tool (F3).

@@ -18,3 +18,7 @@ Question: is the close-out window tracked and enforced?
 ## How to fix
 
 Keep the deadline logic; add the priced lens described in stage 7.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: `WINTERISATION_DEADLINE_DAY = 280` (`water-rights.ts:645`); `winterisationStatus` (`:677-695`) derives `overdue: !winterised && day > 280` and returns `dueDay` (`:690-691`). The stamp is per crop-year, so it resets each season. Governing symbols re-verified in `src/`: `fieldInfrastructureServiceFactor`, `dailyWeather`, `weatherYearFor`. Leading caveat: [Medium] `servicePivot` still does not winterise and no paired priced lens exists.

@@ -325,7 +325,9 @@ export function createMachinerySystem(
         const coldRisk =
           machine.fuelTankL !== undefined && machine.fuelTankL > 0
             ? coldStartFailureRisk(machine.winterDiesel === true, freezing)
-            : 0;
+            : machine.winterExposureEligible === true
+              ? sprayerWaterFreezeRisk(freezing)
+              : 0;
         const inRegime =
           machine.fuelTankL !== undefined ||
           machine.calibrationDays !== undefined;
@@ -406,6 +408,7 @@ export function createMachinerySystem(
           return {
             ...applyMachineWear(machine, { hours, wearFactor, weather }),
             ...(coldRisk > 0 ? { coldStartRiskPct: coldRisk * 100 } : {}),
+            ...(freezing ? { appliedWearMultiplier: wearFactor } : {}),
             outOfService: true,
             readyTick: readyTickAfterDays(
               clock.ticks,
@@ -428,6 +431,9 @@ export function createMachinerySystem(
         let worn = applyMachineWear(machine, { hours, wearFactor, weather });
         if (coldRisk > 0) {
           worn = { ...worn, coldStartRiskPct: coldRisk * 100 };
+        }
+        if (freezing) {
+          worn = { ...worn, appliedWearMultiplier: wearFactor };
         }
         if (fuelDraw !== undefined) {
           worn = { ...worn, fuelTankL: fuelDraw.tankAfterL };
@@ -1061,7 +1067,10 @@ function applyCalibrationConsequences(
       overdue('sprayer')
     ) {
       const errorPct = sprayerOverapplyPct(true);
-      const overlap = overlapWastePct(true);
+      const rtkInstalled =
+        machine.configure?.installedOptions?.includes('guidance_rtk_kit') ===
+        true;
+      const overlap = overlapWastePct(!rtkInstalled);
       efficacyStamps.set(order.id, {
         overapplyPct: errorPct,
         overlapPct: overlap,
@@ -1677,14 +1686,38 @@ function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
   } else if (
     !state.machinery.machines.some((machine) => machine.layUpRequested === true)
   ) {
-    return state;
+    if (!isFreezingSeason(clock.day)) return state;
+    return addNoticeOnce(state, {
+      id: `NOTICE-LAY-UP-NOT-REQUESTED-${clock.yearIndex}-${clock.day}`,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: 'NOT_REQUESTED',
+      message:
+        'Winter lay-up requires an explicit lay_up_machine request; no machine was laid up',
+    });
   }
   let next = state;
+  let noCoverNotified = false;
   for (const machine of next.machinery.machines) {
     if (!automatic && machine.layUpRequested !== true) continue;
     if (layUpProtectionActive(machine, clock.yearIndex)) continue;
     const shedId = coveredShedForNightLayUp(next);
-    if (shedId === null) continue;
+    if (shedId === null) {
+      if (!noCoverNotified) {
+        noCoverNotified = true;
+        next = addNoticeOnce(next, {
+          id: `NOTICE-LAY-UP-NO-COVER-${clock.yearIndex}-${clock.day}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'NO_COVERED_SHED',
+          message:
+            'Winter lay-up needs a covered, intact machine shed with free floor space; no machine was laid up',
+        });
+      }
+      continue;
+    }
     if (machine.outOfService === true) continue;
     const busy = next.workOrders.some(
       (order) =>
@@ -1820,8 +1853,11 @@ function applyMachineColdExposure(
       machine.lastColdExposureYearIndex === clock.yearIndex
         ? (machine.coldExposureCount ?? 0)
         : 0;
+    const baseLoss = machineColdExposureLossPct(temperature, risk);
     const loss =
-      exposureCount >= 6 ? 0 : machineColdExposureLossPct(temperature, risk);
+      Math.round(
+        baseLoss * Math.max(0.1, 1 / (1 + exposureCount * 0.25)) * 100,
+      ) / 100;
     if (loss <= 0) return machine;
     changed = true;
     exposed.push(machine.machineId);

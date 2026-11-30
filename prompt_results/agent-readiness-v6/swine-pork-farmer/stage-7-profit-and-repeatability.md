@@ -46,3 +46,7 @@ Repeat the sale twice and assert the second is rejected with unchanged cash/ledg
 ## Evidence caveat
 
 Source-only at `b170effb`. No dispatcher run; terminal state, invariants and profitability **not runtime-probed**. Generic reference profitability is not assumed to prove persona profitability.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`. Historical stage analysis above is retained; no runtime probe was run.

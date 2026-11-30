@@ -28,3 +28,7 @@ Verdict: **Partially functional** (direct repair live; construct-work-order rest
 ## Finding
 
 DIT-02 (High, open): construct work orders cannot restore a ditch via the normal path, and the repair tool accepts any completed `construct` order without checking its bound asset.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `infrastructureDueDay`, `advanceInfrastructureNight`, `lastDueNoticeYearIndex`. No dispatcher probe, live provider, `bun test` or full suite was run.

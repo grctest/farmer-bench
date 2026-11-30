@@ -19,3 +19,7 @@ All sale outlets enforce the same gates and post once; egg/dozen and head/lb int
 ## How to fix
 
 Add layer/broiler-only seed drivers to establish persona economics.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — CHK-01 remains open in current source. Current relevant symbols: `src/farmbench/engine/poultry.ts#poultryNextActions`, `src/farmbench/engine/poultry.ts#poultryFlockObservation`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

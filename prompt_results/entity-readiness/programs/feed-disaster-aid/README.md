@@ -46,3 +46,11 @@ Seed **7**, ruleset `standard`, default opening (filed acreage report, active cr
 | 5 | [stage-05-payment-cap.md](stage-05-payment-cap.md) | PARTIAL (FD-03) |
 
 Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** FD-01 remains High/OPEN; no runtime probe.
+- **Resolved since prior audit:** 1 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 2 finding group(s): FD-01; FD-02/FD-03.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

@@ -31,3 +31,7 @@ Expose both factors in status (L4).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Warm degree-hours reach crop quality via solarGddModifier (:1061); no paired lens (Medium) remains open.

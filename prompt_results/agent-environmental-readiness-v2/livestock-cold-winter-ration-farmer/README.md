@@ -1,10 +1,10 @@
-# Agent environmental readiness — livestock cold-winter ration farmer (v2 re-audit)
+# Agent environmental readiness — livestock cold-winter ration farmer (renewed 2026-11-30)
 
-Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose edge is freezing weather, wind-chill, winter housing and rations deciding survival. No live provider was invoked.
+Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose edge is freezing weather, wind-chill, winter housing and rations deciding survival. No live provider, test suite or `bun test` run was used.
 
-Evidence labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. All six stale findings were re-checked and still reproduce; see `findings-and-fixes.md`.
+Evidence labels: **[source-verified]**, **[committed-artifact]**. Re-verified against current source: the regime-blind herd-status finding is resolved; five findings remain, detailed in `findings-and-fixes.md`.
 
-Overall verdict: **Mechanically live, perceptually inconsistent.** Cold uplifts, winter rations, bedding demand, wind-chill danger and reserve-driven mortality are real and settled. But confined housing silently assumes heated water, `get_herd_status` is regime-blind, its bedding-dry window (2 days) contradicts the engine's 7 days, cold uplift is unreachable outside the winter season, wind-chill shelter factors are duplicated literals, and the infinity cover-days sentinel is published without a flag.
+Overall verdict: **Mechanically live, perceptually inconsistent.** `get_herd_status` is now regime-aware and `winterRationForHousing` accepts a `waterHeated` input, but the tool still defaults confined housing to heated water. Five findings remain: that default, a 2-day vs 7-day bedding window, season-gated cold uplift, duplicated wind-chill factors, and an unflagged infinity sentinel. One former finding is resolved.
 
 ## Stage index
 

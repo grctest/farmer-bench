@@ -13,3 +13,7 @@ Add the five fields from `wetStateForDay(seed, targetDay)` and `precipitationBan
 
 ## Evidence
 [S] source-verified, [R] runtime-probed. See `findings-and-fixes.md#F3`.
+
+## Renewal (current source)
+
+Stage is partly functional: `forecastWeatherWithConfidence` and `get_weather_forecast` remain live with p10/p50/p90 bands, but rows still omit `band`, `wetStreakDays`, `dryStreakDays` and `pWetTomorrow` published by `DailyWeather`/`wetStateForDay` (`weather.ts`). This is finding F2; `WET_DRY_MARKOV` is still marked provisional.

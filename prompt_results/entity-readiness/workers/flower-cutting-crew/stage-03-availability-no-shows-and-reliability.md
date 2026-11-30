@@ -19,3 +19,7 @@ No-shows and reliability change generic work, but without a flower-specific quan
 ## How to fix
 
 Bind availability/no-show to the booked per-cut hours from F-01 so a no-show defers or reduces the cut.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `F-01`. No runtime provider or full suite was run.

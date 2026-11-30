@@ -1,6 +1,9 @@
 # Entity-readiness audit — `gate` (infrastructure asset, due day 140)
+## Renewal verdict (current source, 2026-11-30)
 
-Full rewrite against current `src/` and `lat.md/` on 2026-11-28; every finding re-derived from current source.
+**Overall: Partially functional.** Core gap: GAT-OBS — GAT-OBS [Low] Infrastructure observation projection still omits an assets array; GAT-ECON — GAT-ECON [Low] No fixed-seed entity-level economics evidence
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Verdict
 

@@ -34,3 +34,7 @@ FOR-01 (wage-hold consequence only). See `findings-and-fixes.md`.
 - Positive: foreman with accrued wages and no failed review settles once at Night.
 - Negative: late payroll raises resignation risk; failed critical review withholds pay until owner `verify_task`.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

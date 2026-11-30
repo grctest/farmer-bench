@@ -19,3 +19,7 @@ The solo owner sees hours, fatigue, blocked capabilities, payable wall, queue st
 ## How to fix
 
 Label `crewHint` entries `optionalAdvice: true` in `buildObservation`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — SOLO-05 remains open in current source. Current relevant symbols: `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`, `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`. Historical stage analysis above is retained; no runtime probe was run.

@@ -13,3 +13,7 @@ Persist `waterFlux.pondedMm` every night and drive duration from the calibrated 
 
 ## Evidence
 [S] source-verified. No provider invoked.
+
+## Renewal (current source)
+
+Stage is functional: `updateSoilWithFlux` computes `pondedMm`, settlement drowns young stands at `DROWN_POND_MM` (`agronomy.ts:1341-1349`), and `majorFloodDurationTicks` (`calibrated-weather.ts:428`) is now used by `armCatalogEvent` (`events.ts:228`) so the calibrated flood band drives armed event duration.

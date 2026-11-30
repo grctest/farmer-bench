@@ -44,3 +44,7 @@ The three registered tools resolve once; the prompt's helper names are implement
 Three registered tools resolve once; the helper-name mismatch is a documentation gap only (L-1).
 
 Legend: **source-verified** = direct read of current `src/`; **committed-artifact** = dated file; **runtime-probed** = none; **historical** = prior pointer. No runtime success claimed.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. No High or Critical finding remains open; only Low drift. Post-remediation context: H-1 — `runResidueTest` uses `food-safety.ts#matchingWithdrawalActive` and `#residueTestOutcome`, persisting a fine. Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/food-safety.ts#matchingWithdrawalActive`, `src/farmbench/engine/food-safety.ts#residueTestOutcome`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

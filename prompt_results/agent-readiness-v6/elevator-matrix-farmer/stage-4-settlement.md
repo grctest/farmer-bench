@@ -17,3 +17,7 @@
 ## Complete trace
 
 `buildSettlementTicket` applies grade discounts, shrink, drying credits, cracked/mixing/inspection dockage, mycotoxin and malting/IP value; `settle_elevator` posts one inventory/cash entry. Caller `basisCentsPerBu`/price marks are not in the schema vocabulary and are ignored or rejected. The no-lot calculator is advisory, not a sale. **V30-01 re-verified fixed**: reputation terms are applied in the live path at `logistics.ts:1662`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`. Historical stage analysis above is retained; no runtime probe was run.

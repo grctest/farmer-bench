@@ -71,9 +71,11 @@ import {
 import {
   livestockSaleGate,
   lotFoodSafetyBlock,
+  procedureAdjustedSaleCents,
 } from '../../engine/livestock-sale-gate.ts';
 import {
   herdWelfare,
+  procedureSaleMultiplier,
   recordWelfareViolation,
   transportWelfare,
 } from '../../engine/livestock-welfare.ts';
@@ -2105,14 +2107,18 @@ export function cullQuoteForHerd(
     assessment.cullClass === 'spent_hen'
       ? (catalogSpentHenPriceCents(context) ?? 0)
       : 0;
+  const settled =
+    curve.cullClass === 'prime'
+      ? listed
+      : Math.max(curve.priceCentsPerHead, catalogFloor);
   return {
     cullClass: curve.cullClass,
     monthsLate: assessment.monthsLate,
     reason: assessment.reason,
-    priceCentsPerHead:
-      curve.cullClass === 'prime'
-        ? listed
-        : Math.max(curve.priceCentsPerHead, catalogFloor),
+    priceCentsPerHead: procedureAdjustedSaleCents(
+      settled,
+      procedureSaleMultiplier(herd.procedures, _state.clock.day),
+    ),
   };
 }
 
@@ -2120,6 +2126,7 @@ export function cullQuoteForHerd(
 const CULL_CLASS_DISCOUNT: Readonly<Record<string, number>> = {
   prime: 1,
   aged_sow: 0.4,
+  dairy_cow: 0.6,
   open_cow: 0.72,
   lame_ewe: 0.55,
   spent_hen: 0.25,
@@ -2268,10 +2275,14 @@ function sellLivestock(
   // over the discounted cull curve so the two live-head outlets agree.
   const catalogFloor =
     cullClass === 'spent_hen' ? (catalogSpentHenPriceCents(context) ?? 0) : 0;
-  const priceCentsPerHead =
+  const settledCullPrice =
     curve.cullClass === 'prime'
       ? listedPriceCentsPerHead
       : Math.max(curve.priceCentsPerHead, catalogFloor);
+  const priceCentsPerHead = procedureAdjustedSaleCents(
+    settledCullPrice,
+    procedureSaleMultiplier(herd.procedures, state.clock.day),
+  );
   if (!Number.isSafeInteger(head) || head <= 0 || head > herd.head) {
     return {
       state,

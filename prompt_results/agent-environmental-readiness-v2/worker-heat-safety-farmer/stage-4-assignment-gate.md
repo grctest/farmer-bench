@@ -31,3 +31,7 @@ Add per-gap enabling tools (L4).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: evaluateWorkSafety (:71) refuses uncertified assignments and recordSafetyIncident (:164) books cash.

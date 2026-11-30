@@ -36,3 +36,7 @@ Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (ye
 ## Limits
 
 Source reasoning establishes the wiring and the alias-drift defect; it cannot prove a credit/land/lease path succeeds at runtime, that a fixed seed pays back, or that bankruptcy/covenant recovery behaves correctly. Economic verdict: **Not verifiable**.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`, `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_PROTECTION_FACTOR`, `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`; changed files `src/farmbench/engine/lender.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/leases.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

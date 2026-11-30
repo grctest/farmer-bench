@@ -20,3 +20,7 @@ Add an `ALREADY_OUT` branch with an explicit opt-in extension, and publish one c
 ## Evidence
 
 [S] `src/farmbench/engine/power-system.ts:103,167-196,284-309`, `src/farmbench/engine/events.ts:75,876-885`, `src/farmbench/tools/registry/operations.ts:974-996`. [C] `src/farmbench/catalog/data/events/events.json:302-305`. [R] `stormOutageDays('storm', 1) === 4`, `MAX_OUTAGE_DAYS === 30`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Partial (`F-03`, `F-04`)** against current source: stage 'Outage report'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_FUEL_L`, `GENERATOR_REGISTRATION_KW`, `sellAutomationAsset`. Leading caveat: [High] the profit lens is a 1-day power proxy and repeated `report_grid_outage` can silently extend an outage.

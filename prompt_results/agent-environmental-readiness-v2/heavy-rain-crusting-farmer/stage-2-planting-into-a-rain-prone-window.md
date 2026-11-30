@@ -13,3 +13,7 @@ Expose a bounded `crustRiskBand` on the field observation, derived from `crustin
 
 ## Evidence
 [S] source-verified; [R] runtime-probed (seed-1 weather). See `lat.md/weather.md#Work windows` for the two trafficability gates.
+
+## Renewal (current source)
+
+Stage is fully functional: `calibratedPlantingSoilTempGate` and `PLANTING_SLOPES` (`src/farmbench/engine/timing-curves.ts`) gate sowing, `registry-work-order-planting.ts` binds the work order, and crust-thinned stands are replantable via `replantRecommended === true` (`:592-593`). No current-source gap remains in this stage.

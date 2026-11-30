@@ -20,3 +20,7 @@
 ## How to fix
 
 - Have `crop-completion-harvest.ts` pass the timing grade back through `potatoCureOutcome` as a grade cap so the lot carries one authoritative grade (P-04).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Quality/timing reach harvest grade (crop-completion-harvest.ts:928/:1154); grade authority split (Low) remains open.

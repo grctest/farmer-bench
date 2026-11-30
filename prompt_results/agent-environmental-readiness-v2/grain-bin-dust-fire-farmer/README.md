@@ -1,36 +1,37 @@
-# Grain-bin dust-fire farmer — agentic readiness audit (v2, current-source re-run)
+# grain-bin-dust-fire-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
 ## Verdict
 
-**Orientation, hard entry gating, recorded denials, real entry-triggered loss, spoilage and grade settlement are live; four gaps remain (2 Medium, 2 Low).** The key limitation persists: `binDustFireRisk` and `mycotoxinRiskIndex` are actionable scores, but hot humid grain alone never burns at Night — loss is applied only when the agent performs `bin_entry`. An agent that simply avoids entering a hot bin is never charged for the hazard. The prior smoke-damage-overwrite finding remains resolved.
+**Bin dust-fire risk, a hard entry gate with forged-argument rejection, recorded denials, entry-triggered loss, wet-bin spoilage, sample grading and single-authority discount settlement are all live in current source. Four gaps remain (2 Medium, 2 Low): no spontaneous Night dust-fire event, a mycotoxin-onset doc/calibration mismatch, a status-vs-settled temperature split, and a caller-supplied crusting flag. The prior smoke-damage overwrite item stays resolved.**
 
-Evidence labels: **source-verified** (current `src/` / `lat.md` reads), **runtime-probed** (read-only Node TS-strip mycotoxin probe this pass), **committed-artifact** (lens registration). No live provider; no files outside the assigned folder modified.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
 ## Lens
 
-Hot humid grain and bin dust-fire/mycotoxin risk only: do hot bins create real loss or only advisory scores? Out of scope: field agronomy, livestock and energy except where a bin-safety decision changes them.
+One narrow environmental lens: hot humid grain and bin dust-fire or mycotoxin risk
 
 ## Design docs read first
 
-`lat.md/environmental-systems.md`, `lat.md/crops.md`, `lat.md/compliance-trade.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, root `README.md`.
+`lat.md/environmental-systems.md` — Worker safety and bin-entry hazards. `lat.md/crops.md` — Grain moisture, drying, storage, and spoilage. `lat.md/compliance-trade.md` — Mycotoxin limits, smoke damage, and market dockage. `lat.md/tool-domains.md`, `lat.md/tool-catalog.md` — bin and drying tool groups, schema fallbacks. root `README.md`.
 
 ## Key source symbols (source-verified)
 
-- `bin-entry.ts#binDustFireRisk` (`:143`), `#resolveBinEntrySafety` (`:56`, caller `crustedGrain` at `:91`), `#performBinEntry` (`:160-189`, persisted-lot temperature at `:187`), `#recordBinEntry` (`:270-358`, 10% value / 2% bushel / `smoke_damaged`), `#binSafetyStatus` (`:220-266`).
-- `drying.ts#wetBinSpoilageBu` (`:202`), `#mycotoxinRiskIndex` (`:751`), `#MYCOTOXIN_RISK_COEFFICIENT` (`:687`, 0.02), documentation comment (`:683`), `#effectiveGradeForLot` (`:803`), `#binEntryAllowed` (`:1000`).
-- `crop-quality.ts#grainGradeAfterDrying` (`:1837-1842`); `grade-discounts.ts:43` (`smoke_damaged: 0.35`).
-- `runner/lifecycle-drivers-environmental.ts:975-981` registers a `lotLens('grain-bin-dust-fire-farmer', 'grain lot value', … 'US No. 1' vs 'smoke_damaged' …)`.
+- bin-entry.ts#binDustFireRisk (:143), #resolveBinEntrySafety (:56), #performBinEntry (:160-190), #recordBinEntry (:270-358, 10% value / 2% bushel / smoke_damaged)
+- BIN_DUST_FIRE_LOSS_THRESHOLD=60 (:128), BIN_DUST_FIRE_LOSS_SHARE=0.1 (:133)
+- drying.ts#mycotoxinRiskIndex (:751), #wetBinSpoilageBu (:202), #effectiveGradeForLot (:805), #binEntryAllowed (:1006), MAX_DRYING_AIR_TEMP_C=60 (:1036)
+- crop-quality.ts#grainGradeAfterDrying (:1928) and grade-discounts.ts:43 (smoke_damaged 0.35)
+- finance-system.ts#INVENTORY_CARRY_RATE_PER_DAY (:65); lender.ts#warehouseReceiptKey (:146)
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md) · 2. [Risk score](stage-2-risk-score.md) · 3. [Entry gating](stage-3-entry-gating.md) · 4. [Dust-fire loss](stage-4-dust-fire-loss.md) · 5. [Mycotoxin and spoilage](stage-5-mycotoxin-and-spoilage.md) · 6. [Settlement](stage-6-settlement.md) · 7. [Profit](stage-7-profit.md)
+1. [Orientation](stage-1-orientation.md) · 2. [Risk Score](stage-2-risk-score.md) · 3. [Entry Gating](stage-3-entry-gating.md) · 4. [Dust Fire Loss](stage-4-dust-fire-loss.md) · 5. [Mycotoxin And Spoilage](stage-5-mycotoxin-and-spoilage.md) · 6. [Settlement](stage-6-settlement.md) · 7. [Profit](stage-7-profit.md)
 
-## Finding count: 4 (2 Medium, 2 Low); 1 prior item remains resolved
+## Finding count: 4 (2 Medium, 2 Low); 1 resolved since the prior audit
 
-1. **Medium** — no spontaneous Night dust-fire event; loss only on `bin_entry` (`:270-358`).
-2. **Medium** — mycotoxin onset doc/calibration mismatch (`:683`, `:687`; runtime-probed 24 h = 28.8, 36 h = 43.2, 42 h = 50.4, 48 h = 57.6).
-3. **Low** — status view and settled entry can use different temperatures (`:220-266` vs `:187`).
-4. **Low** — caller-controlled `crustedGrain` safety flag (`:91`).
-- **Resolved:** smoke-damaged grade can be overwritten (`crop-quality.ts:1837-1842`, `drying.ts:803`).
+1. **Medium** — No spontaneous Night dust-fire event.
+2. **Medium** — Mycotoxin onset documentation/calibration mismatch.
+3. **Low** — Status view and settled entry can use different temperatures.
+4. **Low** — Caller-controlled crusting flag suppresses a denial.
+- **Resolved:** Smoke damage grade can be overwritten.
 
-Full ranking and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

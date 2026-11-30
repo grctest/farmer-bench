@@ -16,3 +16,7 @@
 
 - Add `smokeTaintPct` to the `apiaryQuality` row in `foundation.ts:634-662`.
 - In `observe.ts:558-572`, read `honeyMoisturePct`/`honeyFloralPurityPct` directly; keep `smokeTaintPct`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Smoke flags/work window alerts visible; quality tool omits taint. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `DROUGHT_DEARTH_SEVERITY`, `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`. Leading caveat: [Medium] `get_apiary_quality` still omits `smokeTaintPct` and honey uses a separate grade label from grain.

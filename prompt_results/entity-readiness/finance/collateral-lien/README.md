@@ -1,21 +1,32 @@
-# Collateral and lien — entity readiness (re-run against current source)
+# Audit index — Collateral and lien (renewed 2026-11-30)
 
-Verdict: **Partially functional**. Canonical alias schema parity is fixed; the shared sale guard is widely wired; residual schema gaps remain on alias tool names and the `whatIf` lender readout. Economics not evidenced.
+**Overall verdict: Partially functional.** Technical support: Canonical alias schema parity fixed; pledge/lien gates widely wired; state-recorded receipts gate stored-lot collateral. Economic result: No entity economics evidence; the `whatIf` readout still publishes a caller-influenced `rateBps`.
 
-Parameters: seed `'3'`, ruleset `standard`, default 365-day opening state, horizon 365 days + repeat year. No dispatcher probe authorized; runtime **not re-probed**. Evidence: **source-verified** / **committed-artifact**.
+**Core gap:** LIEN-02 whatIf `rateBps`; LIEN-04 alias tool names lack fallback keys; LIEN-03 sale-outlet note informational.
 
-## Stage index
+**Renewal note.** Source-only renewal on 2026-11-30 against current `src/farmbench`. Evidence labels: **source-verified** (direct current-source read), **committed-artifact** (prior dated report), **runtime-probed** (none), **historical** (superseded). No live provider, full suite or `bun test` was run.
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Identity and terms | `stage-01-identity-and-terms.md` | Functional |
-| 2 Opening and eligibility | `stage-02-opening-and-eligibility.md` | Functional |
-| 3 Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | Partial (LIEN-04) |
-| 4 Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Functional |
-| 5 Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Functional (LIEN-03 recount) |
-| 6 Reputation and standing | `stage-06-reputation-and-standing.md` | Partial (LIEN-02) |
-| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | Partial (LIEN-02/04) |
-| 8 Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Functional |
-| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | Not evidenced |
+## Renewal (current source, 2026-11-30)
 
-Findings: LIEN-02, LIEN-03, LIEN-04 open; **LIEN-01 now-fixed**. Details in `findings-and-fixes.md`.
+Current authoritative symbols: `src/farmbench/engine/lender.ts#hasWarehouseReceipt`, `src/farmbench/engine/lender.ts#eligibleCollateralFromState`.
+
+Verdict after renewal: **Partially functional**. Core-gap summary: LIEN-02 whatIf `rateBps`; LIEN-04 alias tool names lack fallback keys; LIEN-03 sale-outlet note informational.
+
+## Stages
+
+- [Stage 1 — Identity and terms — collateral and lien](stage-01-identity-and-terms.md)
+- [Stage 2 — Opening and eligibility — collateral and lien](stage-02-opening-and-eligibility.md)
+- [Stage 3 — Pricing and settlement math — collateral and lien](stage-03-pricing-and-settlement-math.md)
+- [Stage 4 — Nightly life and deadlines — collateral and lien](stage-04-nightly-life-and-deadlines.md)
+- [Stage 5 — Cross-instrument gates — collateral and lien](stage-05-cross-instrument-gates.md)
+- [Stage 6 — Reputation and standing — collateral and lien](stage-06-reputation-and-standing.md)
+- [Stage 7 — Observation and alerts — collateral and lien](stage-07-observation-and-alerts.md)
+- [Stage 8 — Failure modes and recovery — collateral and lien](stage-08-failure-modes-and-recovery.md)
+- [Stage 9 — Profit, invariants and repeatability — collateral and lien](stage-09-profit-invariants-and-repeatability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
+
+## Findings and verification
+
+- [Ranked open findings, resolved items and regression scenarios](findings-and-fixes.md)
+- [Source-read verification record](verification.md)

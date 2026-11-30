@@ -1,4 +1,6 @@
 # Perennial orchard / vineyard farmer — agent readiness v6 (re-run)
+**Overall verdict: Partially functional. Yield-history and warehouse-receipt seams are live; named tree fruits cannot bear inside the scored horizon. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 **Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (`265dcc16`, re-run `b22a8a34`) retained only as **historical** leads. Every claimed gap was re-verified by direct reads; no open gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
@@ -46,3 +48,9 @@ Perennial blocks only (apples, grapes, peaches, cherries; `strawberry` as in-win
 - `record_block_yield` validates `yieldScore` finite in [0,1] with `PRECONDITION_FAILED` (`registry/perennial-blocks.ts:406-415`) — re-verified trust-boundary hardening; does not resolve F17-01. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 1 open finding — F17-01 High. F17-02 resolved; bearing ages 4/3/3/5 push first harvest past the horizon.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

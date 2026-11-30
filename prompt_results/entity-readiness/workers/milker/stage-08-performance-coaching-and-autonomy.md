@@ -26,3 +26,7 @@ All material claims are **source-verified** against current `src/` unless the ro
 ## Gap / agent consequence
 
 A failed critical review is recoverable through the enabling tool named in the payroll hold notice.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

@@ -44,3 +44,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/worker-heat-safety-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
+- Relevant changed files: `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/tools/registry/observe.ts`.
+- Resolved since the matching audit: F1 night weather source, F2 status PPE factor and F5 incident under-booking are resolved.
+- Remaining high-priority caveat: [Medium] the status heat factor still uses raw `dailyWeather` and ergonomic mitigation is 0.75, not 0.5.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/worker-heat-safety-farmer/findings-and-fixes.md`.

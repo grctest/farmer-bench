@@ -76,3 +76,15 @@ Keep scope on the single `pollinator_friendly` certification and the status it c
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/certifications/pollinator-friendly/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/certifications.ts#certificationRecordsComplete` is now called by `src/farmbench/engine/observe-views.ts#salesView`; `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded`, `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded` and `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` are newly exported practice predicates; `src/farmbench/engine/reputation.ts#regulatorStandingView` is live in observation views.
+Changed files: `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/tools/registry/certification.ts`, `src/farmbench/engine/finance/lending-night.ts`.
+Resolved (verified in current source; do not re-report as open):
+- CER-01 (High, bare observation counter contradicts the sale gate) is resolved: `salesView` now derives `recordsComplete` and the enabling tool from `certificationRecordsComplete`.
+- CER-05 (evidence-free record call increments the counter) is resolved: `log_certification_record` returns `VALIDATION_ERROR` unless field/herd, kind, day and yearIndex evidence is present and corroborated.
+- CER-04/CER-06 (missing program surface, shadow transitional definition) are resolved; nightly audit and suspension are live, not advisory.
+
+Resolved additionally: PF-N1 is resolved - `certificationPracticeReady` now requires a low-drift spray ticket or recorded habitat work through the new predicates; prior PF-01/PF-04/PF-05 (transition, hidden requirement, missing observation slice) are also resolved.
+Remaining caveat: PF-N4 (enrolment payload omits record obligation) and CER-02 remain open at Low/Medium; PF-N2 corroboration is day-scoped in current source. No runtime probe.

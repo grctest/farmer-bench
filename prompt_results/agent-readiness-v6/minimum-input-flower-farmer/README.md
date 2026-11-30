@@ -1,5 +1,13 @@
 # Audit index — The minimum-input flower farmer (low-cost cut-stem min/max)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** no-cooler holding mode unreachable (MI-05) and no flower heat branch (AUD-02). **Still open:** MI-05 Medium; AUD-02 Medium; AUD-01 premise drift. **Resolved since prior audit:** MI-04, MI-06, AUD-03, HI-04.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 **Overall verdict: Partially functional.** Technical support is partial (a live whole-field repeat-cut flower loop exists, but two mechanics of the shoestring strategy are not reachable/calibrated). Economic viability is **not verifiable** from source alone.
 
 Audit control (every matrix): seed **1** recorded, **not executed** (no operator authorization for a fixed-seed dispatcher probe; no live model provider); ruleset **`standard`**; opening scenario **`standard`**; opening state canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence classes: **source-verified**, **committed-artifact**, **historical**. Source-derived arithmetic can show a missing caller or an unwired mode; it cannot show a dispatcher path succeeds.

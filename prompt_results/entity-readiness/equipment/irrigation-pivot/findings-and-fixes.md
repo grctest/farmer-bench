@@ -1,31 +1,29 @@
-# Findings and fixes — Irrigation pivot (`irrigation_pivot`)
+# Findings and fixes — Irrigation pivot (`irrigation_pivot`) (renewed analysis, 2026-11-30 current-source trace)
 
-Re-audited against current `src/farmbench/**` (2026-11-28). Active findings are **source-verified**. Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. **runtime-probed: none.** Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead/misleading/exploitable/major compliance gap; Medium = partial mechanic/hidden state/friction; Low = localized drift.
+All claims are **source-verified** against current `src/`; labels: **source-verified** (direct reads), **committed-artifact** (prior pack/CHANGELOG), **runtime-probed** (none), **historical** (prior audit text). Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. No live model provider, `bun test`, or full suite was run.
 
-| ID | Severity | Finding | Evidence class |
-|---|---|---|---|
-| winter-fee | Medium | Field winterisation charges 6,000¢ and can complete without a pivot binding | source-verified |
-| auction-fee | Low | 7,500¢ fee charged on failed settlement, not relisting | source-verified |
+## Open findings
 
-Counts: Critical 0 · High 0 · Medium 1 · Low 1 (2 active).
+### winter-fee [Medium] winterisation posts a lay-up fee with no delivered machine binding
 
-## winter-fee — Medium
+**Status:** open (renewed, 2026-11-30).
 
-**Evidence (source-verified).** `tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder:1859-2009` gates on `hasIrrigationSystem` for the field, then posts `WINTERISATION_COST_CENTS` = 6,000¢ (`water-rights.ts:656`) at `:1936-1952`. With no `machineId`/`operatorId` it marks the order complete and calls `applyWinteriseCompletion` (`:1984-1997`) with no machine binding. The prompt's 8,500¢ `MACHINE_LAY_UP_COST_CENTS` path (`machinery-system.ts:1496`) belongs to `lay_up_machine` and does not stamp the pivot's `laidUp` seam. `scheduler/machine-capability.ts:817-829` would reject a bound non-pivot, but nothing requires a binding.
-**Impact:** an agent can pay 6,000¢ with no pivot involved; the advertised machine-level winterisation (8,500¢, per-unit off-season state) is a different tool. Source-derived; runtime not probed.
-**Fix (exact symbols):** `registry-work-orders.ts#createWinteriseIrrigationWorkOrder` (`:1964-1997`): require a delivered `irrigation_pivot` binding, stamp its `laidUp`/`layUpYearIndex` seam, and post `MACHINE_LAY_UP_COST_CENTS` through the shared authority; keep 6,000¢ only if separately documented.
-**Positive regression:** winterising a field with a delivered pivot posts exactly 8,500¢ once and stamps `laidUp:true`. **Negative:** a field with no pivot or an out-of-service pivot is rejected with no cash movement.
+**Evidence (source-verified):** src/farmbench/engine/machinery-system.ts#applyMachineLayUp / #MACHINE_LAY_UP_COST_CENTS:1596.
 
-## auction-fee — Low
+**Exact fix:** Bind winterisation to a delivered pivot before the 8,500 c fee posts, using layUpCoverActive.
 
-**Evidence (source-verified).** Prompts say relist charges 7,500¢; `machinery-auction.ts:221-270` posts `AUCTION_RELIST_COST_CENTS` in `settle_machine_auction`'s `reserve_not_met` branch; relist posts nothing and returns `relistFeeCents:0`. Economics unchanged.
-**Fix:** prefer correcting prompt wording; otherwise move the posting into relist with a `feeAlreadyPaid` guard.
-**Positive regression:** failed auction debits 7,500¢ once; relist 0. **Negative:** successful auction posts no fee.
+**Positive regression scenario:** Winterising a delivered pivot posts one 8,500 c line; an undelivered pivot is refused without a fee.
 
-## Resolved since prior audit
+**Negative regression scenario:** No fee posts for a machine that has not been delivered/bound.
 
-- **No-calibration-seam claim RESOLVED:** `calibration.ts#CALIBRATION_KINDS:45` includes `irrigation` with a 180-day interval (`:90`); `calibrate_equipment(kind="irrigation")` is live.
-- **config-obs RESOLVED:** `machinery.ts:758-759` publishes `configure`/`installedOptions`.
-- **odom-drift RESOLVED:** `lat.md/machinery-labor.md` matches `machinery-system.ts:525,1501`.
+## Resolved since the prior audit
 
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: none.**
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED.** Closed by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED.** Closed by `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`.
+- **"invariants only at effect/tick boundaries": RESOLVED.** Closed by `src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`.
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED.** Closed by `src/farmbench/engine/machinery-system.ts#applyMachineOdometer`.
+- **no-calibration-seam: RESOLVED.** Closed by `src/farmbench/engine/machinery.ts CALIBRATION_KINDS includes irrigation at 180 days; src/farmbench/tools/registry/machinery.ts#calibrate_equipment`.
+
+## Finding count
+
+Open: Critical 0 / High 0 / Medium 1 / Low 0 (1 total). Resolved: 5.

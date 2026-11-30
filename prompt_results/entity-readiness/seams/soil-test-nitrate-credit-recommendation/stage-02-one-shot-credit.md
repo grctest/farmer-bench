@@ -14,3 +14,7 @@ Verifies settlement applies the credit once and survives tick/year boundary.
 
 **Trace:** Night → `finance-system.ts:149` → `settleStripTrialsNight` → `settleSoilTestNitrateCredits` → `field.soil` + `test.nitrateCreditSettlement`.
 **Verdict:** PARTIAL — one-shot stamp works; two structural concerns remain.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **one shot credit**, the current source is partially functional: `engine/soil.ts#createSoilTestRecord`, `engine/strip-trials.ts#stripTrialAlerts/#stripTrialYearReady`, `engine/crop-zones.ts#zoneStandPlanterParity`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`. The open item on this stage is CLN-01 (Overdraft distress fee compounds nightly) SM-03 (Advertised NAV delta does not match `computeNav`). No runtime provider or full test suite was run.

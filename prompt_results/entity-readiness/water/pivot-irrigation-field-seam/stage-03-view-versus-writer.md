@@ -13,3 +13,7 @@
 | Repeatable | PASS | pure |
 
 The prompt's 'no live caller' premise is stale (SF-03); the view is a live advisory reader. **Trace:** `get_field_status` → `fieldWaterBudgetView(state, field)` → read-only rows. **Evidence class:** `source-verified`; premise `historical`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -17,3 +17,7 @@ Field-specific hail losses must flow into harvested bushels, revenue and any cla
 ## How to fix
 
 Assert an armed-hail year produces different harvested bushels for inside vs outside fields; publish the hail factor in settlement.
+
+## Renewal (current source)
+
+Stage is functionally wired: field-specific `hailDamageFactor` enters `physicalQualityRaw` (`agronomy.ts:1223-1244`) and `biologicalYield` (`yield.ts:28-33`). The inside-vs-outside spread is muted by the 0.3 background floor (F1) and no hail breakdown is published (F5).

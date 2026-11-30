@@ -447,6 +447,7 @@ export function createSession(
     ...catalogSystemOptions(
       sessionRun.catalog,
       sessionRun.state.runConfig?.rulesetId ?? 'standard',
+      sessionRun.state.runConfig,
     ),
     animals: sessionRun.catalog.animals,
     apiary: sessionRun.catalog.apiary,

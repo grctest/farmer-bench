@@ -1,8 +1,8 @@
-# Dryland water-stress farmer — audit index (current re-run)
+# Dryland water-stress farmer — audit index (renewed 2026-11-30)
 
-Re-run against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[R] runtime-probed** (Node 26 type-stripping), **[A] committed-artifact**. All stale findings re-verified; newly resolved/partial items are marked in `findings-and-fixes.md`.
+Re-verified against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[A] committed-artifact**. All stale findings re-verified; resolved items are marked in `findings-and-fixes.md`.
 
-**Lens:** dryland water stress — dry spells creating stage-weighted ET deficits that cut rainfed yield with no irrigation as a rescue. **Persona:** fixed-seed 365-day rainfed season; no irrigation, drainage or water rights, no fertility or marketing. **Verdict:** the stage-weighted Ky machinery is real and partly observed; the defining drought is dormant on the default seed (though a new public arming tool can now stage it), ET demand is crop-agnostic, the irrigation flag is inert, and the only profit proof is a fertility proxy. Seven findings (1 Critical/now partial, 2 High, 1 Medium-High, 3 Medium).
+**Lens:** dryland water stress — dry spells creating stage-weighted ET deficits that cut rainfed yield with no irrigation as a rescue. **Persona:** fixed-seed 365-day rainfed season; no irrigation, drainage or water rights, no fertility or marketing. **Verdict:** stage-weighted Ky, crop-coefficient ET, irrigation-flag handling, infiltration hours and ET/Ky observation are all live. Two High findings remain: the defining drought is dormant on the default seed (arming is possible) and the profit lens is a fertility proxy. Five former findings are resolved.
 
 ## Stage map
 

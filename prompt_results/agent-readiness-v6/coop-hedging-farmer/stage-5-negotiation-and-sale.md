@@ -32,3 +32,7 @@ Partially functional: price trust is sound, but the accepted-offer quantity fall
 ## Findings touching this stage
 
 - **F21-03 (Low):** `settle_negotiated_sale` falls back to caller `quantity` when the accepted offer lacks one.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS`, `src/farmbench/engine/reputation.ts#regulatorStandingView`. Historical stage analysis above is retained; no runtime probe was run.

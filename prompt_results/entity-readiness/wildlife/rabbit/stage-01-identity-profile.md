@@ -36,3 +36,7 @@ WLD-rabbit-01 (Medium), WLD-rabbit-06 (Low), WLD-rabbit-10 (Low). The 0–90 vul
 - Positive: planted soybean field at day 60 yields seeded rabbit pressure inside the 0–90 window.
 - Negative: day 91 or non-host field → factor 1 and all-zero observation.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `community.ts`, `emergency-response.ts`, `events.ts`, `observe-alerts.ts`. Open finding(s) carried here: `WLD-rabbit-01`, `WLD-rabbit-06`, `WLD-rabbit-10`. No runtime provider or full suite was run.

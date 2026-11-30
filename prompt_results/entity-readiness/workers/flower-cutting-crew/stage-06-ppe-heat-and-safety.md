@@ -19,3 +19,7 @@ The safety stack has real consequences; the gap is that no `cut_gloves` profile 
 ## How to fix
 
 Add `cut_gloves` to `PPE_PROFILES` and require it plus `heatInjuryFactor` in the `flower_cut` activation gate.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `F-05`. No runtime provider or full suite was run.

@@ -13,3 +13,7 @@
 | Repeatable | FAIL for dedupe | `ALREADY_ENROLLED` does not exist for ecosystem records; a second call with the same field/year succeeds. |
 
 **Fix and regressions** for EC-01 and EC-03 are in `findings-and-fixes.md`. Runtime **not re-probed**; cash and record effects are source-derived.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **enrollment**, the current source is partially functional: `engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState/#ecosystemEvidenceValid/#ecosystemCreditsNavCents`, `engine/certifications.ts#certificationHabitatWorkRecorded`, `tools/registry/advanced-systems.ts`, `engine/scoring.ts#computeNav`. The open item on this stage is EC-01 (No one-enrollment-per-field/season dedupe) EC-02 (No cross-program acre-year stacking gate) EC-03 (Short-term term keeps catalog 10-year permanence). No runtime provider or full test suite was run.

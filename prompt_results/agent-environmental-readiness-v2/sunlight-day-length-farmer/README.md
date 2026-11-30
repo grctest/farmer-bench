@@ -1,8 +1,8 @@
-# Sunlight / day-length farmer — audit index (current re-run)
+# Sunlight / day-length farmer — audit index (renewed 2026-11-30)
 
-Re-run against current `src/` and `lat.md/` (direct reads) plus the committed reference artifact. Every stale finding was re-verified; resolved items are marked in `findings-and-fixes.md`. Evidence: **[S] source-verified**, **[R] runtime-probed** (Node 26 type-stripping, seeds 1–3), **[A] committed-artifact**.
+Re-verified against current `src/` and `lat.md/` (direct reads) plus the committed reference artifact. Every stale finding was re-verified; resolved items are marked in `findings-and-fixes.md`. Evidence: **[S] source-verified**, **[A] committed-artifact**.
 
-**Lens:** solar radiation and day length as the pacemakers of the season — day length, GDD, photoperiod and vernalization deciding whether light and thermal time pace development. **Persona:** fixed-seed 365-day light-paced season; no fertility, pest control or marketing; never treats temperature alone as the sole development driver. **Verdict:** GDD/vernalization/photoperiod helpers are real and observed, but solar never paces development, a light-sensitive winter crop cannot finance in-year, and photoperiod is a one-way brake — nine findings (2 Critical, 3 High, 2 Medium-High, 1 Medium, 1 Low), none resolved this pass.
+**Lens:** solar radiation and day length as the pacemakers of the season — day length, GDD, photoperiod and vernalization deciding whether light and thermal time pace development. **Persona:** fixed-seed 365-day light-paced season; no fertility, pest control or marketing; never treats temperature alone as the sole development driver. **Verdict:** vernalization hard gate, day-length/stand-GDD observation and the solar-aware helper now exist, but the solar helper has no production caller, so solar still does not pace live development; a light-sensitive crop cannot mature in-year and the profit lens injects yield. Five findings remain (2 Critical, 1 High, 1 Medium, 1 Low); three former findings are resolved.
 
 ## Stage map
 

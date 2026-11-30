@@ -49,6 +49,7 @@ import {
   fusariumTimingAdjustment,
   grainMoistureBandsForCrop,
   grainTestWeightBand,
+  harvestGradeForCrop,
   harvestQualityOverlay,
   maltingBarleyQuality,
   oilseedLbPerBushel,
@@ -60,14 +61,16 @@ import {
   legumeNCreditForCrop,
 } from './crop-zones.ts';
 import { withWetHoldingClockAtHarvest } from './drying.ts';
-import { withFieldHistory } from './field-history.ts';
+import {
+  hasHistoryRecordForCropYear,
+  withFieldHistory,
+} from './field-history.ts';
 import { isFlowerCropId } from './flower-contract.ts';
 import {} from './flower-quality.ts';
 import {
   applyHarvestDowntime,
   combineLossFromSettings,
   effectHeaderMismatch,
-  harvestGrade,
   harvestToInventory,
   rockIngestionOutcome,
   SPROUT_NO3_GRADE_PCT,
@@ -84,6 +87,8 @@ import {
 import {
   PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
   PEST_PROFILES,
+  pestCropValueCentsPerAcre,
+  pestSettledValueFactor,
   pestSettlementEconomics,
   profileForCropState,
   sclerotiniaDiseasePressure,
@@ -118,7 +123,7 @@ import {
   ipBackedContractFactor,
   shatterLossFactor,
 } from './timing-curves.ts';
-import { dailyWeather } from './weather.ts';
+import { dailyWeather, fieldWeatherProfileForField } from './weather.ts';
 import { workerSkillFactor } from './workforce.ts';
 import {
   biologicalYield,
@@ -126,6 +131,28 @@ import {
   harvestedYield,
   lodgingPercentFromWeather,
 } from './yield.ts';
+
+function withHarvestHistoryOncePerCropYear<
+  T extends {
+    readonly fieldHistory?: readonly {
+      readonly cropId: string;
+      readonly yearIndex: number;
+      readonly yieldPerAcre?: number;
+    }[];
+  },
+>(field: T, cropId: string, yearIndex: number, yieldPerAcre: number): T {
+  if (!hasHistoryRecordForCropYear(field.fieldHistory, cropId, yearIndex)) {
+    return withFieldHistory(field, cropId, yearIndex, yieldPerAcre);
+  }
+  return {
+    ...field,
+    fieldHistory: (field.fieldHistory ?? []).map((record) =>
+      record.cropId === cropId && record.yearIndex === yearIndex
+        ? { ...record, yieldPerAcre }
+        : record,
+    ),
+  };
+}
 
 /** Applies a completed harvest work order (including cover termination). */
 function applyHarvestFieldChanges(
@@ -154,7 +181,7 @@ function applyHarvestFieldChanges(
     stand.valuation?.kind !== 'perennial';
   const fields = [...state.fields];
   if (stand.valuation?.kind === 'perennial') {
-    fields[fieldIndex] = withFieldHistory(
+    fields[fieldIndex] = withHarvestHistoryOncePerCropYear(
       {
         ...field,
         soil: creditedSoil,
@@ -178,7 +205,7 @@ function applyHarvestFieldChanges(
     );
   } else {
     const { cropStand: _cropStand, ...harvestedField } = field;
-    fields[fieldIndex] = withFieldHistory(
+    fields[fieldIndex] = withHarvestHistoryOncePerCropYear(
       {
         ...harvestedField,
         soil: creditedSoil,
@@ -290,25 +317,6 @@ function postHarvestLedger(
           valueCents: recoveredStrawKg * STRAW_BEDDING_CENTS_PER_KG,
         }
       : null;
-  if (strawLot !== null) {
-    ledger = postLedgerEntry(
-      ledger,
-      completedClock,
-      `Straw byproduct (${order.id})`,
-      [
-        {
-          accountId: 'inventory',
-          direction: 'debit',
-          amountCents: strawLot.valueCents,
-        },
-        {
-          accountId: 'other_income',
-          direction: 'credit',
-          amountCents: strawLot.valueCents,
-        },
-      ],
-    );
-  }
   return { ledger, machinery: nextMachinery, strawLot };
 }
 
@@ -466,17 +474,25 @@ export function applyHarvestCompletion(
       profile.crop_id === crop.id ||
       (crop.id === 'corn_early' && profile.crop_id === 'corn'),
   );
-  const fieldMicroclimate = (
+  const resolvedProfile = fieldWeatherProfileForField(field);
+  const explicitDrydownRate = (
     field as FarmState['fields'][number] & {
       readonly microclimate?: { readonly drydownRatePctPerDay?: number };
     }
-  ).microclimate;
+  ).microclimate?.drydownRatePctPerDay;
+  const drydownRateOverride =
+    explicitDrydownRate !== undefined
+      ? explicitDrydownRate
+      : (resolvedProfile.drydownRatePctPerDay ?? 0) > 0
+        ? resolvedProfile.drydownRatePctPerDay
+        : undefined;
   const harvestMoisturePct = estimateHarvestMoisture(
     stand,
     handlingProfile,
     completedClock,
     seed,
-    fieldMicroclimate?.drydownRatePctPerDay,
+    drydownRateOverride,
+    state.climate,
   );
   const overNOverlay = excessNitrogenHarvestOverlay({
     cropId: crop.id,
@@ -540,6 +556,7 @@ export function applyHarvestCompletion(
     biologicalYieldPerAcre,
     (1 - harvestLossPct / 100) * calibratedShatterFactor,
     1,
+    { fieldHistory: field.fieldHistory, cropId: crop.id },
   );
   const nutrientSettlement = settleCropNutrientsAtHarvest({
     soil: field.soil,
@@ -1006,7 +1023,7 @@ export function applyHarvestCompletion(
     completedClock.yearIndex,
     completedClock.day,
   );
-  const harvestPollination = canonicalPollinationFactor({
+  const rawHarvestPollination = canonicalPollinationFactor({
     cropId: crop.id,
     effectiveHives:
       effectiveHives(state.apiary, harvestForagingIds) +
@@ -1022,6 +1039,10 @@ export function applyHarvestCompletion(
     windMs: harvestWeather.windMs,
     precipMm: harvestWeather.precipMm,
   });
+  const harvestPollination =
+    crop.id === 'potato' || crop.id === 'sugar_beet'
+      ? Math.min(1, rawHarvestPollination)
+      : rawHarvestPollination;
   // Wet wheat germinates in the field: the damage is derived from realized
   // moisture, delay and rain at this harvest, never from a caller claim.
   const sproutDamagePct =
@@ -1039,6 +1060,25 @@ export function applyHarvestCompletion(
         ? 'US No. 3'
         : null;
   const sproutFactor = 1 - Math.min(0.25, (sproutDamagePct / 100) * 2);
+  const settlementProfile = profileForCropState(
+    crop.id,
+    { weeds: 0, insects: 0, disease: diseasePressure },
+    {
+      ...(stand.stage === undefined ? {} : { stage: stand.stage }),
+      ...(field.cropQuality?.settledPestProfileId === undefined
+        ? {}
+        : { persistedProfileId: field.cropQuality.settledPestProfileId }),
+    },
+  );
+  const pestValueFactor =
+    settlementProfile === undefined ||
+    settlementProfile.kind === 'disease' ||
+    diseasePressure <= 0
+      ? 1
+      : pestSettledValueFactor({
+          profile: settlementProfile,
+          pressure: diseasePressure,
+        });
   const settledValueFactor =
     quality.valueFactor *
     gradingFactor *
@@ -1050,6 +1090,7 @@ export function applyHarvestCompletion(
     sproutFactor *
     overNOverlay.valueFactor *
     harvestPollination *
+    pestValueFactor *
     workerSkillFactor(state, order.operatorId);
   const crackedDowngrade = combineLoss.crackedGrainPct > 0.08 ? 'sample' : null;
   // One realized test-weight measurement drives both the grade bands and the
@@ -1064,23 +1105,15 @@ export function applyHarvestCompletion(
     stand.yieldUnit,
     stand.cumulativeQuality,
   );
-  const settlementProfile = profileForCropState(
-    crop.id,
-    { weeds: 0, insects: 0, disease: diseasePressure },
-    {
-      ...(stand.stage === undefined ? {} : { stage: stand.stage }),
-      ...(field.cropQuality?.settledPestProfileId === undefined
-        ? {}
-        : { persistedProfileId: field.cropQuality.settledPestProfileId }),
-    },
-  );
   const pestEconomics =
     settlementProfile === undefined || diseasePressure <= 0
       ? undefined
       : pestSettlementEconomics({
           profile: settlementProfile,
           pressure: diseasePressure,
-          cropValueCentsPerAcre: PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
+          cropValueCentsPerAcre:
+            pestCropValueCentsPerAcre(crop) ??
+            PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
         });
   const baseLot = harvestToInventory({
     id: `L-${order.id}`,
@@ -1118,12 +1151,14 @@ export function applyHarvestCompletion(
         quality.grade ??
         (harvestMoisturePct === null
           ? null
-          : harvestGrade(
-              harvestMoisturePct,
-              testWeightBand.testWeightLbPerBu,
-              grainMoistureBandsForCrop(crop.id).gradeCeilingPct,
-              testWeightBand.minTestWeightLbPerBu,
-            ))),
+          : harvestGradeForCrop({
+              cropId: crop.id,
+              moisturePct: harvestMoisturePct,
+              testWeightLbPerBu: testWeightBand.testWeightLbPerBu,
+              gradeCeilingPct: grainMoistureBandsForCrop(crop.id)
+                .gradeCeilingPct,
+              minTestWeightLbPerBu: testWeightBand.minTestWeightLbPerBu,
+            }))),
     valueCentsPerUnit: Math.max(
       0,
       Math.round(crop.base_price.amount_cents * settledValueFactor) -
@@ -1174,8 +1209,14 @@ export function applyHarvestCompletion(
         ? { rockIngestionDowntimeDays: rockOutcome.downtimeDays }
         : {}),
       ...(shatterLossPct > 0
-        ? { shatterLossPct: Math.round(shatterLossPct * 100) / 100 }
+        ? {
+            shatterLossPct: Math.round(shatterLossPct * 100) / 100,
+            shatterFactor: Math.round(calibratedShatterFactor * 1000) / 1000,
+          }
         : {}),
+      ...(stand.floweringHotDays === undefined
+        ? {}
+        : { floweringHotDays: stand.floweringHotDays }),
       ...(legumeCreditKgHa > 0
         ? {
             nitrogenCreditKgHa: Math.round(legumeCreditKgHa * 100) / 100,

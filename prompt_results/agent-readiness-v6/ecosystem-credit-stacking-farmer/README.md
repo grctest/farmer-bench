@@ -1,5 +1,13 @@
 # Ecosystem-credit stacking farmer — agent-readiness v6 audit (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** program authority resolved; one filed plant action can earn three credits (F101-01). **Still open:** F101-01 High; F101-02 Medium; F101-03 Low. **Resolved since prior audit:** program-authority wave; state-bound live verify tool.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** Each program loads with a distinct practice at enrollment, verification is state-backed, payment is one-per-program-year, and permanence clawback/NAV are wired. However, the evidence authority collapses all non-spray practices to a single `plant` action (one action can earn three credits), evidence carries no recency check, and one helper still accepts shape-only evidence (F101-01/02/03). **Technical support:** partial — 1 High, 1 Medium, 1 Low; prior program-authority fixes resolved. **Economic viability:** **Not verifiable** — no authorized fixed-seed run.

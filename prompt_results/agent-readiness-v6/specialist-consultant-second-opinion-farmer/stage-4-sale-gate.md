@@ -21,3 +21,7 @@
 - **Settled/durable:** no destructive mutation on block.
 - **Repeatable/economical:** rebooking a fresh review unblocks; no free bypass.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `resolveSecondOpinion`, `CONSULTATION_TOOL_ALIASES`, `exportToolSchemas`, `contractReviewBlock`. Historical stage analysis above is retained.

@@ -12,3 +12,7 @@
 **Trace:** market price + catalog channels + booked/competitor queue → offers → net revenue sort → work order → booking gate (`SLOT_FULL`). The receiver is not stranded permanently: the matrix discloses free capacity and the booking rejection is specific and non-destructive, but ranking itself can still select a full destination.
 
 **Findings:** [L-02](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — L-02 rankHaulDestinations does not skip full receivers**. Current authority/authorities: `tools/registry/logistics.ts#rankHaulDestinations (does not skip full receivers)`, `elevator.ts#elevatorBuyerAlternatives`. No dispatcher probe, live provider, `bun test` or full suite was run.

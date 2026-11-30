@@ -18,3 +18,9 @@ Scope: source-only; `bun test`, check chain and live model providers not run. No
 | Fixed-seed 365-day terminal state / zone economics | not re-probed | **Not verifiable** this session |
 
 Evidence: **source-verified** for all source claims; **committed-artifact** for catalog JSON; **historical** for prior dated packs; **runtime-probed = none**.
+
+## Renewal verification
+
+Renewal date 2026-11-30. Verified by direct `grep`/read of current `src/farmbench/**` for the exact symbols cited in the prompt "Current implementation notes (post-remediation)" and in the stage renewal paragraphs; the `lat.md/` implementation map was used only for orientation. No live model provider, dispatcher probe, `bun test`, check chain or full test suite was run, so nothing here is runtime-probed. Prior artifacts remain labelled committed-artifact/historical.
+
+Exact source reads used (direct `src/farmbench/**` reads, this renewal): `catalog/data/parcels.json`, `tools/registry/land-auctions.ts#get_land_auctions`, `crop-zones.ts#zoneStandPlanterParity / #harvestZone`, `realism/zone-nav.ts#zoneCropValues`, `soil.ts#slopePctForField / #coverFractionForField / #runoffForField / #nitrateLeachingKgHa`, `water-rights.ts#withFieldSetbacks`, `scoring.ts#computeNav`, `tools/registry/observability.ts#get_field_status (soilClass/parcelFeatures)`, `observe-views.ts#zoneBriefingAlerts`, `field-history.ts#zonedRotationPenaltyFactor`, `crop-zones.ts#harvestZone (zoneHistoryContributions not consumed)`.

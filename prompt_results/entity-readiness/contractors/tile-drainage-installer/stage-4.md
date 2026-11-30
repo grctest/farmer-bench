@@ -23,3 +23,7 @@ Verify the 9-week scan, field/phase/acres validation, quote floor and 0% `CONTRA
 ## Stage verdict
 
 **Partially functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. Only Low quote/peak drift remains; no High or Critical finding is open. Post-remediation context: Durable drainage effect — `contractorTileInstallEffect` calls `installTile`; `agronomy-field-weather.ts#blowoutProbabilityForField` is the exported storm authority. Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/agronomy-field-weather.ts#blowoutProbabilityForField`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

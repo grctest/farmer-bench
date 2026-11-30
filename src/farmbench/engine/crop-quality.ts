@@ -21,6 +21,8 @@ import {
 } from './flower-quality.ts';
 import { FORAGE_STORAGE } from './forage-constants.ts';
 import { GRADE_DISCOUNTS } from './grade-discounts.ts';
+import { harvestGrade } from './harvest.ts';
+import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { marketCrop } from './markets.ts';
 import type { CropStage, CropStand } from './phenology.ts';
 import type {
@@ -339,14 +341,22 @@ export function sugarBeetQuality(input: {
 }
 
 /** Root holding window (days) published by the catalog root profile. */
-function rootHoldingDays(cropId: string): number {
+function rootHoldingDays(cropId: string): {
+  days: number;
+  unpublished: boolean;
+} {
   const profile = grainHandlingCatalog.profiles.find(
     (candidate) =>
       candidate.crop_id === cropId && candidate.handling_class === 'root',
   );
   const hours = profile?.short_term_holding_hours;
-  if (hours === null || hours === undefined) return 14;
-  return Math.round(clamp((hours.min + hours.max) / 48, 10, 30));
+  if (hours === null || hours === undefined) {
+    return { days: 14, unpublished: true };
+  }
+  return {
+    days: Math.round(clamp((hours.min + hours.max) / 48, 10, 30)),
+    unpublished: false,
+  };
 }
 
 /** One lot's elapsed storage time against its catalog holding window. */
@@ -358,6 +368,7 @@ export function rootHoldingWindowStatus(
   readonly windowDays: number;
   readonly elapsedDays: number;
   readonly cropId: string;
+  readonly unpublishedWindow: boolean;
 } {
   const quality = lot.storageQuality;
   const storedYear = quality?.storedYearIndex ?? clock.yearIndex;
@@ -366,13 +377,15 @@ export function rootHoldingWindowStatus(
     0,
     (clock.yearIndex - storedYear) * 365 + clock.day - storedDay,
   );
-  const windowDays = rootHoldingDays(lot.productId);
+  const holding = rootHoldingDays(lot.productId);
+  const windowDays = holding.days;
+  const isRoot = isRootWeightLot(lot.productId, lot.unit);
   return {
-    exceeded:
-      isRootWeightLot(lot.productId, lot.unit) && elapsedDays > windowDays,
+    exceeded: isRoot && elapsedDays > windowDays,
     windowDays,
     elapsedDays,
     cropId: lot.productId,
+    unpublishedWindow: isRoot && holding.unpublished,
   };
 }
 
@@ -387,8 +400,27 @@ export function rootHoldingAlerts(
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool: string;
 }[] {
-  return lots.flatMap((lot) => {
+  return lots.flatMap<{
+    readonly id: string;
+    readonly kind: 'alert';
+    readonly message: string;
+    readonly severity: 'low' | 'medium' | 'high';
+    readonly enablingTool: string;
+  }>((lot) => {
     const status = rootHoldingWindowStatus(lot, clock);
+    if (status.unpublishedWindow) {
+      return [
+        {
+          id: `root-holding-unpublished:${lot.id}`,
+          kind: 'alert' as const,
+          message:
+            `${lot.productId} lot ${lot.id} has no published short-term holding window; ` +
+            `the ${status.windowDays}d fallback is provisional, not a catalog band`,
+          severity: 'low' as const,
+          enablingTool: 'sell_spot',
+        },
+      ];
+    }
     if (!status.exceeded) return [];
     return [
       {
@@ -504,7 +536,7 @@ function sugarBeetStorability(input: {
   );
   return {
     storability: Math.round(storability * 1000) / 1000,
-    curingDays: rootHoldingDays('sugar_beet'),
+    curingDays: rootHoldingDays('sugar_beet').days,
     storageLossPct: 0,
   };
 }
@@ -1037,9 +1069,22 @@ export function advanceStoredCropQuality(
         quality.lastFlowerDecayOrdinal === undefined
           ? 1
           : Math.max(1, currentOrdinal - quality.lastFlowerDecayOrdinal);
+      const linkedCooler =
+        lot.storageStructureId === undefined
+          ? undefined
+          : structures.find(
+              (candidate) => candidate.id === lot.storageStructureId,
+            );
+      const holdingMode =
+        linkedCooler === undefined || linkedCooler.holdingTempC === undefined
+          ? undefined
+          : linkedCooler.condition > STRUCTURE_FAILED_CONDITION_PCT
+            ? 'cooler'
+            : 'no_cooler';
       const decayed = advanceFlowerQuality({
         quality: flower,
         days,
+        ...(holdingMode === undefined ? {} : { holdingMode }),
         ...(quality.holdingTempC === undefined
           ? {}
           : { holdingTemperatureC: quality.holdingTempC }),
@@ -1763,7 +1808,9 @@ export function grainMoistureBandsForCrop(cropId: string): {
 } {
   const profile = grainHandlingCatalog.profiles.find(
     (candidate) =>
-      candidate.crop_id === cropId && candidate.handling_class === 'grain',
+      candidate.crop_id === cropId &&
+      (candidate.handling_class === 'grain' ||
+        candidate.handling_class === 'oilseed'),
   );
   const idealMax = profile?.ideal_harvest_moisture_pct?.max;
   return {
@@ -1779,6 +1826,50 @@ export function grainMoistureBandsForCrop(cropId: string): {
  * the light/US No. 2/US No. 1 bands are reached by a stored measurement rather
  * than a throwaway proxy.
  */
+/** Published test-weight band for a crop, independent of realized stand quality. */
+export function publishedTestWeightBandForCrop(cropId: string):
+  | {
+      readonly min: number;
+      readonly max: number;
+    }
+  | undefined {
+  const profileCropId = marketCrop(cropId);
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === profileCropId &&
+      (candidate.handling_class === 'grain' ||
+        candidate.handling_class === 'oilseed'),
+  );
+  const band = profile?.test_weight_lb_per_bu;
+  if (band === null || band === undefined) return undefined;
+  return { min: band.min, max: band.max };
+}
+
+export function harvestGradeForCrop(input: {
+  readonly cropId: string;
+  readonly moisturePct: number;
+  readonly testWeightLbPerBu: number;
+  readonly gradeCeilingPct: number;
+  readonly minTestWeightLbPerBu: number;
+}): string {
+  const band = publishedTestWeightBandForCrop(input.cropId);
+  if (band === undefined || band.max >= 58) {
+    return harvestGrade(
+      input.moisturePct,
+      input.testWeightLbPerBu,
+      input.gradeCeilingPct,
+      input.minTestWeightLbPerBu,
+    );
+  }
+  const scale = 58 / band.max;
+  return harvestGrade(
+    input.moisturePct,
+    Math.round(input.testWeightLbPerBu * scale * 10) / 10,
+    input.gradeCeilingPct,
+    Math.round(input.minTestWeightLbPerBu * scale * 10) / 10,
+  );
+}
+
 export function grainTestWeightBand(
   cropId: string,
   cumulativeQuality: number,

@@ -19,3 +19,7 @@ Before any fertilize work order, the persona must see soil N/P/K pools, pH, lime
 ## How to fix
 
 Make `sufficiency` a derived view of the published `profile` only: emit per-nutrient `nutrientSufficiency(uptake, potential)` and `phQuality`, drop the hardcoded 12/90 strings, and keep MRTN guidance in its own `recommendation` field.
+
+## Renewal (current source)
+
+Stage is fully functional: `get_nutrient_status` publishes the `nutrientUptakeProfile` with `phQuality`, and `observability.ts:2401` now derives sufficiency via `sufficiencyBand(nutrientQuality, phQuality)` (`:2473,2477`). The former conflicting 12/90 strings are resolved.

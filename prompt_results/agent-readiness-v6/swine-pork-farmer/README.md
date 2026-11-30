@@ -1,4 +1,6 @@
 # Swine/pork farmer — agent readiness v6 (re-run)
+**Overall verdict: Partially functional. Breeding, welfare, nutrition and sale gates are live; the published FCR helper has no caller. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 **Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (commit `265dcc16`, re-run at `b22a8a34`) is retained only as **historical** leads. Every claimed gap was re-verified by direct reads against current `src/`; no claimed gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
@@ -46,3 +48,9 @@ Hogs raised for pork, feed conversion and optional curing. Cattle, sheep, poultr
 - Re-verified live-consumer path: `livestock.ts` routes drought via `droughtActiveForState`; this does not consume `feedForGainKg` and does not resolve F13-01. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 1 open finding — F13-01 Low. No new closure; `droughtActiveForState` re-verified as a non-closure (still ignores `feedForGainKg`).
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

@@ -23,3 +23,8 @@
 - **Repeatability:** second dose re-assesses.
 
 **MN-02 (Low):** compute once in the handler and pass the same object to both read and commit, or return a stable `assessmentId`. Positive: read risk and committed outcome agree on poisoned/head/vet cost. Negative: changing one path cannot silently diverge from the other.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) MN-02 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk`.
+Changed files: `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Historical stage analysis above is retained; no runtime probe was run.

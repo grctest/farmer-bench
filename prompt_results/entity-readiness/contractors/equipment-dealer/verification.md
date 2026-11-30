@@ -36,3 +36,7 @@ Source-first re-audit of the single `equipment_dealer` counterparty. Design inte
 ## Runtime and economics
 
 No dispatcher probe was authorized or run, so no runtime success is claimed. Price/fee/interest magnitudes are state-derived from source; a fixed-seed season A/B would be required to establish dealer economics, which remains **Not verifiable**.
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/quote.ts#equipmentDealerQuote`. The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Partially functional** — M-1 (`equipmentDealerQuote` has no live caller) remains Medium.

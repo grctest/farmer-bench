@@ -31,3 +31,7 @@ See M1 for the unpaid-energy notice.
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: advanceGreenhouseNight (:313) blends outside RH and allows drift past the mould threshold; no change this pass.

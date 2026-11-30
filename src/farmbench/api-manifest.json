@@ -21,6 +21,7 @@
     "CLAIM_PREMIUM_UPLIFT_PCT",
     "COINSURANCE_REQUIRED_PCT",
     "COLD_DANGER_WINDCHILL_C",
+    "COMMITTED_BASELINE_GATE_INPUT",
     "COMPLIANCE_FILING_REQUIREMENTS",
     "CONTRACTOR_SPEC_CANCELLATION_PCT",
     "COOP_EQUITY_HAIRCUT_PCT",
@@ -483,6 +484,7 @@
     "evaluateComplianceFiling",
     "evaluateDriverBands",
     "evaluateExtendedProgram",
+    "evaluateRecomputedBaselineReleaseGate",
     "evaluateValidityGates",
     "evaluateVerificationCheck",
     "evaluateWorkSafety",
@@ -707,6 +709,7 @@
     "paginateMemoryEntries",
     "parseAnimalCatalog",
     "parseApiaryCatalog",
+    "parseBaselineGateInput",
     "parseCalendarCatalog",
     "parseCalibrationEvidence",
     "parseCertificationCatalog",
@@ -1010,5 +1013,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "f26148c93a1078292e5e2cc094985192623d04bbc98aef1472e126835c9f583b"
+  "fingerprint": "bb44a5f2ec14a2bc3f9bceb2a251caff6300d7683426a1af2574b382178d1d45"
 }

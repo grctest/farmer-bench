@@ -26,3 +26,7 @@
 - **Ledger / NAV:** refused sale posts nothing; appeal path may restore standing through documented action.
 - **Source symbols:** `buyer-standing.ts#buyerStandingBlock:129`, `#getBuyerStanding:81`; `registry/market-channels.ts#appeal_contract_default:141`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `requestConsultation`, `reputationServiceFeeMultiplier`, `counterpartyReputationMultipliers`, `buyerStandingBlock`, `regulatorStandingView`. Historical stage analysis above is retained.

@@ -1,14 +1,14 @@
-# Findings and fixes — government direct credit
+# Findings and fixes — Government direct credit (renewed analysis, 2026-11-30 current-source trace)
 
-All findings **source-verified** against current `src/` (direct reads, 2026-11-28); none runtime-probed. 1 Critical, 1 High, 2 Medium, 1 Low. No prior pack existed at this path, so there are no now-fixed items; advisory legs are reported as findings.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-| ID | Sev | Class | Status | Summary |
-|---|---|---|---|---|
-| GOV-01 | Critical | source-verified | open | A second approved request duplicates the scheduled disbursement and term loan |
-| GOV-02 | High | source-verified | open | A supplier hold writes an authoritative commercial denial that unlocks government direct |
-| GOV-03 | Medium | source-verified | open | The 14-day `government_guaranteed` fallback is advisory-only — no disbursement |
-| GOV-04 | Medium | source-verified | open | The 30/45/60-day lag can exceed the 365-day horizon on late applications |
-| GOV-05 | Low | source-verified | open | `creditProductAvailable` is not on the live government-direct path |
+Verdict: **Partially functional**. Technical support: Caller flags echoed in `ignoredArgs`, calibrated caps, advisory denial marker, horizon guard and Night settlement live. Economic result: No entity economics evidence; horizon guard returns `LEAD_TIME_EXCEEDS_HORIZON` before the guarantee fee posts.
+
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
+
+**Current symbols verified in this renewal:** `src/farmbench/engine/credit.ts#lenderStandingTermFactor`.
+
+## Open findings
 
 ## GOV-01 [Critical] Repeated `request_credit` duplicates the loan
 
@@ -50,8 +50,17 @@ All findings **source-verified** against current `src/` (direct reads, 2026-11-2
 - **Positive regression**: both predicates agree on an approved and a denied request.
 - **Negative regression**: a caller-supplied rating/filing flag is still ignored (echoed in `ignoredArgs`).
 
-## Re-verification / now-fixed items
+
+## Resolved since the prior audit
 
 - None: no prior deliverable existed at this path; every finding above was derived from current source.
 - Confirmed live and **not** findings: caller `cashFlowProjectionFiled`/`farmPlanFiled`/`rating`/`primePct` are ignored (`finance-credit.ts:180-195`); `record_credit_denial` writes only `unverified_denial_claim:` and returns `ADVISORY_ONLY` (632-673); caps derive from `CALIBRATED_LENDERS` (`credit.ts:87-99`, `calibrated-finance.ts:482-519`); Night settlement is `lending-night.ts:89`.
 - No runtime probe was executed; no dispatcher success is asserted.
+
+- **Resolved:** OL-04 horizon guard returns `LEAD_TIME_EXCEEDS_HORIZON` before the guarantee fee posts. Evidence: **source-verified**.
+- **Resolved:** `credit.ts#lenderStandingTermFactor` and `#supplierHoldOnRecord` are the current standing/hold authorities. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: GOV-01 duplicate approved request still stacks a loan (money-mint risk); GOV-02..05 remain. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

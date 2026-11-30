@@ -23,3 +23,7 @@
 - **Settled/durable:** water/fert costs and quantities post once at settlement; per-zone state survives ticks.
 - **Repeatable/economical:** a second imagery→prescription cycle works; cycle profitability **not verifiable** without a run.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/strip-trials.ts#stripTrialAlerts`, `src/farmbench/engine/strip-trials.ts#stripTrialYearReady`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`. Historical stage analysis above is retained; no runtime probe was run.

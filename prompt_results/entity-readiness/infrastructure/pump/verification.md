@@ -30,3 +30,9 @@
 **Guard checks.** Caller `dueDay`/`conditionPct`/`repairCostCents` ignored; duplicate/unknown kind rejected; rejected repair posts no cash; failed construct grants no condition; storm caller omits asset ids; flood tool omits infrastructure ids; `waterServiceAvailable` derives from state.
 
 **Limitation.** Source reads prove defects, reachability gaps and arithmetic impossibilities; they cannot prove a `invokeTool` path succeeds, that a 365-day run reaches terminal state without harness faults, or that the entity is profitable. Those claims stay **Not verifiable** until an authorized fixed-seed dispatcher probe is run.
+
+## Renewal verification
+
+Renewal date 2026-11-30. Verified by direct `grep`/read of current `src/farmbench/**` for the exact symbols cited in the prompt "Current implementation notes (post-remediation)" and in the stage renewal paragraphs; the `lat.md/` implementation map was used only for orientation. No live model provider, dispatcher probe, `bun test`, check chain or full test suite was run, so nothing here is runtime-probed. Prior artifacts remain labelled committed-artifact/historical.
+
+Exact source reads used (direct `src/farmbench/**` reads, this renewal): `infrastructureDueDay`, `advanceInfrastructureNight`, `observe-alerts.ts#noticeEnablingTool`, `scheduler/index.ts#infrastructureFieldGate`, `infrastructure-service.ts#fieldInfrastructureServiceFactor`, `waterSystemStatus`, `events.ts#createEventSystem (assetIds)`, `infrastructureAssetNavCents -> scoring-nav-helpers.ts#infrastructureAssetNavValueCents`, `computeNav`, `scoring.ts#computeNav`, `capped service factors`.

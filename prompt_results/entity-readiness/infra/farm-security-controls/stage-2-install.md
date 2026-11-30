@@ -24,3 +24,7 @@
 ## Fix / next step
 
 Reject existing `(siteId, controlId)` pairs with a specific code before posting cash.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — F-S1 duplicate install still not refused**. Current authority/authorities: `farm-security.ts#installSecurityControl (uniqueNoticeId; duplicate still accepted)`, `tools/registry/farm-security.ts`. No dispatcher probe, live provider, `bun test` or full suite was run.

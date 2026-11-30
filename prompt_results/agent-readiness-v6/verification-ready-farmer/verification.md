@@ -32,3 +32,8 @@ Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening 
 | V-04 chain-audit split | still open | source-verified |
 
 No `lat.md/` changes were made, so `lat check` was not run. No files outside the eight assigned folders were modified.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/verification.ts (222-310, 654-732); no diff binding caller-filed manual log rows to a workOrderId. New/relevant symbols: `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `src/farmbench/engine/reputation.ts#regulatorStandingView`.
+Changed files: `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/observe-alerts.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

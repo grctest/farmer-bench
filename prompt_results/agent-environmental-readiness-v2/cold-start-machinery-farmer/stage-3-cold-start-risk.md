@@ -19,3 +19,7 @@ Export the named constant from `machinery.ts`, consume it in both helpers, and p
 ## Evidence
 
 [S] `src/farmbench/engine/machinery.ts:1307-1324`. [R] Node TS-strip probe of `coldStartFailureRisk` for `(false,true)` and `(true,true)`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Risk real, constant missing (`F-02`)** against current source: stage 'Cold-start risk'. Governing symbols re-verified in `src/`: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. Leading caveat: [High] the profit lens is a 1-day condition proxy and cold risk still excludes machines without a fuel tank.

@@ -17,3 +17,7 @@
 ## Complete trace
 
 The closed validation schema rejects `fate`, so `manage_harvest action=straw` cannot set bale/chop/graze. Even internally, `setStrawFate` writes a field record whose only consumers are observation/status; no residue/nutrient or bale/grazing work-order caller exists. Finding: **V33-03 (High, escalated from Medium)**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Not functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`. Historical stage analysis above is retained; no runtime probe was run.

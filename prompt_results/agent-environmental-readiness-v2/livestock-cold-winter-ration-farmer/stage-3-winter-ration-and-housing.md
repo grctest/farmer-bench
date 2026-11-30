@@ -17,3 +17,7 @@
 ## How to fix
 
 - Add `waterHeated: boolean` (default false) to `winterRationForHousing`, sourced from `herd.waterQuality?.heated` / `extendedSystems.waterOps.heatedTroughs`, and pass it from `get_winter_ration` (`tools/registry/field-work.ts:1387`).
+
+## Renewal (current source)
+
+Stage is partly functional: `winterRationForHousing` now accepts `waterHeated` and the tick debits inventory (`livestock-tick.ts:1000-1032`), but `get_winter_ration` omits the flag and confined housing still defaults to heated water (F1), disagreeing with settlement.

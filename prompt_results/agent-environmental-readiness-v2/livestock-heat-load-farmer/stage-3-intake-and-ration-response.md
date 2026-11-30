@@ -18,3 +18,7 @@ Heat-adjusted intake cuts should flow into gains and milk; `lat.md/livestock-sys
 ## How to fix
 
 - Compute one `heatFactor` in `thermalReserveForHerd` and pass it to `herdDiscipline` via its input for thermal multiplier, gain and yield.
+
+## Renewal (current source)
+
+Stage is functionally live but split: `heatFactorForHerd` is now shared by `livestock-husbandry.ts:212` and `livestock-tick.ts:218` for gain/yield and health, but `livestock-tick.ts:732` still calls `heatIntakeFactor` separately (F3). Both mutate real ration outcomes.

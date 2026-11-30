@@ -19,3 +19,7 @@ Correct the opportunity's advertised tool id (`F-05`); no conversion change requ
 ## Evidence
 
 [S] `src/farmbench/engine/diversified-enterprises.ts:120,559-674,796`, `src/farmbench/tools/registry/diversification.ts#powerExportLienBlock`, `src/farmbench/engine/profit-opportunities.ts:351-353`, `lat.md/enterprise-economics.md#Diversified enterprises, #Final energy settlement guards`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Conversion'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_KW`, `GENERATOR_REGISTRATION_FUEL_L`, `solarGddModifier`. Leading caveat: [High] the profit lens is a 1-day availability proxy, payback ignores metered output and mid-season calls settle a full year.

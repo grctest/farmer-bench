@@ -19,3 +19,7 @@
 ## How to fix
 
 - Map heat to a dry-like and cool to a wet-like intensity class (or add a consecutive `temperatureDeltaC` amplitude check in `advanceClimateState`); confirm the Markov source convention and remove the provisional note.
+
+## Renewal (current source)
+
+Stage is fully functional: `climateToWeatherRegime` (`weather.ts:917-918`) now maps `heat → dry` and `cool → wet`, so `advanceClimateState`/`isWhiplashSequence` suppress temperature-regime whiplash too. Former M3 is resolved; only the provisional Markov wording remains (F4).

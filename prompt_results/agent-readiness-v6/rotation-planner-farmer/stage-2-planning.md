@@ -16,3 +16,8 @@
 `invokeTool` → `fieldWorkToolEntries` → `recordCropPlan` persists a caller-assumption budget keyed by field/crop/year, and `get_field_budget` reads the latest plan; `set_tillage_system` records whole-field strategy; `record_farm_plan` is a separate whole-farm surface that DOES forward `amend:true` (`farm-plan.ts:46`). Numeric/unit integrity is validated, but plan IDs/revisions are not exposed by the per-field tool — R-04. Caller yields/prices remain assumptions, never engine truth.
 
 Finding link: [R-04](../findings-and-fixes.md#r-04--record_crop_plan-does-not-forward-amend-or-revision-fields).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) R-04 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity`, `src/farmbench/engine/soil.ts#coverFractionForField`.
+Changed files: `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/soil.ts`. Historical stage analysis above is retained; no runtime probe was run.

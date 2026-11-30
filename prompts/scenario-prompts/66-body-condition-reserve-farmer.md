@@ -75,3 +75,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/agent-readiness-v6/body-condition-reserve-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`.
+Changed files: `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/tools/livestock/registry-livestock-depth.ts`.
+Resolved since audit: BC-01 - no `feed_livestock` registration or reference remains and `herdStatus` alerts name `manage_livestock`/`give_colostrum`/`get_observation` as enabling tools.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (Medium) BC-02 - standard `herdStatus` never exposes worst hunger/thirst tier or affected heads; BC-03 no body-condition factor reaches cull value.

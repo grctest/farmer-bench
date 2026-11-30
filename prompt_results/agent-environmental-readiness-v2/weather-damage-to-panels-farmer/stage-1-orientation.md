@@ -19,3 +19,7 @@ Publish `effectiveCapacityKw` and per-site swath intensity in the structure/ener
 ## Evidence
 
 [S] `src/farmbench/tools/registry/diversification.ts:550-563`, `src/farmbench/engine/observe-views.ts:1311-1316`, `lat.md/enterprise-economics.md#Diversified enterprises`, `lat.md/events-markets.md#Events`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Orientation'. Governing symbols re-verified in `src/`: `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `fieldInfrastructureServiceFactor`. Leading caveat: [High] the hail swath reaches crops but not panels, and fire damage still bypasses the canonical resale write.

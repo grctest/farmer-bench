@@ -22,3 +22,7 @@
 - **Settled/durable:** no per-enterprise phantom slot floor exists; state persistence preserves the pool.
 - **Repeatable/economical:** recomputed each tick from current state.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F105-01 open — one farm-level pool, no `enterpriseId` attribution. Current symbols: `capacityResourcesForState`, `generatorBurnForNight`, `ancillaryIncomeCents`, `computeNav`. Historical stage analysis above is retained.

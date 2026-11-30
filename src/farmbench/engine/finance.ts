@@ -14,9 +14,11 @@ import {
   creditYearAndDay,
   DEFAULT_PRIME_PCT,
   EMERGENCY_MICRO_LOAN_PREFIX,
+  EMERGENCY_MICRO_PERIOD_DAYS,
   emergencyMicroLoanDrawCents,
   emergencyMicroLoanInterestCents,
   isCreditProduct,
+  lenderStandingTermFactor,
   pledgedCollateralHeadroomCents,
   recordLoanDefaultConsequences,
 } from './credit.ts';
@@ -393,12 +395,22 @@ export function issueTermLoan(
   if ((state.finance.termLoans ?? []).some((item) => item.id === loan.id)) {
     throw new TypeError(`term loan ${loan.id} already exists`);
   }
+  const standingFactor = lenderStandingTermFactor(state);
+  const effectiveLoan =
+    standingFactor === 1
+      ? { ...loan }
+      : {
+          ...loan,
+          annualInterestBps: Math.round(
+            loan.annualInterestBps * standingFactor,
+          ),
+        };
   const next = applyEffects(
     {
       ...state,
       finance: {
         ...state.finance,
-        termLoans: [...(state.finance.termLoans ?? []), { ...loan }],
+        termLoans: [...(state.finance.termLoans ?? []), effectiveLoan],
       },
     },
     [
@@ -638,9 +650,24 @@ export function requestEmergencyMicro(
   if (!Number.isSafeInteger(drawnCents) || drawnCents <= 0) {
     throw new RangeError('emergency micro draw must be positive');
   }
-  const dueDay = clock.day + 10;
-  const loanId = `${EMERGENCY_MICRO_LOAN_PREFIX}${clock.yearIndex}-${clock.day}-${(state.finance.termLoans ?? []).length + 1}`;
-  const next = issueTermLoan(state, {
+  const dueDay = clock.day + EMERGENCY_MICRO_PERIOD_DAYS;
+  const funds = state.programsState?.funds ?? {};
+  const priorSequence = funds['emergency_micro_seq'];
+  const sequence =
+    typeof priorSequence === 'number' &&
+    Number.isSafeInteger(priorSequence) &&
+    priorSequence >= 0
+      ? priorSequence + 1
+      : 1;
+  const loanId = `${EMERGENCY_MICRO_LOAN_PREFIX}${clock.yearIndex}-${clock.day}-${sequence}`;
+  const withSequence: FarmState = {
+    ...state,
+    programsState: {
+      applications: state.programsState?.applications ?? [],
+      funds: { ...funds, emergency_micro_seq: sequence },
+    },
+  };
+  const next = issueTermLoan(withSequence, {
     id: loanId,
     balanceCents: drawnCents,
     annualInterestBps: 0,

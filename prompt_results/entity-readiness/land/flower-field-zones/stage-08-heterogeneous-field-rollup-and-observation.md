@@ -12,3 +12,7 @@
 **Trace:** zone stands → `fieldRollupCropId` (null on heterogeneous) → observers use `zoneCropValues`/`zoneBriefingAlerts` → `buildObservation`. A lagging zone is disclosed with its enabling tool, not averaged away.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `tools/registry/observability.ts#get_field_status (soilClass/parcelFeatures)`, `observe-views.ts#zoneBriefingAlerts`. No dispatcher probe, live provider, `bun test` or full suite was run.

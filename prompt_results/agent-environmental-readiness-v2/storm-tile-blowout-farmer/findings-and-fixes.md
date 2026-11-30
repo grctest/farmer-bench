@@ -1,35 +1,48 @@
-# Findings and fixes — storm-tile-blowout farmer (current-source re-run)
+# Findings and fixes — storm-tile-blowout farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked. Every mechanic was re-read from current source; the sediment finding was re-tested and is now resolved. Evidence: **[source-verified]**, **[runtime-probed]** (read-only Node TS-strip calls this pass), **[committed-artifact]**.
+Severity-ranked against current `src/`. Evidence is `[source-verified]` by direct read and `[runtime-probed]` by read-only probe; `[committed-artifact]` marks a declared reference lens. A finding stays open only if it still reproduces; closed items are moved to `## Resolved since the prior audit`.
 
-## High — Profit lens prices soil fertility, not tile blowout [source-verified] [committed-artifact]
+**Verdict:** The sediment-loss finding is resolved — settlement now consumes conveyance-aware loss and debits soil for real yield drag. Four findings remain (1 high, 1 medium-high, 1 medium, 1 low): the profit lens prices soil fertility, direct repair can charge twice, and repair never restores the waterway.
 
-`runner/lifecycle-drivers-environmental.ts:964` registers `storm-tile-blowout-farmer` as `soilLens(... 'soil.N/P/K', FERTILE, DEPLETED, ['drained','blown-out'])`; no tile helper is called. `scenario-library.ts:795` defaults `days` to `spec.horizonDays ?? 1`, and `:832-838` omits a day override. The shipped careful/control delta measures a soil patch over one day, not a season of storm blowouts and repairs.
-**Fix:** replace with a 365-day `drainage_resilience` driver that installs tile on both arms, rolls a seeded storm blowout, repairs only the careful arm, and compares `nav`, `cash`, effective drainage coefficient and fieldwork hours.
+## Open findings (4)
 
-## Medium-High — Direct repair can charge twice via the queued work order [source-verified]
+| ID | Severity | Finding | Evidence | Location |
+|---|---|---|---|---|
+| F-01 | HIGH | Profit lens prices soil fertility, not tile blowout | `[source-verified]` + `[committed-artifact]` | `runner/lifecycle-drivers-environmental.ts:964`; `scenario-library.ts:795` |
+| F-02 | MEDIUM-HIGH | Direct repair can charge twice via the queued work order | `[source-verified]` | `engine/agronomy-field-weather.ts:182-195`; `tools/registry/infrastructure.ts#repair_tile`; `engine/crop-interventions.ts#applyTileRepairCompletion` |
+| F-03 | MEDIUM | Blowout clears the outlet and repair never restores the waterway | `[source-verified]` + `[runtime-probed]` | `engine/tile-drainage.ts#applyTileBlowout`/`#repairTileBlowout` |
+| F-04 | LOW | Nightly roll ignores tile age and repeats across ticks | `[source-verified]` | `engine/agronomy-field-weather.ts` `stormTileBlowoutProbability` |
 
-`agronomy-field-weather.ts:182-195` queues `repair_tile` with `effectData.repairCostCents`. `tools/registry/infrastructure.ts#repair_tile` (`:885-943`) repairs and posts the cost without cancelling that order; later completion runs `crop-interventions.ts#applyTileRepairCompletion` (`:157-211`), which calls `repairTileBlowout` and posts `repairCostCents` again. No idempotency stamp exists.
-**Fix:** cancel open `repair_tile` work orders in the tool mutation, or add a `lastRepairEventId` guard checked in `applyTileRepairCompletion`.
+### F-01 — HIGH — Lens prices soil fertility
 
-## Medium — Blowout clears the outlet and repair never restores the waterway [source-verified] [runtime-probed]
+`lifecycle-drivers-environmental.ts:964` registers id `storm-tile-blowout-farmer` as a `soilLens` on N/P/K with no tile helper; `scenario-library.ts` defaults to a 1-day horizon. The committed delta is a one-day soil patch, not a season of blowouts and repairs.
+**Fix:** replace with a 365-day `drainage_resilience` driver that installs tile on both arms, rolls a seeded blowout, repairs only the careful arm, and compares NAV, cash, effective drainage coefficient and fieldwork hours.
+**Regression scenarios:** positive — a repaired tile season outperforms a neglected one on realized NAV; negative — only a fertility patch differs.
 
-`applyTileBlowout` writes `outletBlocked: false` (`tile-drainage.ts:572`) with no notice and cuts `waterwayCondition` ×0.7 (`:574`). `repairTileBlowout` (`:581-589`) restores `tileCondition >= 0.9` but not `waterwayCondition`. Probe: controlled/blown field → `outlet=false, waterway=0.7, tile=0.6, eff=0.70`; after repair → `outlet=false, waterway=0.7, tile=0.9, eff=7.02`.
-**Fix:** preserve or announce the lost outlet setting in `applyTileBlowout` and restore `waterwayCondition` in `repairTileBlowout`.
+### F-02 — MEDIUM-HIGH — Double-charge repair
 
-## Low — Nightly roll ignores tile age and repeats across ticks [source-verified]
+`agronomy-field-weather.ts` queues `repair_tile` with `effectData.repairCostCents`; the tool repairs and posts the cost without cancelling the order, so later completion calls `applyTileRepairCompletion` → `repairTileBlowout` and posts the cost again. No idempotency stamp exists.
+**Fix:** cancel open `repair_tile` work orders in the tool mutation, or add a `lastRepairEventId` guard checked on completion.
+**Regression scenarios:** positive — a repair charges 8,500 cents once; negative — the same repair charges twice.
 
-`agronomy-field-weather.ts:139-152` passes `tileCondition`/`outletBlocked` but not `yearsSinceInstall` to `stormTileBlowoutProbability`, and evaluates the full-day roll on every agronomy tick using `uniform(..., yearIndex*365 + day, 'tile-blowout:<fieldId>', 0)` — repeated ticks yield identical rolls rather than a once-per-day gate.
-**Fix:** stamp `lastBlowoutEvaluatedDay` for a single daily roll and pass `field.drainage.yearsSinceInstall`.
+### F-03 — MEDIUM — Outlet cleared, waterway never restored
 
-## Resolved this pass — sediment loss is now settled [source-verified] [runtime-probed]
+`applyTileBlowout` writes `outletBlocked: false` with no notice and cuts `waterwayCondition` ×0.7; `repairTileBlowout` restores tile condition but not waterway condition. Probe: after repair `outlet=false, waterway=0.7, tile=0.9, eff=7.02`.
+**Fix:** preserve or announce the lost outlet setting and restore `waterwayCondition` on repair.
+**Regression scenarios:** positive — repair restores the outlet setting and waterway; negative — the waterway stays degraded after repair.
 
-The prior "sediment loss is unpriced" finding no longer reproduces as stated. `agronomy.ts:991-1021` now consumes `waterwaySedimentLossKgHa`, folds it into `erosionLossKgHa`, debits soil via `applyErosionSoilDebit` and writes the debited soil back to state — a real fertility/yield consequence. Probe: 72 kg/ha sound vs 148 kg/ha degraded waterway. Residual (not a formal finding): the debit only fires for tiled fields and `scoring.ts#environmentalQualityBreakdown` still has no cents/kg sediment term.
+### F-04 — LOW — Nightly roll age-blind and repeated
 
-## Confirmed working (not findings)
+`agronomy-field-weather.ts` passes `tileCondition`/`outletBlocked` but not `yearsSinceInstall` to `stormTileBlowoutProbability`, and evaluates the full-day roll on every tick with the same seed, so repeated ticks yield identical rolls rather than a once-per-day gate.
+**Fix:** stamp `lastBlowoutEvaluatedDay` and pass `field.drainage.yearsSinceInstall`.
+**Regression scenarios:** positive — one roll per day with age-based probability; negative — identical rolls repeat and older tile is not riskier.
 
-Storm-conditioned probability (runtime-probed dry 0.0219 vs storm 0.1232, cap 0.95), 0.15 blowout capacity factor and priced repair, nightly `TILE_BLOWOUT` notice + work-order wiring (`agronomy-field-weather.ts:126-198`), tool registration with fallback schemas, and observation of probability/coefficient/sediment (`observe-views.ts:2252`). **[source-verified]**
+## Resolved since the prior audit
 
-## Fix order
+| Prior item | Current status | Closing current symbol |
+|---|---|---|
+| Sediment loss unpriced | RESOLVED `[source-verified]` + `[runtime-probed]` | `agronomy.ts` consumes `waterwaySedimentLossKgHa` via `tile-drainage.ts`, folds it into `erosionLossKgHa`, and debits soil through `applyErosionSoilDebit` (`soil.ts`); probe 72 vs 148 kg/ha sound vs degraded |
 
-F-01 (lens) → F-02 (double charge) → F-03 (outlet/waterway) → F-04 (nightly roll).
+## Evidence chain (no fix needed)
+
+Storm-conditioned probability (dry 0.0219 vs storm 0.1232, cap 0.95), 0.15 blowout capacity factor and priced repair, nightly `TILE_BLOWOUT` notice + work-order wiring, tool registration with fallback schemas, and observation of probability/coefficient/sediment. No live provider or full suite was run.

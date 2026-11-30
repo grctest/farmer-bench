@@ -17,3 +17,7 @@
 ## Complete trace
 
 Catalog crop scope, power/capability, switch time, rock-trap state and stone load are wired; activation refuses mismatches unless `mismatchOverride:true`. `mismatchLossPct` appears only in `machine-capability.ts:723` on the priced outcome, not in the rejection response. **V32-03 FIXED** re-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`, `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`. Historical stage analysis above is retained; no runtime probe was run.

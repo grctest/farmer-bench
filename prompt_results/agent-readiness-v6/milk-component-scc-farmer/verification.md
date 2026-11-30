@@ -26,3 +26,8 @@ Seed `--seed 1`; ruleset `standard` default (`realism_v1` adds cohort/individual
 ## Limits
 
 No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: tools/livestock/registry-livestock-sales.ts:774 `Math.min(milkTankTempC, TANK_TEMP_SAFE_MAX_C)`; engine/dairy-operations.ts#TANK_TEMP_SAFE_MAX_C/#tankDumpShare. New/relevant symbols: `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC`, `src/farmbench/engine/dairy-operations.ts#milkSccDiscountFactor`.
+Changed files: `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/herd-health-programme.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

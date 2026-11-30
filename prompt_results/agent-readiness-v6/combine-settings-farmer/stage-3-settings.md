@@ -17,3 +17,7 @@
 ## Complete trace
 
 `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm`, `sieveOpeningMm` are read by `registry-work-order-harvest.ts` and priced by `harvest.ts#combineLossFromSettings`, but none is in the schema vocabulary. The closed validation schema rejects them, so the persona cannot express its edge through the only public tool that accepts them. **V32-01 (High, escalated from Low)** is this stage's finding; the proposed fix is a declared `schemaWithExtraArgs` on `harvest_field` with bounds matching the handler.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Not functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`, `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`. Historical stage analysis above is retained; no runtime probe was run.

@@ -1,32 +1,34 @@
-# Findings and fixes — yard-runoff ditch-contamination farmer
+# Findings and fixes — yard-runoff-ditch-contamination-farmer (renewed analysis, 2026-11-30 current-source trace)
 
-All findings are **source-verified** against current `src/` on 2026-11-28. No dispatcher runtime probe was authorized; no `runtime-probed` claims. Severity per prompt §5. Every finding has an exact file/symbol fix and positive/negative regression scenarios.
+Renewed against current `src/` on 2026-11-30; the existing result folder was read for historical leads only. Evidence labels: **source-verified** (direct current-source reads), **committed-artifact** (checked-in runner/lens/baseline config). No live model provider, no full test suite and no `bun test` were run this pass; source-verified and committed-artifact claims only. Prior runtime probes were not repeated.
 
-## Y-F1 — HIGH — Hardcoded containment neutralises routing at its only live call site
+## Still open (2)
 
-**Finding.** `src/farmbench/engine/tile-drainage.ts#yardRunoffRouting:676-694` computes a genuine `routedToDitch`/`contaminationRisk`, and `drainageNightEffects:760-764` forwards the inputs verbatim — but the only Night caller, `src/farmbench/engine/automation.ts#advanceDrainageNight:201-232`, passes `yardRunoffTowardDitch: false, contained: true` as literals at `:219-220`. Exhaustive search confirms one caller of `yardRunoffRouting` and one of `drainageNightEffects`. Therefore `routedToDitch` is always false and `contaminationRisk` always 0 in a real run; `effects.yardRunoff` is never read by that caller. This is the suspected dead/advisory seam and it reproduces exactly.
+### High — Hardcoded containment neutralises routing at its only Night caller [source-verified]
+automation.ts#advanceDrainageNight calls drainageNightEffects with yardRunoffTowardDitch:false and contained:true (:244-245), so yardRunoffRouting (:683) always returns a zero conveyance share at runtime and no contamination event or neighbour complaint can ever fire from this lens — the central suspected seam still reproduces.
 
-**Fix.** In `advanceDrainageNight`, derive the two inputs from persisted state rather than literals — e.g. `yardRunoffTowardDitch: yardRoutesToDitch(state)` from an asset/yard record (`src/farmbench/catalog` infrastructure `ditch` proximity + a yard containment flag) and `contained: yardContained(state)`. Then consume `effects.yardRunoff`: when `routedToDitch && contaminationRisk > 0`, call `community.ts#recordNeighbourComplaint` with `kind:'runoff'` (idempotent per day/year via a stamp) so standing and a specific alert move.
+**Fix:** Drive those two arguments from persisted yard containment state and the seeded rain event in tile-drainage.ts/automation.ts, with an exposed containment action, so an uncontained yard on a rainy night routes effluent and books a priced complaint.
 
-**Positive regression.** An uncontained yard beside a ditch on a ≥20 mm rain day produces a `routedToDitch:true` effect, one runoff complaint, a standing debit and an alert naming the containment tool.
-**Negative regression.** A contained yard or a dry day produces no complaint and no standing change; a caller-supplied `contained` boolean cannot override persisted state.
+**Positive regression:** An uncontained yard beside a ditch on a seeded rain night produces a contamination/complaint consequence at seed 1.
 
-## Y-F2 — MEDIUM — No enabling yard-status readout for containment / ditch distance / last rain
+**Negative regression:** A contained yard routes zero effluent; a forged caller containment flag is ignored without persisted state.
 
-**Finding.** Tool search finds rain via `get_field_microclimate` (`tools/registry/observability.ts:2141-2211`) and `forecastWeatherWithConfidence`, and generic incident containment via `tools/registry/emergency-response.ts:106-113`, but no tool returning a yard's `contained`, `ditchDistanceM` and `lastRainMm` together. `get_herd_guide` (`tools/registry/housing.ts:738-748`) is a housing-economics bulletin only.
+### Medium — No enabling yard-status readout for containment/ditch distance/last rain [source-verified]
+There is no consolidated yard readout exposing containment state, ditch proximity (community.ts#WATER_SETBACK_MIN_DISTANCE_M / WATER_SETBACK_NEIGHBOUR_ID) and the last rain event, so the agent cannot see the inputs that govern routing.
 
-**Fix.** Add a provider-visible read-only `get_yard_status` tool in `src/farmbench/tools/registry/` that projects persisted yard containment, ditch proximity and last rain (from `weatherForRunDay`) plus `contaminationRisk` computed through `yardRunoffRouting`, naming the enabling containment tool.
+**Fix:** Publish containment, ditch distance and last rain from tile-drainage.ts and community.ts in the field/yard status with an enabling containment tool.
 
-**Positive regression.** Agent sees `contained:false`, `ditchDistanceM` and last rain before choosing to contain. **Negative regression.** Missing yard/ditch state yields an explicit neutral/read-only result, not a forged `contained:true`.
+**Positive regression:** Status shows the same inputs yardRunoffRouting (:683) consumes.
 
-## Y-F3 — MEDIUM — Conveyance share is read-only, not applied in live sediment settlement
+**Negative regression:** No ditch nearby means no proximity warning; stale rain is not cached into the readout.
 
-**Finding.** `waterwayConveyanceShare` (`tile-drainage.ts:354-358`) is applied only inside `waterwaySedimentLossForField` (`:633-648`), whose sole caller is the read-only observability tool (`tools/registry/observability.ts:2252`). Live settlement in `engine/agronomy.ts:993-1002` calls raw `waterwaySedimentLossKgHa` (`:608-626`) and posts erosion/soil loss without the conveyance multiplier.
+## Resolved since the prior audit
 
-**Fix.** In `agronomy.ts:993`, call `waterwaySedimentLossForField({field: drainage, runoffMm: runoffDepthMm, slopePct})` so the same share prices live soil loss, and remove the duplicate raw-helper call (or share one helper in `tile-drainage.ts`).
+- **Read-only conveyance share / Night maintenance / manure complaint path — RESOLVED.** tile-drainage.ts#waterwayConveyanceShare (:361) and #waterwaySedimentLossKgHa (:615) feed live settlement via drainageNightEffects; automation.ts#advanceDrainageNight (:227) maintains Night effects and the community complaint path is live. **[source-verified]**
 
-**Positive regression.** A maintained waterway (share near 1) loses less settled soil than a degraded one at equal rain/slope. **Negative regression.** A field with no waterway (`fraction 0`) produces zero conveyance and unchanged settlement; no second soil debit is posted.
+## Evidence chain / working mechanics (not findings)
 
-## Now-fixed / resolved
+- tile-drainage.ts#yardRunoffRouting (:683), #waterwayConveyanceShare (:361), #waterwaySedimentLossKgHa (:615), #drainageNightEffects **[source-verified]**
+- automation.ts#advanceDrainageNight (:227, caller at :414 with yardRunoffTowardDitch:false / contained:true at :244-245) **[source-verified]**
+- soil.ts#runoffForField; community.ts#WATER_SETBACK_MIN_DISTANCE_M, #WATER_SETBACK_NEIGHBOUR_ID; water-rights.ts#fieldSetbackDistancesFromFeatures (:1084) **[source-verified]**
 
-- **None.** The prompt's suspected hardcode is current. Helper math (`yardRunoffRouting`, `waterwayConveyanceShare`, `waterwaySedimentLossKgHa`), the Night maintenance posting (`automation.ts:235-264`) and the separate manure-runoff→complaint path (`tools/registry/manure.ts:503-614`) are live and are **not** findings — they simply are not connected to yard routing.

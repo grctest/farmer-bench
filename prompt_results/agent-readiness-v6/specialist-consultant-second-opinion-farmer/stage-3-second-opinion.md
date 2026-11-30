@@ -21,3 +21,7 @@
 - **Settled/durable:** persists on the request.
 - **Repeatable/economical:** one second opinion per consult; no free repeated resolution.
 - **Finding link:** F111-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F111-01 open — single-source clearance, not two-reply reconciliation. Current symbols: `resolveSecondOpinion`, `CONSULTATION_TOOL_ALIASES`, `exportToolSchemas`, `contractReviewBlock`. Historical stage analysis above is retained.

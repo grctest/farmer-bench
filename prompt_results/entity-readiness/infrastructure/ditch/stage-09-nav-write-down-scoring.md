@@ -27,3 +27,7 @@ Verdict: **Partially functional** (single live aggregator; one dead divergent pr
 ## Findings
 
 DIT-08 (Low, open). The registration cash/NAV asymmetry is DIT-06 (Medium). The power-continuity bucket noted in the prompt scope guardrail has no producer and is not credited.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `infrastructureAssetNavCents -> scoring-nav-helpers.ts#infrastructureAssetNavValueCents`, `computeNav`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -1,21 +1,32 @@
-# Crop insurance policy — entity readiness (re-run against current source)
+# Audit index — Crop insurance policy (renewed 2026-11-30)
 
-Verdict: **Partially functional**. Technical support: partial (premium billing, indemnity settlement, notices, lien/covenant gates live; open findings below). Economics: not evidenced by a fixed-seed entity-specific driver — a source-only audit cannot claim runtime profitability.
+**Overall verdict: Partially functional.** Technical support: Catalog-bound premium/coverage, live indemnity, fraud notice, appeal/denial, premium billing and balanced ledger. Economic result: No entity-specific seed-1 economics; indemnity pricer `indemnityCentsFromPolicy` is live.
 
-Audit parameters recorded for all evidence below: seed `'3'` (committed v6 fallback), ruleset `standard`, opening scenario default 365-day crop-year state, horizon 365 days plus one repeat year. No dispatcher probe was authorized; **runtime behavior is not re-probed**. Evidence classes used: **source-verified** (direct reads of current `src/farmbench/`), **committed-artifact** (dated files whose content is evidence only of their commit date).
+**Core gap:** CI-01 stale prompt deadlines; CI-02 fraud fine skipped when cash short; CI-03 economics; CI-04 standing-neutral.
 
-## Stage index
+**Renewal note.** Source-only renewal on 2026-11-30 against current `src/farmbench`. Evidence labels: **source-verified** (direct current-source read), **committed-artifact** (prior dated report), **runtime-probed** (none), **historical** (superseded). No live provider, full suite or `bun test` was run.
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Identity and terms | `stage-01-identity-and-terms.md` | Partial |
-| 2 Opening and eligibility | `stage-02-opening-and-eligibility.md` | Functional (with CI-01 drift) |
-| 3 Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | Functional |
-| 4 Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Partial |
-| 5 Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Functional |
-| 6 Reputation and standing | `stage-06-reputation-and-standing.md` | Not supported |
-| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | Functional |
-| 8 Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Partial |
-| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | Not evidenced |
+## Renewal (current source, 2026-11-30)
 
-Findings: CI-01..CI-04 (all still reproduce). No prior finding was resolved by current source. See `findings-and-fixes.md`; verification in `verification.md`.
+Current authoritative symbols: `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`.
+
+Verdict after renewal: **Partially functional**. Core-gap summary: CI-01 stale prompt deadlines; CI-02 fraud fine skipped when cash short; CI-03 economics; CI-04 standing-neutral.
+
+## Stages
+
+- [Stage 1 — Identity and terms — crop insurance policy](stage-01-identity-and-terms.md)
+- [Stage 2 — Opening and eligibility — crop insurance policy](stage-02-opening-and-eligibility.md)
+- [Stage 3 — Pricing and settlement math — crop insurance policy](stage-03-pricing-and-settlement-math.md)
+- [Stage 4 — Nightly life and deadlines — crop insurance policy](stage-04-nightly-life-and-deadlines.md)
+- [Stage 5 — Cross-instrument gates — crop insurance policy](stage-05-cross-instrument-gates.md)
+- [Stage 6 — Reputation and standing — crop insurance policy](stage-06-reputation-and-standing.md)
+- [Stage 7 — Observation and alerts — crop insurance policy](stage-07-observation-and-alerts.md)
+- [Stage 8 — Failure modes and recovery — crop insurance policy](stage-08-failure-modes-and-recovery.md)
+- [Stage 9 — Profit, invariants and repeatability — crop insurance policy](stage-09-profit-invariants-and-repeatability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
+
+## Findings and verification
+
+- [Ranked open findings, resolved items and regression scenarios](findings-and-fixes.md)
+- [Source-read verification record](verification.md)

@@ -1,44 +1,35 @@
-# Audit: drought-well-capacity-irrigation-supply farmer — audit index (re-run against current source)
+# drought-well-capacity-irrigation-supply-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-**Lens:** An active drought discounts well capacity so a farm with a valid water right can still be refused irrigation; pumping energy is documented to rise as efficiency falls.
+## Verdict
 
-**Verdict:** Severity and capacity discount are live at order time and settlement. 4 open findings (3 medium, 1 low): drought never raises pumping energy, the capacity refusal names no enabling tool, the status readout hides the discounted well capacity, and no paired lens exists.
+**Drought severity is derived from active event state, discounts well capacity, gates irrigation feasibility and discharges clamped passes; the prior severity→feasibility wiring stays resolved. Four gaps remain (3 Medium, 1 Low): drought never raises pumping energy, the WELL_CAPACITY_EXCEEDED refusal carries no enabling tool, get_water_status omits the purchased well's discounted capacity/energy, and no paired drought lens exists.**
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. Every file in this folder was fully rewritten; stale prior content was replaced. Every claimed gap was re-checked and only gaps that still reproduce are listed as open; items that no longer reproduce are in the resolved table of `findings-and-fixes.md`.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Evidence legend
+## Lens
 
-- `[source-verified]` — direct read of the cited symbol in current `src/` at working tree `b170effb`.
-- `[runtime-probed]` — pure-function probe with `node --experimental-strip-types` against current `src/` (no live model provider, no state writes).
-- `[committed-artifact]` — design intent read from `lat.md/*.md` (non-test) and root `README.md`, both read only.
+One narrow environmental lens: an active drought discounts well capacity and raises pumping energy, so a farm with a valid water right can still be refused irrigation
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified.
+## Design docs read first
 
-## Stage map
+`lat.md/land-water.md#Water rights` — well capacity and feasibility. `lat.md/land-water.md#Irrigation timing` — stage-weighted demand and energy. `lat.md/weather.md#Climate regimes` — drought events and severity. `lat.md/crops.md#Yield and harvest` — the yield consequence of refused water. root `README.md`.
 
-| Stage | Status | One-line current result |
-|---|---|---|
-| Stage 1 — Orientation | Partial | Severity and catalog source capacity are visible; the purchased well's discounted mm and energy are not. |
-| Stage 2 — Severity | Works | Severity comes from active event state, not a caller label. |
-| Stage 3 — Feasibility | Partial | Over-capacity passes are refused with numbers but no enabling tool. |
-| Stage 4 — Energy | Broken | Pumping energy is charged once per litre but is drought-invariant, contradicting the lower-efficiency doc. |
-| Stage 5 — Profit | Partial | A clamped pass is disclosed and settles once; the drought counterfactual is unproven. |
+## Key source symbols (source-verified)
 
-## Design docs consulted
+- water-rights.ts#droughtSeverityForState, #wellCapacityMm (:270), #checkIrrigationFeasibility (:360), #irrigationEnergyCostCents (:518), #WELL_CAPACITY_EXCEEDED (:471)
+- weather.ts#dailyWeather, #weatherYearFor (:1478); agronomy.ts#waterStressKyDiagnostics (:166)
+- tools/registry/water.ts, tools/registry/field-work-irrigation-gates.ts:15; scoring.ts#computeNav
 
-`lat.md/land-water.md#Water rights` and `#Irrigation timing`, `lat.md/weather.md#Climate regimes`, `lat.md/crops.md#Yield and harvest`, plus root `README.md`. [committed-artifact]
+## Stage documents
 
-## File index
+1. [Orientation](stage-1-orientation.md) · 2. [Severity](stage-2-severity.md) · 3. [Feasibility](stage-3-feasibility.md) · 4. [Energy](stage-4-energy.md) · 5. [Profit](stage-5-profit.md)
 
-- `stage-1-orientation.md` — Stage 1 — Orientation.
-- `stage-2-severity.md` — Stage 2 — Severity.
-- `stage-3-feasibility.md` — Stage 3 — Feasibility.
-- `stage-4-energy.md` — Stage 4 — Energy.
-- `stage-5-profit.md` — Stage 5 — Profit.
-- `findings-and-fixes.md` — severity-ranked open findings, exact file/symbol fixes, and re-verified resolved items.
+## Finding count: 4 (3 Medium, 1 Low); 1 resolved since the prior audit
 
-## Bottom line
+1. **Medium** — Drought never raises pumping energy.
+2. **Medium** — WELL_CAPACITY_EXCEEDED refusal carries no enabling tool.
+3. **Medium** — get_water_status omits discounted capacity and energy.
+4. **Low** — No paired drought counterfactual lens.
+- **Resolved:** Unwired severity readout / valid-right / capacity checks.
 
-- **Works:** event-derived severity, 25% well-capacity discount, feasibility refusal, settlement clamp notice and one real yield/cash outcome.
-- **Broken/missing:** energy cost is drought-invariant; `WELL_CAPACITY_EXCEEDED` has no enabling tool; status shows catalog source capacity but not the purchased well's discounted mm or energy; no lens.
-- **Resolved since prior run:** suspected severity readout that never changes feasibility — severity now feeds both the order gate and the settlement clamp.
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

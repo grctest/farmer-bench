@@ -1,8 +1,8 @@
-# Findings and fixes — field history and rotation memory
+# Findings and fixes — field history and rotation memory (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: Critical 0, High 0, Medium 1, Low 1. Every finding is **source-verified** against current `src/`; none is runtime-probed. No source, test, catalog, config or `lat.md/` file was modified.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 2 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-## Open findings
+## Open findings (still present in current source)
 
 ### F-04 — Per-zone rotation memory is mirrored only at zone creation; harvest never refreshes `field.zoneHistories` [Medium]
 
@@ -20,13 +20,13 @@ Ranking: Critical 0, High 0, Medium 1, Low 1. Every finding is **source-verified
 - **Positive regression scenario:** A zone harvest in year 2 writes one bounded entry into `field.zoneHistories[zoneId]`; a fifth season drops the oldest; a replayed harvest is refused by the invariant.
 - **Negative regression scenario:** A forged duplicate or out-of-order per-zone entry passes into state and `assertStateInvariants` throws with a specific code.
 
-## Now-fixed items (dated findings resolved by current source)
+## Resolved since the prior audit
 
-- **FIXED — Formerly dead land helpers are live.** `drainageAssessmentCents`/`practicePremiumCentsPerAcre`/`seedProductionContractCents` are read at `tools/registry/observability.ts:552-560`; `cropShareSettlementCents` at `tools/registry/leases.ts:1383`; `leaseEarlyTerminationCents`/`leaseImprovementCompensationCents` at `:1598/:1612` (**source-verified**).
-- **FIXED — Lease notice/renewal/renegotiation chain is live.** `request_rent_renegotiation` (`land-auctions.ts:582`), `expireRentRenegotiations` (`financial-lifecycle.ts:343`), `settleDueCropShare`/`renewLeasesOnNoticeDay` (`finance/lending-night.ts:128-129`), `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` (`lease-engine.ts:1197/1244`); `LEASE_NOTICE_DAY=185`, `LEASE_INSTALLMENT_DAYS=[1,215]` (**source-verified**).
-- **FIXED — Field status and auction reads expose soil class / features / history.** `observability.ts:535-606,975` (**source-verified**).
-- **FIXED — Zoned fields reach NAV.** `scoring.ts:1103` calls `realism/zone-nav.ts#zoneCropValues`; `zoneBriefingAlerts` is live at `observe-views.ts:2655` (**source-verified**).
-- **FIXED — Field-history invariant is live.** `assertHistoryAndGradedLots` rejects cap/duplicate-year violations (`invariants.ts:132`) (**source-verified**).
-- **PARTIAL — Per-zone mirror exists.** `withFieldZoneHistories` is called at zone creation (`field-zones.ts:504`), partially resolving the older "never mirrored" claim; harvest refresh remains open (F-04).
+- **Documented-but-dead land helpers now have callers.** Closed by `parcel-transfers.ts#drainageAssessmentCents/#seedProductionContractCents/#practicePremiumCentsPerAcre, leases.ts#cropShareSettlementCents/#leaseEarlyTerminationCents/#leaseImprovementCompensationCents`; formerly dead helpers are live in observability and lease registries.
+- **Lease notice / renewal / renegotiation chain live.** Closed by `lease-engine.ts#LEASE_NOTICE_DAY/#LEASE_INSTALLMENT_DAYS, land-auctions.ts#request_rent_renegotiation, financial-lifecycle.ts#expireRentRenegotiations`; notice, renewal and renegotiation reach production callers.
+- **Field status and auction reads expose soil class and parcel features.** Closed by `tools/registry/observability.ts#get_field_status + tools/registry/land-auctions.ts#get_land_auctions`; soilClass and parcelFeatures are published on live reads.
+- **Capital gain is a bounded state-derived revaluation.** Closed by `parcel-transfers.ts#revaluedLandQuoteCents live in buy_land / sell_land`; the unbounded year>=1 jump is gone.
+- **Financed purchase enforces an LTV minimum down payment.** Closed by `parcel-transfers.ts#PARCEL_MAX_LTV_PCT / #parcelMinimumDownPaymentCents live in registry/leases.ts#buy_land`; a below-floor down payment is clamped and echoed in ignoredArgs.
+- **Per-zone stands and zone yield roll-up reach NAV and quality.** Closed by `scoring.ts#computeNav -> realism/zone-nav.ts#zoneCropValues; agronomy.ts#zonedRotationPenaltyFactor; field-zones.ts#withFieldZoneHistories`; zoned stands are priced and rotation penalties are live.
 
-No runtime path was probed; all classifications above are **source-verified** or, where noted, **historical** from dated packs.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

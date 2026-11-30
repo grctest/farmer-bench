@@ -26,3 +26,7 @@
 - **Ledger / NAV:** none for reads.
 - **Source symbols:** `engine/observe.ts#buildObservation`, `engine/species-husbandry.ts#speciesChoreAlerts`, `engine/livestock-husbandry.ts#shearReliefActive:1616`, `engine/care.ts#careStatus`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

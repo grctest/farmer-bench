@@ -36,3 +36,7 @@ Source-first re-audit of the single `neighbour_coffee` free source. Design inten
 ## Runtime and economics
 
 No dispatcher probe was authorized or run. The 0.25 owner-hour charge and 100 bps price cap are state-derived; a fixed-seed NAV A/B net of owner-hours is required to establish economic viability, which remains **Not verifiable**.
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`. The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Partially functional** — NC-01/NC-02/NC-03 (100 bps cap, owner-hour charge, unverifiable economics) remain Medium.

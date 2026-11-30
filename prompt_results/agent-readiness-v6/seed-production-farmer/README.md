@@ -1,5 +1,13 @@
 # Audit index — The seed-production farmer (seed SKUs as the product)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** all prompt symbols resolve; SP-01/02/03 still reproduce. **Still open:** SP-01 Medium; SP-02 Low; SP-03 Low. **Resolved since prior audit:** none.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 **Overall verdict: Partially functional.** Every prompt-cited seed symbol resolves and the SKU/purity/fine/relicensing mechanics are live, but three source defects remain (caller-flag fail-open plus fine idempotency, no seed NAV line, no-programme SKU-gate bypass). Economic viability is **not verifiable** from source alone.
 
 Control (every matrix): seed **1** recorded, **not executed** (no dispatcher-probe or live-model authorization); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.

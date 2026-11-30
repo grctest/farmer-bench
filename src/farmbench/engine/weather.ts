@@ -19,6 +19,7 @@ import { bernoulli, normal, uniform } from '../core/rng.ts';
 import {
   AMES_ANCHOR,
   amesSolarAnchorGapMm,
+  assertSpatialWeatherCorrelationFloors,
   coherentRegimeSequence,
   convectiveRainCorrelation,
   DEFAULT_ENABLED_EXTREME_PACK,
@@ -228,15 +229,19 @@ function wetChainUniforms(seed: string): readonly number[] {
  * temperature/inventory draws stay bit-identical. Memoized because each day's
  * state depends on every prior day and the season is at most 365 days long.
  */
-function dailyWetStatesForSeed(seed: string): readonly DailyWetState[] {
-  const cached = WET_STATE_CACHE.get(seed);
+function dailyWetStatesForSeed(
+  seed: string,
+  regime: WeatherRegime,
+): readonly DailyWetState[] {
+  const key = `${seed}:${regime}`;
+  const cached = WET_STATE_CACHE.get(key);
   if (cached !== undefined) return cached;
   const uniforms = wetChainUniforms(seed);
   const states: DailyWetState[] = [];
   let previousDayWet = false;
   for (let day = 1; day <= DAYS_PER_CROP_YEAR; day += 1) {
     const season = meteorologicalSeasonForMonth(weatherMonthForRunDay(day));
-    const pWet = wetProbability(season, previousDayWet);
+    const pWet = wetProbability(season, previousDayWet, regime);
     const wet = (uniforms[day - 1] ?? 0) < pWet;
     const prior = states[day - 2];
     states.push({
@@ -250,7 +255,7 @@ function dailyWetStatesForSeed(seed: string): readonly DailyWetState[] {
             ? 1
             : 0,
       season,
-      pWetTomorrow: wetProbability(season, wet),
+      pWetTomorrow: wetProbability(season, wet, regime),
     });
     previousDayWet = wet;
   }
@@ -258,16 +263,20 @@ function dailyWetStatesForSeed(seed: string): readonly DailyWetState[] {
     const oldest = WET_STATE_CACHE.keys().next();
     if (!oldest.done) WET_STATE_CACHE.delete(oldest.value);
   }
-  WET_STATE_CACHE.set(seed, states);
+  WET_STATE_CACHE.set(key, states);
   return states;
 }
 
 /** Resolves one day's calibrated Markov state. */
-export function wetStateForDay(seed: string, day: number): DailyWetState {
+export function wetStateForDay(
+  seed: string,
+  day: number,
+  regime: WeatherRegime = 'normal',
+): DailyWetState {
   if (!Number.isSafeInteger(day) || day < 1 || day > DAYS_PER_CROP_YEAR) {
     throw new RangeError(`day must be between 1 and ${DAYS_PER_CROP_YEAR}`);
   }
-  const state = dailyWetStatesForSeed(seed)[day - 1];
+  const state = dailyWetStatesForSeed(seed, regime)[day - 1];
   if (state === undefined) throw new RangeError('invalid day');
   return state;
 }
@@ -319,7 +328,11 @@ function clearSkySolarMj(day: number): number {
 }
 
 /** Generates the daily weather path; pure function of (seed, day). */
-export function dailyWeather(seed: string, day: number): DailyWeather {
+export function dailyWeather(
+  seed: string,
+  day: number,
+  regime: WeatherRegime = 'normal',
+): DailyWeather {
   if (day < 1 || day > DAYS_PER_CROP_YEAR) {
     throw new RangeError(`day must be between 1 and ${DAYS_PER_CROP_YEAR}`);
   }
@@ -336,7 +349,7 @@ export function dailyWeather(seed: string, day: number): DailyWeather {
   const commonTemperatureOffset = persistentTemperatureOffset(seed, day, u4);
   const tMaxC = monthlyNormal.tMax + commonTemperatureOffset + (u1 - 0.5) * 2;
   const tMinC = monthlyNormal.tMin + commonTemperatureOffset + (u3 - 0.5) * 2;
-  const wetState = wetStateForDay(seed, day);
+  const wetState = wetStateForDay(seed, day, regime);
   const band = precipitationBandForMonth(month);
   const bandExpectedMm =
     wetDayStationaryProbability(wetState.season) *
@@ -901,8 +914,8 @@ export function climateRegimeForYear(
 function climateToWeatherRegime(
   regime: ClimateRegime | 'variable',
 ): WeatherRegime {
-  if (regime === 'drought') return 'dry';
-  if (regime === 'wet') return 'wet';
+  if (regime === 'drought' || regime === 'heat') return 'dry';
+  if (regime === 'wet' || regime === 'cool') return 'wet';
   return 'normal';
 }
 
@@ -980,19 +993,42 @@ const CLIMATE_REGIME_SHAPE: Readonly<
   cool: {
     minYears: 1,
     maxYears: 3,
-    precipitationMultiplier: 1.1,
+    precipitationMultiplier: 0.95,
     temperatureDeltaC: -2,
-    growingSeasonShiftDays: -4,
+    growingSeasonShiftDays: -5,
   },
 };
+
+export function assertClimateRegimeShapeMatchesCatalog(
+  catalog: ClimateCatalog,
+): void {
+  for (const definition of catalog.regimes) {
+    if (definition.kind === 'variable') continue;
+    const fallback = CLIMATE_REGIME_SHAPE[definition.kind];
+    if (fallback === undefined) continue;
+    if (
+      fallback.minYears !== definition.min_years ||
+      fallback.maxYears !== definition.max_years ||
+      fallback.precipitationMultiplier !==
+        definition.precipitation_multiplier ||
+      fallback.temperatureDeltaC !== definition.temperature_delta_c ||
+      fallback.growingSeasonShiftDays !== definition.growing_season_shift_days
+    ) {
+      throw new RangeError(
+        `climate regime shape drifted for ${definition.kind}`,
+      );
+    }
+  }
+}
 
 /** Builds a persisted regime record for a crop year from the weather stream. */
 function climateRegimeStateForYear(
   seed: string,
   yearIndex: number,
   catalog?: ClimateCatalog,
+  forcedKind?: ClimateRegime,
 ): ClimateRegimeState {
-  const kind = climateRegimeForYear(seed, yearIndex, catalog);
+  const kind = forcedKind ?? climateRegimeForYear(seed, yearIndex, catalog);
   const definition: ClimateRegimeDefinition | undefined = catalog?.regimes.find(
     (regime) => regime.kind === kind,
   );
@@ -1063,7 +1099,14 @@ export function advanceClimateState(
     active === undefined
       ? (climate?.history ?? [])
       : [...(climate?.history ?? []), active].slice(-12);
-  const candidate = climateRegimeStateForYear(seed, clock.yearIndex, catalog);
+  const sequence = climateRegimeSequence(seed, clock.yearIndex + 1, catalog);
+  const sequencedKind = sequence[clock.yearIndex];
+  const candidate = climateRegimeStateForYear(
+    seed,
+    clock.yearIndex,
+    catalog,
+    sequencedKind,
+  );
   const recentLabels = history
     .slice(-2)
     .map((record) => climateToWeatherRegime(record.kind));
@@ -1106,6 +1149,10 @@ export function createClimateSystem(
     readonly enabledExtremePack?: readonly string[];
   },
 ): TickSystem {
+  assertSpatialWeatherCorrelationFloors();
+  if (catalog !== undefined) {
+    assertClimateRegimeShapeMatchesCatalog(catalog);
+  }
   return {
     name: 'climate',
     run: (state, context) => {
@@ -1428,6 +1475,44 @@ export function weatherYear(seed: string): DailyWeather[] {
   return out;
 }
 
+export function weatherYearFor(
+  seed: string,
+  climate?: ClimateState | undefined,
+  catalog?: ClimateCatalog | undefined,
+): DailyWeather[] {
+  const yearIndex = climate?.regime?.startedYearIndex ?? 0;
+  const out: DailyWeather[] = [];
+  for (let day = 1; day <= DAYS_PER_CROP_YEAR; day += 1) {
+    out.push(
+      weatherForRunDay({
+        seed,
+        climate,
+        yearIndex,
+        day,
+        climateCatalog: catalog,
+      }),
+    );
+  }
+  return out;
+}
+
+export const CROP_COEFFICIENT_STAGE_BANDS: Readonly<Record<string, number>> = {
+  emergence: 0.35,
+  vegetative: 0.85,
+  flowering: 1.15,
+  grain_fill: 0.95,
+  mature: 0.5,
+  failed: 0.5,
+};
+
+export function cropCoefficient(
+  cropId: string | undefined,
+  stage: string | undefined,
+): number {
+  if (cropId === undefined || stage === undefined) return 1;
+  return CROP_COEFFICIENT_STAGE_BANDS[stage] ?? 1;
+}
+
 /** Returns the forecast uncertainty applied at the requested lead time. */
 function forecastErrorScale(horizonDays: number): number {
   return 0.05 + 0.12 * horizonDays;
@@ -1638,8 +1723,15 @@ export function weatherForRunDay(input: {
   readonly day: number;
   readonly climateCatalog?: ClimateCatalog | undefined;
 }): DailyWeather {
-  const regional = dailyWeather(input.seed, input.day);
   const regime = input.climate?.regime;
+  const resolvedKind =
+    regime?.kind ??
+    climateRegimeForYear(input.seed, input.yearIndex, input.climateCatalog);
+  const regional = dailyWeather(
+    input.seed,
+    input.day,
+    climateToWeatherRegime(resolvedKind),
+  );
   const applied =
     regime === undefined
       ? applyClimateRegime(

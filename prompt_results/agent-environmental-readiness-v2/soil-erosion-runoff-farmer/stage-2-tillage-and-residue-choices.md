@@ -13,3 +13,7 @@ Add a bounded `tillageErosionPreview` to the field-status read using `TILLAGE_PO
 
 ## Evidence
 [S] source-verified; no provider invoked.
+
+## Renewal (current source)
+
+Stage is functional: `TILLAGE_POLICIES` (`tillage-policy.ts`) supplies the erosion multiplier consumed in `agronomy.ts` settlement, and `set_tillage_system` plus work orders are reachable. No current-source defect remains here; only a pre-season erosion preview is absent (not a functional break).

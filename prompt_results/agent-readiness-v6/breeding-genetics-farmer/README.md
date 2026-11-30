@@ -51,3 +51,10 @@ Genetic gain within a 365-day horizon. Out of scope: ration formulation, grazing
 - **BG-15 — FIXED.** `ledgerBreedingCandidates` is hypothetical-only; caller overrides never mutate breeding state.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** Low 1 open finding(s). Resolved: BG-14 — no genetics lane (High); BG-17 — correct public sale surface; BG-07 — donor genetics stamp; BG-15 — hypothetical breeding candidates. No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

@@ -16,3 +16,7 @@
 `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → the four reads expose base acres, APH, planted history, filed acres and deadlines. `fsaPaymentReadout` computes the same spot-check truth used at Day-215 settlement (`fsa.ts:84-95`). The agent-facing deadline picture is contradictory: `get_upcoming_obligations` publishes a day-30 `fsa_election` (`finance.ts:199`) while `get_fsa_payment`/observability publish the Sep–Dec calibrated `signupWindowOpen` (`observe.ts:1331-1333`, `fsa.ts:108`) — A-01 (High). `fsa.ts:42-43` even has a `signupWindowUnenforced` field hard-coded false at `:109`, so the docs and reads disagree.
 
 Finding links: [A-01](../findings-and-fixes.md#a-01--two-fsa-deadline-authorities-are-published-and-both-are-accepted-by-the-handler), [A-02](../findings-and-fixes.md#a-02--program-applications-filings-and-receivables-are-not-covered-by-the-invariant-hub).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: still partially functional — A-01 survives at `tools/registry/programs.ts#programsToolEntries` (`authoritativeDeadlineDay`). Current symbols: `FSA_ENROLMENT_DEADLINE_DAY`, `fsaSignupOpen`, `fsaElectionDayFor`, `fsaPaymentReadout#acreageSpotCheck`, `programDocumentClosure`, `programStackingConflict`, `fsaReceivableValuation`. Historical stage analysis above is retained.

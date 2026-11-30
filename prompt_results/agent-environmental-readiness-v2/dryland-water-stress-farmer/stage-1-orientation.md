@@ -19,3 +19,7 @@
 ## How to fix
 
 Publish `etActualMm`, `etPotentialMm`, `etDemandMm` and a 7-day `drySpellOutlook`; route the crop ET branch through `droughtActiveForState`; add `get_climate` to fallback JSON.
+
+## Renewal (current source)
+
+Stage is largely functional: `observe.ts:874-880`/`observe-views.ts:1946-1968` now publish ET flux, Ky stage and `kyStageFallback` (W-06/W-07 resolved). Remaining: the default seed sees no drought (F1); a public arming tool exists but is not part of the default season.

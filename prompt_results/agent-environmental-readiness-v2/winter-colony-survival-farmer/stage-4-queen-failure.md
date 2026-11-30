@@ -13,3 +13,7 @@ Catalog `annual_queen_failure_probability=0.175`, `queenless_population_loss_per
 ## How to fix
 
 Move the first checkpoint past the first observable briefing (e.g. day 30), or gate the day-1 checkpoint on an observation/husbandry action so the agent has a fair chance to respond.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Requeen functional; first checkpoint can fire on day 1. Governing symbols re-verified in `src/`: `normalizeCalibratedSpeciesId`, `DROUGHT_DEARTH_SEVERITY`. Leading caveat: [Medium] the calibrated survivor curve is still advisory and the day-1 queen checkpoint preempts orientation.

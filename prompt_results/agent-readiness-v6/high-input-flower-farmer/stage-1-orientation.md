@@ -16,3 +16,7 @@ The agent can see covered acres, climate/humidity, stand state, transparent bloo
 **Trace:** registry entries → `TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; availability via `availableToolsForState`; dispatch via `invokeTool` + `validateToolArgs`/`normalizeToolArgKeys`. All are read-only observation with no capital precondition.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `CROP_POLLINATION`, `requiredHivesPerAcre`, `canonicalPollinationFactor`, `bloomSprayHiveRisk`, `contractBloomSpray`. Historical stage analysis above is retained.

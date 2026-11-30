@@ -17,3 +17,7 @@ Outage warming, excursion thresholds, efficacy decay and recovery after power re
 - **PHH-8 (Low) — synthetic zero-excursion fridge with no first-use materialization.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — PHH-8 remains open in current source. Current relevant symbols: `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

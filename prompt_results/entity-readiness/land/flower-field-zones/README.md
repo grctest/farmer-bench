@@ -1,6 +1,9 @@
 # Audit pack — flower field zones (`flower_field_zones`)
+## Renewal verdict (current source, 2026-11-30)
 
-Source-only re-run against CURRENT `src/` and `lat.md/`. Evidence classes: **source-verified** (direct read this session), **committed-artifact** (catalog JSON / README / CHANGELOG), **historical** (prior dated packs), **runtime-probed** (none — no dispatcher probe authorized). Fixed frame for orientation only: opening `yearIndex:0, day:1`, four phases, 365-day horizon; seed/ruleset not probed.
+**Overall: Partially functional.** Core gap: F-07 — Cut lot IDs omit the cut ordinal; non-final cuts skip history and four-cut parity is unenf; F-08 — No flower-cut work-order operation or dedicated crew specialty binding [Medium]; F-11 — Flower zones fall back to generic 1200 GDD / 10 °C instead of published bloom targets [Med
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Overall verdict
 

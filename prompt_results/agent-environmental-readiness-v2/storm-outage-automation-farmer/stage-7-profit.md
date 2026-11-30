@@ -18,3 +18,7 @@ Add a 365-day `storm_continuity` driver comparing prepared vs unhandled outages 
 ## Evidence
 
 [C] `docs/reference/scripted-year-baseline.json` lens rows, `scripts/reference-year.ts:25`. [S] `src/farmbench/runner/lifecycle-drivers-environmental.ts:936-942`, `src/farmbench/runner/scenario-library.ts:789-840`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Unproven (`F-02`)** against current source: stage 'Profit'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_FUEL_L`, `GENERATOR_REGISTRATION_KW`, `sellAutomationAsset`. Leading caveat: [High] the profit lens is a 1-day power proxy and repeated `report_grid_outage` can silently extend an outage.

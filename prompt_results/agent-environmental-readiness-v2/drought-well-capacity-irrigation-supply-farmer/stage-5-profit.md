@@ -26,3 +26,7 @@ Add the paired lens (L4).
 ## Evidence
 
 [source-verified].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Yield path via waterStressKyDiagnostics (:166) is live; no paired lens (Low) remains open.

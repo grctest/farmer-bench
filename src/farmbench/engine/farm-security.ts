@@ -204,6 +204,9 @@ export function installSecurityControl(
   if (!isValidSecuritySite(state, siteId)) {
     return { ok: false, code: 'UNKNOWN_SITE' };
   }
+  if (profile.powerRequired && !powerAvailable(state)) {
+    return { ok: false, code: 'POWER_UNAVAILABLE' };
+  }
   const controls = state.extendedSystems?.security?.controls ?? [];
   if (controls.length >= MAX_SECURITY_CONTROLS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
@@ -490,16 +493,7 @@ export function theftDeterrenceFactor(
     return sincePatrol >= 0 && sincePatrol <= 7;
   };
   const patrolled =
-    siteId === undefined
-      ? security?.patrols === undefined
-        ? security?.lastPatrolYearIndex !== undefined &&
-          security.lastPatrolDay !== undefined &&
-          patrolFresh({
-            yearIndex: security.lastPatrolYearIndex,
-            day: security.lastPatrolDay,
-          })
-        : Object.values(security.patrols).some((stamp) => patrolFresh(stamp))
-      : patrolFresh(security?.patrols?.[siteId]);
+    siteId === undefined ? false : patrolFresh(security?.patrols?.[siteId]);
   if (patrolled) factor *= 0.9;
   factor *= theftExposureFactor(state);
   return Math.max(0.05, Math.min(1, Math.round(factor * 1000) / 1000));
@@ -543,7 +537,7 @@ export function securityStatusView(
     ),
     alarms: security?.alarms ?? [],
     openAlarms: securityAlerts(state).length,
-    theftDeterrenceFactor: theftDeterrenceFactor(state),
+    theftDeterrenceFactor: theftDeterrenceFactor(state, siteId),
     theftExposureFactor: theftExposureFactor(state),
     failedPerimeterAssetIds: failedPerimeterAssetIds(state),
     powered: powerAvailable(state),

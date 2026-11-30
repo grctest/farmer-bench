@@ -16,3 +16,8 @@
 `breedLivestock` gates on herd/species, uses seeded conception and `dystociaRisk`, posts service fees, and is non-destructive on failure. `schedule_sync_protocol` accepts `ovsynch`/`presynch`/`co_synch` and `advanceReproductionNight` resolves timed AI at or past the protocol AI day (not necessarily the next Night), setting `bred` only for an open herd. The advertised `gestationDays` input is published but the species window wins whenever present — C-03 (Medium).
 
 Finding link: [C-03](../findings-and-fixes.md#c-03--caller-gestationdays-is-published-but-clamped-to-the-species-window-at-breeding).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) C-03 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
+Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/observe-views.ts`. Historical stage analysis above is retained; no runtime probe was run.

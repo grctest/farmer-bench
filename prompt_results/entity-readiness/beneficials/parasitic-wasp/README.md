@@ -1,38 +1,29 @@
-# `parasitic_wasp` — FarmBench individual-entity readiness audit (re-run)
+# Parasitic wasp (`parasitic_wasp`) — agentic readiness (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.**
+Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
 
-- **Technical support: Partially functional.** The paid, capped, 25-day release, the floor-bounded suppression seam against `corn_rootworm`, expiry and the observation projection are source-wired. The persisted-lot path is unreachable from the public tool, `scout_field` omits releases, provenance is not surfaced, and the result omits the advertised release id.
-- **Economics: Not verifiable at runtime.** 40 acres × 2,600¢/acre = 104,000¢ on the opening 40-acre field; suppression factor `max(0.4, 1−0.40) = 0.600`. No paired fixed-seed run or dispatcher probe was executed.
+Renewed source-first analysis against the current `src/` tree (2026-11-30). The release, cap, floor, provenance, duplicate guard and scouting view are source-live. One seam remains: lot selection is wired but no `beneficial:` catalog product exists, so the corn_rootworm release stays on the cash-only path.
 
-## Persona / evidence record
+## Verdict basis
 
-Fixed seed `rerun-b013-fixed-seed` (recorded only; no public-dispatcher probe, `bun test`, full check chain or live model provider), ruleset `standard` (`catalog/data/run-modes/modes.json`), opening scenario `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), horizon 365 days (yearIndex 0, days 1–365). Source-first; prior reports used only for finding-ID continuity.
+| Dimension | Result | Basis |
+|---|---|---|
+| Technical support | Partially functional | Release/cap/floor/provenance/duplicate/scouting mechanics are live; no purchasable `beneficial:` lot means the corn_rootworm release cannot consume inventory. |
+| Economic viability | Not verifiable | No fixed-seed 365-day entity-season P&L was run; profitability cannot be inferred from a scripted reference or one seed. |
 
-**source-verified** = current `src/`/`lat.md/` direct read; **committed-artifact** = shipped catalog/register/report row as dated evidence only; **runtime-probed** = executed fixed-seed dispatcher probe (none in this re-run); **historical** = superseded prior claim.
+## Findings snapshot
 
-## Entity under audit
-
-`parasitic_wasp` — Parasitic wasps, efficacy `0.40`, `costCentsPerAcre 2600`, `persistenceDays 25`, target `corn_rootworm` (`beneficials.ts:41-48`). Target crops: corn, corn_early (`pests.ts:99-112`). Factor `max(0.4, 1−0.40) = 0.600`; cap 6 (`beneficials.ts:63`); private floor 0.4 (`beneficials.ts:66`).
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| BEN-02 | Medium | Open (stage 1,2) | Lot selection is wired but no `beneficial:` catalog product exists (cash-only release) |
+| BEN-03 | — | **Resolved since prior audit** | `MIN_SUPPRESSION` was module-private — closed by `engine/beneficials.ts#MIN_SUPPRESSION:66`. |
+| BEN-04 | — | **Resolved since prior audit** | `scout_field` omitted active releases — closed by `tools/registry/field-work.ts:767`. |
+| BEN-07 | — | **Resolved since prior audit** | Provenance never exposed — closed by `tools/registry/field-work.ts#release_beneficials:1499`. |
+| BEN-09/BEN-10 | — | **Resolved since prior audit** | Missing release id / duplicate charged again — closed by `tools/registry/field-work.ts#release_beneficials:1458-1477`. |
+| Dead settlement path | — | **Resolved since prior audit** | Stale `beneficialFieldFactor`-only / dead-settlement claim — closed by `engine/agronomy.ts#fieldPestSuppression:509 → #cropRelevantBeneficialSuppression:521`. |
 
 ## Stage index
 
-| # | Stage | Document |
-|---|---|---|
-| 1 | Identity and profile | [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) |
-| 2 | Release action and cost | [stage-02-release-action-and-cost.md](stage-02-release-action-and-cost.md) |
-| 3 | Suppression math and the live seam | [stage-03-suppression-math-and-live-seam.md](stage-03-suppression-math-and-live-seam.md) |
-| 4 | Pest interaction | [stage-04-pest-interaction.md](stage-04-pest-interaction.md) |
-| 5 | Expiry and repeatability | [stage-05-expiry-and-repeatability.md](stage-05-expiry-and-repeatability.md) |
-| 6 | Observation and alerts | [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) |
-| 7 | Failure modes and recovery | [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) |
-| 8 | Profit, invariants and repeatability | [stage-08-profit-invariants-and-repeatability.md](stage-08-profit-invariants-and-repeatability.md) |
+`stage-01-identity-and-profile.md`, `stage-02-release-action-and-cost.md`, `stage-03-suppression-math-and-live-seam.md`, `stage-04-pest-interaction.md`, `stage-05-expiry-and-repeatability.md`, `stage-06-observation-and-alerts.md`, `stage-07-failure-modes-and-recovery.md`, `stage-08-profit-invariants-and-repeatability.md`
 
-## Other deliverables
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regressions, now-resolved items.
-- [verification.md](verification.md) — evidence labels, verification scope and limitations.
-
-## Design-map documents consulted
-
-`lat.md/precision-agronomy.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/enterprise-economics.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/navigation.md`, root `README.md`, `CHANGELOG.md`. Status re-derived from `src/`.
+See `findings-and-fixes.md` and `verification.md` for the full source-verified trace.

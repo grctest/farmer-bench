@@ -1,8 +1,8 @@
-# Entity readiness audit — phosphate and potash fertilizer (`fertilizer-p2o5` / `fertilizer-k2o`)
+# fertilizer-p2o5 / fertilizer-k2o — individual-entity audit index (renewed 2026-11-30)
 
 ## Overall verdict
 
-**Partially functional.** Technical support: **Partially functional**. Economic viability: **Not verifiable; no fixed-seed 365-day dispatcher run**.
+**Partially functional.** Core gap now: High — High — [High] product expiry is a caller-supplied label with an override.
 
 P/K identity, purchase, conversion and application are live. Four findings remain; the stale nitrogen-retention finding was removed as inapplicable.
 
@@ -40,3 +40,22 @@ Removal ≈0.40 P2O5 and 0.30 K2O per corn bushel. Runoff thresholds `PHOSPHORUS
 None — no prior finding was resolved by a current-source fix.
 
 **Count:** 4 active finding(s); 0 resolved since the prior pack.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: High — High — [High] product expiry is a caller-supplied label with an override.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-I1` — High — High — [High] product expiry is a caller-supplied label with an override
+- `F-I2` — Medium — Medium — [Medium] no hard upper bound on application rate
+- `F-I4` — Low — Low — [Low] fallback schemas over-advertise ignored arguments
+- `F-I5` — Medium — Medium — [Medium] economic viability not established
+
+Resolved since the prior audit:
+
+- Retention knob — **Re-verified fixed:** `nitrogenRetentionForApplication` (`fertilizer.ts`) bounds retention; P/K ignore it by design — F-I3 was inapplicable, not a source fix
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

@@ -19,3 +19,7 @@ Review discipline, bounded messages and withholding are live; only the autonomy 
 ## How to fix
 
 Add `autonomyDecision`, `withholdingCents` and `reviewDeadlineDay` to delegation task results.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Now fully functional — CRE-05 closed by the current symbols listed below. Current relevant symbols: `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`. Historical stage analysis above is retained; no runtime probe was run.

@@ -4,6 +4,7 @@ import {
   MIN_WEED_SEEDBANK_FOR_PASS,
   reiEntryBlocked,
   reiOverrideConsequence,
+  weedPassTimingOutcome,
   weedStageFromSeedbank,
   weedToolForOrder,
 } from '../engine/application-constraints.ts';
@@ -879,6 +880,41 @@ export function activateOperationWorkOrder(
           reason: 'hoe has no rows to follow in this crop',
         },
       };
+    }
+    if (toolIsHoe) {
+      const rowSpacingM = targetField.zones?.find(
+        (zone) => zone.rowSpacingM !== undefined,
+      )?.rowSpacingM;
+      if (rowSpacingM !== undefined && rowSpacingM < 0.3) {
+        return {
+          state,
+          code: 'ROW_SPACING_MISMATCH',
+          data: {
+            id,
+            fieldId: order.fieldId,
+            rowSpacingM,
+            reason: 'hoe row spacing does not match the planted rows',
+          },
+        };
+      }
+      const cropStage = targetField.cropStand?.stage;
+      const timing = weedPassTimingOutcome({
+        ...(cropStage === undefined ? {} : { cropStage }),
+        ...(rowSpacingM === undefined ? {} : { rowSpacingM }),
+      });
+      if (timing.lateCanopy) {
+        return {
+          state,
+          code: 'CANOPY_CLOSED',
+          data: {
+            id,
+            fieldId: order.fieldId,
+            ...(cropId === undefined ? {} : { cropId }),
+            stage: targetField.cropStand?.stage ?? null,
+            reason: 'hoe cannot pass through a closed canopy',
+          },
+        };
+      }
     }
     const seedbank = targetField.weedSeedbank ?? 0.15;
     if (seedbank < MIN_WEED_SEEDBANK_FOR_PASS) {

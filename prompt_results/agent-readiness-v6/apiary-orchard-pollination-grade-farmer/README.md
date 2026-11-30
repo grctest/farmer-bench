@@ -1,5 +1,13 @@
 # Apiary-to-orchard pollination-grade farmer — agent-readiness v6 audit (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** apiary contract seams resolved; bearing-age horizon and spray-grade breach remain. **Still open:** F106-01 Medium; F106-02 Medium. **Resolved since prior audit:** booking-fee/contract seams, graded-lot NAV single authority.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** Pollination contract reservation, rented-colony placement, bloom-overlap yield effect, bloom-spray fee docking and once-only settlement are all live and source-verified. Two gaps remain: standard orchard blocks cannot bear inside one 365-day horizon (F106-01), and a bloom-spray breach docks the apiary fee/colony health but does not enter fruit grading (F106-02). **Technical support:** near-complete (2 open Medium). **Economic viability:** **Not verifiable** for a true apple/grape orchard within one season.

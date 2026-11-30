@@ -18,3 +18,7 @@ Condition/hours used, mortality/shrink, welfare violation and price effect are w
 - **WP-04 (Low) — pickup risk uses average health instead of `herdWelfare(...).score`.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — WP-04 remains open in current source. Current relevant symbols: `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

@@ -92,3 +92,15 @@ Keep scope focused on the `soybean` crop and the systems that make it work. Do n
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/crops/soybean/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` and `src/farmbench/engine/agronomy.ts#etWaterQualityCounterfactual` are exported and live in `src/farmbench/engine/observe-alerts.ts` and `src/farmbench/tools/registry/observability.ts`; `src/farmbench/engine/weather.ts#cropCoefficient`, `src/farmbench/engine/weather.ts#CROP_COEFFICIENT_STAGE_BANDS`, `src/farmbench/engine/weather.ts#dailyWeather` and `src/farmbench/engine/weather.ts#weatherYearFor` are newly exported; `src/farmbench/engine/phenology.ts#stageForStandGdd`, `src/farmbench/engine/phenology.ts#solarGddModifier` and `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` are current stage authorities.
+Changed files: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry/observability.ts`.
+Resolved (verified in current source; do not re-report as open):
+- The advisory-only legacy stress-helper finding is resolved: `waterStressKyDiagnostics` is called from observation, view and tool paths, so water stress reaches published diagnostics.
+- Caller-controlled sale pricing is fixed by `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; proposed work orders bind or queue before seed consumption.
+- `MULCH_BONUS_CROPS` is in `timing-curves.ts` and consumed at harvest; grain handling resolves to the correct crop profile rather than a missing-profile default.
+
+Resolved additionally: the prior advisory-only `waterStressFactor` concern is resolved by the live `waterStressKyDiagnostics` observability callers above.
+Remaining caveat: SB-03 is still open at Low - published magnitudes carry `confidence: low` provenance and must be surfaced as estimates. No runtime probe.

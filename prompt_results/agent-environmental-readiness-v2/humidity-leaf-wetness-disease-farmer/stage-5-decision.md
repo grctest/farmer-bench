@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add a `forecast: true` branch to `pestEpidemiologyAdvice` that computes pressure from forecast RH/rain and the same disease profile, and surface `sprayRecommendation` with `enablingTool: 'scout_field'`.
+
+## Renewal (current source)
+
+Stage is functional: `scout_field` persists treatment with `economicThreshold` and `spray_field` mutates `recentFungicide` to suppress next-night pressure. `pestAdvisoryPressure` (`pests.ts:634`) feeds the advisory and `pestForecastAlerts` provides forward pressure; the former reactive-only gap is resolved.

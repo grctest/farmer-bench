@@ -1,43 +1,52 @@
-# Findings and fixes — layer-photoperiod egg-output farmer
+# Findings and fixes — layer-photoperiod-egg-output-farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Source-first v2 re-audit against the **current** tree. Labels: **[source-verified]** = direct current-source read; **[runtime-probed]** = Node 26 type-stripping probe on current source; **[committed-artifact]** = checked-in reference/runner config. No live provider; no source, `lat.md/`, prompt or golden changes. Every suspected gap was re-checked; items that no longer reproduce are in "Now resolved".
+Renewed against current `src/` on 2026-11-30; the existing result folder was read for historical leads only. Evidence labels: **source-verified** (direct current-source reads), **committed-artifact** (checked-in runner/lens/baseline config). No live model provider, no full test suite and no `bun test` were run this pass; source-verified and committed-artifact claims only. Prior runtime probes were not repeated.
 
-## Summary table
+## Still open (4)
 
-| ID | Severity | Finding | Status | Stages |
-|---|---|---|---|---|
-| L-01 | Medium | Status multiplier omits the clock/age factor used at settlement | OPEN | 1,3 |
-| L-02 | Medium | Light programme has zero cost and no electricity posting | OPEN | 2,5 |
-| L-03 | Medium | No published fixed-seed counterfactual for this lens | OPEN | 5 |
-| L-04 | Low | Egg lot posting authority is not `advanceLayerProgramNight` (citation seam) | OPEN | 4 |
+### Medium — Status omits the clock/age factor [source-verified]
+The flock readout shows light hours, lay multiplier and molt but not the clock/age factor that layerLayMultiplier (:444) folds in, so the agent cannot attribute a production change to lighting versus age.
 
-## L-01 — Medium — Readout/settlement disagreement (OPEN)
+**Fix:** Publish the age/clock factor alongside layerLayMultiplier and light hours in poultryFlockObservation.
 
-- **Evidence [source-verified]:** `tools/registry/poultry.ts:249` calls `layerLayMultiplier(batch)` without clock; `poultry.ts:454-472` defaults `layerAgeFactor` to 1 when clock/placement missing; settlement uses `layerProductionFactor(herd, clock)` (`livestock-tick-helpers.ts:353`).
-- **Fix:** pass `state.clock` in the status row and publish `molting`/age factor.
+**Positive regression:** Status lay multiplier equals the value applied to the egg lot.
 
-## L-02 — Medium — Free lighting (OPEN)
+**Negative regression:** A molting flock shows suppressed output; a forged light label cannot change the factor.
 
-- **Evidence [source-verified]:** `setLayerLightProgram` returns `costCents: 0` with no ledger entry (`poultry.ts:389-393`).
-- **Fix:** post a bounded utilities cost keyed to hours above baseline.
+### Medium — Lighting is free [source-verified]
+The light programme tool mutates persisted hours within 8-18 h bounds but posts no energy cost, so maintaining 16 h lighting is free compared with a short-day programme.
 
-## L-03 — Medium — No counterfactual (OPEN)
+**Fix:** Charge a bounded lighting energy cost on advanceLayerProgramNight (labor-system.ts:779) proportional to hours above the 8 h floor.
 
-- **Evidence [source-verified]/[committed-artifact]:** no matching id among 134 lens ids (`lifecycle-drivers-environmental.ts:1769-1770`).
-- **Fix:** maintained vs short-day (and molt) seed-1 lens with NAV assertion including lighting cost.
+**Positive regression:** A long-day programme pays more energy and earns more eggs at the same seed.
 
-## L-04 — Low — Posting authority citation (OPEN)
+**Negative regression:** A short-day programme pays less; a failed charge leaves light hours unchanged.
 
-- **Evidence [source-verified]:** `advanceLayerProgramNight` only advances phases (`poultry.ts:506-590`); egg accrual/collection is in `livestock-tick-helpers.ts:549-557`, `species-husbandry.ts:233-277`, `automation-effects.ts:132-202`.
-- **Fix:** cross-link the real authorities in tool description and lat docs.
+### Medium — No paired lighting counterfactual lens [source-verified]
+No layer-photoperiod-egg-output-farmer lens exists in the runner drivers/baseline artifact, so the revenue difference between maintained and short-day lighting is unproven.
 
-## Now resolved (verified in current source)
+**Fix:** Add a paired cropLens comparing maintained vs short-day lighting plus a molt arm at the same seed, asserting egg revenue and NAV delta.
 
-- **"Lay multiplier displayed but not applied to the nightly egg lot":** resolved — multiplier is applied in `productUnitsPerHead` (`livestock-tick-helpers.ts:549-557`).
-- **"Molt does not suppress output":** resolved — 0.15 weight in `layerProductionFactor` (`poultry.ts:497`).
-- **"No light tool / unbounded hours":** resolved — `manage_poultry action=light` with 8–18 h invariants and persisted `photoperiodHours`.
-- **"Layer programme never advances":** resolved — called nightly from `labor-system.ts:695`.
+**Positive regression:** The maintained-light arm earns more than the short-day arm; molt suppresses both.
 
-## Recommended fix order
+**Negative regression:** Molt never increases output; lens id drift fails loudly.
 
-1. L-01 (consistent readout), 2. L-02 (cost), 3. L-03 (counterfactual), 4. L-04 (docs).
+### Low — Stale posting-authority citation [source-verified]
+The prior doc cited the egg-lot posting authority at a location that has since moved; the live writer is advanceLayerProgramNight (labor-system.ts:779), so a reader following the old citation will not find the single writer.
+
+**Fix:** Update the doc/reference citation to poultry.ts#advanceLayerProgramNight and its labor-system.ts:779 shared Night caller.
+
+**Positive regression:** Citation points at the one Night writer that posts the egg lot.
+
+**Negative regression:** No second writer is implied; no code change is required for this documentation-only item.
+
+## Resolved since the prior audit
+
+- **Lay multiplier not reaching egg lot / molt not suppressing / unbounded tool / no Night advance — RESOLVED.** poultry.ts#layerLayMultiplier (:444) feeds advanceLayerProgramNight (labor-system.ts:779); molt applies a 0.15 factor (:507); the light tool enforces 8-18 h; the programme advances nightly. **[source-verified]**
+
+## Evidence chain / working mechanics (not findings)
+
+- poultry.ts#layerLayMultiplier (:444), #STIMULATORY_LIGHT_HOURS=14 (:35), #advanceLayerProgramNight (called labor-system.ts:779), #poultryFlockObservation, #poultryNextActions (:757) **[source-verified]**
+- automation-effects.ts#EGG_CENTS_PER_DOZEN (:51) **[source-verified]**
+- tools/registry/poultry.ts; market-system.ts; scoring.ts#computeNav **[source-verified]**
+

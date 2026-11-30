@@ -16,3 +16,7 @@ Findings: **M-05** (Low). Now fixed: **M-02**, **M-03** (see `findings-and-fixes
 Anchors: `waste-system.ts#advanceWasteNightTick`; `manure-storage.ts#advanceManureStorageNight`; `invariants-extra.ts#assertManureStorageState`; `scoring-nav-helpers.ts#manureFacilityNavValueCents`.
 
 Persona: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**; no profit claim from source alone.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — M-05/M-06 hardcoded caps and stale table premise**. Current authority/authorities: `scoring.ts#computeNav`, `no fixed-seed facility margin`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -1,17 +1,36 @@
-# Agent environmental readiness — produce-holding grade-decay farmer (v2 re-audit)
+# produce-holding-grade-decay-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose only edge is holding perishable vegetable/fruit lots under the right clamp conditions so grade survives to a premium sale. No live model provider was invoked; evidence comes from direct reads of current `src/`, `lat.md/`, `README.md` and a Node 26 type-stripping probe.
+## Verdict
 
-Evidence labels: **[source-verified]** = current-tree file/symbol read; **[runtime-probed]** = probe executed on current source; **[committed-artifact]** = checked-in reference/driver config. Items that no longer reproduce are removed from the open set and listed under "Now resolved" in `findings-and-fixes.md`.
+**Decay is written to the persisted lot, the catalog profile is selected from the crop, the harvest overlay and cool-clamp effect reach grade and price; those prior items stay resolved. Five gaps remain (2 Medium, 3 Low): the consolidated observation has no produce row/projected grade, no paired clamp counterfactual exists, clamp scoping is narrow, grade-discount coverage is incomplete, and the clamp temperature is static.**
 
-Overall verdict: **Mostly agent-ready.** The suspected dead seam is resolved: holding decay is computed from the catalog profile and written to lot grade/value on the Night cadence, and the clamp condition is a real recorded input. Remaining edges: the consolidated storage observation has no produce holding row, the root-clamp multiplier does not apply to produce lots, and no counterfactual lens is registered.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Stage index
+## Lens
 
-1. [Orientation](stage-1-orientation.md) — holding hours, clamp condition, projected grade.
-2. [Profile](stage-2-profile.md) — catalog decay curve selection.
-3. [Decay](stage-3-decay.md) — Night persistence of grade/value.
-4. [Clamp](stage-4-clamp.md) — cool/humid condition preserving premium grade.
-5. [Profit](stage-5-profit.md) — decayed grade price vs clamped counterfactual.
+One narrow environmental lens: perishable vegetable and fruit lots lose grade with holding time and clamp condition after harvest
 
-[Findings and fixes](findings-and-fixes.md) — severity-ranked, with exact symbol-level fixes and resolved items.
+## Design docs read first
+
+`lat.md/crops.md#Crop quality and rotation memory` — perishable quality and clamps. `lat.md/crops.md#Yield and harvest` — harvest quality overlay. `lat.md/enterprise-economics.md#Chains and sale paths` — direct and specialty grade gates. `lat.md/weather.md#Daily weather` — holding temperature. root `README.md`.
+
+## Key source symbols (source-verified)
+
+- crop-quality.ts#produceHoldingLoss (:721), #produceHoldingProfileForCrop (:687), #ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER (:255), #harvestQualityOverlay
+- postharvest.ts#postharvestProduceGrade (:98); crop-completion-harvest.ts (overlay call site)
+- observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS=7 (:1516); tools/registry/storage.ts; scoring.ts#computeNav
+
+## Stage documents
+
+1. [Orientation](stage-1-orientation.md) · 2. [Profile](stage-2-profile.md) · 3. [Decay](stage-3-decay.md) · 4. [Clamp](stage-4-clamp.md) · 5. [Profit](stage-5-profit.md)
+
+## Finding count: 5 (2 Medium, 3 Low); 1 resolved since the prior audit
+
+1. **Medium** — Consolidated observation has no produce row/projected grade.
+2. **Medium** — No paired clamp counterfactual lens.
+3. **Low** — Clamp scoping is narrow.
+4. **Low** — Grade-discount coverage incomplete.
+5. **Low** — Static clamp temperature.
+- **Resolved:** Decay-to-lot write / catalog profile / harvest overlay / cool-clamp effect.
+
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

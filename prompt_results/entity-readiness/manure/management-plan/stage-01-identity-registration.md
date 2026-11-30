@@ -25,3 +25,7 @@ Verdict: **Partially functional**. All evidence **source-verified** against curr
 `manure-storage.ts#MANURE_STORAGE_KINDS`, `#registerManureFacility`; `scoring-nav-helpers.ts#manureFacilityNavValueCents`; `invariants-extra.ts#assertManureStorageState`.
 
 Persona/evidence: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**; no dispatcher probe, `bun test`, check chain or live model. Source wiring never implies runtime success.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `manure-storage.ts#MANURE_STORAGE_KINDS`, `MANURE_PROFILE_BANDS`, `waste-system.ts#WASTE_DUTY_REGULATIONS (distinct tables)`. No dispatcher probe, live provider, `bun test` or full suite was run.

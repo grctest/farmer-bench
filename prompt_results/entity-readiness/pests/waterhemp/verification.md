@@ -48,3 +48,12 @@ Persona/frame (analytical only, no runtime result): fixed seed **1001**, ruleset
 - Entity verdict: **Partially functional**; technical support partial, economics not demonstrated.
 - Top findings: F01 High; F07 High; F06 High.
 - Now-fixed items are listed in `findings-and-fixes.md` and are not counted as open gaps.
+
+## Renewal verification
+
+Renewed 2026-11-30. Evidence used (source reads only):
+
+- `engine/pests.ts#PEST_PROFILES/#profileForCropState/#pestAdvisoryPressure/#pestCropValueCentsPerAcre/#pestSettledValueFactor/#pestSettlementEconomics/#pestObservationAlerts`, `engine/crop-completion-harvest.ts:1078-1115`, `engine/agronomy.ts#fieldMoaResistance/#pestPressureComponents`, `engine/application-constraints.ts#sprayDriftDecision`, `engine/beneficials.ts#MIN_SUPPRESSION`
+- direct reads of the current named symbols in `src/farmbench` (files listed below); caller searches confirming each named authority has a live production caller; checks of the exported tool schema / `fallbackArgKeysFor` where an argument-exposure gap is claimed.
+- Result: 4 resolved finding group(s), 1 still open (V-03/F03).
+- No runtime provider, `bun test`, full check chain or fixed-seed dispatcher was run; no PASS is an observed runtime outcome.

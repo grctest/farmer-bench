@@ -24,3 +24,7 @@
 ## Fix / next step
 
 Add a published max rate and engine-owned expiry for fertilizer products.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `EXPIRED_PRODUCT`. Open finding(s) carried here: `F-I1`, `F-I2`. No runtime provider or full suite was run.

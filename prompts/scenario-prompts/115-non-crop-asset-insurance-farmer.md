@@ -59,3 +59,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Write results to `prompt_results/agent-readiness-v6/non-crop-asset-insurance-farmer/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`.
+Changed files: `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/engine/finance/insurance-night.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/tools/registry/insurance.ts`.
+Resolved since audit: No prior folder; `coinsurancePayoutCents`/`claimNoticeMet`/`nonCropLapsedYear` and the claim/ledger code were re-opened, and `indemnityCentsFromPolicy` now has a live Night caller at `insurance-night.ts:241`.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (High) INS-01 - the claim handler trusts caller `lossDay` for `claimNoticeMet` while evidence day is ignored; INS-02 `underwriterInspection` still has no caller.

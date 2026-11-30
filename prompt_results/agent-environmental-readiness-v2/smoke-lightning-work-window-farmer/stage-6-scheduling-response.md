@@ -19,3 +19,7 @@ The agent should reschedule blocked orders and have them settle when the window 
 ## How to fix
 
 - Publish `workWindow` per field (keyed by field id) plus a `worstCase` aggregate in `projectWeatherView`, and add the timer-driven resume described in stage 4.
+
+## Renewal (current source)
+
+Stage is partial: `autoResumeDecision` (`carry-over.ts:495-589`) holds and re-validates blocked orders, but the farm-level observation collapses per-field trafficability via `.some()` (`observe-views.ts:1196`) (F4) and there is no timer-driven resume (F2).

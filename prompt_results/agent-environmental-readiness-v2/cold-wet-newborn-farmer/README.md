@@ -1,10 +1,10 @@
-# Agent environmental readiness — cold-wet newborn farmer (v2 re-audit)
+# Agent environmental readiness — cold-wet newborn farmer (renewed 2026-11-30)
 
-Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose edge is cold/wet weather, dry bedding, brooders and creep zones deciding neonatal survival. No live provider was invoked.
+Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose edge is cold/wet weather, dry bedding, brooders and creep zones deciding neonatal survival. No live provider, test suite or `bun test` run was used.
 
-Evidence labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. All six stale findings were re-checked and still reproduce; see `findings-and-fixes.md`.
+Evidence labels: **[source-verified]**, **[committed-artifact]**. Re-verified against current source: the inert-creep-zone finding is resolved; five findings remain, detailed in `findings-and-fixes.md`.
 
-Overall verdict: **Assessments are live and wired into the nightly tick, but the agent-facing surfaces disagree with them.** `assessColdWetNewborn`, `assessBrooder` and `assessCreepZone` are real and change head count and health; `herdDiscipline` enforces them. However, `get_herd_status`'s bedding window (2 days) contradicts the engine's 7, creep zones are inert outside the natural farrowing tick, brooders are poultry-only, cold-wet loss can be charged to the whole herd, neonatal warnings are truncated, and reads publish only a boolean risk flag.
+Overall verdict: **Assessments are live and wired into the nightly tick, but the agent-facing surfaces disagree with them.** Creep zones now cover tracked newborn cohorts (former H2 resolved). Five findings remain: a 2-day vs 7-day bedding window, poultry-only brooders, whole-herd cold-wet loss, boolean-only risk reads, and truncatable neonatal notices.
 
 ## Stage index
 

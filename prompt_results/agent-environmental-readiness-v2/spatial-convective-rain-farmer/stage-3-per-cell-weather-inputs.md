@@ -13,3 +13,7 @@ Apply the shared correlation helper in `cellDelta` and add the field-weather rea
 
 ## Evidence
 [S] source-verified. Design basis: `lat.md/spatial-realism#Grid truth`, `lat.md/weather.md#Per-field weather and soil settlement`.
+
+## Renewal (current source)
+
+Stage is functional: `cellWeatherInputs` (`spatial/weather-field.ts:156-171`) feeds per-cell precip/temperature from the now-decayed `cellDelta`, and `settleFieldWeatherAndSoil` resolves per-field weather. The decayed `standardCellWeatherFor` (`:205`) still has no production caller (F1).

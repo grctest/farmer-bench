@@ -14,3 +14,7 @@
 **Trace:** `terminate_land_enterprise` → handler → `terminateLandEnterprise` → ledger debit → field freed → NAV recompute. Breach path: Night → `advanceLandEnterpriseNight` → one clawback per breached duty + notice with enabling tool.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `land-enterprises.ts#LAND_ENTERPRISES.conservation_easement / #enrollLandEnterprise / #advanceLandEnterpriseNight`. No dispatcher probe, live provider, `bun test` or full suite was run.

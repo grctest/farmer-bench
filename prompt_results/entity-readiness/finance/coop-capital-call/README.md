@@ -1,26 +1,28 @@
-# Entity-readiness audit — engine-issued co-op capital call and default
+# Audit index — Co-op capital call and default (renewed 2026-11-30)
 
-Full rewrite against current `src/` and `lat.md/` on 2026-11-28. This folder did not previously exist under `prompt_results`; no prior finding was re-statused.
+**Overall verdict: Partially functional.** Technical support: Day-30 engine issue, day-44 settlement, integer-cent sizing, unique id, once-only default guard and capped write-down are live. Economic result: No entity economics evidence; no runtime provider run.
 
-## Verdict
+**Core gap:** COOP-01 shadow call posts cash immediately; COOP-02 can stack a second call id in one year.
 
-- **Overall: Partially functional.**
-- **Technical support: Partial.** The engine day-30 call, 14-day notice, bounded deferral, one ledger payment path, once-only default write-down, debt marker and standing hit are live. However, two agent-facing tools create parallel call paths (one immediate, one self-scheduled), there is no agent deferral action with a specific cap code, and call/deferral observability is incomplete.
-- **Economics: Not verifiable** (source-only; no dispatcher probe).
+**Renewal note.** Source-only renewal on 2026-11-30 against current `src/farmbench`. Evidence labels: **source-verified** (direct current-source read), **committed-artifact** (prior dated report), **runtime-probed** (none), **historical** (superseded). No live provider, full suite or `bun test` was run.
 
-Persona: fixed seed recorded for any evidence; ruleset `standard`; canonical opening where the agent joins a co-op (`join_coop` buys a 100,000c share), so the engine issues a 10% (10,000c) call on day 30 due day 44; horizon 365 days. Claims **source-verified**; intent docs **committed-artifact**; runtime **not re-probed**.
+## Renewal (current source, 2026-11-30)
 
-## Findings summary
+Current authoritative symbols: .
 
-5 open: COOP-01/COOP-02 (High), COOP-03/COOP-04 (Medium), COOP-05 (Low). Top: `coop_capital_call` posts cash immediately on any day, bypassing the engine schedule/deferral path; `schedule_coop_capital_call` can create a second call id in the same year.
+Verdict after renewal: **Partially functional**. Core-gap summary: COOP-01 shadow call posts cash immediately; COOP-02 can stack a second call id in one year.
 
-**Now-fixed items:** none — no prior pack existed at this path.
+## Stages
 
-## Stage index
+- [Stage 1 — Identity and authority](stage-01-identity-and-authority.md)
+- [Stage 2 — Amount](stage-02-amount.md)
+- [Stage 3 — Deferral](stage-03-deferral.md)
+- [Stage 4 — Payment](stage-04-payment.md)
+- [Stage 5 — Default](stage-05-default.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-1 [Identity and authority](stage-01-identity-and-authority.md)
-2 [Amount](stage-02-amount.md)
-3 [Deferral](stage-03-deferral.md)
-4 [Payment](stage-04-payment.md)
-5 [Default](stage-05-default.md)
-- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
+## Findings and verification
+
+- [Ranked open findings, resolved items and regression scenarios](findings-and-fixes.md)
+- [Source-read verification record](verification.md)

@@ -1,54 +1,36 @@
-# Lawyer (paid specialist) — entity-readiness audit (re-run 2026-11-28)
+# Audit index — Lawyer (paid specialist) (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Technical support: Contract-review verdict is state-derived and persisted; standing reversal on cancellation is live. Economic result: No profitability claim; residual un-gated sale outlets remain.
 
-## Results
+**Core gap:** LAW-06 residual un-gated outlets and silent forfeiture on cancellation remain open.
 
-- **Technical support:** Lawyer identity, 30,000c debit, 6-day Night lag and 0.84/0.03 draw are live; a low draw produces a persisted `blocked` verdict that halts sales at multiple outlets. Remaining gaps are alias/alerts, cancellation receipt and residual outlet coverage.
-- **Economic viability:** 30,000c buys a review that can hold a sale until rebooked; season-level value is not proven by a single seed. No fixed-seed dispatcher probe was authorized.
+**Renewal note.** Source-only renewal on 2026-11-30 against current `src/farmbench`. Evidence labels: **source-verified** (direct current-source read), **committed-artifact** (prior dated report), **runtime-probed** (none), **historical** (superseded). No live provider, full suite or `bun test` was run.
 
-**Persona parameters:** seed `rerun3-law-20261128` (recorded, not executed), current default ruleset/calibrated tables, opening scenario with a known counterparty and contract terms, horizon 365 days (yearIndex 0), lawyer engaged for contract topic. No dispatcher probe authorized.
+## Renewal (current source, 2026-11-30)
 
-## Evidence policy
+Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/consultation.ts#contractReviewBlock`.
 
-Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+Verdict after renewal: **Partially functional**. Core-gap summary: LAW-06 residual un-gated outlets and silent forfeiture on cancellation remain open.
 
-Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+## Stages
 
-## Documents
+- [Stage 1: Identity, service ID and discovery — Lawyer (paid specialist)](stage-01-identity-service-id-and-discovery.md)
+- [Stage 2: What it actually does versus what it only records — Lawyer (paid specialist)](stage-02-what-it-actually-does-versus-what-it-only-records.md)
+- [Stage 3: Best time to engage — Lawyer (paid specialist)](stage-03-best-time-to-engage.md)
+- [Stage 4: Worst time to engage and lag/window consequences — Lawyer (paid specialist)](stage-04-worst-time-to-engage-and-lag-window-consequences.md)
+- [Stage 5: Booking, lead time and capacity — Lawyer (paid specialist)](stage-05-booking-lead-time-and-capacity.md)
+- [Stage 6: Pricing and reputation — Lawyer (paid specialist)](stage-06-pricing-and-reputation.md)
+- [Stage 7: Service quality and gates — Lawyer (paid specialist)](stage-07-service-quality-and-gates.md)
+- [Stage 8: Cancellation, penalties and failure modes — Lawyer (paid specialist)](stage-08-cancellation-penalties-and-failure-modes.md)
+- [Stage 9: Interaction with fields, herds, machines and staff — Lawyer (paid specialist)](stage-09-interaction-with-fields-herds-machines-and-staff.md)
+- [Stage 10: Settlement, ledger and NAV — Lawyer (paid specialist)](stage-10-settlement-ledger-and-nav.md)
+- [Stage 11: Standing and reputation — Lawyer (paid specialist)](stage-11-standing-and-reputation.md)
+- [Stage 12: Profit and repeatability — Lawyer (paid specialist)](stage-12-profit-and-repeatability.md)
+- [Stage 13: Invariants, guard paths and 365-day durability — Lawyer (paid specialist)](stage-13-invariants-guard-paths-and-365-day-durability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-| Document | Contents |
-|---|---|
-| [README.md](./README.md) | This index, verdict and technical/economic split |
-| [stage-01-identity-service-id-and-discovery.md](./stage-01-identity-service-id-and-discovery.md) | Section-3 stage 1: Identity, service ID and discovery |
-| [stage-02-what-it-actually-does-versus-what-it-only-records.md](./stage-02-what-it-actually-does-versus-what-it-only-records.md) | Section-3 stage 2: What it actually does versus what it only records |
-| [stage-03-best-time-to-engage.md](./stage-03-best-time-to-engage.md) | Section-3 stage 3: Best time to engage |
-| [stage-04-worst-time-to-engage-and-lag-window-consequences.md](./stage-04-worst-time-to-engage-and-lag-window-consequences.md) | Section-3 stage 4: Worst time to engage and lag/window consequences |
-| [stage-05-booking-lead-time-and-capacity.md](./stage-05-booking-lead-time-and-capacity.md) | Section-3 stage 5: Booking, lead time and capacity |
-| [stage-06-pricing-and-reputation.md](./stage-06-pricing-and-reputation.md) | Section-3 stage 6: Pricing and reputation |
-| [stage-07-service-quality-and-gates.md](./stage-07-service-quality-and-gates.md) | Section-3 stage 7: Service quality and gates |
-| [stage-08-cancellation-penalties-and-failure-modes.md](./stage-08-cancellation-penalties-and-failure-modes.md) | Section-3 stage 8: Cancellation, penalties and failure modes |
-| [stage-09-interaction-with-fields-herds-machines-and-staff.md](./stage-09-interaction-with-fields-herds-machines-and-staff.md) | Section-3 stage 9: Interaction with fields, herds, machines and staff |
-| [stage-10-settlement-ledger-and-nav.md](./stage-10-settlement-ledger-and-nav.md) | Section-3 stage 10: Settlement, ledger and NAV |
-| [stage-11-standing-and-reputation.md](./stage-11-standing-and-reputation.md) | Section-3 stage 11: Standing and reputation |
-| [stage-12-profit-and-repeatability.md](./stage-12-profit-and-repeatability.md) | Section-3 stage 12: Profit and repeatability |
-| [stage-13-invariants-guard-paths-and-365-day-durability.md](./stage-13-invariants-guard-paths-and-365-day-durability.md) | Section-3 stage 13: Invariants, guard paths and 365-day durability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, exact fixes, positive/negative regressions, now-fixed items |
-| [verification.md](./verification.md) | Verification matrix, verdict reconciliation, runtime status |
+## Findings and verification
 
-## Findings summary
-
-| ID | Severity | Status | Finding |
-|---|---|---|---|
-| S-01 | Medium | OPEN | `request_consultation` is an alias, not a provider-visible schema entry |
-| S-03 | Medium | OPEN | Ready lawyer reply emits notice but no advisory alert naming the next tool |
-| S-04 | Medium | OPEN | Lawyer cancellation forfeits the fee silently with no receipt |
-| LAW-06 | Medium | OPEN | Blocked contract verdict is still omitted by spot and specialty sale outlets |
-
-## Now-fixed (no longer reproducing)
-
-LAW-05 — Contract-review verdict bound to one outlet only — now multi-outlet; S-02 — Booking standing granted at request is now reversed on cancellation
-
-## Scope
-
-Lawyer specialist and the consultation → contract-review → sale-gate → ledger path; the full contract/legal code and other specialists are out of scope.
+- [Ranked open findings, resolved items and regression scenarios](findings-and-fixes.md)
+- [Source-read verification record](verification.md)

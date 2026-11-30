@@ -1,4 +1,6 @@
-# FarmBench individual-entity audit — `seed-* / variety ids` (Seed and varieties, catalog price)
+# Seed and varieties — individual-entity audit index (renewed 2026-11-30)
+
+**Overall verdict: Partially functional.** Core gap now: Low — Low — Prompt catalog counts stale (Low).
 
 **Entity under audit.** Catalog seed SKUs and variety ids and the state they change; crops/soil/weather/labour are in scope only where a seed/variety action directly depends on them.
 
@@ -30,3 +32,22 @@ Fixed seed **1001** (analytical frame), ruleset `standard`, canonical opening, h
 | 8 Profit and repeatability | [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md) | persistence via populationFactor; economics unverified |
 
 - [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — Prompt catalog counts stale (Low).
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-01` — Low — Low — Prompt catalog counts stale (Low)
+- `F-02` — Medium — Medium — Population not fully persisted into stand (Medium)
+- `F-03` — Medium — Medium — `realism/seed_skus.json` is a stub (Medium)
+- `F-04` — Medium — Medium — Variety coverage incomplete (Medium)
+
+Resolved since the prior audit:
+
+- Flower variety coverage — **Re-verified fixed:** flower variety rows now exist in catalog and engine and the plant-order warning/read tool is live (`registry-work-order-planting.ts`); `VERNALIZATION_REQUIRED_CHILLING_HOURS`/`stageForStandGdd` (`phenology.ts`) are the current stand authorities
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

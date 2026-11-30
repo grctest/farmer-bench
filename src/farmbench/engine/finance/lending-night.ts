@@ -31,6 +31,7 @@ import {
   creditRateSpreadPct,
   creditRatingFromApplications,
   DEFAULT_PRIME_PCT,
+  lenderStandingTermFactor,
 } from '../credit.ts';
 import { recordDetectedExploits } from '../evidence.ts';
 import {
@@ -75,11 +76,13 @@ export function interestAccrualNight(
     state.programsState?.funds ?? {},
     clock.yearIndex,
   );
+  const standingFactor = lenderStandingTermFactor(state);
   const lineRateBps = Math.round(
     (DEFAULT_PRIME_PCT +
-      creditRateSpreadPct(rating === 'D' ? 'C' : rating) +
-      stepUpPts +
-      packageSpreadPts) *
+      (creditRateSpreadPct(rating === 'D' ? 'C' : rating) +
+        stepUpPts +
+        packageSpreadPts) *
+        standingFactor) *
       100,
   );
   let next = accrueInterest(state, lineRateBps, 1, clock);

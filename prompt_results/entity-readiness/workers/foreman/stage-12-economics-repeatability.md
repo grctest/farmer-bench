@@ -41,3 +41,7 @@ FOR-01 (Medium), FOR-04 (Medium), generic-reference caveat. See `findings-and-fi
 - Positive (authorized operator): fixed-seed 365-day run with a policy closes more critical tasks than owner-only and pays wages once per night.
 - Negative: without a policy critical work fails closed; failed critical review leaves wages withheld until owner action.
 - Probe status: **not run**; no profitability claim.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `FOR-04`. No runtime provider or full suite was run.

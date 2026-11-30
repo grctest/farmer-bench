@@ -26,3 +26,7 @@ Matrix cells reference numbered facts in the complete trace below; every materia
 ## Verdict for this stage
 
 NOT VERIFIABLE (economics). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — WF-10/TD-06/SF-04 no fixed-seed entity margin**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

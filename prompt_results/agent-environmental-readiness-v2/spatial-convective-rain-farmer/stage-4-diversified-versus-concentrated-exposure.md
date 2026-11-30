@@ -13,3 +13,7 @@ Publish `convectiveCellXM`, `convectiveCellYM`, `distanceKm`, `correlation` and 
 
 ## Evidence
 [S] source-verified, [R] runtime-probed (tool inventory); `findings-and-fixes.md#F3`.
+
+## Renewal (current source)
+
+Stage remains not agent-observable: no `get_field_weather` tool and no `correlation`/`distanceKm`/cell-centroid fields in `buildObservation`, so diversification cannot be evaluated before settlement. This is finding F2; the underlying field-level correlation itself is live.

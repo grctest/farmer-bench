@@ -49,11 +49,34 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
           case 'frost': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
             const field = state.fields.find((item) => item.id === fieldId);
+            const targetRaw = input['targetDay'] ?? input['target_day'];
+            const targetDay =
+              typeof targetRaw === 'number' ? targetRaw : undefined;
+            if (
+              targetDay !== undefined &&
+              (!Number.isInteger(targetDay) ||
+                targetDay < state.clock.day ||
+                targetDay > 365)
+            ) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: { fieldId, targetDay },
+              };
+            }
+            const forecastRaw =
+              input['forecastMinC'] ?? input['forecast_min_c'];
+            const forecastMinC =
+              typeof forecastRaw === 'number' && Number.isFinite(forecastRaw)
+                ? forecastRaw
+                : undefined;
+            const forecastDay = targetDay ?? state.clock.day;
             const eligibility = frostProtectionEligibility({
               ...(field?.cropStand === undefined
                 ? {}
                 : { cropId: field.cropStand.cropId }),
-              forecastMinC: dailyWeather(seed, state.clock.day).tMinC,
+              forecastMinC:
+                forecastMinC ?? dailyWeather(seed, forecastDay).tMinC,
             });
             if (!eligibility.eligible) {
               return {
@@ -67,12 +90,16 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
               fieldId,
               state.clock,
               field?.cropStand?.cropId,
+              {
+                ...(targetDay === undefined ? {} : { targetDay }),
+                ...(forecastMinC === undefined ? {} : { forecastMinC }),
+              },
             );
             return result.ok
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id },
+                  data: { ...result.data },
                 }
               : {
                   state: result.state,

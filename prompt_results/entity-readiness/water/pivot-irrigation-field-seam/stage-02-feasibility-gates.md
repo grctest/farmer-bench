@@ -13,3 +13,7 @@
 | Repeatable | PASS | state-derived clock |
 
 `droughtSeverityForState` is applied at order time; `frostGuardActiveOn` is the canonical guard predicate. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `water-rights.ts#checkIrrigationFeasibility / #pipeBurstIrrigationGate`, `community.ts#waterSetbackGate`. No dispatcher probe, live provider, `bun test` or full suite was run.

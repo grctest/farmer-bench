@@ -41,3 +41,7 @@ None open. Resolved: WLD-vole-05, WLD-vole-08, WLD-vole-09. See `findings-and-fi
 - Positive: after expiry, reinstalling `rodent_control` succeeds and posts cost once.
 - Negative: duplicate / 5th-control / insufficient-cash leaves cash and ledger byte-identical.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `community.ts`, `emergency-response.ts`, `events.ts`, `observe-alerts.ts`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

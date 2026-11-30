@@ -139,14 +139,53 @@ export interface EligibleCollateral {
   readonly ownedLandEquityCents?: number;
 }
 
+/** Prefix marking a live warehouse receipt for a stored grain lot. */
+export const WAREHOUSE_RECEIPT_PREFIX = 'warehouse_receipt:';
+
+/** Application marker key for a warehouse receipt on a stored lot. */
+export function warehouseReceiptKey(lotId: string): string {
+  return `${WAREHOUSE_RECEIPT_PREFIX}${lotId}`;
+}
+
+/** True when a stored lot carries a live, state-recorded warehouse receipt. */
+export function hasWarehouseReceipt(
+  applications: readonly string[],
+  lotId: string,
+): boolean {
+  return applications.includes(warehouseReceiptKey(lotId));
+}
+
+/** Records a warehouse receipt for a real stored lot; idempotent once filed. */
+export function recordWarehouseReceipt(
+  state: FarmState,
+  lotId: string,
+): FarmState {
+  if (lotId.trim().length === 0) {
+    throw new RangeError('lot id must not be blank');
+  }
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) {
+    throw new RangeError(`unknown lot ${lotId}`);
+  }
+  const applications = state.programsState?.applications ?? [];
+  if (hasWarehouseReceipt(applications, lotId)) return state;
+  return {
+    ...state,
+    programsState: {
+      applications: [...applications, warehouseReceiptKey(lotId)],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
+}
+
 /** Builds the state-derived eligible collateral picture for a farm. */
 export function eligibleCollateralFromState(
   state: FarmState,
 ): EligibleCollateral {
-  const inventoryValueCents = Math.max(
-    0,
-    accountBalanceCents(state.ledger, 'inventory'),
-  );
+  const applications = state.programsState?.applications ?? [];
+  const receiptedGrainCents = state.inventory
+    .filter((lot) => hasWarehouseReceipt(applications, lot.id))
+    .reduce((total, lot) => total + Math.max(0, Math.round(lot.valueCents)), 0);
   const prepaidCents = Math.max(
     0,
     accountBalanceCents(state.ledger, 'prepaid_expenses'),
@@ -159,7 +198,7 @@ export function eligibleCollateralFromState(
       return total + Math.max(0, value - mortgage);
     }, 0);
   return {
-    grainWithReceiptsCents: inventoryValueCents,
+    grainWithReceiptsCents: receiptedGrainCents,
     livestockWithIdCents: 0,
     prepaidInputsCents: prepaidCents,
     insuredGrowingCropCents: 0,
@@ -585,6 +624,12 @@ export function resolveCollateralValueCents(
   const lot = state.inventory.find(
     (candidate) => candidate.id === collateralId,
   );
+  if (
+    lot !== undefined &&
+    !hasWarehouseReceipt(state.programsState?.applications ?? [], lot.id)
+  ) {
+    return null;
+  }
   const derived =
     machine?.resaleValueCents ?? structure?.resaleValueCents ?? lot?.valueCents;
   return typeof derived === 'number' && Number.isFinite(derived) && derived > 0
@@ -592,7 +637,7 @@ export function resolveCollateralValueCents(
     : null;
 }
 
-/** Rebuilds collateral value keys from pledged assets that still exist. */
+/** Rebuilds collateral value keys from pledged assets that are still active. */
 export function deriveCollateralFunds(
   state: FarmState,
 ): Readonly<Record<string, number>> {
@@ -602,9 +647,11 @@ export function deriveCollateralFunds(
   for (const key of Object.keys(funds)) {
     if (key.startsWith('collateral_value:')) delete funds[key];
   }
-  for (const entry of state.programsState?.applications ?? []) {
+  const applications = state.programsState?.applications ?? [];
+  for (const entry of applications) {
     if (!entry.startsWith(COLLATERAL_PLEDGE_PREFIX)) continue;
     const collateralId = entry.slice(COLLATERAL_PLEDGE_PREFIX.length);
+    if (hasLienRelease(applications, collateralId)) continue;
     const value = resolveCollateralValueCents(state, collateralId);
     if (value !== null) funds[collateralValueKey(collateralId)] = value;
   }

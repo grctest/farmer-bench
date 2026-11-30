@@ -14,3 +14,7 @@ Seed SKUs resolve through approval and gate planting so a seed crop is distinct 
 **Trace:** `planting` work order → SKU gate → state-derived `specialtyIdentity` → persisted seed lot → observation. Fail-open default when no programme id is supplied (SP-03).
 
 **Verdict: partial — SP-03 (Low).** Fix and regression scenarios in `findings-and-fixes.md`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `isApprovedSeedSku`, `seedSkuGateMet`, `SAVED_TRAIT_SEED_FINE_CENTS`, `postStewardshipFine`, `plantingBlocked`. Historical stage analysis above is retained.

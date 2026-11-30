@@ -35,3 +35,7 @@ None stage-specific. Foreman blocklist still prevents cert-based bypass. See `fi
 - Positive: `manage_workforce` earns sprayer_applicator on a passing seeded roll.
 - Negative: declaring certifications at hire returns `VALIDATION_ERROR` with `enablingTool:'manage_workforce'`.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

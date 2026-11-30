@@ -18,7 +18,11 @@ import {
   nutrientSufficiency,
   type SoilState,
 } from './soil.ts';
-import { AMENDMENT_PROFILES, type AmendmentId } from './soil-amendments.ts';
+import {
+  AMENDMENT_PROFILES,
+  type AmendmentId,
+  amendmentDurationDays,
+} from './soil-amendments.ts';
 import { burnFactorsForSoil } from './spatial-nutrients-spray-health.ts';
 import type { FieldState } from './state/field-state.ts';
 import {
@@ -45,9 +49,10 @@ export function amendmentNitrogenCreditPerTick(
     const profile = AMENDMENT_PROFILES[record.amendmentId as AmendmentId];
     if (profile === undefined || profile.nitrogenCreditKgHa <= 0) continue;
     const start = record.appliedYearIndex * 365 + record.appliedDay;
-    const end = record.appliedYearIndex * 365 + record.untilDay;
+    const durationDays = amendmentDurationDays(record);
+    const end = start + durationDays;
     if (now < start || now > end) continue;
-    const windowTicks = Math.max(1, profile.persistenceDays * TICKS_PER_DAY);
+    const windowTicks = Math.max(1, durationDays * TICKS_PER_DAY);
     total += profile.nitrogenCreditKgHa / windowTicks;
   }
   return total;
@@ -242,24 +247,14 @@ export function applyCropNutrientUptake(
           cropNitrogenFixationFraction(stand.cropId, soil.nitrogenKgHa)
         : 0;
     const soilDemand = potential - fixation;
-    // Organic-matter mineralization tops up plant-available N (provisional
-    // 0.5 kg/ha/day per OM point above the 3% baseline, quartered per tick).
-    const mineralized =
-      nutrient === 'nitrogen'
-        ? Math.max(0, soil.organicMatterPct - 3) * 0.125
-        : 0;
     const pool =
       nutrient === 'nitrogen'
         ? soil.nitrogenKgHa
         : nutrient === 'phosphorus'
           ? soil.phosphorusKgHa
           : soil.potassiumKgHa;
-    const available = pool + mineralized;
-    const uptake = Math.min(soilDemand, available);
-    // Mineralized N is credited to demand but is not yet in the soil pool, so
-    // the actual pool debit must be capped at what the pool can supply.
-    const soilDebit = Math.min(uptake, pool);
-    soilUptake[nutrient] = soilDebit;
+    const uptake = Math.min(soilDemand, pool);
+    soilUptake[nutrient] = uptake;
     // Single writer for the N sufficiency channel: `nitrogenStressFactor`
     // owns the supply-ratio clamp, so no second stress multiply is applied
     // downstream in agronomy's daily quality sample.

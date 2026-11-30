@@ -21,3 +21,7 @@ Verified current: `CARE_TASK_SPECS.pond` exists and `careForFishPond` charges 50
 
 - FP-02 (Medium): bind a qualified worker before posting 500¢.
 - Now-fixed: care does change the pond trajectory; no duplicate charge path.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 7 — Daily chores (fish pond, rerun3)** is **fully functional** against current source. Live symbols for this path include `animal-enterprises.ts#pondWaterDeliveredL/#pondDroughtSeverity/#careForFishPond`, `community.ts#WATER_SETBACK_MIN_DISTANCE_M`, `fishProvisionalPrice`, `createFishHarvestWorkOrder`, `buildObservation`, `runTick`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

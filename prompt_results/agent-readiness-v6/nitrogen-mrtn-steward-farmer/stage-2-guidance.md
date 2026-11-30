@@ -17,3 +17,7 @@
 ## Complete trace
 
 `get_corn_mrtn_n_rate_band` (`observe.ts:678-852`) needs `previousCropId` (`stringArgAny(...,'previousCropId','previous_crop')`, `:686-690`) yet declares no `inputSchema`; the generated closed schema omits both keys. `get_soybean_nitrogen_guidance` is field-scoped and reachable. The read tool subtracts the latest valid nitrate credit from band bounds (`:793-800`), reports manure/legume/OM as `appliedToBand:false` (`:834-845`), while the work-order builder calls `authoritativeCreditedNRecommendation` (`registry-work-orders.ts:1104-1113`). `SOYBEAN_NITROGEN_CREDIT_BAND`/`ALFALFA_NITROGEN_CREDIT_BANDS` are unused. Findings: **V29-04 (High)**, V29-02 (Low), V29-03 (Low).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/soil.ts#runoffForField`. Historical stage analysis above is retained; no runtime probe was run.

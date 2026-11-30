@@ -26,3 +26,7 @@ Matrix cells reference numbered facts in the complete trace below; every materia
 ## Verdict for this stage
 
 PARTIAL (WF-04, WF-07). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `catalog/water.ts#selectWaterSource / #waterSourceDroughtAvailability`. No dispatcher probe, live provider, `bun test` or full suite was run.

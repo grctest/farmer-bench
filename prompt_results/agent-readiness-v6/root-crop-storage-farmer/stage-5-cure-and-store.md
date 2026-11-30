@@ -32,3 +32,7 @@ Partially functional: storage mechanics wired, but the protection setting that d
 ## Findings touching this stage
 
 - **F24-01 (High):** caller-declared/default `protected` clamp condition drives the Night loss multiplier without a protection-specific cost or structure.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays`. Historical stage analysis above is retained; no runtime probe was run.

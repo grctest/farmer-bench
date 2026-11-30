@@ -20,3 +20,7 @@ This is the core-loop blocker: the cut completes with no acreage/stem-rate deriv
 ## How to fix
 
 Add `flower_cut` operation with `stemCutRate`; derive hours in `labor-system.ts#createLaborSystem`/`#dailyLaborCycle`; reject `bookedHours <= 0`; bind `updateWorkerDay`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `F-01`. No runtime provider or full suite was run.

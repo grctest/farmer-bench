@@ -13,3 +13,7 @@ No open finding that offers ignore crop flowering — that prior gap is resolved
 ## How to fix
 
 No offer-generation fix required beyond F38-03 (stable identity).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: GDD-projected crop bloom windows; nectar fallback only without fields. Governing symbols re-verified in `src/`: `stageForStandGdd`, `normalizeCalibratedSpeciesId`, `driftExposureForPlacement`. Leading caveat: [Medium] contract acceptance relocates hives for free and offer IDs embed mutable GDD-derived days.

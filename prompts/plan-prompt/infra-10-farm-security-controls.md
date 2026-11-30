@@ -61,3 +61,14 @@ Keep scope focused on this one asset family and the loss path it governs. Do not
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/infra/farm-security-controls/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_PROTECTION_FACTOR` and `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor` are current asset/flood authorities.
+- Changed files: `src/farmbench/engine/farm-security.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/tools/registry/farm-security.ts`.
+- Verified present: `theftDeterrenceFactor` consumes the derived exposure and `get_security_status` publishes it; control purchase and patrol/investigation costs are live.
+- No finding was listed as resolved for this audit; F-S1 and F-S2 both reproduced and were not silently closed.
+- Remaining high-priority caveat: F-S1 duplicate control install is not refused and stacks coverage (bounded only by the 0.05 factor floor).
+- Further caveat: F-S2 no fixed-seed 365-day entity margin; `src/farmbench/engine/scoring.ts#computeNav` NAV treatment is source-verified but not economically evidenced.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

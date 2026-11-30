@@ -77,3 +77,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/agent-readiness-v6/flower-zone-specialist-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`.
+Changed files: `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/zone-fanout.ts`.
+Resolved since audit: ZO-05 resolved - `zone-observability.ts` exposes `cutCount`/`flowerGrade`/`vaseLifeDaysRemaining` and `buildZoneAlerts` emits a flower-specific line; also ZO-06 (`flower_cull`) and AUD-03.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (Medium) ZO-04 - zone tools are `realism_v1`-gated (README.md:14); under the recorded `standard` control the whole-field flower cycle is canonical, and `zoneStandPlanterParity` has no live caller.

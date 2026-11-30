@@ -201,6 +201,12 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
               state.clock,
             ),
             premiumPct: definition.premium_pct,
+            annualRecordRequirement: definition.annual_record_requirement,
+            expectedRecords: certificationExpectedRecords(
+              application,
+              definition,
+              state.clock,
+            ),
           },
         };
       },

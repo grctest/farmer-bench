@@ -23,3 +23,7 @@
 - **Settled/durable:** state unchanged on block; applications persist.
 - **Repeatable/economical:** a second settlement attempt stays blocked until release; no double post.
 - **Finding link:** M104-03.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: M104-03 resolved — pledge/lien notice ids use monotonic `sequence`. Current symbols: `reportGridOutage`, `generatorUsable`, `lienSaleGuard`, `credit_request_seq` notice ids, `settlePowerExport`. Historical stage analysis above is retained.

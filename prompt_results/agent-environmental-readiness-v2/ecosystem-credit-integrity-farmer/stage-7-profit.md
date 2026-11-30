@@ -17,3 +17,7 @@ Question: does a fixed-seed 365-day year reward real stewardship and punish pape
 ## How to fix
 
 Add a lens whose careful arm enrolls a real program and verifies with logged practice via `verifyEcosystemCreditsFromState`, whose neglect arm enrolls without evidence, reading `nav`/`cash`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Reward for real stewardship partly proven; counterfactual is a proxy (Medium). Open lens-level caveats: Medium Counterfactual uses a traceability proxy seam (see findings-and-fixes.md).

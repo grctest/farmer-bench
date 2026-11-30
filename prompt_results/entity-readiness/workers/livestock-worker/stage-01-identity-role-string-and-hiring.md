@@ -35,3 +35,7 @@ LW-01 (Low), LW-02 (Low). See `findings-and-fixes.md`.
 - Positive: `livestock` hire at 2800¢ with catalog → OK.
 - Negative: 2801¢ → `WAGE_OUT_OF_BAND`; without catalog 3200¢ currently accepted (LW-01).
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `LW-01`, `LW-02`. No runtime provider or full suite was run.

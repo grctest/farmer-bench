@@ -40,3 +40,7 @@ OPE-01 (Low), generic-reference caveat; OPE-02/OPE-03 resolved. See `findings-an
 - Positive (authorized operator): fixed-seed 365-day run pays wages once per night with correct overtime and stable NAV across year boundary.
 - Negative: uncertified spray or over-cap hours leave cash unchanged; missing cert does not mint/siphon cash.
 - Probe status: **not run**; no profitability claim.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. Open finding(s) carried here: `OPE-01`. No runtime provider or full suite was run.

@@ -13,3 +13,7 @@ Clamp `recoveredEmerged` to the stand target and assert the invariant in the cro
 
 ## Evidence
 [S] source-verified. No golden/reference artifact was regenerated [A].
+
+## Renewal (current source)
+
+Stage is functional with one boundary gap: `cropWeatherStress` (`crop-zones.ts:1491-1574`) feeds emerged population and `crustEmergenceFactor` into yield telemetry via `agronomy.ts`, and rolling recovery mutates the stand at `crop-operations.ts:1670-1705`. The `recoveredEmerged` formula (`:1690-1697`) still lacks an upper clamp — the sole remaining mechanics finding (F2).

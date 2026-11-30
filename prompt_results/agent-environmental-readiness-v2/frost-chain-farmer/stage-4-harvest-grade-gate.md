@@ -18,3 +18,7 @@ Frost before harvest must downgrade grade and price through a real gate at settl
 ## How to fix
 
 Pass `frostBufferC(field)` at both harvest call sites; add a frost grade band and report the factor.
+
+## Renewal (current source)
+
+Stage is partly functional: both harvest call sites now pass `protectedBufferC: frostBufferC(field)` (`registry-work-order-harvest.ts:461`, `registry-work-orders.ts:483`), resolving C-03, and override risk is priced (`crop-completion.ts:2116-2168`). Residual F3: frost is a value haircut with no grade band or `frostDamagePct` report.

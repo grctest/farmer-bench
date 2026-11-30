@@ -46,3 +46,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/compound-disaster-campaign-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/events.ts#activeHazardCount`, `src/farmbench/engine/events.ts#compoundLossFactor`, `src/farmbench/engine/events-breadth.ts#eventMagnitude`, `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`.
+- Relevant changed files: `src/farmbench/engine/events.ts`, `src/farmbench/engine/events-breadth.ts`, `src/farmbench/engine/weather-compound-disasters.ts`, `src/farmbench/engine/emergency-response.ts`.
+- Resolved since the matching audit: M5 and M6 are resolved via band interpolation and de-duplicated hazard counting; M2 replant pricing now has named seed/yield constants.
+- Remaining high-priority caveat: [High] the prompted wind→hail→flood→replant campaign still does not ship and `applyReplantFieldCompletion` has no caller.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/compound-disaster-campaign-farmer/findings-and-fixes.md`.

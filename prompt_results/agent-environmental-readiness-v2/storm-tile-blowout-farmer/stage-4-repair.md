@@ -19,3 +19,7 @@ Question: can the agent order repairs that restore capacity at a cost?
 ## How to fix
 
 Cancel open `repair_tile` work orders for the field inside the `repair_tile` mutation, or add a `lastRepairEventId` stamp checked in `applyTileRepairCompletion`. Restore `waterwayCondition` in `repairTileBlowout`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: `tools/registry/infrastructure.ts#repair_tile` (`:885-943`) refuses a `/NO_BLOWOUT` or insufficient-cash case, calls `repairTileBlowout`, posts a structures/cash ledger pair, and returns the restored coefficient. Governing symbols re-verified in `src/`: `blowoutProbabilityForField`, `runoffForField`. Leading caveat: [High] the profit lens prices soil fertility, direct repair can charge twice and repair never restores the waterway.

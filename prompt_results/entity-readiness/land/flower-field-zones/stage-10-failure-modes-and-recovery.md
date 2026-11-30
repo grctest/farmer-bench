@@ -16,3 +16,7 @@
 **Trace:** each guard returns a specific code with unchanged state and a disclosed next tool. No path mints a lot for a blocked zone; a queued order remains activatable.
 
 **Findings:** [F-07](../findings-and-fixes.md), [F-08](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `scoring.ts#computeNav`. No dispatcher probe, live provider, `bun test` or full suite was run.

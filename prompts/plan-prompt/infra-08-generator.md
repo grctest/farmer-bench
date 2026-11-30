@@ -83,3 +83,15 @@ Keep scope on the single `generator` asset and the service it provides. Audit ma
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/infrastructure/generator/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` and `#GENERATOR_REGISTRATION_FUEL_L` give registered generators a published 20 kW / 100 L basis.
+- Changed files: `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/infrastructure-service.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/tools/registry/infrastructure.ts`.
+- Resolved since audit: F-G1 — `src/farmbench/tools/registry/infrastructure.ts` calls `installGenerator` for a generator at `conditionPct:100`, closing the no-capacity/no-fuel and cash/NAV findings.
+- Resolved since audit: F-01/F-02/F-05 — construct work orders are `construct_infrastructure` bound by `assetId`, storm damage gets `assetIds` from `src/farmbench/engine/events.ts`, and `protect_flood_assets` accepts asset ids.
+- Resolved since audit: F-03 failed-asset field block discloses ids/kinds with `repair_infrastructure_asset` in `src/farmbench/engine/scheduler/index.ts`; repeat due notices are suppressed by `lastDueNoticeYearIndex`; NAV helpers agree.
+- Verified present: `generatorInfrastructureFactor`, `generatorUsable`, `powerAvailable` and `advancePowerNight` consume the registered capacity/fuel; notice enabling tools are honoured.
+- Remaining caveat: the infrastructure view has no `assets` array in `src/farmbench/engine/observe-views.ts`; no fixed-seed generator economics evidence.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

@@ -18,3 +18,7 @@
 ## How to fix
 
 - Add a lens spec with a careful arm calling `hold_produce` at safe midpoints and a control arm at warm/dry readings; assert NAV/cash ordering and a premium-grade gate difference (R-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Decayed grade reaches price; grade-discount coverage (Low) and no lens (Medium) remain open.

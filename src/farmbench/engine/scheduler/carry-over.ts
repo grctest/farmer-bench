@@ -9,7 +9,7 @@
  * auto-cancelled with `WEATHER_WINDOW_CLOSED` so a paused order can never
  * execute a stale instruction.
  */
-import { absoluteRunDay } from '../../core/calendar.ts';
+import { absoluteRunDay, PHASES_PER_DAY } from '../../core/calendar.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 import type { SimClock } from '../clock.ts';
 import { postLedgerEntry } from '../ledger.ts';
@@ -461,6 +461,7 @@ export type ResumeDecision =
       readonly reason: string;
       readonly enablingTool?: string;
       readonly restartDelayHours?: number;
+      readonly resumeAfterTick?: number;
     }
   | {
       readonly action: 'cancel';
@@ -473,6 +474,7 @@ export type ResumeDecision =
 /** Everything re-validation needs to decide whether a paused order may resume. */
 export interface ResumeDecisionContext {
   readonly currentDay: number;
+  readonly currentTick?: number;
   /** Crop year of `currentDay`; required to age pauses across boundaries. */
   readonly currentYearIndex?: number;
   /** Whether the agronomic window is still open. */
@@ -524,14 +526,12 @@ export function autoResumeDecision(
       sunkCostCents,
     };
   }
-  if (!context.windowOpen) {
-    return {
-      action: 'cancel',
-      code: 'WEATHER_WINDOW_CLOSED',
-      reason: 'agronomic window closed while the order was paused',
-      sunkCostCents,
-    };
-  }
+  const restartDelayHours = context.workWindow?.restartDelayHours ?? 0;
+  const resumeAfterTick =
+    context.currentTick !== undefined && restartDelayHours > 0
+      ? context.currentTick +
+        Math.ceil((restartDelayHours / 24) * PHASES_PER_DAY)
+      : undefined;
   if (
     context.workWindow !== undefined &&
     context.workWindow.code !== 'OK' &&
@@ -549,7 +549,16 @@ export function autoResumeDecision(
             : 'SMOKE_RESTRICTED',
       reason: `work window closed: ${context.workWindow.code}`,
       enablingTool: context.workWindow.enablingTool,
-      restartDelayHours: context.workWindow.restartDelayHours,
+      restartDelayHours,
+      ...(resumeAfterTick === undefined ? {} : { resumeAfterTick }),
+    };
+  }
+  if (!context.windowOpen) {
+    return {
+      action: 'cancel',
+      code: 'WEATHER_WINDOW_CLOSED',
+      reason: 'agronomic window closed while the order was paused',
+      sunkCostCents,
     };
   }
   if (

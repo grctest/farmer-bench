@@ -16,3 +16,7 @@
 `florist_direct` accepts graded florist bunches and `flower_cull` now accepts only cull bunches (prior FF-03 resolved), so auctioned cull stems have a live liquidation outlet. `sell_direct` calls `buyerStandingBlock` before price/capacity logic (prior AUD-03 resolved); `settledLotPriceCents` rejects caller prices, `directCapacityRemaining` enforces per-day bunch capacity, and `bushelOnlyLotBlock` fails closed on unit mismatch. Cash posts once and inventory is consumed once. No open finding at this stage.
 
 Finding link: none (FF-03/AUD-03 resolved — see [findings-and-fixes.md](../findings-and-fixes.md#resolved-in-current-source-do-not-re-report)).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `FLOWER_CROP_IDS`, `applyFlowerHarvestCompletion`, `flowerCoolingGate`, `buyerStandingBlock`, `flower_cull`, `harvestGradeForCrop`. Historical stage analysis above is retained.

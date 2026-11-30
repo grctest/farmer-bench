@@ -1,8 +1,12 @@
 # Laying hen (`layer`) — agentic readiness re-audit (current source, 2026-11-28)
 
-**Overall verdict: Partially functional.** Technical support is broad and mostly live; economic viability is **not verifiable** from a source-only audit.
+**Overall verdict: Partially functional.** Technical support is broad and live, including a natural poultry HPAI draw under the `realism_v1` ruleset; remaining gaps are one observation row, a market-weight documentation mismatch, and an advisory mortality helper. Economic viability is not verifiable from a source-only audit.
 
 **Recorded context** — Seed: none pinned (no fixed-seed public-dispatcher probe authorized → runtime **not re-probed**). Ruleset: shipped catalog/animals + calibration registry; no live model provider. Opening scenario: empty farm, 60-hen starter (prompt scenario convention, not a catalog field), coop with range, layer-ration, 21-day incubator; 4 ticks/day, 365-day horizon. Evidence: **source-verified** by direct reads; no `runtime-probed` claims. No `bun test`, `lat check` or check chain was run.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Partially functional**. 3 finding(s) remain open; 4 previously reported finding(s) are resolved. See `findings-and-fixes.md` for exact closing symbols.
 
 ## Stage index
 
@@ -21,4 +25,7 @@
 | 11 Death/disease | `stage-11-death-disposal-disease-failure.md` | Mostly (L-F1) |
 | 12 Profit/invariants/repeat | `stage-12-profit-invariants-repeatability.md` | Technical only |
 
-Current findings: `findings-and-fixes.md` (L-F1 High; L-F2/L-F3 Medium; L-F4/L-F5 Low). Method/limits: `verification.md`. Now-fixed items are listed at the end of `findings-and-fixes.md`.
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
+
+
+Renewal 2026-11-30: 3 open finding(s); 4 resolved since the prior audit. See `findings-and-fixes.md` and `verification.md`.

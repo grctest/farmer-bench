@@ -35,3 +35,7 @@ Source-first re-audit of the single `market_analyst` provider. Design intent fro
 ## Runtime and economics
 
 No dispatcher probe was authorized or run. The 50,000¢ fee posts once from state; the 100 bps cap bounds any advice-led price change. A fixed-seed season A/B is required to establish economic viability, which remains **Not verifiable**.
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_ENABLING_TOOL`. The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Partially functional** — MA-01 (basis/HTA/options/supply-shock/buyer-reputation advice cannot change settlement) remains High.

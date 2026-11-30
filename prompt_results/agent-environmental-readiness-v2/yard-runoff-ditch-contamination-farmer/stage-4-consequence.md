@@ -11,3 +11,7 @@ No contamination event or neighbour complaint follows from the computed share; t
 ## Verdict
 
 **Broken.** The share is computed then discarded at the Night seam; the complaint machinery is available but unreachable from yard runoff. See Y-F1/Y-F2.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: No contamination/complaint can fire from the hardcoded Night caller (High); manure complaint path is live.

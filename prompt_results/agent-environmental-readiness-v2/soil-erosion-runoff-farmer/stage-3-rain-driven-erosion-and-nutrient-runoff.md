@@ -13,3 +13,7 @@ Call the field-aware sediment seam in `agronomy.ts` and the shared runoff seam i
 
 ## Evidence
 [S] source-verified, [R] runtime-probed (tool/observation mismatch). `lat.md/land-water#Drainage` documents the intended seam.
+
+## Renewal (current source)
+
+Stage is fully functional: settlement calls `waterwaySedimentLossForField` (`agronomy.ts:1069`) so maintained waterways reduce settled sediment, and `runoffForField` gives the tool the same number as settlement. Both former settlement/observation gaps are resolved.

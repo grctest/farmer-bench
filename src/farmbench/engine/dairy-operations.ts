@@ -253,6 +253,31 @@ export function coolerForHerd(herd: {
   };
 }
 
+/**
+ * Head-weighted bulk-tank temperature across the herds drawing one lot. The
+ * value is deliberately unclamped: a warm herd cannot be hidden by capping the
+ * average at the safe threshold, which would make the TEMPERATURE sale block
+ * unreachable.
+ */
+export function headWeightedTankTempC(
+  herds: readonly { readonly head?: number; readonly tankTempC?: number }[],
+  fallbackC: number = TANK_TEMP_TARGET_C,
+): number {
+  let weighted = 0;
+  let headTotal = 0;
+  for (const herd of herds) {
+    const head = Math.max(1, Math.floor(herd.head ?? 0));
+    const temp = Number.isFinite(herd.tankTempC)
+      ? (herd.tankTempC as number)
+      : fallbackC;
+    weighted += temp * head;
+    headTotal += head;
+  }
+  return headTotal > 0
+    ? Math.round((weighted / headTotal) * 10) / 10
+    : fallbackC;
+}
+
 /** Published capacity of one bulk milk tank, in litres. */
 export const BULK_TANK_CAPACITY_L = 2000;
 
@@ -564,13 +589,14 @@ export const MILK_REFERENCE_FAT_PCT = 3.5;
 /** Shared milk reference protein pct constant used across dairy operations calculations. */
 export const MILK_REFERENCE_PROTEIN_PCT = 3.0;
 
-/** Component discount tiers for somatic cell count (cells/mL). */
+/** SCC discount factor, delegated to the single calibrated settlement table. */
 export function milkSccDiscountFactor(scc: number): number {
   if (!Number.isFinite(scc) || scc < 0) return 0;
-  if (scc <= 200) return 1;
-  if (scc <= 400) return Math.max(0, 1 - (scc - 200) / 1000);
-  if (scc <= 1000) return Math.max(0, 1 - (scc - 400) / 2000);
-  return 0;
+  return milkSettlementMultiplier({
+    fatPct: MILK_REFERENCE_FAT_PCT,
+    proteinPct: MILK_REFERENCE_PROTEIN_PCT,
+    scc,
+  }).sccDiscount;
 }
 
 /** Derived fat/protein percentages from stage of lactation and udder health. */

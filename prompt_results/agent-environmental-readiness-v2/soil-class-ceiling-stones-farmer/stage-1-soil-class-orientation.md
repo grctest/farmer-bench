@@ -13,3 +13,7 @@ Add `soilClassMultiplier`, `evidenceStatus` and review state to `FieldObservatio
 
 ## Evidence
 [S] source-verified, [R] runtime-probed.
+
+## Renewal (current source)
+
+Stage is fully functional: `observe-views.ts:1572-1575` now publishes `soilClassMultiplier` and `evidenceStatus:'provisional'` beside `soilClass`, and `get_soil_report` carries the ceiling provenance (`tools/registry/observe.ts:1030-1034`). The former bare-class finding is resolved.

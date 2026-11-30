@@ -1,72 +1,58 @@
-# Findings and fixes — Pumpkins (`pumpkin`)
+# Findings and fixes — Pumpkins (`pumpkin`) (renewed analysis, 2026-11-30 current-source trace)
 
-Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated repository file, not runtime proof; **historical** = prior-audit pointer only; **runtime-probed** = fixed-seed dispatcher probe (none were run). No runtime success is claimed.
 
-Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
+## Remaining findings (current source)
 
-Current finding count: **4** (resolved findings are listed separately and are not counted).
+### F-PUMP-02 — `CONTRACT_GATED_CROPS` is a price fallback, not a hard sale prerequisite (High)
 
-## Ranked findings (current)
+**Evidence (source-verified).** `timing-curves.ts#CONTRACT_GATED_CROPS:1037` aliases `CONTRACT_DISCOUNTED_CROPS:1012` and `contractSettlementMode:1048` returns `spot_fallback` with the explicit 'no hard no-sale gate' comment (:1041); pumpkin is a member.
 
-### F-PUMP-02 — High: CONTRACT_GATED_CROPS is a price fallback, not a hard sale prerequisite
+**Exact fix.** Add a fail-closed sale gate keyed on signed-buyer state in `market-sale-paths.ts#settledLotPriceCents`, or document priced-fallback semantics.
 
-**Status**: Current. **Evidence class**: source-verified.
+**Positive regression scenario.** A contracted pumpkin lot earns the full band.
 
-**Evidence**: `timing-curves.ts#CONTRACT_GATED_CROPS` aliases `CONTRACT_DISCOUNTED_CROPS` (`:991-1016`); the source comment explicitly says 'no hard no-sale gate' (`:984-989`) and `contractSettlementMode:1027-1033` returns `'spot_fallback'`. Pumpkin is a member and is consumed at harvest (`crop-completion-harvest.ts:656-662`). The prompt asserts a signed buyer is a prerequisite.
+**Negative regression scenario.** An uncontracted lot takes the 0.8x fallback and cannot earn the premium.
 
-**Fix**: If a hard prerequisite is intended, add a fail-closed sale gate keyed on signed-buyer state in `market-sale-paths.ts#settledLotPriceCents`; otherwise document priced-fallback semantics.
+### F-PUMP-01 — Soil-temperature gate is 12 C, not the prompt/design 10 C (Medium)
 
-**Positive regression scenario**: A contracted pumpkin lot earns the full band.
+**Evidence (source-verified).** `timing-curves.ts#PLANTING_SLOPES.pumpkin:125-131` has `minSoilTempC: 12`, while `pumpkin.json#gdd.base_c = 10`; `tools/work-order-planning.ts` registers 12 C as the calibrated gate.
 
-**Negative regression scenario**: An uncontracted lot takes the 0.8x fallback and cannot earn the premium.
+**Exact fix.** If 10 C is intended set `PLANTING_SLOPES.pumpkin.minSoilTempC` to 10; otherwise correct the prompt/design.
 
-### F-PUMP-01 — Medium: Soil-temperature gate is 12 C, not the prompt/design 10 C
+**Positive regression scenario.** A 10.5 C seedbed passes for pumpkins.
 
-**Status**: Current. **Evidence class**: source-verified.
+**Negative regression scenario.** A 7 C seedbed is refused.
 
-**Evidence**: `timing-curves.ts#PLANTING_SLOPES.pumpkin.minSoilTempC=12` (`:118-125`) while `crops/pumpkin.json#gdd.base_c=10`; `tools/work-order-planning.ts:222-225` explicitly registers 12 C as the calibrated warm-cucbit gate and states the 10 C prompt figure is not the published gate. Pumpkin has no calibrated group (`timing-curves.ts:390-401`).
+### F-PUMP-03 — Pollination effect is catalog `strong`, not `fs25_boosted` (Low)
 
-**Fix**: If the 10 C design figure is intended, set `PLANTING_SLOPES.pumpkin.minSoilTempC` to 10; otherwise keep 12 C and correct the prompt/design doc.
+**Evidence (source-verified).** `pumpkin.json:71#pollination_effect = 'strong'`; `bees.ts:500` maps `strong` with a live caller at `crop-completion-harvest.ts`. **source-verified** historical premise drift.
 
-**Positive regression scenario**: A 10.5 C seedbed passes for pumpkins.
+**Exact fix.** Update the prompt/design to cite `strong`; no code fix needed.
 
-**Negative regression scenario**: A 7 C seedbed is refused.
+**Positive regression scenario.** A 1 hive/ac placement maximises fruit set.
 
-### F-PUMP-03 — Low: Pollination effect is catalog 'strong', not fs25_boosted as the prompt states
+**Negative regression scenario.** Removing hives cuts realised yield.
 
-**Status**: Current. **Evidence class**: source-verified.
+### F-PUMP-04 — No runtime proof of hand-harvest labour binding or chilling regrade (Low)
 
-**Evidence**: `crops/pumpkin.json#pollination_effect='strong'` (`:71`); `bees.ts#POLLINATION_EFFECT_SENSITIVITY.strong=1` (`:500`) and `CROP_POLLINATION.pumpkin=[1,1]` (`:515`), with a live caller at `crop-completion-harvest.ts:1004`. Historical premise drift.
+**Evidence (source-verified).** Crew-bound hand harvest is live (`registry-work-order-harvest.ts:485-550`, `handHarvestLabourRequirementForCrop`) and produce grades exist; no dispatcher probe confirmed the chilling curve.
 
-**Fix**: Update the prompt/design to cite 'strong'; no code fix needed.
+**Exact fix.** Run an authorised fixed-seed playthrough and assert the chilling regrade outcome.
 
-**Positive regression scenario**: A 1 hive/ac placement maximises fruit set.
+**Positive regression scenario.** A chilled lot grades 'chilled' and earns less.
 
-**Negative regression scenario**: Removing hives cuts realised yield.
+**Negative regression scenario.** A held-past-14-day lot grades 'rotted'.
 
-### F-PUMP-04 — Low: No runtime proof of hand-harvest labour binding or 7-14 day chilling curve
+## Resolved since the prior audit
 
-**Status**: Current. **Evidence class**: source-verified.
+- **Advisory legacy stress helper — Legacy helper assumed authoritative** — closed by `engine/agronomy.ts#waterStressKyDiagnostics:166`. Live in observation/view/tool paths.
 
-**Evidence**: Crew-bound hand harvest is live: `tools/registry-work-order-harvest.ts:485-550` requires a qualified crew via `handHarvestLabourRequirementForCrop` (`engine/scheduler/capacity.ts:90`), returning `HAND_HARVEST_CREW_REQUIRED`; produce grades immature/chilled/rotted exist in `grade-discounts.ts` and holding handling in `grain-handling.json`. No dispatcher probe confirmed the 10 C chilling injury or holding-life regrade.
+## Re-verified as functional (no open finding)
 
-**Fix**: Run an authorised fixed-seed playthrough and assert the stated unit/binding/regrade outcome.
+- Caller-controlled sale pricing stays fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (sell-spot:563, market-channels:944, markets-specialty:1300, logistics:1629, markets:632, engine/markets:767). **source-verified**.
+- Proposed work orders bind or queue before seed consumption (`registry-work-order-activation.ts`, `isBoundWorkOrder`). **source-verified**.
+- `timing-curves.ts#MULCH_BONUS_CROPS` (1087-1095) is consumed at harvest (`crop-completion.ts`). **source-verified**.
+- `tick.ts#runTick` → `state/invariants.ts#assertStateInvariants` and `scoreFarmRun` persist lots/receivables/NAV across ticks and the year boundary. **source-verified**.
 
-**Positive regression scenario**: A chilled lot grades 'chilled' and earns less.
-
-**Negative regression scenario**: A held-past-14-day lot grades 'rotted'.
-
-## Now-fixed / resolved (no longer reproduce)
-
-None from the prior audit remain unresolved; see the items below.
-
-## Now-fixed items (verified against current source)
-
-- Earlier caller-controlled sale pricing is fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, markets.ts:612, logistics.ts:1627).
-- Proposed-order seed charging with no bound machine/operator is fixed: work orders bind or queue via `registry-work-order-activation.ts` and `isBoundWorkOrder` gates seed consumption.
-- The fruit/produce profile is modelled explicitly (80-85% ideal holding moisture, 10-13 C / 70-75% RH, no test weight) in `grain-handling.json`.
-- The strongest pollination response is implemented under catalog flag `strong` with a live caller (`bees.ts:500,515`, `crop-completion-harvest.ts:1004`).
-- `fresh_pumpkin` specialty programme and produce grades immature/chilled/rotted are live (`specialty-contracts.ts:825`, `grade-discounts.ts`).
-- Hand harvest is a real crew-bound work order (`tools/registry-work-order-harvest.ts:485-550`), not a free action.
-
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

@@ -249,6 +249,7 @@ export const SPECIALTY_FOR_OPERATION: Partial<
   mow_forage: 'machine_operator',
   rake_forage: 'machine_operator',
   bale_forage: 'machine_operator',
+  cut_flowers: 'flower_cutter',
   irrigate_run: 'machine_operator',
   construct: 'machine_operator',
   milking: 'milker',

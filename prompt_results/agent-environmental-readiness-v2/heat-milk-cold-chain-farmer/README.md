@@ -1,10 +1,10 @@
-# heat-milk cold-chain farmer — audit index (re-run)
+# heat-milk cold-chain farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 **Lens:** Ambient heat warms bulk tanks and forces milk dumps, cutting saleable milk and quality; protection is the whole edge.
 
-**Verdict:** Ambient wiring, graded dumping and settlement are live. No tool ends a cooler failure and `get_herd_status` reports a binary dump share. 5 open findings (2 medium, 3 low); three prior items resolved.
+**Verdict:** Renewed 2026-11-30: ambient wiring, graded dumping and settlement stay live; WARM_TANK dead code, the cold-chain counterfactual and the alert enabling tool are resolved. **5 findings remain (2 Medium, 3 Low)**: no cooler-failure repair, binary status dump share, all-or-nothing service, unsignposted dump rejection, undocumented grade/dump split.
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
+Renewed 2026-11-30 by current-source trace. Findings were re-checked against current `src/` and only those still reproducing are listed as open; closed items are recorded in `findings-and-fixes.md`.
 
 ## Evidence legend
 
@@ -12,7 +12,7 @@ Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliv
 - `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
 - `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this renewal.
 
 ## Stage map
 

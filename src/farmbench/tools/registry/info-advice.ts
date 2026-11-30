@@ -30,6 +30,7 @@ import {
   adviceSubscriptionMultiplier,
   advisedLagDays,
   advisedVisitCostCents,
+  SUBSCRIPTION_CATALOG,
 } from '../../engine/info-subscriptions.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -384,6 +385,30 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               sources,
               adviceReads: activeAdviceReads(info.adviceReads, current),
               alerts: adviceAlerts(info.adviceReads, current),
+              ...(() => {
+                const expiredIds = (info.subscriptionRecords ?? [])
+                  .filter(
+                    (record) =>
+                      !infoNotExpired(
+                        {
+                          expiresYearIndex: record.expiresYearIndex,
+                          expiresDay: record.expiresDay,
+                        },
+                        current,
+                      ),
+                  )
+                  .map((record) => record.subscriptionId);
+                const renewalOfferId = SUBSCRIPTION_CATALOG.find((offer) =>
+                  expiredIds.includes(offer.id),
+                )?.id;
+                return renewalOfferId === undefined
+                  ? {}
+                  : {
+                      expiredSubscriptionIds: expiredIds,
+                      inactiveOfferId: renewalOfferId,
+                      enablingTool: 'subscribe',
+                    };
+              })(),
               enablingTool: 'get_advice',
             },
           };
@@ -499,6 +524,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               accuracy: source.accuracy,
               fidelity: fidelityMultiplier,
               machines: catalogMachines,
+              seed: adviceReadId({ seed, current, sourceId: source.id, topic }),
             })
           : null;
         const stalenessMultiplier = 1 + lagDays * 0.15;
@@ -636,6 +662,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             // is explicitly provisional and never a decision input. Only the
             // signal delivered on its due day can move a sale.
             decisionUsable: false,
+            advisoryOnly: topic !== 'price',
             ...(pending === null
               ? {}
               : {
@@ -658,6 +685,21 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               ? {}
               : { recommendation, enablingTool: 'buy_machine' }),
             observationFidelity: Math.round(fidelityMultiplier * 1000) / 1000,
+            marketSensorMultiplier: Math.round(sensorMultiplier * 1000) / 1000,
+            ...(topic === 'price'
+              ? {
+                  errorBandBeforeSensor: adviceObservation(
+                    source.id,
+                    truth,
+                    noise,
+                    Math.max(
+                      0.15,
+                      Math.min(1, fidelityMultiplier / sensorMultiplier),
+                    ),
+                  ).errorBand,
+                  errorBandAfterSensor: observation.errorBand,
+                }
+              : {}),
             ...(grounded?.subjectId === undefined
               ? {}
               : { subjectId: grounded.subjectId }),

@@ -79,3 +79,14 @@ Keep scope on the single `crop insurance policy` instrument and its cash flows. 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/finance/crop-insurance-policy/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy` is the live settlement pricer for policy indemnity.
+- Changed files: `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/engine/finance/insurance-night.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/tools/registry/insurance.ts`.
+- No audit finding is resolved: CI-01 through CI-04 all reproduced at audit time and were re-checked here.
+- Verified present in current source: catalog-bound premium/coverage, live indemnity, fraud notice, appeal/denial, premium billing, covenant/lien gates and balanced ledger.
+- Remaining high-priority caveat: CI-01 prompt deadlines 15/137/200 are legacy fallbacks; the live tool publishes 74/196/227.
+- Further caveats: CI-02 fraud fine skipped when cash is short; CI-03 economics not evidenced; CI-04 adjuster standing-neutral.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

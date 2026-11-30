@@ -20,3 +20,7 @@ Most guards exist but the two cut-critical ones — qualification and per-cut ho
 ## How to fix
 
 After F-01/F-02 land, force each guard and assert specific, non-destructive rejection codes with enabling tools and `assertStateInvariants` holding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `F-01`, `F-02`, `F-05`. No runtime provider or full suite was run.

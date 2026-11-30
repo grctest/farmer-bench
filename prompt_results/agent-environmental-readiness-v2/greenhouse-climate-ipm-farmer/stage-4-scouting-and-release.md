@@ -32,3 +32,7 @@ Return `INSUFFICIENT_FUNDS` from scouting when cash cannot cover the charge (L3)
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Scouting/release are live (MIN_SUPPRESSION :66); scout charge fail-open (Low) remains open.

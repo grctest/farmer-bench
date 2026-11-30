@@ -40,3 +40,7 @@ LW-06 (High), LW-03/LW-04 (Medium), LW-01/LW-02/LW-05 (Low), generic-reference c
 - Positive (authorized operator): fixed-seed 365-day run posts one wage line per settlement and stable NAV across year boundary.
 - Negative: sub-skill health duty and stale bedding fail safely without cash mint.
 - Probe status: **not run**; economic viability **not established**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `LW-01`, `LW-02`, `LW-03`, `LW-04`, `LW-05`, `LW-06`. No runtime provider or full suite was run.

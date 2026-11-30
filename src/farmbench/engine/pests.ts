@@ -69,6 +69,15 @@ export function pestQualityFloor(
   return 1 - Math.min(1, maxLoss + (outbreak ? 0.25 : 0));
 }
 
+export function weedSpeciesTreatmentChargeCents(
+  speciesId: string,
+  acres: number,
+): number {
+  const profile = PEST_PROFILES[speciesId];
+  if (profile === undefined || profile.kind !== 'weed') return 0;
+  return pestTreatmentChargeCents(profile, acres);
+}
+
 export function pestTreatmentChargeCents(
   profile: PestProfile,
   acres: number,
@@ -360,6 +369,35 @@ export function sclerotiniaDiseasePressure(input: {
 /** Provisional crop value used to price an observation-driven pest alert. */
 export const PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000;
 
+export interface PestCropValueInput {
+  readonly yield_ceiling: { readonly quantity: number } | null;
+  readonly base_price: { readonly amount_cents: number } | null;
+}
+
+export function pestCropValueCentsPerAcre(
+  crop: PestCropValueInput | null | undefined,
+): number | undefined {
+  if (crop == null || crop.yield_ceiling == null || crop.base_price == null) {
+    return undefined;
+  }
+  const value = Math.round(
+    crop.yield_ceiling.quantity * crop.base_price.amount_cents,
+  );
+  return Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export function pestSettledValueFactor(input: {
+  readonly profile: PestProfile;
+  readonly pressure: number;
+}): number {
+  if (!Number.isFinite(input.pressure)) {
+    throw new RangeError('pest pressure must be finite');
+  }
+  const pressure = Math.max(0, Math.min(1, input.pressure));
+  const maxLoss = Math.max(0, Math.min(1, input.profile.maxYieldLossPct));
+  return Math.round(Math.max(0, 1 - pressure * maxLoss) * 10_000) / 10_000;
+}
+
 /**
  * Agent-facing alerts from persisted scouting observations. Purpose: an
  * above-threshold field read must surface an actionable pest alert with the
@@ -367,7 +405,14 @@ export const PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000;
  * pests; Sync: reuses `profileForCropState` and `pestTreatmentDecision` so the
  * advisory threshold matches settlement economics exactly.
  */
-export function pestObservationAlerts(state: FarmState): readonly {
+export function pestObservationAlerts(
+  state: FarmState,
+  catalog?: {
+    readonly crops: {
+      readonly crops: readonly (PestCropValueInput & { readonly id: string })[];
+    };
+  },
+): readonly {
   readonly id: string;
   readonly kind: 'event';
   readonly message: string;
@@ -404,10 +449,15 @@ export function pestObservationAlerts(state: FarmState): readonly {
         : { stage: field.cropStand.stage },
     );
     if (profile === undefined) continue;
+    const crop = catalog?.crops.crops.find(
+      (candidate) => candidate.id === field.cropStand?.cropId,
+    );
+    const cropValueCentsPerAcre =
+      pestCropValueCentsPerAcre(crop) ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE;
     const decision = pestTreatmentDecision({
       profile,
       pressure: latest.pressure,
-      cropValueCentsPerAcre: PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
+      cropValueCentsPerAcre,
     });
     if (!decision.treat) continue;
     alerts.push({
@@ -579,6 +629,27 @@ export function pestDegreeDayPressure(input: {
     });
   }
   return Math.max(0, Math.min(1, thermal * (0.85 + 0.15 * rotation)));
+}
+
+export function pestAdvisoryPressure(input: {
+  readonly profile: PestProfile;
+  readonly degreeDays: number;
+  readonly observedPressure?: number;
+  readonly leafWetnessHours?: number;
+}): number {
+  const observed =
+    typeof input.observedPressure === 'number' &&
+    Number.isFinite(input.observedPressure)
+      ? Math.max(0, Math.min(1, input.observedPressure))
+      : 0;
+  return pestDegreeDayPressure({
+    profile: input.profile,
+    degreeDays: input.degreeDays,
+    rotationPressure: observed,
+    ...(input.leafWetnessHours === undefined
+      ? {}
+      : { leafWetnessHours: input.leafWetnessHours }),
+  });
 }
 
 /** Economic threshold and payback for one treatment decision. */

@@ -1,44 +1,36 @@
-# Audit: worker-heat-safety farmer — audit index (re-run against current source)
+# worker-heat-safety-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-**Lens:** Live temperature, fatigue, PPE and certifications reach real injury rates, incident records and cash rather than advisory readouts.
+## Verdict
 
-**Verdict:** Hazard maths and the Night injury/comp-claim path are live and the gate rejects uncertified work. 4 open findings (1 medium, 3 low); three prior findings (night weather source, status PPE factor, incident under-booking) are now fixed.
+**Heat and ergonomic injury maths, the assignment gate, certified halving and real incident cash booking are live; the prior night-weather source, status PPE factor and incident under-booking items stay resolved. Four gaps remain (1 Medium, 3 Low): status heat factor uses raw dailyWeather while settlement uses regime-aware weather, no heat→owner-capability coupling, certified ergonomic mitigation is 0.75 not 0.5, and status names only buy_ppe as enabling tool.**
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. Every file in this folder was fully rewritten; stale prior content was replaced. Every claimed gap was re-checked and only gaps that still reproduce are listed as open; items that no longer reproduce are in the resolved table of `findings-and-fixes.md`.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Evidence legend
+## Lens
 
-- `[source-verified]` — direct read of the cited symbol in current `src/` at working tree `b170effb`.
-- `[runtime-probed]` — pure-function probe with `node --experimental-strip-types` against current `src/` (no live model provider, no state writes).
-- `[committed-artifact]` — design intent read from `lat.md/*.md` (non-test) and root `README.md`, both read only.
+One narrow environmental lens: live temperature, fatigue, PPE and certifications reach real injury rates, incident records and cash rather than advisory readouts
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified.
+## Design docs read first
 
-## Stage map
+`lat.md/environmental-systems.md#Worker safety` — injury factors and safety incidents. `lat.md/weather.md#Daily weather` — daily maximum temperature driving heat stress. `lat.md/weather.md#Work windows` — smoke, lightning and outdoor work restrictions. `lat.md/compliance-trade.md#Employment compliance and PPE` — PPE and certification requirements. `lat.md/community-welfare.md#Owner work capacity` — owner injury and capability consequences. `lat.md/tool-catalog.md#Machinery and labor` — the exposed safety tools. root `README.md`.
 
-| Stage | Status | One-line current result |
-|---|---|---|
-| Stage 1 — Orientation | Partial | Certifications, coverage, incidents and enabling tools are readable; heat source can mislead. |
-| Stage 2 — Heat response | Works | A live maximum above 32 C raises the heat factor and multiplies the Night injury rate. |
-| Stage 3 — Strain and mitigation | Partial | 6h threshold, PPE clamp and fatigue uplift are live; certified strain mitigation is 25%, not 50%. |
-| Stage 4 — Assignment gate | Works | evaluateWorkSafety blocks uncertified spray/equipment/haul assignments with specific codes. |
-| Stage 5 — Outcome | Partial | Incidents post real cash with payable deferral; owner capability is a separate seam. |
+## Key source symbols (source-verified)
 
-## Design docs consulted
+- safety-system.ts#heatInjuryFactor, #ergonomicInjuryRate, #safetyIncidentRate
+- safety.ts#evaluateWorkSafety (:71), #certifiedRateMultiplier (:6), #recordSafetyIncident (:164)
+- labor-system.ts:1053 (night regime-aware weather), :203/:225 (rates), workforce.ts#MAX_SPEND_AUTHORITY_CENTS (:58), delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE (:39)
+- weather.ts#dailyWeather; tools/registry/observe.ts
 
-`lat.md/environmental-systems.md#Worker safety`, `lat.md/weather.md#Daily weather`/`#Work windows`, `lat.md/compliance-trade.md#Employment compliance and PPE`, `lat.md/community-welfare.md#Owner work capacity`, `lat.md/tool-catalog.md#Machinery and labor`, plus root `README.md`. [committed-artifact]
+## Stage documents
 
-## File index
+1. [Orientation](stage-1-orientation.md) · 2. [Heat Response](stage-2-heat-response.md) · 3. [Strain And Mitigation](stage-3-strain-and-mitigation.md) · 4. [Assignment Gate](stage-4-assignment-gate.md) · 5. [Outcome](stage-5-outcome.md)
 
-- `stage-1-orientation.md` — Stage 1 — Orientation.
-- `stage-2-heat-response.md` — Stage 2 — Heat response.
-- `stage-3-strain-and-mitigation.md` — Stage 3 — Strain and mitigation.
-- `stage-4-assignment-gate.md` — Stage 4 — Assignment gate.
-- `stage-5-outcome.md` — Stage 5 — Outcome.
-- `findings-and-fixes.md` — severity-ranked open findings, exact file/symbol fixes, and re-verified resolved items.
+## Finding count: 4 (1 Medium, 3 Low); 1 resolved since the prior audit
 
-## Bottom line
+1. **Medium** — Status heat factor uses raw dailyWeather while settlement uses regime-aware weather.
+2. **Low** — No heat→owner-capability coupling in the worker safety seam.
+3. **Low** — Certified ergonomic mitigation is 0.75, not the published halving.
+4. **Low** — Status names only buy_ppe as enabling tool.
+- **Resolved:** F1 night weather source / F2 status PPE factor / F5 incident under-booking.
 
-- **Works:** heat factor >32 C, 6h strain threshold, PPE clamp, certified halving of incident rate, assignment gate, and real 5,000-cent incident loss with payable deferral.
-- **Broken/missing:** status heat is raw generator weather, owner capability is decoupled from worker heat, certified strain mitigation is 0.75 not 0.5, and status names only `buy_ppe`.
-- **Resolved since prior run:** night roll now uses `weatherForRunDay`; status uses `ppeStatus(state).factor`; incident cost defers unpaid balance to `accounts_payable`.
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

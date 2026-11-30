@@ -17,3 +17,7 @@
 ## How to fix
 
 - Pass `frostPocketOffsetForProfile(profile)` as `protectedBufferC` in both harvest-gate callers so the gate agrees with the stand-risk floor.
+
+## Renewal (current source)
+
+Stage is fully functional: both harvest callers now pass `protectedBufferC: frostBufferC(field)` and return `FROST_RISK` with an enabling tool (`registry-work-orders.ts:483`, `registry-work-order-harvest.ts:461`), resolving M4. `frostPocketOffsetForProfile` still drives stand risk (`agronomy-field-weather.ts:104`).

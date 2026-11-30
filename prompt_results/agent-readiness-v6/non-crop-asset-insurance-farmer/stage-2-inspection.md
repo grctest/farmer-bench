@@ -30,3 +30,7 @@
 ## Finding
 
 - **INS-02 (High):** wire `underwriterInspection` into policy purchase/renewal with an `enablingTool` (e.g. `run_underwriter_inspection`) and apply its uplift/exclusions to the quote. Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: INS-02 open — `underwriterInspection` has no live caller. Current symbols: `claimNoticeMet`, `noticedLossDay`, `underwriterInspection` (0 callers), `indemnityCentsFromPolicy`. Historical stage analysis above is retained.

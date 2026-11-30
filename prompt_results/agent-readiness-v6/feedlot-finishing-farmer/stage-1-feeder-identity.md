@@ -18,3 +18,7 @@
 - **Observable/recoverable:** herd status exposes age/weight; rejections non-destructive.
 - **Settled/durable / repeatable:** purchase posts once; invariants bound herd ids/head; second batch works (wave-1 fix).
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `breedable`, `breedingSpeciesForHerd`, `rationSwitchPenalty`, `herdDiscipline`, `cattlePhaseGainFactor`. Historical stage analysis above is retained.

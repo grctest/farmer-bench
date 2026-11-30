@@ -19,3 +19,7 @@
 ## How to fix
 
 - Document that produce clamp condition is the recorded temp/RH band, not the root `clampCondition` enum, or add a `clampCondition` to produce lots that scales `produceHoldingLoss` (R-03).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: produceHoldingProfileForCrop (:687) selects from the catalog; no change this pass.

@@ -132,6 +132,9 @@ export interface PlantFanoutInput {
   readonly catalogMaxYield: number;
   readonly yieldPotentialPct?: number;
   readonly populationFactor?: number;
+  readonly targetPopulationPerAcre?: number;
+  readonly planterDepthIn?: number;
+  readonly downForcePsi?: number;
   readonly rowSpacingM?: number;
   readonly plantBackUntilDay?: number;
   readonly plantBackUntilYear?: number;
@@ -168,6 +171,15 @@ export function planPlantFanout(
       ...(input.populationFactor === undefined
         ? {}
         : { populationFactor: input.populationFactor }),
+      ...(input.targetPopulationPerAcre === undefined
+        ? {}
+        : { targetPopulationPerAcre: input.targetPopulationPerAcre }),
+      ...(input.planterDepthIn === undefined
+        ? {}
+        : { planterDepthIn: input.planterDepthIn }),
+      ...(input.downForcePsi === undefined
+        ? {}
+        : { downForcePsi: input.downForcePsi }),
       ...(input.rowSpacingM === undefined
         ? {}
         : { rowSpacingM: input.rowSpacingM }),

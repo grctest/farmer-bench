@@ -35,3 +35,7 @@ FOR-05 (Low, private Night helper citation). See `findings-and-fixes.md`.
 - Positive: foreman with fatigue 20 binds an allowed chore within span 5.
 - Negative: fatigue 90 or 5 reports blocks further binding with a specific code.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `FOR-05`. No runtime provider or full suite was run.

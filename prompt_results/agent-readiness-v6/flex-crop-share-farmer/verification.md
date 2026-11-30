@@ -50,3 +50,8 @@ Runtime behavior, one-seed profitability and the 365-day terminal-state path wer
 
 ## Scope guardrails
 Lease terms and settlement only. Land purchase/sale, production depth on the acres and marketing are out of scope except where a lease term directly changes them.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: tools/registry/leases.ts#give_lease_notice / engine/lease-engine.ts#renewLeasesOnNoticeDay notice keys lack yearIndex. New/relevant symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`.
+Changed files: `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/systems.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

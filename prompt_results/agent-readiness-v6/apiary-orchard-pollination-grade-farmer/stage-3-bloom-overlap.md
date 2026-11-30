@@ -21,3 +21,7 @@
 - **Settled/durable:** factor consumed at harvest, persisted on the graded lot.
 - **Repeatable/economical:** apple/grape/peach/cherry cannot bear in one season (`NOT_BEARING`); only provisional strawberry (1y, `FAST_BEARING_PERENNIAL_PROVISIONAL`) is in-window (F106-01).
 - **Finding link:** F106-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F106-01 open — 3–5 yr bearing ages exceed the 365-day horizon. Current symbols: `contractBloomSpray`, `rentedHivesForField`, `harvestBlock`, `settledValueFactor`, `computeNav`. Historical stage analysis above is retained.

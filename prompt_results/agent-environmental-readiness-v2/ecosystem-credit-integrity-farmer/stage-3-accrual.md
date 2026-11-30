@@ -17,3 +17,7 @@ Question: do credits accrue and pay from real acres?
 ## How to fix
 
 Align the verify base with the one-year horizon (finding 4); keep the single payment authority.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR (:33) and ecosystemCreditUnits (:118) accrue from real acres and pay.

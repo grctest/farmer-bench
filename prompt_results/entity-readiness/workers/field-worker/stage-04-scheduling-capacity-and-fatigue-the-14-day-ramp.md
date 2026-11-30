@@ -34,3 +34,7 @@ FW-02 (Medium), FW-04 (Medium, partially fixed). See `findings-and-fixes.md`.
 - Positive: a new hand inside ramp consumes 1.25× hours; after 14 days factor returns to 1.
 - Negative: overtime/injured/night-exposed hand does not get −12 (FW-04).
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `FW-02`, `FW-04`. No runtime provider or full suite was run.

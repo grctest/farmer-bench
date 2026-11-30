@@ -16,6 +16,10 @@ Re-run against current `src/` and `lat.md/`. Evidence: **source-verified**, **co
 - Opening: cash ≥ 400,000¢; power available.
 - Horizon 365 days / 1 crop year; second season described, not re-run. Runtime **not re-probed**.
 
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Fully functional**. No finding remains open; 3 previously reported finding(s) are resolved at source. See `findings-and-fixes.md` for the evidence chain.
+
 ## Stage index
 
 | Stage | Document | Gate result |
@@ -35,12 +39,10 @@ Re-run against current `src/` and `lat.md/`. Evidence: **source-verified**, **co
 | Findings | [findings-and-fixes](findings-and-fixes.md) | 3 current, 1 resolved |
 | Verification | [verification](verification.md) | — |
 
-## Current findings at a glance
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
 
-| ID | Severity | Title |
-| --- | --- | --- |
-| C-F1 | Medium | Camera condition never decays; deterrence permanent after purchase |
-| A-F1 | Low | `get_power_status` exported schema omits `generatedKwh` |
-| A-F3 | Low | No cash-resale path for automation capital |
 
-Resolved: worn-out alert now names `service_automation`; "test-only caller" claim refuted; provider schemas generated. See `findings-and-fixes.md`.
+## Current finding status (renewed)
+
+No finding remains open in current source. 3 previously reported finding(s) are resolved. Exact closing symbols are in `findings-and-fixes.md`; source reads are in `verification.md`.
+

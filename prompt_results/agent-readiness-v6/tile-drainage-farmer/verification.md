@@ -24,3 +24,8 @@ Current-source re-audit 2026-11-29 produced without executing the benchmark. Cit
 
 - No fixed-seed 365-day persona run; economic viability unmeasured.
 - Workable-day gains and erosion/sediment effects traced but not measured.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/agronomy-field-weather.ts#blowoutProbabilityForField, tools/registry/infrastructure.ts#repair_tile (919-985). New/relevant symbols: `src/farmbench/engine/agronomy-field-weather.ts#blowoutProbabilityForField`, `src/farmbench/engine/soil.ts#slopePctForField`.
+Changed files: `src/farmbench/engine/agronomy-field-weather.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/soil.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

@@ -39,3 +39,7 @@ Current-source snapshot for stage 4. Verdict: **Not functional**.
 - **L-60-4 [Low]** companion rye termination bypasses immobilization advice — see findings-and-fixes.md.
 
 A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Not functional — C-60-1, L-60-4 remain open in current source. Current relevant symbols: `src/farmbench/engine/soil.ts#coverFractionForField`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/agronomy.ts#etWaterQualityCounterfactual`, `src/farmbench/engine/soil.ts#runoffForField`. Historical stage analysis above is retained; no runtime probe was run.

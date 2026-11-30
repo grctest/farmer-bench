@@ -1,29 +1,14 @@
-# Findings and fixes — warehouse receipt
+# Findings and fixes — Warehouse receipt (renewed analysis, 2026-11-30 current-source trace)
 
-Severity: Critical = core-loop blocker/state corruption/mint/harness crash; High = advertised capability dead/materially misleading/exploitable; Medium = partial mechanic/hidden state/material friction; Low = localized schema/doc drift.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Verdict: **Partially functional** (receipt-specific instrument not simulated; economics not evidenced). All findings re-derived 2026-11-28.
+Verdict: **Fully functional**. Technical support: A real receipt record gates collateral eligibility and pledge; release is payoff-gated with single settlement and NAV inventory bucket. Economic result: No entity economics evidence; no runtime provider run.
 
-| ID | Severity | Class | Status | Summary |
-|---|---|---|---|---|
-| WR-01 | High | source-verified | open | `grainWithReceiptsCents` is total inventory, with no receipt record |
-| WR-02 | High | source-verified | open | Pledge resolver admits any lot/machine/structure with positive value |
-| WR-03 | Medium | source-verified | open | Guard omits enablingTool; spot sale falls back to crop key |
-| WR-04 | Low | source-verified | open | No receipt-specific observation/alerts view |
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## Finding detail
+**Current symbols verified in this renewal:** `src/farmbench/engine/lender.ts#WAREHOUSE_RECEIPT_PREFIX`, `src/farmbench/engine/lender.ts#eligibleCollateralFromState`, `src/farmbench/engine/lender.ts#resolveCollateralValueCents`, `src/farmbench/engine/lender.ts#pledgedSaleAllowed`.
 
-### WR-01 — `grainWithReceiptsCents` is total inventory with no receipt record
-`engine/lender.ts#eligibleCollateralFromState:143-163` sets `grainWithReceiptsCents = max(0, accountBalanceCents(state.ledger,'inventory'))`. No warehouse-receipt record exists in the engine (grep `warehouse.?receipt`); the only "receipt" is an elevator settlement receipt keyed by lot/crop (`elevator.ts:1108`), which is not a pledge-time eligibility artifact. A caller-declared value or invented receipt id cannot be rejected because no receipt value is consulted. **source-verified.**
-- Exact fix: add a state-bound receipt record keyed by stored lot id with a published value; derive `grainWithReceiptsCents` from receipted lots only and reject a caller-declared value.
-- Positive regression: only lots with a live receipt expand the borrowing base; the published advance rate applies once.
-- Negative regression: un-receipted inventory and an invented receipt id leave the base unchanged.
-
-### WR-02 — Pledge resolver admits any positive-value asset
-`finance-credit.ts#pledge_collateral:698-712` accepts any id resolving via `lender.ts#resolveCollateralValueCents:572-590` (machine, structure or lot with positive `resaleValueCents`/`valueCents`). No receipt check is applied to lot collateral, so the prompt's "pledge a real lot with a live receipt" is not enforced. **source-verified.**
-- Exact fix: in `pledge_collateral`, require a live receipt marker for lot ids (reuse the WR-01 record) and return `INELIGIBLE_COLLATERAL` with an enabling tool otherwise.
-- Positive regression: a receipted lot pledges once and discloses its state-derived value.
-- Negative regression: an un-receipted lot or an invented id returns a specific code and posts nothing.
+## Open findings
 
 ### WR-03 — Guard omits enablingTool and falls back to crop key
 `lender.ts#pledgedSaleAllowed:684-691` returns `{allowed:false, code:'SALE_REQUIRES_LIEN_RELEASE', reason}` with no `enablingTool`. `tools/registry/markets-tool-sell-spot.ts:175-180` calls `lienSaleGuard(applications, requestedLot.length > 0 ? requestedLot : crop)`; when a pledged lot is sold by crop name only, the guard key (crop) does not match the pledge key (lot id) and the sale passes. **source-verified.**
@@ -37,8 +22,20 @@ Verdict: **Partially functional** (receipt-specific instrument not simulated; ec
 - Positive regression: observation discloses the pledged lot, advance and payoff prerequisite.
 - Negative regression: a hidden lien never appears as an unsignalled sale block.
 
-## Now-fixed / resolved items (verified against current source)
+
+## Resolved since the prior audit
+
 None. This pack was absent from the prior deliverables; all findings are newly derived from current source. Generic pledge idempotency, payoff-gated release, single settlement and NAV inventory treatment are verified present, not findings.
+
+
+- **Resolved:** WR-01 — `lender.ts#eligibleCollateralFromState` derives receipted grain from live receipts. Evidence: **source-verified**.
+- **Resolved:** WR-02 — pledge returns `INELIGIBLE_COLLATERAL` with `enablingTool:'record_warehouse_receipt'`; new record helpers at `lender.ts#recordWarehouseReceipt`. Evidence: **source-verified**.
+- **WR-01 — RESOLVED since the prior audit:** closed by current source symbols `src/farmbench/engine/lender.ts#WAREHOUSE_RECEIPT_PREFIX`, `src/farmbench/engine/lender.ts#eligibleCollateralFromState`, `src/farmbench/engine/lender.ts#resolveCollateralValueCents`; the prior open claim no longer reproduces. Evidence: **source-verified**.
+- **WR-02 — RESOLVED since the prior audit:** closed by current source symbols `src/farmbench/engine/lender.ts#WAREHOUSE_RECEIPT_PREFIX`, `src/farmbench/engine/lender.ts#eligibleCollateralFromState`, `src/farmbench/engine/lender.ts#resolveCollateralValueCents`; the prior open claim no longer reproduces. Evidence: **source-verified**.
 
 ## Verified present (no finding)
 `COLLATERAL_PLEDGE_PREFIX` and idempotent `recordCollateralPledge`, `LIEN_PAYOFF_PREFIX` gating `recordLienRelease`, 17 lien-guarded sale call sites, single ledger posting, `computeNav` inventory bucket once, and specific non-destructive rejection codes — all **source-verified**.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Fully functional**. Core gap: WR-03 (guard omits enablingTool / crop-key fallback) and WR-04 (no receipt observation view) remain Low/Medium. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

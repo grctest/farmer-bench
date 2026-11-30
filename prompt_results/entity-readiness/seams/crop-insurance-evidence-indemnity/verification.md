@@ -28,3 +28,12 @@ Seed **7**, ruleset `standard`, active crop policy with filed acreage and proof-
 | Dedupe | per-event key + removal + invariant | **resolved** |
 
 No source, test, config, `lat.md`, prompt, golden or reference artifact was modified.
+
+## Renewal verification
+
+Renewed 2026-11-30. Evidence used (source reads only):
+
+- `engine/insurance-engine.ts#indemnityCentsFromPolicy`, `engine/finance/insurance-night.ts`, `engine/events.ts#activeHazardCount/#compoundLossFactor`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`
+- direct reads of the current named symbols in `src/farmbench` (files listed below); caller searches confirming each named authority has a live production caller; checks of the exported tool schema / `fallbackArgKeysFor` where an argument-exposure gap is claimed.
+- Result: 2 resolved finding group(s), 2 still open (CLN-01, SM-03).
+- No runtime provider, `bun test`, full check chain or fixed-seed dispatcher was run; no PASS is an observed runtime outcome.

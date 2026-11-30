@@ -22,3 +22,7 @@ Verified current: `guardian_dog` is a 40000¢/head working animal with no produc
 
 - GD-03 (Medium): cap of 4 exists; brief's "no cap" premise is stale.
 - Now-fixed: 40000¢/head booked as capital only; no saleable asset minted.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 1 — Identity, catalog and acquisition (guardian dog, rerun3)** is **fully functional** against current source. Live symbols for this path include `buyLivestock`, `assignGuardian`, `assignedGuardianReduction`, `guardianWalkReduction`, `predationRisk`, `species-husbandry.ts#SPECIES_CHORES`, `perform_species_chore`, `herdWelfare`, `livestockSaleGate`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

@@ -18,3 +18,7 @@ The dome must be catalogued with magnitude bands, and the seeded regime must dra
 ## How to fix
 
 Keep the catalog; make the trigger reachable or expose an arming scenario that respects the stated probability semantics.
+
+## Renewal (current source)
+
+Stage is functionally complete: `CALIBRATED_EXTREMES` (`calibrated-weather.ts:283-321`) and `EVENT_MAGNITUDES` (`events-breadth.ts`) carry the dome bands and 1/6 annual probability, and public arming exists. The seeded draw is still blocked by the unreachable weather trigger (F1).

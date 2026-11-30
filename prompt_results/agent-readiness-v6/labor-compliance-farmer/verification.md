@@ -48,3 +48,8 @@ Runtime behavior, one-seed profitability and the 365-day terminal-state path wer
 
 ## Scope guardrails
 Filings, PPE and payroll compliance only. Skill development, safety exposure management, hiring-market timing and marketing are out of scope except where a filing decision directly changes them.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/labour-compliance.ts:388 and engine/finance/payroll-night.ts:35 share the same unfiled-filing dedup marker. New/relevant symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
+Changed files: `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/labour-compliance.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/finance-system.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

@@ -10,3 +10,7 @@
 | Grass-only → lower grade | source-verified (now-fixed) | `livestock-processing.ts#beefCarcassGrade:229-239` caps incomplete ration at `standard` |
 
 No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 3 — Ration and nutrition** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `canonicalSpeciesId`, `buyLivestock`, `cattlePhaseGainFactor`, `thiConceptionPenalty`, `beefCarcassGrade`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. Mostly functional: FF-F3 has no dedicated mud/cold-pen gain authority (`COLD_WEAR_MULTIPLIER` is machinery-only). Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

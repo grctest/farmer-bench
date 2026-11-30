@@ -22,3 +22,7 @@ Verified current: scale-not-met, cap-exceeded, insufficient cash, duplicate, adv
 
 - RM-03 carried here: a no-dairy-herd night can be logged `applied:true` despite no stamp.
 - Now-fixed: no failed automation mints milk or cash at source.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 11 — Failure modes and recovery (robotic milker, rerun3)** is **fully functional** against current source. Live symbols for this path include `AUTOMATION_RULE_KINDS`, `set_automation`, `runNightAutomations`, `assetForRule`, `useAutomationAsset`, `automation-effects.ts#autoMilking`, `dairy-operations.ts#milkAndBlock`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

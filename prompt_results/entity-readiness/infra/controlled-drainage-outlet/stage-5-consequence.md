@@ -25,3 +25,7 @@
 ## Fix / next step
 
 Run an authorized fixed-seed season to quantify yield/work-window value.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — F-D2 no fixed-seed controlled-vs-free comparison**. Current authority/authorities: `infrastructure-service.ts#fieldInfrastructureServiceFactor`, `computeNav (no fixed-seed comparison)`. No dispatcher probe, live provider, `bun test` or full suite was run.

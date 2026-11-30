@@ -16,3 +16,7 @@ Each cut carries a real labour charge; florist delivery slots and shortfall are 
 **Trace:** cut → labour ledger line → graded lot → sale → florist contract shortfall priced from committed quantity. A short crew cannot emit a priced delivery miss tied to cutting (SL-05).
 
 **Verdict: partial — SL-05 (Medium).** Fix and regression scenarios in `findings-and-fixes.md`. Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: SL-05 open — `setStandingDuty` accepts only generic care/spray duties. Current symbols: `applyFlowerHarvestCompletion` (Flower cut labour line), `setStandingDuty`, `handHarvestLabourRequirementForCrop`, `workerSkillFactor`. Historical stage analysis above is retained.

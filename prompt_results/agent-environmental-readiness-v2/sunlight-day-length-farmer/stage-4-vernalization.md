@@ -17,3 +17,7 @@ Winter/requirement crops must accumulate vernalization days and hard-gate stem e
 ## How to fix
 
 Persist a catalog-derived `vernalized` boolean on `CropStand` and gate the `vegetative → flowering` transition on it; retire the elapsed-days fallback and source required chill hours from the catalog.
+
+## Renewal (current source)
+
+Stage is now functional: `stageForStandGdd` (`phenology.ts:563-585`) returns `'vegetative'` for unsatisfied vernalization even when GDD would imply flowering/grain_fill/mature, and `VERNALIZATION_REQUIRED_CHILLING_HOURS` (`:134`) is exported. S-04 is resolved.

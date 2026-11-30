@@ -37,6 +37,7 @@ import { barleyProteinPctFromNitrogen } from './crop-nutrients.ts';
 import {
   fertilizerNutrientApplication,
   isNitrogenFertilizerProductId,
+  nitrogenRetentionForApplication,
 } from './fertilizer.ts';
 import { withFieldHistory } from './field-history.ts';
 import {
@@ -257,23 +258,23 @@ export function applyFertilizerWorkOrder(
           rainMmBeforeIncorporation: 0,
         }).efficacyFactor
       : 1;
-  const nitrogenEfficacy = splitEfficacy * incorporationEfficacy;
+  const persistedRetentionFactor = (
+    effectData as unknown as { nitrogenRetentionFactor?: number }
+  ).nitrogenRetentionFactor;
+  const nitrogenRetention = nitrogenRetentionForApplication({
+    ...(persistedRetentionFactor === undefined
+      ? {}
+      : { persistedRetentionFactor }),
+    splitNitrogenEfficacyFactor: splitEfficacy,
+    ureaIncorporationEfficacyFactor: incorporationEfficacy,
+  });
   const baseApplication = fertilizerNutrientApplication(
     effectData.productId,
     effectData.rateLbPerAcre,
     order.acres / field.acres,
+    nitrogenRetention,
   );
-  const soil = applyNutrients(
-    field.soil,
-    isNitrogen &&
-      nitrogenEfficacy !== 1 &&
-      baseApplication.nitrogenKgHa !== undefined
-      ? {
-          ...baseApplication,
-          nitrogenKgHa: baseApplication.nitrogenKgHa * nitrogenEfficacy,
-        }
-      : baseApplication,
-  );
+  const soil = applyNutrients(field.soil, baseApplication);
   // Synthetic nitrogen acidifies: heavy N programs drift pH down over the
   // years until lime is needed. Provisional rate; floor at 4.5.
   const acidified =
@@ -719,6 +720,7 @@ function applySprayWorkOrderCore(
       effectData.productId,
       order.fieldId,
       completedClock,
+      boundMachineId ?? undefined,
     );
     const pollinatorCovered = pollinatorNoticeActive(
       state,
@@ -984,6 +986,9 @@ export function applySprayWorkOrder(
     completedClock,
     seed,
   );
+  const bookedMachineId = (effectData as { sprayerMachineId?: string })
+    .sprayerMachineId;
+  const machineId = bookedMachineId ?? order.machineId;
   const contaminated =
     effectData.uncleanOverride === true
       ? recordContamination(
@@ -991,11 +996,9 @@ export function applySprayWorkOrder(
           order.fieldId,
           completedClock,
           seed ?? 'farmbench',
+          machineId ?? undefined,
         )
       : settled;
-  const bookedMachineId = (effectData as { sprayerMachineId?: string })
-    .sprayerMachineId;
-  const machineId = bookedMachineId ?? order.machineId;
   if (machineId === null || machineId === undefined || machineId.length === 0) {
     return contaminated;
   }

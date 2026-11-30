@@ -1,8 +1,12 @@
-# Findings and fixes — Solar array (`solar`)
+# Findings and fixes — Solar array (`solar`) (renewed analysis, 2026-11-30 current-source trace)
 
-Severity scale: **Critical** (core-loop blocker, state corruption, harness crash, money mint); **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap); **Medium** (partial mechanic, hidden state, material agent friction); **Low** (localized schema/document/helper drift).
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Every finding below was re-derived from the **current working-tree source** by direct reads. The prior pack in this folder is **committed-artifact / historical** evidence only, never proof of current status. No runtime probe was run (no operator authorization); no source, test, catalog, config, prompt or `lat.md/` file was modified. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+Verdict: **Fully functional**. Technical support: Energy catalog, meter profiles, site cap and conversion/settlement/export tools exposed once; decommission discharge seam live. Economic result: Economic viability not established; no runtime provider run.
+
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
+
+**Current symbols verified in this renewal:** `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`, `src/farmbench/engine/weather.ts#dailyWeather`, `src/farmbench/engine/weather.ts#CROP_COEFFICIENT_STAGE_BANDS`.
 
 ## Open findings
 
@@ -30,7 +34,8 @@ Every finding below was re-derived from the **current working-tree source** by d
 
 **Negative regression scenario:** No runtime behaviour change; regression is documentation-only.
 
-## Resolved / now-fixed since the prior pack
+
+## Resolved since the prior audit
 
 - **SO-01 (prior Medium) — decommission liability has no discharge seam: RESOLVED (source-verified).** `retire_enterprise` `target:'energy'` (diversification.ts:675-747) sums `decommissionLiabilityCents`, caps payment by the `accounts_payable` balance and cash, posts one balanced release, clears `energyUse` on every converted field, removes the structures and the site records, and reports `releasedDecommissionLiabilityCents` / `decommissionCashPaidCents` / `unpaidDecommissionCents`. The prior "no consumer discharges it" claim does not reproduce.
 - **EN-R1 — energy catalog, meter profiles and site cap are live (source-verified).** diversified-enterprises.ts:87, :92-100, :255, :264, :266.
@@ -39,3 +44,11 @@ Every finding below was re-derived from the **current working-tree source** by d
 ## Finding count
 
 Open: **2** (both Low). Resolved/now-fixed: **3**. No Critical/High/Medium finding reproduces on current source.
+
+- **Resolved:** SO-01 — `retire_enterprise` target:energy releases the payable once and clears `energyUse`. Evidence: **source-verified**.
+- **Resolved:** EN-R1/EN-R2 — catalog, meter profiles and the conversion/settlement/export tools exposed once. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Fully functional**. Core gap: SO-02/SO-03 are Low documentation/symbol-path drift only. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

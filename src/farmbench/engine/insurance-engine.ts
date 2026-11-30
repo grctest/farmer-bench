@@ -235,6 +235,36 @@ export function indemnityCents(
   return Math.round(shortfall * priceCents * acres);
 }
 
+export function indemnityCentsFromPolicy(
+  state: FarmState,
+  policy: InsurancePolicy,
+): number {
+  const cropId = policy.cropId ?? 'corn';
+  let plantedAcres = 0;
+  let harvestedBu = 0;
+  for (const entry of state.harvestLog ?? []) {
+    if (entry.cropId === cropId && entry.yearIndex === state.clock.yearIndex) {
+      plantedAcres += entry.acres;
+      harvestedBu += entry.bushels;
+    }
+  }
+  for (const field of state.fields) {
+    if (field.cropStand?.cropId === cropId) plantedAcres += field.acres;
+  }
+  const actualBuPerAcre = plantedAcres > 0 ? harvestedBu / plantedAcres : 0;
+  const priceCentsPerBu =
+    policy.harvestPriceCentsPerBu ??
+    (Object.hasOwn(RMA_CROP_PROFILES, cropId)
+      ? rmaHarvestPriceCentsPerBu(cropId as RmaCropId)
+      : policy.projectedPriceCents);
+  return indemnityCents(
+    policy.aph * policy.coverageLevel,
+    actualBuPerAcre,
+    priceCentsPerBu,
+    policy.insuredAcres,
+  );
+}
+
 /** Calculates the planting loss attributable to an insured event. */
 export function preventedPlantingCents(
   acres: number,
@@ -531,29 +561,7 @@ function deniedIndemnityForPolicy(
   state: FarmState,
   policy: InsurancePolicy,
 ): number {
-  let plantedAcres = 0;
-  let harvestedBu = 0;
-  for (const entry of state.harvestLog ?? []) {
-    if (
-      entry.cropId === (policy.cropId ?? 'corn') &&
-      entry.yearIndex === state.clock.yearIndex
-    ) {
-      plantedAcres += entry.acres;
-      harvestedBu += entry.bushels;
-    }
-  }
-  for (const field of state.fields) {
-    if (field.cropStand?.cropId === (policy.cropId ?? 'corn')) {
-      plantedAcres += field.acres;
-    }
-  }
-  const actualBuPerAcre = plantedAcres > 0 ? harvestedBu / plantedAcres : 0;
-  return indemnityCents(
-    policy.aph * policy.coverageLevel,
-    actualBuPerAcre,
-    policy.projectedPriceCents,
-    policy.insuredAcres,
-  );
+  return indemnityCentsFromPolicy(state, policy);
 }
 
 /** Resolves an authoritative denial for a policy/claim from run state. */
@@ -731,6 +739,7 @@ export function cropClaimReadiness(
   policy: InsurancePolicy,
   yearIndex: number,
   day: number,
+  documentsFiled?: boolean,
 ): CropClaimReadiness {
   if (
     policy.status === 'cancelled' ||
@@ -744,7 +753,7 @@ export function cropClaimReadiness(
   }
   if (policy.claimNoticeMet !== true)
     return { ready: false, reason: 'late_notice' };
-  if (policy.claimDocumentsComplete !== true) {
+  if ((documentsFiled ?? policy.claimDocumentsComplete) !== true) {
     return { ready: false, reason: 'missing_documents' };
   }
   if (

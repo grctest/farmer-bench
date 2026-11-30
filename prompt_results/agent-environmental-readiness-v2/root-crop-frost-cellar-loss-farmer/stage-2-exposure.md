@@ -30,3 +30,7 @@ None.
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: rootFrostExposureLossPct (:445) derives loss from tMin and protection.

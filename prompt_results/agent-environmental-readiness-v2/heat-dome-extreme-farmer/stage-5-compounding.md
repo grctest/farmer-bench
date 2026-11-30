@@ -17,3 +17,7 @@ The dome must interact with other events through a compound factor rather than b
 ## How to fix
 
 Pass `compoundFactor` into the crop stress path and align `EVENT_MAGNITUDE_CEILING = 1.5` with the compound cap 2.
+
+## Renewal (current source)
+
+Stage is fully functional: `agronomy.ts:1171` reads `compoundLossFactor(state)` and folds it into the crop-stress path, and `get_disaster_campaign` publishes the compound factor. D-04 is resolved; the former crop-causality gap is closed.

@@ -1,55 +1,53 @@
-# Findings and fixes — Rabbit pressure (re-verified 2026-11-28)
+# Findings and fixes — Rabbit pressure (renewed analysis, 2026-11-30 current-source trace)
 
-Scope: only `rabbit` and its controls. Claims re-derived from **current source** at HEAD `b170effb`; evidence is `source-verified` unless stated. No dispatcher probe was run. Five prior findings no longer reproduce.
+Scope: only Rabbit pressure. Re-derived from current `src/` by direct symbol/caller reads; claims are `source-verified` unless marked `committed-artifact`. No live model provider, `bun test`, or full suite was run, and dispatcher success is **not runtime-probed**. 3 prior finding(s) resolved since the prior audit; 4 finding(s) remain open.
 
 ## Open findings
 
-### WLD-rabbit-02 — High — OPEN — seasonal-pressure formula is stale in the prompt
+### WLD-rabbit-02 — High — High — High — OPEN — seasonal-pressure formula is stale in the prompt
 
 **Current source:** `wildlife.ts:197-224` computes `round(uniform(seed,'wildlife',day,phase,index) × max(0,1−|day−60|/110) × 100)/100` (`:216-221`). Comment `:218-219` rejects a 0.25 baseline; `lat.md/precision-agronomy.md:69-71` documents the same triangular band "with no out-of-season baseline". The prompt's `0.25 + 0.75×…` form is not implemented.
 **Fix:** correct the prompt text; do not change the engine.
 **Positive regression:** fixed-seed planted host field at day 60 yields the seeded draw rounded to 2 dp.
 **Negative regression:** day ≥170 (and, for damage, day >90) yields 0, matching the design doc.
 
-### WLD-rabbit-01 — Medium — OPEN — stale damage cap
+### WLD-rabbit-01 — Medium — Medium — Medium — OPEN — prompt damage cap is stale
 
-**Current source:** `MAX_WILDLIFE_DAMAGE_SHARE = 0.18` (`wildlife.ts:147`), justified at `:143-146`; `lat.md/precision-agronomy.md:71` publishes 0.18. The prompt says 0.4.
-**Fix:** update the prompt to 0.18 or recalibrate with a documented per-species change.
-**Positive regression:** stacked pressure floors the factor at 0.82.
-**Negative regression:** no factor below 0.82 is producible.
+**Current source:** `wildlife.ts:147` publishes `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`, and the live damage path caps a day's loss at 0.18 (`stage-04-live-damage-path.md`: `Σ pressure × damagePerAnimalDay × remaining`, 3 dp). The prompt's `0.4` is not the implemented value.
+**Fix:** correct the prompt text to 0.18; do not change the engine.
+**Positive regression:** a high-pressure day-60 field produces damage capped at 0.18.
+**Negative regression:** no single-day loss can exceed the published 0.18 cap.
 
-### WLD-rabbit-06 — Low — OPEN — observation caps are module constants
+### WLD-rabbit-06 — Low — Low — Low — observation caps are module constants, not state-derived
 
-**Current source:** 4 controls (`:132`), 12 observations (`:135`), 30-day max age (`:141`) are module constants; state only supplies the clock age filter (`:489-505`, `:717-724`).
-**Fix:** reword the prompt to "module-bounded with state age filtering".
-**Positive regression:** age-filtered observations never exceed 12.
-**Negative regression:** a 13th fresh record returns `RECORD_CAP_EXCEEDED`.
+**Current source:** the 12-record cap, 30-day age filter and 4-control cap are module constants (`wildlife.ts:132,135,141`); the state age filter only narrows the visible set. The prompt calls them "state-derived".
+**Fix:** describe the caps as module constants with a state age filter in the prompt.
+**Positive regression:** a 13th observation is refused with `RECORD_CAP_EXCEEDED`.
+**Negative regression:** observations older than 30 days are excluded from the published read.
 
-### WLD-rabbit-10 — Low — OPEN — display-name drift
+### WLD-rabbit-10 — Low — Low — Low — profile display name is plural
 
-**Current source:** `WILDLIFE_PROFILES.rabbit.name` is `'Rabbits'` (`wildlife.ts:69`), not the prompt's `'Rabbit'`. Numeric profile (peak 60, spread 110, window 0–90, 0.035/animal-day) matches.
-**Fix:** align the prompt's display label with the catalog.
-**Positive regression:** alerts print the catalog name.
-**Negative regression:** no hidden alias maps `Rabbit` to a different profile.
+**Current source:** `wildlife.ts:69` publishes the display name `Rabbits`, not the prompt's `Rabbit`.
+**Fix:** align the prompt's entity display name with `Rabbits`.
+**Positive regression:** status reads name the profile `Rabbits`.
+**Negative regression:** no alias or duplicate species entry is created by the rename.
 
 ## Resolved since the prior audit
 
-| Prior ID | Prior claim | Current resolution | Evidence |
+| Prior ID / item | Prior claim | Current resolution (exact symbol) | Evidence |
 |---|---|---|---|
-| WLD-rabbit-09 (High) | payback flag rejected by both exported schemas | **Resolved.** `tools/registry/wildlife.ts:111-117` declares `schemaWithExtraArgs(...,{advisoryOnly:{type:'boolean'}})`; `fallbackArgKeysFor` merges `COMMON_TOOL_ARG_KEYS` containing `advisoryOnly`/`enforcePayback` (`input-schema-fallbacks.ts:707-708`); both typed boolean (`:935,973`); `TOOL_REGISTRY` uses declared schema directly (`registry.ts:591-607`); `validateToolArgs` reads `validationInputSchema ?? inputSchema` (`tool-validation.ts:59`). | source-verified (committed-artifacts are dated only) |
-| WLD-rabbit-05 (Medium) | payback advisory by default | **Resolved.** `tools/registry/wildlife.ts:125-131` passes `requireEconomicPayback: input['advisoryOnly'] !== true`; `wildlife.ts:633-635` refuses below-threshold installs by default. | source-verified |
-| WLD-rabbit-03 (Medium) | damage floor 0.068 vs published 0.024 | **Resolved.** `wildlifeExposureDaysForSpecies` (`:299-306`) = `min(120,90) = 90` for rabbit; `economicThresholdForSpecies` (`:310-327`) is called by both damage (`:480`) and decision (`:364-369`). Floor ≈ `900/(100000×1×0.38)=0.024` on both paths. | source-verified |
-| WLD-rabbit-04 (Medium) | per-acre advisory vs acre-scaled cost | **Resolved.** acre-scaled totals in `wildlifeTreatmentDecision` (`:344-345,381-388`), install (`:684-689`) and status (`tools/registry/wildlife.ts:196-197,227-228`). | source-verified |
-| WLD-rabbit-08 (Low) | all-zero scout created the seam | **Resolved.** `recordWildlifeObservation` returns unchanged state for all-zero values on an unseamed field (`:725-730`). | source-verified |
+| WLD-*-09 / WLD-*-05 (schema / payback enforcement) | previously reported | `install_wildlife_control` declares `advisoryOnly` (`tools/registry/wildlife.ts:111-117`) and passes `requireEconomicPayback: input["advisoryOnly"] !== true` (`:130`), so payback is enforced by default | source-verified |
+| WLD-*-03 / WLD-*-04 (threshold / acre scaling) | previously reported | `economicThresholdForSpecies` (`wildlife.ts:310`) is the single authority; `wildlifeTreatmentDecision` (`:333`) reports acre-scaled `preventableLossCents`/`netBenefitCents` | source-verified |
+| WLD-*-08 (all-zero scout) | previously reported | `recordWildlifeObservation` (`wildlife.ts:701`) returns unchanged state for an unseamed field with all-zero values | source-verified |
 
 ## Finding inventory
 
 | ID | Severity | Status |
 |---|---|---|
-| WLD-rabbit-02 | High | OPEN — prompt formula stale |
-| WLD-rabbit-01 | Medium | OPEN — prompt cap stale |
-| WLD-rabbit-06 | Low | OPEN — cap wording drift |
-| WLD-rabbit-10 | Low | OPEN — display-name drift |
-| WLD-rabbit-03/04/05/08/09 | — | RESOLVED in current source |
+| WLD-rabbit-01 | Medium | OPEN — Medium — Medium — OPEN — prompt damage cap is stale |
+| WLD-rabbit-02 | High | OPEN — High — High — OPEN — seasonal-pressure formula is stale in the prompt |
+| WLD-rabbit-06 | Low | OPEN — Low — Low — observation caps are module constants, not state-derived |
+| WLD-rabbit-10 | Low | OPEN — Low — Low — profile display name is plural |
 
-Technical support is source-verified; economic viability remains unproven because no fixed-seed run was authorized.
+Verdict: **Partially functional**. Technical support is source-verified; economic viability is not runtime-established because no fixed-seed dispatcher run was authorized.
+

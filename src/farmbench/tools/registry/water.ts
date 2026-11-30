@@ -1,4 +1,5 @@
 /** Water-right acquisition, well testing and status tools. */
+
 import {
   selectWaterSource,
   waterSourceById,
@@ -7,16 +8,21 @@ import {
   waterSourceDroughtAvailability,
   waterSourceReliableFlowLpm,
 } from '../../catalog/water.ts';
+import { errorMessage } from '../../core/errors.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   acquireWaterRight,
+  burstActive,
   DEFAULT_WELL_FLOW_LPM,
   droughtSeverityForState,
+  fieldSetbackDistancesFromFeatures,
   irrigationWindowAdvice,
   LITRES_PER_ACRE_MM,
   LITRES_PER_ML,
   type WaterSourceLike,
+  winterisationStatus,
+  withFieldSetbacks,
 } from '../../engine/water-rights.ts';
 import type {
   OrderedToolDefinition,
@@ -174,6 +180,17 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
               ? {}
               : {
                   recommendedSourceId: recommended?.id ?? null,
+                  ...(recommended === undefined
+                    ? {
+                        recommendationBlocked: {
+                          reason:
+                            severity >= 1
+                              ? 'no_catalog_source_available_under_drought'
+                              : 'no_catalog_source_meets_required_volume',
+                          enablingTool: 'buy_water_right',
+                        },
+                      }
+                    : {}),
                   requiredMl,
                   ...(requiredDailyLpm === undefined
                     ? {}
@@ -196,6 +213,19 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                       field.cropStand.stage,
                     ),
                   }),
+              winterisation: winterisationStatus({
+                ...(field.winterisedYearIndex === undefined
+                  ? {}
+                  : { winterisedYearIndex: field.winterisedYearIndex }),
+                ...(field.winterisedDay === undefined
+                  ? {}
+                  : { winterisedDay: field.winterisedDay }),
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+              }),
+              burst: burstActive(field, state.clock),
+              burstUntilDay: field.burstUntilDay ?? null,
+              repairDeadline: field.burstUntilDay ?? null,
             })),
           },
         };
@@ -474,6 +504,80 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: { well: updated, costCents: WELL_TEST_COST_CENTS },
         };
+      },
+    },
+  },
+  {
+    order: 105.2,
+    tool: {
+      name: 'set_field_setbacks',
+      domain: 'water',
+      action: 'set_field_setbacks',
+      phase: 'M/A/E',
+      description:
+        'Record bounded distances to water, well and house for one field; omitted distances default to the parcel catalog.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const field = state.fields.find((item) => item.id === fieldId);
+        if (field === undefined) {
+          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
+        const catalogFeatures =
+          context?.catalog?.parcels.parcels.find(
+            (parcel) => parcel.id === field.parcelId,
+          )?.features ?? field.parcelFeatures;
+        const catalog = fieldSetbackDistancesFromFeatures(catalogFeatures);
+        const keys = [
+          'distanceToWaterM',
+          'distanceToWellM',
+          'distanceToHouseM',
+        ] as const;
+        for (const key of keys) {
+          const value = input[key];
+          if (value !== undefined && typeof value !== 'number') {
+            return { state, code: 'VALIDATION_ERROR', data: { fieldId, key } };
+          }
+        }
+        const distances = {
+          distanceToWaterM:
+            typeof input['distanceToWaterM'] === 'number'
+              ? input['distanceToWaterM']
+              : catalog.distanceToWaterM,
+          distanceToWellM:
+            typeof input['distanceToWellM'] === 'number'
+              ? input['distanceToWellM']
+              : catalog.distanceToWellM,
+          distanceToHouseM:
+            typeof input['distanceToHouseM'] === 'number'
+              ? input['distanceToHouseM']
+              : catalog.distanceToHouseM,
+        };
+        try {
+          const updated = withFieldSetbacks(field, distances);
+          return {
+            state: {
+              ...state,
+              fields: state.fields.map((item) =>
+                item.id === fieldId ? updated : item,
+              ),
+            },
+            code: 'OK',
+            data: {
+              fieldId,
+              ...distances,
+              source: keys.some((key) => input[key] !== undefined)
+                ? 'caller'
+                : 'parcel_catalog',
+            },
+          };
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { fieldId, message: errorMessage(error) },
+          };
+        }
       },
     },
   },

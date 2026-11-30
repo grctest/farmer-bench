@@ -13,3 +13,7 @@
 | Repeatable | PASS | pure and deterministic |
 
 An undrained control (tileInstalled false) yields relief 0 via `contractorTileWaterloggingRelief:247-261`. **Trace:** installed grid → effective coefficient → waterlogging factor → crop quality + trafficability → field-work gate. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

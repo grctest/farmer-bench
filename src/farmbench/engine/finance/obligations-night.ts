@@ -10,7 +10,10 @@ import { uniqueNoticeId } from '../../core/ids.ts';
 import { applyEffects } from '../effects.ts';
 import { applyUpkeepDeferredAccrual } from '../finance-upkeep.ts';
 import { insuranceSubsidyCents } from '../insurance-engine.ts';
-import { payableLeaseInstallmentCents } from '../lease-engine.ts';
+import {
+  CROP_SHARE_KIND,
+  payableLeaseInstallmentCents,
+} from '../lease-engine.ts';
 import {
   decodeNonCropPolicy,
   nonCropPremiumCents,
@@ -49,6 +52,7 @@ const PAYABLE_SCHEDULED_KINDS = new Set([
   'contractor_booking',
   'lease_payment',
   'coop_capital_call',
+  CROP_SHARE_KIND,
 ]);
 
 const LEASE_RENT_DAYS = [1, 215] as const;

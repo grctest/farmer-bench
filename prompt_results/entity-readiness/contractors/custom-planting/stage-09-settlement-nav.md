@@ -39,3 +39,7 @@
 ## Now-fixed items relevant to this stage
 
 - `C-05` — Night contractor settlement now gates cash affordability.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. No High or Critical finding is open; planting-gate gaps remain Medium. Post-remediation context: External-labor availability gate and Night +2/-3 settlement resolved in `hire-contractor.ts` / `coop-system.ts`. Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

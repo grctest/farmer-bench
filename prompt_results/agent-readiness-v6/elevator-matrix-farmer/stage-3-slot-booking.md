@@ -17,3 +17,7 @@
 ## Complete trace
 
 `schedule_delivery` books receiving capacity; `haul_load` binds the booked bushels/field/lot/destination; `sell_spot` (`E`) offers the helper-driven booking path. `bookedDeliveryBu` prevents orphaned/double bookings; `SLOT_FULL` returns alternatives. No source-verified finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`. Historical stage analysis above is retained; no runtime probe was run.

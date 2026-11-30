@@ -79,3 +79,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/agent-readiness-v6/high-input-flower-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L`, `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`.
+Changed files: `src/farmbench/engine/bees.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/certifications.ts`.
+Resolved since audit: HI-05 resolved - `CROP_POLLINATION` carries both flower ids with hive density/sensitivity; `requiredHivesPerAcre`/`canonicalPollinationFactor` and `bloomSprayHiveRisk` make a placed hive change flower yield/quality; also HI-06, HI-04 and AUD-03.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (Medium) AUD-02 - `floweringHeatGroup`/`FLOWERING_HEAT_RULES` still have no flower key, so tuned bloom climate is only generically weighted.

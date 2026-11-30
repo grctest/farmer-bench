@@ -24,3 +24,7 @@ Re-audited 2026-11-28 at HEAD `b170effb` (prior pack: `b22a8a34`). Claims `sourc
 ## Evidence classes / not probed
 
 `source-verified` for symbols above; `committed-artifact` for root baseline/prior packs; `historical` for stale advisory premises; **`runtime-probed`: none**. No dispatcher run, `bun test`, check chain or model provider.
+
+## Renewal verification
+
+Renewed 2026-11-30 from direct source reads only: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/spatial-nutrients-spray-health.ts`, `src/farmbench/engine/state/invariants.ts`, `src/farmbench/engine/tick.ts`. Exact symbol/caller checks are listed in `findings-and-fixes.md`; 3 prior finding(s) resolved, 2 remain open. No live model provider, `bun test`, full check chain, or fixed-seed dispatcher run was performed; prior result folders were used as historical leads only.

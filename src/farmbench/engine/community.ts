@@ -95,6 +95,8 @@ export const TRADE_COUNTERPARTY_KINDS: readonly NeighbourKind[] = [
   'beekeeper',
 ];
 
+export const TOWN_DONATION_MAX_DISTANCE_KM = 5;
+
 /** Donation-channel class derived from a neighbour's catalog kind. */
 export type DonationCounterpartyClass =
   | 'food_bank'
@@ -430,6 +432,10 @@ export function communityReport(state: {
     readonly status: 'on_loan' | 'returned';
   }[];
   readonly band: CommunityStandingBand;
+  readonly donationRules: {
+    readonly kinds: readonly NeighbourKind[];
+    readonly townMaxDistanceKm: number;
+  };
   readonly neighbours: readonly {
     readonly id: string;
     readonly name: string;
@@ -449,6 +455,10 @@ export function communityReport(state: {
   return {
     averageStanding: averageCommunityStanding(state),
     band: communityStandingBand(averageCommunityStanding(state)),
+    donationRules: {
+      kinds: [...DONATION_COUNTERPARTY_KINDS],
+      townMaxDistanceKm: TOWN_DONATION_MAX_DISTANCE_KM,
+    },
     donations: intake?.donations ?? [],
     intake:
       intake === undefined
@@ -563,6 +573,27 @@ export const NEIGHBOUR_BEARING_DEG: Readonly<
 /** Published max distance (km) for a farm neighbour to be spray-adjacent. */
 export const DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM = 1.5;
 
+export const DRIFT_KIND_MAX_DISTANCE_KM: Readonly<
+  Record<NeighbourKind, number>
+> = {
+  farm: DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM,
+  beekeeper: DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM,
+  water_body: DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM,
+  town: 3,
+  food_bank: TOWN_DONATION_MAX_DISTANCE_KM,
+  coop: TOWN_DONATION_MAX_DISTANCE_KM,
+};
+
+export function neighbourWithinDriftDistance(
+  neighbour: NeighbourState,
+): boolean {
+  return (
+    neighbour.distanceKm <=
+    (DRIFT_KIND_MAX_DISTANCE_KM[neighbour.kind] ??
+      DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM)
+  );
+}
+
 /**
  * Whether a neighbour is exposed to spray drift from the farm.
  * Purpose: makes an adjacent farm growing the sprayed crop a real drift party,
@@ -574,6 +605,8 @@ export function neighbourIsDriftExposed(
   neighbour: NeighbourState,
   sprayedCropId?: string,
 ): boolean {
+  if (neighbour.kind === 'food_bank' || neighbour.kind === 'coop') return false;
+  if (!neighbourWithinDriftDistance(neighbour)) return false;
   if (
     neighbour.kind === 'beekeeper' ||
     neighbour.kind === 'water_body' ||
@@ -585,9 +618,49 @@ export function neighbourIsDriftExposed(
   }
   return (
     neighbour.kind === 'farm' &&
-    neighbour.distanceKm <= DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM &&
     (sprayedCropId === undefined || neighbour.cropId === sprayedCropId)
   );
+}
+
+export const WATER_SETBACK_NEIGHBOUR_ID = 'neighbour-creek';
+export const WATER_SETBACK_MIN_DISTANCE_M = 30;
+
+export function waterSetbackGate(
+  state: FarmState,
+  fieldId?: string,
+): {
+  readonly neighbourId: string | null;
+  readonly distanceM: number | null;
+  readonly requiredM: number;
+  readonly violation: boolean;
+  readonly code: 'WATER_SETBACK_VIOLATION' | null;
+  readonly enablingTool: string | null;
+} {
+  const neighbours = state.neighbours ?? [];
+  const neighbour =
+    neighbours.find(
+      (candidate) => candidate.id === WATER_SETBACK_NEIGHBOUR_ID,
+    ) ??
+    neighbours.find(
+      (candidate) => candidate.kind === 'water_body' || candidate.waterBody,
+    );
+  const field =
+    fieldId === undefined
+      ? undefined
+      : state.fields.find((candidate) => candidate.id === fieldId);
+  const distanceM =
+    field?.distanceToWaterM ??
+    (neighbour === undefined ? null : neighbour.distanceKm * 1000);
+  const violation =
+    distanceM !== null && distanceM < WATER_SETBACK_MIN_DISTANCE_M;
+  return {
+    neighbourId: neighbour?.id ?? null,
+    distanceM,
+    requiredM: WATER_SETBACK_MIN_DISTANCE_M,
+    violation,
+    code: violation ? 'WATER_SETBACK_VIOLATION' : null,
+    enablingTool: violation ? 'spray_field' : null,
+  };
 }
 
 /** Continuous drift risk over wind speed, direction and neighbour geometry. */
@@ -631,6 +704,23 @@ export function driftComplaintRisk(
   return Math.min(0.9, Math.round(risk * 1000) / 1000);
 }
 
+/** Published continuous drift-risk tolerance above which a spray must hold. */
+export const SPRAY_DRIFT_RISK_TOLERANCE = 0.25;
+
+/** Hold-or-proceed decision from the continuous drift risk and its tolerance. */
+export function sprayDriftDecision(risk: number): {
+  readonly decision: 'HOLD' | 'PROCEED';
+  readonly tolerance: number;
+  readonly risk: number;
+} {
+  const bounded = Number.isFinite(risk) ? Math.max(0, Math.min(1, risk)) : 1;
+  return {
+    decision: bounded > SPRAY_DRIFT_RISK_TOLERANCE ? 'HOLD' : 'PROCEED',
+    tolerance: SPRAY_DRIFT_RISK_TOLERANCE,
+    risk: bounded,
+  };
+}
+
 /** Returns the neighbour most exposed to a drift complaint. */
 export function nearestSensitiveNeighbour(state: {
   readonly neighbours?: readonly NeighbourState[];
@@ -638,10 +728,12 @@ export function nearestSensitiveNeighbour(state: {
   return [...(state.neighbours ?? [])]
     .filter(
       (neighbour) =>
-        neighbour.kind === 'beekeeper' ||
-        neighbour.kind === 'water_body' ||
-        neighbour.sensitiveCrop ||
-        neighbour.kind === 'town',
+        neighbourWithinDriftDistance(neighbour) &&
+        (neighbour.kind === 'beekeeper' ||
+          neighbour.kind === 'water_body' ||
+          neighbour.waterBody ||
+          neighbour.sensitiveCrop ||
+          neighbour.kind === 'town'),
     )
     .sort(
       (left, right) =>

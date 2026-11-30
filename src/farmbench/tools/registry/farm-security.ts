@@ -40,7 +40,23 @@ export const farmSecurityToolEntries: readonly OrderedToolDefinition[] = [
         );
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
-          : { state, code: result.code, data: { siteId, controlId } };
+          : {
+              state,
+              code:
+                result.code === 'POWER_UNAVAILABLE'
+                  ? 'PRECONDITION_FAILED'
+                  : result.code,
+              data: {
+                siteId,
+                controlId,
+                ...(result.code === 'POWER_UNAVAILABLE'
+                  ? {
+                      reason: 'POWER_UNAVAILABLE',
+                      enablingTool: 'refuel_generator',
+                    }
+                  : {}),
+              },
+            };
       },
     },
   },
@@ -110,10 +126,13 @@ export const farmSecurityToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report installed controls, alarms, patrol recency and the current theft deterrence factor. Read-only.',
-      invoke: (state) => ({
+      invoke: (state, args) => ({
         state,
         code: 'OK',
-        data: securityStatusView(state),
+        data: securityStatusView(
+          state,
+          stringArgAny(asRecord(args), 'siteId', 'site_id') || undefined,
+        ),
       }),
     },
   },

@@ -36,3 +36,7 @@ OPE-01 (Low); OPE-02 resolved. See `findings-and-fixes.md`.
 - Positive: `hire_worker` without `role` creates an operator at 1800–3200¢/hr.
 - Negative: 1500¢ returns `WAGE_OUT_OF_BAND`; declared certs return `VALIDATION_ERROR` naming `manage_workforce`.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. Open finding(s) carried here: `OPE-01`. No runtime provider or full suite was run.

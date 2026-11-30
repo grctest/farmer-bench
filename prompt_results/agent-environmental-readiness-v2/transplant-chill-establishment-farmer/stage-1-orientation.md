@@ -20,3 +20,7 @@
 ## How to fix
 
 - Expand `transplantView` to a per-batch array with ready/through dates, the hand-off day's seeded `tMinC`, and `transplantWeatherFactor`, plus an `enablingTool: 'plant_transplants'` when ready (T-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Batch readout shows readiness/count but omits the weather factor (Medium). Open lens-level caveats: Medium Observation exposes only counts (see findings-and-fixes.md).

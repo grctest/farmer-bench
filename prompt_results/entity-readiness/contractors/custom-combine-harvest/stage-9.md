@@ -23,3 +23,7 @@ Immediate settlement posts `postLedgerEntry` once (`hire-contractor.ts:1114-1126
 ## Stage verdict
 
 **Partially functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. Catalogless hire still pays without cutting the stand; observation capacity uses a hardcoded seed. Post-remediation context: Synthetic maturity gate and real completion — `hire-contractor.ts` builds `WO-CONTRACTOR-HARVEST` to `applyCropWorkOrderCompletion` only for mature stands. Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

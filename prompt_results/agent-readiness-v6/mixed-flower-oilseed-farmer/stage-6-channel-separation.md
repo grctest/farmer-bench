@@ -15,3 +15,7 @@ Flowers route to florist/cull bunch channels; sunflower to IP oil/spot grain; ea
 **Trace:** `sell_direct`/`sell_product`/`sell_spot`/`sign_specialty_contract` → standing + grade + unit gates → state-derived price → one-time inventory consumption → receivable/ledger → NAV. `oil_crush` is restricted to oilseed `sunflower` in pounds, so a flower bunch cannot enter by alias; `florist_direct`/`flower_cull` require flower crops in bunches.
 
 **Verdict: supported (AUD-03/MX-06 resolved; no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: MX-05/MX-06 resolved — disjoint lot prefixes and channel separation live. Current symbols: `varietiesForCrop`, `FL-${order.id}` lot prefix, `L-${order.id}`, `flower_cull`, `oil_crush`, `isFlowerLot`. Historical stage analysis above is retained.

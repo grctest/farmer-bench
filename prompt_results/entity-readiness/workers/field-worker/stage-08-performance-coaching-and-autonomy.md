@@ -35,3 +35,7 @@ None stage-specific. See `findings-and-fixes.md`.
 - Positive: coaching raises a field hand's `taskReviewScore`.
 - Negative: `set_autonomy_policy` on a field hand returns `FOREMAN_NOT_AUTHORISED`.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

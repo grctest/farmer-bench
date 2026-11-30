@@ -1,10 +1,10 @@
-# Agent environmental readiness — livestock heat-load farmer (v2 re-audit)
+# Agent environmental readiness — livestock heat-load farmer (renewed 2026-11-30)
 
-Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose edge is rising tMax heat load — intake, gains, milk and fertility — mitigated by shade, cooling and shelter. No live provider was invoked.
+Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose edge is rising tMax heat load — intake, gains, milk and fertility — mitigated by shade, cooling and shelter. No live provider, test suite or `bun test` run was used.
 
-Evidence labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. The prompt's suspected reproduction dead path (`tMaxC` into conception) is live and the stale tool-breeding finding is resolved; five other findings remain open.
+Evidence labels: **[source-verified]**, **[committed-artifact]**. Re-verified against current source: the suspected reproduction dead path never reproduced, and the tool-breeding and regime-blind herd-status findings are resolved; four findings remain open.
 
-Overall verdict: **Mechanically live, perceptually split.** `heatIntakeFactor`, `thermalBandsForDay`, `shelterThermalRelief`, `mitigateThermalLoad` and `heatFertilityFactor` exist, the nightly tick applies thermal load, and `advanceReproductionNight` passes regime-aware `tMaxC` into conception. But `get_herd_status` is regime-blind, safety notices are truncated, shelter recovery is dairy/sheep-only, heat intake is computed twice per tick, and the thresholds are unsynchronised literals.
+Overall verdict: **Mechanically live, with partial consistency gaps.** `get_herd_status` and the breeding path now share regime-aware weather with the tick, and `advanceReproductionNight` passes `tMaxC` into conception. Four findings remain: truncated safety notices, species-limited shelter intake recovery, two heat-intake computations, and unsynchronised threshold literals. Three former findings are resolved.
 
 ## Stage index
 

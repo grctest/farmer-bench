@@ -35,3 +35,7 @@ None open. See `findings-and-fixes.md`.
 - Positive: legal load passes payload/axle/GVW and settles.
 - Negative: overload, frost axle breach or GVW breach returns a specific code and no cash movement.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `LG-03`. No runtime provider or full suite was run.

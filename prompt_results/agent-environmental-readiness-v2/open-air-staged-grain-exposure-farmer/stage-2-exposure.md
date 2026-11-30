@@ -19,3 +19,7 @@
 ## How to fix
 
 - Thread `stagedCover` into `GrainNightShrinkInput` and pass `coverMultiplier`/`verminMultiplier` at `drying.ts:323-328`; expose the resulting loss in the night settlement data (G-01/G-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: openAirExposureLossBu (:232) computes multipliers with no persisted cover state (High).

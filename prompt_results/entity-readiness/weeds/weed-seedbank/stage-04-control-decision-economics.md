@@ -13,3 +13,7 @@
 | Repeatable | PASS | deterministic |
 
 **Trace:** `scout_field` advice → spray/weeding work order → `weedPassChargeCents` → ledger. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `beneficials.ts`, `community.ts`, `observe.ts`, `pests.ts`. Open finding(s) carried here: `WD-04`. No runtime provider or full suite was run.

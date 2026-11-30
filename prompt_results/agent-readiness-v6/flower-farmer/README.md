@@ -1,5 +1,11 @@
 # The cut-flower farmer — agentic-readiness audit (v6 re-run, current source, 2026-11-29)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** flower enterprise fully implemented; AUD-02 (no flower heat branch) and FF-05 (no separate NAV line) remain. **Still open:** AUD-02 Medium; FF-05 Low; AUD-01 is prompt-premise drift, not a source defect. **Resolved since prior audit:** FF-03, FF-04, AUD-03, HI-04.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
 Audit control: seed **1** (recorded, **not executed**); ruleset **`standard`** (default, README.md:13; `realism_v1` opt-in adds zones); opening scenario **`standard`** (`CANONICAL_OPENING_ID`); opening state canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe or live model provider was run (no operator authorization): runtime is **not runtime-probed**. Claims are **source-verified** (current `src/`/`lat.md/`), **committed-artifact** (catalog/CHANGELOG) or **historical** (prior report).
 
 ## Overall verdict

@@ -1,4 +1,6 @@
 # Aquaculture / fish-pond farmer — agent readiness v6 (re-run)
+**Overall verdict: Partially functional. Pond build, work orders, valuation and Night preview are live; lot-bound sale and maturity gating remain open. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 **Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (`265dcc16`, re-run `b22a8a34`) is retained only as **historical** leads. Every claimed gap was re-verified by direct reads against current `src/`; no open gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
@@ -47,3 +49,9 @@ Bounded pond cycle only — build, stock, care, grow, harvest, sell fish at the 
 - Pond water is drought-bounded via `pondWaterDeliveredL`; a live-input strengthening, not a finding closure. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 2 open findings — F14-04 Medium; F14-07 Low. F14-01/02/03/05/06 resolved; `sellFish` still has no `lotId` argument.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

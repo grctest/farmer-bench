@@ -551,8 +551,8 @@ function validateStrike(
 
 /** Require positive quantity. */
 function requirePositiveQuantity(quantity: number): number {
-  if (!Number.isFinite(quantity) || quantity <= 0) {
-    throw new RangeError('option quantity must be positive');
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+    throw new RangeError('option quantity must be a positive safe integer');
   }
   return quantity;
 }

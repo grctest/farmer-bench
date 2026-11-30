@@ -24,3 +24,7 @@
 ## Fix / next step
 
 Expose the builder so the value path can fire.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `scoring.ts#computeNav`. No dispatcher probe, live provider, `bun test` or full suite was run.

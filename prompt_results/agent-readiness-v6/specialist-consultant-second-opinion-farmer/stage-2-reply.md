@@ -21,3 +21,7 @@
 - **Settled/durable:** reply state persists across ticks/year boundary.
 - **Repeatable/economical:** a second consult needs a fresh booking.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `resolveSecondOpinion`, `CONSULTATION_TOOL_ALIASES`, `exportToolSchemas`, `contractReviewBlock`. Historical stage analysis above is retained.

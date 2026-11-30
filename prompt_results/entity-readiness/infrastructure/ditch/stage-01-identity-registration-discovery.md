@@ -28,3 +28,7 @@ Verdict: **Fully functional**. Evidence: **source-verified** (no runtime probe).
 ## Finding
 
 None at this stage. Caller cannot forge a longer due day (handler ignores the key; engine derives from kind).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `INFRASTRUCTURE_ASSET_KINDS`, `register_infrastructure_asset (conditionPct:100)`. No dispatcher probe, live provider, `bun test` or full suite was run.

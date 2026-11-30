@@ -20,3 +20,7 @@
 ## How to fix
 
 - Change `transplantWeatherFactor` to accept the `FarmState` (or a `DailyWeather`) and call `weatherForRunDay` with `state.climate`/`clock.yearIndex`; thread the same helper into `plant_transplants` (T-01).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: transplantWeatherFactor (:206) is applied but regime-blind (High). Open lens-level caveats: High transplantWeatherFactor is regime-blind (see findings-and-fixes.md).

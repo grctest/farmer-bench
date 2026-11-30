@@ -85,3 +85,13 @@ Keep scope on the `strawberry` block and the state that makes it a multi-year as
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/perennial/strawberry-planting/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/weather.ts#cropCoefficient`, `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`.
+Changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/crop-quality.ts`.
+Resolved in current source (do not re-report as open):
+- ST-F1/F2 are resolved: score validation and clamp plus corrected no-age-adjustment description and resale credit.
+- ST-F3 is resolved: the `FAST_BEARING_PERENNIAL_PROVISIONAL` tag now carries harvest to sale and is disclosed by the profile tool.
+- ST-F4 is resolved: `crop_id` alias and owner-hour disclosure; `FROST_TENDER_CROPS` covers strawberry frost exposure.
+Remaining caveat: provisional yield/price remains an unverified marker (ST-01) and the NAV/salvage basis gap is still open; no runtime probe was performed.

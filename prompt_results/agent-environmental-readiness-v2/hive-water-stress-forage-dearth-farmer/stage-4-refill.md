@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add an optional unique `actionId` persisted per colony/day to make retries idempotent, and post a bounded haul/pump cost to the `feed`/`cash` ledger accounts instead of a free chore (H-01).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Refill action exists but is free/non-idempotent (High). Open lens-level caveats: High Refill is free and non-idempotent (see findings-and-fixes.md).

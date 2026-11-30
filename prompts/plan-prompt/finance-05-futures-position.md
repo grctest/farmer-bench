@@ -79,3 +79,14 @@ Keep scope on the single `futures position` instrument and its cash flows. Audit
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/finance/futures-position/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `#FUTURES_MARGIN_CURE_DAYS` and `#FUTURES_MARGIN_ENABLING_TOOL` give the margin call a live cure path.
+- Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/tools/registry/markets.ts`, `src/farmbench/tools/registry/quotes.ts`.
+- Resolved since audit: FUT-01 — the readout now calls `src/farmbench/engine/market-system.ts#futuresMaintenanceFloorCents`, so the displayed floor includes the standing uplift.
+- Resolved in audit: FUT-02 — cross-year expiry is in `src/farmbench/engine/observe-alerts.ts#namedDeadlines` with absolute ordinals; do not re-report it.
+- Verified present: `src/farmbench/engine/market-system.ts#futuresSettlementEntries` pays max(0, margin+P&L) with losses past margin to payables; single-sourced constants.
+- Remaining caveat: FUT-03 underscore constants are aliases, not a second authority; no entity economics evidence.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

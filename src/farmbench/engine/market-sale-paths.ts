@@ -171,6 +171,7 @@ export interface SettledLotPricingInput {
   readonly valueCents?: number;
   readonly valueCentsPerUnit?: number | null;
   readonly settledValueFactor?: number | null;
+  readonly stateDerivedValueFactor?: boolean;
   readonly qualityIndex?: number | null;
   readonly basePriceCentsPerUnit?: number | null;
   readonly grade?: string | null | undefined;
@@ -264,16 +265,19 @@ export function settledLotPriceCents(
     settledValueCentsPerUnit > 0
   ) {
     // Book value is a cost basis, never a price claim above the engine quote.
-    // The payable price is the lower of the lot's booked value and the graded
-    // market quote, so a grade downgrade always reduces cash while the booked
-    // value stays available for gain/loss accounting.
+    // A persisted quality value factor above one (sugar beet) is state-derived
+    // and may raise the payable price; no caller argument can set either side.
+    const stateFactor =
+      input.stateDerivedValueFactor === true &&
+      isPositive(input.settledValueFactor)
+        ? Math.min(input.settledValueFactor, 1.2)
+        : 1;
+    const payable =
+      stateFactor > 1
+        ? Math.round(basePrice * stateFactor)
+        : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents);
     return {
-      priceCentsPerUnit: applyCounterpartyTerms(
-        Math.max(
-          1,
-          Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents),
-        ),
-      ),
+      priceCentsPerUnit: applyCounterpartyTerms(Math.max(1, payable)),
       settledValueCentsPerUnit,
       gradeAdjustedMarketPriceCents,
       grade,

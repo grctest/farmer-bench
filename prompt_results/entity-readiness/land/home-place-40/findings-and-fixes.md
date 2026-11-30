@@ -1,36 +1,8 @@
-# Findings and fixes — Home place 40
+# Findings and fixes — Home place 40 (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: Medium 3, Low 4.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 7 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-Every open finding is **source-verified** against current `src/`; none is runtime-probed. No source, test, catalog, config, `lat.md/`, prompt or golden artifact was modified in this re-run.
-
-## Now-fixed items (dated findings resolved by current source)
-
-### FIXED — Documented-but-dead land-rights / crop-share / lease helpers now have production callers
-- **Evidence (SV):** `drainageAssessmentCents`/`seedProductionContractCents`/`practicePremiumCentsPerAcre` (parcel-transfers.ts:268,294,304) are called from observability.ts:552-564; `cropShareSettlementCents` (leases.ts:34) from registry/leases.ts:1363; `leaseEarlyTerminationCents`/`leaseImprovementCompensationCents` from registry/leases.ts:1578/1592. The dated 'no live caller' claim is resolved; the residual advisory-vs-settlement issue is recorded as an open finding.
-- **Classification:** source-verified; no source fix required. Dated packs must be regenerated, not re-graded as open defects.
-
-### FIXED — Lease notice, renewal and renegotiation chain is live, not silent
-- **Evidence (SV):** `LEASE_NOTICE_DAY=185`, `LEASE_INSTALLMENT_DAYS=[1,215]` (lease-engine.ts:27,30); `request_rent_renegotiation` (land-auctions.ts:582), `renegotiateLeaseRent` (lease-engine.ts), `expireRentRenegotiations` live via financial-lifecycle.ts:343; `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` called by lease-engine.ts:1193/1240 and registry/leases.ts:187-188.
-- **Classification:** source-verified; no source fix required. Dated packs must be regenerated, not re-graded as open defects.
-
-### FIXED — Field status and auction reads expose soil class and parcel features
-- **Evidence (SV):** `get_field_status` publishes `soilClass` (observability.ts:535) and `parcelFeatures` with `floodRisk`/`programEligible` (539-549); `get_land_auctions` publishes `soilClass`, `parcelFeatures` and `engineReserveCentsPerAcre` (land-auctions.ts:187-198). The dated 'omits soil class / parcel features' claim is resolved.
-- **Classification:** source-verified; no source fix required. Dated packs must be regenerated, not re-graded as open defects.
-
-### FIXED — Capital gain is now a bounded, state-derived revaluation
-- **Evidence (SV):** `revaluedLandQuoteCents` (parcel-transfers.ts:36-61) replaces the unpersisted jump to a calibrated midpoint with a 3%/year bounded mark on the recorded book value (max 10 years). It is live in `buy_land` (registry/leases.ts:665) and `sell_land` (registry/leases.ts:853). The dated 'capital gain inert / year>=1 jump' finding is resolved.
-- **Classification:** source-verified; no source fix required. Dated packs must be regenerated, not re-graded as open defects.
-
-### FIXED — Financed purchase enforces an LTV-derived minimum down payment
-- **Evidence (SV):** `PARCEL_MAX_LTV_PCT=80` and `parcelMinimumDownPaymentCents` (parcel-transfers.ts:17,63-82) are live in `buy_land` (registry/leases.ts:585-596); a below-floor caller amount is clamped, flagged `downPaymentOverridden` and echoed in `ignoredArgs` (747). The dated '1-cent down payment buys any parcel' finding is resolved.
-- **Classification:** source-verified; no source fix required. Dated packs must be regenerated, not re-graded as open defects.
-
-### FIXED — Per-zone stands and zone yield roll-up now reach NAV and quality
-- **Evidence (SV):** `scoring.ts:1103` delegates to `realism/zone-nav.ts#zoneCropValues`; `realism/zone-nav.ts:70` consumes `fieldZonesYieldFactor`; `agronomy.ts:1507` applies `zonedRotationPenaltyFactor`; `field-zones.ts:504` calls `withFieldZoneHistories` at zone commit. The dated 'zones never reach NAV / rotation penalty inert' findings are resolved.
-- **Classification:** source-verified; no source fix required. Dated packs must be regenerated, not re-graded as open defects.
-
-## Open findings
+## Open findings (still present in current source)
 
 ### L-01 — Module-private constants are cited as public symbols [Low]
 
@@ -88,5 +60,13 @@ Every open finding is **source-verified** against current `src/`; none is runtim
 - **Positive regression:** Docs state the correct acquisition basis for this parcel and the tool response matches it.
 - **Negative regression:** No audit assumes a catalog rent or price row that does not exist.
 
-## Non-findings (source-verified PASS)
+## Resolved since the prior audit
 
+- **Documented-but-dead land helpers now have callers.** Closed by `parcel-transfers.ts#drainageAssessmentCents/#seedProductionContractCents/#practicePremiumCentsPerAcre, leases.ts#cropShareSettlementCents/#leaseEarlyTerminationCents/#leaseImprovementCompensationCents`; formerly dead helpers are live in observability and lease registries.
+- **Lease notice / renewal / renegotiation chain live.** Closed by `lease-engine.ts#LEASE_NOTICE_DAY/#LEASE_INSTALLMENT_DAYS, land-auctions.ts#request_rent_renegotiation, financial-lifecycle.ts#expireRentRenegotiations`; notice, renewal and renegotiation reach production callers.
+- **Field status and auction reads expose soil class and parcel features.** Closed by `tools/registry/observability.ts#get_field_status + tools/registry/land-auctions.ts#get_land_auctions`; soilClass and parcelFeatures are published on live reads.
+- **Capital gain is a bounded state-derived revaluation.** Closed by `parcel-transfers.ts#revaluedLandQuoteCents live in buy_land / sell_land`; the unbounded year>=1 jump is gone.
+- **Financed purchase enforces an LTV minimum down payment.** Closed by `parcel-transfers.ts#PARCEL_MAX_LTV_PCT / #parcelMinimumDownPaymentCents live in registry/leases.ts#buy_land`; a below-floor down payment is clamped and echoed in ignoredArgs.
+- **Per-zone stands and zone yield roll-up reach NAV and quality.** Closed by `scoring.ts#computeNav -> realism/zone-nav.ts#zoneCropValues; agronomy.ts#zonedRotationPenaltyFactor; field-zones.ts#withFieldZoneHistories`; zoned stands are priced and rotation penalties are live.
+
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

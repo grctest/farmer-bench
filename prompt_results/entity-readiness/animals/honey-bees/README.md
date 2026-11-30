@@ -1,6 +1,6 @@
 # Honey-bee colony — agentic readiness (source-first re-audit, rerun3 2026-11-28)
 
-**Overall verdict: Partially functional.** Colony dynamics, pollination seams, quality grading and settlement are live at source, including newly verified rent-out pollination income and split-id high-water guards. Five gaps remain (labour binding, generic-code rejection, siting brief, citation drift, two fee authorities). Economic viability **not verifiable** (no dispatcher probe authorized).
+**Overall verdict: Partially functional.** Apiary gates, siting drift exposure, pollination settlement and low-drift buffers are live; remaining gaps are worker-binding for paid chores, a dedicated apiary rejection code, a pre-establishment siting brief and two fee/citation drifts. Economic viability is not verifiable.
 
 - **Technical support:** supported with the listed gaps (see `verification.md`).
 - **Economic viability:** not verifiable from source alone; no fixed-seed 365-day run was executed.
@@ -11,6 +11,10 @@
 - **Ruleset:** shipped catalog (`apiary.json`, `provisional.ts`, calibration registry); no live model provider.
 - **Opening scenario:** empty apiary; colonies established via `manage_bees establish`; 4 phases/day, 365-day horizon.
 - **Evidence classes:** **source-verified** by direct reads; **committed-artifact** only for dated prior output; **historical** for stale claims; no **runtime-probed** claims. No `bun test`/full check chain/live provider.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Partially functional**. 5 finding(s) remain open; 4 previously reported finding(s) are resolved. See `findings-and-fixes.md` for exact closing symbols.
 
 ## Stage index
 
@@ -30,9 +34,12 @@
 | 12 Death/disposal | `stage-12-death-disposal.md` | Mostly functional |
 | 13 Profit/invariants/repeat | `stage-13-profit-repeatability.md` | Partially functional |
 
-## Current findings (5)
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
 
-HB-01 (Medium) bee chores charge labour but bind no qualified worker; HB-02 (Low) `assertApiaryContracts` citation drift; HB-03 (Medium) `buy_livestock` bee rejection uses a generic code; HB-04 (Medium) no pre-establishment siting brief; HB-05 (Medium) two pollination fee authorities.
+
+## Current finding status (renewed)
+
+5 finding(s) remain open in current source: HB-01 (MEDIUM), HB-02 (LOW), HB-03 (MEDIUM), HB-04 (MEDIUM), HB-05 (MEDIUM). 4 previously reported finding(s) are resolved. Exact closing symbols are in `findings-and-fixes.md`; source reads are in `verification.md`.
 
 ## Verified current / recent source change (no finding)
 

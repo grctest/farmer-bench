@@ -17,3 +17,7 @@ Question: does the agent see enrolled enterprises, credit balances, verification
 ## How to fix
 
 Add a `programKind` discriminator and a typed settlement stamp; keep the status surface.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: enrolled enterprises, balances, verification and NAV are observable.

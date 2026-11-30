@@ -45,3 +45,11 @@ Seed **7**, ruleset `standard`, default opening (owned eligible field, no progra
 | 5 | [stage-05-payment-provenance.md](stage-05-payment-provenance.md) | PARTIAL (EQ-01, EQ-02) |
 
 Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** EQ-01 (published rate band) and EQ-02 (caller-declared practice cost) remain High/OPEN; no runtime probe.
+- **Resolved since prior audit:** 1 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 3 finding group(s): EQ-01; EQ-02; EQ-03/EQ-04.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

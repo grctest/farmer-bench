@@ -1,4 +1,9 @@
 # Entity readiness audit — pump (`pump`, infrastructure asset, due day 110)
+## Renewal verdict (current source, 2026-11-30)
+
+**Overall: Partially functional.** Core gap: F-OBS — F-OBS [Low] Infrastructure observation projection still omits an assets array; F-ECON — F-ECON [Low] No fixed-seed entity-level economics evidence
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Overall verdict
 

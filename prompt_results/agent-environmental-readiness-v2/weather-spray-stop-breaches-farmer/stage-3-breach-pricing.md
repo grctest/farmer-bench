@@ -17,3 +17,7 @@ Question: is there a real financial penalty for continuing?
 ## How to fix
 
 Scale `stopCostHours` by how far wind/precip exceed the cutoff, with a published cap.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: priceSprayStopBreach (:266) settles cash; penalty remains binary (Medium).

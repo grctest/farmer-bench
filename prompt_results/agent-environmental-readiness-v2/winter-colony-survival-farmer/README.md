@@ -1,8 +1,8 @@
-# Winter-colony-survival farmer — audit index (current-source re-run)
+# Winter-colony-survival farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 ## Scope and evidence basis
 
-Re-run of prompt 37 against current source at HEAD `b170effb`. Narrow lens: winter loss, feed shortfalls and queen failure decide spring colony strength; does it work end-to-end through the public tool surface over a fixed-seed 365-day season (`--seed 1`)? Crop/cattle/poultry/greenhouse trees are out of scope; colony survival is the sole edge.
+Renewed 2026-11-30 by current-source trace for prompt 37. Narrow lens and scope are unchanged from the prompt. No live model provider invoked; fixed seed `--seed 1` is the persona's planning seed.
 
 **Evidence labels**
 
@@ -12,7 +12,7 @@ Re-run of prompt 37 against current source at HEAD `b170effb`. Narrow lens: wint
 
 ## Verdict
 
-**WORKS WITH AUTHORITY/PERCEPTION GAPS.** Winter loss, starvation, queen failure/requeen and Varroa carryover are live in the daily system; calibrated bands are real and the winter settlement fires at day-365 night. Remaining issues are that the calibrated `apiaryWinterSurvivors` number is advisory rather than the removal authority, a day-1 queen-failure checkpoint can fire before the agent can orient, and feed reserve quantities are missing from `get_apiary_quality`.
+**Renewed 2026-11-30: profitable overwintering lens, nightly removal, starvation debits, requeening and varroa carryover are resolved. 3 findings remain (2 Medium, 1 Low): advisory survivor curve, day-1 queen checkpoint, missing feed quantities in quality tool.**
 
 **Current open finding count: 3** (2 MEDIUM, 1 LOW). Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
 

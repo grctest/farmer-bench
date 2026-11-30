@@ -28,3 +28,12 @@ Seed **7**, ruleset `standard`, one open futures position with posted margin, ho
 | Solvency/NAV | one count, payable; no credit effect | **open FMN-02**, FMN-03 doc-only |
 
 No source, test, config, `lat.md`, prompt, golden or reference artifact was modified.
+
+## Renewal verification
+
+Renewed 2026-11-30. Evidence used (source reads only):
+
+- `engine/market-system.ts#depositFuturesMargin/#FUTURES_MARGIN_ENABLING_TOOL/#FUTURES_MARGIN_CURE_DAYS/#futuresMaintenanceFloorCents/#settleExpiredFutures`, `tools/registry/markets.ts:1145`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`
+- direct reads of the current named symbols in `src/farmbench` (files listed below); caller searches confirming each named authority has a live production caller; checks of the exported tool schema / `fallbackArgKeysFor` where an argument-exposure gap is claimed.
+- Result: 2 resolved finding group(s), 2 still open (CLN-01, SM-03).
+- No runtime provider, `bun test`, full check chain or fixed-seed dispatcher was run; no PASS is an observed runtime outcome.

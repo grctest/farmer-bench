@@ -13,3 +13,7 @@ Pass a `hours` value to `updateSoilWithFlux` or consolidate to a single daily ca
 
 ## Evidence
 [S] source-verified; design basis `lat.md/land-water#Drainage`, `lat.md/crops.md#Yield and harvest`.
+
+## Renewal (current source)
+
+Stage is functional: `isTrafficable`/`soilTrafficabilityReason` (`soil.ts`) still gate fieldwork, `etDeficitYieldFactor` with `WATER_STRESS_KY` (`yield.ts`) is the live water-stress channel, and `agronomy-field-weather.ts:295-299` now passes `hours: 6` into `updateSoilWithFlux`, closing the former flat-cap infiltration concern for this lens.

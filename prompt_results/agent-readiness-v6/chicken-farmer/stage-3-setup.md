@@ -19,3 +19,7 @@ One `set_eggs` call now schedules the full broiler flock in batches — the prio
 ## How to fix
 
 Expose `registered` derived from `poultryCycle` in herd/poultry status with an enabling tool to register.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — CHK-04 remains open in current source. Current relevant symbols: `src/farmbench/engine/poultry.ts#poultryNextActions`, `src/farmbench/engine/poultry.ts#poultryFlockObservation`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

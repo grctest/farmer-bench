@@ -15,3 +15,7 @@ Per-zone stem/bunch units are preserved; no root-weight or bushel fallback conve
 **Trace:** zone quality → `dailyQualityProduct` → `flowerHarvestGrade` → `bunch` lot with state-derived grade/value → sale unit gate. Heat stress on zone flowers is only generically weighted (AUD-02).
 
 **Verdict: supported, with AUD-02 carried.** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `zoneStandPlanterParity` (0 callers), `zone-observability.ts#cutCount/flowerGrade`, `buildZoneAlerts`, `get_zone_detail`. Historical stage analysis above is retained.

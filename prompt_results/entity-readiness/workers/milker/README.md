@@ -1,6 +1,6 @@
-# Milker — agentic readiness audit (index)
+# Milker — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Core gap now: Low — Low — Specialty lives on `state.workerSeams[].specialty`, not on `WorkerState`; the prompt's `WorkerState.specialty` wording is wrong..
 
 - **Technical support:** Partially functional/strong — specialty mapping, 2–3× cadence and SCC/tank/withdrawal gates are live; consolidated parlour observation and seam wording remain.
 - **Economic result:** Not established — source-only; no fixed-seed 365-day run.
@@ -40,3 +40,23 @@ All material claims are **source-verified** against current `src/` unless the ro
 - Prior missing `SPECIALTY_FOR_OPERATION.milking='milker'` concern — now present (`scheduler/index.ts:254`). _[source-verified]_
 - Prior 'buildObservation omits onboarding ramp' claim — fixed: `readiness.crew[].rampDaysRemaining` published (`observe-views.ts:1143`). _[source-verified]_
 - Prior 'any booked order hours suppress Night recovery' claim — partially fixed: `orderHours=0` at Night. _[source-verified]_
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — Specialty lives on `state.workerSeams[].specialty`, not on `WorkerState`; the prompt's `WorkerState.specialty` wording is wrong..
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `MK-01` — Low — Low — Specialty lives on `state.workerSeams[].specialty`, not on `WorkerState`; the prompt's `WorkerState.specialty` wording is wrong.
+- `MK-02` — Medium — Medium — No consolidated parlour-crew observation of milkings done + tank temp + SCC + withdrawal; herd views carry the gates piecemeal.
+- `MK-03` — Medium — Medium — Night −12 recovery now applies to ordinary day workers (`orderHours=0` at Night); still skipped for overtime, injured and night-exposed hands.
+- `MK-04` — Medium — Medium — Night accrues wages only; `pay_payroll` debits cash. Penalty/premium are quoted, though injury comp claims now post to insurance/cash.
+- `MK-05` — High — High — No fixed-seed 365-day public-dispatcher run authorized; full-season technical support and entity profitability not runtime-probed.
+
+Resolved since the prior audit:
+
+- Per-role wage bands / overtime / Night recovery / standing — **Re-verified fixed:** `ROLE_WAGE_BAND` (`labour-management.ts:139-145`), `orderHours=0` at Night (`labor-system.ts:876-893`), `MAX_SPEND_AUTHORITY_CENTS` (`workforce.ts:839`), `regulatorStandingView` (`reputation.ts:434`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

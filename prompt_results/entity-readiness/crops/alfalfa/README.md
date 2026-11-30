@@ -1,47 +1,28 @@
-# Audit: Alfalfa (perennial forage) (`alfalfa`) entity readiness — re-run against current source
+# Alfalfa (`alfalfa`) — agentic readiness (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** Technical support: **Partially functional** — per-cut stand, age decay, forage grading and rain/cure effects are live, but ages at 12%/year (not 8%), the catalog price is 15,000¢/t (not 20,000), and the hard wet-bale refusal lives only in the optional forage seam. Economic result: **Not verifiable** — no fixed-seed probe; 6 t/ac × 20,000¢/t in the prompt is stale and is not realised profit.
+Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
 
-## Auditor persona and evidence boundary
+Renewed source-first analysis against the current `src/` tree (2026-11-30). Per-cut stand, age decay, forage grading and rain/cure effects are live; the published rates remain stale (12%/yr decay vs 8%, 15,000c/t catalog vs 20,000c/t) and the wet-bale hard gate lives only in the optional forage seam.
 
-- Seed `farmbench-entity-audit-alfalfa`, ruleset `standard`, opening scenario `standard`, horizon 365 days. `runtime-probed: NOT RUN`; no `bun test`, check chain or live provider.
-- Source-first re-derivation; prior folder text is `committed-artifact` evidence (2026-11-28) only.
+## Verdict basis
 
-## Entity facts (source-verified)
+| Dimension | Result | Basis |
+|---|---|---|
+| Technical support | Partially functional | Forage loop wired; magnitude drift and secondary-path-only wet-bale gate remain. |
+| Economic viability | Not verifiable | No fixed-seed 365-day entity-season P&L was run; profitability cannot be inferred from a scripted reference or one seed. |
 
-- `CROP_IDS` includes `alfalfa`; catalog: `Alfalfa (perennial forage)`, 5/30 °C, 1,000 °C-days `per_cut`, Aug 10–Sep 10 window (no optimum), harvest months [5,6,8,9], 17.5 lb/ac seed, 0.5 stand, 25 L/ha fs25 row, 6 t/ac, null N credit and null N reference, 15,000¢/t.
-- `alfalfaEstablishmentFactor`, `alfalfaStandAgeFactor` (12%/yr, 0.65 floor), `alfalfaForageQuality` (US No.1 ≥0.85, US No.2 ≥0.7, else sample) and +2% preceding-legume quality are live.
-- Hay handling profile: 20–30% harvest, 14–16% ideal, 15–18% safe, 22% severe; `forage.ts#baleForage` hard-refuses ≥22% windrows, while the standard completion path only discounts quality.
+## Findings snapshot
+
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| AF-01 | Medium | Open (stage 9) | Stand-age decay is 12%/year in source but 8%/year in the prompt |
+| AF-02 | Medium | Open (stage 10) | Base price is 15,000c/t in catalog but 20,000c/t in the prompt |
+| AF-03 | Low | Open (stage 6) | Published day-250 deadline is non-RMA, not an insurance deadline |
+| AF-04 | Medium | Open (stage 9) | Wet-bale hard rejection exists only in the optional forage seam |
+| Shared remediation | — | **Resolved since prior audit** | Caller-controlled pricing / work orders / mulch — closed by `engine/market-sale-paths.ts#settledLotPriceCents:206`. |
 
 ## Stage index
 
-| Stage | Subject | Verdict | Document |
-|---|---|---|---|
-| 1 | Identity, catalog and discovery | Fully functional | stage-01-identity-catalog-discovery.md |
-| 2 | Site and soil | Fully functional | stage-02-site-and-soil.md |
-| 3 | Nutrition | Fully functional | stage-03-nutrition.md |
-| 4 | Weather and climate | Fully functional | stage-04-weather-and-climate.md |
-| 5 | Management practices | Fully functional | stage-05-management-practices.md |
-| 6 | Planting calendar | Partially functional | stage-06-planting-calendar.md |
-| 7 | Growth and monitoring | Fully functional | stage-07-growth-and-monitoring.md |
-| 8 | Harvest timing | Fully functional | stage-08-harvest-timing.md |
-| 9 | Harvest execution and quality grading | Fully functional | stage-09-harvest-execution-and-quality-grading.md |
-| 10 | Sale economics by grade | Fully functional | stage-10-sale-economics-by-quality-grade.md |
-| 11 | Storage and spoilage | Partially functional | stage-11-storage-and-spoilage.md |
-| 12 | Unsellable and failed output | Fully functional | stage-12-unsellable-and-failed-output.md |
-| 13 | Profit, invariants, repeatability | Not verifiable | stage-13-profit-invariants-repeatability.md |
+`stage-01-identity-catalog-discovery.md`, `stage-02-site-and-soil.md`, `stage-03-nutrition.md`, `stage-04-weather-and-climate.md`, `stage-05-management-practices.md`, `stage-06-planting-calendar.md`, `stage-07-growth-and-monitoring.md`, `stage-08-harvest-timing.md`, `stage-09-harvest-execution-and-quality-grading.md`, `stage-10-sale-economics-by-quality-grade.md`, `stage-11-storage-and-spoilage.md`, `stage-12-unsellable-and-failed-output.md`, `stage-13-profit-invariants-repeatability.md`
 
-## Current findings (4)
-
-- **AF-01 (Medium)** — 12%/year stand-age decay vs 8% in the prompt.
-- **AF-02 (Medium)** — 15,000¢/t catalog price vs 20,000¢/t prompt figure.
-- **AF-03 (Low)** — day-250 deadline is non-RMA.
-- **AF-04 (Medium)** — wet-bale hard gate only in the optional forage seam.
-
-## Now-fixed items (not counted)
-
-- Per-cut GDD, null N fields, 0.5 stand fraction and 17.5 lb/ac seed load (source-verified).
-- Establishment factor, +2% legume quality and -0.05 weed pressure are live (source-verified).
-- Field status publishes stand age, stand-age factor, expected cuts, cut index and forage stage (source-verified).
-
-See `findings-and-fixes.md` and `verification.md`.
+See `findings-and-fixes.md` and `verification.md` for the full source-verified trace.

@@ -21,3 +21,7 @@
 ## How to fix
 
 - Publish `blightPressureBand` (p10/p50/p90 across the next 7 seeded forecast days) via `forecastWeatherWithConfidence`, and carry a bounded consecutive-wet-day count in the pressure input (P-01/P-03).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Pressure is weather/rotation-derived but single-day and saturating (Medium). Open lens-level caveats: Medium Single-day pressure saturates early (see findings-and-fixes.md).

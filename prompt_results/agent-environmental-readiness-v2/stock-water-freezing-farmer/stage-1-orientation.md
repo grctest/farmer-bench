@@ -27,3 +27,7 @@ See M3 and M4 in `findings-and-fixes.md`.
 ## Evidence
 
 All `[source-verified]`; freeze values `[runtime-probed]`.
+
+## Renewal (current source)
+
+Stage is partial: `foundation.ts:456-471` publishes drinkable share and `buildObservation` carries water/freeze blocks, but `foundation.ts:315` still computes `waterFreezeFraction(tMinC)` without heating and the check tool uses raw weather (F3/F4).

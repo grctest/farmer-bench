@@ -20,3 +20,7 @@
 - **Settled/durable:** contract/seams persist; invariants bound them.
 - **Repeatable/economical:** a second-year offer needs prior-year colonies, which are not freed by a reachable cancel (F100-02).
 - **Finding link:** F100-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `bees.ts` rent-out branch, `rentedHivesForField`, `cancel_contract`, `invokeApiaryTool`, `apiarySeams`. Historical stage analysis above is retained.

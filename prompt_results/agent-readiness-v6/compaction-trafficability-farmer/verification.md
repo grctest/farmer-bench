@@ -28,3 +28,7 @@ No fixed-seed public-dispatcher probe was executed (no operator authorization), 
 ## Source drift since the prior deliverable
 
 Re-read 2026-11-29. Changed since prior deliverable: engine/soil.ts (18:51), engine/tile-drainage.ts (18:51), engine/work-windows.ts (18:50), engine/labor-system.ts (15:41), engine/scheduler/index.ts (17:44), tools/registry/field-work.ts (19:05). Uniform-gate and override-bound gaps remain; blowout notice stays resolved.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`, `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`, `src/farmbench/engine/soil.ts#runoffForField`; changed files `src/farmbench/engine/work-windows.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/tile-drainage.ts`, `src/farmbench/engine/scheduler/index.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

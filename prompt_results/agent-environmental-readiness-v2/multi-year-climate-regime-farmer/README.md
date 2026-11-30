@@ -1,10 +1,10 @@
-# Agent environmental readiness — multi-year climate regime farmer (v2 re-audit)
+# Agent environmental readiness — multi-year climate regime farmer (renewed 2026-11-30)
 
-Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose edge is catalog-backed wet/dry/heat/cool regimes and whiplash suppression. No live provider was invoked.
+Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose edge is catalog-backed wet/dry/heat/cool regimes and whiplash suppression. No live provider, test suite or `bun test` run was used.
 
 Evidence labels: **[source-verified]**, **[runtime-probed]** (Node 26 type-stripping), **[committed-artifact]**. Open findings are severity-ranked in `findings-and-fixes.md`; the stale "live season shift is skipped" claim is resolved/narrowed.
 
-Overall verdict: **Mechanically live, agentically weak.** `climateRegimeForYear`, `advanceClimateState`, `createClimateSystem` and `applyClimateRegime` are real and catalog-backed (seed 1 year 0 = drought, 5-year sequence drought/neutral/wet/neutral/cool), and the live GDD path applies the regime's season shift. But the prompt-cited `weatherYear` and `climateRegimeSequence` APIs are dead/uncalled, whiplash suppression ignores heat/cool, `get_climate`'s description is stale, the fallback table drifts from the catalog, and there is no planning/control tool.
+Overall verdict: **Mechanically live, agentically weak.** `climateRegimeForYear`, `advanceClimateState`, `createClimateSystem` and `applyClimateRegime` are catalog-backed, the live GDD path applies the season shift, heat/cool now enter whiplash suppression, and a catalog shape assertion is callable. Five findings remain: two dead year/sequence APIs, no planning tool, a stale tool description, and fallback/profit-proxy drift. Three former findings are resolved.
 
 ## Stage index
 

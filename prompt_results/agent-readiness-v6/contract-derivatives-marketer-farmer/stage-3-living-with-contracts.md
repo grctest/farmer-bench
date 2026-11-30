@@ -17,3 +17,7 @@
 ## Complete trace
 
 Rollover and cancellation reprice from the engine mark, keep fee overrides inside published bands, post shortfall buyback once, and persist status/notices. `claim_force_majeure` requires recorded evidence via `appealEvidenceSatisfied`. No source-verified finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_ENABLING_TOOL`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS`. Historical stage analysis above is retained; no runtime probe was run.

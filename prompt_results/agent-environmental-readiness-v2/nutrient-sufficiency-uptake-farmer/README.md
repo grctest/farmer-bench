@@ -1,8 +1,8 @@
-# Nutrient-sufficiency uptake farmer — audit index (current re-run)
+# Nutrient-sufficiency uptake farmer — audit index (renewed 2026-11-30)
 
-Re-run against current `src/`, `lat.md/` and the committed reference artifact. Every prior finding was re-verified; resolved items are listed in `findings-and-fixes.md`. Evidence: **[S] source-verified**, **[R] runtime-probed**, **[A] committed-artifact**.
+Re-verified against current `src/`, `lat.md/` and the committed reference artifact. Every prior finding was re-verified; resolved items are listed in `findings-and-fixes.md`. Evidence: **[S] source-verified**, **[A] committed-artifact**.
 
-**Lens:** stage-shaped uptake and sufficiency convert soil N/P/K and pH into yield — nutrient physiology, not MRTN rate math. **Persona:** fixed-seed 365-day physiology-aware season; no MRTN optimization, no grain trading, no livestock, never touches a price. **Verdict:** the real uptake profile is now exposed by `get_nutrient_status` and beta uptake gates growth; four gaps remain (two Medium-High, one Medium, one Low), none Critical. Wet-spring retention is still dropped at completion, and the profit lens still prices pool sensitivity rather than physiology.
+**Lens:** stage-shaped uptake and sufficiency convert soil N/P/K and pH into yield — nutrient physiology, not MRTN rate math. **Persona:** fixed-seed 365-day physiology-aware season; no MRTN optimization, no grain trading, no livestock, never touches a price. **Verdict:** the uptake profile, product conversion, beta demand and Liebig/pH gates are all live and consistent; retention pass-through, OM credit and sufficiency-string conflicts are resolved. The sole remaining gap is a profit lens that prices starting-pool sensitivity rather than physiology, with no profitable seed.
 
 ## Stage map
 

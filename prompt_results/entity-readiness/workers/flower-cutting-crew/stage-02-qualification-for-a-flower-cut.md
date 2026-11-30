@@ -19,3 +19,7 @@ A flower cut cannot be reserved for a qualified cutter: the operation is generic
 ## How to fix
 
 Add `flower_cut` to `WORK_ORDER_OPERATIONS`, map it to `flower_cutter` in `SPECIALTY_FOR_OPERATION`, enforce in `operatorQualifiedForOperation`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `F-02`, `F-06`. No runtime provider or full suite was run.

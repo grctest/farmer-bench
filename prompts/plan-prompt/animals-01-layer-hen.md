@@ -90,3 +90,13 @@ Keep scope focused on the laying hen and the systems that make it work. Do not a
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/animals/layer-hen/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/poultry.ts#poultryFlockObservation` is called live by `src/farmbench/engine/observe-alerts.ts#buildObservation` and publishes photoperiod hours, days-to-molt, molt recovery and an enabling action; `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN` now derives from the products catalog with a 320c fallback.
+Changed files: `src/farmbench/engine/poultry.ts`, `src/farmbench/engine/species-husbandry.ts`, `src/farmbench/engine/automation-effects.ts`, `src/farmbench/engine/animal-enterprises.ts`.
+Resolved (verified in current source; do not re-report as open):
+- L-F5 (no days-to-molt field) is resolved: `poultryFlockObservation` exposes `daysToMolt`/`photoperiodHours` on the live observation path.
+- The stale "no egg-collection routine" finding is resolved by `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES.collect_eggs` with a once-per-phase guard.
+- The stale "starter_head has no live consumer" finding is resolved by the provider-visible livestock guide.
+Remaining caveat: L-F1 is still open at source - HPAI is operator-ordered through `report_disease`, with no natural poultry draw; L-F2's first-read daily-output row remains catalogue-derived. No runtime probe was performed.

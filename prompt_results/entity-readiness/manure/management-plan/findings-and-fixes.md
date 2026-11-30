@@ -1,12 +1,8 @@
-# Findings and fixes — MMP compliance (`manure management plan`)
+# Findings and fixes — MMP compliance (`manure management plan`) (renewed analysis, 2026-11-30 current-source trace)
 
-Full rewrite against current source (HEAD `b170effb`). Every open finding was re-verified by direct read; findings that no longer reproduce are listed under **Now fixed** with current-source proof. Ranked by severity; each carries an exact file/symbol fix and a positive and negative regression.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 4 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-Persona: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + second-year replay (analytical). Evidence **source-verified** = direct read of current `src/`; **committed-artifact** = prior 2026-11-27 pack (IDs only). **runtime-probed: none** — no dispatcher probe, `bun test`, check chain or live model was run.
-
-## Open findings (4)
-
-### Medium
+## Open findings (still present in current source)
 
 #### M-04 — No field-scout read of the storage seam
 `scout_field` is defined in `tools/registry/field-work.ts` and contains no reference to `manureStorage`, `daysToFull` or `manage_manure` (source-verified). The only direct facility read is `manage_manure action:status` (`tools/registry/manure-storage.ts:70-115`, publishes level/`daysToFull`); alerts surface via `observe-views.ts:2679`. The gap is the field-scout path, not observation as a whole.
@@ -38,12 +34,17 @@ Persona: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day h
 **Positive regression:** A filing in year 3 stores retention through year 8 and passes the invariant.
 **Negative regression:** A forged retention year other than filed year + 5 is rejected without a ledger posting.
 
-## Now fixed since the prior artifacts
+## Resolved since the prior audit
 
-- **M-01 (was High, NO LONGER REPRODUCES):** `observe-alerts.ts:2310-2311` maps `CONSTRUCTION_REVIEW_OVERDUE`/`CONSTRUCTION_REVIEW_REQUIRED` to `file_report`; `noticeEnablingTool` (`:2319-2324`) validates the reference. **source-verified**.
-- **M-02 (was Medium, NO LONGER REPRODUCES):** `manure-invariants.ts:207` checks `Array.isArray(filing.facilityInstanceIds)` only — no `.length > 0` requirement. A storage-driven filing with >500 AU from `manureStorageAnimalUnits` (`manure-management.ts:43-54,139-141`) no longer trips the invariant. **source-verified**.
-- **M-03 (was Medium, NO LONGER REPRODUCES):** `MANURE_FACILITY_MONTHLY_WEAR_PCT = 0.5` (`finance/household-night.ts:13`) and the facility map in `structuresWearNight` (`:42-50`) decay `conditionPct` every 30 days; `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:58-70`) prices NAV by condition. **source-verified**.
+- **Night generation path live.** Closed by `src/farmbench/engine/finance-system.ts`; manure generation posts at Night.
+- **Guardrail helpers live.** Closed by `waste-system.ts#manureStorageSafe + manure-storage.ts#manureReconciliation`; called by advanceManureStorageNight, daysToFull, manureAlerts, status and apply_manure.
+- **Single generation authority with labelled estimators.** Closed by `manure-management.ts generation writers`; one authority, labelled estimators.
+- **Facility condition decays.** Closed by `finance/household-night.ts MANURE_FACILITY_MONTHLY_WEAR_PCT + structuresWearNight`; conditionPct decays and NAV prices condition.
+- **MMP filing invariant relaxed.** Closed by `manure-invariants.ts Array.isArray check`; storage-driven filings no longer trip the invariant.
+- **Construction-review notice maps to file_report.** Closed by `observe-alerts.ts#noticeEnablingTool`; the enabling tool resolves for both review codes.
+- **Setbacks / winter gates live.** Closed by `manure-application.ts / agronomy.ts gates`; application setback and winter gates are consumed.
+- **M-01.** Closed by `observe-alerts.ts construction-review codes -> file_report`; construction-review overdue/required map to file_report and noticeEnablingTool validates.
+- **M-02.** Closed by `manure-invariants.ts Array.isArray check`; the filing invariant checks only that facilityInstanceIds is an array.
+- **M-03.** Closed by `finance/household-night.ts facility wear + scoring-nav-helpers.ts#manureFacilityNavValueCents`; facility condition decays and NAV prices condition.
 
-## Guardrail premise resolved
-
-`waste-system.ts#manureStorageSafe` and `manure-storage.ts#manureReconciliation` are **live**: called by `advanceManureStorageNight` (`manure-storage.ts:511`), `daysToFull` (`:630`), `manureAlerts` (`:1061`), the registry status path and `apply_manure`. They are no longer reported as dead helpers.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

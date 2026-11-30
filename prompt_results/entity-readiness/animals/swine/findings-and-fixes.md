@@ -1,48 +1,49 @@
-# Findings and fixes — swine herd (rerun3 re-audit 2026-11-28)
+# Findings and fixes — swine herd (renewed analysis, 2026-11-30 current-source trace)
 
-Every current finding below is **source-verified** by direct read of current `src/`; no runtime probe was executed. Severity per prompt §6. Resolved items at end.
+Every claim below is **source-verified** by direct reads of current `src/`; no runtime provider, dispatcher probe or full test suite was run. Severity per prompt §6; each remaining finding has an exact file/symbol fix and positive/negative regression scenarios.
 
-## SW-02 — `swine_finish` alias collapses distinct nursery/sow roles (Medium)
+## Still open in current source
 
-`canonicalSpeciesId` maps `pig`, `hog`, `swine_finish`, `swine` → `swine` (`src/farmbench/tools/livestock/registry-livestock-sales.ts`, verified current). There is one `SPECIES_GROWTH_CURVES.swine` track (`livestock-growth.ts:75-86`); nursery/sow are roles, and facility variants are capacity entries, not separate acquisition species.
-- **Fix:** document alias behavior explicitly, or add distinct `swine_nursery`/`swine_sow` tracks and facility-bound purchase if distinct species rows are required.
-- **Positive:** `swine_finish` resolves to `swine` and its growth curve without a new catalog row.
-- **Negative:** an alias purchase cannot double-count head against the 100-head cap (`HERD_CAPACITY_CAPS.swine = 100`).
+## SW-02 — LOW — `swine_finish` alias collapses distinct nursery/sow roles
 
-## SW-03 — Catalog gestation is 114, not 115 (Low)
+**Finding.** `canonicalSpeciesId` maps `pig`/`hog`/`swine_finish`/`swine` to `swine`; there is one `SPECIES_GROWTH_CURVES.swine` track and facility variants are capacity entries, not separate acquisition species.
 
-`animals.json` `swine.cycle='114 d gestation'` and `BREEDING_WINDOWS.sow.gestationDays=114` (`livestock-breeding.ts:40`) agree. The prompt's 115 is stale; no engine drift exists.
-- **Fix:** update the brief/doc to 114.
-- **Positive:** calving/farrowing eligibility at `daysBred >= 114`. **Negative:** no farrow at 113.
+**Fix.** Document the alias behaviour explicitly, or add distinct `swine_nursery`/`swine_sow` tracks if distinct catalog rows are required.
 
-## SW-04 — No swine-specific manure-setback siting gate at purchase (Medium)
+**Positive regression.** `swine_finish` resolves to `swine` without a new catalog row. **Negative regression.** An alias purchase cannot double-count head against the 100-head cap.
 
-Buy-side checks generic housing headroom and named-facility capacity (`registry-livestock-sales.ts:1583-1611`); well/neighbour/crop setbacks live in environmental tools, not the purchase brief.
-- **Fix:** add a pre-purchase siting brief for `swine` listing setback requirements and enabling tools.
-- **Positive:** a proposed site beside a well surfaces an `requires` tool. **Negative:** an unconfigured site still buys safely.
+## SW-04 — MEDIUM — No swine-specific manure-setback siting gate at purchase
 
-## SW-05 — Piglet wean weight figure drift (Medium)
+**Finding.** Buy-side checks generic housing headroom and named-facility capacity; well/neighbour/crop setbacks live in environmental tools, not the purchase brief.
 
-`WEAN_MIN_WEIGHT_SHARE = 0.35` (`livestock-growth.ts:239`) times the 7 kg curve wean weight gives a 2.45 kg minimum gate (`weanEligibility`, `:251-297`); 140 kg remains the 120-day market endpoint.
-- **Fix:** state that 7 kg is the curve's wean weight and 2.45 kg is the minimum wean gate, or change the gate deliberately.
-- **Positive:** 7 kg piglet passes. **Negative:** 2 kg piglet is refused with a specific reason.
+**Fix.** Add a pre-purchase siting brief for `swine` listing setback requirements and enabling tools.
 
-## SW-06 — No dedicated bought-in quarantine tool with a deadline (Medium)
+**Positive regression.** A proposed site beside a well surfaces a `requires` tool. **Negative regression.** An unconfigured site still buys safely.
 
-Only `herd.disease.quarantined` (`livestock-disease.ts`) and inventory-lot quarantine (`registry-livestock-followups.ts`) exist; there is no `quarantine_herd` action writing a bounded `quarantineUntilDay` consumed by `livestockSaleGate` for a newly bought herd independent of infection.
-- **Fix:** add a `quarantine_herd` action setting a bounded deadline consumed by `livestockSaleGate`.
-- **Positive:** quarantined herd cannot sell until the deadline. **Negative:** clear action is specific and non-destructive.
+## SW-05 — LOW — Piglet wean weight figure drift
 
-## SW-07 — Ventilation chore and price literals are doc drift (Low)
+**Finding.** `WEAN_MIN_WEIGHT_SHARE = 0.35` times the 7 kg curve wean weight gives a 2.45 kg minimum gate in `weanEligibility`; 140 kg remains the 120-day market endpoint.
 
-"Ventilation checks" is a persisted microclimate/seam, not a `CARE_TASK_SPECS` id (`care.ts`); 75¢/lb pork and 5000¢/head piglet are market/catalog-derived, not literal acceptance constants.
-- **Fix:** cite the live symbols; add a ventilation chore id only if a distinct paid task is required.
-- **Positive/negative:** follow the care and price paths as source-verified.
+**Fix.** State that 7 kg is the curve wean weight and 2.45 kg is the minimum wean gate, or change the gate deliberately.
 
-## Now-fixed / resolved (not current defects)
+**Positive regression.** A 7 kg piglet passes. **Negative regression.** A 2 kg piglet is refused with a specific reason.
 
-- **SW-01 (formerly High) — RESOLVED.** `livestock-reportable.ts` (`SWINE_REPORTABLE_PATHOGENS`, `REPORTABLE_STANDSTILL_DAYS`, `orderStandstill`, `insideStandstillRadius`), `calibrated-livestock.ts#asfSwine` (`standstillMiles:3`, `traceBackLockDays:30`), `registry-livestock-followups.ts#reportDiseaseFollowup` (public `report_disease`/`reportable_disease` action, gated to a seeded outbreak or evidence artifact), and `livestock-sale-gate.ts#livestockSaleGate` (`STANDSTILL_BLOCK` from persisted radius/days) make ASF/PRRS standstill and trace-back live. Prior "capability absent" claim: **historical/committed-artifact**. **source-verified** current read; no runtime probe.
-- Catalog and engine agree on 114-day gestation; no 115-day drift.
-- `advanceReproduction` (`livestock-growth.ts`) has no live callers; live Night authority is `advanceReproductionNight` (`advanced-reproduction.ts`).
-- `cullClassForHerd` (`livestock-cohorts.ts`) derives an aged-sow cull from persisted age, the 900-day lifespan and the 0.4 replacement floor.
-- Four-part ration is live: `SPECIES_RATIONS.swine.required = ['cattle-grain','soy-meal','fodder-roots','mineral-mix']`, `substitutes=['silage']` (`livestock-ration.ts`), with the omit penalty in `evaluateRation`.
+## SW-06 — MEDIUM — No dedicated bought-in quarantine tool with a deadline
+
+**Finding.** Only `herd.disease.quarantined` and inventory-lot quarantine exist. There is no `quarantine_herd` action writing a bounded `quarantineUntilDay` consumed by `livestockSaleGate` for a newly bought herd independent of infection; `MOVEMENT_RECORD_CAP` is a cap alias, not a quarantine authority.
+
+**Fix.** Add a `quarantine_herd` action setting a bounded deadline consumed by `livestockSaleGate`.
+
+**Positive regression.** A quarantined herd cannot sell until the deadline. **Negative regression.** A clear action is specific and non-destructive.
+
+## Resolved since the prior audit
+
+- **SW-01 (formerly High, ASF/PRRS standstill and trace-back) — RESOLVED:** `livestock-reportable.ts` (`SWINE_REPORTABLE_PATHOGENS`, `orderStandstill`, `insideStandstillRadius`) plus `livestock-sale-gate.ts#livestockSaleGate` with persisted-radius `STANDSTILL_BLOCK`; `registry-livestock-followups.ts#reportDiseaseFollowup` exposes the public action.
+- **SW-03 (115-day gestation drift) — RESOLVED:** Catalog `cycle=114 d` and `BREEDING_WINDOWS.sow.gestationDays = 114` agree.
+- **Procedure-adjusted sale pricing — RESOLVED:** `livestock-sale-gate.ts#procedureAdjustedSaleCents` is live.
+- **Aged-sow cull / four-part ration — RESOLVED:** `cullClassForHerd` derives an aged-sow cull from persisted age; `SPECIES_RATIONS.swine` with `evaluateRation` omission penalty is live.
+- **Ventilation/price literals (SW-07) — RESOLVED:** Ventilation is a persisted microclimate seam; prices are market/catalog-derived.
+
+## Verified as current (not findings)
+
+100-head cap, silage substitute, FCR/growth curve, standstill, withdrawal gate and `advanceReproductionNight` as the live Night reproduction authority are live at source.

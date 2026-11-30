@@ -16,3 +16,7 @@ Planting work orders must shift flowering date so early/late heat exposure chang
 ## How to fix
 
 Recalibrate grain thresholds to a reachable band (30–32 °C) or add a fixed-seed heat scenario/tool; then prove a planting-date shift changes flowering heat exposure.
+
+## Renewal (current source)
+
+Stage remains blocked upstream: planting date still shifts GDD/stage, but corn/soybean 35 °C thresholds are unreachable on the audited seeds (F1), and the only thermal-advice tool is a fallback phantom (F3), so no yield outcome changes with steering.

@@ -20,3 +20,7 @@
 - **Observed:** status tools expose `totalLoadKw`, `loadWithinBackup`, `backupCapacityKw`, `powerAvailable`, `lowReserveNights`, `lowReserveAlert`. `lowGeneratorReserveAlert` (605–628) is consumed live by `operations.ts:1039` and `observe-views.ts:2656` — **not test-only**.
 - **Gap A-F1 [Low]:** `get_power_status` handler reads optional `generatedKwh` (line 1009) for a standalone-surplus preview, but the generated closed `inputSchema` is built from `input-schema-fallbacks.json#tools["get_power_status"] = ["action"]` (`registry.ts#fallbackInputSchema` 256–269, generated at 588–632) with `additionalProperties:false`. A schema-following provider cannot pass the argument. See `findings-and-fixes.md`.
 - **Evidence:** source-verified; runtime not probed.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 7 — Power and load (`ventilation_controller`)** is **fully functional** against current source. Live symbols for this path include `buyAutomationAsset`, `assetForRule`, `useAutomationAsset`, `sellAutomationAsset`, `runNightAutomations`, `automation-effects.ts#autoVentilation`, `power-system.ts#GENERATOR_REGISTRATION_KW`, `get_power_status`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

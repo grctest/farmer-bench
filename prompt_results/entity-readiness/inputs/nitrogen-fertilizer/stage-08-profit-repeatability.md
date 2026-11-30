@@ -23,3 +23,7 @@
 ## Fix / next step
 
 Run an authorized fixed-seed 365-day probe and report marginal contribution.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `EXPIRED_PRODUCT`. Open finding(s) carried here: `F-I5`. No runtime provider or full suite was run.

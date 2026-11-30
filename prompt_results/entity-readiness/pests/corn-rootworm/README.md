@@ -17,7 +17,7 @@ Persona (analytical): seed 1001, ruleset `standard`, canonical opening, 365-day 
 - **Technical support: partially supported** — profile, scouting, tool exposure, label gates, live pressure/resistance wiring, ledger and invariants are live; the entity-specific degree-day band, treatment cost and maximum loss remain advisory-only.
 - **Economic results: not verifiable (source-only)** — no fixed-seed run was authorized and no entity-specific profitability figure is claimed.
 
-Findings: **5 open (3 High, 2 Medium); several resolved.** Top: V-02 (2,600¢/ac cost advisory), V-05 (25% loss not settled), V-01 (stale advisory premise).
+Findings (renewed 2026-11-30): 1 open — Degree-day band remains advisory-only (V-03); economic viability is not verifiable from source alone.
 
 ## Documents
 
@@ -31,3 +31,11 @@ Stages 1–11 (`stage-01-identity-profile.md` … `stage-11-profit-repeatability
 - **Beneficial/wildlife paths live:** `cropRelevantBeneficialSuppression` (`agronomy.ts:451`, `field-work.ts:1380`), `wildlifeFieldFactor` (`agronomy.ts:1153`) — **source-verified**.
 
 Source-first: non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md` read before re-deriving findings; prior packs preserved IDs only.
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** Degree-day band remains advisory-only (V-03); economic viability is not verifiable from source alone.
+- **Resolved since prior audit:** 3 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 1 finding group(s): V-03/F03.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

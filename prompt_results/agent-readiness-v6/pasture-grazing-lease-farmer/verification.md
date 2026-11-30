@@ -50,3 +50,8 @@ Runtime behavior, one-seed profitability and the 365-day terminal-state path wer
 
 ## Scope guardrails
 Leased grass and rotation only. Cropland leases, purchased feed, breeding and marketing are out of scope except where a grazing decision directly changes them.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/livestock-tick-helpers.ts#pastureIntake (126-160) still uses findIndex of the first eligible field. New/relevant symbols: `src/farmbench/engine/soil.ts#coverFractionForField`, `src/farmbench/engine/grazing.ts` (current owner of grazing allocation).
+Changed files: `src/farmbench/engine/grazing.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/tools/registry/leases.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

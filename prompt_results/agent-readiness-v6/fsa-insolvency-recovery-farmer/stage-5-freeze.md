@@ -26,3 +26,7 @@ After bankruptcy the dispatcher exposes no tools and any attempted call returns 
 - **Ledger / NAV:** no post-terminal postings from tools.
 - **Source symbols:** `runner/dispatcher.ts:1672`, `:1218`; `scoring.ts#isBankrupt:766`, `#bankruptcyReason:1422`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: asset-class liquidation order is documented behavior, not a defect. Current symbols: `insolvencyRecovery`, `liquidationPriority`, `debtDischarge`, `terminalSettlementPayout`, `get_insolvency_status`, `terminalSettlementPosting`. Historical stage analysis above is retained.

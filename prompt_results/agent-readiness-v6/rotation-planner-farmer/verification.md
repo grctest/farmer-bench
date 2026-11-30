@@ -30,3 +30,8 @@ Audit control: seed **1** (recorded, not executed); ruleset `standard` (`realism
 | R-05 dormant helpers | still partially closed; `zonedRotationPenaltyFactor` live | source-verified |
 
 No `lat.md/` changes were made, so `lat check` was not run. No files outside the eight assigned folders were modified.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/crop-zones.ts:1166 rotationAcceptance returns penalty/reasons only; engine/yield.ts#continuousCornFactorForHistory (62-85) not wired into live harvest context. New/relevant symbols: `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity`, `src/farmbench/engine/soil.ts#coverFractionForField`.
+Changed files: `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/soil.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

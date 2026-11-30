@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add `cropLens('potato-late-blight-wet-canopy-farmer', 'potato blight grade', 160, 55, [spray in window …], [no spray …])` beside the humidity lens, and add a paired seed-1 assertion that the protected arm's NAV exceeds the neglected arm's (P-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Settlement path is live; no paired lens (Medium) remains open.

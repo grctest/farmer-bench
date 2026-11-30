@@ -1,6 +1,9 @@
 # Entity-readiness audit — `ditch` (infrastructure asset, due day 90)
+## Renewal verdict (current source, 2026-11-30)
 
-Full rewrite against current `src/` and `lat.md/` on 2026-11-28. Prior folder content was replaced; every finding below was re-derived from current source.
+**Overall: Partially functional.** Core gap: DIT-OBS — DIT-OBS [Low] Infrastructure observation projection still omits an assets array; DIT-ECON — DIT-ECON [Low] No fixed-seed entity-level economics evidence
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Verdict
 

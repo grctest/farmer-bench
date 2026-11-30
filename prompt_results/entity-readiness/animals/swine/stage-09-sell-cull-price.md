@@ -22,3 +22,7 @@ Verified current: one sale gate covers spot/processor/contract outlets, withdraw
 ## Findings / now-fixed
 
 - No current finding. Now-fixed: aged-sow cull branch and uniform gate confirmed at source.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 9 — When to sell or cull, and price by grade (swine, rerun3)** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `canonicalSpeciesId`, `buyLivestock`, `SPECIES_RATIONS`, `BREEDING_WINDOWS`, `livestock-reportable.ts#orderStandstill`, `livestock-sale-gate.ts#livestockSaleGate`, `cullClassForHerd`, `buildObservation`, `runTick`, `assertStateInvariants`. Mostly functional: SW-05 is wean-weight wording drift. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

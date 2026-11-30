@@ -18,3 +18,7 @@ Neonatal losses should reflect protection actually in place, per `lat.md/nutrien
 ## How to fix
 
 - When `newborn === true` but `newbornHead` is absent, derive a bounded cohort from `daysSinceBirth` or refuse the loss with a "record newborn head" enabling tool.
+
+## Renewal (current source)
+
+Stage is functional but over-broad: the tick applies cold-wet/brooder/creep to `headLost`/health (`livestock-tick.ts:722-747`) and body condition diverges, but `newbornHeadFor` falls back to `herd.head` (`livestock-husbandry.ts:132-138`), so untracked herds can lose mature animals (F3).

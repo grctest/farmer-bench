@@ -18,3 +18,7 @@ For each energy site, derive swath intensity from the site's `fieldId`, pass fil
 ## Evidence
 
 [S] `src/farmbench/engine/weather.ts:1287,1332`, `src/farmbench/engine/agronomy.ts:1185-1201`, `src/farmbench/engine/events.ts:818-825`, `src/farmbench/engine/infrastructure-assets.ts:1001-1056`, `lat.md/weather.md#Field weather`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Crops only (`F-02`)** against current source: stage 'Hail swath'. Governing symbols re-verified in `src/`: `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `fieldInfrastructureServiceFactor`. Leading caveat: [High] the hail swath reaches crops but not panels, and fire damage still bypasses the canonical resale write.

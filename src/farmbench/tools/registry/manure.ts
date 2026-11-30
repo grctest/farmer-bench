@@ -25,7 +25,12 @@ import {
 } from '../../engine/manure-storage.ts';
 import { applyNutrients, withOrganicMatter } from '../../engine/soil.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import { manureStorageSafe } from '../../engine/waste-system.ts';
+import {
+  activatePollutionRider,
+  manureStorageSafe,
+  pollutionRiderFor,
+  pollutionRiderPremiumCents,
+} from '../../engine/waste-system.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -738,6 +743,76 @@ export const manureToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Optional calibrated inputs: hours_to_incorporation (volatilization band), water_class/incorporated_within_24h_same_date/permanent_vegetated_buffer_ft (200/50/800 ft setbacks), and snow_cover_cm/ground_frozen/emergency_dnr_variance (split winter rule for liquid CFO manure above 500 animal units derived from herd and catalog; any supplied animal_unit_capacity is ignored). Free will with fines: unsafe applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.',
       invoke: (state, args, context) => applyManure(state, args, context),
+    },
+  },
+  {
+    order: 19.1,
+    tool: {
+      name: 'activate_pollution_rider',
+      domain: 'operations',
+      action: 'activate_pollution_rider',
+      phase: 'M/A/E',
+      description:
+        'Buy and persist a pollution-liability rider with a bounded cover cap; the published premium is debited once and the rider then absorbs spill penalties up to its cap.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const raw = input['capCents'] ?? input['riderCapCents'];
+        const capCents =
+          typeof raw === 'number' && Number.isSafeInteger(raw) ? raw : NaN;
+        if (!Number.isSafeInteger(capCents) || capCents <= 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'capCents' },
+          };
+        }
+        if (pollutionRiderFor(state).riderActive) {
+          return {
+            state,
+            code: 'ALREADY_ACTIVE',
+            data: pollutionRiderFor(state),
+          };
+        }
+        const premiumCents = pollutionRiderPremiumCents(capCents);
+        if (state.finance.cashCents < premiumCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_CASH',
+            data: { premiumCents, cashCents: state.finance.cashCents },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Pollution rider premium',
+          [
+            {
+              accountId: 'insurance',
+              direction: 'debit' as const,
+              amountCents: premiumCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit' as const,
+              amountCents: premiumCents,
+            },
+          ],
+        );
+        const funded: typeof state = {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        };
+        const next = activatePollutionRider(funded, capCents);
+        return {
+          state: next,
+          code: 'OK',
+          data: { ...pollutionRiderFor(next), premiumCents },
+        };
+      },
     },
   },
   {

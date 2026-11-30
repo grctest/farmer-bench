@@ -21,3 +21,7 @@
 
 - Publish `infectionPressureForecast`, `economicThreshold` and `sprayRecommendation` on the field read from `forecastWeatherWithConfidence` + `PEST_PROFILES`, with `enablingTool: 'scout_field'` (Y-01).
 - Add `leafWetnessThresholdHours` and an adequacy flag to the observation block (Y-05).
+
+## Renewal (current source)
+
+Stage is functional: `scout_field` publishes the epidemiology card with `economicThreshold`, and `pestForecastAlerts` (`observe-alerts.ts:1433`) publishes next-day pressure from forecast weather (`observe-views.ts:2864`). Former Y-01 is resolved; the wetness threshold is still hidden (F3).

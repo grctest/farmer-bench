@@ -49,3 +49,8 @@ Runtime behavior, one-seed profitability and the 365-day terminal-state path wer
 
 ## Scope guardrails
 Annual land enterprises only. Land purchase/sale, crop production on remaining acres, energy conversion and marketing are out of scope except where an enrollment decision directly changes them.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/scoring.ts#assembleNav (597, 679, 690-704): landEnterpriseReceivable in breakdown but not `total`. New/relevant symbols: No new-export symbol maps directly; re-verified authorities are `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` and `src/farmbench/engine/scoring.ts#assembleNav`.
+Changed files: `src/farmbench/engine/state/foundation-seams.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/engine/systems.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

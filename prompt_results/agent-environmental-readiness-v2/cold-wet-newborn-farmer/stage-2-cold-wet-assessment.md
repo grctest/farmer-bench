@@ -17,3 +17,7 @@
 ## How to fix
 
 - Publish `exposure`, `newbornLossShare` and `healthPenalty` on `FieldObservation`/herd status with an enabling tool for bedding/brooder actions.
+
+## Renewal (current source)
+
+Stage is functionally live: `assessColdWetNewborn` (`livestock-ration.ts:1063+`) returns exposure, loss share and health penalty and `herdDiscipline` applies them (`livestock-husbandry.ts:447-473`). Reads still publish only a boolean (F4).

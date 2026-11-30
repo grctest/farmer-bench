@@ -34,3 +34,7 @@ FW-06 (Medium, partially fixed). See `findings-and-fixes.md`.
 - Positive: soil test result read before `availableAt` is hidden; after it is visible.
 - Negative: no Night pass invents a result before `availableAt`.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `FW-06`. No runtime provider or full suite was run.

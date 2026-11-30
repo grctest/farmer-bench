@@ -38,3 +38,7 @@ Current-source snapshot for stage 2. Verdict: **Partially functional**.
 - **VS-01 [Medium]** get_variety_ranking cannot consume field stress or market destination — see findings-and-fixes.md.
 
 A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — VS-01 remains open in current source. Current relevant symbols: none map directly to variety ranking; re-verified canonical symbols are `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` and `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`. Historical stage analysis above is retained; no runtime probe was run.

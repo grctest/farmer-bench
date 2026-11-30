@@ -21,3 +21,7 @@ Only F35-02: the explicit `manage_bees action=storage` call can temporarily over
 ## How to fix
 
 See F35-02 — keep weather-derived values authoritative and scope caller overrides to a chosen colony.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Weather reaches stored honey via nightly settlement. Works. Governing symbols re-verified in `src/`: `colonyWaterHaulCostCents`, `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`. Leading caveat: [Medium] the food-safety read still uses stale moisture/purity field names and storage broadcasts one climate to all colonies.

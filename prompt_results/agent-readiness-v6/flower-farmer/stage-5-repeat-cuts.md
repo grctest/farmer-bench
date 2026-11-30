@@ -16,3 +16,7 @@
 The persisted cut counter is the single authority shared by whole-field and zoned harvest: `flowerHarvestReady` refuses a cut outside the window or after the annual cut count, and non-final cuts reset the stand rather than terminating it as a grain harvest would. Each cut books published crew hours/wages once per crop-year-cut key (`postFlowerCutLabour`) and mints a unique bunch lot; `flowerEnterpriseBudget` aggregates settled revenue and labour/cooler costs by crop. No open finding at this stage.
 
 Finding link: none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `FLOWER_CROP_IDS`, `applyFlowerHarvestCompletion`, `flowerCoolingGate`, `buyerStandingBlock`, `flower_cull`, `harvestGradeForCrop`. Historical stage analysis above is retained.

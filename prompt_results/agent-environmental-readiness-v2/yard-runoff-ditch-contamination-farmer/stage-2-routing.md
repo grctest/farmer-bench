@@ -11,3 +11,7 @@ The helper derives a real share from rain and containment rather than a caller-s
 ## Verdict
 
 **Helper works, live input forged.** The math is correct and caller-flag-free, but the nightly path neutralises it: `routedToDitch` is always false and `contaminationRisk` always 0 in a real run. See Y-F1.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: yardRunoffRouting (:683) computes a share but the Night caller hardcodes containment (High). Open lens-level caveats: High Hardcoded containment neutralises routing at its only Night caller (see findings-and-fixes.md).

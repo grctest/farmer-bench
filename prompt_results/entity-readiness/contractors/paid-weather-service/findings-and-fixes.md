@@ -1,8 +1,14 @@
-# Findings and fixes — paid weather service (re-run 3)
+# Findings and fixes — Paid weather service (renewed analysis, 2026-11-30 current-source trace)
 
-All findings were re-derived from the current `src/` tree. Evidence classes: **source-verified** = direct read of the current symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not runtime proof; **historical** = prior-report pointer only; **runtime-probed** = fixed-seed dispatcher probe (none run). No runtime success is claimed.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-## Ranked findings
+Verdict: **Partially functional**. Technical support: A fresh paid frost read now blocks harvest via `registry-work-orders.ts` with `FROST_RISK` and enabling tool `get_advice`. Economic result: No profitability claim; storm/heat topics remain ungated and reads create no decision-usable signal.
+
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
+
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/weather.ts#dailyWeather`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`.
+
+## Open findings
 
 ### PW-01 — Medium (was High): Paid frost advice gates harvest, but storm/heat alerts do not gate work
 
@@ -44,7 +50,8 @@ All findings were re-derived from the current `src/` tree. Evidence classes: **s
 
 **Negative regression scenario.** The engine's actual storm-gate result is identical for paid and free readers.
 
-## Now-fixed / resolved items (verified against current source)
+
+## Resolved since the prior audit
 
 - **"Paid forecast never gates any work order" — PARTIALLY RESOLVED.** A fresh paid frost read now blocks `harvest` via `registry-work-orders.ts:442-466` (`FROST_RISK`, `adviceReadId`, `enablingTool:'get_advice'`). Retained as PW-01 at reduced severity for the ungated storm/heat topics.
 - **No idempotency / no persisted signal — FIXED.** `adviceRequestKeys` (`info-advice.ts:402-407`), `advanceAdviceNight` (`finance-system.ts:146`), `deliveredSignals` (`market-advice.ts:368-393`).
@@ -52,3 +59,11 @@ All findings were re-derived from the current `src/` tree. Evidence classes: **s
 - **Zero-cost reads pass the cash gate even at negative cash — FIXED** (`info-advice.ts:409`).
 
 Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks. Seeds 1-3 are referenced only via committed baseline artifacts and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+
+- **Resolved:** PW-01 partly — `water-operations.ts#frostHarvestGateForField` is the exported frost/maturity gate. Evidence: **source-verified**.
+- **Resolved:** Idempotency, persisted signal, covered-source fidelity and zero-cost cash gate resolved. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: Storm/heat topics remain ungated (PW-01 residual); weather reads still create no delivered signal (PW-02). Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

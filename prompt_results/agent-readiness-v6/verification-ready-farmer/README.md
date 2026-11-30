@@ -37,3 +37,11 @@ Prompt 86 stages 1–7: duty execution, chain audits, verification checks, logge
 None of V-01–V-04 are resolved. Partial closure retained: `executeCommand` now appends a correctly-formed, deduplicated operations-log row (`engine/commands.ts:83-99`) but remains `@intentional-unwired` with no caller. `verify_field` check kinds, `record_chain_audit` and `compile_audit_packet` are live. The `v6-audit-readiness-farmer` lane (`runner/lifecycle-drivers-environmental.ts:1649-1657`) is a `proxyLens`, not a live gate (**committed-artifact**).
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-audited against current `src/farmbench` (post-remediation working tree); earlier dates/commit metadata above are **historical** and prior status was never inherited.
+
+**Core gaps (current):** Open findings: High 1, Medium 2, Low 1. Resolved since prior audit: none confirmed.
+
+Runtime behavior was not re-probed; economic viability is not verifiable from source alone. Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`.

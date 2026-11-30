@@ -13,3 +13,7 @@
 **Trace:** rotation → quality → yield → lot → sale → ledger → NAV → year boundary. Technical support exists for the field-level loop; per-zone penalties are inert (F-04). No fixed-seed run was executed, so no profit number or "no harness fault" claim is made. Generic reference profitability is not evidence of this entity's economics.
 
 **Findings:** [F-04](../findings-and-fixes.md), [F-06](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — L-03 no parcel-attributable margin**. Current authority/authorities: `scoring.ts#computeNav`, `no parcel-attributable margin`. No dispatcher probe, live provider, `bun test` or full suite was run.

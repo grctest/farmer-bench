@@ -31,3 +31,7 @@ Apply a severity-derived efficiency penalty or correct the catalog design text (
 ## Evidence
 
 [source-verified] + [runtime-probed] + [committed-artifact].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: irrigationEnergyCostCents (:518) is live but drought-blind (Medium). Open lens-level caveats: Medium Drought never raises pumping energy (see findings-and-fixes.md).

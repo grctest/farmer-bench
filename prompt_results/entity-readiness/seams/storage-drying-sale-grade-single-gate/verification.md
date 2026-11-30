@@ -28,3 +28,12 @@ Seed **7**, ruleset `standard`, opening with a harvested wet grain lot, bin capa
 | Settlement | balanced ticket, NAV once | partial |
 
 No source, test, config, `lat.md`, prompt, golden or reference artifact was modified.
+
+## Renewal verification
+
+Renewed 2026-11-30. Evidence used (source reads only):
+
+- `engine/lender.ts#recordWarehouseReceipt/#warehouseReceiptKey`, `engine/crop-quality.ts#publishedTestWeightBandForCrop/#harvestGradeForCrop/#advanceStoredCropQuality`, `engine/storage-logistics.ts#binMixingDecision`, `engine/drying.ts#dryGrainLot`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`
+- direct reads of the current named symbols in `src/farmbench` (files listed below); caller searches confirming each named authority has a live production caller; checks of the exported tool schema / `fallbackArgKeysFor` where an argument-exposure gap is claimed.
+- Result: 2 resolved finding group(s), 2 still open (CLN-01, SM-03).
+- No runtime provider, `bun test`, full check chain or fixed-seed dispatcher was run; no PASS is an observed runtime outcome.

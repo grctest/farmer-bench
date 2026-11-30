@@ -46,3 +46,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/wind-drift-downwind-exposure-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/application-constraints.ts#DRIFT_RISK_TOLERANCE`, `src/farmbench/engine/application-constraints.ts#MPH_PER_MS`, `src/farmbench/engine/application-constraints.ts#windMphFromMs`, `src/farmbench/engine/community.ts#SPRAY_DRIFT_RISK_TOLERANCE`.
+- Relevant changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/tools/registry/field-work.ts`, `src/farmbench/engine/observe-views.ts`.
+- Resolved since the matching audit: W-01 is resolved: `sprayDriftDecision` is wired into field work and observation; W-05 seeded-wind defaults and W-06 unit conversion via `MPH_PER_MS` are live.
+- Remaining high-priority caveat: [High] label and settlement authorities still disagree and the profit lens is a soil proxy.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/wind-drift-downwind-exposure-farmer/findings-and-fixes.md`.

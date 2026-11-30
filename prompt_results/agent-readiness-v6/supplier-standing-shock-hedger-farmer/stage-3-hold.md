@@ -26,3 +26,7 @@ A supplier hold placed by a returned payment blocks supplier credit and is clear
 - **Ledger / NAV:** reinstatement fee debited once; no NAV mint.
 - **Source symbols:** `credit.ts#SUPPLIER_HOLD_PREFIX:664`, `#supplierHoldOnRecord:697`, `:625`; `registry/finance-credit.ts:990`, `:1049`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `inputMarketQuote`, `placeInputOrder`, `inputAvailability`, `getInputSupplierReputationScore`, `shockFrequencyMultiplier`. Historical stage analysis above is retained.

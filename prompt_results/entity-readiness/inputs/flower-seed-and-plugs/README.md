@@ -1,6 +1,6 @@
-# Entity-readiness re-run — Flower seed and plug SKUs
+# Flower seed and plug SKUs — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** Entity: `flower_seed_and_plugs` — Flower seed and plug SKUs — catalog identity, populations, ordering, lot identity and seed expense. Technical support and economic viability are reported separately below.
+**Overall verdict: Partially functional.** Core gap now: High — High — No plug SKU / plug-tray unit [High].
 
 ## Evidence and persona
 
@@ -51,3 +51,23 @@ Full evidence, exact fixes and regression pairs: [findings-and-fixes.md](finding
 ## Verification
 
 See [verification.md](verification.md) for method, persona record, evidence classes and the explicit no-runtime-reprobe statement.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: High — High — No plug SKU / plug-tray unit [High].
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-01` — High — High — No plug SKU / plug-tray unit [High]
+- `F-02` — High — High — No flower variety rows [High]
+- `F-03` — Medium — Medium — Flower population has no persisted stand consumer [Medium]
+- `F-04` — Medium — Medium — No flower-specific saved-seed / identity rule [Medium]
+- `F-05` — Low — Low — Prompt premise is stale [Low]
+
+Resolved since the prior audit:
+
+- Planting identity / seed consumption — **Re-verified fixed:** `seedProductIdForCrop`, `requireSeedInventoryForPlantOrder`, `consumeSeedInventoryForPlantOrder` and at-most-once seed-expense posting; `solarGddModifier`/`stageForStandGdd` (`phenology.ts`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

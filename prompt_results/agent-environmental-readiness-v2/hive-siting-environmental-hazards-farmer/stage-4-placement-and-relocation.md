@@ -20,3 +20,7 @@ Set/overwrite `siteKind` on every `manageBeesPlace` call (falling back to `site`
 ## Evidence
 
 [S] `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:58-207,1100-1223`, `src/farmbench/tools/livestock/registry-apiary-upkeep.ts:96-112`, `src/farmbench/engine/bees.ts:983-992`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Broken on placement (`F41-02`)** against current source: stage 'Placement and relocation'. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `MAX_FIELD_SETBACK_M`, `fieldSetbackDistancesFromFeatures`, `WATER_SETBACK_MIN_DISTANCE_M`, `waterSetbackGate`. Leading caveat: [High] no 365-day siting profit lens exists and `manage_bees place` still leaves a stale `siteKind`.

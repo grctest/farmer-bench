@@ -57,11 +57,11 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 
 Keep scope focused on movement evidence and sale legality. Specifically verify:
 
-- `src/farmbench/engine/livestock-movements.ts#appendHerdMovement`, `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`, `src/farmbench/engine/livestock-movements.ts#movementPage`, `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate`, and `src/farmbench/engine/livestock-movements.ts#certificateForHerd`.
+- `src/farmbench/engine/livestock-sale-gate.ts#appendHerdMovement`, `src/farmbench/engine/livestock-sale-gate.ts#HERD_MOVEMENT_CAP`, `src/farmbench/engine/livestock-sale-gate.ts#movementPage`, `src/farmbench/engine/livestock-sale-gate.ts#issueMovementCertificate`, and `src/farmbench/engine/livestock-sale-gate.ts#certificateForHerd`.
 - `src/farmbench/engine/livestock-cohorts.ts#ANIMAL_PAGE_LIMIT`, `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, and `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd`; confirm which movement cap has live callers and which is legacy.
 - `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`, `src/farmbench/engine/livestock-reportable.ts#orderStandstill`, `src/farmbench/engine/livestock-reportable.ts#standstillStatus`, and `src/farmbench/engine/livestock-reportable.ts#REPORTABLE_STANDSTILL_DAYS`.
 - `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` and every caller under `src/farmbench/tools/`; compare validation, forwarded codes, partial-scope handling, and post-rejection state.
-- `src/farmbench/tools/livestock/registry-livestock-followups.ts#manageLivestockFollowups`, `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, and `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`; verify action aliases, argument fallbacks, phase/domain declarations, and provider-visible schemas.
+- `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestockFollowups`, `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, and `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`; verify action aliases, argument fallbacks, phase/domain declarations, and provider-visible schemas.
 - `src/farmbench/engine/chain-audit.ts#recordChainAudit`, `src/farmbench/engine/chain-audit.ts#chainAuditReport`, and `src/farmbench/engine/verification.ts#evaluateVerificationCheck`; search for live consumers and prove movement evidence changes an audit or score.
 - `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts`, and `src/farmbench/engine/observe-alerts.ts`; verify movement/certificate/standstill state and next enabling tools survive observation truncation.
 - `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock`, and `src/farmbench/engine/state/invariants-community.ts#assertCareLedgers`.
@@ -77,3 +77,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/agent-readiness-v6/movement-certificate-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`.
+Changed files: `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
+Resolved since audit: MV-01 is resolved post-audit - `MOVEMENT_RECORD_CAP` now re-exports `HERD_MOVEMENT_CAP` as one authority; prior MV-03 (single `IGNORED_MOVEMENT_CLEAR_FLAGS`/`ignoredMovementArgs`, follow-up ignores `certificateId`) and the rollover-earliest-row concern are resolved/refuted.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (Medium) MV-02 - no public verification action samples `herd.movements` against `chainAuditReport` evidence; `get_chain_audit` is registered but does not sample movements.

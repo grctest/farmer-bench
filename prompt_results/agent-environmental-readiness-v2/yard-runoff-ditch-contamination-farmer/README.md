@@ -1,19 +1,33 @@
-# The yard-runoff ditch-contamination farmer — audit index
+# yard-runoff-ditch-contamination-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-**Verdict: Partially functional.** The routing helper computes a real share, the waterway helpers are live, and a priced neighbour-complaint/standing mechanic exists in the world. The central suspected seam **reproduces**: `yardRunoffRouting` has a single live call site, `drainageNightEffects`, whose only Night caller hardcodes `contained: true` and `yardRunoffTowardDitch: false`. The computed contamination share can never fire; no contamination event or complaint follows from a wet uncontained yard.
+## Verdict
 
-**Technical support:** partial (routing math works in isolation and in a read-only readout, but is neutralised at the live call site). **Economic viability:** not established — no dispatcher probe was authorized and the consequence path is unreachable.
+**Conveyance-aware sediment is consumed in live settlement, helper math and Night maintenance are live, and the manure complaint path works; those prior items stay resolved. Two gaps remain (1 High, 1 Medium): containment is hardcoded at the only Night caller so routing never yields a complaint, and there is no enabling yard-status readout for containment/ditch distance/last rain.**
 
-Evidence labels: **source-verified** for every finding (direct reads of current `src/` and `lat.md/`). Runtime behavior **not re-probed**; committed artifacts are not used as current proof.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Stage map (prompt §3)
+## Lens
 
-| # | Stage | Doc | State |
-|---|---|---|---|
-| 1 | Orientation — containment, ditch, last rain exposed | `stage-1-orientation.md` | partial |
-| 2 | Routing — share derived from rain/containment | `stage-2-routing.md` | helper works, live input forged |
-| 3 | Conveyance — mass into waterway | `stage-3-conveyance.md` | partial (readout only) |
-| 4 | Consequence — complaint / standing | `stage-4-consequence.md` | **broken** |
-| 5 | Profit — wet-year cost vs contained yard | `stage-5-profit.md` | not established |
+One narrow environmental lens: rain on an uncontained yard routes effluent toward the ditch and raises contamination risk through a single conveyance share
 
-Findings and exact fixes: `findings-and-fixes.md`. Now-fixed: none — the hardcoded-containment seam reproduces on current source.
+## Design docs read first
+
+`lat.md/land-water.md#Drainage` — outlets, conveyance and sediment. `lat.md/environmental-systems.md#Manure management` — yard storage and runoff. `lat.md/community-welfare.md#Community standing` — complaint consequence. `lat.md/weather.md#Daily weather` — rain events that drive routing. root `README.md`.
+
+## Key source symbols (source-verified)
+
+- tile-drainage.ts#yardRunoffRouting (:683), #waterwayConveyanceShare (:361), #waterwaySedimentLossKgHa (:615), #drainageNightEffects
+- automation.ts#advanceDrainageNight (:227, caller at :414 with yardRunoffTowardDitch:false / contained:true at :244-245)
+- soil.ts#runoffForField; community.ts#WATER_SETBACK_MIN_DISTANCE_M, #WATER_SETBACK_NEIGHBOUR_ID; water-rights.ts#fieldSetbackDistancesFromFeatures (:1084)
+
+## Stage documents
+
+1. [Orientation](stage-1-orientation.md) · 2. [Routing](stage-2-routing.md) · 3. [Conveyance](stage-3-conveyance.md) · 4. [Consequence](stage-4-consequence.md) · 5. [Profit](stage-5-profit.md)
+
+## Finding count: 2 (1 High, 1 Medium); 1 resolved since the prior audit
+
+1. **High** — Hardcoded containment neutralises routing at its only Night caller.
+2. **Medium** — No enabling yard-status readout for containment/ditch distance/last rain.
+- **Resolved:** Read-only conveyance share / Night maintenance / manure complaint path.
+
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

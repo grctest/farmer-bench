@@ -16,3 +16,7 @@ Planting work orders must settle into stands whose development accumulates GDD f
 ## How to fix
 
 Lower the winter-wheat target, add a vernalized spring-planted photoperiod-sensitive crop, or support bounded cross-year carry-over with a published in-year maturity check.
+
+## Renewal (current source)
+
+Stage remains partially functional: planting orders still create stands with GDD from sowing, but no light-sensitive crop matures within the 365-day horizon (F2). `stageForStandGdd` now gates flowering on vernalization (`phenology.ts:563-585`), so the former gate gap is resolved.

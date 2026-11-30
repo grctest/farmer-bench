@@ -16,3 +16,7 @@ When an active spray order targets a field, `createApiarySystem` computes `drift
 
 - Derive `driftExposureFactor` from `driftDepositionFactor` using seeded hive/field locations for **all** placements (not just the two label cases) and gate the roll on that factor.
 - Grade notice protection by the same geometry (e.g. a notice reduces exposure proportionally to the drift factor rather than zeroing it for every hive on the field).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Geometry computed but exposure gated by placement label. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `certificationLowDriftTicketRecorded`, `PESTICIDE_STORAGE_CENTS_PER_L`. Leading caveat: [Medium] the bee-hazard yield factor is still a flat boolean and notice protection is field-wide.

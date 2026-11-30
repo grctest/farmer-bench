@@ -38,3 +38,7 @@ Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (ye
 ## Limits
 
 No runtime success is asserted. Source reasoning establishes the outlet-parity defect and the live processing/settlement wiring; it cannot prove a sale settles, a write-down posts at runtime, or that the enterprise pays back over two cycles. **Economic verdict: Not verifiable.**
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`; changed files `src/farmbench/engine/value-added-processing.ts`, `src/farmbench/engine/postharvest.ts`, `src/farmbench/tools/registry/markets-specialty.ts`, `src/farmbench/engine/market-sale-paths.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

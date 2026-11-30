@@ -19,3 +19,7 @@ A solo farm can reach a sellable lot, deliver/direct-sell and settle cash/NAV on
 ## How to fix
 
 Add no-hire seed drivers.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — SOLO-01 remains open in current source. Current relevant symbols: `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`, `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`. Historical stage analysis above is retained; no runtime probe was run.

@@ -38,3 +38,12 @@
 ## Boundary
 
 No source, test, config, `lat.md/`, prompt, golden or reference artifact was modified. No `bun test`, check chain, live provider, or public-dispatcher probe was run. All arithmetic is source-derived; no runtime success is claimed.
+
+## Renewal verification
+
+Renewed 2026-11-30. Evidence used (source reads only):
+
+- `engine/programs.ts#crpEnrollmentEffects`, `tools/registry/leases.ts:1809`, `engine/finance/transfers-night.ts#crpRentalNight`, `tools/registry/programs.ts#get_programs`
+- direct reads of the current named symbols in `src/farmbench` (files listed below); caller searches confirming each named authority has a live production caller; checks of the exported tool schema / `fallbackArgKeysFor` where an argument-exposure gap is claimed.
+- Result: 1 resolved finding group(s), 4 still open (CR-01, CR-02, CR-03, CR-04).
+- No runtime provider, `bun test`, full check chain or fixed-seed dispatcher was run; no PASS is an observed runtime outcome.

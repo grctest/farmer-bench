@@ -19,3 +19,7 @@ Question: does a fixed-seed 365-day year make drainage repairs consequential, or
 ## How to fix
 
 Replace the lens with a 365-day `drainage_resilience` driver that installs tile on both arms, rolls a seeded storm, repairs only on the careful arm, and reads `nav`/`cash` plus final drainage coefficient. This is the highest-priority fix.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Within a season, blowout → capacity loss → fieldwork drag → priced repair is live (stages 3-5), and sediment now debits soil nightly (stage 6). Cash and NAV therefore move with drainage decisions inside a run. Governing symbols re-verified in `src/`: `blowoutProbabilityForField`, `runoffForField`. Leading caveat: [High] the profit lens prices soil fertility, direct repair can charge twice and repair never restores the waterway.

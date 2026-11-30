@@ -18,3 +18,7 @@ A fixed-seed 365-day year should reward protecting young stock and punish neglec
 ## How to fix
 
 - Align the reads with `herdDiscipline`, publish the full assessment, and assert a protected-vs-neglected calf/piglet survival delta at seed 1.
+
+## Renewal (current source)
+
+Stage is consequential but the preparation signal is unreliable: neonate assessments settle real head losses and creep zones now cover tracked cohorts, yet the bedding-window contradiction (F1), boolean-only risk (F4) and poultry-only brooders (F2) still understate losses in the agent-facing reads.

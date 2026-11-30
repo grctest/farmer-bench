@@ -17,3 +17,7 @@ Batching consumes one raw lot and mints a positive `processed_*` lot with labour
 **Trace:** `process_value_added_batch` → validate line/lot/capacity → consume raw once → mint finished lot → ledger → NAV → observation. Rejections leave state unchanged. Flower finished-good prices are provisional in-code (VA-06).
 
 **Verdict: supported (VA-06 carried).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `getLotProvenance`, `processValueAddedBatch` (`packaged` arg now passed), `PROCESSING_LINES`, `finishedGoodPriceCentsPerKg`. Historical stage analysis above is retained.

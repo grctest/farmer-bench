@@ -1,4 +1,6 @@
-# FarmBench individual-entity audit — `crop protection SKUs` (Crop protection, catalog price)
+# Crop protection SKUs — individual-entity audit index (renewed 2026-11-30)
+
+**Overall verdict: Partially functional.** Core gap now: Medium — Medium — Strict-label mode is opt-in (Medium).
 
 **Entity under audit.** Catalog crop-protection SKUs and the state a spray changes; crops/pests/weather/labour are in scope only where a spray action directly depends on them.
 
@@ -30,3 +32,20 @@ Fixed seed **1001** (analytical frame), ruleset `standard`, canonical opening, h
 | 8 Profit and repeatability | [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md) | residue persistence; economics unverified |
 
 - [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Medium — Medium — Strict-label mode is opt-in (Medium).
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-02` — Medium — Medium — Strict-label mode is opt-in (Medium)
+- `F-03` — Low — Low — Economics not attributable (Low)
+
+Resolved since the prior audit:
+
+- `F-01` — **Resolved:** the live handlers are `applySprayWorkOrder` / `createSprayWorkOrder` and `resistanceFactorAfterSpray`; `carryoverPlantBackDays`/`carryoverPlantBackMet` (`application-constraints.ts`) and `SPRAY_DRIFT_RISK_TOLERANCE` (`community.ts`) are current
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

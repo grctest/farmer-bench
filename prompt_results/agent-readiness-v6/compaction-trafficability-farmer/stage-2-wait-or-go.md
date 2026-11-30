@@ -39,3 +39,7 @@ Current-source snapshot for stage 2. Verdict: **Partially functional**.
 - **CT-02 [Medium]** trafficOverride is caller-supplied with no state-based severity bound — see findings-and-fixes.md.
 
 A helper, constant, state field, or notice without a live caller is not treated as an implemented loop; runtime success is not claimed without a dispatcher probe.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — CT-01, CT-02 remain open in current source. Current relevant symbols: `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`, `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`, `src/farmbench/engine/soil.ts#runoffForField`. Historical stage analysis above is retained; no runtime probe was run.

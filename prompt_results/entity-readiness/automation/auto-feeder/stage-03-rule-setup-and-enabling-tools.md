@@ -20,3 +20,7 @@ Verified current: `set_automation` accepts `auto_feeder` via `AUTOMATION_RULE_KI
 ## Findings / now-fixed
 
 - No current finding; the prior "unreachable rule" premise does not apply to the feeder.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 3 — Rule setup and enabling tools (auto feeder, rerun3)** is **fully functional** against current source. Live symbols for this path include `automation-profiles.ts#PROFILES`, `buyAutomationAsset`, `assetForRule`, `boundAssetIdsForRules`, `useAutomationAsset`, `serviceAutomationAsset`, `sellAutomationAsset`, `runNightAutomations`, `automation.ts#executeAutomationAsset`, `automation-effects.ts#autoFeed`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

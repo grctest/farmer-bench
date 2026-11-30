@@ -18,3 +18,7 @@ Add the exhaustion notice and last-night execution readout described in `F-05`.
 ## Evidence
 
 [S] `src/farmbench/engine/power-system.ts:155,232-281`, `src/farmbench/engine/automation.ts:376-641`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works with notice gap (`F-05`)** against current source: stage 'Recovery'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_FUEL_L`, `GENERATOR_REGISTRATION_KW`, `sellAutomationAsset`. Leading caveat: [High] the profit lens is a 1-day power proxy and repeated `report_grid_outage` can silently extend an outage.

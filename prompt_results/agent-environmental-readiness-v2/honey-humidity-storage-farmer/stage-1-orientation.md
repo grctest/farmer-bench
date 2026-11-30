@@ -16,3 +16,7 @@
 
 - Add the four storage fields to `apiaryQuality` in `foundation.ts:634-662` from `entry.storedGrade`/`storageLossPct`/`storageTempC`/`storageHumidityPct`.
 - In `observe.ts:558-572`, read `honeyMoisturePct`/`honeyFloralPurityPct` directly; keep `smokeTaintPct` as is.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Grade/storage conditions in observation; quality tool omits storage state. Governing symbols re-verified in `src/`: `colonyWaterHaulCostCents`, `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`. Leading caveat: [Medium] the food-safety read still uses stale moisture/purity field names and storage broadcasts one climate to all colonies.

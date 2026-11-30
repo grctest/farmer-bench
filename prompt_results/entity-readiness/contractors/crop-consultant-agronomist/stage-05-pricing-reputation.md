@@ -40,3 +40,7 @@
 ## Now-fixed items relevant to this stage
 
 - `S-02` — booking standing reversal on cancellation is now implemented.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. S-01 (alias-only schema), S-03 (missing ready alerts), AGR-05 (conflict does not force second opinion) remain Medium. Post-remediation context: S-02 — `consultation.ts#cancelConsultation` reverses the request-side +1 for agronomist/cropConsultant. Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

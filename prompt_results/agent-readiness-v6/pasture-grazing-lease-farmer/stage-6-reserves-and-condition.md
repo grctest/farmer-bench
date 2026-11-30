@@ -31,3 +31,8 @@ All applicable gates: **Exposed** (exactly one registry entry, correct phase/dom
 
 ## Findings
 None open.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Fully functional by source** — no still-open finding in `findings-and-fixes.md` maps to this stage. Implementation context: New/relevant symbols: `src/farmbench/engine/soil.ts#coverFractionForField`, `src/farmbench/engine/grazing.ts` (current owner of grazing allocation).
+Changed files: `src/farmbench/engine/grazing.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/tools/registry/leases.ts`. Historical stage analysis above is retained; no runtime probe was run.

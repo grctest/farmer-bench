@@ -24,3 +24,8 @@
 - **Repeatability:** scheduled collection/inspection repeats nightly.
 
 **DS-04 (Medium):** add a read-only `inspect_waste` preview that runs `wasteInspectionOutcome` on cloned state and reports sampled duties and expected liability. Positive: preview shows sampled duties and expected fine before committing. Negative: a clean farm preview returns no missed duties and zero liability.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) DS-04 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/waste-system.ts#pollutionRiderPremiumCents`.
+Changed files: `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/waste-system.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/tools/registry/animal-care.ts`. Historical stage analysis above is retained; no runtime probe was run.

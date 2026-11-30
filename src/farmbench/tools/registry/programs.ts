@@ -1,6 +1,8 @@
 /** Defines agent tools for applying to and managing farm support programs. */
 import { errorMessage } from '../../core/errors.ts';
 import {
+  CALIBRATED_PROGRAMS,
+  eqipCoverCropRateCentsPerAcre,
   FSA_CALIBRATED_REFERENCE_CENTS,
   FSA_CALIBRATED_RULES,
   fsaSignupOpen,
@@ -12,9 +14,11 @@ import {
 import {
   cancelEcosystemEnrollmentRecord,
   ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
+  ecosystemEnrollmentDuplicate,
   ecosystemEnrollmentRecordForSeason,
   ecosystemFieldPracticeEligible,
   ecosystemShortTermProgram,
+  ecosystemStackingConflict,
 } from '../../engine/ecosystem-markets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -23,6 +27,7 @@ import {
   evaluateExtendedProgram,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
   FSA_ENROLMENT_DEADLINE_DAY,
+  FSA_PAYMENT_DAY,
   filedAcreageFor,
   filedProgramDocuments,
   fsaEligibility,
@@ -118,11 +123,11 @@ const COST_SHARE_DEFINITIONS: Readonly<
     id: 'eqip',
     kind: 'cost_share',
     deadlineDay: 336,
-    paymentLagDays: 45,
+    paymentLagDays: CALIBRATED_PROGRAMS.eqip.reimbursementLagMinDays,
     requiredDocuments: [],
     conflictsWith: ['crp'],
-    poolCents: 5_000_000,
-    rateCentsPerAcre: 4_500,
+    poolCents: CALIBRATED_PROGRAMS.eqip.aggregateCapCents,
+    rateCentsPerAcre: eqipCoverCropRateCentsPerAcre(),
     costSharePct: 50,
     requiresApprovalBeforePractice: true,
     conservationRequired: true,
@@ -137,6 +142,24 @@ const COST_SHARE_DEFINITIONS: Readonly<
     poolCents: 3_000_000,
     rateCentsPerAcre: 3_000,
     costSharePct: 40,
+    requiresApprovalBeforePractice: false,
+    conservationRequired: true,
+  },
+};
+
+const FSA_PROGRAM_DEFINITION: Readonly<
+  Record<string, ExtendedProgramDefinition>
+> = {
+  arc_plc: {
+    id: 'arc_plc',
+    kind: 'ad_hoc',
+    deadlineDay: FSA_ENROLMENT_DEADLINE_DAY,
+    paymentLagDays: FSA_PAYMENT_DAY - FSA_ENROLMENT_DEADLINE_DAY,
+    requiredDocuments: ['acreage_report'],
+    conflictsWith: [],
+    poolCents: 0,
+    rateCentsPerAcre: 0,
+    costSharePct: 0,
     requiresApprovalBeforePractice: false,
     conservationRequired: true,
   },
@@ -158,7 +181,13 @@ const NON_PROGRAM_PREFIXES = [
   'fsa_acreage_day:',
   'program_doc:',
   'program_docs_closed:',
+  'eqip_preapproval:',
 ] as const;
+
+/** Application marker for an EQIP practice preapproval in one crop year. */
+function eqipPreapprovalKey(yearIndex: number): string {
+  return `eqip_preapproval:${yearIndex}`;
+}
 
 /** Application keys that can take part in a stacking conflict. */
 function stackableApplications(applications: readonly string[]): string[] {
@@ -492,11 +521,32 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               data: { programId: baseProgram, conflictsWith: applications },
             };
           }
-          const eligibleCostCents = numberArg(
-            input,
+          const ignoredEconomics = [
             'eligibleCostCents',
-            Math.round(acres * definition.rateCentsPerAcre),
+            'approved',
+            'practiceStarted',
+            'conservationCompliant',
+          ].filter((key) => input[key] !== undefined);
+          const isEqip = baseProgram === 'eqip';
+          const eligibleCostCents = isEqip
+            ? Math.round(acres * definition.rateCentsPerAcre)
+            : numberArg(
+                input,
+                'eligibleCostCents',
+                Math.round(acres * definition.rateCentsPerAcre),
+              );
+          const preapproved = applications.includes(
+            eqipPreapprovalKey(state.clock.yearIndex),
           );
+          const practiceStarted = isEqip
+            ? state.workOrders.some((order) => order.status === 'complete')
+            : input['practiceStarted'] === true;
+          const approved = isEqip ? preapproved : input['approved'] === true;
+          const conservationCompliant = isEqip
+            ? !(state.extendedSystems?.compliance?.violations ?? []).some(
+                (violation) => violation.kind === 'crp_planting',
+              )
+            : input['conservationCompliant'] !== false;
           const poolRemaining =
             state.programsState?.funds[baseProgram] ?? definition.poolCents;
           const decision = evaluateExtendedProgram(
@@ -513,9 +563,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                   )
                 : [],
               activeProgramIds: applications,
-              practiceStarted: input['practiceStarted'] === true,
-              approved: input['approved'] === true,
-              conservationCompliant: input['conservationCompliant'] !== false,
+              practiceStarted,
+              approved,
+              conservationCompliant,
             },
             poolRemaining,
           );
@@ -523,7 +573,16 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: decision.code,
-              data: { ...decision, programId: baseProgram },
+              data: {
+                ...decision,
+                programId: baseProgram,
+                ...(decision.code === 'PRACTICE_BEFORE_APPROVAL'
+                  ? { enablingTool: 'apply_eqip_preapproval' }
+                  : {}),
+                ...(ignoredEconomics.length > 0
+                  ? { ignoredArgs: ignoredEconomics }
+                  : {}),
+              },
             };
           }
           if (decision.paymentCents <= 0) {
@@ -594,6 +653,10 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               paymentBasis:
                 'payment = min(eligibleCostCents * costSharePct/100, acres * rateCentsPerAcre)',
               reimbursementLagDays: definition.paymentLagDays,
+              preapproved: isEqip ? preapproved : undefined,
+              ...(ignoredEconomics.length > 0
+                ? { ignoredArgs: ignoredEconomics }
+                : {}),
             },
           };
         }
@@ -618,20 +681,31 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const signupWindowOpen = fsaSignupOpen(state.clock.day);
-        const withinLegacyElectionWindow =
-          state.clock.day <= FSA_ENROLMENT_DEADLINE_DAY;
-        if (!signupWindowOpen && !withinLegacyElectionWindow) {
+        const ignoredDeadlineArgs = [
+          'deadlineDay',
+          'enrolledDay',
+          'filingDay',
+        ].filter(
+          (key) => answers[key] !== undefined || input[key] !== undefined,
+        );
+        const authoritativeDeadlineDay = signupWindowOpen
+          ? FSA_CALIBRATED_RULES.signupEndDay
+          : FSA_ENROLMENT_DEADLINE_DAY;
+        if (state.clock.day > authoritativeDeadlineDay) {
           return {
             state,
             code: 'DEADLINE_PASSED',
             data: {
               programId,
               crop,
-              signupWindowOpen: false,
+              signupWindowOpen,
               signupStartDay: FSA_CALIBRATED_RULES.signupStartDay,
               signupEndDay: FSA_CALIBRATED_RULES.signupEndDay,
-              deadlineDay: FSA_ENROLMENT_DEADLINE_DAY,
+              deadlineDay: authoritativeDeadlineDay,
               day: state.clock.day,
+              ...(ignoredDeadlineArgs.length > 0
+                ? { ignoredArgs: ignoredDeadlineArgs }
+                : {}),
             },
           };
         }
@@ -655,24 +729,16 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const existingElection = applications.find(
-          (application) =>
-            application.startsWith('arc_plc:') &&
-            application.endsWith(`:${crop}`) &&
-            !application.endsWith(`:${election}:${crop}`),
-        );
         const enrolledDay =
-          existingElection === undefined
-            ? state.clock.day
-            : (fsaElectionDay(applications, state.clock.yearIndex, crop) ??
-              state.clock.day);
+          fsaElectionDay(applications, state.clock.yearIndex, crop) ??
+          state.clock.day;
         const reportDay =
           acreageReportDay(applications, state.clock.yearIndex, crop) ??
           state.clock.day;
         // A signup-window election is made for the next crop year: the legacy
         // day-30 election and day-137 report deadlines are the eligibility
         // basis for that coming year, not the September filing day itself.
-        const signupBasis = signupWindowOpen && !withinLegacyElectionWindow;
+        const signupBasis = signupWindowOpen;
         const noFiledReport =
           acreageReportDay(applications, state.clock.yearIndex, crop) === null;
         const eligibility = fsaEligibility({
@@ -697,8 +763,12 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               programId,
               crop,
               reasons: eligibility.reasons,
-              deadlineDay: FSA_ENROLMENT_DEADLINE_DAY,
+              deadlineDay: authoritativeDeadlineDay,
+              acreageReportDay: reportDay,
               acreageReportDeadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+              ...(ignoredDeadlineArgs.length > 0
+                ? { ignoredArgs: ignoredDeadlineArgs }
+                : {}),
             },
           };
         }
@@ -773,13 +843,83 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             election,
             crop,
             status: 'elected',
-            deadlineDay: FSA_ENROLMENT_DEADLINE_DAY,
+            deadlineDay: authoritativeDeadlineDay,
             acreageReportDeadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
             acreageReportDay: reportDay,
+            enrolledDay,
             signupWindowOpen,
             signupWindowEnforced: true,
             signupBasis,
             ...(filedAcres === null ? {} : { filedAcres }),
+            ...(ignoredDeadlineArgs.length > 0
+              ? { ignoredArgs: ignoredDeadlineArgs }
+              : {}),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 24.2,
+    tool: {
+      name: 'apply_eqip_preapproval',
+      domain: 'programs',
+      action: 'apply_eqip_preapproval',
+      phase: 'M/A/E',
+      description:
+        'Record EQIP practice preapproval for the current crop year from state-derived conservation eligibility. Preapproval must precede practice work; caller cost and acres do not change the approval.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const ignoredArgs = ['eligibleCostCents', 'acres', 'approved'].filter(
+          (key) => input[key] !== undefined,
+        );
+        const key = eqipPreapprovalKey(state.clock.yearIndex);
+        const applications = state.programsState?.applications ?? [];
+        if (applications.includes(key)) {
+          return {
+            state,
+            code: 'ALREADY_PREAPPROVED',
+            data: { key, yearIndex: state.clock.yearIndex },
+          };
+        }
+        const violations = state.extendedSystems?.compliance?.violations ?? [];
+        if (violations.some((violation) => violation.kind === 'crp_planting')) {
+          return {
+            state,
+            code: 'CONSERVATION_NONCOMPLIANCE',
+            data: {
+              reason: ' conservation compliance is required for EQIP',
+              enablingTool: 'file_report',
+            },
+          };
+        }
+        if (
+          !programStackingAllowed([
+            ...stackableApplications(applications),
+            'eqip',
+          ])
+        ) {
+          return {
+            state,
+            code: 'PROGRAM_CONFLICT',
+            data: { programId: 'eqip', conflictsWith: applications },
+          };
+        }
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: [...applications, key],
+              funds: state.programsState?.funds ?? {},
+            },
+          },
+          code: 'OK',
+          data: {
+            key,
+            programId: 'eqip',
+            yearIndex: state.clock.yearIndex,
+            preapproved: true,
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };
       },
@@ -836,6 +976,41 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const records = state.ecosystemMarkets?.records ?? [];
+        const duplicate = ecosystemEnrollmentDuplicate(
+          records,
+          programId,
+          fieldId,
+          state.clock.yearIndex,
+        );
+        if (duplicate !== undefined) {
+          return {
+            state,
+            code: 'ALREADY_ENROLLED',
+            data: {
+              programId,
+              fieldId,
+              yearIndex: state.clock.yearIndex,
+              existingRecordId: duplicate.id,
+            },
+          };
+        }
+        const conflict = ecosystemStackingConflict(
+          records,
+          fieldId,
+          state.clock.yearIndex,
+        );
+        if (conflict !== undefined) {
+          return {
+            state,
+            code: 'PROGRAM_CONFLICT',
+            data: {
+              programId,
+              fieldId,
+              yearIndex: state.clock.yearIndex,
+              conflictingRecordId: conflict.id,
+            },
+          };
+        }
         const recordId =
           stringArg(input, 'recordId') ||
           `ECO-${state.clock.yearIndex}-${state.clock.day}-${records.length + 1}`;
@@ -1041,7 +1216,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const programId = stringArg(input, 'programId');
         const definition =
-          DISASTER_PROGRAMS[programId] ?? COST_SHARE_DEFINITIONS[programId];
+          DISASTER_PROGRAMS[programId] ??
+          COST_SHARE_DEFINITIONS[programId] ??
+          FSA_PROGRAM_DEFINITION[programId];
         const requiredDocuments = Array.isArray(input['requiredDocuments'])
           ? (input['requiredDocuments'] as unknown[]).filter(
               (entry): entry is string =>

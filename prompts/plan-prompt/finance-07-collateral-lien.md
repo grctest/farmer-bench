@@ -79,3 +79,14 @@ Keep scope on the single `collateral and lien` instrument and its cash flows. Au
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/finance/collateral-lien/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/lender.ts#hasWarehouseReceipt` and `#warehouseReceiptKey` now gate stored-lot collateral by a state-recorded receipt.
+- Changed files: `src/farmbench/engine/lender.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/registry/finance.ts`, `src/farmbench/tools/registry/finance-credit.ts`.
+- Resolved in audit: LIEN-01 — canonical `pledge_collateral`/`release_lien`/`get_lender_status` schemas admit their handler-read aliases; do not re-report it.
+- Verified present: `src/farmbench/engine/lender.ts#eligibleCollateralFromState`, covenant constants, idempotent pledge, payoff-gated release, 17 guarded sale outlets and NAV parity.
+- Remaining caveat: LIEN-02 `whatIf` lender readout publishes a caller-influenced top-level `rateBps`; LIEN-04 alias tool names lack fallback arg keys.
+- Further caveat: LIEN-03 sale-outlet enumeration is informational; no new mint path was found.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

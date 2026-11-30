@@ -17,3 +17,7 @@ The extreme's effects must flow into harvested bushels, revenue and any disaster
 ## How to fix
 
 After D-01/D-02/D-03, assert a seeded dome changes harvested bushels and revenue, and that any applicable assistance is posted once.
+
+## Renewal (current source)
+
+Stage is functionally wired but inert on the audited seeds: heat-kill and flowering quality reach `biologicalYield` (`agronomy.ts:1399-1412`, `yield.ts:28-33`), and severity/compound now reach crop stress, but the dome cannot fire from weather (F1) with no multi-day injection (F2), so no settlement consequence is produced.

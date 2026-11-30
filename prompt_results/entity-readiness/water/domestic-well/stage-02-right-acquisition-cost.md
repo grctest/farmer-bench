@@ -26,3 +26,7 @@ Matrix cells reference numbered facts in the complete trace below; every materia
 ## Verdict for this stage
 
 PARTIAL (WF-01, WF-06). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — WF-01 caller-understated acres still buys a full-field right**. Current authority/authorities: `tools/registry/water.ts#buy_water_right (caller acres understated)`, `water-rights.ts#acquireWaterRight`. No dispatcher probe, live provider, `bun test` or full suite was run.

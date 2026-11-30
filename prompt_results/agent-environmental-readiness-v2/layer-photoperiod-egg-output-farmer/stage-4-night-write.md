@@ -19,3 +19,7 @@
 ## How to fix
 
 - Cross-link `advanceLayerProgramNight` to `productUnitsPerHead`/`collect_eggs`/`automation-effects` in the tool and lat docs so the posting authority is unambiguous (L-04).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: advanceLayerProgramNight (labor-system.ts:779) posts once; citation is stale (Low). Open lens-level caveats: Low Stale posting-authority citation (see findings-and-fixes.md).

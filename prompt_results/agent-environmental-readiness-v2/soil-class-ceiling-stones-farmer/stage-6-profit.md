@@ -13,3 +13,7 @@ Add class-ceiling and stale-lime arms at fixed soil fertility and publish a prof
 
 ## Evidence
 [A] committed-artifact, [S] source-verified. No artifact modified.
+
+## Renewal (current source)
+
+Stage is only partially functional: `lifecycle-drivers-environmental.ts:733-739` still uses a `fieldLens` mixing stone load with starting fertility, so class ceiling and stale lime are untested in the published proof (F2), and no profitable reference seed exists.

@@ -1212,6 +1212,14 @@ export const layUpToolEntry: OrderedToolDefinition = {
           data: { requiredCents: MACHINE_LAY_UP_COST_CENTS },
         };
       }
+      const busy = state.workOrders.some(
+        (order) =>
+          order.machineId === machineId &&
+          (order.status === 'active' || order.status === 'reserved'),
+      );
+      if (busy) {
+        return { state, code: 'MACHINE_BUSY', data: { machineId } };
+      }
       if (input['dry_run'] === true) {
         return {
           state,

@@ -50,14 +50,68 @@ import {
   patronageNight,
   theftNight,
 } from './finance/transfers-night.ts';
+import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { advanceManureStorageNight } from './manure-storage.ts';
 import { advanceAdviceNight } from './market-advice.ts';
 import { advanceMarketRhythmNight } from './market-rhythm.ts';
+import type { FarmState } from './state/types.ts';
 import { settleStripTrialsNight } from './strip-trials.ts';
 import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 
 export const ANCILLARY_DOMINANCE_NOTICE_CODE = 'ANCILLARY_DOMINANCE';
+
+/** Daily carrying charge on inventory value while supply shocks are active. */
+export const INVENTORY_CARRY_RATE_PER_DAY = 0.0001;
+export const INVENTORY_CARRY_MAX_CENTS_PER_NIGHT = 100_000;
+
+function inventoryCarryChargeNight(
+  state: FarmState,
+  ctx: FinanceNightContext,
+): FarmState {
+  const active = (state.supplyShocks?.records ?? []).some(
+    (record) => record.status === 'active',
+  );
+  if (!active) return state;
+  const lots = [...state.inventory].sort((left, right) =>
+    left.id.localeCompare(right.id),
+  );
+  let total = 0;
+  for (const lot of lots) {
+    if (lot.quantity <= 0 || lot.valueCents <= 0) continue;
+    total += Math.max(
+      1,
+      Math.round(lot.valueCents * INVENTORY_CARRY_RATE_PER_DAY),
+    );
+  }
+  total = Math.min(INVENTORY_CARRY_MAX_CENTS_PER_NIGHT, total);
+  if (total <= 0) return state;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    ctx.clock,
+    'Inventory carry under active supply shocks',
+    [
+      {
+        accountId: 'storage',
+        direction: 'debit' as const,
+        amountCents: total,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit' as const,
+        amountCents: total,
+      },
+    ],
+  );
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
 
 export { DEFAULT_INSPECTION_PROBABILITY } from './finance/night-context.ts';
 export { createInsurancePolicy } from './insurance-engine.ts';
@@ -146,6 +200,7 @@ export function createFinanceSystem(
       next = advanceAdviceNight(next, ctx.clock);
       next = advanceManureStorageNight(next, ctx.clock, ctx.seed);
       next = advanceMarketRhythmNight(next, ctx.clock, ctx.seed);
+      next = inventoryCarryChargeNight(next, ctx);
       next = settleStripTrialsNight(next, ctx.seed);
       return next;
     },

@@ -26,3 +26,7 @@ See H2 and L6.
 ## Evidence
 
 All `[source-verified]`.
+
+## Renewal (current source)
+
+Stage is partial: `waterOpsAlerts` (`water-operations.ts:721-749`) emits due frost-arm and recent failed-trough alerts, but no forecast pass covers unchecked herds (F2), and the status action returns alert ids only (F6).

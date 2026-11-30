@@ -1,20 +1,14 @@
-# Findings and fixes — `trucking` custom hire (re-run 2026-11-28)
+# Findings and fixes — `trucking` custom hire (renewed analysis, 2026-11-30 current-source trace)
 
-Source-first re-audit. Every listed gap was re-verified against current `src/`; resolved items are labelled **NOW-FIXED** and are not open findings.
-Severity: Critical (core-loop blocker/state corruption/harness crash/money mint), High (advertised capability dead/materially misleading/exploitable/compliance gap), Medium (partial mechanic/hidden state/material friction), Low (localized drift).
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-**Audit persona (recorded once, used for every stage).** Seed `audit-028-fixed-seed` (fixed, source-only; no dispatcher or model run was made); ruleset/difficulty `standard` (`src/farmbench/catalog/data/run-modes/modes.json`); opening scenario `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`); horizon 365 days, yearIndex 0. Evidence classes: **source-verified** (direct read of current `src/`), **committed-artifact** (dated prior report, not proof of current behavior), **runtime-probed** (none — no public-dispatcher probe was authorized), **historical** (superseded claim). Source-derived arithmetic can prove an impossibility but cannot prove a dispatcher path succeeds. No `bun test`, check chain or live provider was run.
+Verdict: **Partially functional**. Technical support: Service exposed once, capacity-gated; test-weight authority published for received payloads. Economic result: No profitability claim; the per-load distance charge can double-charge with two trucks.
 
-| ID | Severity | Status |
-|---|---|---|
-| TR-01 | High | OPEN |
-| TR-Q9 | Low | OPEN |
-| TR-BELOW | Medium | OPEN |
-| TR-ROUND | Low | OPEN |
-| TR-PENALTY | Low | OPEN |
-| TR-OBSSEED | Medium | OPEN |
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
----
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`.
+
+## Open findings
 
 ## TR-01 — High: immediate trucking hire moves grain and bypasses CDL/axle and receiving gates
 
@@ -106,7 +100,14 @@ Severity: Critical (core-loop blocker/state corruption/harness crash/money mint)
 
 ---
 
-## Now-fixed / resolved (not current defects)
+
+### TR-DIST — Medium — Full one-way distance charged per load; two trucks double-charge
+- **Where / finding:** `hire-contractor.ts` trucking distance charge is applied per load without a per-booking cap. **source-verified.**
+- **Fix (exact symbols):** Cap the distance charge once per booking in `hire-contractor.ts` using a per-booking distance field.
+- **Positive regression:** A two-truck booking charges one distance basis.
+- **Negative regression:** A second truck on the same booking adds no second distance charge.
+
+## Resolved since the prior audit
 
 - `C-01` — get_machinery_status now publishes row.weeks + nextAvailableWeek (machinery.ts:632-636). **source-verified.**
 - `H-01` — externalLaborAllowed availability gate (hire-contractor.ts:158; registry.ts:727-729). **source-verified.**
@@ -114,3 +115,12 @@ Severity: Critical (core-loop blocker/state corruption/harness crash/money mint)
 - `C-03 (hire path)` — per-candidate capacity context in the hire hint (hire-contractor.ts:463-471). **source-verified.**
 
 No source, test, catalog, configuration or `lat.md/` file was modified during this audit.
+
+- **Resolved:** C-01 — `get_machinery_status` publishes `row.weeks` and `nextAvailableWeek`. Evidence: **source-verified**.
+- **Resolved:** H-01 and C-05 — `externalLaborAllowed` gate and Night cash-affordability deferral live. Evidence: **source-verified**.
+- **Resolved:** C-03 — hire hint uses per-candidate capacity context. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: dist-fuel (full one-way distance per load) remains Medium; no High finding is open. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

@@ -26,3 +26,7 @@
 ## Fix / next step
 
 Publish read-only ignored keys; register at full condition or price opening NAV at paid basis.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `INFRASTRUCTURE_ASSET_KINDS`, `register_infrastructure_asset (conditionPct:100)`. No dispatcher probe, live provider, `bun test` or full suite was run.

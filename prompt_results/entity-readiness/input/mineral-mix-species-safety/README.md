@@ -1,4 +1,6 @@
-# FarmBench individual-entity audit — `mineral-mix / sheep-mineral` (input products)
+# Mineral mix / sheep mineral — individual-entity audit index (renewed 2026-11-30)
+
+**Overall verdict: Partially functional.** Core gap now: Medium — Medium — Hazard-override feed path omits the withdrawal stamp (Medium).
 
 **Entity under audit.** The two mineral feed products and the herd state they feed; unrelated rations are in scope only where mineral balance directly depends on them.
 
@@ -27,3 +29,21 @@ Fixed seed **1001** (analytical frame), ruleset `standard`, canonical opening wi
 | 5 Recovery | [stage-05-recovery.md](stage-05-recovery.md) | sheep-mineral clean; withdrawal expiry observable |
 
 - [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Medium — Medium — Hazard-override feed path omits the withdrawal stamp (Medium).
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-01` — Medium — Medium — Hazard-override feed path omits the withdrawal stamp (Medium)
+- `F-02` — Low — Low — Copper composition is engine-only, not catalog data (Low)
+- `F-03` — Low — Low — Economics not attributable (Low)
+
+Resolved since the prior audit:
+
+- Species / toxicity / withdrawal authorities — **Re-verified fixed:** `WELFARE_MINIMUM_STANDARD` (`livestock-welfare.ts:`) and `normalizeCalibratedSpeciesId` (`calibrated-livestock.ts`) gate cattle mineral on sheep; dose-based toxicity, 28-day withdrawal and sale block are live
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

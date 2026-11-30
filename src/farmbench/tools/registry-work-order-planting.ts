@@ -964,6 +964,62 @@ export function createPlantingWorkOrder(
     tenderRaw === undefined
       ? undefined
       : tenderRaw === true || tenderRaw === 'true' || tenderRaw === 1;
+  const setupBase = crop.id === 'corn_early' ? 'corn' : crop.id;
+  const expectedPopulation = crop.planting.seed_rates[0]
+    ? seedRateSeedsPerAcre(crop.id, crop.planting.seed_rates[0])
+    : null;
+  if (
+    seedPlateId !== undefined &&
+    !seedPlateId.toLowerCase().includes(setupBase.toLowerCase())
+  ) {
+    return {
+      state,
+      code: 'PLATE_MISMATCH',
+      data: {
+        fieldId,
+        cropId: crop.id,
+        seedPlateId,
+        expectedCropId: setupBase,
+        expectedPopulationPerAcre: expectedPopulation,
+        enablingTool: 'configure_machine',
+      },
+    };
+  }
+  if (
+    meterSetting !== undefined &&
+    !meterSetting.toLowerCase().includes(setupBase.toLowerCase())
+  ) {
+    return {
+      state,
+      code: 'METER_MISMATCH',
+      data: {
+        fieldId,
+        cropId: crop.id,
+        meterSetting,
+        expectedCropId: setupBase,
+        expectedPopulationPerAcre: expectedPopulation,
+        enablingTool: 'configure_machine',
+      },
+    };
+  }
+  const priorRecord = field.fieldHistory?.at(-1);
+  if (
+    priorRecord !== undefined &&
+    priorRecord.cropId !== crop.id &&
+    tenderCleanoutVerified !== true
+  ) {
+    return {
+      state,
+      code: 'TENDER_CLEANOUT_REQUIRED',
+      data: {
+        fieldId,
+        cropId: crop.id,
+        priorCropId: priorRecord.cropId,
+        tenderCleanoutVerified: tenderCleanoutVerified ?? false,
+        enablingTool: 'configure_machine',
+      },
+    };
+  }
   const contractId =
     stringArgAny(input, 'contractId', 'contract_id', 'contract') || undefined;
   const programmeId = programmeIdForContract(state, contractId);

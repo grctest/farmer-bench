@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add a `lensSpec` with a fixed-seed wet spell: careful arm opens the outlet before the spell, control arm holds it for 30 days; assert the careful arm's NAV/cash and work-window count exceed the control's (D-03).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Work-window/yield path is live; no paired lens (Medium) remains open.

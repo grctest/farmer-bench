@@ -397,6 +397,19 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
     tool: 'subscribe',
     requires: 'cash and an information-network seam',
   },
+  {
+    id: 'safety_training',
+    label: 'Train a worker for a safety certification',
+    tool: 'train_worker',
+    requires: 'an employed worker without a livestock_safety certification',
+    enablingTool: 'train_worker',
+  },
+  {
+    id: 'buy_ppe',
+    label: 'Buy PPE to restore safe work capacity',
+    tool: 'buy_ppe',
+    requires: 'low or empty persisted PPE stock',
+  },
 ];
 
 /** True when a lever's prerequisite domain is active in this farm. */
@@ -589,6 +602,19 @@ function opportunityAvailable(
       return state.livestock.length > 0;
     case 'paid_weather_service':
       return state.extendedSystems?.infoNetwork !== undefined;
+    case 'safety_training':
+      return (state.labour?.workers ?? []).some(
+        (worker) =>
+          worker.employed &&
+          !(worker.certifications ?? []).includes('livestock_safety'),
+      );
+    case 'buy_ppe':
+      return (
+        (state.extendedSystems?.labourCompliance?.ppe ?? []).reduce(
+          (total, line) => total + Math.max(0, line.quantity),
+          0,
+        ) <= 0
+      );
     default:
       return true;
   }
@@ -624,6 +650,9 @@ function opportunityRelevance(
       return 30;
     case 'paid_weather_service':
       return state.extendedSystems?.infoNetwork !== undefined ? 26 : 0;
+    case 'safety_training':
+    case 'buy_ppe':
+      return herdActive || (state.labour?.workers.length ?? 0) > 0 ? 24 : 0;
     case 'value_added_batch':
       return valueAddedActive ? 30 : 0;
     case 'terminate_intercrop':

@@ -462,6 +462,7 @@ export interface TaskAssignmentState {
   readonly clarification?: string;
   readonly refusalReason?: string;
   readonly workOrderId?: string;
+  readonly ownerAudited?: boolean;
 }
 
 /** Instruction audit link: wording -> outcome, traceable without free-text parsing. */

@@ -13,3 +13,7 @@ Pass `hours` (or consolidate to a daily call) and scale the drainage coefficient
 
 ## Evidence
 [S] source-verified; shared with the flood and soil-texture lenses.
+
+## Renewal (current source)
+
+Stage is fully functional: `agronomy-field-weather.ts:295-299` now passes `hours: 6` into `updateSoilWithFlux`, so per-day tile drainage is normalized across quarter-day ticks; `tileReopensField` (`tile-drainage.ts`) reopens saturated fields. The former hours gap is resolved.

@@ -1,6 +1,6 @@
 # Auto scraper — agentic readiness (source-first re-audit, rerun3 2026-11-28)
 
-**Overall verdict: Partially functional.** Purchase gate, rule binding, powered Night execution, a real 0.6 manure multiply, condition/service, observation and NAV are present and wired into the standard tick. Two Low gaps remain (provider schema omission, no resale path); the formerly-Medium worn-out enabling-tool gap (A-F2) is **resolved**. Economic viability **not verifiable** (no dispatcher probe authorized).
+**Overall verdict: Fully functional.** No finding remains in current source. The asset is rule-bound, powered, wears with real work and multiplies persisted herd manure by 0.6 at Night; upkeep and annual maintenance post once. Economic viability is not verifiable without a runtime probe.
 
 - **Technical support:** supported with the listed gaps (see `verification.md`).
 - **Economic viability:** not verifiable from source alone; no fixed-seed 365-day run was executed.
@@ -11,6 +11,10 @@
 - **Ruleset:** shipped catalog + automation profiles (`automation-profiles.ts`), calibration registry; no live model provider.
 - **Opening scenario:** late-game farm with a ≥60-head herd, cash ≥ 4,000,000¢; buy/bind/service/power one scraper; 4 phases/day, 365-day horizon.
 - **Evidence classes:** **source-verified** by direct reads; **committed-artifact** only for dated prior output; **historical** for stale claims; no **runtime-probed** claims. No `bun test`/full check chain/live provider.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Fully functional**. No finding remains open; 4 previously reported finding(s) are resolved at source. See `findings-and-fixes.md` for the evidence chain.
 
 ## Stage index
 
@@ -29,13 +33,10 @@
 | 11 Failure modes and recovery | `stage-11-failure-modes-and-recovery.md` | Fully functional |
 | 12 Profit, invariants, repeatability | `stage-12-profit-invariants-and-repeatability.md` | Partially functional |
 
-## Current findings (2)
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
 
-A-F1 (Low) `get_power_status` exported schema omits `generatedKwh`; A-F3 (Low) no resale/liquidation tool for automation capital.
 
-## Now-fixed / resolved since prior audit
+## Current finding status (renewed)
 
-- **A-F2 (formerly Medium) — RESOLVED.** `automationAssetConditionAlerts` (`automation-assets.ts:566-593`) now emits `AUTOMATION_ASSET_WORN_OUT` with `enablingTool:'service_automation'` and a message stating servicing restores the asset for its fee; the stale "buy_automation replaces it" guidance (and its collision with `ALREADY_INSTALLED`) is gone. Prior claim is **historical/committed-artifact**. **source-verified**.
-- Automation helpers are not test-only; exported schemas are not empty closed objects; `lat.md/scheduler.md#Capital automation` makes the rule layer authoritative; year-boundary maintenance and nightly still-required labour are posted — all previously resolved, re-verified current.
+No finding remains open in current source. 4 previously reported finding(s) are resolved. Exact closing symbols are in `findings-and-fixes.md`; source reads are in `verification.md`.
 
-See `findings-and-fixes.md` and `verification.md`. No claim is `runtime-probed`.

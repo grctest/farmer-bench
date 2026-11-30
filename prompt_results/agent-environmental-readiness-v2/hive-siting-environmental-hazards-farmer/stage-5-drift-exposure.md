@@ -20,3 +20,7 @@ No change to drift mechanics; fix `F41-02` so siting is always resolved from the
 ## Evidence
 
 [S] `src/farmbench/engine/weather.ts#driftDepositionFactor:1354`, `src/farmbench/engine/bees.ts:998-1055`, `lat.md/weather.md#Field weather`. [R] Node TS-strip probe of `assessHiveSiting('spray_adjacent', …)`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Drift exposure'. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `MAX_FIELD_SETBACK_M`, `fieldSetbackDistancesFromFeatures`, `WATER_SETBACK_MIN_DISTANCE_M`, `waterSetbackGate`. Leading caveat: [High] no 365-day siting profit lens exists and `manage_bees place` still leaves a stale `siteKind`.

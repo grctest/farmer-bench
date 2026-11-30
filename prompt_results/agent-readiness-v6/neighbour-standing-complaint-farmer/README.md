@@ -1,5 +1,11 @@
 # Neighbour-standing complaint farmer — agent readiness v6 (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** co-op delivery bypasses shared safety gate (NSC-01). **Still open:** NSC-01 High. **Resolved since prior audit:** none (no prior folder); four core helpers live.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
 **Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` (2026-11-28 21:23 UTC). No earlier v6 folder existed for this persona; all findings below are formed from direct current-source reads. Prior audit folders are used only as leads and are labelled **historical**. No source, test, config, catalog, `lat.md/`, prompt, or golden artifact was modified.
 
 ## Overall verdict: Partially functional

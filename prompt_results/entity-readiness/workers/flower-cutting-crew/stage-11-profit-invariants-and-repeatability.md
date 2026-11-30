@@ -20,3 +20,7 @@ A fixed-seed 365-day crew margin cannot be reconciled because per-cut hours are 
 ## How to fix
 
 After F-01/F-03 land, add a seed-1 flower-crew driver with positive NAV assertion and four booked cuts; repeat a second season.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `F-01`, `F-03`. No runtime provider or full suite was run.

@@ -21,3 +21,7 @@
 - **Settled/durable:** ledger posts once; snapshots survive the year boundary.
 - **Repeatable/economical:** a second payroll cycle posts a second (not duplicate) charge; economic solvency not re-probed.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `advanceOwnerWellbeingTick`, `rollOwnerInjury`, `requiredHiredCoverageShare` (0 callers), `ownerWorkOutcome`. Historical stage analysis above is retained.

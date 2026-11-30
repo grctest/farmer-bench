@@ -1,8 +1,8 @@
-# Frost-chain farmer — audit index (current re-run)
+# Frost-chain farmer — audit index (renewed 2026-11-30)
 
-Re-run against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[R] runtime-probed**, **[A] committed-artifact**. All stale findings re-verified; one partial (public arming path for a catalog frost event).
+Re-verified against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[A] committed-artifact**. All stale findings re-verified against current source; resolved items are listed in `findings-and-fixes.md`.
 
-**Lens:** the full frost chain — stand kill, harvest-grade gates, forecast arming, protection capacity and a structural buffer. **Persona:** fixed-seed 365-day frost-aware season; respect tender gates, arm protection from forecasts, work within capacity. **Verdict:** kill/grade/arming/buffer helpers are real and partly wired, but the default seed has no frost event, arming has no forecast lead time, the harvest gate ignores the buffer, capacity is unbounded, and profit is a proxy. Seven findings (1 Critical, 4 High, 1 Medium-High, 1 Medium).
+**Lens:** the full frost chain — stand kill, harvest-grade gates, forecast arming, protection capacity and a structural buffer. **Persona:** fixed-seed 365-day frost-aware season; respect tender gates, arm protection from forecasts, work within capacity. **Verdict:** harvest buffer pass-through, per-night capacity, forecast lead time and a shared hardiness table are now live. Three findings remain: frost is dormant on the audit seed, the profit lens injects yield, and frost grade is only a value haircut. Four former findings are resolved.
 
 ## Stage map
 

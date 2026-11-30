@@ -18,3 +18,7 @@ Fertilize work orders must turn catalog products into real N/P/K units added to 
 ## How to fix
 
 Pass `effectData.nitrogenRetentionFactor` as the 4th argument in `applyFertilizeCompletion`, defaulting to 1 only when the field is absent. Add a band test asserting fall-N in a wet spring credits less than a dry spring at the same rate.
+
+## Renewal (current source)
+
+Stage is fully functional: `crop-operations.ts:261-276` calls `nitrogenRetentionForApplication(persistedRetentionFactor)` and passes the result as the fourth argument to `fertilizerNutrientApplication` (`:271-276`), so wet-spring retention is no longer discarded. N-01 is resolved.

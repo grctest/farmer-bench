@@ -17,3 +17,7 @@
 ## Complete trace
 
 `get_elevator_matrix` ranks real lots/crops via `rankHaulDestinations`, engine `elevatorBuyerAlternatives`, `elevatorMoistureDisposition`, `destinationRealizedPriceCents`, shared receiving capacity and competitor bookings. No public `rank_haul_destinations` tool exists and the prompt forbids inventing one. Finding: **V30-02 (Low, verified absence)**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`. Historical stage analysis above is retained; no runtime probe was run.

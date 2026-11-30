@@ -53,3 +53,11 @@ All findings are `source-verified`; none is `runtime-probed`.
 | 12 | `stage-12-profit-invariants-repeatability.md` | NOT VERIFIABLE |
 
 Supporting: `findings-and-fixes.md`, `verification.md`. No source, test, catalog, config, `lat.md/`, prompt or golden artifact was modified; only this folder was rewritten.
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** FG-02 (cooling/packing binding) and FG-04 (packaged shelf-life/packaging helper has no live caller) remain; no runtime probe.
+- **Resolved since prior audit:** 3 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 2 finding group(s): FG-02; FG-04.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

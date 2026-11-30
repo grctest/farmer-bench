@@ -131,6 +131,8 @@ export const STAGE_GDD_FRACTIONS: Readonly<
 export const FLOWERING_GDD_FRACTION =
   (STAGE_GDD_FRACTIONS.flowering + STAGE_GDD_FRACTIONS.grain_fill) / 2;
 
+export const VERNALIZATION_REQUIRED_CHILLING_HOURS = 600;
+
 /** Structured crop stand valuation exchanged between phenology callers. */
 export interface CropStandValuation {
   readonly kind: 'annual' | 'perennial';
@@ -184,6 +186,8 @@ export interface CropStand {
   readonly emergedPlantsPerAcre?: number;
   /** Target plants/acre for the replant population trigger. */
   readonly targetPlantsPerAcre?: number;
+  readonly planterDepthIn?: number;
+  readonly downForcePsi?: number;
   /** Crusting emergence loss recorded on the stand, percent. */
   readonly crustLossPct?: number;
   /** Rolling 48-hour rain accumulator (mm) for the crusting gate. */
@@ -280,6 +284,9 @@ export interface CropStandInput {
   ];
   /** Initial flower cut-cycle ledger; only flower plantings supply one. */
   readonly flowerCutting?: FlowerCuttingState;
+  readonly targetPlantsPerAcre?: number;
+  readonly planterDepthIn?: number;
+  readonly downForcePsi?: number;
 }
 
 /**
@@ -553,6 +560,33 @@ export function advanceStandDay(
   });
 }
 
+export function stageForStandGdd(
+  stand: Pick<
+    CropStand,
+    'vernalizationIncluded' | 'vernalizationHours' | 'flowerCutting'
+  >,
+  gdd: number,
+  target: number,
+  requiredChillingHours = VERNALIZATION_REQUIRED_CHILLING_HOURS,
+): CropStage {
+  const candidate =
+    stand.flowerCutting === undefined
+      ? stageForGdd(gdd, target)
+      : gdd >= target * STAGE_GDD_FRACTIONS.flowering
+        ? 'flowering'
+        : stageForGdd(gdd, target);
+  if (
+    stand.vernalizationIncluded === true &&
+    !vernalizationSatisfied(stand.vernalizationHours, requiredChillingHours) &&
+    (candidate === 'flowering' ||
+      candidate === 'grain_fill' ||
+      candidate === 'mature')
+  ) {
+    return 'vegetative';
+  }
+  return candidate;
+}
+
 /** Adds one phase's quality sample and closes its daily integral at Night. */
 export function advanceCropStandTick(
   stand: CropStand,
@@ -618,12 +652,20 @@ export function advanceCropStandTick(
     // readiness gate can open on a catalog window. Owner: phenology. Sync: the
     // flowering threshold is `STAGE_GDD_FRACTIONS.flowering`; non-flower stands
     // keep the canonical stage ladder bit-identically.
-    stage:
-      stand.flowerCutting === undefined
-        ? stageForGdd(gddAccrued, stand.gddTarget)
-        : gddAccrued >= stand.gddTarget * STAGE_GDD_FRACTIONS.flowering
-          ? 'flowering'
-          : stageForGdd(gddAccrued, stand.gddTarget),
+    stage: stageForStandGdd(
+      {
+        ...stand,
+        ...(stand.vernalizationHours === undefined
+          ? {}
+          : {
+              vernalizationHours:
+                stand.vernalizationHours +
+                (input.phase === 'night' ? chillDelta : 0),
+            }),
+      },
+      gddAccrued,
+      stand.gddTarget,
+    ),
     qualityAccumulator: accumulator,
   };
   if (input.phase !== 'night') {
@@ -977,6 +1019,7 @@ export interface PhotoperiodInput {
   readonly dayLengthHours: number;
   readonly criticalDayLengthHours: number;
   readonly sensitivity?: number;
+  readonly allowCeiling?: boolean;
 }
 
 /**
@@ -1000,18 +1043,44 @@ export function effectiveGddForDay(
           vernalization.chillingHours,
           vernalization.requiredChillingHours,
         );
+  const sensitivity = photoperiod?.sensitivity ?? 1;
   const dayFactor =
     photoperiod === undefined
       ? 1
       : Math.min(
-          1,
+          photoperiod.allowCeiling === true ? 1 + sensitivity : 1,
           photoperiodFactor(
             photoperiod.dayLengthHours,
             photoperiod.criticalDayLengthHours,
-            photoperiod.sensitivity ?? 1,
+            sensitivity,
           ),
         );
   return thermalGdd * vernalized * dayFactor;
+}
+
+export function solarGddModifier(
+  solarMj: number,
+  baselineSolarMj: number,
+  sensitivity = 0.1,
+): number {
+  if (
+    !Number.isFinite(solarMj) ||
+    solarMj < 0 ||
+    !Number.isFinite(baselineSolarMj) ||
+    baselineSolarMj <= 0
+  ) {
+    throw new RangeError(
+      'solar inputs must be finite with a positive baseline',
+    );
+  }
+  const boundedSensitivity = Math.max(0, Math.min(0.25, sensitivity));
+  return Math.max(
+    1 - boundedSensitivity,
+    Math.min(
+      1 + boundedSensitivity,
+      1 + boundedSensitivity * (solarMj / baselineSolarMj - 1),
+    ),
+  );
 }
 
 /** Advances a crop stand by one day with vernalization/photoperiod integration. */
@@ -1026,6 +1095,10 @@ export function advanceStandDayWithClimate(
     readonly dayLengthHours?: number;
     readonly criticalDayLengthHours?: number;
     readonly photoperiodSensitivity?: number;
+    readonly allowPhotoperiodCeiling?: boolean;
+    readonly solarMj?: number;
+    readonly baselineSolarMj?: number;
+    readonly solarSensitivity?: number;
   },
 ): CropStand {
   const thermal = gddForDay(stand.baseTempC, tMinC, tMaxC, stand.upperTempC);
@@ -1038,8 +1111,19 @@ export function advanceStandDayWithClimate(
           ...(climate.photoperiodSensitivity !== undefined
             ? { sensitivity: climate.photoperiodSensitivity }
             : {}),
+          ...(climate.allowPhotoperiodCeiling === true
+            ? { allowCeiling: true as const }
+            : {}),
         }
       : undefined;
+  const solarModifier =
+    climate?.solarMj !== undefined && climate.baselineSolarMj !== undefined
+      ? solarGddModifier(
+          climate.solarMj,
+          climate.baselineSolarMj,
+          climate.solarSensitivity,
+        )
+      : 1;
   const gdd = effectiveGddForDay(
     thermal,
     climate?.chillingHours !== undefined &&
@@ -1051,6 +1135,7 @@ export function advanceStandDayWithClimate(
       : undefined,
     photoperiodInput,
   );
+  const gddWithSolar = gdd * solarModifier;
   const previous = stand.qualityHistory.at(-1);
   const day =
     previous === undefined ? stand.plantingDay : (previous.day % 365) + 1;
@@ -1062,7 +1147,7 @@ export function advanceStandDayWithClimate(
     day,
     yearIndex,
     phase: 'night',
-    gdd,
+    gdd: gddWithSolar,
     quality,
   });
 }

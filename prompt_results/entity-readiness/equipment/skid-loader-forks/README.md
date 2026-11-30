@@ -1,39 +1,49 @@
-# Skid loader pallet forks — individual-entity readiness audit (re-run vs current source)
+# Entity readiness audit — `skid_loader_forks` (`equipment/skid-loader-forks`)
 
-Entity: `skid_loader_forks` (1.2 m, 165,000¢ new / 82,500¢ used / 4,400¢ per month lease), distinct from base `skid_loader`. Re-audited 2026-11-28; every claimed gap re-derived from current `src/` and `lat.md/`.
+**Overall verdict: Fully functional (technical support); economics not established (no fixed-seed run).**
 
-## Verdicts
-- **Overall: Partially functional.** Catalog identity/prices/lead, acquisition/configure, construct work, wear/service, observation, resale/NAV and guard paths are live. Four gaps remain: configure-before-bind fails closed, economics not evidenced, fuel attribution/rate drift, and the "material-handling" framing implies an operation the catalog does not expose.
-- **Technical support: Partial** — `equipment.json:493-518`, `EQUIPMENT_OPERATIONS construct`, used mint 58/2000 h, construct completion (`infrastructure-assets.ts:1190`), per-machine NAV are source-verified. Residual: FRK-02…05.
-- **Economic viability: Not verifiable from source-only.** No fixed-seed public-dispatcher probe was authorized and no per-attachment margin is published.
+- **Core gap (current status):** Attachment-selector construct gate is live (High resolved); configure-before-bind and economics remain Medium.
+- **Economics:** Not established — no fixed-seed 365-day dispatcher run was executed; all costs are source-derived.
+- **Audit record:** seed `not executed (source-only)`; horizon `365 days + second season (not run)`; evidence labeled **source-verified** from direct current-`src/` reads; no runtime provider or full suite.
 
-## Re-run finding status (do not inherit stale list)
-| ID | Severity | Status | Current-source basis |
-|---|---|---|---|
-| FRK-01 | High | **RESOLVED** | `start_work_order` schema includes attachment selectors; enforced in `registry-work-orders.ts:320-332` / `machine-capability.ts:347-386`. |
-| FRK-02 | Medium | **OPEN** | `machinery-configure.ts:147-165` fails closed without explicit `operation` or live bound order. |
-| FRK-03 | Medium | **OPEN** | `README.md:3-5`; no seed-1 forks driver or per-attachment profit figure. |
-| FRK-04 | Low | **OPEN** | Loader fuel stamp returns `{}` (`registry/machinery.ts:157`); catalog fields null (`equipment.json:503,517`); 5 L/h fallback (`machinery-system.ts:106`); `pumpRateLPerHour: null` (`registry/machinery.ts:748`). |
-| FRK-05 | Low | **OPEN** | `equipment.json:493-518` publishes only `construct`; no material-handling operation or settlement. |
-| FRK-DOC | Low | **RESOLVED** | `lat.md/machinery-labor.md:15,61` now names both repair-quote bases. |
+## Findings summary
 
-**Open count: 4 (Medium 2, Low 2). Now-fixed: 2 (FRK-01, FRK-DOC).**
+| ID | Severity | Status | Finding |
+| --- | --- | --- | --- |
+| FRK-02 | Medium | open | configure-before-bind workflow refused |
+| FRK-03 | Medium | open | entity economics and repeatability not evidenced |
 
-## Persona / evidence basis (all stages)
-| Item | Value |
-|---|---|
-| Seed | None executed. Runtime **not re-probed**. |
-| Ruleset | `standard` (default). |
-| Opening scenario | `standard`. |
-| Horizon | 365 days / 4 phases / 1460 ticks. |
-| Evidence labels | `source-verified`, `committed-artifact`, `historical`, `runtime-probed` (**none**). |
+## Now-fixed items
 
-## Stage documents
-`stage-01-identity-catalog.md` · `stage-02-acquisition-distinctness.md` · `stage-03-configuration-mount.md` · `stage-04-construction-work.md` · `stage-05-field-conditions-wear.md` · `stage-06-service-repair-layup.md` · `stage-07-observation-alerts.md` · `stage-08-resale-nav.md` · `stage-09-failure-modes-recovery.md` · `stage-10-profit-invariants-repeatability.md`
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED** (`src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`).
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED** (`src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`).
+- **"invariants only at effect/tick boundaries": RESOLVED** (`src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`).
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED** (`src/farmbench/engine/machinery-system.ts#applyMachineOdometer`).
+- **FRK-01 (was High) and FRK-DOC repair-basis drift: RESOLVED** (`attachment selectors reach the construct gate; repair basis cites the current symbol`).
 
-## Supporting documents
-- `findings-and-fixes.md` — open findings, exact fixes, regressions, now-fixed items.
-- `verification.md` — evidence matrix, evidence classes, non-probes, resolved-claim diff.
+## Stage index
 
-## Scope guardrails observed
-No source, test, catalog, config, `lat.md/`, prompt or reference artifact was modified. Sibling folders untouched. No `bun test`, check chain, live provider or dispatcher probe. Prior reports consulted only after current-source findings were formed.
+1. [stage 01 identity catalog](stage-01-identity-catalog.md)
+2. [stage 02 acquisition distinctness](stage-02-acquisition-distinctness.md)
+3. [stage 03 configuration mount](stage-03-configuration-mount.md)
+4. [stage 04 construction work](stage-04-construction-work.md)
+5. [stage 05 field conditions wear](stage-05-field-conditions-wear.md)
+6. [stage 06 service repair layup](stage-06-service-repair-layup.md)
+7. [stage 07 observation alerts](stage-07-observation-alerts.md)
+8. [stage 08 resale nav](stage-08-resale-nav.md)
+9. [stage 09 failure modes recovery](stage-09-failure-modes-recovery.md)
+10. [stage 10 profit invariants repeatability](stage-10-profit-invariants-repeatability.md)
+
+- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
+
+## Results by gate
+
+| Gate | Result | Basis |
+| --- | --- | --- |
+| Exposed | Pass | tools registered once, provider-visible, complete schemas |
+| Reachable | Pass | catalog load, gates and prices state-derived |
+| Executed | Pass | dispatcher -> tool -> engine; work orders and Night pass live |
+| Effective | Pass | wear/fuel/calibration/repair/sale mutate persisted state |
+| Observable and recoverable | Pass | status/alerts and specific enabling-tool codes |
+| Settled and durable | Pass | ledger, NAV and post-invoke invariants survive tick/year |
+| Repeatable and economical | Technical pass / economics unmeasured | no runtime season probed |

@@ -39,3 +39,11 @@ State-bound measurement from composites (`createSoilTestRecord:404`), freshness/
 | 5 | [stage-05-quality-and-grade.md](stage-05-quality-and-grade.md) | PASS |
 
 Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** CLN-01 remains High/OPEN and SM-03 remains open; economics not runtime-probed.
+- **Resolved since prior audit:** 2 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 2 finding group(s): CLN-01; SM-03.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

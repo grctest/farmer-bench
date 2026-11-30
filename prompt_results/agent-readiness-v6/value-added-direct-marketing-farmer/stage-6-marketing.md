@@ -22,3 +22,7 @@
 - **Observable/recoverable:** post-expiry finance notice only (F10-03); guarded outlets reject non-destructively.
 - **Settled/durable / repeatable:** single postings; IP evidence/collections state-derived; parity defect economically exploitable by routing spoiled lots to the specialty channel.
 - **Finding links:** F10-01, F10-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Historical stage analysis above is retained; no runtime probe was run.

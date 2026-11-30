@@ -77,3 +77,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/agent-readiness-v6/minimum-input-flower-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS`, `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`.
+Changed files: `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/flower-quality.ts`, `src/farmbench/engine/drying.ts`.
+Resolved since audit: MI-04 (per-cut labour now posts a real `labor`/`cash` ledger line in `applyFlowerHarvestCompletion`), MI-06 (`flower_cull` admits cull bunches), AUD-03 (`buyerStandingBlock` before pricing), HI-04 (flower ids in `TRANSPLANT_CROPS`); the stale no-flower premise is false in current source.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (Medium) MI-05 is only half-resolved - no-cooler decay is modeled but `holdFlowers` never sets `holdingMode`; AUD-02 no flower heat branch.

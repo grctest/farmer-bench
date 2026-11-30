@@ -19,3 +19,7 @@ Add cold-store-specific damage/protection handling and honour the protection thr
 ## Evidence
 
 [S] `src/farmbench/engine/infrastructure-assets.ts:107,1392-1500`, `src/farmbench/engine/scoring.ts:285-347`, `src/farmbench/engine/emergency-response.ts:23`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works; cold stores unmodelled (`F-02`)** against current source: stage 'Damage settlement'. Governing symbols re-verified in `src/`: `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `compoundLossFactor`, `REPLANT_SEED_UNITS`. Leading caveat: [High] the 1-day condition proxy lens, one-shot incident loss and one-night flood protection remain.

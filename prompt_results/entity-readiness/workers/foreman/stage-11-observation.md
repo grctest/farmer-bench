@@ -35,3 +35,7 @@ No stage-specific finding. See `findings-and-fixes.md`.
 - Positive: agent sees critical review backlog and grants `set_autonomy_policy` with threshold 0.7.
 - Negative: with no policy, `verify_task` reports `FOREMAN_NOT_AUTHORISED` and observation names `set_autonomy_policy`.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

@@ -20,3 +20,7 @@
 ## How to fix
 
 - Add disease profiles for the remaining susceptible crops (or a generic wetness-driven profile) and publish a forecast pressure with an enabling tool before the nightly settlement.
+
+## Renewal (current source)
+
+Stage is functionally consequential: `diseaseInfectionPressure` (`pests.ts:504-540`) reaches `fieldPestQuality` (`agronomy.ts:1150-1164`) and settlement. Forecast pressure is now published by `pestForecastAlerts` (former Y-01 resolved); profile gating and threshold visibility remain F3.

@@ -17,3 +17,7 @@
 Graded-lot minting, stem-to-bunch conversion, grade table, daily capacity, grade shelf life and one-time spoilage are live through the postharvest and flower-quality helpers. The prior FF-04 gap is closed: a buildable `flower_cooler` asset gates holding (`COOLING_REQUIRED` when absent, `COOLER_FULL` over capacity), `holdFlowers` writes the cooler's setpoints and structure onto the lot, and flower cut/quality invariants survive ticks and year boundaries. `lat.md/flowers.md:41-47` documents the cooler asset (**committed-artifact**). No open finding at this stage.
 
 Finding link: none (FF-04 resolved — see [findings-and-fixes.md](../findings-and-fixes.md#resolved-in-current-source-do-not-re-report)).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: FF-04 resolved via `flowerCoolingGate`; AUD-02 still generic heat weighting. Current symbols: `FLOWER_CROP_IDS`, `applyFlowerHarvestCompletion`, `flowerCoolingGate`, `buyerStandingBlock`, `flower_cull`, `harvestGradeForCrop`. Historical stage analysis above is retained.

@@ -17,3 +17,7 @@ A fixed-seed 365-day year must make nutrient physiology consequential and reward
 ## How to fix
 
 Add a dedicated driver that compares sufficiency-driven, stage-timed applications against a blanket rate at equal spend, over 365 days, and publish its NAV delta plus a profitable seed. Keep the pool-sensitivity lens as a separate control.
+
+## Renewal (current source)
+
+Stage is only partially functional: `lifecycle-drivers-environmental.ts:741-746` still uses `soilLens('soil.N/P/K', FERTILE, DEPLETED, ...)`, a starting-pool sensitivity shared with other soil lenses rather than a stage-timed physiology proof (the single remaining finding F1), and no profitable reference seed is published.

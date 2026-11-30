@@ -26,3 +26,7 @@ Better standing really changes the price a priced buyer (including the elevator)
 - **Ledger / NAV:** cash from sale posted by `sellSpotLot`; price multiplier changes cash, not NAV mint.
 - **Source symbols:** `buyer-standing.ts#getBuyerStanding:81`, `#regulatorComplianceFactor:63`; `market-system.ts:1064`, `:1145`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `requestConsultation`, `reputationServiceFeeMultiplier`, `counterpartyReputationMultipliers`, `buyerStandingBlock`, `regulatorStandingView`. Historical stage analysis above is retained.

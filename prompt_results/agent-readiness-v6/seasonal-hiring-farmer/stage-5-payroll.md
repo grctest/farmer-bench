@@ -16,3 +16,8 @@
 `pay_payroll` settles integer wage amounts before the seven-day deadline, posts wages and covered-hand comp premiums separately, preserves partial-payment state, and rejects duplicate charges. `payrollPenaltyNight` ages obligations incrementally, while workers-comp claims and withheld pay reach `get_upcoming_obligations` and the ledger; retries after insufficient funds are non-destructive and reconcile cash. The stage is partially functional because emergency cover (stage 6) is caller-invoked and the reserve lacks a readout (H-04); the payroll arithmetic itself has no open finding.
 
 Finding link: [H-01](../findings-and-fixes.md#h-01--resolvenightemergency-has-no-night-caller-it-is-a-caller-invoked-public-tool-path).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) H-04 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
+Changed files: `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/labour-compliance.ts`. Historical stage analysis above is retained; no runtime probe was run.

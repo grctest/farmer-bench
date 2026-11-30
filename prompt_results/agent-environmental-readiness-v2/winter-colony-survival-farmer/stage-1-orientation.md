@@ -13,3 +13,7 @@
 ## How to fix
 
 Add `syrupReserveKg`, `winterFeedDeficitKg` and `starvationTicks` to the `apiaryQuality` row in `foundation.ts:634-662` from the `ApiaryState` fields.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Strength/feed/queen/mite visible in observation; feed quantities absent from quality tool. Governing symbols re-verified in `src/`: `normalizeCalibratedSpeciesId`, `DROUGHT_DEARTH_SEVERITY`. Leading caveat: [Medium] the calibrated survivor curve is still advisory and the day-1 queen checkpoint preempts orientation.

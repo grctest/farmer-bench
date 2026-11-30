@@ -20,3 +20,7 @@
 ## How to fix
 
 Extend `FieldObservation` with `latitudeDeg`, `dayLengthHours`, `cropBaseTempC`, `cropUpperTempC`, `standGddAccrued` and `gddFraction`; register the advice tool (or remove the phantom); add `get_climate` to fallback JSON; pass the anchor latitude; publish `solarModifier` if S-01 is implemented.
+
+## Renewal (current source)
+
+Stage is mostly functional: `observe.ts:753-759` and `observe-views.ts:1455-1477` now publish `dayLengthHours`, `latitudeDeg` and `standGddAccrued`, closing S-06/S-08. Remaining: the fixed 42° latitude ignores `AMES_ANCHOR` (F4), and no light modifier is published because the solar helper is unwired (F1).

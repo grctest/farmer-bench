@@ -13,3 +13,7 @@ Add leaching and ledger fields to the read tool (`findings-and-fixes.md#F2,F3`).
 
 ## Evidence
 [S] source-verified, [R] runtime-probed. Design basis: `lat.md/crops.md#Soil`, `lat.md/nutrient-herd-detail#Timing and retention`.
+
+## Renewal (current source)
+
+Stage is mostly functional: `get_nitrogen_balance`/`get_nutrient_status` publish nitrate, ammonium, active-organic N and today's denitrification/leaching (`observe-views.ts:1784`). The residual gap is the missing season ledger (F1); retention is now consumed at completion (`crop-operations.ts:261-276`).

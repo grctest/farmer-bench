@@ -28,3 +28,7 @@ Verdict: **Not supported**. The insurance service is explicitly standing-neutral
 
 ## Findings raised here
 CI-04 (Low, source-verified, open): prompt stage 6 expectation (reputation moves insurance terms) is not implemented; update doc or add a live standing-linked premium seam.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. CI-01 stale prompt deadlines; CI-02 fraud fine skipped when cash short; CI-03 economics; CI-04 standing-neutral. Post-remediation context:  Current authoritative symbols: `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

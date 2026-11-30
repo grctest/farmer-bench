@@ -15,3 +15,7 @@
 **Doc check (committed-artifact).** `lat.md/information-programs.md:31` points to `CALIBRATED_PROGRAMS` for EQIP terms; `lat.md/enterprise-economics.md:59-63` names the EQIP tool path. Neither reconciles the 4,500/45-day tool values with the calibrated band, so EQ-01 is a source-vs-calibration finding rather than a stale doc claim.
 
 Runtime **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **program identity**, the current source is fully functional at the source-wiring level: `engine/programs.ts#evaluateExtendedProgram/#apply_grant/#programStackingConflict`, `engine/infrastructure-service.ts#fieldInfrastructureServiceFactor`, `engine/tax.ts#recordedTaxElectionAssetClass`, `engine/finance/transfers-night.ts#grantReceiptsNight`. The entity-level caveat (EQ-01 (Published rate and lag diverge from the calibrated band) EQ-02 (Practice cost is caller-declared) EQ-03/EQ-04 (Preapproval/conservation are caller booleans with no persisted record)) is covered in `findings-and-fixes.md` and does not change this stage's wiring. No runtime provider or full test suite was run.

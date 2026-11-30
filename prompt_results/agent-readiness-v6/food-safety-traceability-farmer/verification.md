@@ -41,3 +41,7 @@ No fixed-seed 365-day dispatcher run; terminal state, invariants and persona pro
 ## Caveat
 
 Source snapshot at `b170effb` only. Persona params recorded in every artifact: seed `--seed 1` (not executed), `standard` ruleset, default opening, 365-day horizon (1,460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`; changed files `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/postharvest.ts`, `src/farmbench/engine/value-added-processing.ts`, `src/farmbench/tools/registry/markets.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

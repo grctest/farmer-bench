@@ -17,3 +17,7 @@ Protection capacity limits and structural buffers must be real, bounded and effe
 ## How to fix
 
 Publish and enforce a per-night arm capacity with a `CAPACITY_EXCEEDED` code and an observation field; pass the buffer at harvest.
+
+## Renewal (current source)
+
+Stage is fully functional: `MAX_FROST_ARMS_PER_NIGHT = 4` (`water-operations.ts:51`) is enforced at `:329-337,373`, and `protected-cultivation.ts:83-104` publishes three bounded structure buffers now passed through planting, kill and harvest. C-04 is resolved.

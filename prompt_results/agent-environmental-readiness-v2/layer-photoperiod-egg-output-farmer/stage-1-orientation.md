@@ -20,3 +20,7 @@
 ## How to fix
 
 - Pass `state.clock` into the status mapping's `layerLayMultiplier(batch, state.clock)` and add `molting`/`moltRecoveryDays` fields to each batch row (L-01).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Flock readout shows light/multiplier/molt but omits the clock/age factor (Medium). Open lens-level caveats: Medium Status omits the clock/age factor (see findings-and-fixes.md).

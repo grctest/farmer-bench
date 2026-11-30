@@ -15,3 +15,7 @@
 **Verified-correct boundary.** There is no caller-supplied rate key; the only price inputs are definition constants and the cost argument. `FUNDS_EXHAUSTED` and `RATES_PENDING`-equivalent branches are non-destructive (`programs.ts:514-519`).
 
 Runtime **not re-probed**; no economic claim is made.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **payment provenance**, the current source is partially functional: `engine/programs.ts#evaluateExtendedProgram/#apply_grant/#programStackingConflict`, `engine/infrastructure-service.ts#fieldInfrastructureServiceFactor`, `engine/tax.ts#recordedTaxElectionAssetClass`, `engine/finance/transfers-night.ts#grantReceiptsNight`. The open item on this stage is EQ-01 (Published rate and lag diverge from the calibrated band) EQ-02 (Practice cost is caller-declared) EQ-03/EQ-04 (Preapproval/conservation are caller booleans with no persisted record). No runtime provider or full test suite was run.

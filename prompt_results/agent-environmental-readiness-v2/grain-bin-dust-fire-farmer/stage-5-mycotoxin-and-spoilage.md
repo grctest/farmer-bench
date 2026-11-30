@@ -18,3 +18,7 @@ Question: does damp grain spoil and dock?
 ## How to fix
 
 Correct the comment to the measured ~42 h crossing, or retune `MYCOTOXIN_RISK_COEFFICIENT` with matching golden/reference review.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: wetBinSpoilageBu (:202) and effectiveGradeForLot (:805) are live; the onset comment/calibration mismatch remains open (Medium).

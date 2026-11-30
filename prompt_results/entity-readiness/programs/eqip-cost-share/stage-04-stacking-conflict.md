@@ -13,3 +13,7 @@
 | Repeatable | NOT PROBED | — |
 
 **Verified-correct boundary.** `definition.conflictsWith.includes(activeId)` uses the raw stored key and would not match `crp:<parcel>`, but the OR'd `programStackingConflict(definition.id, activeId)` covers it (`engine/programs.ts:403-409`), so the gate is effective. Runtime **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **stacking conflict**, the current source is partially functional: `engine/programs.ts#evaluateExtendedProgram/#apply_grant/#programStackingConflict`, `engine/infrastructure-service.ts#fieldInfrastructureServiceFactor`, `engine/tax.ts#recordedTaxElectionAssetClass`, `engine/finance/transfers-night.ts#grantReceiptsNight`. The open item on this stage is EQ-01 (Published rate and lag diverge from the calibrated band) EQ-02 (Practice cost is caller-declared) EQ-03/EQ-04 (Preapproval/conservation are caller booleans with no persisted record). No runtime provider or full test suite was run.

@@ -1,6 +1,9 @@
 # Entity-readiness re-run — Field zones
+## Renewal verdict (current source, 2026-11-30)
 
-**Overall verdict: Partially functional.** Entity: `the field’s zones` — 1–6 management zones on one FieldState; realism_v1 spatial sub-field truth. Technical support and economic viability are reported separately below.
+**Overall: Partially functional.** Core gap: L-04 — Harvest writes per-zone history inline but does not refresh field.zoneHistories [Medium]; L-06 — No invariant rejects out-of-order or duplicate crop-history rows [Medium]; L-05 — Three documented history helpers have no production caller [Low]; L-01 — Module-private constants are cited as public symbols [Low]
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Evidence and persona
 

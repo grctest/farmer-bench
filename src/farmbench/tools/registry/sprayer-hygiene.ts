@@ -17,6 +17,7 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
+  type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
@@ -34,7 +35,7 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (
         state: FarmState,
         args: unknown,
-        context?: { seed?: string },
+        context?: ToolInvocationContext,
       ): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
@@ -148,18 +149,26 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
             const productId = stringArgAny(input, 'productId', 'product_id');
             const quantityL = numberArg(input, 'quantityL', 0);
             const shelfLifeDays = numberArg(input, 'shelfLifeDays', 365);
+            const unitCostCentsPerL = context?.catalog?.products.products.find(
+              (product) => product.id === productId,
+            )?.base_price.amount_cents;
             const result = inventoryPesticide(
               state,
               productId,
               quantityL,
               shelfLifeDays,
               state.clock,
+              unitCostCentsPerL,
             );
             return result.ok
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { productId, quantityL },
+                  data: {
+                    productId,
+                    quantityL,
+                    costCents: result.data.costCents,
+                  },
                 }
               : {
                   state,

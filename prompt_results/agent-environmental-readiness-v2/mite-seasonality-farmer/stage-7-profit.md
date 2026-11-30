@@ -13,3 +13,7 @@ No new profit finding. The lens is a priced proxy over a honey lot seam; F39-02 
 ## How to fix
 
 After F39-02 lands, drive the careful/control arms through timed treatment vs neglect in the warm brood window and publish NAV/grade/condemnation deltas from the real settlement.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Committed `treated` vs `mite-loaded` lens exists (priced proxy). Governing symbols re-verified in `src/`: `normalizeCalibratedSpeciesId`, `DROUGHT_DEARTH_SEVERITY`. Leading caveat: [Medium] the mite alert still fires all summer at any load and the quality tool omits seasonality.

@@ -13,3 +13,7 @@ Publish the engine's `crustRain48hMm` derivation on the observation and have `ge
 
 ## Evidence
 [S] source-verified, [R] runtime-probed. `lat.md/crops.md#Planting timing and weather losses` now labels `crustingStandFactor` a deprecated advisory alias, so there is no second live crust curve.
+
+## Renewal (current source)
+
+Stage is fully functional: `crustingEmergenceLossFraction` (`timing-curves.ts:446-479`) and `cropWeatherStress` (`crop-zones.ts:1491-1503`) apply a texture-driven loss and persist `crustRain48hMm`/`crustLossPct` through `agronomy.ts:1154,1573`. The former morning-read lag is resolved — `get_replant_advice` reads the same `stand.crustRain48hMm` derivation (`observability.ts:2585`).

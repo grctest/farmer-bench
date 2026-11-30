@@ -17,3 +17,7 @@
 ## Complete trace
 
 Night order in `finance-system.ts`/`finance/lending-night.ts` accrues interest and sweeps/settles term loans and emergency-micro charges; automatic line draws and overdraft distress (`credit.ts#applyOverdraftDistress`) are wired. No source-verified finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/lender.ts#warehouseReceiptKey`. Historical stage analysis above is retained; no runtime probe was run.

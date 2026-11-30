@@ -20,3 +20,7 @@ Field bloom is separately derivable: `get_field_status` exposes `cropStand.stage
 
 - Publish `nectarWindow: { bloomActive, cutBlackoutUntilDay: lastForageCutDay + FORAGE_CUT_NECTAR_WINDOW_DAYS, basis }` in `projectApiaryBlocks` and extend `ApiaryObservation`.
 - Replace `(month-1)*30 + day` in both sites with the real month-offset table from `core/calendar.ts` (or a shared `monthDayToOrdinal` helper) so the bloom calendar agrees with the season clock.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Bloom calendar, `inBloom`, `forageIndex` observed; cut window not. Governing symbols re-verified in `src/`: `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`, `stageForStandGdd`. Leading caveat: [Medium] mowing a blooming cash crop cannot stamp the nectar blackout and the calendar uses flat 30-day months.

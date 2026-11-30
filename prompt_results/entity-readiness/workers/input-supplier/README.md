@@ -1,6 +1,6 @@
-# Input supplier counterparty — agentic readiness (source-first re-audit)
+# Input supplier counterparty — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** Technical support: mostly functional (per-supplier standing is now live and priced; one stale documentation comment remains). Economic viability: not verifiable from source alone.
+**Overall verdict: Partially functional.** Core gap now: Low — Low — (Low) — Stale availability comment claims a 0.9 neutral factor.
 
 ## Recorded context
 
@@ -37,3 +37,19 @@
 - **Standing writable once per settled order, docked once on cancellation** [source-verified] — `input-supplier-standing.ts#withSupplierSettlementStanding:24-53` (called `:918`) and `input-market.ts:392-413`.
 
 See `findings-and-fixes.md` and `verification.md`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — (Low) — Stale availability comment claims a 0.9 neutral factor.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `I-02` — Low — Low — (Low) — Stale availability comment claims a 0.9 neutral factor
+
+Resolved since the prior audit:
+
+- I-01 (already resolved) — **Re-verified fixed:** `inputAvailability` consumes persisted standing; quotes apply `reputationServiceFeeMultiplier`; `recordInputSupplierStanding` is the single writer; `PESTICIDE_STORAGE_CENTS_PER_L`/`STORAGE_EFFICACY_HALF_LIFE_DAYS` (`sprayer-hygiene.ts`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

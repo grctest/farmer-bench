@@ -17,3 +17,7 @@
 ## Complete trace
 
 Status returns `carts`, `crews`, `strawFates` and alert ids from `logisticsFor`/`harvestLogisticsAlerts`. Advisory records do not consume scheduler slots. No finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`. Historical stage analysis above is retained; no runtime probe was run.

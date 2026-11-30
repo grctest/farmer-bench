@@ -26,3 +26,7 @@ See F1/F2/F5.
 ## Evidence
 
 All `[source-verified]`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: Apiary quality, treatment guard and observation surfaces expose hive state and weather constraints. Governing symbols re-verified in `src/`: `DROUGHT_DEARTH_SEVERITY`, `colonyWaterHaulCostCents`, `driftExposureForPlacement`. Leading caveat: [Medium] prompt-cited `pollinationForageWeather` is still a dead helper and honey grade is not weather-driven.

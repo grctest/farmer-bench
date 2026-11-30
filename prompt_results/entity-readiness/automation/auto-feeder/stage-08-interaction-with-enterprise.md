@@ -20,3 +20,7 @@ Verified current: a control Night with no asset/power/input leaves state unchang
 ## Findings / now-fixed
 
 - AF-04 carried here. No silent uneventful feed delivery when the rule is bound and powered.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 8 — Interaction with the enterprise it serves (auto feeder, rerun3)** is **fully functional** against current source. Live symbols for this path include `automation-profiles.ts#PROFILES`, `buyAutomationAsset`, `assetForRule`, `boundAssetIdsForRules`, `useAutomationAsset`, `serviceAutomationAsset`, `sellAutomationAsset`, `runNightAutomations`, `automation.ts#executeAutomationAsset`, `automation-effects.ts#autoFeed`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

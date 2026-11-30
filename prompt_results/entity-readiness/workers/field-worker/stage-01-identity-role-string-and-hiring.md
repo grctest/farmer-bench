@@ -35,3 +35,7 @@ FW-01 (Low). See `findings-and-fixes.md`.
 - Positive: `field` hire at 2600¢ with catalog → OK.
 - Negative: 2601¢ → `WAGE_OUT_OF_BAND`; without catalog 3200¢ currently accepted (FW-01).
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `FW-01`. No runtime provider or full suite was run.

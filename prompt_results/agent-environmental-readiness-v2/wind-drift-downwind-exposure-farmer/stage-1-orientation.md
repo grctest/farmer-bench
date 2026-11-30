@@ -17,3 +17,7 @@
 ## How to fix
 
 Publish computed setback/deposition and downwind exposure in the tool result, and keep the advisory label on overrides.
+
+## Renewal (current source)
+
+Stage is functional: `get_drift_risk` (`community.ts:1626-1665`) publishes seeded wind, complaint risk and neighbours, with overrides labeled advisory. Former W-05 seeded-wind and labeling gaps are resolved; `sprayDriftDecision` is observed in `observe-views.ts:1833`.

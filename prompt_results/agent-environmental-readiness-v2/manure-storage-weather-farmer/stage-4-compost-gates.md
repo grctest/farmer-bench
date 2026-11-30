@@ -27,3 +27,7 @@ Feed the gate a `weatherForRunDay`-derived weather record (M1).
 ## Evidence
 
 [source-verified].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Compost gates are live; winter-spread generator weather (Medium) remains open.

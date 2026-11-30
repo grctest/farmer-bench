@@ -16,3 +16,7 @@ The mechanics for a second low-input cycle and year rollover are present; profit
 **Trace:** repeated cut → labour + sale ledger postings → Night/year settlement → NAV and invariants. Technical support is **partial** (AUD-02, MI-05 open). Economic viability is **not verifiable** from source and is reported separately; neither seed-1 generic profitability nor one seed establishes this persona's profit.
 
 **Verdict: partial (technical); economic verdict not verifiable.**
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `applyFlowerHarvestCompletion`, `NO_COOLER_TEMPERATURE_C`, `advanceFlowerQuality`, `flower_cull`, `buyerStandingBlock`. Historical stage analysis above is retained.

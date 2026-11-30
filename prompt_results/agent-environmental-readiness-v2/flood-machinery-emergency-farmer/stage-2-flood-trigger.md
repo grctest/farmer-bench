@@ -19,3 +19,7 @@ Use `eventMagnitude(activeFlood)` for damage severity and publish it in the inci
 ## Evidence
 
 [S] `src/farmbench/engine/calibrated-weather.ts:283-357`, `src/farmbench/engine/events-breadth.ts:15,57`, `src/farmbench/engine/events.ts:833-856`, `src/farmbench/catalog/data/events/events.json`, `lat.md/weather.md#Seed and rate authority`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Flood trigger'. Governing symbols re-verified in `src/`: `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `compoundLossFactor`, `REPLANT_SEED_UNITS`. Leading caveat: [High] the 1-day condition proxy lens, one-shot incident loss and one-night flood protection remain.

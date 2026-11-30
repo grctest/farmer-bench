@@ -22,3 +22,7 @@
 - **Settled/durable:** seams and contracts persist across ticks.
 - **Repeatable/economical:** a second season requires a new contract/seam.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `contractBloomSpray`, `rentedHivesForField`, `harvestBlock`, `settledValueFactor`, `computeNav`. Historical stage analysis above is retained.

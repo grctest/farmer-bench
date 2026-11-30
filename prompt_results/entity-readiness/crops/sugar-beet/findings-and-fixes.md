@@ -1,63 +1,58 @@
-# Findings and fixes — Sugar beets (`sugar_beet`)
+# Findings and fixes — Sugar beet (`sugar_beet`) (renewed analysis, 2026-11-30 current-source trace)
 
-Severity rubric: **Critical** (core-loop blocker/state corruption/money mint), **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated repository file, not runtime proof; **historical** = prior-audit pointer only; **runtime-probed** = fixed-seed dispatcher probe (none were run). No runtime success is claimed.
 
-Every current finding is **source-verified** against the checked-out source. Prior text in this folder is a `committed-artifact` (2026-11-28) kept only to preserve IDs; no runtime probe was run.
+## Remaining findings (current source)
 
-## SB-01 — Value-factor upside above the graded coop quote cannot reach cash
+### SB-01 — Value-factor upside still cannot lift cash at the coop outlet (High)
 
-**Severity:** High. **Evidence class:** source-verified.
+**Evidence (source-verified).** `market-sale-paths.ts#settledLotPriceCents:267-285` now allows a state-derived factor above 1 when `stateDerivedValueFactor === true` (branch added since the prior audit), and sell-spot (`markets-tool-sell-spot.ts:582`) and specialty (`markets-specialty.ts:1319`) pass the flag. The coop/elevator settlement in `tools/registry/logistics.ts:1629-1662` forwards `settledValueFactor` but NOT `stateDerivedValueFactor`, so the `Math.min(...)` cap at `market-sale-paths.ts:278` still applies there.
 
-**Evidence:** `sugarBeetQuality` publishes a 0.75–1.2 value factor (crop-quality.ts:307-339, `SUGAR_BEET_QUALITY_BANDS`) and the harvest overlay persists it (crop-quality.ts:829-855, `settledValueFactor` at crop-completion-harvest.ts:1037-1048). But `settledLotPriceCents` caps payable price at `min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` (market-sale-paths.ts:261-281) and `GRADE_DISCOUNTS['US No. 1'] = 0` (grade-discounts.ts), so a factor >1 never lifts cash above the 4,800¢/t quote (sugar_beet.json#base_price). Downside factors do reach cash. Source-verified.
+**Exact fix.** Pass `stateDerivedValueFactor: true` in the `settledLotPriceCents` call at `tools/registry/logistics.ts#...:1629-1662` for persisted sugar-beet value factors, keeping caller prices refused.
 
-**Exact fix:** Add a state-derived branch in `market-sale-paths.ts#settledLotPriceCents` that lets a persisted sugar-beet value factor above 1 raise payable price while keeping the grade haircut as a floor and refusing caller prices.
+**Positive regression scenario.** A 1.15 state-derived sugar-beet factor lifts the coop payable price above the graded quote.
 
-**Regression scenarios:**
+**Negative regression scenario.** A caller-supplied price or relabelled grade is ignored and never lifts cash.
 
-- Positive: A sucrose 20%/tare 5% US No. 1 lot with factor 1.15 settles at 5,520¢/t at spot, direct and coop outlets.
-- Negative: A caller-supplied price or relabelled grade is ignored and a sample lot never settles above US No. 1.
+### SB-02 — Prompt cites private storability symbols; public wrapper exists (Low)
 
-## SB-02 — Prompt cites private storability symbols; public wrapper now exists
+**Evidence (source-verified).** The cited `sugarBeetStorability`/`rootHoldingDays` remain module-private (`crop-quality.ts`); `rootHoldingWindowStatus`/`rootHoldingAlerts` are the live public wrappers.
 
-**Severity:** Medium. **Evidence class:** source-verified.
+**Exact fix.** Cite the public wrappers in the prompt/design text, or export the helpers if they are integration points.
 
-**Evidence:** The prompt cites `sugarBeetStorability` and `rootHoldingDays`; both remain module-private functions (crop-quality.ts:486-509 and :342-350). A public `rootHoldingWindowStatus` (:353-377) and `rootHoldingAlerts` (:379-405) do exist and are live. This is doc drift, not a dead mechanic; partially resolved.
+**Positive regression scenario.** An auditor navigates from the prompt to a public symbol reporting window/elapsed/exceeded.
 
-**Exact fix:** Cite `rootHoldingWindowStatus`/`harvestQualityOverlay` in the prompt, or export the two helpers if they are intended integration points.
+**Negative regression scenario.** Removing the internal storability call drops the lot record and fails the root overlay gate.
 
-**Regression scenarios:**
+### SB-03 — Silent 14-day clamp when a root holding profile is missing (Low)
 
-- Positive: An auditor navigates from the prompt to a public symbol reporting `windowDays`, `elapsedDays` and `exceeded`.
-- Negative: Removing the internal `sugarBeetStorability` call at crop-quality.ts:837 drops the lot storability record and fails the root overlay gate.
+**Evidence (source-verified).** `crop-quality.ts#rootHoldingDays` returns a silent 14-day window for null holding hours; sugar beet has a real 240-720 h profile so the fallback is unreachable for this crop.
 
-## SB-03 — Silent 14-day clamp fallback when a root profile is missing
+**Exact fix.** Emit `UNPUBLISHED_HOLDING_WINDOW` or throw for a root-class crop with no profile.
 
-**Severity:** Low. **Evidence class:** source-verified.
+**Positive regression scenario.** A sugar-beet lot clamps for exactly 20 days and alerts after day 20.
 
-**Evidence:** `rootHoldingDays` returns a silent 14-day window when `short_term_holding_hours` is null/undefined (crop-quality.ts:347-349). Sugar beet has a real 240–720 h root profile (grain-handling.json#sugar_beet → 20 days), so the fallback is currently unreachable for this crop.
+**Negative regression scenario.** A root-class row with null holding hours receives no protected window.
 
-**Exact fix:** Emit `UNPUBLISHED_HOLDING_WINDOW` or throw for a root-class crop with no profile instead of granting 14 days.
+### SB-04 — Published day-130 deadline is non-RMA, not insurance (Low)
 
-**Regression scenarios:**
+**Evidence (source-verified).** `timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS.sugar_beet:935` merges into `FINAL_PLANTING_DAYS`; no sugar-beet RMA prevented-planting profile exists.
 
-- Positive: A sugar-beet lot clamps for exactly 20 days and alerts after day 20.
-- Negative: A root-class row with null holding hours receives no protected window.
+**Exact fix.** Document day 130 as advisory or add a calibrated RMA profile.
 
-## SB-04 — Published day-130 deadline is non-RMA, not an insurance deadline
+**Positive regression scenario.** A late planting takes the priced late slope and an advisory signal without paying from a nonexistent policy.
 
-**Severity:** Low. **Evidence class:** source-verified.
+**Negative regression scenario.** A prevented-planting claim for sugar_beet pays nothing.
 
-**Evidence:** `NON_RMA_FINAL_PLANTING_DAYS.sugar_beet = 130` (timing-curves.ts:906-908) merges into `FINAL_PLANTING_DAYS` (:931-940); `RMA_CROP_PROFILES` contains only corn/corn_early/soybean (+ provisional sunflower/canola), with no sugar-beet prevented-planting policy (calibrated-finance.ts:135+). The prompt calls day 130 an RMA final planting day.
+## Resolved since the prior audit
 
-**Exact fix:** Document day 130 as advisory or add a calibrated sugar-beet RMA profile if coverage is intended.
+- **Shared remediation — Caller-controlled pricing / work orders / mulch / grain profile** — closed by `engine/market-sale-paths.ts#settledLotPriceCents:206`. All sale outlets and work-order gates are source-verified.
 
-**Regression scenarios:**
+## Re-verified as functional (no open finding)
 
-- Positive: A late sugar-beet planting takes the priced late slope and an advisory `void_uninsured` signal without paying from a nonexistent policy.
-- Negative: A prevented-planting claim for sugar_beet pays nothing from an RMA profile that does not exist.
+- Caller-controlled sale pricing stays fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (sell-spot:563, market-channels:944, markets-specialty:1300, logistics:1629, markets:632, engine/markets:767). **source-verified**.
+- Proposed work orders bind or queue before seed consumption (`registry-work-order-activation.ts`, `isBoundWorkOrder`). **source-verified**.
+- `timing-curves.ts#MULCH_BONUS_CROPS` (1087-1095) is consumed at harvest (`crop-completion.ts`). **source-verified**.
+- `tick.ts#runTick` → `state/invariants.ts#assertStateInvariants` and `scoreFarmRun` persist lots/receivables/NAV across ticks and the year boundary. **source-verified**.
 
-## Now-fixed items (removed from the current finding count)
-
-- Catalog identity, 55,000 seeds/ac, 0.65 stand, 1,550 °C-days at 4.4 °C and 4,800¢/t coop quote are live (source-verified).
-- Clamp holding clock and spoilage are live: `rootHoldingWindowStatus`, `rootHoldingAlerts`, `advanceStoredCropQuality` and the persisted sugar/tare/storability overlay (source-verified).
-- `CONTRACT_GATED_CROPS` membership and the 0.8× `contractSettlementMode` fallback are live (source-verified).
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

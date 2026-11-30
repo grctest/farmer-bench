@@ -85,3 +85,13 @@ Keep scope on the single `ventilation_controller` asset and the rule it serves. 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/automation/ventilation-controller/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` and `src/farmbench/engine/automation-assets.ts#useAutomationAsset` are exported and live; `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` is a newly exported power constant.
+Changed files: `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/infrastructure-service.ts`, `src/farmbench/tools/registry/operations.ts`.
+Resolved (verified in current source; do not re-report as open):
+- A-F1 (missing `generatedKwh` in the exported power schema) is resolved by the fallback schema entry and operations handler validation.
+- A-F2 (worn-out alert enabling tool) is resolved to `service_automation`; A-F3 (no resale) is resolved by `sellAutomationAsset`.
+- `lat.md/scheduler.md#Capital automation` now states the rule layer is authoritative and saved labour changes capacity, not cash; upkeep posting is live.
+Remaining caveat: no High or Critical finding remains verified open for this controller. Condition wear is live but runtime behaviour is not re-probed; keep claims source-verified.

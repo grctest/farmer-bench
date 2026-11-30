@@ -90,3 +90,13 @@ Keep scope focused on the broiler and the systems that make it work. Do not audi
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/animals/broiler/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId` is live in `src/farmbench/engine/livestock-tick.ts`, and `src/farmbench/engine/poultry.ts#poultryFlockObservation` publishes batch/rearing state and enabling actions.
+Changed files: `src/farmbench/engine/poultry.ts`, `src/farmbench/engine/species-husbandry.ts`, `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-sale-gate.ts`.
+Resolved (verified in current source; do not re-report as open):
+- The stale "second batch reuse not probed" finding is source-resolved: `setIncubatorEggs`/`placeChicks` are reusable through `manage_poultry` and Night drivers.
+- The stale "no broiler routine" claim is partially resolved: `tag_id` admits broilers and `check_brooder`/`manage_litter` are live species chores; species aliases normalise on the tick path.
+- The 21-day hatchery seam and 3.5 kg/63-day curve remain live; no absence finding reproduces.
+Remaining caveat: B-F2 (HPAI is operator-ordered, not natural) and B-F3 (planning-prose phase-boundary drift against authoritative `BROILER_PHASES`) are still open. No runtime probe was performed.

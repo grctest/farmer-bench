@@ -13,3 +13,7 @@ Verifies overdraft distress and the NAV basis agree on one terminal outcome with
 
 **Trace:** negative cash → distress fee + rating → ledger cash → NAV → terminal outcome. Fee is balanced but repeats.
 **Verdict:** PARTIAL — CLN-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **solvency**, the current source is partially functional: `engine/credit.ts#lenderStandingTermFactor/#emergencyMicroDistressReason`, `engine/lender.ts#lienSaleGuard/#hasWarehouseReceipt`, `engine/reputation.ts#regulatorStandingView`, `engine/scoring.ts#computeNav`. The open item on this stage is CLN-01 (Overdraft distress fee compounds nightly). No runtime provider or full test suite was run.

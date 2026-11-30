@@ -35,3 +35,7 @@ LW-03 (Medium, partially fixed). See `findings-and-fixes.md`.
 - Positive: stockperson at skill ≥0.5 binds vaccinate; bedding >7 days raises welfare penalty.
 - Negative: sub-skill hand cannot bind health-sensitive care; night-exposed hand does not get −12.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `LW-03`. No runtime provider or full suite was run.

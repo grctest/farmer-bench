@@ -31,3 +31,7 @@ None.
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: vernalizationSatisfied (:976) gates stageForStandGdd (:563) and is observable.

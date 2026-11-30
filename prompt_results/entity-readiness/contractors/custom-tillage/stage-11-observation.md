@@ -39,3 +39,7 @@
 ## Now-fixed items relevant to this stage
 
 - `C-01` — get_machinery_status now publishes the full multi-week quote table.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. C-04 is documentation-only: `lat.md` still publishes peak week 6 while `contractor-capacity.ts#PEAK_WEEK.till = 5`. Post-remediation context: Engine/tool labels agree on Custom tillage/planting/drilling across `contractor-capacity.ts` and `machinery.ts`. Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

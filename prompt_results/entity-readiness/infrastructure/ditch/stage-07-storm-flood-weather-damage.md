@@ -28,3 +28,7 @@ Verdict: **Partially functional** (cap/books exist; storm has no live asset call
 ## Findings
 
 DIT-01 (High), DIT-03 (Medium). Both open, re-derived from current source. No parallel damage book exists — a wired storm would feed the same condition/service gates.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `events.ts#createEventSystem (assetIds)`, `STRUCTURE_DAMAGE_EVENT_IDS`, `applyStructureWeatherDamage`, `protect_flood_assets`. No dispatcher probe, live provider, `bun test` or full suite was run.

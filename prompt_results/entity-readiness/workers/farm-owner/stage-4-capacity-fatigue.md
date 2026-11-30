@@ -35,3 +35,7 @@ OWN-05 (Low dual hour accounting), OWN-06 (Low private helper citation). See `fi
 - Positive: owner with fatigue 30 and 4 h worked can bind a 4 h order inside the band.
 - Negative: a request pushing the day past `shiftHours × 1.5` is rejected/queued; fatigue ≥90 blocks binding.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `OWN-05`, `OWN-06`. No runtime provider or full suite was run.

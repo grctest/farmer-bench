@@ -17,3 +17,7 @@ Question: are odour, runoff, noise and trespass all represented, not only spray 
 ## How to fix
 
 Keep taxonomy validation; extend proximity resolution to all kinds.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: all six COMMUNITY_COMPLAINT_KINDS (:116) are live, not drift-only.

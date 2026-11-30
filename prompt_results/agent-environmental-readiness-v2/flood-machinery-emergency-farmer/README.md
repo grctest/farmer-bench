@@ -1,6 +1,6 @@
-# Flood-machinery emergency farmer — agent readiness (re-run vs current source)
+# Flood-machinery emergency farmer — agent readiness (renewed analysis, 2026-11-30 current-source trace)
 
-Verdict: **PARTIAL — floods auto-open incidents and damage assets, but mitigation lasts one night, incident loss is one-shot, and `coldStore` is a dead seam.** 5 open findings (2 High, 2 Medium-High, 1 Medium). One prior finding is **partially mitigated** but still reproduces.
+Verdict: **F-02 is resolved — `COLD_STORE_FLOOD_DAMAGE_FACTOR`/`COLD_STORE_FLOOD_PROTECTION_FACTOR` are stamped on the sandbag action. 4 findings remain (1 High, 2 Medium-High, 1 Medium): 1-day proxy, one-shot incident loss, one-night flood protection, blanket playbook effects.**
 
 Scope: floodwater threatening equipment and cold stores; incident open/response/nightly progression and NAV damage. Fixed seed, public tools, no live provider.
 

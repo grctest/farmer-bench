@@ -16,3 +16,7 @@ Premium-grade cuts are minted into unique bunch lots with a grade ladder and she
 **Trace:** cut work order → gate → completion → graded `FL-` lot → optional line → Night decay → observation → NAV. Grade/price are state-derived; caller labels ignored.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `CROP_POLLINATION`, `requiredHivesPerAcre`, `canonicalPollinationFactor`, `bloomSprayHiveRisk`, `contractBloomSpray`. Historical stage analysis above is retained.

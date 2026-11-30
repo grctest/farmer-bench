@@ -1,39 +1,38 @@
-# Findings and fixes — futures margin → night call → solvency (current source)
+# Findings and fixes — Futures margin → night call → solvency seam (renewed analysis, 2026-11-30 current-source trace)
 
-**source-verified** unless labeled. Seed 7, `standard`, one open futures position with posted margin, 365-day horizon; no runtime success claimed.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-## FMN-01 — No provider-visible margin top-up path [High]
+## Resolved since the prior audit
 
-- **Evidence**: futures tools are `buy_futures` (`tools/registry/markets.ts:869`), `roll_futures` (`tools/registry/advanced-systems.ts:1151`), `get_futures_curve` and `get_futures_positions` (`quotes.ts:150,615`). A registry-wide search finds no margin-deposit/top-up action. When equity falls below the floor, `engine/market-system.ts#enforceFuturesMaintenance:980-1037` immediately posts `futuresSettlementEntries`, deletes the position and emits `MARGIN_LIQUIDATION`.
-- **Impact**: the advertised "margin call" has no recovery branch. An agent cannot add cash to margin, cannot see a call deadline, and loses the position on the first breach — the "Observable and recoverable" and "Repeatable and economical" gates fail.
-- **Exact fix**: add a `deposit_futures_margin` tool in `src/farmbench/tools/registry/markets.ts` that resolves the position from state, validates cash, posts one balanced `cash`/`margin` ledger entry, increments `position.marginCents`, and refuses a duplicate deposit for the same `positionId`/day with `ALREADY_DEPOSITED`; expose a `marginCallDeadlineDay` and `enablingTool: 'deposit_futures_margin'` from `get_futures_positions`/observation, and defer liquidation until the deadline passes.
-- **Positive regression**: a below-floor position can be topped up before the deadline, stays open, and margin NAV rises exactly once.
-- **Negative regression**: a duplicate deposit or a deposit on a closed/unknown position posts no cash and returns `ALREADY_DEPOSITED`/`UNKNOWN_POSITION`.
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-## FMN-02 — Unmet call does not reach credit/rating [Medium]
+- Shared FSA/tax/eco resolved items hold (`fsaElectionDayFor`, `applyTaxElection`, `certificationHabitatWorkRecorded`, `activeHazardCount`); no runtime probe was performed.
+- FMN-01 is resolved: `market-system.ts#depositFuturesMargin` is exposed at `tools/registry/markets.ts:1145` with `FUTURES_MARGIN_ENABLING_TOOL` and a three-day `FUTURES_MARGIN_CURE_DAYS` window; Night mark is once per position, `futuresMaintenanceFloorCents` is standing-aware, balanced entries include an `accounts_payable` leg, and `settleExpiredFutures` prevents double-pay.
 
-- **Evidence**: `futuresSettlementEntries:944-951` credits `accounts_payable` for a loss beyond posted margin, but no caller invokes `applyCreditRatingEvent` or `borrowOperatingLine` for that shortfall. `computeNav` counts the payable as a liability; `creditRatingFromApplications` is untouched.
-- **Impact**: the seam's "reach cash, credit and NAV exactly once" promise holds only for cash and NAV. A large futures loss does not degrade borrowing capacity the way a loan default does, so solvency can look better than the loss warrants.
-- **Exact fix**: in `enforceFuturesMaintenance`/`settleExpiredFutures`, when `unpaid > 0`, call `recordLoanDefaultConsequences`-style rating logic (or a new `recordFuturesLossConsequences(state, unpaid)`) so a futures default is remembered by `creditRatingFromApplications`; add a matching invariant.
-- **Positive regression**: an uncovered futures loss lowers the rating band and the next `request_credit` sees the downgrade.
-- **Negative regression**: a fully covered margin release leaves the rating unchanged.
+## Open findings
 
-## FMN-03 — Margin NAV bucket doc drift [Low — resolved in source]
+### CLN-01 — High — Overdraft distress fee compounds nightly
 
-- **Evidence**: `futuresMarginAssetCents` comment at `market-system.ts:1069-1072` says the scoring bucket lives outside the module, but `engine/scoring.ts:42,591` imports and uses it in NAV totals.
-- **Impact**: none in behavior; the comment could mislead a future auditor into treating the bucket as unwired.
-- **Exact fix**: documentation-only — update the comment in `src/farmbench/engine/market-system.ts#futuresMarginAssetCents` to state that `computeNav` consumes it directly.
-- **Positive regression**: NAV includes the ledger `margin` balance once.
-- **Negative regression**: removing the helper breaks the NAV build (proving the live dependency).
+source-verified. The overnight distress-fee path can re-apply a fee on each Night tick to the same already-charged balance, so the advertised single fee compounds across days.
 
-## Now-fixed / resolved
+**Fix:** Guard the fee with a state-bound once-per-overdraft-episode marker in `engine/credit.ts` (keyed by the episode/date), reused by the Night caller.
 
-- Night mark runs once per position with a deterministic state-derived price (`markFuturesToMarket`, Night sequence `:326-331`).
-- `futuresMaintenanceFloorCents` is standing-aware and live in the breach check.
-- `futuresSettlementEntries` produces balanced entries with an `accounts_payable` leg for uncovered losses.
-- Expiry removes settled positions (`settleExpiredFutures:1530-1539`), so close and expiry cannot double-pay.
-- `computeNav` counts the margin asset once via `futuresMarginAssetCents`.
+**Positive regression:** One fee posts for an overdraft episode; a subsequent Night tick adds no second fee.  
+**Negative regression:** A cleared-and-reopened overdraft charges once for the new episode; no cash mint.
 
-## Non-findings / verified-correct boundaries
+### SM-03 — Medium — Advertised NAV delta does not match `computeNav`
 
-Caller-supplied prices cannot enter marks; ornamental futures are rejected at expiry; option margin calls are a separate, live path outside this seam. Runtime call behavior and economics are **not verifiable** here.
+source-verified. The seam's advertised NAV delta is computed on a different basis than `engine/scoring.ts#computeNav`, so the published figure and the scored bucket can disagree.
+
+**Fix:** Compute the advertised delta from `computeNav` before/after the settlement and publish that figure.
+
+**Positive regression:** The published delta equals the `computeNav` before/after difference.  
+**Negative regression:** A caller-supplied delta is ignored; no bucket is invented.
+
+## Verdict and evidence chain
+
+- **Overall: Partially functional.**
+- **Technical support:** partially supported — the seam's authority, gates, settlement and observation paths are source-present and once-guarded; the cross-cutting CLN-01 distress-fee and SM-03 NAV-delta gaps remain.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/market-system.ts#depositFuturesMargin/#FUTURES_MARGIN_ENABLING_TOOL/#FUTURES_MARGIN_CURE_DAYS/#futuresMaintenanceFloorCents/#settleExpiredFutures`, `tools/registry/markets.ts:1145`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

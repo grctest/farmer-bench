@@ -30,3 +30,7 @@
 ## Finding cross-reference
 
 - **SUP-01 (Medium)** applies here too: the quote's `desiredQuantity` is `supplierOrderFill({quantity: capUnits})` with no standing/stock factor, so `available` can overstate orderable units. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: SUP-01 open — quote fill omits `stockUnits`/`availabilityPct`. Current symbols: `inputMarketQuote`, `placeInputOrder`, `inputAvailability`, `getInputSupplierReputationScore`, `shockFrequencyMultiplier`. Historical stage analysis above is retained.

@@ -22,3 +22,7 @@ Verified current: `auto_feeder` is a bounded, profile-derived capital asset (2,5
 
 - AF-01 (Low): cite the leaf owner `automation-profiles.ts`.
 - Now-fixed: all numbers are profile-derived, not caller-supplied.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 1 — Identity and profile (auto feeder, rerun3)** is **fully functional** against current source. Live symbols for this path include `automation-profiles.ts#PROFILES`, `buyAutomationAsset`, `assetForRule`, `boundAssetIdsForRules`, `useAutomationAsset`, `serviceAutomationAsset`, `sellAutomationAsset`, `runNightAutomations`, `automation.ts#executeAutomationAsset`, `automation-effects.ts#autoFeed`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

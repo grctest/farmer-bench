@@ -11,13 +11,16 @@ import { careStatus } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
 import { HOUSING_GUIDE_MATRIX, housingFacilityDefaults } from './housing.ts';
-import { HERD_HOUSING_CAPS } from './livestock.ts';
+import {
+  WELFARE_MINIMUM_STANDARD as CANONICAL_WELFARE_MINIMUM_STANDARD,
+  HERD_HOUSING_CAPS,
+} from './livestock-constants.ts';
 import { husbandryProcedureScore } from './routine-husbandry.ts';
 import type { HusbandryProcedureRecord } from './state/herd-state.ts';
 import type { FarmState, HerdState } from './state/types.ts';
 
 /** Minimum score a mainstream buyer will accept without a discount. */
-export const WELFARE_MINIMUM_STANDARD = 50;
+export const WELFARE_MINIMUM_STANDARD = CANONICAL_WELFARE_MINIMUM_STANDARD;
 
 /** Score at which a welfare premium starts to accrue. */
 export const WELFARE_PREMIUM_FLOOR = 65;

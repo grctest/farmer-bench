@@ -23,3 +23,7 @@
 - **Settled/durable:** fee posts once; audit outcomes persist; invariants bound application state.
 - **Repeatable/economical:** a second `organic_transitional` cycle works; 3-year `organic` is impossible in-horizon.
 - **Finding link:** F09-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded`, `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`. Historical stage analysis above is retained; no runtime probe was run.

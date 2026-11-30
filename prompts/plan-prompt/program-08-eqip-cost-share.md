@@ -61,3 +61,13 @@ Keep scope focused on this one program entity and its payment path. Do not audit
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/programs/eqip-cost-share/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor`, `src/farmbench/engine/tax.ts#recordedTaxElectionAssetClass`, `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`.
+Changed files: `src/farmbench/engine/programs.ts`, `src/farmbench/engine/fsa.ts`, `src/farmbench/engine/tax.ts`, `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/water-operations.ts`.
+Resolved in current source (do not re-report as open):
+- Audit resolved items hold: `evaluateExtendedProgram` returns documented rejection codes and `apply_grant` writes a state-bound record settled once by `grantReceiptsNight`.
+- Stacking conflict includes `eqip:crp` in both `apply_grant` and `evaluateExtendedProgram`.
+- `fieldInfrastructureServiceFactor` is the state-derived service authority for practice condition.
+Remaining caveat: EQ-01/EQ-02 were still High/OPEN (published rate band and caller-declared practice cost); re-verify before closing.

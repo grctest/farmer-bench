@@ -1,8 +1,14 @@
-# Findings and fixes — market analyst (re-run 3)
+# Findings and fixes — Market analyst (renewed analysis, 2026-11-30 current-source trace)
 
-All findings were re-derived from the current `src/` tree. Evidence classes: **source-verified** = direct read of the current symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not runtime proof; **historical** = prior-report pointer only; **runtime-probed** = fixed-seed dispatcher probe (none run). No runtime success is claimed.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-## Ranked findings
+Verdict: **Partially functional**. Technical support: SourceId alias, rejection codes, zero-cost cash gate, idempotency, Night delivery and persisted delivered signal are live. Economic result: No profitability claim; advice cannot change any settlement.
+
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
+
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_ENABLING_TOOL`.
+
+## Open findings
 
 ### MA-01 — High: Basis / HTA / options / supply-shock / buyer-reputation advice cannot change any settlement
 
@@ -54,7 +60,8 @@ All findings were re-derived from the current `src/` tree. Evidence classes: **s
 
 **Negative regression scenario.** A caller cannot claim a standing increase from buying advice.
 
-## Now-fixed / resolved items (verified against current source)
+
+## Resolved since the prior audit
 
 - **No idempotency / no Night delivery / no persisted signal — FIXED.** `adviceRequestKeys` dedupe (`info-advice.ts:402-407`), `advanceAdviceNight` via `finance-system.ts:146`, and `deliveredSignals` (`market-advice.ts:368-393`).
 - **Missing `sourceId` alias — FIXED.** `stringArgAny(input,'source','sourceId','source_id')` (`info-advice.ts:273`) plus schema fallbacks.
@@ -62,3 +69,11 @@ All findings were re-derived from the current `src/` tree. Evidence classes: **s
 - **Zero-cost read cash gate — FIXED.** Free reads pass at negative cash (`info-advice.ts:409`).
 
 Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks. Seeds 1-3 are referenced only via committed baseline artifacts and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+
+- **Resolved:** Missing `sourceId` alias, rejection codes and the zero-cost cash gate resolved in `info-advice.ts` / `tool-codes.ts`. Evidence: **source-verified**.
+- **Resolved:** Idempotency, Night delivery and the persisted delivered signal resolved. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: MA-01 (basis/HTA/options/supply-shock/buyer-reputation advice cannot change settlement) remains High. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

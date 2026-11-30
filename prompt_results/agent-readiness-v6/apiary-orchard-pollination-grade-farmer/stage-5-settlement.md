@@ -21,3 +21,7 @@
 - **Settled/durable:** `ALREADY_HARVESTED`/`settled` guards prevent double settlement across ticks/year boundaries.
 - **Repeatable/economical:** a second cycle re-contracts and re-harvests; economic payback not re-probed (F106-01 limits orchard payback).
 - No open settlement finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `contractBloomSpray`, `rentedHivesForField`, `harvestBlock`, `settledValueFactor`, `computeNav`. Historical stage analysis above is retained.

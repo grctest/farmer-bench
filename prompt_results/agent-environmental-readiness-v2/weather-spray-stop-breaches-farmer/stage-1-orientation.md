@@ -17,3 +17,7 @@ Question: does the agent see the spray ticket, weather stop rules and drift term
 ## How to fix
 
 Add the drift geometry fields to the spray-stop status result.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: tickets, stop rules and drift terms surface with enabling tools; geometry detail (Low) still hidden.

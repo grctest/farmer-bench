@@ -89,3 +89,13 @@ Keep scope focused on the union-rep specialist and the systems that make the eng
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/contractors/union-representative/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` is newly exported and drives the persisted trusted-standing band used by contractor counterparties. `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS` is the exported bounded spend authority relevant to union wage decisions.
+Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consultation.ts`, `src/farmbench/tools/registry/machinery/hire-contractor.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/workforce.ts`
+Resolved (verified in current source; do not re-report as open):
+- H-1 is resolved: consult_union_rep exports a closed schema with brief/question/requestKey/letterId.
+- H-2 is resolved: same-day duplicate booking is deduped by requestKey so both routes charge once.
+- S-02 is resolved: cancelConsultation reverses booking standing.
+Remaining caveat: Advice never changes a wage/condition term and legacy replies never expire; no runtime probe was performed.

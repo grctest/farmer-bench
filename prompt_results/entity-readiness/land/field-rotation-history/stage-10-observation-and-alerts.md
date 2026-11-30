@@ -12,3 +12,7 @@
 **Trace:** state → `buildObservation` → notices/alerts with enabling tools → agent. No hidden four-season memory: the store is published through the status read. No deadline is disclosed without an enabling tool in the observed lease chain.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `tools/registry/observability.ts#get_field_status (soilClass/parcelFeatures)`, `observe-views.ts#zoneBriefingAlerts`. No dispatcher probe, live provider, `bun test` or full suite was run.

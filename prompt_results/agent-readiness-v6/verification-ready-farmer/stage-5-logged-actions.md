@@ -16,3 +16,8 @@
 `file_log_entry` and `get_records_status` agree on a bounded, deduplicated log; automatic work-order logging is live through `recordCompletedWorkOrder` in the scheduler. `filedByAgent` distinguishes manual from machine-filed rows, and `recordsDue`/`operationsLogCoverage` report gaps. The exploitable seam is V-01 (High): `loggedActionsFor` returns raw `action` text and `evaluateVerificationCheck` matches it directly (`verification.ts:232,271,286`), so `loggedActionsFor` admits machine-filed and agent-filed records alike with no work-order binding. V-03 remains: `executeCommand` can append a correct non-agent row (`commands.ts:83-99`) but has no live caller.
 
 Finding links: [V-01](../findings-and-fixes.md#v-01--agent-filed-log-strings-can-satisfy-verification-record-checks), [V-03](../findings-and-fixes.md#v-03--command-execution-is-not-a-live-log-row-producer-partially-closed).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) V-01, V-03 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `src/farmbench/engine/reputation.ts#regulatorStandingView`.
+Changed files: `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/observe-alerts.ts`. Historical stage analysis above is retained; no runtime probe was run.

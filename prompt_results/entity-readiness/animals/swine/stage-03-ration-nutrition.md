@@ -24,3 +24,7 @@ Verified current: four required components, silage-only substitute, omit penalty
 ## Findings / now-fixed
 
 - No current finding at this stage. Now-fixed: four-part ration is live; `evaluateRation` penalizes omissions and `heatIntakeFactor` depresses intake.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 3 — Ration and nutrition (swine, rerun3)** is **fully functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `canonicalSpeciesId`, `buyLivestock`, `SPECIES_RATIONS`, `BREEDING_WINDOWS`, `livestock-reportable.ts#orderStandstill`, `livestock-sale-gate.ts#livestockSaleGate`, `cullClassForHerd`, `buildObservation`, `runTick`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

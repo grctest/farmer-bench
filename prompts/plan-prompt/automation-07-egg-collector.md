@@ -85,3 +85,13 @@ Keep scope on the single `egg_collector` asset and the rule it serves. Audit her
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/automation/egg-collector/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN` now derives from the products catalog (with a 320c fallback) and is consumed at `src/farmbench/engine/automation-effects.ts#autoEggCollection` and by `src/farmbench/engine/species-husbandry.ts`; `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` is live.
+Changed files: `src/farmbench/engine/automation-effects.ts`, `src/farmbench/engine/species-husbandry.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/tools/registry/operations.ts`.
+Resolved (verified in current source; do not re-report as open):
+- E-F1 (egg lot value hard-codes 320c/dozen) is resolved: the constant now reads the catalog `eggs`/`dozen` price before falling back.
+- A-F1 (`generatedKwh` schema), A-F2 (worn-out alert enabling tool) and A-F3 (no resale path) are all resolved in current source.
+- The live collector effect collects eggs from persisted flock state and values dozens through the shared constant.
+Remaining caveat: no High or Critical finding remains verified open for this entity; no runtime probe was performed, so keep the evidence class source-verified.

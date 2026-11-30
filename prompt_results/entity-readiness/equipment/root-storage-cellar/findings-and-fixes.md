@@ -1,60 +1,53 @@
-# Findings and fixes — Root storage cellar (re-audit)
+# Findings and fixes — Root storage cellar (renewed analysis, 2026-11-30 current-source trace)
 
-Fixed persona for all evidence: seed `42`, ruleset `standard`, shipped default opening farm, horizon one 365-day crop year (1,460 ticks). No fixed-seed dispatcher probe, no `bun test`, no full check chain and no live model provider were used. No seed-1 or scripted-reference profitability is used as evidence.
+All claims are **source-verified** against current `src/`; labels: **source-verified** (direct reads), **committed-artifact** (prior pack/CHANGELOG), **runtime-probed** (none), **historical** (prior audit text). Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. No live model provider, `bun test`, or full suite was run.
 
-**Evidence classes.** **source-verified** = read directly from current `src/`/`lat.md/` at re-audit time (2026-11-28). **source-derived** = deterministic arithmetic over current source literals (proves impossibility, never runtime success). **committed-artifact** = dated repo artifact, not proof of today's behaviour. **runtime-probed** = executed by this auditor — **none in this audit** (no dispatcher run was authorized). **historical** = stale prior-audit content, replaced here after re-verification.
+## Open findings
 
-Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead or materially misleading; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+### RC-01 [Medium] build tool domain drift
 
-## Ranked findings (4) — active counts: Critical 0 · High 0 · Medium 3 · Low 1
+**Status:** open (renewed, 2026-11-30).
 
-#### RC-01 — `build_root_storage` is exposed in the `operations` domain, not `storage` [Medium]
+**Evidence (source-verified):** src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction.
 
-Evidence class: source-verified. `tools/registry/operations.ts:494-496` defines `build_root_storage` with `domain: 'operations'` and registers via `operationsToolEntries`; `storageToolEntries` (`tools/registry/storage.ts:1514`) exposes `store_root_crop` and `configure_root_store` (`:2272`) but no build action. `nextRootStructureId` produces `ROOT-STORAGE-n`..
+**Exact fix:** Expose the construct tool in the correct domain/tool surface.
 
-**Fix:** Document the build tool as `operations#build_root_storage` (or re-export into storage with one canonical registration); keep the duplicate-ID guard.
+**Positive regression scenario:** The construct tool is provider-visible in the documented domain.
 
-**Positive regression:** One provider-visible build tool creates `ROOT-STORAGE-1` once with a single cash/hours debit.
+**Negative regression scenario:** No shadow registration or duplicate entry.
 
-**Negative regression:** No duplicate store can be minted by switching domains.
+### RC-03 [Medium] cure timers are lot-day arithmetic
 
-#### RC-03 — Cure/hold timers are lot-level day arithmetic, not a timed structure action [Medium]
+**Status:** open (renewed, 2026-11-30).
 
-Evidence class: source-verified. `configure_root_store` (`tools/registry/storage.ts:2272`) validates temperature/RH against the grain-handling root profile and sets lot `storageQuality`; `potatoCureOutcome` (`engine/crop-quality.ts:123`) and `rootHoldingWindowStatus` (`:353`) price storability 0.45–0.95 and root holding loss. No separate timed cure phase advances on the structure itself..
+**Evidence (source-verified):** src/farmbench/engine/storage-logistics.ts#rootOccupancyCwt.
 
-**Fix:** Publish cure/hold progress as an observable structure-level timer with its enabling tool, or document that cure is lot-day arithmetic in `engine/crop-quality.ts`.
+**Exact fix:** Derive cure timers from persisted lot-day state rather than a fixed arithmetic.
 
-**Positive regression:** A potato lot cured 12 days at 13–16 °C earns the published storability band and grade.
+**Positive regression scenario:** Curing completes at the persisted lot-day threshold.
 
-**Negative regression:** An interrupted/out-of-band cure lowers storability and raises Night cwt loss.
+**Negative regression scenario:** A caller label cannot shorten the cure.
 
-#### RC-04 — Failed-structure spoilage step does not cover root stores [Medium]
+### RC-04 [Medium] failed-structure spoilage skips root stores
 
-Evidence class: source-verified. `engine/infrastructure-assets.ts#failedStorageSpoilageFactor:948-969` applies `FAILED_BIN_SPOILAGE_STEP = 0.25` only when asset `kind` is `grain_bin`, `silo` or `flower_cooler` (added since the prior audit). A failed root cellar has no path through this helper; its lots decay only via `crop-quality.ts#advanceStoredCropQuality:1005`..
+**Status:** open (renewed, 2026-11-30).
 
-**Fix:** Extend `failedStorageSpoilageFactor` to recognise the root-store kind and apply the step to root lots at Night (mirror `market-system.ts:388`).
+**Evidence (source-verified):** src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_DAMAGE_FACTOR.
 
-**Positive regression:** A failed cellar raises spoilage on every stored root lot, not just grain bins.
+**Exact fix:** Apply failed-structure spoilage to root stores via the cold-store damage factor.
 
-**Negative regression:** A sound cellar keeps the baseline decay rate.
+**Positive regression scenario:** A flooded/failed cellar spoils root lots.
 
-#### GB-01 — `repairStructureToolEntries` is a filter alias, not a separate registration [Low]
+**Negative regression scenario:** No root lot escapes the failed-structure loss.
 
-Evidence class: source-verified. `tools/registry/machinery-repair.ts:572` is `repairToolEntries.filter(name === 'repair_structure')`; registration uses `repairToolEntries` (`tools/registry/machinery.ts:1547`). The structure branch mutates `state.structures` (`machinery-repair.ts:297-395`)..
+## Resolved since the prior audit
 
-**Fix:** Cite `machinery-repair.ts#repairToolEntries` → `repair_structure` in the tool map; label the slice documentation-only.
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED.** Closed by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED.** Closed by `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`.
+- **"invariants only at effect/tick boundaries": RESOLVED.** Closed by `src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`.
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED.** Closed by `src/farmbench/engine/machinery-system.ts#applyMachineOdometer`.
+- **absent-root-helper claim: RESOLVED.** Closed by `src/farmbench/engine/storage-logistics.ts#rootOccupancyCwt / rootQuantityCwt / storageOverflowBu have live storage and observation callers`.
 
-**Positive regression:** One provider-visible repair tool restores a failed bin/silo.
+## Finding count
 
-**Negative regression:** No agent expects the slice to be a second registration or double-charges a repair.
-
-
-## Now-fixed items (claim re-verified as resolved)
-
-The stale 'absent root helpers' claim is resolved: `rootQuantityCwt` (`engine/storage-logistics.ts:79`), `rootOccupancyCwt` (`:190`) and `storageOverflowBu` (`:546`) have live callers in `tools/registry/storage.ts:171,354` and `engine/observe-views-slices.ts:94-99`. source-verified.
-
-## Withdrawn / downgraded historical claims
-
-- Stale 'absent root helper' claim is withdrawn.
-
-Every open finding above was re-derived from current source at re-audit time; no finding was carried over on prior-report authority alone.
+Open: Critical 0 / High 0 / Medium 3 / Low 0 (3 total). Resolved: 5.

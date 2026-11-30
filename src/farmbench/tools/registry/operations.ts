@@ -13,6 +13,7 @@ import {
   buyAutomationAsset,
   installedSecurityCameras,
   isAutomationAssetKind,
+  sellAutomationAsset,
   serviceAutomationAsset,
 } from '../../engine/automation-assets.ts';
 import {
@@ -25,6 +26,10 @@ import {
   ENERGY_SETTLEMENT_DAYS,
 } from '../../engine/diversified-enterprises.ts';
 import { binEntryAllowed } from '../../engine/drying.ts';
+import {
+  GRID_OUTAGE_ANNUAL_PROBABILITY,
+  GRID_OUTAGE_DAYS,
+} from '../../engine/events.ts';
 import { theftDeterrenceFactor } from '../../engine/farm-security.ts';
 import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import {
@@ -66,6 +71,7 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 // @lat: [[tool-plumbing#Tool plumbing#Machinery and operations tools]]
 /** Shared operations tool entries constant used across operations calculations. */
@@ -433,6 +439,13 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'UNKNOWN_ID', data: { herdId } };
         }
+        if (kind === 'auto_feeder' && herdId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { herdId, reason: 'auto_feeder must bind one herd' },
+          };
+        }
         const assetId = stringArgAny(input, 'assetId', 'asset_id');
         if (assetId.length > 0) {
           const asset = (
@@ -447,6 +460,13 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
               state,
               code: 'VALIDATION_ERROR',
               data: { assetId, kind, ruleKind: requiredKind },
+            };
+          }
+          if (kind === 'auto_feeder' && asset.linkedId !== herdId) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { assetId, herdId, reason: 'feeder bound to another herd' },
             };
           }
           const conflict = (state.automation?.rules ?? []).find(
@@ -896,6 +916,31 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 76.5,
+    tool: {
+      name: 'sell_automation',
+      domain: 'operations',
+      action: 'sell_automation',
+      phase: 'M/A/E',
+      description:
+        'Sell one installed automation asset at its condition-scaled NAV residual. Cash is debited, the equipment account is credited, and the asset is removed; there is no caller-supplied price.',
+      inputSchema: schemaWithExtraArgs('sell_automation', 'operations', {
+        assetId: { type: 'string' },
+      }),
+      invoke: (state, args) => {
+        const assetId = stringArgAny(asRecord(args), 'assetId', 'asset_id');
+        const result = sellAutomationAsset(state, assetId, state.clock);
+        return result.ok
+          ? {
+              state: result.state,
+              code: 'OK',
+              data: { assetId, proceedsCents: result.costCents },
+            }
+          : { state, code: result.code, data: { assetId } };
+      },
+    },
+  },
+  {
     order: 77,
     tool: {
       name: 'service_automation',
@@ -981,17 +1026,32 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const days =
           typeof input['days'] === 'number' ? input['days'] : Number.NaN;
-        const result = reportGridOutage(state, days);
+        const cause = stringArgAny(input, 'cause') || undefined;
+        const extend = input['extend'] === true;
+        const result = reportGridOutage(state, days, cause, extend);
         return result.ok
           ? {
               state: result.state,
               code: 'OK',
               data: {
                 days,
+                ...result.data,
+                ...(result.data.cause === 'unclassified' &&
+                cause !== undefined &&
+                cause !== 'unclassified'
+                  ? { ignoredArgs: ['cause'] }
+                  : {}),
                 powerAvailable: powerAvailable(result.state),
               },
             }
-          : { state, code: result.code, data: { days } };
+          : {
+              state,
+              code:
+                result.code === 'ALREADY_OUT'
+                  ? 'PRECONDITION_FAILED'
+                  : result.code,
+              data: { days, reason: result.code, ...result.data },
+            };
       },
     },
   },
@@ -1004,6 +1064,9 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Report grid availability, generator capacity and fuel, automatic-transfer switch condition, the low-reserve alert, whether automation currently has power, the metered standalone surplus for a hypothetical generated-kWh figure, and the published export tariff, grid share and settlement day.',
+      inputSchema: schemaWithExtraArgs('get_power_status', 'operations', {
+        generatedKwh: { type: 'number', minimum: 0 },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const generatedKwh = input['generatedKwh'];
@@ -1041,6 +1104,14 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             gridExportShare: ENERGY_GRID_EXPORT_SHARE,
             settlementDueDay: ENERGY_SETTLEMENT_DAYS,
             lastExportDay: power?.lastExportDay ?? null,
+            outageHazard: {
+              code: 'grid_outage_background_roll',
+              annualProbability: GRID_OUTAGE_ANNUAL_PROBABILITY,
+              days: GRID_OUTAGE_DAYS,
+              note: 'independent seeded nightly draw in addition to the published power_outage event',
+            },
+            lastNightExecutions:
+              state.extendedSystems?.lastAutomationNight ?? null,
             enablingTool: 'settle_power_export',
             standaloneSurplus:
               typeof generatedKwh === 'number'

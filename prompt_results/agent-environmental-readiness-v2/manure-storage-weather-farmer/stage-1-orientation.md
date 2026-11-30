@@ -30,3 +30,7 @@ Return full alert objects (L2).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Capacity/freeboard/fill/MMP/turn-due are exposed; alert ids only (Low) remain open.

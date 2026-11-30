@@ -1,8 +1,8 @@
-# Findings and fixes — compost windrow
+# Findings and fixes — compost windrow (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: Critical 0, High 0, Medium 2, Low 2. Source-only; every finding **source-verified**; none runtime-probed. No source, test, catalog, config or `lat.md/` file modified.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 4 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-## Open findings
+## Open findings (still present in current source)
 
 ### M-07 — Compost turn/cure labour is recorded but never charged or capacity-gated [Medium]
 
@@ -36,11 +36,15 @@ Ranking: Critical 0, High 0, Medium 2, Low 2. Source-only; every finding **sourc
 - **Positive regression scenario:** An agent builds and turns a windrow through `manage_manure` rather than seeking a nonexistent storage kind.
 - **Negative regression scenario:** A caller-supplied nutrient value is ignored; state-derived `applySoilAmendment` governs.
 
-## Now-fixed items (all source-verified)
+## Resolved since the prior audit
 
-- **FIXED — Calibrated winter gate.** `applyFinishedCompost` derives `manureProfileIdForSpecies`, `manureVarianceActive(state, yearIndex)` and `manureWinterSpreadAssessment` with live weather (`manure-storage.ts:885-900`), not `isWithinProvisionalWinterManureBan` alone.
-- **FIXED — Guardrail helpers live.** `manureStorageSafe` (`manure-storage.ts:1061`, `tools/manure.ts:595`) and `manureReconciliation` (`:511,630,1076`).
-- **FIXED — Night path + single authority.** `finance-system.ts:147`; `manure-storage.ts:510-511,614-620`; labelled estimators at `tools/manure-storage.ts:76-84`.
-- **FIXED — Condition decay / MMP invariant / notice tool.** `finance/household-night.ts:40-52`; `manure-invariants.ts:190-215`; `observe-alerts.ts:2310-2311`.
+- **Night generation path live.** Closed by `src/farmbench/engine/finance-system.ts`; manure generation posts at Night.
+- **Guardrail helpers live.** Closed by `waste-system.ts#manureStorageSafe + manure-storage.ts#manureReconciliation`; called by advanceManureStorageNight, daysToFull, manureAlerts, status and apply_manure.
+- **Single generation authority with labelled estimators.** Closed by `manure-management.ts generation writers`; one authority, labelled estimators.
+- **Facility condition decays.** Closed by `finance/household-night.ts MANURE_FACILITY_MONTHLY_WEAR_PCT + structuresWearNight`; conditionPct decays and NAV prices condition.
+- **MMP filing invariant relaxed.** Closed by `manure-invariants.ts Array.isArray check`; storage-driven filings no longer trip the invariant.
+- **Construction-review notice maps to file_report.** Closed by `observe-alerts.ts#noticeEnablingTool`; the enabling tool resolves for both review codes.
+- **Setbacks / winter gates live.** Closed by `manure-application.ts / agronomy.ts gates`; application setback and winter gates are consumed.
+- **Calibrated winter compost gate.** Closed by `agronomy.ts#applyFinishedCompost`; profile, variance and winter assessment derive from live weather.
 
-No runtime path was probed.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

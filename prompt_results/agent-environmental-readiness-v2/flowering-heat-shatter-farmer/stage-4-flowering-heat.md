@@ -18,3 +18,7 @@ A hot day during flowering must cut grain set through a stage-specific factor, a
 ## How to fix
 
 Recalibrate or inject heat; collapse to one curve and publish the applied factor in telemetry.
+
+## Renewal (current source)
+
+Stage is mechanically live but inert on the audit seeds: `floweringHeatYieldFactor` (`timing-curves.ts:676`) and heat-kill (`agronomy.ts:1411`) are wired, yet no day reaches the 35 °C grain cutoff (F1). The dead `floweringHeatFactor` alias remains (F5).

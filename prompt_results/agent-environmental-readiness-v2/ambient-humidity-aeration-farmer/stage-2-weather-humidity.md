@@ -17,3 +17,7 @@ Question: does humidity actually vary with daily weather?
 ## How to fix
 
 Attest the air source inside `aerateGrainLot` so weather linkage holds on every call path.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: relativeHumidityForDay (:429) is derived from seeded daily weather.

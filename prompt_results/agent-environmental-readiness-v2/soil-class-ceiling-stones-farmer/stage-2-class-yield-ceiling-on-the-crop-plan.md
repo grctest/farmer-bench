@@ -13,3 +13,7 @@ Publish the class multiplier in `get_field_status` so the crop plan can be chose
 
 ## Evidence
 [S] source-verified; design basis `lat.md/enterprise-economics#Varieties and soil grading`.
+
+## Renewal (current source)
+
+Stage is fully functional: `soilClassYieldMultiplier` (`soil-grading.ts:79`) is applied through `crop-completion.ts:690,889,970` and `soilGradingQualityFactor` (`:437-462`), and the multiplier is now visible in `get_field_status` (`observe-views.ts:1573`). No current-source finding remains.

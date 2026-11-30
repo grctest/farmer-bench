@@ -1,8 +1,8 @@
-# Mite-seasonality farmer — audit index (current-source re-run)
+# Mite-seasonality farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 ## Scope and evidence basis
 
-Re-run of prompt 39 against current source at HEAD `b170effb`. Narrow lens: Varroa pressure should track warm brood-rearing months, and the audit asks whether mite growth is seasonal or a flat constant; does it work end-to-end through the public tool surface over a fixed-seed 365-day season (`--seed 1`)? Crop pest control/cattle/poultry/greenhouse trees are out of scope except where they touch bee health or residue.
+Renewed 2026-11-30 by current-source trace for prompt 39. Narrow lens and scope are unchanged from the prompt. No live model provider invoked; fixed seed `--seed 1` is the persona's planning seed.
 
 **Evidence labels**
 
@@ -12,7 +12,7 @@ Re-run of prompt 39 against current source at HEAD `b170effb`. Narrow lens: Varr
 
 ## Verdict
 
-**WORKS WITH ALERT/PERCEPTION GAPS.** Mite growth is genuinely seasonal (`varroaSeasonFactor` × catalog rate × peak gain), treatment efficacy/withdrawal and forced-treatment condemnation are live, and sale holds are enforced. The two remaining issues are that the mite alert's season clause fires all summer at any mite load (destroying its signal value) and that seasonality/dynamics are absent from the primary quality tool.
+**Renewed 2026-11-30: profitable seasonal-treatment lens, withdrawal guard, seasonal mite gain and treatment efficacy are resolved. 2 Medium findings remain: all-summer mite alert at any load, seasonality missing from quality tool.**
 
 **Current open finding count: 2** (2 MEDIUM). Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
 

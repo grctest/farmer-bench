@@ -6,6 +6,7 @@
  * the exact hidden moisture; the agent pays for a better instrument to act on.
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { publishedSensorNoiseMultiplier } from './info-sensors.ts';
 import type { InfoDate } from './info-state.ts';
 import type { FieldState } from './state/field-state.ts';
 import type { SensorState } from './state/sensing-state.ts';
@@ -54,11 +55,12 @@ export function moistureNoiseMultiplier(
     ) {
       continue;
     }
-    const accuracy = Math.max(0, Math.min(1, sensor.accuracy ?? 0.8));
-    const drift = Math.max(0, Math.min(1, sensor.drift ?? 0.05));
-    multiplier *= Math.max(0.2, Math.min(1, 1.2 - accuracy + drift));
+    const published = publishedSensorNoiseMultiplier(sensor.sensorId);
+    const noise =
+      published ?? Math.max(0.15, Math.min(1, sensor.accuracy ?? 1));
+    multiplier *= Math.max(0.15, Math.min(1, noise));
   }
-  return Math.max(0.2, Math.min(1, multiplier));
+  return Math.max(0.15, Math.min(1, multiplier));
 }
 
 // @lat: [[land-water#Farm utilities]]

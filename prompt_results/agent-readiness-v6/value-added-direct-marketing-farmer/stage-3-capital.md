@@ -20,3 +20,7 @@
 - **Observable/recoverable:** status tools expose line ids/capacity; rejections non-destructive.
 - **Settled/durable / repeatable:** capital posts once; lines survive ticks/year; additional lines buildable with cash. Payback unverified.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Historical stage analysis above is retained; no runtime probe was run.

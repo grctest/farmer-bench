@@ -1,5 +1,13 @@
 # Feedlot finishing farmer (bought-in feeders only) — agent-readiness v6 audit (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** feeder defaults and sale gate resolved; finishing herd can still calve (F103-01). **Still open:** F103-01 High; F103-02 Medium; F103-03 Medium. **Resolved since prior audit:** wave-1 defaults, livestockSaleGate, removeHeadAndValue.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** Purchase age/weight defaults, gain math, ration completeness and a single sale gate are live. The no-calving scope is violated because `feedlot` is breedable, ration-switch loss does not reduce gain, and a caller-declared feed phase still controls the age-derived phase discount (F103-01/02/03). **Technical support:** partial — 1 High, 2 Medium; prior wave-1 items resolved. **Economic viability:** **Not verifiable** — no authorized fixed-seed run.

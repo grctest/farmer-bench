@@ -2,7 +2,7 @@
 
 ## Verdict
 
-**Partially functional.** Information purchases, soil testing, imagery/VRI and targeted interventions are exposed and wired into state; the advertised value-of-information payoff and the in-season strip-trial result are not. **Technical support:** partial — 3 open findings (1 High, 1 Medium, 1 Low). **Economic viability:** **Not verifiable** — no authorized fixed-seed dispatcher run, so no claim that information spending changes yield, cash or NAV is made.
+**Overall verdict: Partially functional. Information purchases, soil testing, imagery/VRI and interventions are wired; the in-season strip-trial result and priced information payoff are not. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
 
 ## Audit basis (recorded persona parameters)
 
@@ -42,3 +42,9 @@
 - **No shadow `variable_rate_apply` registration** — one exported definition via `observability.ts`.
 
 Full traces, evidence matrices and regression scenarios: `stage-1-orientation.md` … `stage-7-sale-and-profit.md`, `findings-and-fixes.md`, `verification.md`.
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 3 open findings — F08-01 High; F08-02 Medium; F08-03 Low. Imagery/VRI drift resolved; F08-02 advisory half and stripTrialAlerts verified.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

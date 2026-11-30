@@ -25,3 +25,7 @@ All material claims are **source-verified** against current `src/` unless the ro
 ## Gap / agent consequence
 
 Agent sees a performance score and next enabling action (retrain/reassign/replace/service).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `COLD_START_REFUSED`, `FUEL_EMPTY`, `MACHINE_LAID_UP`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

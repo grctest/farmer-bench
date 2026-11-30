@@ -24,3 +24,8 @@ Current-source re-audit 2026-11-29 produced without executing the benchmark. Cit
 
 - No fixed-seed 365-day persona run; economic viability unmeasured.
 - Spray-interplay avoided costs (REI/drift/resistance/coverage/fuel) are traced in code but not measured for this persona.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/agronomy.ts#fieldPestSuppression (509-527) and its settlement caller (1255-1262); engine/beneficials.ts#cropRelevantBeneficialSuppression (320-342)/#beneficialSuppression; engine/greenhouse-climate.ts#advanceGreenhouseNight (313-407) and #releaseGreenhouseBeneficials (454-470). New/relevant symbols: `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION`, `src/farmbench/engine/pests.ts#pestAdvisoryPressure`, `src/farmbench/engine/pests.ts#pestObservationAlerts`.
+Changed files: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/observe-alerts.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

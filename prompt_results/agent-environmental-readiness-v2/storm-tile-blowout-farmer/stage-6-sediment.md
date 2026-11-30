@@ -18,3 +18,7 @@ Question: are erosion losses settled with real consequences?
 ## How to fix
 
 Extend the nightly debit to any field with a `waterwayCondition` record, and add a published cents/kg sediment term to the environmental-quality NAV component. This is a downgrade from the prior "unpriced" finding, which is resolved by the soil debit.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: `waterwaySedimentLossKgHa` (`tile-drainage.ts:608-626`) and `waterwaySedimentLossForField` (`:633-648`) quantify kg/ha with a grassed-waterway conveyance reduction. Runtime-probed: 30 mm × 3% slope gives 72 kg/ha with a sound waterway vs 148 kg/ha degraded. Governing symbols re-verified in `src/`: `blowoutProbabilityForField`, `runoffForField`. Leading caveat: [High] the profit lens prices soil fertility, direct repair can charge twice and repair never restores the waterway.

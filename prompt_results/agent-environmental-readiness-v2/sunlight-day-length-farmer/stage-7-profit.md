@@ -20,3 +20,7 @@ Implement S-01 and S-02, then run a real long-day-vs-short-day driver that chang
 ## Previously reported — now resolved
 
 Predicted flowering day is derived and published; chill is cumulative and irreversible; `get_field_status` publishes vernalization state; solar generation is seeded/cloud-coupled/Ames-anchored and `solarMjToday` is observed. [source-verified]
+
+## Renewal (current source)
+
+Stage remains only partially functional: `lifecycle-drivers-environmental.ts:747-750` still uses `cropLens('sunlight-day-length-farmer', ..., 160, 60, ['long-days','short-days'])`, injecting yield rather than pricing real light, and no light-sensitive crop matures in-year (F2). No profitable reference seed is published.

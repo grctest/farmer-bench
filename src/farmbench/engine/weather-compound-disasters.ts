@@ -129,6 +129,40 @@ export const COMPOUND_DISASTER_CAMPAIGNS: Readonly<
       },
     ],
   },
+  wind_hail_flood_replant: {
+    id: 'wind_hail_flood_replant',
+    name: 'Wind, hail, flooding and replant',
+    steps: [
+      {
+        kind: 'wind',
+        offsetDays: 0,
+        durationDays: 1,
+        severity: 0.65,
+        note: 'wind lodges the standing crop ahead of the hail core',
+      },
+      {
+        kind: 'hail',
+        offsetDays: 1,
+        durationDays: 1,
+        severity: 0.8,
+        note: 'hail cuts the lodged stand and dents exposed structures',
+      },
+      {
+        kind: 'flood',
+        offsetDays: 2,
+        durationDays: 2,
+        severity: 0.7,
+        note: 'rain leaves the field too wet for cleanup or replanting',
+      },
+      {
+        kind: 'replant_squeeze',
+        offsetDays: 4,
+        durationDays: 3,
+        severity: 0.75,
+        note: 'the replant window closes as the field slowly dries',
+      },
+    ],
+  },
   wind_derecho_chain: {
     id: 'wind_derecho_chain',
     name: 'Wind, derecho and grid outage',

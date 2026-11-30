@@ -10,3 +10,7 @@
 | HPAI zone/indemnity | **partial** | `livestock-disease.ts:27,35-38`, `livestock-reportable.ts:134-137` (B-F2) |
 
 No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 5 — Health and biosecurity** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `buyLivestock`, `livestock-ration.ts#BROILER_PHASES/#evaluateRation`, `poultry.ts#setIncubatorEggs/#placeChicks`, `species-husbandry.ts#SPECIES_CHORES`, `cullClassForHerd`, `livestockSaleGate`, `processorDeliveryAcceptance`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. Fully functional now: the natural poultry HPAI draw closes the former B-F2 gap. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

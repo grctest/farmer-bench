@@ -1,10 +1,10 @@
-# Agent environmental readiness — field-microclimate farmer (v2 re-audit)
+# Agent environmental readiness — field-microclimate farmer (renewed 2026-11-30)
 
-Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose edge is per-field frost pockets, elevation, hail multiplier and drydown rate making identical regional weather produce different outcomes. No live provider was invoked.
+Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose edge is per-field frost pockets, elevation, hail multiplier and drydown rate making identical regional weather produce different outcomes. No live provider, test suite or `bun test` run was used.
 
-Evidence labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. The stale frost-gate finding is resolved; the other five remain open, detailed in `findings-and-fixes.md`.
+Evidence labels: **[source-verified]**, **[committed-artifact]**. Re-verified against current source: the stale frost-gate and explicit-only drydown findings are resolved; four remain open, detailed in `findings-and-fixes.md`.
 
-Overall verdict: **Partially functional.** Stable per-field locations, hail swaths, frost-pocket offsets and a resolved profile helper are live, and `get_field_microclimate` / `set_field_microclimate` exist. But the drydown symbol cited by the prompt is the wrong mechanism, harvest settlement uses only the explicit seam, the grid/cell path drops the profile, general observation hides implicit profiles, and only one shipped field is profiled.
+Overall verdict: **Partially functional.** Per-field locations, frost offsets, hail multipliers, resolved drydown at harvest and live frost harvest gates are now in place. Four findings remain: the grid/cell path drops the profile, general observation hides implicit profiles, only one shipped field is profiled, and a drydown citation points at the wrong helper. Two former findings are resolved.
 
 ## Stage index
 

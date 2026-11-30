@@ -35,3 +35,7 @@ OWN-01 (Low), OWN-02 (Medium, stages 10/11). `OwnerWorkOutcome`/`ownerWorkOutcom
 - Positive: owner-only opening has exactly one `W-owner` root and zero owner wages.
 - Negative: `hire_worker` with `workerId:'W-owner'` returns `WORKER_ID_RESERVED` unchanged.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `OWN-01`, `OWN-02`. No runtime provider or full suite was run.

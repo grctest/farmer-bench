@@ -19,3 +19,7 @@ Filing/permit fees, storage/haul costs, overflow/runoff penalties, nutrient valu
 - No dedicated MMP/manure counterfactual lane (source-verified; economic viability not verifiable).
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Not verifiable — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/manure-management.ts#MmpCadenceStatus`. Historical stage analysis above is retained; no runtime probe was run.

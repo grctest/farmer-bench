@@ -34,6 +34,27 @@ export const STRIP_TRIAL_MIN_YEARS = 1;
 /** Shared strip trial max years constant used across strip trials calculations. */
 export const STRIP_TRIAL_MAX_YEARS = 3;
 
+export const STRIP_TRIAL_PLANNED_HARVEST_DAY = 300;
+
+export function stripTrialYearHarvestDay(
+  trial: StripTrialRecord,
+  yearIndex: number,
+): number {
+  return yearIndex === trial.startYearIndex
+    ? Math.max(trial.startDay, STRIP_TRIAL_PLANNED_HARVEST_DAY)
+    : 365;
+}
+
+export function stripTrialYearReady(
+  trial: StripTrialRecord,
+  yearIndex: number,
+  clock: SimClock,
+): boolean {
+  if (clock.yearIndex > yearIndex) return true;
+  if (clock.yearIndex < yearIndex) return false;
+  return clock.day >= stripTrialYearHarvestDay(trial, yearIndex);
+}
+
 /** Returns the cash cost of a trial. */
 export function stripTrialCostCents(acres: number, replicates: number): number {
   if (!Number.isFinite(acres) || acres <= 0) {
@@ -156,7 +177,7 @@ export function stripTrialEstimate(
   const results: StripTrialYearResult[] = [];
   for (let offset = 0; offset < trial.durationYears; offset += 1) {
     const yearIndex = trial.startYearIndex + offset;
-    if (clock.yearIndex <= yearIndex) continue;
+    if (!stripTrialYearReady(trial, yearIndex, clock)) continue;
     results.push(trialYearResult(trial, yearIndex, seed));
   }
   if (results.length === 0) {
@@ -172,7 +193,7 @@ export function stripTrialEstimate(
       annualMeanDifference: null,
       standardError: null,
       confidence80: null,
-      nextResultYearIndex: trial.startYearIndex,
+      nextResultYearIndex: trial.startYearIndex + 1,
       confidence: 'none',
     };
   }
@@ -259,7 +280,7 @@ export function stripTrialSettlementDue(
   const settled = trial.settledResults?.length ?? 0;
   if (settled >= trial.durationYears) return false;
   const yearIndex = trial.startYearIndex + settled;
-  return clock.yearIndex > yearIndex;
+  return stripTrialYearReady(trial, yearIndex, clock);
 }
 
 /** Settles every due trial year onto its record at the year boundary. */
@@ -271,7 +292,11 @@ export function settleStripTrialRecord(
   let settledResults = [...(trial.settledResults ?? [])];
   while (
     settledResults.length < trial.durationYears &&
-    clock.yearIndex > trial.startYearIndex + settledResults.length
+    stripTrialYearReady(
+      trial,
+      trial.startYearIndex + settledResults.length,
+      clock,
+    )
   ) {
     const yearIndex = trial.startYearIndex + settledResults.length;
     settledResults = [
@@ -365,6 +390,34 @@ export function settleStripTrialsNight(
       infoNetwork: { ...info, stripTrials: settled },
     },
   };
+}
+
+export interface StripTrialAlert {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium';
+  readonly enablingTool: 'get_trial_results';
+}
+
+export function stripTrialAlerts(state: FarmState): readonly StripTrialAlert[] {
+  const records = state.extendedSystems?.infoNetwork?.stripTrials ?? [];
+  return records
+    .filter(
+      (record) => (record.settledResults ?? []).length < record.durationYears,
+    )
+    .map((record) => {
+      const ready = stripTrialSettlementDue(record, state.clock);
+      return {
+        id: `strip-trial:${record.id}`,
+        kind: 'event' as const,
+        message: ready
+          ? `Strip trial ${record.id} has a result ready; read it with get_trial_results`
+          : `Strip trial ${record.id} is running; a result is expected at the planned harvest`,
+        severity: ready ? ('medium' as const) : ('low' as const),
+        enablingTool: 'get_trial_results' as const,
+      };
+    });
 }
 
 /** Trial year result. */

@@ -6,7 +6,8 @@
  * (health, litter condition or egg product units).
  */
 import { uniqueNoticeId } from '../core/ids.ts';
-import { recordCareTask } from './care.ts';
+import { EGG_CENTS_PER_DOZEN } from './automation-effects.ts';
+import { herdIsNeglected, recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
@@ -92,6 +93,13 @@ function lastChoreOrdinal(
       detail.lastGuardianWalkDay,
     );
   }
+  if (
+    choreId === 'mortality_pickup' &&
+    detail.lastChoreId === 'mortality_pickup' &&
+    detail.lastChoreDay !== undefined
+  ) {
+    return choreOrdinal(detail.lastChoreYearIndex ?? 0, detail.lastChoreDay);
+  }
   return undefined;
 }
 
@@ -113,7 +121,7 @@ export const SPECIES_CHORES = {
     healthDelta: 2,
   },
   collect_eggs: {
-    label: 'Collect and count eggs',
+    label: 'Count collected eggs (no saleable lot minted)',
     species: 'poultry',
     costCents: 700,
     intervalDays: 1,
@@ -139,6 +147,13 @@ export const SPECIES_CHORES = {
     costCents: 800,
     intervalDays: 7,
     healthDelta: 1,
+  },
+  mortality_pickup: {
+    label: 'Collect and dispose of mortalities',
+    species: 'any',
+    costCents: 1_200,
+    intervalDays: 7,
+    healthDelta: 0,
   },
 } as const;
 
@@ -188,7 +203,8 @@ export function performSpeciesChore(
   const herd = state.livestock[index];
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
   const kind = detailKindFor(herd.speciesId);
-  if (kind === null || kind !== profile.species) {
+  if (kind === null) return { ok: false, code: 'WRONG_SPECIES' };
+  if (choreId !== 'mortality_pickup' && kind !== profile.species) {
     return { ok: false, code: 'WRONG_SPECIES' };
   }
   const detail = herd.speciesDetail ?? { kind };
@@ -202,6 +218,14 @@ export function performSpeciesChore(
   ) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
+  if (
+    choreId === 'mortality_pickup' &&
+    detail.lastChoreId === 'mortality_pickup' &&
+    detail.lastChoreYearIndex === clock.yearIndex &&
+    detail.lastChoreDay === clock.day
+  ) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
   if (state.finance.cashCents < profile.costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -209,6 +233,8 @@ export function performSpeciesChore(
     -readonly [K in keyof SpeciesDetailState]?: SpeciesDetailState[K];
   } = { kind };
   let careState = state;
+  let inventory = state.inventory;
+  let eggLotId: string | undefined;
   // Top-level fields the live discipline path reads; speciesDetail alone is
   // advisory and would leave the advertised penalty untouched.
   let tickPatch: Partial<HerdState> = {};
@@ -237,8 +263,6 @@ export function performSpeciesChore(
     ) {
       return { ok: false, code: 'PRECONDITION_FAILED' };
     }
-    // Eggs are minted only by the nightly production tick from an active
-    // laying batch. Collection books that accrual; it never creates units.
     const laying = layerProductionFactor(herd, clock);
     if (herd.speciesId !== 'layer' || laying.layingHead <= 0) {
       return {
@@ -276,6 +300,20 @@ export function performSpeciesChore(
     patch.eggsCollectedDozens = (detail.eggsCollectedDozens ?? 0) + dozens;
     patch.lastEggCollectYearIndex = clock.yearIndex;
     patch.lastEggCollectDay = clock.day;
+    eggLotId = `EGG-CHORE-${herdId}-${clock.yearIndex}-${clock.day}`;
+    if (!state.inventory.some((lot) => lot.id === eggLotId)) {
+      inventory = [
+        ...state.inventory,
+        {
+          id: eggLotId,
+          productId: 'eggs',
+          quantity: dozens * EGG_UNITS_PER_DOZEN,
+          unit: 'egg',
+          valueCents: dozens * EGG_CENTS_PER_DOZEN,
+          grade: 'A',
+        },
+      ];
+    }
   } else if (choreId === 'hoof_check') {
     patch.lastHoofCheckYearIndex = clock.yearIndex;
     patch.lastHoofCheckDay = clock.day;
@@ -296,19 +334,6 @@ export function performSpeciesChore(
     }
     patch.lastGuardianWalkYearIndex = clock.yearIndex;
     patch.lastGuardianWalkDay = clock.day;
-    // A walk refreshes a guardian animal already installed as a predator
-    // control, restoring its efficacy in the same risk product the Night
-    // predation pass reads. The stamp also publishes the walk to readouts.
-    const controls = herd.predation?.controls ?? [];
-    const refreshed = controls.some(
-      (control) => control.controlId === 'guardian_dog',
-    )
-      ? controls.map((control) =>
-          control.controlId === 'guardian_dog'
-            ? { ...control, conditionPct: 100 }
-            : control,
-        )
-      : controls;
     if (herd.predation !== undefined) {
       careState = {
         ...careState,
@@ -318,7 +343,6 @@ export function performSpeciesChore(
                 ...candidate,
                 predation: {
                   ...candidate.predation,
-                  controls: refreshed,
                   guardianWalkYearIndex: clock.yearIndex,
                   guardianWalkDay: clock.day,
                 },
@@ -366,13 +390,18 @@ export function performSpeciesChore(
     state: {
       ...careState,
       livestock,
+      inventory,
       ledger,
       finance: {
         ...careState.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
     },
-    data: { herdId, costCents: profile.costCents },
+    data: {
+      herdId,
+      costCents: profile.costCents,
+      ...(eggLotId === undefined ? {} : { eggLotId }),
+    },
   };
 }
 
@@ -453,6 +482,7 @@ export function speciesChoreAlerts(state: FarmState): readonly {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool?: string;
+  readonly dueDay?: number;
 }[] {
   const now = choreOrdinal(state.clock.yearIndex, state.clock.day);
   const alerts: {
@@ -461,6 +491,7 @@ export function speciesChoreAlerts(state: FarmState): readonly {
     message: string;
     severity: 'low' | 'medium' | 'high';
     enablingTool?: string;
+    dueDay?: number;
   }[] = [];
   for (const herd of state.livestock) {
     const detail = herd.speciesDetail;
@@ -468,6 +499,15 @@ export function speciesChoreAlerts(state: FarmState): readonly {
     if (kind === null || kind === undefined) continue;
     const unregistered = detail === undefined;
     const unhealthy = (herd.healthPct ?? 100) < 70;
+    if (herdIsNeglected(herd, state.clock)) {
+      alerts.push({
+        id: `species:${herd.id}:neglected`,
+        kind: 'event',
+        message: `${herd.id} is neglected: restore feed and water (manage_livestock action=feed)`,
+        severity: 'medium',
+        enablingTool: 'manage_livestock action=feed',
+      });
+    }
     // A working dog bought into a poor yard cannot deter predators, so surface
     // the unmet siting requirement with the tool that creates the seam.
     if (kind === 'working_dog') {
@@ -492,18 +532,30 @@ export function speciesChoreAlerts(state: FarmState): readonly {
       }
     }
     for (const [choreId, profile] of Object.entries(SPECIES_CHORES)) {
-      if (profile.species !== kind) continue;
+      if (choreId !== 'mortality_pickup' && profile.species !== kind) continue;
       const last =
         detail === undefined ? undefined : lastChoreOrdinal(detail, choreId);
+      const dueDay = last === undefined ? now : last + profile.intervalDays;
+      if (now < dueDay) continue;
       const daysSince = last === undefined ? profile.intervalDays : now - last;
-      if (daysSince < profile.intervalDays) continue;
       alerts.push({
         id: `species:${herd.id}:${choreId}`,
         kind: 'event',
         message: `${profile.label} due on ${herd.id} (${daysSince}d, ${profile.costCents}c, +${profile.healthDelta} health)${unregistered ? '; use register_species_detail' : ''}`,
         severity: unhealthy && profile.healthDelta > 0 ? 'medium' : 'low',
         ...(unregistered ? { enablingTool: 'register_species_detail' } : {}),
+        dueDay,
       });
+      if (daysSince >= profile.intervalDays * 2) {
+        alerts.push({
+          id: `species:${herd.id}:${choreId}:missed`,
+          kind: 'event',
+          message: `${profile.label} (${choreId}) missed on ${herd.id}: ${daysSince}d since due day ${dueDay} (perform_species_chore choreId=${choreId})`,
+          severity: 'medium',
+          enablingTool: 'perform_species_chore',
+          dueDay,
+        });
+      }
     }
   }
   return alerts;
@@ -574,7 +626,9 @@ export function advanceSpeciesChoresNight(
       }
     }
     for (const [choreId, profile] of Object.entries(SPECIES_CHORES)) {
-      if (profile.species !== detail.kind) continue;
+      if (choreId !== 'mortality_pickup' && profile.species !== detail.kind) {
+        continue;
+      }
       const last = lastChoreOrdinal(detail, choreId);
       if (last === undefined) continue;
       const daysSince = now - last;

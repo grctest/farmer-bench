@@ -15,3 +15,7 @@
 **Verified-correct boundary.** Grazing uses its own pool key and rate, distinct from feed; `kind`-specific document requirements are applied (`disaster-aid.ts tool:25-29,131-135`). Dedupe keys include `kind`, so feed and grazing are separate by construction — which is precisely why GD-04 needs an explicit cross-recovery cap.
 
 Runtime **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **payment stacking**, the current source is partially functional: `engine/programs.ts#evaluateExtendedProgram/#apply_grant`, `tools/registry/disaster-aid.ts#disasterAidDedupeKey`, `engine/emergency-response.ts#REPLANT_SEED_UNITS/#REPLANT_YIELD_FACTOR`, `engine/water-operations.ts#applyReplantFieldCompletion`, `engine/finance/transfers-night.ts#grantReceiptsNight`. The open item on this stage is GD-01 (`apply_grant` is a second, ungated grazing-aid authority) GD-04 (No double-recovery cap against feed aid or insurance). No runtime provider or full test suite was run.

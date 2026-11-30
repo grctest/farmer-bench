@@ -13,3 +13,7 @@ No open finding. Varroa carryover is a live input to both colony health and wint
 ## How to fix
 
 No fix required (the summer-long alert signal-value issue is logged under prompt 39/F39-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Mite load compounds winter loss. Works. Governing symbols re-verified in `src/`: `normalizeCalibratedSpeciesId`, `DROUGHT_DEARTH_SEVERITY`. Leading caveat: [Medium] the calibrated survivor curve is still advisory and the day-1 queen checkpoint preempts orientation.

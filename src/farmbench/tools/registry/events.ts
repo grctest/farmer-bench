@@ -6,6 +6,7 @@ import {
   extremeSeverityMidpoint,
 } from '../../engine/calibrated-weather.ts';
 import {
+  activeHazardCount,
   armCatalogEvent,
   armDisasterCampaign,
   compoundEventFactor,
@@ -110,9 +111,10 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
           state.climate?.enabledExtremePack ??
           state.runConfig?.enabledExtremePack ??
           DEFAULT_ENABLED_EXTREME_PACK;
-        const triggered = state.events.some(
+        const dome = state.events.find(
           (event) => event.eventId === 'heat_dome',
         );
+        const triggered = dome !== undefined;
         return {
           state,
           code: 'OK',
@@ -138,6 +140,12 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
               'heat_dome',
               'cornPollinationLossPerDay',
             ),
+            ...(dome?.impactBandMidpoint === undefined
+              ? {}
+              : { impactBandMidpoint: dome.impactBandMidpoint }),
+            ...(dome?.tMaxUpliftC === undefined
+              ? {}
+              : { tMaxUpliftC: dome.tMaxUpliftC }),
             triggered,
             enablingTool: 'get_events',
           },
@@ -176,12 +184,7 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
           campaign.startDay,
           state.clock.day,
         );
-        const activeHazardCount =
-          state.events.filter(
-            (event) =>
-              event.startTick <= state.clock.ticks &&
-              state.clock.ticks < event.expiresAtTick,
-          ).length + active.length;
+        const hazards = activeHazardCount(state, active, campaign.campaignId);
         return {
           state,
           code: 'OK',
@@ -191,8 +194,8 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
             startDay: campaign.startDay,
             schedule,
             activeStages: active,
-            activeHazardCount,
-            compoundFactor: compoundEventFactor(activeHazardCount),
+            activeHazardCount: hazards,
+            compoundFactor: compoundEventFactor(hazards),
             enablingTool: 'respond_to_incident',
           },
         };
@@ -248,6 +251,7 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           const armed = armCatalogEvent(state, definition, startDay);
+          const armedEvent = armed.events.find((event) => event.id === armedId);
           return {
             state: armed,
             code: 'OK',
@@ -255,7 +259,10 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
               eventId,
               startDay,
               severity: definition.severity,
-              durationTicks: definition.duration_ticks,
+              durationTicks:
+                armedEvent === undefined
+                  ? definition.duration_ticks
+                  : armedEvent.expiresAtTick - armedEvent.startTick,
               enablingTool: 'get_events',
             },
           };

@@ -1,4 +1,6 @@
-# FarmBench individual-entity audit — `tmr-ration` (input product entity)
+# TMR ration — individual-entity audit index (renewed 2026-11-30)
+
+**Overall verdict: Partially functional.** Core gap now: Medium — Medium — Incomplete ration is priced, not refused (Medium).
 
 **Entity under audit.** The purchased `tmr-ration` feed product and the herd state it feeds; unrelated feed products are in scope only where the ration directly depends on them.
 
@@ -27,3 +29,22 @@ Fixed seed **1001** (analytical frame), ruleset `standard`, canonical opening wi
 | 5 Switch discipline | [stage-05-switch-discipline.md](stage-05-switch-discipline.md) | 7-day penalty live and state-stamped |
 
 - [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Medium — Medium — Incomplete ration is priced, not refused (Medium).
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-01` — Medium — Medium — Incomplete ration is priced, not refused (Medium)
+- `F-02` — Medium — Medium — Label-only TMR lot is complete (Medium)
+- `F-03` — Low — Low — Milk-component leg is advisory-only (Low)
+- `F-04` — Low — Low — Economics not attributable (Low)
+
+Resolved since the prior audit:
+
+- Live component authority — **Re-verified fixed:** `evaluateRation` is fed the persisted wagon-mix list, completeness scales gain/milk volume, and the 7-day switch penalty is stamp-based; `normalizeCalibratedSpeciesId` (`calibrated-livestock.ts`) is the species authority
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

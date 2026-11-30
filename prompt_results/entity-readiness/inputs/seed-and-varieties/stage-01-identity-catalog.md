@@ -36,3 +36,7 @@ F-01 (stale counts), F-03 (realism stub), F-04 (variety coverage gap).
 ## Evidence class note
 
 All claims **source-verified** by direct JSON count; no runtime probe. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `products.ts`, `schemas.ts`, `seed-populations.ts`, `crop-zones.ts`, `fertilizer.ts`, `ledger.ts`. Open finding(s) carried here: `F-01`, `F-03`, `F-04`. No runtime provider or full suite was run.

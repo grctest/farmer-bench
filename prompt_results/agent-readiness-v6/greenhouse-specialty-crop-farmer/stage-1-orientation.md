@@ -19,3 +19,7 @@ The agent sees covered acres, climate, sticky counts, disease factor, transplant
 ## How to fix
 
 Publish `expiryDay`/`cellsRemaining`/`compatibleCrops` in `get_field_status`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — GRH-05 remains open in current source. Current relevant symbols: `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Historical stage analysis above is retained; no runtime probe was run.

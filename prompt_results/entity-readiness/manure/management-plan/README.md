@@ -1,10 +1,9 @@
 # Audit index — MMP compliance (`manure management plan`)
+## Renewal verdict (current source, 2026-11-30)
 
-Overall verdict: **Partially functional**. Technical support is partial; economic viability is **not established** by a source-only audit.
+**Overall: Partially functional.** Core gap: M-04 — No field-scout read of the storage seam; M-05 — Storage invariant hardcodes facility/windrow/haul caps; M-06 — Prompt identity premise is stale: facility, species and duty tables are distinct; M-11 — Filing handler and invariant hardcode the 5-year retention window
 
-Full rewrite against current source (HEAD `b170effb`; `perennial-blocks.ts`, `manure-storage.ts`, `agronomy.ts` mtimes 2026-11-28 18:46–18:52). Every claimed gap was re-derived from `src/`. Findings resolved in current source are marked **NOW FIXED** and excluded from the open count.
-
-Persona (analytical, not runtime): fixed seed `audit-batch-044`, ruleset `standard`, standard opening (two catalog manure facility instances; `manureStorage` seam opt-in), horizon 365 days + second-year replay. Evidence: **source-verified** = direct read of current `src/`; **committed-artifact** = prior dated pack (IDs only); **runtime-probed** = none (no dispatcher probe, `bun test`, check chain or live model authorized). Source wiring never implies runtime success.
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Entity scope
 

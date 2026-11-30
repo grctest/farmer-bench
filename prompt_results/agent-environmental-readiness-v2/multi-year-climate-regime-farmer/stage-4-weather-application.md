@@ -19,3 +19,7 @@
 ## How to fix
 
 - Load the catalog once in `createClimateSystem` and pass it to every `climateRegimeStateForYear` call; add a drift assertion test vs `regimes.json`. If `advanceStandDay` is retained, add a `growingSeasonShiftDays` parameter for API consistency.
+
+## Renewal (current source)
+
+Stage is functionally complete: `applyClimateRegimeState`/`weatherForRunDay` shift daily weather, `quarterlyCropGdd` (`agronomy.ts:862-866`) carries the season shift, and `assertClimateRegimeShapeMatchesCatalog` is callable (former M6/M5 resolved). Residual fallback shape drift is F5.

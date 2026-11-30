@@ -25,3 +25,7 @@
 ## Fix / next step
 
 Derive expiry from persisted lots and add a published max rate.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `EXPIRED_PRODUCT`. Open finding(s) carried here: `F-I1`, `F-I2`. No runtime provider or full suite was run.

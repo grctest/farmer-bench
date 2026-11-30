@@ -16,6 +16,9 @@ import {
   maybeActivateCropWorkOrder,
 } from './registry-work-orders.ts';
 
+export const LIME_HOPPER_CAPACITY_KG = 400;
+export const LIME_PH_CEILING = 7;
+
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Creates a lime work order backed by delivered lime inventory (tons). */
 export function createLimeWorkOrder(
@@ -87,6 +90,13 @@ export function createLimeWorkOrder(
     };
   }
   const requestedTons = rateValue * acres;
+  if (requestedTons * 1000 > LIME_HOPPER_CAPACITY_KG) {
+    return {
+      state,
+      code: 'SPREADER_CAPACITY_EXCEEDED',
+      data: { requestedTons, limeHopperCapacityKg: LIME_HOPPER_CAPACITY_KG },
+    };
+  }
   const availableTons = state.inventory
     .filter((lot) => lot.productId === productId && lot.unit === 't')
     .reduce((total, lot) => total + lot.quantity, 0);
@@ -153,6 +163,13 @@ export function createLimeWorkOrder(
       'configure_machine',
     );
   }
+  if (field.soil.ph >= LIME_PH_CEILING) {
+    return {
+      state,
+      code: 'LIME_AGRONOMIC_WINDOW_CLOSED',
+      data: { fieldId, ph: field.soil.ph, ceilingPh: LIME_PH_CEILING },
+    };
+  }
   // An omitted incorporation flag is a surface pass: only ~30% of the pH
   // correction is credited now, full credit needs an explicit incorporation.
   const incorporationPlanned =
@@ -195,6 +212,7 @@ export function createLimeWorkOrder(
       tonsPerAcre: rateValue,
       fieldAcres: acres,
       workingWidthM: catalogMachine?.working_width_m ?? null,
+      limeHopperCapacityKg: LIME_HOPPER_CAPACITY_KG,
       incorporationPlanned,
       expectedPhDelta,
       warnings: [

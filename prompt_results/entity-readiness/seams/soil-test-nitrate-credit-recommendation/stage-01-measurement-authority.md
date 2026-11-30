@@ -12,3 +12,7 @@ Verifies that the nitrate value comes from state composites and freshness weight
 
 **Trace:** `request_soil_test` → `createSoilTestRecord` → `field.soilTests[]` → `soilTestResultAvailable` → `soilTestNitrateCredit`.
 **Verdict:** PASS.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **measurement authority**, the current source is fully functional at the source-wiring level: `engine/soil.ts#createSoilTestRecord`, `engine/strip-trials.ts#stripTrialAlerts/#stripTrialYearReady`, `engine/crop-zones.ts#zoneStandPlanterParity`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`. The entity-level caveat (CLN-01 (Overdraft distress fee compounds nightly) SM-03 (Advertised NAV delta does not match `computeNav`)) is covered in `findings-and-fixes.md` and does not change this stage's wiring. No runtime provider or full test suite was run.

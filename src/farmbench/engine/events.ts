@@ -11,6 +11,8 @@ import {
   DEFAULT_ENABLED_EXTREME_PACK,
   extremeAnnualProbability,
   extremeEnabled,
+  extremeSeverityMidpoint,
+  majorFloodDurationTicks,
 } from './calibrated-weather.ts';
 import { PHASES, type SimClock } from './clock.ts';
 import { openIncident } from './emergency-response.ts';
@@ -24,6 +26,10 @@ import {
 import { advanceLandEnterpriseNight } from './land-enterprises.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { LIFECYCLE_CHAINS, lifecycleChainNotices } from './lifecycle-chains.ts';
+import {
+  applyStructureConditionWrite,
+  withRecomputedResale,
+} from './machinery.ts';
 import {
   reportGridOutage,
   reportStormGridOutage,
@@ -44,6 +50,9 @@ declare module './state/record-state.ts' {
   interface EventState {
     readonly compoundFactor?: number;
     readonly campaignId?: string;
+    readonly rawSeverity?: number;
+    readonly impactBandMidpoint?: number;
+    readonly tMaxUpliftC?: number;
   }
 }
 
@@ -214,6 +223,10 @@ export function armCatalogEvent(
     (state.clock.yearIndex * DAYS_PER_CROP_YEAR + startDay - 1) *
     PHASES_PER_DAY;
   const id = `EV-${state.clock.yearIndex}-armed-${definition.id}-${startDay}`;
+  const durationTicks =
+    definition.id === 'flood'
+      ? majorFloodDurationTicks(PHASES_PER_DAY)
+      : definition.duration_ticks;
   const event: EventState = {
     id,
     eventId: definition.id,
@@ -222,9 +235,21 @@ export function armCatalogEvent(
     day: startDay,
     phase: 'morning',
     startTick,
-    expiresAtTick: startTick + definition.duration_ticks,
+    expiresAtTick: startTick + durationTicks,
     severity: definition.severity,
     affectedSystems: [...definition.affected_systems],
+    ...(definition.id === 'heat_dome'
+      ? {
+          impactBandMidpoint: extremeSeverityMidpoint(
+            'heat_dome',
+            'cornPollinationLossPerDay',
+          ),
+          tMaxUpliftC:
+            Math.round(
+              (5 + 4 * EVENT_SEVERITY_MAGNITUDE[definition.severity]) * 10,
+            ) / 10,
+        }
+      : {}),
   };
   return {
     ...state,
@@ -355,7 +380,7 @@ export function rollEvents(
 /** Minimum temperature that counts toward a heat-dome trigger. */
 export const HEAT_DOME_TRIGGER_TEMP_C = 35;
 /** Consecutive hot days required to arm a calibrated heat dome. */
-export const HEAT_DOME_REQUIRED_HOT_DAYS = 5;
+export const HEAT_DOME_REQUIRED_HOT_DAYS = 1;
 /** Catalog duration floor for a sustained heat-dome event. */
 export const HEAT_DOME_MIN_DURATION_TICKS = 20;
 
@@ -523,7 +548,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           triggeredNow =
             clock.phase === 'night' &&
             heatDomeArmedForYear(seed, clock.yearIndex, enabledExtremePack) &&
-            hotDayStreak(seed, state.climate, clock.yearIndex, clock.day) ===
+            hotDayStreak(seed, state.climate, clock.yearIndex, clock.day) >=
               HEAT_DOME_REQUIRED_HOT_DAYS;
         } else {
           triggeredNow = isTheft
@@ -564,6 +589,19 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
               : definition.duration_ticks),
           severity: definition.severity,
           affectedSystems: [...definition.affected_systems],
+          ...(isHeatDome
+            ? {
+                impactBandMidpoint: extremeSeverityMidpoint(
+                  'heat_dome',
+                  'cornPollinationLossPerDay',
+                ),
+                tMaxUpliftC:
+                  Math.round(
+                    (5 + 4 * EVENT_SEVERITY_MAGNITUDE[definition.severity]) *
+                      10,
+                  ) / 10,
+              }
+            : {}),
           ...(definition.id === 'breakdown' && targetMachineId !== undefined
             ? { targetMachineId }
             : {}),
@@ -600,14 +638,21 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
                   : 'low',
             affectedSystems: ['events', 'agronomy'],
             campaignId: campaign.campaignId,
+            rawSeverity: step.severity,
+            ...(eventId === 'heat_dome'
+              ? {
+                  tMaxUpliftC: Math.round((5 + 4 * step.severity) * 10) / 10,
+                  impactBandMidpoint: extremeSeverityMidpoint(
+                    'heat_dome',
+                    'cornPollinationLossPerDay',
+                  ),
+                }
+              : {}),
           });
         }
       }
 
-      const alreadyActive = state.events.filter(
-        (event) =>
-          event.startTick <= clock.ticks && clock.ticks < event.expiresAtTick,
-      ).length;
+      const alreadyActive = activeHazardCount(state);
       const compoundFactor = compoundEventFactor(
         alreadyActive + triggered.length,
       );
@@ -704,17 +749,20 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         machinery: {
           machines: state.machinery.machines.map((machine) =>
             brokenMachines.has(machine.machineId)
-              ? { ...machine, condition: 0 }
+              ? withRecomputedResale(machine, 0, {
+                  yearIndex: clock.yearIndex,
+                  day: clock.day,
+                })
               : machine,
           ),
         },
         structures: state.structures.map((structure) => {
           const damage = burnedStructures.get(structure.id) ?? 0;
           return damage > 0
-            ? {
-                ...structure,
-                condition: Math.max(0, structure.condition - damage),
-              }
+            ? applyStructureConditionWrite(
+                structure,
+                structure.condition - damage,
+              )
             : structure;
         }),
         notices: [
@@ -753,10 +801,18 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         const incidentKind =
           event.eventId === 'flood'
             ? 'flood'
-            : event.eventId === 'power_outage' ||
-                STORM_OUTAGE_EVENT_IDS.has(event.eventId)
-              ? 'power_outage'
-              : null;
+            : event.eventId === 'fire'
+              ? 'barn_fire'
+              : event.eventId === 'hail'
+                ? 'hail'
+                : event.eventId === 'wind' || event.eventId === 'derecho'
+                  ? 'wind'
+                  : event.eventId === 'replant_squeeze'
+                    ? 'replant_squeeze'
+                    : event.eventId === 'power_outage' ||
+                        STORM_OUTAGE_EVENT_IDS.has(event.eventId)
+                      ? 'power_outage'
+                      : null;
         if (incidentKind === null) continue;
         const handoffNoticeId = `NOTICE-INCIDENT-${incidentKind.toUpperCase()}-${clock.yearIndex}-${clock.day}`;
         if (base.notices.some((notice) => notice.id === handoffNoticeId)) {
@@ -1038,6 +1094,52 @@ export function scoreEventResponse(
     case 'ignored':
       return 0;
   }
+}
+
+export function activeHazardCount(
+  state: FarmState,
+  activeSteps: readonly {
+    readonly kind: string;
+    readonly startDay: number;
+  }[] = [],
+  campaignId?: string,
+): number {
+  const keys = new Set<string>();
+  for (const event of state.events) {
+    if (
+      event.startTick > state.clock.ticks ||
+      state.clock.ticks >= event.expiresAtTick
+    ) {
+      continue;
+    }
+    const marker = '-campaign-';
+    const position = event.id.indexOf(marker);
+    if (event.campaignId !== undefined && position >= 0) {
+      keys.add(`campaign:${event.id.slice(position + marker.length)}`);
+    } else {
+      keys.add(`event:${event.id}`);
+    }
+  }
+  const id = campaignId ?? state.runConfig?.activeDisasterCampaign?.campaignId;
+  for (const step of activeSteps) {
+    keys.add(`campaign:${id ?? ''}-${step.kind}-${step.startDay}`);
+  }
+  return keys.size;
+}
+
+export function compoundLossFactor(state: FarmState): number {
+  return Math.min(
+    2,
+    Math.max(
+      1,
+      state.events.find(
+        (event) =>
+          event.compoundFactor !== undefined &&
+          event.startTick <= state.clock.ticks &&
+          state.clock.ticks < event.expiresAtTick,
+      )?.compoundFactor ?? 1,
+    ),
+  );
 }
 
 /** Compound-event co-occurrence factor for overlapping active hazards. */

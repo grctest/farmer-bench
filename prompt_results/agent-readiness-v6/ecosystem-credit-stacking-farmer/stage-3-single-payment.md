@@ -19,3 +19,7 @@
 - **Settled/durable:** `note:'credits settled'` gates NAV carry.
 - **Repeatable/economical:** second season pays again only after fresh verification; no cross-program duplicate in the state path. The cross-program **evidence** exploit is F101-01, not a payment defect.
 - No new finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `requiredActionsForPractice`, `verifyEcosystemCreditsFromState`, `certificationEvidenceCorroborated`, `recordLoanDefaultConsequences`. Historical stage analysis above is retained.

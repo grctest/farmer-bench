@@ -44,3 +44,10 @@ Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **so
 - SP-03 (Low) — legacy loam crusting wrapper marked deprecated
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** Medium 2, Low 1 open finding(s). Resolved: SP-03 — crustingStandFactor texture. No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

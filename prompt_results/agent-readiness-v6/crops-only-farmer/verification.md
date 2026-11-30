@@ -18,3 +18,7 @@
 
 ## Not claimed
 No runtime success, no dispatcher path proof, no persona profitability. Work-order and settlement loops are source-proven; settlement success is not.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`; changed files `src/farmbench/engine/drying.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

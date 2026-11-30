@@ -61,3 +61,13 @@ Keep scope focused on this one entity and the systems that make it work. Do not 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/sensor/market-data-terminal/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`, `src/farmbench/engine/info-sensors.ts#duplicateActiveSensor`, `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`.
+Changed files: `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/info-subscriptions.ts`, `src/farmbench/tools/registry/info-advice.ts`, `src/farmbench/tools/registry/info-economy.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/observe-alerts.ts`.
+Resolved in current source (do not re-report as open):
+- RESOLVED-S1/S2/S3 hold: `marketSensorMultiplier` is source-bound for farm-wide terminals and a fresh signal is capped at `ADVICE_SALE_PRICE_CAP_BPS`.
+- MD-03 drift is corrected: `sellAutomationAsset` is exposed at `tools/registry/operations.ts:932`.
+- Purchase price derives from catalog cost and hidden price is never published.
+Remaining caveat: `duplicateActiveSensor` is exported but has no live caller in `buy_sensor`, so duplicate-install findings (MD-01/YM-02) still need re-verification; no runtime probe was performed.

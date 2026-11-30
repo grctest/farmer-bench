@@ -20,3 +20,7 @@ Publish `realizedEnergyPaybackYears`, a condition-aware NAV delta and `regimeSol
 ## Evidence
 
 [S] `src/farmbench/tools/registry/diversification.ts:517-563`, `src/farmbench/engine/observe-views.ts:1216,1241`, `src/farmbench/engine/diversified-enterprises.ts:866-871`, `lat.md/enterprise-economics.md#Diversified enterprises`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Orientation'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_KW`, `GENERATOR_REGISTRATION_FUEL_L`, `solarGddModifier`. Leading caveat: [High] the profit lens is a 1-day availability proxy, payback ignores metered output and mid-season calls settle a full year.

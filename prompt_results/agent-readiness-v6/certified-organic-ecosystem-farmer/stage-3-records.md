@@ -23,3 +23,7 @@
 - **Settled/durable:** bounded entries (`assertOperationsLogState`), survive ticks/year boundary.
 - **Repeatable/economical:** repeat filing is idempotent by id.
 - No open finding; two prior wiring items resolved (see README).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded`, `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`. Historical stage analysis above is retained; no runtime probe was run.

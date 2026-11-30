@@ -21,3 +21,7 @@ Verified current: fish is a bounded enterprise in `animal-enterprises.ts` (not a
 ## Findings / now-fixed
 
 - No current finding. `POND_CAPITAL` naming drift is FP-03 (Low).
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 1 — Identity and acquisition (fish pond, rerun3)** is **fully functional** against current source. Live symbols for this path include `animal-enterprises.ts#pondWaterDeliveredL/#pondDroughtSeverity/#careForFishPond`, `community.ts#WATER_SETBACK_MIN_DISTANCE_M`, `fishProvisionalPrice`, `createFishHarvestWorkOrder`, `buildObservation`, `runTick`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

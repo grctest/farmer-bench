@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add a storage lens spec with a warm-wet control arm and an aerated careful arm, asserting the careful arm's NAV/cash ordering on seed 1 (S-03); implement the event roll before using it as evidence (S-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Bushels settle once; no paired lens (Low) remains open.

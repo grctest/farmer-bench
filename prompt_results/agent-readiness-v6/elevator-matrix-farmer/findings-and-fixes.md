@@ -1,34 +1,27 @@
-# Findings and fixes — elevator-matrix farmer
+# Findings and fixes — elevator matrix farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked findings re-derived from current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e`. Each fix names the owning symbol and carries a proposed positive and negative regression.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-**Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days (1460 ticks). All evidence **source-verified**; no runtime probe.
+## Still open in current source
 
-| ID | Severity | Status | Title | Primary evidence |
-|---|---|---|---|---|
-| V30-01 | Medium → resolved | FIXED | Reputation terms reach posted settlement price via live caller | `logistics.ts:1662`; `elevator.ts#applyReputationTermsToSettlement:1184` / wrapper `:1198` |
-| V30-02 | Low | STILL OPEN (verified absence) | No public `rank_haul_destinations` tool | `registry.ts#TOOL_REGISTRY`; `logistics.ts#rankHaulDestinations:435` (internal) |
+### V30-02 — Low — No public ranking tool
 
-## V30-01 — Reputation-priced settlement is live (FIXED)
+**Finding (source-verified).** The prompt forbids inventing `rank_haul_destinations`; the registry has no such entry. Ranking is exposed through `get_elevator_matrix` (`logistics.ts:757`) with engine basis/premium; `rankHaulDestinations` (`:435`) is internal with live callers at `:798,:950,:1444`, `storage.ts:1225`, `markets-tool-sell-spot.ts:247`. Recorded as a verified absence, not a defect.
 
-**Evidence class:** source-verified.
+**Fix.** Keep the documentation warning; if a public tool is added, require a single registry entry and engine-marked basis only.
 
-Current source calls `applyReputationTermsToSettlement(flooredPriceCentsPerUnit, buyerScore, ...)` in the live settlement path at `tools/registry/logistics.ts:1662`, multiplying engine-floored price by buyer standing terms before cracked/mixing dockage and cash posting. Standing also reaches price through `market-sale-paths.ts#settledLotPriceCents` and `market-system.ts#deliveryMissPenaltyCents`. The wrapper `elevatorSettlementWithReputation` (`elevator.ts:1198`) is unused, but the material claim — reputation changes settlement cash — is wired.
+**Positive regression scenario (proposed).** get_elevator_matrix returns ranked alternatives with engine basis/premium.
 
-**Fix (residual, optional):** Route ticket builders through the wrapper, or delete the wrapper and cite `applyReputationTermsToSettlement` as the sole reputation authority.
+**Negative regression scenario (proposed).** A caller passing basisCentsPerBu to settle_elevator sees it in ignoredArgs and receives the engine-marked price.
 
-**Positive regression:** A low-standing buyer receives a lower posted `netCents` through the settlement path.
+## Resolved since the prior audit
 
-**Negative regression:** Removing the `applyReputationTermsToSettlement` call breaks a settlement-price assertion; removing the wrapper alone does not change cash.
+- **V30-01 resolved** — reputation-priced settlement is live: `tools/registry/logistics.ts:1662` calls `elevator.ts#applyReputationTermsToSettlement` before dockage and cash posting; standing also reaches price via `market-sale-paths.ts#settledLotPriceCents`.
 
-## V30-02 — No public ranking tool (Low, verified absence, STILL OPEN)
+## Verified working (no finding; source-verified)
 
-**Evidence class:** source-verified.
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`. Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/tools/registry/markets.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
 
-The prompt forbids inventing `rank_haul_destinations`; the registry has no such entry. Ranking is exposed through `get_elevator_matrix` (`logistics.ts:757`) with engine basis/premium; `rankHaulDestinations` (`:435`) is internal with live callers at `:798,:950,:1444`, `storage.ts:1225`, `markets-tool-sell-spot.ts:247`. Recorded as a verified absence, not a defect.
+## Evidence limits
 
-**Fix:** Keep the documentation warning; if a public tool is added, require a single registry entry and engine-marked basis only.
-
-**Positive regression:** `get_elevator_matrix` returns ranked alternatives with engine basis/premium.
-
-**Negative regression:** A caller passing `basisCentsPerBu` to `settle_elevator` sees it in `ignoredArgs` and receives the engine-marked price (`basisCentsPerBu` is absent from the schema vocabulary, so the dispatcher also rejects it).
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

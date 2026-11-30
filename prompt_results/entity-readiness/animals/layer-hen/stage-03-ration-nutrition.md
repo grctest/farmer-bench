@@ -10,3 +10,7 @@
 | Intake → eggs/condition | source-verified | `livestock-tick.ts`, `species-husbandry.ts#collect_eggs` |
 
 `layerFeedIndex`/photoperiod seasonality live in `poultry.ts#layerProductionFactor`. No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 3 — Ration and nutrition** is **fully functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `buyLivestock`, `HERD_CAPACITY_CAPS`, `SPECIES_RATIONS`, `evaluateRation`, `poultry.ts#setIncubatorEggs/#advanceLayerProgramNight/#poultryFlockObservation`, `species-husbandry.ts#SPECIES_CHORES`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

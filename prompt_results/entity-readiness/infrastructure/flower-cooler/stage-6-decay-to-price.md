@@ -24,3 +24,7 @@
 ## Fix / next step
 
 No fix required.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — F-C5 nightly decay reads stamped lot values**. Current authority/authorities: `flower-quality.ts#advanceFlowerQuality (stamped values)`, `infrastructure-assets.ts#failedStorageSpoilageFactor`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -7,3 +7,7 @@
 **Complete trace**: work-order/pasture/irrigation tools → gate mirrors the block predicate and returns `FIELD_BLOCKED_BY_<KIND>` with `failedAssetIds`, `failedKinds`, `scope`, `enablingTool:'repair_infrastructure_asset'` → scheduler pauses with that code/reason (prior gap resolved) → paused orders persisted and invariant-checked → status tool reports `blockingCode`/`failedKinds` for scoped assets → no cash posting on pause; repair posts one recorded cost. Exact symbols: `infrastructureBlocksField`, `infrastructureFieldGate`, `pauseWorkOrder`, `checkPastureCapacity`, `assertIrrigationOrderGates`.
 
 **Finding**: none; prior "scheduler hides the failed asset" finding resolved in current source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `scheduler/index.ts#infrastructureFieldGate`, `FIELD_BLOCKED_BY_<KIND>`, `repair_infrastructure_asset`. No dispatcher probe, live provider, `bun test` or full suite was run.

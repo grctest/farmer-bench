@@ -17,3 +17,7 @@ Question: do credits actually get clawed back and expired, with live callers?
 ## How to fix
 
 Keep the live callers; fix the typed settlement stamp in stage 6.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Clawback (:727) and expiry (:581) have live callers; resolved this pass.

@@ -17,3 +17,7 @@ Runtime probe: `apiaryBloomActive(105) === true` (dandelion), `apiaryBloomActive
 ## How to fix
 
 Add `monthDayToOrdinal(month, day)` to `core/calendar.ts` using real month lengths and use it in `apiaryBloomActive` (`bees.ts:570-571`) and `projectApiaryBlocks` (`observe-views.ts:2087-2088`), so calendar windows and the season clock share one ordinal basis.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Windows real and date-bounded, but 30-day months drift. Governing symbols re-verified in `src/`: `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`, `stageForStandGdd`. Leading caveat: [Medium] mowing a blooming cash crop cannot stamp the nectar blackout and the calendar uses flat 30-day months.

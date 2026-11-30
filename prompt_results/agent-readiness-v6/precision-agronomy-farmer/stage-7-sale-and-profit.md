@@ -22,3 +22,7 @@
 - **Settled/durable:** invariants hold across tick/year; NAV includes remaining inventory and cash.
 - **Repeatable/economical:** mechanically repeatable, but **persona profitability is not established** — no source path converts observation precision into yield or price, and the trial estimate is unavailable in-horizon. No fixed-seed run was performed, so no cash delta is claimed.
 - **Finding links:** F08-01, F08-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/strip-trials.ts#stripTrialAlerts`, `src/farmbench/engine/strip-trials.ts#stripTrialYearReady`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`. Historical stage analysis above is retained; no runtime probe was run.

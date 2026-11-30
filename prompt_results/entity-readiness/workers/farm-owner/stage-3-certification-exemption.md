@@ -35,3 +35,7 @@ No stage-specific finding. Terminal work-gating is fixed and still reproduces (s
 - Positive: an uncertified but healthy owner binds a spray work order.
 - Negative: a hired operator without sprayer_applicator/wps_handler fails the spray gate.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

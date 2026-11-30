@@ -85,3 +85,13 @@ Keep scope on the `apple` block and the state that makes it a multi-year asset. 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/perennial/apple-orchard/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/weather.ts#cropCoefficient`, `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`.
+Changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/crop-quality.ts`.
+Resolved in current source (do not re-report as open):
+- P-01/P-02 are resolved: out-of-range `yieldScore` is rejected and the stored advisory factor is clamped to <=1.
+- P-03/P-04 are resolved: the `crop_id` alias is admitted and owner-hour gating is disclosed as advisory with `enforced: false`.
+- Frost/chilling authority is now exported (`FROST_CROP_HARDINESS_C`, `VERNALIZATION_REQUIRED_CHILLING_HOURS`) and `frostPlantingGate` is live at `tools/registry-work-order-planting.ts:1242`.
+Remaining caveat: the multi-year bearing gate still forbids an in-year fruit sale, and the NAV basis / resale mismatch remains in `scoring.ts` versus `perennial-blocks.ts#removeBlock`; no runtime probe was performed.

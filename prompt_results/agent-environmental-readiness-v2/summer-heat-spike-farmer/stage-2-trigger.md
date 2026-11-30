@@ -12,3 +12,7 @@ The seeded draw adds the published maximum/minimum uplift only on eligible summe
 ## Verdict
 
 **Works.** The spike is seeded, summer-gated and applied to realised tMin/tMax, not merely noticed. Its only residual weakness is that the probability/band are not published (stage 1).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Seeded draw in dailyWeather (:183/:1240) reaches realised temperature; no change this pass.

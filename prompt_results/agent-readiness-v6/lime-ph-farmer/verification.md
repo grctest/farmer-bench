@@ -28,3 +28,7 @@ No fixed-seed public-dispatcher probe was executed (no operator authorization), 
 ## Source drift since the prior deliverable
 
 Re-read 2026-11-29. Changed since prior deliverable: engine/soil.ts (18:51), engine/soil-test.ts (18:24), tools/registry/field-work.ts (19:05), tools/registry-work-order-planting.ts (18:58), tools/registry/inputs.ts (15:42), engine/state/invariants.ts (15:20). Lime redirect and unwired helper remain; LP-01 stays resolved.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/tools/registry-work-order-lime.ts#LIME_HOPPER_CAPACITY_KG`, `src/farmbench/tools/registry-work-order-lime.ts#LIME_PH_CEILING`, `src/farmbench/engine/soil.ts#coverFractionForField`; changed files `src/farmbench/tools/registry-work-order-lime.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry-work-orders.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

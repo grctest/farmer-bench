@@ -1,8 +1,8 @@
-# Wind-drift / downwind-exposure farmer — audit index (current re-run)
+# Wind-drift / downwind-exposure farmer — audit index (renewed 2026-11-30)
 
-Re-run against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[R] runtime-probed**, **[A] committed-artifact**. All stale findings re-verified; one is partial (W-05 caller wind overrides are now labeled advisory).
+Re-verified against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[A] committed-artifact**. All stale findings re-verified against current source; resolved items are listed in `findings-and-fixes.md`.
 
-**Lens:** continuous wind speed × direction × distance — spray deposition and downwind neighbour exposure, beyond binary label gates. **Persona:** fixed-seed 365-day drift-aware season; compute setback/deposition and avoid downwind neighbours; no fertility, harvest logistics or marketing. **Verdict:** the continuous geometry is real and consumed by settlement, but there is no continuous hold-or-proceed decision, the gate and settlement disagree, the centroid seam is inconsistent, and profit is a fertility proxy. Seven findings (1 Critical, 2 High, 1 Medium-High, 3 Medium).
+**Lens:** continuous wind speed × direction × distance — spray deposition and downwind neighbour exposure, beyond binary label gates. **Persona:** fixed-seed 365-day drift-aware season; compute setback/deposition and avoid downwind neighbours; no fertility, harvest logistics or marketing. **Verdict:** continuous geometry, a wired `sprayDriftDecision`, seeded wind defaults and unit conversion are live. Four findings remain (2 High, 2 Medium): label/settlement disagreement, a fertility-proxy profit lens, a split deposition centroid, and a too-small complaint consequence. Three former findings are resolved.
 
 ## Stage map
 

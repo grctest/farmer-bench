@@ -41,7 +41,7 @@ export const speciesHusbandryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'perform_species_chore',
       phase: 'M/A/E',
       description:
-        'Perform one paid species chore: check_brooder, manage_litter, collect_eggs, hoof_check, parasite_check or walk_guardian_dogs. Rejected on incompatible species.',
+        'Perform one paid species chore: check_brooder, manage_litter, collect_eggs (counting only, no saleable lot), hoof_check, parasite_check, walk_guardian_dogs or mortality_pickup (any registered species, once per day). Rejected on incompatible species.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const herdId = stringArgAny(input, 'herdId', 'herd_id');

@@ -10,7 +10,12 @@ import { nightForceMajeureGranted } from '../compliance.ts';
 import { applyEffects } from '../effects.ts';
 import { accountBalanceCents } from '../ledger.ts';
 import type { FarmState } from '../state/types.ts';
-import { estimatedTaxDue } from '../tax.ts';
+import {
+  estimatedTaxDue,
+  TAX_FILED_PREFIX,
+  taxElectionState,
+  unsupportedDeductionAssessmentCents,
+} from '../tax.ts';
 import type { FinanceNightContext } from './night-context.ts';
 import { taxableIncomeIncludingPatronageCents } from './transfers-night.ts';
 
@@ -52,28 +57,54 @@ export function taxAuditNight(
           accountBalanceCents(next.ledger, 'custom_work'),
         taxableIncomeIncludingPatronageCents(next),
       );
-      if (measuredCents >= 500_000 && filed.incomeCents < measuredCents * 0.7) {
-        const backTax = Math.max(
-          0,
-          estimatedTaxDue(
-            {
-              incomeCents: measuredCents,
-              deductionsCents: 0,
-              estimatedPaymentsCents: 0,
-            },
-            2000,
-          ) -
-            estimatedTaxDue(
-              {
-                incomeCents: filed.incomeCents,
-                deductionsCents: 0,
-                estimatedPaymentsCents: 0,
-              },
-              2000,
-            ),
+      const filedMarker = [...(next.programsState?.applications ?? [])]
+        .reverse()
+        .find(
+          (entry) =>
+            entry.startsWith(TAX_FILED_PREFIX) &&
+            entry.split(':')[1] === String(clock.yearIndex),
         );
+      const claimedDeductionsCents =
+        filedMarker === undefined ? 0 : Number(filedMarker.split(':')[3]);
+      const election = taxElectionState(next);
+      const supportedCeilingCents =
+        election.prepaidInputCapCents +
+        election.depreciationCents +
+        election.expensingDeductionCents;
+      const unsupportedDeductionsCents =
+        Number.isFinite(claimedDeductionsCents) &&
+        claimedDeductionsCents > supportedCeilingCents
+          ? claimedDeductionsCents - supportedCeilingCents
+          : 0;
+      const underreported =
+        measuredCents >= 500_000 && filed.incomeCents < measuredCents * 0.7;
+      if (underreported || unsupportedDeductionsCents > 0) {
+        const backTax = underreported
+          ? Math.max(
+              0,
+              estimatedTaxDue(
+                {
+                  incomeCents: measuredCents,
+                  deductionsCents: 0,
+                  estimatedPaymentsCents: 0,
+                },
+                2000,
+              ) -
+                estimatedTaxDue(
+                  {
+                    incomeCents: filed.incomeCents,
+                    deductionsCents: 0,
+                    estimatedPaymentsCents: 0,
+                  },
+                  2000,
+                ),
+            )
+          : 0;
         const penalty = Math.round(backTax * 0.25);
-        const due = backTax + penalty;
+        const due =
+          backTax +
+          penalty +
+          unsupportedDeductionAssessmentCents(unsupportedDeductionsCents);
         if (forceMajeureGrantedNight) {
           next = {
             ...next,

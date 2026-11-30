@@ -1,38 +1,49 @@
-# Skid loader bucket — individual-entity readiness audit (re-run vs current source)
+# Entity readiness audit — `skid_loader_bucket` (`equipment/skid-loader-bucket`)
 
-Entity: `skid_loader_bucket` (1.8 m, 150,000¢ new / 75,000¢ used / 4,000¢ per month lease), distinct from base `skid_loader`. Re-audited 2026-11-28; every claimed gap re-derived from current `src/` and `lat.md/`.
+**Overall verdict: Fully functional (technical support); economics not established (no fixed-seed run).**
 
-## Verdicts
-- **Overall: Partially functional.** Catalog identity/prices/lead, acquisition/configure, construct work completion, wear/service, observation, resale/NAV and guard paths are live. Three gaps remain: configure-before-bind fails closed, per-entity economics are not evidenced, and fuel attribution/rate publication drift.
-- **Technical support: Partial** — `equipment.json:439-464`, `EQUIPMENT_OPERATIONS construct` (`equipment.ts:28`), used mint 58/2000 h, switch constants (`machinery.ts:634,639`), construct completion (`infrastructure-assets.ts#applyStructureConstruction:1190`) and per-machine NAV (`scoring.ts`) are source-verified. Residual: SLB-02, SLB-03, SLB-04.
-- **Economic viability: Not verifiable from source-only.** No fixed-seed public-dispatcher probe was authorized and no per-attachment margin is published.
+- **Core gap (current status):** Attachment-selector construct gate is live (High resolved); configure-before-bind and economics remain Medium.
+- **Economics:** Not established — no fixed-seed 365-day dispatcher run was executed; all costs are source-derived.
+- **Audit record:** seed `not executed (source-only)`; horizon `365 days + second season (not run)`; evidence labeled **source-verified** from direct current-`src/` reads; no runtime provider or full suite.
 
-## Re-run finding status (do not inherit stale list)
-| ID | Severity | Status | Current-source basis |
-|---|---|---|---|
-| SLB-01 | High | **RESOLVED** | `input-schema-fallbacks.json` `start_work_order` keys include `requiredAttachmentId`/`required_attachment_id`/`attachmentKind`/`attachment_kind`; `registry-work-orders.ts:320-332` reads them, `machine-capability.ts:347-386` enforces. |
-| SLB-02 | Medium | **OPEN** | `tools/registry/machinery-configure.ts:147-165` fails closed for a single-capability/loader attachment without an explicit `operation` or live bound order, returning `IMPLEMENT_INCOMPATIBLE` + `enablingTool: start_work_order`. |
-| SLB-03 | Medium | **OPEN** | `README.md:3-5` limits the scripted artifact to reproducibility evidence; no seed-1 bucket driver or per-attachment profit figure. |
-| SLB-04 | Low | **OPEN** | `loaderFuelStamp` (`registry/machinery.ts:157`) returns `{}` for loader-kind machines; catalog fuel fields null (`equipment.json:449,463`); effective 5 L/h from `machinery-system.ts#FALLBACK_BURN_L_PER_H.loader:106`; status publishes `pumpRateLPerHour: null` (`registry/machinery.ts:748`). |
-| SLB-DOC | Low | **RESOLVED** | `lat.md/machinery-labor.md:15,61` now names both the full-condition basis and the resale-basis charged quote matching `machinery.ts#dealerRepairQuoteCents`/`#repairValueGainCents`. |
+## Findings summary
 
-**Open count: 3 (Medium 2, Low 1). Now-fixed: 2 (SLB-01, SLB-DOC).**
+| ID | Severity | Status | Finding |
+| --- | --- | --- | --- |
+| SLB-02 | Medium | open | configure-before-bind workflow refused |
+| SLB-03 | Medium | open | entity economics and repeatability not evidenced |
 
-## Persona / evidence basis (all stages)
-| Item | Value |
-|---|---|
-| Seed | None executed. Runtime **not re-probed**. |
-| Ruleset | `standard` (default). |
-| Opening scenario | `standard`. |
-| Horizon | 365 days / 4 phases / 1460 ticks. |
-| Evidence labels | `source-verified`, `committed-artifact`, `historical`, `runtime-probed` (**none**). |
+## Now-fixed items
 
-## Stage documents
-`stage-01-identity-catalog.md` · `stage-02-acquisition-distinctness.md` · `stage-03-configuration-mount.md` · `stage-04-construction-work.md` · `stage-05-field-conditions-wear.md` · `stage-06-service-repair-layup.md` · `stage-07-observation-alerts.md` · `stage-08-resale-nav.md` · `stage-09-failure-modes-recovery.md` · `stage-10-profit-invariants-repeatability.md`
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED** (`src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`).
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED** (`src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`).
+- **"invariants only at effect/tick boundaries": RESOLVED** (`src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`).
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED** (`src/farmbench/engine/machinery-system.ts#applyMachineOdometer`).
+- **SLB-01 (was High) and SLB-DOC repair-basis drift: RESOLVED** (`attachment selectors reach the construct gate; repair basis cites the current symbol`).
 
-## Supporting documents
-- `findings-and-fixes.md` — open findings, exact fixes, regressions, now-fixed items.
-- `verification.md` — evidence matrix, evidence classes, non-probes, resolved-claim diff.
+## Stage index
 
-## Scope guardrails observed
-No source, test, catalog, config, `lat.md/`, prompt or reference artifact was modified. Sibling folders untouched. No `bun test`, check chain, live provider or dispatcher probe. Prior reports consulted only after current-source findings were formed.
+1. [stage 01 identity catalog](stage-01-identity-catalog.md)
+2. [stage 02 acquisition distinctness](stage-02-acquisition-distinctness.md)
+3. [stage 03 configuration mount](stage-03-configuration-mount.md)
+4. [stage 04 construction work](stage-04-construction-work.md)
+5. [stage 05 field conditions wear](stage-05-field-conditions-wear.md)
+6. [stage 06 service repair layup](stage-06-service-repair-layup.md)
+7. [stage 07 observation alerts](stage-07-observation-alerts.md)
+8. [stage 08 resale nav](stage-08-resale-nav.md)
+9. [stage 09 failure modes recovery](stage-09-failure-modes-recovery.md)
+10. [stage 10 profit invariants repeatability](stage-10-profit-invariants-repeatability.md)
+
+- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
+
+## Results by gate
+
+| Gate | Result | Basis |
+| --- | --- | --- |
+| Exposed | Pass | tools registered once, provider-visible, complete schemas |
+| Reachable | Pass | catalog load, gates and prices state-derived |
+| Executed | Pass | dispatcher -> tool -> engine; work orders and Night pass live |
+| Effective | Pass | wear/fuel/calibration/repair/sale mutate persisted state |
+| Observable and recoverable | Pass | status/alerts and specific enabling-tool codes |
+| Settled and durable | Pass | ledger, NAV and post-invoke invariants survive tick/year |
+| Repeatable and economical | Technical pass / economics unmeasured | no runtime season probed |

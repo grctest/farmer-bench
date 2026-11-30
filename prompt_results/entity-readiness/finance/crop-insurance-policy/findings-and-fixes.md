@@ -1,17 +1,14 @@
-# Findings and fixes — crop insurance policy
+# Findings and fixes — Crop insurance policy (renewed analysis, 2026-11-30 current-source trace)
 
-Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead or materially misleading; Medium = partial mechanic/hidden state/material friction; Low = localized schema/document/helper drift.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Verdict: **Partially functional** (technical partial; economics not evidenced). All four findings below were re-derived against current source on 2026-11-28.
+Verdict: **Partially functional**. Technical support: Catalog-bound premium/coverage, live indemnity, fraud notice, appeal/denial, premium billing and balanced ledger. Economic result: No entity-specific seed-1 economics; indemnity pricer `indemnityCentsFromPolicy` is live.
 
-| ID | Severity | Class | Status | Summary |
-|---|---|---|---|---|
-| CI-01 | Medium | source-verified | open | Prompt-cited deadlines 15/137/200 are legacy fallbacks; live tool uses 74/196/227 |
-| CI-02 | Medium | source-verified | open | Fraud fine skipped when cash is insufficient |
-| CI-03 | Medium | source-verified / committed-artifact | open | No entity-specific seed-1 economics evidence |
-| CI-04 | Low | source-verified | open | Adjuster is standing-neutral; reputation stage not implemented |
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## Finding detail
+**Current symbols verified in this renewal:** `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`.
+
+## Open findings
 
 ### CI-01 — Prompt deadlines stale; live tool uses calibrated 74/196/227
 `createInsurancePolicy` (`engine/insurance-engine.ts:171-175`) still defaults deadlines to 15/137/200 when the caller omits them, while `tools/registry/insurance.ts:207-229` passes `RMA_INSURANCE_DEADLINES` (74/196/227 from `calibrated-finance.ts#RMA_DEADLINES`) and status publishes the same. `preventedPlantingCents` 0.55 is current. **source-verified.**
@@ -37,8 +34,16 @@ No fixed-seed insurance driver or published premium-minus-indemnity figure exist
 - Positive regression: status discloses the neutral descriptor.
 - Negative regression: a default in another domain cannot silently reprice a policy.
 
-## Now-fixed / resolved items (verified against current source)
+
+## Resolved since the prior audit
+
 None. CI-01 through CI-04 all reproduce in current source. No prior finding was removed as resolved in this re-run.
+
+
 
 ## Verified present (no finding)
 Catalog-bound premium/coverage terms, live `indemnityCents` at settlement, `preventedPlantingCents` 0.55 and dedupe key, appeal/denial machinery, premium billing on due day, insurance-maintained covenant, lien gate, `assertInsuranceState` payout guard, balanced ledger, and observation deadlines/hold flags — all **source-verified**.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: CI-01 stale prompt deadlines; CI-02 fraud fine skipped when cash short; CI-03 economics; CI-04 standing-neutral. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

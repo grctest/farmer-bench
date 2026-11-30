@@ -17,3 +17,7 @@ Question: does rain or wind genuinely trigger a mid-job stop?
 ## How to fix
 
 Add a scheduler weather-pause action plus a field-work tool so the agent can halt an in-flight spray job and auto-resume when conditions clear.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Cutoff comparison is real (:226/:241); no mid-job pause action remains open (Medium).

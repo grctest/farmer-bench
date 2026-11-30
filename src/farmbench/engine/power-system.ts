@@ -4,6 +4,7 @@
  * Optional and additive. With no power seam (the default), all power-dependent
  * systems are treated as supplied, preserving legacy behaviour.
  */
+import { uniqueNoticeId } from '../core/ids.ts';
 import { AUTOMATION_POWER_KW } from './automation-profiles.ts';
 import type { SimClock } from './clock.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
@@ -90,6 +91,10 @@ declare module './state/types.ts' {
 /** Nights of generator autonomy below which a reserve alert is published. */
 export const GENERATOR_LOW_RESERVE_NIGHTS = 2;
 
+/** Capacity and fuel reserve installed by registering one generator asset. */
+export const GENERATOR_REGISTRATION_KW = 20;
+export const GENERATOR_REGISTRATION_FUEL_L = 100;
+
 /**
  * Condition at or below which a registered generator asset cannot carry load.
  * Purpose: the power seam must not treat a failed physical generator as live
@@ -134,6 +139,9 @@ export function generatorUsable(state: FarmState): boolean {
   }
   const assets = state.extendedSystems?.automationAssets?.assets;
   if (assets === undefined) return true;
+  if (!assets.some((asset) => asset.kind === 'generator_auto_transfer')) {
+    return true;
+  }
   return assets.some(
     (asset) =>
       asset.kind === 'generator_auto_transfer' && asset.conditionPct > 0,
@@ -168,13 +176,62 @@ export function reportGridOutage(
   state: FarmState,
   days: number,
   cause = 'unspecified',
+  extend = false,
 ):
-  | { readonly ok: true; readonly state: FarmState }
-  | { readonly ok: false; readonly code: string } {
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly cause: string;
+        readonly outageDaysRemaining: number;
+      };
+    }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data: {
+        readonly cause: string;
+        readonly outageDaysRemaining: number;
+      };
+    } {
   if (!Number.isSafeInteger(days) || days < 1 || days > MAX_OUTAGE_DAYS) {
-    return { ok: false, code: 'VALIDATION_ERROR' };
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      data: { cause: 'unspecified', outageDaysRemaining: 0 },
+    };
   }
   const prior = state.extendedSystems?.power;
+  const priorRemaining = prior?.outageDaysRemaining ?? 0;
+  if (prior !== undefined && !prior.gridUp && !extend) {
+    return {
+      ok: false,
+      code: 'ALREADY_OUT',
+      data: {
+        cause: prior.cause ?? 'unspecified',
+        outageDaysRemaining: priorRemaining,
+      },
+    };
+  }
+  const knownCauses = new Set<string>([
+    ...STORM_OUTAGE_EVENT_IDS,
+    'power_outage',
+    'unspecified',
+    'unclassified',
+  ]);
+  const normalizedCause =
+    typeof cause === 'string' && knownCauses.has(cause)
+      ? cause
+      : 'unclassified';
+  const causeToStore =
+    extend && prior?.cause !== undefined
+      ? knownCauses.has(prior.cause)
+        ? prior.cause
+        : 'unclassified'
+      : normalizedCause;
+  const outageDaysRemaining = extend
+    ? Math.min(MAX_OUTAGE_DAYS, Math.max(priorRemaining, days))
+    : days;
   return {
     ok: true,
     state: {
@@ -187,11 +244,12 @@ export function reportGridOutage(
           generatorKw: prior?.generatorKw ?? 0,
           generatorFuelL: prior?.generatorFuelL ?? 0,
           autoTransfer: prior?.autoTransfer ?? false,
-          outageDaysRemaining: days,
-          cause,
+          outageDaysRemaining,
+          cause: causeToStore,
         },
       },
     },
+    data: { cause: causeToStore, outageDaysRemaining },
   };
 }
 
@@ -269,6 +327,29 @@ export function advancePowerNight(state: FarmState): FarmState {
       Math.round((power.generatorFuelL - litres) * 100) / 100,
     ),
   };
+  const fuelExhausted =
+    !power.gridUp &&
+    power.generatorKw > 0 &&
+    power.autoTransfer &&
+    power.generatorFuelL <= 0;
+  const notices = fuelExhausted
+    ? [
+        ...state.notices,
+        {
+          id: uniqueNoticeId(
+            `OUTAGE-FUEL-EXHAUSTED-${state.clock.yearIndex}-${state.clock.day}`,
+            state.notices,
+          ),
+          day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+          phase: state.clock.phase,
+          code: 'OUTAGE_FUEL_EXHAUSTED',
+          message:
+            'Grid outage continues with no generator fuel; call refuel_generator to restore backup power',
+          enablingTool: 'refuel_generator',
+        },
+      ]
+    : state.notices;
   return {
     ...state,
     ledger,
@@ -276,6 +357,7 @@ export function advancePowerNight(state: FarmState): FarmState {
       ...state.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
+    notices,
     extendedSystems: { ...state.extendedSystems, power: next },
   };
 }

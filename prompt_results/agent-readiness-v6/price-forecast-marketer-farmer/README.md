@@ -49,3 +49,10 @@ Forecast-driven seller: buy information, submit forecasts, score accuracy, follo
 - **Historical caveat corrected:** `market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS:68` is consumed by `markets-tool-sell-spot.ts:570`; information can move a sale price, but through advice, not forecast accuracy.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** High 1, Medium 1, Low 2 open finding(s). Resolved: PFM-07 — forecast observation fields (stale line cites); PFM-01/03/05/06 — price-subject validation, alias parity, caller-price rejection. No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

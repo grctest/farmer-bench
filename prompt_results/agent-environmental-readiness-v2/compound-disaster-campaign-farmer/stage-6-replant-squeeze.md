@@ -18,3 +18,7 @@ The final squeeze should leave a real, time-bounded replant decision with yield 
 ## How to fix
 
 - Wire `replant_field` to a real stand/work-order mutation with a yield penalty for a missed deadline, and publish the raw severity/band in the incident read.
+
+## Renewal (current source)
+
+Stage is functional: `INCIDENT_PLAYBOOKS.replant_squeeze` (`emergency-response.ts:126-143`) publishes a 3-day deadline and 10,000c/day loss, and `replant_field` now resets a failed stand with `REPLANT_YIELD_FACTOR` while consuming the seed lot. The decisive action is no longer a no-op (M2 resolved).

@@ -26,3 +26,7 @@
 ## Fix / next step
 
 Registering the asset must also create/bind the power record; do not credit `extendedSystems.power.availabilityFactor`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `infrastructure-service.ts#fieldInfrastructureServiceFactor`, `applyInfrastructureServiceDerates`. `power-system.ts#GENERATOR_REGISTRATION_KW / #GENERATOR_REGISTRATION_FUEL_L`, `installGenerator`, `generatorInfrastructureFactor` and `advancePowerNight` consume the registered capacity and fuel. No dispatcher probe, live provider, `bun test` or full suite was run.

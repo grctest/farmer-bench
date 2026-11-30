@@ -24,3 +24,8 @@
 - **Repeatability:** ordinals pair deaths to disposals across cycles; year-boundary rollover handled.
 
 **DS-03 (Medium):** `advanceDisposalCompounding` no-ops for `standard` unless the hidden `enableDisposalCompounding` seam is set, and no tool reports which ladder applies. Fix: expose the active gate in the disposal observation slice and `get_waste_status`. Positive regression: a realism_v1 run discloses compounding active. Negative: a standard run discloses flat-fine-only.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) DS-03 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/waste-system.ts#pollutionRiderPremiumCents`.
+Changed files: `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/waste-system.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/tools/registry/animal-care.ts`. Historical stage analysis above is retained; no runtime probe was run.

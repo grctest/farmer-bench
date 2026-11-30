@@ -50,7 +50,7 @@ Walk every stage and decide whether the described reality is actually present, r
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler to engine mutation to scheduler/Night to observation to ledger/scoring to invariants. Search for callers of every named helper. Specifically verify:
 
 - `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS`, `src/farmbench/engine/emergency-response.ts#respondToIncident`, `src/farmbench/engine/emergency-response.ts#incidentContainmentRate`, `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries` — that playbooks are live.
-- `src/farmbench/engine/events.ts#scoreEventResponse`, `src/farmbench/engine/finance/`, `src/farmbench/engine/scoring.ts#computeNav` — that a response has a real consequence or is honestly advisory.
+- `src/farmbench/engine/events.ts#scoreEventResponse`, `src/farmbench/engine/finance/`, `src/farmbench/tools/registry/events.ts#computeNav` — that a response has a real consequence or is honestly advisory.
 
 ## 5. Scope guardrails
 
@@ -59,3 +59,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Write results to `prompt_results/agent-readiness-v6/incident-command-responder-farmer/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/emergency-response.ts#MAX_UNMITIGATED_LOSSES`, `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/events.ts#activeHazardCount`.
+Changed files: `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/events-breadth.ts`, `src/farmbench/tools/registry/events.ts`.
+Resolved since audit: No prior folder and no findings reproduced - `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries` and `scoreEventResponse` all have live callers, and the advisory-only response score is disclosed.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (High) none reproduced by the matching audit; re-check the five-stage loop against current source rather than assuming a defect.

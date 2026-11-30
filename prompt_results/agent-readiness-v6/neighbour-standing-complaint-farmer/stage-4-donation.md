@@ -26,3 +26,7 @@ Product and cash donations retire one lot once, post exactly one standing/reputa
 - **Ledger / NAV:** cash gift posts to `charity` account; donated standing portion neutralized inside `scoring.ts#environmentalQualityBreakdown` so no NAV credit is booked.
 - **Source symbols:** `community.ts#resolveDonationLot:262`, `#deriveDonationTransferId:253`, `#resetFoodBankIntake:279`, `registry/community.ts#donate:1194`, `#commitDonation:218`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `neighbourSaleBlock`, `driftComplaintRisk`, `recordNeighbourComplaint`, `resolveDonationLot`, `deliver_to_coop`. Historical stage analysis above is retained.

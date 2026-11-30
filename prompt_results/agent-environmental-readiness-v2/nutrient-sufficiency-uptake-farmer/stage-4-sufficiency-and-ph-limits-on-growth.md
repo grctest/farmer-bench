@@ -18,3 +18,7 @@ Suboptimal pools or pH must actually reduce daily quality and realized yield, wi
 ## How to fix
 
 Keep the single-writer Liebig gate; make the observation string derived from `nutrientQuality`/`phQuality` so the agent sees the same number the growth path applies.
+
+## Renewal (current source)
+
+Stage is fully functional: `nitrogenStressFactor` remains the single N-sufficiency writer (`crop-nutrients.ts:263-269`), Liebig min × `phQualityFactor` gates daily quality, and `observability.ts:2401` publishes sufficiency bands from the same `nutrientQuality`/`phQuality` inputs. No current-source finding remains.

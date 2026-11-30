@@ -1,6 +1,9 @@
 # Audit pack — compost windrow (`compost windrow`)
+## Renewal verdict (current source, 2026-11-30)
 
-Source-only re-run against CURRENT `src/` and `lat.md/`. Evidence: **source-verified** (direct read this session), **committed-artifact** (catalog JSON / README / CHANGELOG), **historical** (dated packs), **runtime-probed** (none — no dispatcher probe authorized). Orientation frame only: opening `yearIndex:0, day:1`, four phases, 365-day horizon; seed/ruleset not probed.
+**Overall: Partially functional.** Core gap: M-07 — Compost turn/cure labour is recorded but never charged or capacity-gated [Medium]; M-04 — No field-scout read of windrow/facility state [Medium]; M-05 — Storage invariant hardcodes facility/windrow/haul caps [Low]; M-06 — Prompt identity premise is stale: windrows are not a storage kind [Low]
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Overall verdict
 

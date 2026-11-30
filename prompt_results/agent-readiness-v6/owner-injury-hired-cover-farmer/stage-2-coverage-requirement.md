@@ -21,3 +21,7 @@
 - **Settled/durable:** n/a.
 - **Repeatable/economical:** n/a.
 - **Finding link:** F107-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F107-01 open — `requiredHiredCoverageShare` has no live caller or enabling tool. Current symbols: `advanceOwnerWellbeingTick`, `rollOwnerInjury`, `requiredHiredCoverageShare` (0 callers), `ownerWorkOutcome`. Historical stage analysis above is retained.

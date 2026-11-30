@@ -32,3 +32,7 @@ Partially functional on observability: identity gates sound, but the delivery de
 ## Findings touching this stage
 
 - **F25-01 (Medium):** specialty delivery deadlines are exported but have no caller in `namedDeadlines`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`. Historical stage analysis above is retained; no runtime probe was run.

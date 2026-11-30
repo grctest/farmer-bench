@@ -79,3 +79,14 @@ Keep scope on the single `forward contract` instrument and its cash flows. Audit
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/finance/forward-marketing-contract/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/observe-alerts.ts#namedDeadlines` is the authoritative cross-year deadline wall for open contracts.
+- Changed files: `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/market-sale-paths.ts`, `src/farmbench/engine/timing-curves.ts`, `src/farmbench/tools/registry/quotes.ts`, `src/farmbench/tools/registry/markets.ts`.
+- Resolved in audit: FWD-03 — next-year delivery appears in the deadline wall with `get_contract_terms`; do not re-report it.
+- Verified present: forward statuses, 0.8 fallback factor, state-derived delivery/default settlement, unique ids, covenant/lien gates and balanced ledger.
+- Remaining caveat: FWD-01 term readout prices every row off the corn quote; FWD-02 force-majeure readout is caller-labelled.
+- Further caveat: FWD-04 prompt settlement-symbol attribution is stale (informational).
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

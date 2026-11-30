@@ -17,3 +17,7 @@
 ## How to fix
 
 - Publish a single `HEAT_BANDS` table in `livestock-ration.ts` and derive THI helpers from it.
+
+## Renewal (current source)
+
+Stage is functional: `thermalBandsForDay`/`heatIntakeFactor` (`livestock-ration.ts:787-844`) and `HEAT_DANGER_THI` (`livestock-depth.ts`) define real stress onset. The only residual is that intake/health/fertility thresholds remain independent literals (F4).

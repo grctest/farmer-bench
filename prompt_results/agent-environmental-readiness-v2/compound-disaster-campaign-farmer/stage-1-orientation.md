@@ -18,3 +18,7 @@
 ## How to fix
 
 - Add the `wind_hail_flood_replant` campaign with steps wind(d0) -> hail(d1) -> flood(d2) -> replant_squeeze(d4), or document that the agent must arm `hail_replant_squeeze`.
+
+## Renewal (current source)
+
+Stage is functionally complete: `COMPOUND_DISASTER_CAMPAIGNS.wind_hail_flood_replant` (`weather-compound-disasters.ts:132-166`) now defines the prompted four-stage sequence and `get_disaster_campaign` is public. Former H1 is resolved; only the citation location remains (F2).

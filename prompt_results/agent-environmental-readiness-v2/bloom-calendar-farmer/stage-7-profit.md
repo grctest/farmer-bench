@@ -13,3 +13,7 @@ No new finding. The paired lens is a **priced proxy** (`cropLens` patches a seam
 ## How to fix
 
 After F1 lands, extend the counterfactual to drive the careful/control arms through `manage_bees place` plus a `mow_bloom` action so the published NAV delta reflects the actual apiary loop rather than a seam patch.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Committed paired `in-bloom-window` vs `missed-bloom` lens exists. Governing symbols re-verified in `src/`: `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`, `stageForStandGdd`. Leading caveat: [Medium] mowing a blooming cash crop cannot stamp the nectar blackout and the calendar uses flat 30-day months.

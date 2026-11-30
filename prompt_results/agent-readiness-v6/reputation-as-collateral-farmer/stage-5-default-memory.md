@@ -26,3 +26,7 @@
 - **Ledger / NAV:** default posts its own loss/penalty; reputation hit changes future prices only.
 - **Source symbols:** `reputation.ts#recordDefaultReputation:255`, `#adjustReputation:199`; `marketing-contracts.ts:941`, `:1281`; `credit.ts:495`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `requestConsultation`, `reputationServiceFeeMultiplier`, `counterpartyReputationMultipliers`, `buyerStandingBlock`, `regulatorStandingView`. Historical stage analysis above is retained.

@@ -29,6 +29,10 @@ import {
   windResourceMultiplier,
   windSeasonMeanMs,
 } from '../../engine/diversified-enterprises.ts';
+import {
+  flowerEnterpriseBudget,
+  flowerEnterpriseObservation,
+} from '../../engine/flower-enterprise.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
@@ -611,6 +615,43 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
               diversifiedDecommissionLiabilityCents(state),
             offerings: AGRITOURISM_OFFERINGS,
           },
+        };
+      },
+    },
+  },
+  {
+    order: 136.5,
+    tool: {
+      name: 'get_flower_enterprise_budget',
+      domain: 'markets',
+      action: 'get_flower_enterprise_budget',
+      phase: '*',
+      description:
+        'Read the state-derived flower-enterprise budget (revenue, labour, cooler cost and margin) for one flower crop or all flower crops in a year.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const yearRaw = numberArg(input, 'yearIndex', NaN);
+        const yearIndex =
+          Number.isSafeInteger(yearRaw) && yearRaw >= 0
+            ? yearRaw
+            : state.clock.yearIndex;
+        const cropId = stringArgAny(input, 'cropId', 'crop_id');
+        if (cropId.length > 0) {
+          const budget = flowerEnterpriseBudget(state, cropId, yearIndex);
+          return {
+            state,
+            code: budget === null ? 'UNKNOWN_ID' : 'OK',
+            data: {
+              cropId,
+              yearIndex,
+              budget,
+            },
+          };
+        }
+        return {
+          state,
+          code: 'OK',
+          data: flowerEnterpriseObservation(state, yearIndex),
         };
       },
     },

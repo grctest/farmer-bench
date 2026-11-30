@@ -18,3 +18,7 @@
 ## How to fix
 
 - Either arm the prompted campaign in the seed-1 persona run-config, or state explicitly in the brief that the agent must call `arm_disaster_campaign` before the season starts.
+
+## Renewal (current source)
+
+Stage is functional: `COMPOUND_DISASTER_CAMPAIGNS` resolves sorted shock windows and `arm_disaster_campaign` (`tools/registry/events.ts`) can stage any named campaign, including `wind_hail_flood_replant`. A plain seed-1 run still needs an explicit arm call, which the brief should state.

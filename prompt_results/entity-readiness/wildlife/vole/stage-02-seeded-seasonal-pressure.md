@@ -39,3 +39,7 @@ WLD-vole-02 (High). See `findings-and-fixes.md`.
 - Positive: fixed-seed day-30 host field yields the seeded draw rounded to 2 dp.
 - Negative: day ≥150 or non-host field yields exactly 0.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `community.ts`, `emergency-response.ts`, `events.ts`, `observe-alerts.ts`. Open finding(s) carried here: `WLD-vole-02`. No runtime provider or full suite was run.

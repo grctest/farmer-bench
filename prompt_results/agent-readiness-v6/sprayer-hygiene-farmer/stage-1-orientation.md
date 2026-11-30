@@ -17,3 +17,7 @@
 ## Complete trace
 
 Status exposes registered machines, residue, storage expiry, notices and hygiene alerts; `get_spray_stop_status`/`get_notices` disclose REI/PHI and work windows. Finding: **L-36-8** (dead `residueTestFromLot` preview helper, definition-only).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L`, `src/farmbench/engine/sprayer-hygiene.ts#STORAGE_EFFICACY_HALF_LIFE_DAYS`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`. Historical stage analysis above is retained; no runtime probe was run.

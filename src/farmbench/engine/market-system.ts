@@ -348,11 +348,28 @@ export function createMarketSystem(
         // lot in a bin sees the same spread; co-located lots pay the mixing
         // share below, segregated lots pay nothing.
         const binMoistures = new Map<string, number[]>();
+        const binHandlingClasses = new Map<
+          string,
+          (string | null | undefined)[]
+        >();
+        const binQuantities = new Map<string, number>();
         for (const lot of next.inventory) {
-          if (
-            lot.storageStructureId === undefined ||
-            typeof lot.moisturePct !== 'number'
-          ) {
+          if (lot.storageStructureId === undefined) {
+            continue;
+          }
+          binQuantities.set(
+            lot.storageStructureId,
+            (binQuantities.get(lot.storageStructureId) ?? 0) +
+              Math.max(0, lot.quantity),
+          );
+          const handling = lot.storageQuality?.handlingClass;
+          if (handling !== undefined) {
+            const classes =
+              binHandlingClasses.get(lot.storageStructureId) ?? [];
+            classes.push(handling);
+            binHandlingClasses.set(lot.storageStructureId, classes);
+          }
+          if (typeof lot.moisturePct !== 'number') {
             continue;
           }
           const residents = binMoistures.get(lot.storageStructureId) ?? [];
@@ -383,7 +400,13 @@ export function createMarketSystem(
             ? structuresById.get(lot.storageStructureId as string)
             : undefined;
           const prepMultiplier =
-            binPrepSpoilageMultiplier(structure, clock) *
+            binPrepSpoilageMultiplier(
+              structure,
+              clock,
+              lot.storageStructureId === undefined
+                ? undefined
+                : (binQuantities.get(lot.storageStructureId) ?? 0),
+            ) *
             (stored && structure !== undefined
               ? failedStorageSpoilageFactor(next, structure.id)
               : 1);
@@ -392,6 +415,9 @@ export function createMarketSystem(
             lot.storageStructureId === undefined
               ? []
               : (binMoistures.get(lot.storageStructureId) ?? []),
+            lot.storageStructureId === undefined
+              ? undefined
+              : (binHandlingClasses.get(lot.storageStructureId) ?? []),
           );
           // Staged outdoors: harvested grain with a recorded moisture that
           // sits unstored through the Night waits out a staging delay and
@@ -976,6 +1002,87 @@ export function futuresMaintenanceFloorCents(
   return Math.round(notional * _MAINTENANCE_MARGIN_RATE * standingFactor);
 }
 
+/** Nights granted to cure a futures margin call before forced liquidation. */
+export const FUTURES_MARGIN_CURE_DAYS = 3;
+export const FUTURES_MARGIN_ENABLING_TOOL = 'deposit_futures_margin';
+
+/** Posts cash into one futures position's margin account from state-owned cash. */
+export function depositFuturesMargin(
+  state: FarmState,
+  positionId: string,
+  amountCents: number,
+  clock: SimClock,
+):
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly positionId: string;
+        readonly amountCents: number;
+        readonly marginCents: number;
+      };
+    }
+  | { readonly ok: false; readonly code: string } {
+  const market = state.market ?? createMarketState();
+  const index = (market.positions ?? []).findIndex(
+    (candidate) => candidate.id === positionId,
+  );
+  const position = (market.positions ?? [])[index];
+  if (position === undefined) return { ok: false, code: 'UNKNOWN_POSITION' };
+  if (
+    !Number.isSafeInteger(amountCents) ||
+    amountCents <= 0 ||
+    state.finance.cashCents < amountCents
+  ) {
+    return { ok: false, code: 'INVALID_DEPOSIT' };
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Futures margin deposit: ${positionId}`,
+    [
+      {
+        accountId: 'margin',
+        direction: 'debit' as const,
+        amountCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit' as const,
+        amountCents,
+      },
+    ],
+  );
+  const positions = (market.positions ?? []).map(
+    (candidate, candidateIndex) => {
+      if (candidateIndex !== index) return candidate;
+      const {
+        marginCallDeadlineDay: _deadline,
+        marginCallYearIndex: _callYear,
+        ...cleared
+      } = candidate;
+      return { ...cleared, marginCents: candidate.marginCents + amountCents };
+    },
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      market: { ...market, positions },
+    },
+    data: {
+      positionId,
+      amountCents,
+      marginCents: position.marginCents + amountCents,
+    },
+  };
+}
+
 /** Enforces futures maintenance margin at Night with the standing-aware floor. */
 function enforceFuturesMaintenance(
   state: FarmState,
@@ -1000,7 +1107,44 @@ function enforceFuturesMaintenance(
     const equity = position.marginCents + unrealized;
     const floor = futuresMaintenanceFloorCents(next, position, mark);
     if (equity >= floor) continue;
-    // Forced liquidation: release margin, realize the loss, notify.
+    const overdue =
+      position.marginCallDeadlineDay !== undefined &&
+      (clock.yearIndex !== position.marginCallYearIndex ||
+        clock.day >= position.marginCallDeadlineDay);
+    if (!overdue) {
+      if (position.marginCallDeadlineDay === undefined) {
+        const { marginCallDeadlineDay: _oldDay, ...callTarget } = position;
+        next = {
+          ...next,
+          market: {
+            ...(next.market ?? createMarketState()),
+            positions: (next.market?.positions ?? []).map((candidate) =>
+              candidate.id === position.id
+                ? {
+                    ...callTarget,
+                    marginCallDeadlineDay: clock.day + FUTURES_MARGIN_CURE_DAYS,
+                    marginCallYearIndex: clock.yearIndex,
+                  }
+                : candidate,
+            ),
+          },
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-MARGIN-CALL-${position.id}-${clock.yearIndex}-${clock.day}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'MARGIN_CALL',
+              message: `Futures position ${position.id} is below maintenance; deposit margin by day ${clock.day + FUTURES_MARGIN_CURE_DAYS} or it will be liquidated`,
+              enablingTool: FUTURES_MARGIN_ENABLING_TOOL,
+            },
+          ],
+        };
+      }
+      continue;
+    }
+    // Forced liquidation after the cure window: release margin, realize the loss, notify.
     const entries = futuresSettlementEntries(position.marginCents, unrealized);
     const ledger = postLedgerEntry(
       next.ledger,

@@ -21,3 +21,7 @@
 - **Settled/durable:** invariants bound/reconcile assets across tick/year boundary.
 - **Repeatable/economical:** second cycle posts a second (not duplicate) settlement; economic viability not re-probed.
 - **Finding link:** F105-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `capacityResourcesForState`, `generatorBurnForNight`, `ancillaryIncomeCents`, `computeNav`. Historical stage analysis above is retained.

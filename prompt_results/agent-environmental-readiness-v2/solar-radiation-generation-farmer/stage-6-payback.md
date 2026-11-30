@@ -18,3 +18,7 @@ Add `realizedEnergyPaybackYears(state, technology)` using settled kWh and buy pr
 ## Evidence
 
 [S] `src/farmbench/engine/diversified-enterprises.ts:374-395,697-698,870-871`. [R] Node TS-strip probe of `energyPaybackYears('solar')`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Advertised-only (`F-02`)** against current source: stage 'Payback'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_KW`, `GENERATOR_REGISTRATION_FUEL_L`, `solarGddModifier`. Leading caveat: [High] the profit lens is a 1-day availability proxy, payback ignores metered output and mid-season calls settle a full year.

@@ -36,3 +36,7 @@ All rows re-derived from current `src/` during this re-run (2026-11-28). No runt
 - No diesel-attributable profitability claimed for any seed.
 - No claim that `refuelTank` itself enforces the reserve or rejects overfill (the handler does).
 - No claim that a caller can inject a price through the public refuel/delivery tools.
+
+## Renewal verification
+
+Renewed 2026-11-30 from direct source reads only: `src/farmbench/engine/fuel-pricing.ts`, `src/farmbench/engine/machinery-system.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/supply-shocks.ts`, `src/farmbench/tools/registry/machinery-logistics.ts`, `src/farmbench/tools/registry/machinery.ts`. Exact symbol/caller checks are listed in `findings-and-fixes.md`; 1 prior finding(s) resolved, 3 remain open. No live model provider, `bun test`, full check chain, or fixed-seed dispatcher run was performed; prior result folders were used as historical leads only.

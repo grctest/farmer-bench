@@ -20,3 +20,7 @@
 ## How to fix
 
 - Apply the growing blocked-retention curve from Stage 2 so the reopening delay compounds with days blocked (D-01).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: drainageTrafficabilityGain (:368) reaches work windows; no change this pass.

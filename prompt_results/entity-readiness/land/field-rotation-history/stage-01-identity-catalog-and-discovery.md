@@ -12,3 +12,7 @@
 **Trace:** `TOOL_REGISTRY` → `get_field_status` schema → `observability.ts` handler → `FieldState` read → observation payload → `assertStateInvariants`. No caller-forged history label is admitted. Historical "omits soil class/features" claim is resolved (`observability.ts:535-549`).
 
 **Findings:** none at this stage. Per-zone identity is carried but the live store refresh gap is recorded in [F-04](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `catalog/data/parcels.json`, `tools/registry/land-auctions.ts#get_land_auctions`. No dispatcher probe, live provider, `bun test` or full suite was run.

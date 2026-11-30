@@ -10,3 +10,7 @@
 | Stale bedding feeds health/welfare | source-verified | `care.ts#CARE_TASK_SPECS.bedding`, `species-husbandry.ts` litter guard |
 
 Predation risk is a live factor (`predation.ts#predationRisk`). No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 2 — Housing and siting** is **fully functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `buyLivestock`, `HERD_CAPACITY_CAPS`, `SPECIES_RATIONS`, `evaluateRation`, `poultry.ts#setIncubatorEggs/#advanceLayerProgramNight/#poultryFlockObservation`, `species-husbandry.ts#SPECIES_CHORES`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

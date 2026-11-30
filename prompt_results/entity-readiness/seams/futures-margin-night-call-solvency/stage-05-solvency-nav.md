@@ -13,3 +13,7 @@ Verifies the margin asset is counted once in NAV and an unmet call reaches payab
 
 **Trace:** margin → ledger `margin` → `computeNav` (once). Unmet loss → `accounts_payable` liability, but no rating/debt update.
 **Verdict:** PARTIAL — FMN-02/FMN-03.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **solvency nav**, the current source is partially functional: `engine/market-system.ts#depositFuturesMargin/#FUTURES_MARGIN_ENABLING_TOOL/#FUTURES_MARGIN_CURE_DAYS/#futuresMaintenanceFloorCents/#settleExpiredFutures`, `tools/registry/markets.ts:1145`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`. The open item on this stage is CLN-01 (Overdraft distress fee compounds nightly) SM-03 (Advertised NAV delta does not match `computeNav`). No runtime provider or full test suite was run.

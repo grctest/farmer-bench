@@ -12,3 +12,7 @@
 **Trace:** enrollment → `postLedgerEntry` → `accountBalanceCents` → `state.finance.cashCents` → `computeNav`. Booking at enrollment is consistent with `lat.md/land-water.md:83`, so this is doc-consistent drift from the prompt, not a money mint.
 
 **Findings:** [C-01](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — C-01/C-02 booking and partial-acre scope caveats**. Current authority/authorities: `land-enterprises.ts#LAND_ENTERPRISES.conservation_easement / #enrollLandEnterprise / #advanceLandEnterpriseNight`. No dispatcher probe, live provider, `bun test` or full suite was run.

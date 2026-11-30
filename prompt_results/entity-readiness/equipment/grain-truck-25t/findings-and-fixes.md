@@ -1,37 +1,41 @@
-# Findings and fixes — Grain truck + trailer (25 short tons) (`grain_truck_25t`)
+# Findings and fixes — Grain truck + trailer (25 short tons) (`grain_truck_25t`) (renewed analysis, 2026-11-30 current-source trace)
 
-Re-audited against current `src/farmbench/**` (2026-11-28). Active findings are **source-verified**. Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. **runtime-probed: none.** Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead/misleading/exploitable/major compliance gap; Medium = partial mechanic/hidden state/friction; Low = localized drift.
+All claims are **source-verified** against current `src/`; labels: **source-verified** (direct reads), **committed-artifact** (prior pack/CHANGELOG), **runtime-probed** (none), **historical** (prior audit text). Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. No live model provider, `bun test`, or full suite was run.
 
-| ID | Severity | Finding | Evidence class |
-|---|---|---|---|
-| dist-fuel | Medium | Road-haul distance burn charged once per progress tick, not per delivered load | source-verified |
-| payload-weight | Low | Payload arithmetic hardcodes 56 lb/bu for every grain | source-verified |
-| auction-fee | Low | 7,500¢ fee charged on failed settlement, not relisting | source-verified |
+## Open findings
 
-Counts: Critical 0 · High 0 · Medium 1 · Low 2 (3 active).
+### dist-fuel [Medium] full one-way distance charged per load
 
-## dist-fuel — Medium
+**Status:** open (renewed, 2026-11-30).
 
-**Evidence (source-verified).** `machinery-system.ts#roadHaulBurnL:629-664` returns `haulDistanceKmForDest(dest) × rate × loads × (1+uplift)`, ignoring both `hours` and `totalDistanceKm`/`remainingDistanceKm` (which exist on the order at `scheduler/work-orders.ts:394-395,955`). `scheduler/index.ts:2093-2124` calls `workOrderFuelBurnL` on each progressed tick and posts the litres via `postWorkOrderCosts`. A multi-tick haul debits the full one-way distance repeatedly. Source-derived; runtime magnitude not probed.
-**Fix (exact symbols).** Add a persistent `chargedDistanceKm` to the work order; in `machinery-system.ts#roadHaulBurnL` charge only `totalDistanceKm − remainingDistanceKm − chargedDistanceKm` and stamp it, shared by the tank draw (`machinery-system.ts:343-356`) and scheduler posting.
-**Positive regression:** one 18 km load lowers a 300 L tank by exactly 6.3 L and posts one balanced pair. **Negative:** the same haul split across three ticks totals 6.3 L; a zero-progress tick burns 0 L.
+**Evidence (source-verified):** src/farmbench/engine/machinery.ts#machineFuelBurnL / src/farmbench/engine/storage-logistics.ts.
 
-## payload-weight — Low
+**Exact fix:** Charge one-way plus return distance once per haul cycle rather than a full round trip per load.
 
-**Evidence (source-verified).** `crop-haul.ts:82,91` uses `DEFAULT_BUSHEL_WEIGHT_LB` (56, `elevator.ts:39`) for payload bushels and load pounds; `scheduler/index.ts:455` uses the same constant for GVW. `elevator.ts:38` notes soybeans are 60 lb/bu, so a nominally legal 25-ton soybean load is ~7% overweight in pounds and can pass the axle/GVW gate.
-**Fix:** thread lot `testWeight`/crop default through `crop-haul.ts#haulLoadGate`, `scheduler/index.ts#haulingComplianceVerdict` and `registry-work-order-activation.ts`, gating on the heavier figure.
-**Positive regression:** a 25-ton soybean load at 60 lb/bu over the cap is rejected. **Negative:** a corn load at 56 lb/bu is accepted unchanged.
+**Positive regression scenario:** A two-load haul debits the correct distance-based burn and tank litres.
 
-## auction-fee — Low
+**Negative regression scenario:** No caller distance label inflates fuel or produces a negative tank.
 
-**Evidence (source-verified).** Prompts say `relist_machine_auction` charges 7,500¢; `machinery-auction.ts:221-270` posts `AUCTION_RELIST_COST_CENTS` in the `reserve_not_met` branch of `settle_machine_auction`; `relist_machine_auction` posts nothing and returns `relistFeeCents:0`. Current `lat.md/machinery-labor.md` documents this. Economics unchanged; no money minted.
-**Fix:** prefer correcting prompt wording; if authoritative, move the fee posting into relist with a `feeAlreadyPaid` guard.
-**Positive regression:** a reserve-failing auction debits exactly 7,500¢ once, relist debits 0. **Negative:** a successful auction posts no 7,500¢ charge.
+### payload-weight [Low] 56 lb/bu default payload weight is hardcoded
 
-## Resolved since prior audit
+**Status:** open (renewed, 2026-11-30).
 
-- **truck-tank RESOLVED:** `tools/registry/machinery.ts#catalogFuelStamp:149` stamps every catalog row with `fuel_capacity_l > 0` on buy (`:1183`) and lease (`:1813`); prior "irrigation/loader only" claim no longer reproduces.
-- **config-obs RESOLVED:** status map (`machinery.ts:758-759`) publishes `configure` and `installedOptions`; prior hidden-state claim no longer reproduces at the status surface.
-- **odom-drift RESOLVED:** `lat.md/machinery-labor.md` now matches `machinery-system.ts:525,1501`.
+**Evidence (source-verified):** src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop.
 
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: none.**
+**Exact fix:** Use the published test-weight band for the crop in the payload calculation.
+
+**Positive regression scenario:** Payload uses the crop test weight and respects the capacity stamp.
+
+**Negative regression scenario:** A caller weight cannot overweight the truck.
+
+## Resolved since the prior audit
+
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED.** Closed by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED.** Closed by `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`.
+- **"invariants only at effect/tick boundaries": RESOLVED.** Closed by `src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`.
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED.** Closed by `src/farmbench/engine/machinery-system.ts#applyMachineOdometer`.
+- **truck-tank, config-obs, odom-drift: RESOLVED.** Closed by `src/farmbench/catalog/equipment.ts fuel stamp; src/farmbench/tools/registry/machinery.ts status map; src/farmbench/engine/machinery-system.ts#applyMachineOdometer`.
+
+## Finding count
+
+Open: Critical 0 / High 0 / Medium 1 / Low 1 (2 total). Resolved: 5.

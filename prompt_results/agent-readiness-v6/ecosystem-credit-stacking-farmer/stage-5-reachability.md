@@ -21,3 +21,7 @@
 - **Settled/durable:** fees post once; unique record ids; snapshots survive ticks/year.
 - **Repeatable/economical:** second-season path works; evidence-authority defects are F101-01/02/03.
 - No new finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `requiredActionsForPractice`, `verifyEcosystemCreditsFromState`, `certificationEvidenceCorroborated`, `recordLoanDefaultConsequences`. Historical stage analysis above is retained.

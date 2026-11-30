@@ -18,3 +18,7 @@
 ## How to fix
 
 - Extend the species gate to ruminant young stock when `brooderTempC` is set (or rename the seam to `warmthSource` and document scope); prioritise mortality-causing notices.
+
+## Renewal (current source)
+
+Stage is partially functional: `assessBrooder` and the tick head-loss path are live, but the species gate remains poultry-only (`livestock-husbandry.ts:447-455`) (F2) and `notices.slice(0, 3)` can drop the explaining notice (F5).

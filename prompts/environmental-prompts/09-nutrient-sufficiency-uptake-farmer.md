@@ -46,3 +46,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/nutrient-sufficiency-uptake-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`.
+- Relevant changed files: `src/farmbench/engine/fertilizer.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-nutrients.ts`, `src/farmbench/tools/registry/observability.ts`.
+- Resolved since the matching audit: old H-1 (uptake hidden), M-2 (pH live only) and M-3 (no physiology proof) are resolved: uptake profile with `phQuality` is published and a paired lens exists.
+- Remaining high-priority caveat: [Medium-High] retention is still dropped at completion and OM mineralization is credited without a pool debit.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/nutrient-sufficiency-uptake-farmer/findings-and-fixes.md`.

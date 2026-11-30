@@ -27,3 +27,7 @@ Optional: add a realized freeze-loss readout; primary gaps are H2/M4.
 ## Evidence
 
 All `[source-verified]`.
+
+## Renewal (current source)
+
+Stage is fully functional: `reserveQualityReport`/`usableReserve` (`livestock-reserves.ts:113,295,319`) fold frozen fraction into cover and `livestock-tick-helpers.ts:212` applies it to intake, settling thirst tiers and mortality. No current-source finding in this stage.

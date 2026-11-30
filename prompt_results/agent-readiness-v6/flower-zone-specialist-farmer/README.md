@@ -1,5 +1,13 @@
 # Audit index — The flower-zone specialist farmer
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** zone observability live but zone path is realism_v1-gated under standard; AUD-02 remains. **Still open:** ZO-04 Medium; AUD-02 Medium; AUD-01 premise drift. **Resolved since prior audit:** ZO-05, ZO-06, AUD-03.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 **Overall verdict: Partially functional.** Zone creation/planting/harvest/observation mechanics are live (including flower cut-count/grade/vase-life alerts and `FL-` lot provenance), but the zone surface is opt-in under `realism_v1` rather than the recorded `standard` control, and the flowering-heat rule has no flower branch. Economics are **not verifiable** from source alone.
 
 Control (every matrix): seed **1** recorded, **not executed** (no dispatcher-probe or live-model authorization); ruleset **`standard`** with zone claims explicitly qualified as **`realism_v1`**-gated (`README.md:14`); scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.

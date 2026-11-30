@@ -194,6 +194,8 @@ export const WATER_STRESS_KY = {
   potato: { overall: 1.1, tuber_initiation_bulking: 1.25 },
   sugar_beet: { overall: 1.0 },
   alfalfa: { overall: 1.1 },
+  canola: { overall: 0.95, flowering: 1.2 },
+  sunflower: { overall: 0.85, flowering: 1.15 },
   // Published sorghum drought hedge: a deliberately shallow Ky (below corn's
   // 1.3 overall / 1.5 flowering) so the flatter ET-deficit curve is explicit
   // and observable rather than an emergent fallback from having no entry.
@@ -221,6 +223,8 @@ export function waterStressCropIdFor(
   if (cropId === 'potato') return 'potato';
   if (cropId === 'sugar_beet') return 'sugar_beet';
   if (cropId === 'alfalfa') return 'alfalfa';
+  if (cropId === 'canola') return 'canola';
+  if (cropId === 'sunflower') return 'sunflower';
   if (cropId === 'sorghum') return 'sorghum';
   if (cropId === 'dry_bean') return 'dry_bean';
   if (cropId === 'cut_flowers' || cropId === 'sunflower_flowers') return cropId;
@@ -253,6 +257,12 @@ export function waterStressStageFor(
   }
   if (cropId === 'small_grain' && stage === 'flowering') {
     return 'boot_anthesis';
+  }
+  if (
+    (cropId === 'canola' || cropId === 'sunflower') &&
+    stage === 'flowering'
+  ) {
+    return 'flowering';
   }
   if (cropId === 'potato' && stage === 'flowering') {
     return 'tuber_initiation_bulking';

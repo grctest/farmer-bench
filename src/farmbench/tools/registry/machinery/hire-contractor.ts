@@ -1,7 +1,9 @@
 /** Hire-contractor tool entry, split from the machinery registry barrel. */
 
 import { uniqueNoticeId } from '../../../core/ids.ts';
+import { contractorRate } from '../../../engine/commercial-helpers.ts';
 import {
+  BASE_RATE_CENTS,
   bookContractor,
   CONTRACTOR_CANCELLATION_PCT,
   type ContractorService,
@@ -41,10 +43,6 @@ import {
 } from '../../../engine/soil.ts';
 import { FOUNDATION_BOUNDS } from '../../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../../engine/state/types.ts';
-import {
-  DEFAULT_TILE_SYSTEM,
-  tileInstallationCostCents,
-} from '../../../engine/tile-drainage.ts';
 import {
   tillageConflictReason,
   tillageSystemForbids,
@@ -146,6 +144,50 @@ export function contractorContext(
     bookedCrewDays: bookedCrewDaysForWeek(state, service, weekIndex),
     contractorScore: getCounterpartyReputation(state, 'contractor').score,
   };
+}
+
+function tilingRatePerAcre(
+  state: FarmState,
+  seed: string,
+  weekIndex: number,
+  yearIndex: number,
+): number {
+  const quote = contractorWeekQuote(seed, 'tiling', weekIndex, yearIndex);
+  const remaining = Math.max(
+    1,
+    contractorAdjustedRemainingPct(
+      quote,
+      contractorContext(state, 'tiling', weekIndex),
+    ),
+  );
+  return contractorRate(BASE_RATE_CENTS.tiling, remaining);
+}
+
+function nextAvailableWeekForService(
+  state: FarmState,
+  seed: string,
+  service: string,
+  fromWeek: number,
+  crewDays: number,
+  yearIndex: number,
+): number | null {
+  for (let offset = 0; offset < 9; offset += 1) {
+    const week = fromWeek + offset;
+    const quote = contractorWeekQuote(
+      seed,
+      service as ContractorService,
+      week,
+      yearIndex,
+    );
+    const remaining = contractorAdjustedRemainingPct(
+      quote,
+      contractorContext(state, service, week),
+    );
+    if (Math.floor((remaining / 100) * quote.poolCrewDays) >= crewDays) {
+      return week;
+    }
+  }
+  return null;
 }
 
 export const hireContractorToolEntry: OrderedToolDefinition = {
@@ -490,7 +532,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         const rateRaw = input['rateCentsPerAcre'] ?? input['rate'];
         const offeredRateCents =
           service === 'tiling'
-            ? tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM)
+            ? tilingRatePerAcre(state, seed, startWeek, bookingYearIndex)
             : typeof rateRaw === 'number'
               ? rateRaw
               : undefined;
@@ -515,13 +557,20 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             data: {
               service,
               weekIndex: startWeek,
-              nextAvailableWeek: future.nextAvailableWeek ?? null,
+              nextAvailableWeek: nextAvailableWeekForService(
+                state,
+                seed,
+                service,
+                startWeek,
+                crewDays,
+                bookingYearIndex,
+              ),
             },
           };
         }
         const quotedRatePerAcre =
           service === 'tiling'
-            ? tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM)
+            ? tilingRatePerAcre(state, seed, startWeek, bookingYearIndex)
             : future.booking.rateCents;
         const offeredRate =
           service === 'tiling' || rateRaw === undefined ? undefined : rateRaw;
@@ -669,13 +718,20 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           data: {
             service,
             weekIndex,
-            nextAvailableWeek: booking.nextAvailableWeek ?? null,
+            nextAvailableWeek: nextAvailableWeekForService(
+              state,
+              seed,
+              service,
+              weekIndex,
+              crewDays,
+              state.clock.yearIndex,
+            ),
           },
         };
       }
       const ratePerAcre =
         service === 'tiling'
-          ? tileInstallationCostCents(1, DEFAULT_TILE_SYSTEM)
+          ? tilingRatePerAcre(state, seed, weekIndex, state.clock.yearIndex)
           : booking.booking.rateCents;
       // Caller-declared rates never price an immediate booking. Echo the
       // discarded value so the agent sees that the market quote is authority.

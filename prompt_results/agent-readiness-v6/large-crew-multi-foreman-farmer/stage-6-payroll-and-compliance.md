@@ -19,3 +19,7 @@ Payroll, comp, PPE and filings post once with seven-day deadlines, but an agent 
 ## How to fix
 
 Expose `assessedPenaltyCents` and `lastPenaltyNight` in `get_labour_compliance_status` from the penalty Night markers.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — CRE-04 remains open in current source. Current relevant symbols: `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`. Historical stage analysis above is retained; no runtime probe was run.

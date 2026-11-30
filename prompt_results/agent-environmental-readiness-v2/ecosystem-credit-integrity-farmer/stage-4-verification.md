@@ -17,3 +17,7 @@ Question: are credits checked against practice?
 ## How to fix
 
 Default verification to one-year accrual (or surface `contractYears`), and echo accepted action labels on rejection.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: verifyEcosystemCredits (:344)/ForYear (:397) are live; contract-year base (Low) remains open.

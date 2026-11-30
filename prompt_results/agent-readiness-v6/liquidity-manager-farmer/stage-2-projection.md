@@ -17,3 +17,7 @@
 ## Complete trace
 
 `project_cash_flow` subtracts horizon-sorted known payables from cash on hand and returns a historical ledger report; receivables and scheduled income are deliberately not modeled. Finding: **V34-03 (Low)** — naming drift only, with strong disclosure.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/lender.ts#warehouseReceiptKey`. Historical stage analysis above is retained; no runtime probe was run.

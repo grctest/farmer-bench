@@ -90,3 +90,13 @@ Keep scope focused on the sheep flock and the systems that make it work. Do not 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/animals/sheep/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD` is exported and consumed by `src/farmbench/engine/livestock-health.ts` welfare gates; `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP` is a new public alias for the herd movement cap.
+Changed files: `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/engine/livestock-health.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-cohorts.ts`.
+Resolved (verified in current source; do not re-report as open):
+- SH-02 (formerly High, sheep/mineral-mix copper risk) is resolved by the live pre-feed domain alert in `observe-alerts.ts`.
+- The stale "1-head purchase succeeds"/"housing cap bypass" premise is refuted by the live minimum of 8 and species cap checked before the structure branch.
+- Catalog and engine agree on 147-day gestation; the four-part ration and 28-day copper withdrawal are live.
+Remaining caveat: SH-04 (no pre-purchase worst-siting disclosure) and SH-08 (2,190-day lifespan advisory for culling) are still open. No runtime probe was performed.

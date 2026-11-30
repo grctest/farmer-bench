@@ -13,3 +13,7 @@ Extend `SoilGradingQualityInput` with weight/pressure from the harvest work orde
 
 ## Evidence
 [S] source-verified. No source modified.
+
+## Renewal (current source)
+
+Stage remains partial: work-order settlement passes real weight/pressure (`crop-completion.ts:1026-1046`) and `compactionYieldFactor` is live (`soil-grading.ts:447-458`), but `soilGradingQualityFactor:437-446` still calls `compactionUplift` with only saturation/WFPS at harvest (F1).

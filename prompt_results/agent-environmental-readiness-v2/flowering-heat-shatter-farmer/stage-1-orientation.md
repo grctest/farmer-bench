@@ -18,3 +18,7 @@ The agent must see GDD progress, a predicted flowering date and a heat/dryness o
 ## How to fix
 
 Register a planting/heat advice tool that projects the flowering window against forecast tMax percentiles and the calibrated crop threshold, and publish `shatterRiskPct` in observation.
+
+## Renewal (current source)
+
+Stage is partly functional: predicted flowering day and `get_field_harvest_outlook` are live, but `get_planting_thermal_advice` remains fallback-only with no handler (F3) and `shatterRiskPct` is absent (F4). No heat-forecast steering read exists.

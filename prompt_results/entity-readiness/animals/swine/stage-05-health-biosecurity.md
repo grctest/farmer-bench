@@ -24,3 +24,7 @@ Verified current: treatments, withdrawals, DON feed-refusal and quarantine flags
 
 - SW-06 (Medium): no dedicated bought-in quarantine action with a bounded deadline.
 - Now-fixed: **SW-01 resolved** — reportable ASF/PRRS standstill, 3-mile radius and 30-day trace-back lock are live and sale-blocking; prior "absent" claim is historical.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 5 — Health and biosecurity (swine, rerun3)** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `canonicalSpeciesId`, `buyLivestock`, `SPECIES_RATIONS`, `BREEDING_WINDOWS`, `livestock-reportable.ts#orderStandstill`, `livestock-sale-gate.ts#livestockSaleGate`, `cullClassForHerd`, `buildObservation`, `runTick`, `assertStateInvariants`. Mostly functional: SW-06 has no dedicated bought-in quarantine tool with a deadline. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

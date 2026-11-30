@@ -17,3 +17,7 @@ Question: do complaints change prices, contracts or access beyond a standing num
 ## How to fix
 
 Apply the standing multiplier farm-wide in the generic outlet and, if intended, gate contract offers on standing bands.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Price/term effects exist but only on neighbour-gated paths (Low). Open lens-level caveats: Low Standing price lever is neighbour-gated only (see findings-and-fixes.md).

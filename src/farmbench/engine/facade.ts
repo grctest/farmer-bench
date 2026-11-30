@@ -279,6 +279,7 @@ export function endPhase(
     ...catalogSystemOptions(
       run.catalog,
       run.state.runConfig?.rulesetId ?? 'standard',
+      run.state.runConfig,
     ),
     animals: run.catalog.animals,
     apiary: run.catalog.apiary,

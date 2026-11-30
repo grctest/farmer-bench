@@ -14,3 +14,7 @@ Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **
 **Trace:** `relicense_seed` → state-derived quote → seed lot restored → ledger cash posting → observation. No caller-supplied price is applied.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: SP-03 open — `seedSkuGateMet` fails open with no programme id. Current symbols: `isApprovedSeedSku`, `seedSkuGateMet`, `SAVED_TRAIT_SEED_FINE_CENTS`, `postStewardshipFine`, `plantingBlocked`. Historical stage analysis above is retained.

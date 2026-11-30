@@ -1,52 +1,29 @@
-# Findings and fixes — livestock cold-winter ration
+# Findings and fixes — livestock cold-winter ration farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity: **H** = agent misled into fatal under-feeding, **M** = mechanics incomplete/inconsistent, **L** = polish. Labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. All six stale findings were re-checked; none reproduce differently.
+Evidence: **[S]** source-verified, **[A]** committed-artifact. No live provider, full suite or `bun test` run; no source/test/lat.md edits. Scope: cold snaps, wind-chill, winter housing/rations and reserve mortality.
 
-## Summary table
+## Current findings
 
-| ID | Severity | Finding | Status | Stages |
-|---|---|---|---|---|
-| H1 | High | Confined housing silently assumes heated water | OPEN | 3,7 |
-| H2 | High | `get_herd_status` regime-blind | OPEN | 1,7 |
-| M3 | Medium | Bedding-dry window 2 days vs engine 7 | OPEN | 1,4,7 |
-| M4 | Medium | Cold uplift unreachable outside winter season | OPEN | 2 |
-| M5 | Medium | Wind-chill shelter factors duplicated | OPEN | 5 |
-| L6 | Low | Infinity cover-days sentinel unflagged | OPEN | 6 |
+### F1 — High [S] Confined housing still assumes heated water in the ration read
+`winterRationForHousing` (`grazing.ts:467-471`) now accepts an optional `waterHeated` input but defaults `heated = input.waterHeated ?? (housing === 'confined')`, reporting `frozenWaterFraction = 0` for a confined herd; `get_winter_ration` (`tools/registry/field-work.ts:1594-1602`) does not pass it, while settlement reads `herd.waterQuality?.heated || heatedTroughs` (`livestock-tick.ts:886`). **Fix:** source `waterHeated` from the herd/water-ops seams in `get_winter_ration` and default it to false. **Positive regression:** an unheated confined herd reports a non-zero frozen-water fraction matching settlement. **Negative regression:** a heated trough reports zero frozen fraction in both paths.
 
-## H1 — Confined housing assumes heated water (OPEN)
+### F2 — Medium [S] `get_herd_status` bedding window contradicts the engine
+`tools/registry/foundation.ts:487,499` treats bedding dry for `<= 2` days, while `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:531,661`, `observe-views.ts:1933`). A 5-day-old bed reads dry in the tool while `herdDiscipline` already charges cold-wet losses. **Fix:** import `BEDDING_DRY_DAYS` into `foundation.ts` and add a three-surface agreement test. **Positive regression:** a 5-day-old bed is reported wet by tool, observation and discipline. **Negative regression:** a 1-day-old bed is dry in all three.
 
-- **Evidence [source-verified]:** `grazing.ts:459-499` has no `waterHeated` input; `const heated = input.housing === 'confined'` makes frozen fraction/ice hours zero; tick uses `herd.waterQuality?.heated || heatedTroughs` (`livestock-tick.ts:886`).
-- **Fix:** add `waterHeated` to `winterRationForHousing` and pass it from `get_winter_ration` (`tools/registry/field-work.ts:1387`).
+### F3 — Medium [S] Cold uplift is unreachable outside the winter season
+In `livestock-tick.ts:1005-1033`, the `tMinC < 0` uplift fallback is nested under `if (winterActive && headAfterFox > 0)` with `winterActive = !isPastureGrowingSeason(cropYearDay)` (`:1005`), so a freeze during the growing season gets no uplift. **Fix:** move the freezing-day uplift branch outside the `winterActive` guard. **Positive regression:** a growing-season night at −3 °C raises ration demand. **Negative regression:** a temperate growing-season day leaves demand at baseline.
 
-## H2 — Regime-blind herd status (OPEN)
+### F4 — Low [S] Wind-chill shelter factors are duplicated literals
+`livestock-tick.ts:203-216` hard-codes barn/shelter/windbreak cold-cut factors, duplicating `shelterThermalRelief(...).coldFactor` (`livestock-ration.ts:963-1004`). They agree today but are two authorities. **Fix:** call `shelterThermalRelief(herd.shelterKind).coldFactor` in `thermalReserveForHerd` instead of the inline switch. **Positive regression:** changing the shared table changes both the warning and the mortality math. **Negative regression:** an unsheltered herd uses the neutral factor in both.
 
-- **Evidence [source-verified]:** `foundation.ts:219-225` raw `dailyWeather`; tick `livestock.ts:377-386` and observation `observe-views.ts:2144` regime-aware.
-- **Fix:** shared `herdWeatherFor(state, context)`.
+### F5 — Low [S] Infinity cover-days sentinel lacks an unbounded flag
+`reserveCoverageDays` maps `Infinity` to `UNBOUNDED_DAYS_SENTINEL = 999` (`livestock-reserves.ts:350`); `reserveQualityReport` (`:344-345`) rounds it without an `unbounded` flag, so 999 can be read as a literal 999-day reserve. **Fix:** emit `unbounded: true` alongside the sentinel. **Positive regression:** a herd with no feed draw reports `coverageDays: 999, unbounded: true`. **Negative regression:** a finite reserve reports `unbounded: false`.
 
-## M3 — Bedding window mismatch (OPEN)
+## Resolved since the prior audit
 
-- **Evidence [source-verified]:** `foundation.ts:484,496` `<= 2`; `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:531,661`, `observe-views.ts:1933`).
-- **Fix:** import the constant and add a three-surface test.
+- **Former H2 — `get_herd_status` regime-blind:** RESOLVED. `tools/registry/foundation.ts:84,219,245` uses `weatherForStateRead` with the run seed/climate, matching the tick (`livestock.ts:377-386`) and observation (`observe-views.ts:2144`). [S]
+- **Former H1 (part) — heated-water input absent:** `grazing.ts:465-471` now has an optional `waterHeated` input; the tool-side default remains F1. [S]
 
-## M4 — Uplift season-gated (OPEN)
+## Verified working (not findings)
 
-- **Evidence [source-verified]:** `livestock-tick.ts:988-1033` nests the `tMinC < 0` fallback under `winterActive = !isPastureGrowingSeason(cropYearDay)` (`:984-988`).
-- **Fix:** move the fallback outside the guard.
-
-## M5 — Duplicated wind-cut factors (OPEN)
-
-- **Evidence [source-verified]:** `livestock-tick.ts:205-216` literals vs `shelterThermalRelief` cold factors (`livestock-ration.ts:963-1004`).
-- **Fix:** call the helper.
-
-## L6 — Sentinel unflagged (OPEN)
-
-- **Evidence [source-verified]:** `reserveCoverageDays` Infinity -> `UNBOUNDED_DAYS_SENTINEL = 999` (`livestock-reserves.ts:350`); `reserveQualityReport:344-345` omits an unbounded flag.
-- **Fix:** emit `unbounded: true`.
-
-## Now resolved
-
-**None.** The verified-correct set holds: `RUMINANT_COLD_UPLIFT`, `MONOGASTRIC_COLD_UPLIFT`, `winterRationForHousing`, `WINTER_BEDDING_MULTIPLIER` in `grazing.ts`; `coldStressIndex`/`stressIsDangerous` in `livestock-depth.ts`; `reserveCoverageDays`/`dailyMortality` in `livestock-reserves.ts`; `thermalReserveForHerd` is private at `livestock-tick.ts:182` (public-citation caveat). `get_winter_ration`, `move_herd`, `manage_water_ops` are registered tools.
-
-## Fix order
-
-1. H1 + H2, 2. M3 + M4, 3. M5 + L6.
+`RUMINANT_COLD_UPLIFT`/`MONOGASTRIC_COLD_UPLIFT`/`WINTER_BEDDING_MULTIPLIER` (`grazing.ts`), `winterRationForHousing`, `coldStressIndex`/`stressIsDangerous` (`livestock-depth.ts`), `reserveCoverageDays`/`dailyMortality` (`livestock-reserves.ts`) and `normalizeCalibratedSpeciesId` (`calibrated-livestock.ts`) are live; `get_winter_ration`/`move_herd`/`manage_water_ops` are registered. No runtime probe or artifact regeneration.

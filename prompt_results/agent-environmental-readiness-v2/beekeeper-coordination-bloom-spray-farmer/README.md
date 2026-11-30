@@ -1,8 +1,8 @@
-# Beekeeper-coordination-bloom-spray farmer — audit index (current-source re-run)
+# Beekeeper-coordination-bloom-spray farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 ## Scope and evidence basis
 
-Re-run of prompt 36 against current source at HEAD `b170effb`. Narrow lens: spraying blooming crops beside hives poisons colonies and docks standing, and coordination should change the outcome; does it work end-to-end through the public tool surface over a fixed-seed 365-day season (`--seed 1`)? Crop/sprayer tech trees are in scope only as bee hazards.
+Renewed 2026-11-30 by current-source trace for prompt 36. Narrow lens and scope are unchanged from the prompt. No live model provider invoked; fixed seed `--seed 1` is the persona's planning seed.
 
 **Evidence labels**
 
@@ -12,7 +12,7 @@ Re-run of prompt 36 against current source at HEAD `b170effb`. Narrow lens: spra
 
 ## Verdict
 
-**WORKS WITH GEOMETRY/GRADATION GAPS.** The core loop is live and consequential: `pollinatorAllowed`/`driftOffTarget` are enforced, `spray_adjacent`/siting drift exposure damages colonies, `beekeeperFallout` docks standing and pollination fees, and `notifyPollinators` genuinely changes exposure/fee/standing through a persisted notice (the old "notice-only no-op" framing no longer reproduces). Remaining findings concern label-vs-geometry drift, a flat (boolean) bee-hazard factor, and over-broad notice protection.
+**Renewed 2026-11-30: profitable coordination lens, persisted notice with real damage suppression and live colony passing are resolved. 4 findings remain (2 Medium, 2 Low): adjacency label vs geometry, boolean bee-hazard factor, undiscoverable sprayer prerequisite, field-wide notice protection.**
 
 **Current open finding count: 4** (2 MEDIUM, 2 LOW). Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
 

@@ -23,3 +23,7 @@
 - **Settled/durable:** trial cost posts once; duplicate ids guarded; persisted result survives ticks.
 - **Repeatable/economical:** a second trial works; using an estimate inside one season is impossible by the arithmetic above (F08-01).
 - **Finding links:** F08-01, F08-03.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/strip-trials.ts#stripTrialAlerts`, `src/farmbench/engine/strip-trials.ts#stripTrialYearReady`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`. Historical stage analysis above is retained; no runtime probe was run.

@@ -19,3 +19,7 @@ Now fixed: **M-01** (`observe-alerts.ts:2310-2311`), **M-02** (`manure-invariant
 Anchors: `waste-system.ts#advanceWasteNightTick`, `#wasteInspectionOutcome`, `#pollutionLiabilityCents`; `automation.ts:320-327`; `livestock-husbandry.ts#advanceDisposalCompounding`.
 
 Persona: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — M-09 resolved; M-10 disposal compounding gated to realism_v1**. Current authority/authorities: `manure-management.ts#mmpCadenceStatus`, `manureManagementStatus`, `MMP_RECORD_RETENTION_YEARS`. No dispatcher probe, live provider, `bun test` or full suite was run.

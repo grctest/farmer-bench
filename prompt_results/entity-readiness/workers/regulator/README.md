@@ -1,6 +1,6 @@
-# Regulator counterparty — agentic readiness (source-first re-audit)
+# Regulator counterparty — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** Technical support: partial (regulator standing now prices every buyer, but the one-hit-per-day suppression seam is unreachable and there is no regulator status slice). Economic viability: not verifiable from source alone.
+**Overall verdict: Fully functional.** Core gap now: no source-level defect remains; economic viability is not runtime-probed (no authorized fixed-seed run).
 
 ## Recorded context
 
@@ -38,3 +38,20 @@
 - **Identity/catalog** [source-verified] — `COUNTERPARTY.regulator` pre-seeded by `createReputationState`.
 
 See `findings-and-fixes.md` and `verification.md`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Fully functional**. Core gap: no source-level defect remains; economic viability is not runtime-probed (no authorized fixed-seed run).
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- None at source level; verdict-level economic viability is not runtime-proven.
+
+Resolved since the prior audit:
+
+- `R-01` — **Resolved:** `adjustReputation` (`reputation.ts:205-232`) now strips the `violation: ` prefix into `bareReason` (`:219-221`) and matches the bare `kind` before the same-day suppression (`:223-230`)
+- `R-02` — **Resolved:** `regulatorStandingView` (`reputation.ts:434`) is published as `regulatorStanding` at `observe-views.ts:3504`; `REPUTATION_TRUSTED_MIN_SCORE` is the published threshold; `pollutionRiderPremiumCents`/`POLLUTION_RIDER_PREMIUM_RATE` (`waste-system.ts:662-669`) are the exported liability authorities
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

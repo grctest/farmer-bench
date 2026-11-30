@@ -16,6 +16,7 @@ import {
   uniqueNoticeId,
 } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
+import { balerCalibrationLossPct, calibrationOverdue } from './calibration.ts';
 import type { SimClock } from './clock.ts';
 import { harvestQualityOverlay } from './crop-quality.ts';
 import { isEventActive } from './events.ts';
@@ -971,6 +972,19 @@ export function applyForageWorkOrderCompletion(
   const storageId = isForageStorageId(effectData.storageId ?? '')
     ? (effectData.storageId as ForageStorageId)
     : 'barn';
+  const baler = state.machinery.machines.find(
+    (machine) => machine.machineId === order.machineId,
+  );
+  const balerOverdue =
+    baler !== undefined &&
+    calibrationOverdue(
+      'baler',
+      baler.calibrationDays?.['baler'],
+      clock.yearIndex * 365 + clock.day,
+    );
+  const baleQualityFactor =
+    forageBaleQualityFactor(quality) *
+    (1 - balerCalibrationLossPct(balerOverdue) / 100);
   const baled = baleForage(
     state,
     order.fieldId,
@@ -978,7 +992,7 @@ export function applyForageWorkOrderCompletion(
     storageId,
     clock,
     seed,
-    forageBaleQualityFactor(quality),
+    baleQualityFactor,
   );
   if (!baled.ok) {
     // A failed bale must never look like a complete zero-lot order.

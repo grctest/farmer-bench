@@ -35,3 +35,7 @@ None open (some readouts indirect rather than pre-commit numbers). See `findings
 - Positive: observation shows a driver missing CDL beyond 150 miles and names `manage_workforce certify`.
 - Negative: qualified driver with fuel reserve shows no blocked-haul alert.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

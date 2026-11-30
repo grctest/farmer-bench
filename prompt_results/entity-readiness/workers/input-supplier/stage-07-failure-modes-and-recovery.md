@@ -32,3 +32,7 @@ Positive: a stock-out and a replayed settlement leave cash/score unchanged. Nega
 ## Audit frame
 
 Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `PESTICIDE_STORAGE_CENTS_PER_L`, `STORAGE_EFFICACY_HALF_LIFE_DAYS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

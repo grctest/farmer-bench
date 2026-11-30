@@ -13,3 +13,7 @@
 **Trace:** weather → `advanceAllZones` → per-zone `gddAccrued` vs target → `isZoneMature` → `flowering` → cut gate. The GDD clock is Celsius and live, but flower zones use an uncalibrated fallback.
 
 **Findings:** [F-07](../findings-and-fixes.md), [F-11](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `crop-zones.ts#zoneStandPlanterParity / #harvestZone`, `realism/zone-nav.ts#zoneCropValues`. No dispatcher probe, live provider, `bun test` or full suite was run.

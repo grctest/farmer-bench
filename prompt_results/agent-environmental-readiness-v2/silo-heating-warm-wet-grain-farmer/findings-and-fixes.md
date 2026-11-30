@@ -1,43 +1,44 @@
-# Findings and fixes — silo-heating warm-wet-grain farmer
+# Findings and fixes — silo-heating-warm-wet-grain-farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Source-first v2 re-audit against the **current** tree. Labels: **[source-verified]** = direct current-source read; **[runtime-probed]** = Node 26 type-stripping probe on current source; **[committed-artifact]** = checked-in reference/runner config. No live provider; no source, `lat.md/`, prompt or golden changes. Every suspected gap was re-checked; items that no longer reproduce are in "Now resolved".
+Renewed against current `src/` on 2026-11-30; the existing result folder was read for historical leads only. Evidence labels: **source-verified** (direct current-source reads), **committed-artifact** (checked-in runner/lens/baseline config). No live model provider, no full test suite and no `bun test` were run this pass; source-verified and committed-artifact claims only. Prior runtime probes were not repeated.
 
-## Summary table
+## Still open (3)
 
-| ID | Severity | Finding | Status | Stages |
-|---|---|---|---|---|
-| S-01 | High | Observation heating flag uses the grain gate for oilseed; notice/loss can disagree | OPEN | 1,2,3 |
-| S-02 | Medium | `silo_heating` event is a proposal only, never rolled | OPEN | 2,4,5 |
-| S-03 | Medium | No published fixed-seed counterfactual for this lens | OPEN | 5 |
-| S-04 | Medium | Night heating predicate hard-codes 25 °C instead of seeded ambient warmth | OPEN | 1,3 |
+### High — Observation readout uses grain gate for oilseed [source-verified]
+The observation silo-heating flag is computed with the grain thresholds rather than storage-logistics.ts#SILO_HEATING_OILSEED_THRESHOLDS (:608), while the loss predicate now uses the oilseed gate; an oilseed lot can be reported safe but still lose bushels at Night (or vice versa).
 
-## S-01 — High — Notice/loss disagreement (OPEN)
+**Fix:** Have the observation path call siloHeatingRiskLots (which already selects the oilseed gate) instead of the grain-only predicate, so notice and loss cannot disagree.
 
-- **Evidence [source-verified]:** `grainStorageRiskReadout` calls `siloHeatingRisk(moisturePct, grainTemperatureC, hours)` with no oilseed flag (`drying.ts:945-947`); `market-system.ts:411-416` and `storage-logistics.ts:650-655` pass it.
-- **Evidence [runtime-probed]:** oilseed lot 16% / 16 °C / 13 h → readout `{siloHeatingRisk:false, status:'wet_holding'}` while `siloHeatingRisk(..., true)` = `true`.
-- **Fix:** add an `oilseed` parameter derived from `handlingClass` to `grainStorageRiskReadout` and `preSaleStorageRiskView`, and publish the active gate.
+**Positive regression:** A warm wet oilseed lot is flagged in status and charged the same night.
 
-## S-02 — Medium — Event never rolls (OPEN)
+**Negative regression:** A cool dry oilseed lot is neither flagged nor charged; a forged lot-type label is ignored.
 
-- **Evidence [source-verified]:** only `SILO_HEATING_EVENT_PROPOSAL` (`storage-logistics.ts:660-697`) contains `silo_heating`; `events.ts` and the events catalog have no row or roll rule.
-- **Fix:** implement a lot-gated event using `siloHeatingRiskLots` and shared threshold constants.
+### High — Night predicate hardcodes 25 C [source-verified]
+The silo_heating event gate is documented as firing only when siloHeatingRiskLots(inventory, 25) is non-empty (storage-logistics.ts:699), so the Night roll uses a fixed 25 C rather than the lot's persisted temperature or the seeded ambient warmth.
 
-## S-03 — Medium — No counterfactual (OPEN)
+**Fix:** Replace the literal 25 with the persisted lot temperature/derived ambient gate used by siloHeatingRisk (:905) so the event roll matches the loss predicate.
 
-- **Evidence [source-verified]:** none of the 134 registered lens ids matches this prompt; `lensCounterfactualSpec` throws on unknown ids (`lifecycle-drivers-environmental.ts:1750-1757`).
-- **Fix:** paired careful/control (aerated vs warm-wet) seed-1 spec with NAV/cash ordering assertion.
+**Positive regression:** A lot above its threshold temperature rolls the event and takes the loss at seed 1.
 
-## S-04 — Medium — Hard-coded grain temperature (OPEN)
+**Negative regression:** A lot below threshold never rolls; the gate and the loss predicate use one shared value.
 
-- **Evidence [source-verified]:** `const PROVISIONAL_WARM_GRAIN_TEMP_C = 25` inside the Night pass (`market-system.ts:342`), also the readout default (`observe-views-slices.ts:102,154`).
-- **Fix:** derive from `state.climate`/field weather at the settlement day.
+### Low — No paired aerated counterfactual lens [source-verified]
+No silo-heating-warm-wet-grain-farmer lens exists in the runner drivers/baseline artifact, so the bushel advantage of aeration/drying over a warm wet bin is unproven at season level.
 
-## Now resolved (verified in current source)
+**Fix:** Add a paired cropLens comparing aerated/dried bins against warm wet bins at the same seed, asserting bushel and NAV delta.
 
-- **"Notice-only loss" suspicion:** resolved — `siloHeatingLossBu` is debited once per night and flows to quantity/value/grade (`market-system.ts:426-469`).
-- **"Lower oilseed threshold missing":** resolved in the loss predicate (`SILO_HEATING_OILSEED_THRESHOLDS`, `market-system.ts:415`); the remaining defect is only in the readout (S-01).
-- **"Heating flag not in the alert":** resolved — published with enabling tool (`observe-views-slices.ts:190-195`, `observe-alerts.ts:2253`).
+**Positive regression:** The aerated arm loses no bushels and nets more than the warm wet arm.
 
-## Recommended fix order
+**Negative regression:** The warm wet arm takes the Night loss once; lens id drift fails loudly.
 
-1. S-01 (single predicate), 2. S-04 (seeded temperature), 3. S-02 (event roll), 4. S-03 (counterfactual).
+## Resolved since the prior audit
+
+- **Notice-only loss, oilseed threshold in loss predicate, alert publication — RESOLVED.** storage-logistics.ts#siloHeatingRiskLots (:645) selects SILO_HEATING_OILSEED_THRESHOLDS (:608) and market-system.ts:456 applies siloHeatingLossBu; the silo_heating alert is published in observe-alerts.ts. **[source-verified]**
+
+## Evidence chain / working mechanics (not findings)
+
+- storage-logistics.ts#siloHeatingRiskLots (:645), #SILO_HEATING_OILSEED_THRESHOLDS (:608), #siloHeatingLossBu **[source-verified]**
+- drying.ts#siloHeatingRisk alias (:905); market-system.ts:456 (loss applied), drying.ts#MAX_DRYING_AIR_TEMP_C (:1036) **[source-verified]**
+- finance-system.ts#INVENTORY_CARRY_MAX_CENTS_PER_NIGHT (:66); lender.ts#hasWarehouseReceipt (:151) **[source-verified]**
+- observe-alerts.ts (silo_heating alert, event gate comment storage-logistics.ts:699) **[source-verified]**
+

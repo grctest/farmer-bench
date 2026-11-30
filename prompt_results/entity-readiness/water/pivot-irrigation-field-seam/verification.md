@@ -27,3 +27,9 @@ Re-audited 2026-11-28 at HEAD `b170effb` (prior pack: `b22a8a34`). All claims ar
 ## Evidence classes / not probed
 
 `source-verified` for every symbol above; `committed-artifact` for root baseline and prompt history; `historical` for prior finding IDs and the stale 'no live caller' premise; **`runtime-probed`: none**. No dispatcher run, `bun test`, check chain or model provider. Source arithmetic cannot establish dispatcher success or per-seam profitability.
+
+## Renewal verification
+
+Renewal date 2026-11-30. Verified by direct `grep`/read of current `src/farmbench/**` for the exact symbols cited in the prompt "Current implementation notes (post-remediation)" and in the stage renewal paragraphs; the `lat.md/` implementation map was used only for orientation. No live model provider, dispatcher probe, `bun test`, check chain or full test suite was run, so nothing here is runtime-probed. Prior artifacts remain labelled committed-artifact/historical.
+
+Exact source reads used (direct `src/farmbench/**` reads, this renewal): `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`, `water-rights.ts#checkIrrigationFeasibility / #pipeBurstIrrigationGate`, `community.ts#waterSetbackGate`.

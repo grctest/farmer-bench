@@ -25,3 +25,7 @@
 ## Fix / next step
 
 None required. Do not credit `extendedSystems.power.availabilityFactor` — it has no producer.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `infrastructure-service.ts#fieldInfrastructureServiceFactor`, `applyInfrastructureServiceDerates`. `waterSystemStatus` reads the live pump derate. No dispatcher probe, live provider, `bun test` or full suite was run.

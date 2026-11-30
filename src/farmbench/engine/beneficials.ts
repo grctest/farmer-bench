@@ -63,7 +63,7 @@ export type BeneficialId = keyof typeof BENEFICIAL_PROFILES;
 export const MAX_BENEFICIAL_RELEASES_PER_FIELD = 6;
 
 /** Lower bound on pest pressure from beneficials alone. */
-const MIN_SUPPRESSION = 0.4;
+export const MIN_SUPPRESSION = 0.4;
 
 /** Canonical inventory product id for a purchasable beneficial input lot.
  * Purpose: ties an insect release to a persisted, decremented input lot.

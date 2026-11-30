@@ -20,3 +20,7 @@ Make thresholds reachable, add the steering tool, then run a real steer-vs-contr
 ## Previously reported — now resolved / partial
 
 `floweringHeatYieldFactor` applied at flowering with heat-kill (`agronomy.ts:1281-1307,1386-1397`) [S]; `shatterLossFactor` at settlement and calibrated soybean curve [S]; predicted flowering day published [S]; NEW crop→rule-stage mapping resolves the stale F-04 stage mismatch [S]; NEW `get_field_harvest_outlook` partially addresses F-05 perception [S].
+
+## Renewal (current source)
+
+Stage remains only partially functional: `lifecycle-drivers-environmental.ts:758-761` still uses `cropLens(..., 160, 60, ['protected-bloom','heat-shattered'])`, injecting yield rather than pricing a planting steer (F2), and the grain heat cutoff is unreachable on the audited seeds (F1). No profitable reference seed is published.

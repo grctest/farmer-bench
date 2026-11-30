@@ -17,3 +17,7 @@ Downwind distance and bearing must drive a continuous neighbour exposure and com
 ## How to fix
 
 Share one centroid; publish computed factors beside the risk.
+
+## Renewal (current source)
+
+Stage is functionally live: `driftComplaintRisk` (`community.ts:571-609`) is continuous in wind, distance and bearing and published by `get_drift_risk`. The residual is the split centroid (F3) and hidden setback/deposition factors, not the risk math.

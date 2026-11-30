@@ -1,59 +1,25 @@
-# Findings and fixes — frost-chain farmer (current re-run)
+# Findings and fixes — frost-chain farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-audit against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[R] runtime-probed** (Node 26 type-stripping), **[A] committed-artifact**. No live provider; no source/`lat.md/`/golden/reference changes.
+Severity-ranked against current `src/`. Evidence: **[S]** source-verified, **[A]** committed-artifact. No live provider, full suite or `bun test` run; no source/test/lat.md edits. Scope: full frost chain — kill, grade, arming, capacity, buffer.
 
-## Verdict
+## Current findings
 
-Seven stale findings re-verified; all seven still reproduce (C-01 is partial only in that a public arming tool now exists for catalog frost events, but causal kill remains weather-driven). The kill/grade/arming/buffer helpers are real; the chain is dormant on the default seed, and its wiring has four concrete gaps.
+### F1 — Critical [S][A] Frost kill is dormant on the audit seed
+`frostKillFactor`/`gradedFrostFactor` (`timing-curves.ts:242-257`, `agronomy.ts:1308-1331`) are real and mutate stands to `failed` with `deathCause:'frost'`, but the fixed audit seed produces no frost event and no growing-season night cold enough to trigger the factor. `arm_disaster_campaign(eventId:'frost')` stages a catalog event publicly, but causal kill still reads local temperature, not the event flag. **Fix:** inject a cold night inside the growing window on the audit seed or couple the armed event's temperature band into `weatherForRunDay`. **Positive regression:** the seeded year kills a tender stand with `deathCause:'frost'` before harvest. **Negative regression:** a hardy stand under the same night survives with reduced quality.
 
-## Summary table
+### F2 — High [S][A] Profit lens injects yield rather than pricing frost arming
+`lensCounterfactuals['frost-chain-farmer']` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:770-773`) is `cropLens(..., 160, 55, ['frost-free','frosted'])`, pricing an injected 160 vs 55 bu/ac; the published seeds in `docs/reference/scripted-year-baseline.json` are unprofitable. **Fix:** real armed-vs-unarmed driver with a cold-night injection, a published NAV band and a profitable seed. **Positive regression:** armed arm NAV > unarmed arm NAV under an identical seeded frost night. **Negative regression:** two arms with equal protection return equal NAV.
 
-| ID | Severity | Finding | Status | Evidence |
-|---|---|---|---|---|
-| C-01 | Critical→partial | Frost unreachable on audit seed | PARTIAL | [R][S] |
-| C-02 | High | Arming has no forecast lead time | OPEN | [S] |
-| C-03 | High | Harvest gate ignores the buffer | OPEN | [S] |
-| C-04 | High | No protection capacity bound | OPEN | [S] |
-| C-07 | High | Proxy profit | OPEN | [A][S] |
-| C-05 | Medium-High | Inconsistent tender/hardiness tables | OPEN | [S] |
-| C-06 | Medium | Grade haircut only | OPEN | [S] |
+### F3 — Medium [S] Frost grade is a value haircut, not a visible grade band
+`frostQualityRisk` multiplies lot value (`crop-completion.ts:2116-2120,2167`) while grade still derives from moisture/test weight (`:2230-2244`), and `frostDamagePct` is absent from the harvest report, so an agent cannot attribute a downgrade to frost. **Fix:** add a frost grade band driven by `frostDamagePct` and publish the applied factor pre/post settlement. **Positive regression:** a frost-bitten lot receives a lower grade band and reports the factor. **Negative regression:** a frost-free lot keeps its moisture-derived grade with factor 1.
 
-### C-01 — Partial: frost unreachable
-[R] 0 frost event rolls on seed 1 (catalog p=0.18); days 130–275 never reach −2.2 °C (first at day 276). [S] `arm_disaster_campaign(eventId:'frost')` stages a catalog event publicly (`tools/registry/events.ts:228-262`), but `frostKillFactor`/`gradedFrostFactor` are driven by local temperature (`agronomy.ts:1308-1331`), not the event flag.
-**Fix:** inject a cold night inside the growing window or couple the armed event to weather.
+## Resolved since the prior audit
 
-### C-02 — No forecast lead time
-`armFrostProtection` reads `dailyWeather(seed, day).tMinC` (`water-operations.ts:218`) and sets `targetDay = clock.day` (`:301`); resolution reads same-day weather (`:343`). [S]
-**Fix:** accept `targetDay`/`forecastMinC`; arm for the next night; resolve against the target night.
+- **Former C-03 — harvest gate ignored the structural buffer:** RESOLVED. `tools/registry-work-order-harvest.ts:461-466` and `registry-work-orders.ts:483-487` both pass `protectedBufferC: frostBufferC(field)` into `frostHarvestGate`; `frostHarvestGateForField` (`water-operations.ts`) packages the same buffer. The prompt's retained Critical caveat is no longer reproducible. [S]
+- **Former C-04 — no protection capacity bound:** RESOLVED. `MAX_FROST_ARMS_PER_NIGHT = 4` (`water-operations.ts:51`) is enforced with a capacity code at `:329-337,373`. [S]
+- **Former C-02 — no forecast lead time:** RESOLVED. `armFrostProtection` accepts `targetDay`/`forecastMinC` (`water-operations.ts:286-320`) and resolves against the target night. [S]
+- **Former C-05 — three inconsistent tender/hardiness tables:** RESOLVED. `FROST_CROP_HARDINESS_C` (`water-rights.ts:865`) is exported and `PLANTING_FROST_HARDINESS_C` (`:887-888`) aliases it, with `MAX_FIELD_SETBACK_M` (`:1075`) bounding setback. [S]
 
-### C-03 — Harvest ignores buffer
-`frostHarvestGate` accepts `protectedBufferC` (`weather.ts:1221,1235`), but `tools/registry-work-order-harvest.ts:442` and `tools/registry-work-orders.ts:449` omit it. [S]
-**Fix:** pass `frostBufferC(field)` at both call sites.
+## Verified working (not findings)
 
-### C-04 — No capacity bound
-No `MAX_FROST_ARMS` in `src/`; `armFrostProtection` checks only duplicate/cash (`water-operations.ts:282-294`). [S]
-**Fix:** per-night capacity with `CAPACITY_EXCEEDED` and an observation field.
-
-### C-07 — Proxy profit
-`cropLens('frost-chain-farmer', …, 160, 55, …)` (`lifecycle-drivers-environmental.ts:770-773`); artifact delta 1,680,000; seeds `profitable:false`. [A][S]
-**Fix:** real armed-vs-unarmed driver and profitable seed.
-
-### C-05 — Inconsistent tables
-`water-rights.ts:866-874` (7 tender crops), private `weather.ts:46` (5), `agronomy.ts:211 hardinessThresholdC` (third scheme). [S]
-**Fix:** one exported tender/hardiness table consumed everywhere.
-
-### C-06 — Grade haircut only
-`frostQualityRisk` multiplies value (`crop-completion.ts:2116-2120,2167`); grade from moisture/test weight (`:2230-2244`); no `frostDamagePct` in report. [S]
-**Fix:** frost grade band + factor reporting.
-
-## Previously reported — now resolved (verified)
-
-Frost survival persisted and not overwritten by weaker guards (`water-operations.ts:333-343`) [S]; harvest override risk priced (`crop-completion.ts:2116-2168`) [S]; planting gate applies structural buffer (`registry-work-order-planting.ts:1181-1182`) [S]; three bounded structure buffers (`protected-cultivation.ts:83-104`) [S].
-
-## Confirmed working (not findings)
-
-`frostKillFactor`/`gradedFrostFactor` mutate stands to `failed` with `deathCause:'frost'` [S]; `armFrostProtection` posts cost and rejects duplicates/insufficient funds [S]; `advanceWaterOpsNight` resolves guards without weakening [S]; `get_extreme_outlook`/`arm_disaster_campaign` give event perception and reachability [S].
-
-## Recommended fix order
-
-C-01 → C-02/C-03/C-04 → C-05/C-06 → C-07.
+Frost survival persists and is not weakened by later guards (`water-operations.ts:333-343`); harvest override risk is priced (`crop-completion.ts:2116-2168`); the planting gate applies the structural buffer (`registry-work-order-planting.ts:1181-1182`); `protected-cultivation.ts:83-104` publishes three bounded structure buffers; `get_extreme_outlook`/`arm_disaster_campaign` give event perception and reachability. No runtime probe or artifact regeneration.

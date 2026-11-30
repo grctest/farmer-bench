@@ -46,3 +46,7 @@ Feed beyond budget and assert a specific warning (currently fails per F19-02); s
 ## Evidence caveat
 
 Source-only at `b170effb`; no dispatcher run; terminal state/invariants/combined profitability **not runtime-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`, `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents`, `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`. Historical stage analysis above is retained; no runtime probe was run.

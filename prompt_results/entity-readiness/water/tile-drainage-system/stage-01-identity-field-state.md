@@ -13,3 +13,7 @@
 | Repeatable | PASS | reader is idempotent |
 
 **Trace:** `TOOL_REGISTRY` → `get_drainage_status` → `effectiveDrainageCoefficientMmPerDay` (`tile-drainage.ts:178`) → `assertFieldDrainage`/`validateTileSystem` → field status; no ledger write. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `catalog/water.ts#selectWaterSource`, `tools/registry/water.ts#buy_water_right`. No dispatcher probe, live provider, `bun test` or full suite was run.

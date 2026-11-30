@@ -16,3 +16,7 @@ Postharvest and processing lines are capital-posted, unique, capacity-bounded, a
 **Trace:** `build_postharvest_line`/`build_processing_line` → invokeTool → line record + capital ledger → NAV → observation. Guard paths (duplicate id, over-capacity, insufficient cash) reject non-destructively.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `getLotProvenance`, `processValueAddedBatch` (`packaged` arg now passed), `PROCESSING_LINES`, `finishedGoodPriceCentsPerKg`. Historical stage analysis above is retained.

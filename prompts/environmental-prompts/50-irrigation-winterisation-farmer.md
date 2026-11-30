@@ -46,3 +46,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/irrigation-winterisation-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor`, `src/farmbench/engine/weather.ts#dailyWeather`, `src/farmbench/engine/weather.ts#weatherYearFor`.
+- Relevant changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/agronomy-field-weather.ts`, `src/farmbench/tools/registry/water-operations.ts`.
+- Resolved since the matching audit: stale profitability prose and untyped `burstUntilDay` are resolved; deterministic Night burst and priced close-out remain.
+- Remaining high-priority caveat: [Medium] `servicePivot` still does not winterise and no paired priced lens exists.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/irrigation-winterisation-farmer/findings-and-fixes.md`.

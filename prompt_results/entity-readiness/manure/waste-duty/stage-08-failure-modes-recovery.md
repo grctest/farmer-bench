@@ -15,3 +15,7 @@ Verdict: **Partially functional**. All evidence **source-verified** against curr
 Findings: **M-10** (Medium), **M-06** (Low). Anchors: `waste-system.ts#advanceWasteNightTick`, `#pollutionLiabilityCents`; `livestock-husbandry.ts#advanceDisposalCompounding`.
 
 Persona: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `observe-alerts.ts#noticeEnablingTool`, `repair / status path`. No dispatcher probe, live provider, `bun test` or full suite was run.

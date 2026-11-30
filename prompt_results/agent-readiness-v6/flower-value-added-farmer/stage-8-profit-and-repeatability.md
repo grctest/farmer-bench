@@ -15,3 +15,7 @@ A second batch/sale cycle and year rollover are mechanically supported; profitab
 **Trace:** repeated batch → sale → Night spoilage → ledger/NAV → invariants. Technical support **partial** (VA-04, VA-06, AUD-02 open). Economic viability **not verifiable** from source and reported separately.
 
 **Verdict: partial (technical); economic verdict not verifiable.**
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `getLotProvenance`, `processValueAddedBatch` (`packaged` arg now passed), `PROCESSING_LINES`, `finishedGoodPriceCentsPerKg`. Historical stage analysis above is retained.

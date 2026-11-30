@@ -1,46 +1,31 @@
-# Entity-readiness audit index — Biogas digester (`energy/biogas-digester`)
+# Audit index — Biogas digester (renewed 2026-11-30)
 
-**Overall verdict: Fully functional (technical support). Economic viability: Not established.**
+**Overall verdict: Fully functional.** Technical support: Decommission-discharge, observation, caller-price, result codes and once-per-year settlement all resolved. Economic result: Economic viability not established; no runtime provider run.
 
-- **Technical support:** The digester is a gated, once-per-year capital asset with a real byproduct: 100-head gate, 2,000,000¢ capital, 1,000,000¢ flat cash, a 10 kg/head digestate lot at 2¢/kg consumed into soil state, state-derived NAV, status disclosure and once-only guards. All seven gates pass on current source; the one remaining finding is a Low scope/documentation note (no digester decommission liability).
-- **Economics:** 2,000,000¢ capital, 1,000,000¢/yr flat revenue and digestate value are **source-verified** constants; year-one cash before operating costs is source-derived but no fixed-seed 365-day run was probed, so profitability is not claimed.
-- **Audit record:** seed `not executed (source-only)`; ruleset `standard`; opening scenario `100+ head herd builds one digester and settles one year`; horizon `365 days plus a second year (not run)`.
-- **Evidence policy:** **source-verified** by direct reads of current `src/` and non-test `lat.md/`; **runtime-probed** none; prior pack is **committed-artifact / historical**. No source, test, catalog, config, prompt or `lat.md/` file was modified.
+**Core gap:** Only a Low decommission-liability scope note remains; no High or Critical finding is open.
 
-## Findings summary
+**Renewal note.** Source-only renewal on 2026-11-30 against current `src/farmbench`. Evidence labels: **source-verified** (direct current-source read), **committed-artifact** (prior dated report), **runtime-probed** (none), **historical** (superseded). No live provider, full suite or `bun test` was run.
 
-| ID | Severity | Status | Finding |
-| --- | --- | --- | --- |
-| F-BG-02 | Low | open | Digester retirement posts disposal proceeds but creates/settles no decommission liability |
+## Renewal (current source, 2026-11-30)
 
-## Now-fixed / resolved
+Current authoritative symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`, `src/farmbench/engine/diversified-enterprises.ts#DIGESTATE_HANDLING_COST_CENTS_PER_KG`.
 
-- **F-BG-01 (prior Medium) — `buildObservation` mislabeled the NAV delta as annual revenue: RESOLVED.** `observe-views.ts:793-795` now publishes `digesterAnnualRevenueCents: state.digesters?.[0]?.annualRevenueCents ?? DIGESTER_ANNUAL_REVENUE_CENTS` (the true 1,000,000¢ flat payment); the slice emitter condition at :788 still uses `digesterNavDeltaCents() > 0` as a trigger only. Source-verified.
-- **Prior "unregistered digestate codes / missing `digesterStatus` fields / missing digester invariants / single-sale-gate caller": RESOLVED.** Digester tools register once with complete schemas; `digesterStatus` publishes all required fields (`diversification.ts:565-601`); once-per-year guard is live (`diversified-enterprises.ts:1012-1014`); no caller amount reaches settlement. Source-verified.
+Verdict after renewal: **Fully functional**. Core-gap summary: Only a Low decommission-liability scope note remains; no High or Critical finding is open.
 
-## Stage index
+## Stages
 
-1. [Stage 01 — Identity and profile](stage-01-identity-profile.md)
-2. [Stage 02 — Build and head-count gate](stage-02-build-head-gate.md)
-3. [Stage 03 — Flat revenue and settlement](stage-03-flat-revenue-settlement.md)
-4. [Stage 04 — Digestate byproduct](stage-04-digestate-byproduct.md)
-5. [Stage 05 — NAV and decommission](stage-05-nav-decommission.md)
-6. [Stage 06 — Observation and alerts](stage-06-observation-alerts.md)
-7. [Stage 07 — Failure modes and recovery](stage-07-failure-modes-recovery.md)
-8. [Stage 08 — Profit, invariants and repeatability](stage-08-profit-invariants-repeatability.md)
+- [Stage 01 — Identity and profile — Biogas digester](stage-01-identity-profile.md)
+- [Stage 02 — Build and head-count gate — Biogas digester](stage-02-build-head-gate.md)
+- [Stage 03 — Flat revenue and settlement — Biogas digester](stage-03-flat-revenue-settlement.md)
+- [Stage 04 — Digestate byproduct — Biogas digester](stage-04-digestate-byproduct.md)
+- [Stage 05 — NAV and decommission — Biogas digester](stage-05-nav-decommission.md)
+- [Stage 06 — Observation and alerts — Biogas digester](stage-06-observation-alerts.md)
+- [Stage 07 — Failure modes and recovery — Biogas digester](stage-07-failure-modes-recovery.md)
+- [Stage 08 — Profit, invariants and repeatability — Biogas digester](stage-08-profit-invariants-repeatability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
+## Findings and verification
 
-## Results by gate
-
-| Gate | Result | Basis |
-| --- | --- | --- |
-| Exposed | Pass | four digester tools registered once, provider-visible |
-| Reachable | Pass | head, power, cash and single-build gates handler-side |
-| Executed | Pass | dispatcher → handler → engine; no work order required |
-| Effective | Pass | flat cash once/year; digestate lot consumed into soil |
-| Observable and recoverable | Pass | status complete; observation mislabel resolved (F-BG-01) |
-| Settled and durable | Pass | balanced postings, year stamp, condition-bound NAV |
-| Repeatable and economical | Technical pass / economics unmeasured | year stamp persists; no runtime season |
-
-The digester is a gated capital structure with a byproduct — not a field conversion or a waste strategy.
+- [Ranked open findings, resolved items and regression scenarios](findings-and-fixes.md)
+- [Source-read verification record](verification.md)

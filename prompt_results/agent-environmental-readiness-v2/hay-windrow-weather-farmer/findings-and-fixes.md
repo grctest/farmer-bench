@@ -1,40 +1,62 @@
-# Findings and fixes — hay-windrow-weather farmer (current-source re-run)
+# Findings and fixes — hay-windrow-weather-farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked, source-first. The cut/cure/bale loop was verified against current source, not a prior folder. Evidence: **[source-verified]**.
+Renewed against current `src/` on 2026-11-30; the existing result folder was read for historical leads only. Evidence labels: **source-verified** (direct current-source reads), **committed-artifact** (checked-in runner/lens/baseline config). No live model provider, no full test suite and no `bun test` were run this pass; source-verified and committed-artifact claims only. Prior runtime probes were not repeated.
 
-## Medium — exposed crop ids narrower than cuttable stands [source-verified]
+## Still open (5)
 
-`forage.ts#FORAGE_COMPATIBLE_STANDS:91-96` accepts `clover`, `vetch`, `cereal_rye` (and `cover_mix`), but `FORAGE_CROPS:51-74` defines only `alfalfa` and `cover_mix`, and the tool validates with `isForageCropId` (`tools/registry-work-order-forage.ts:56`). Such a stand can be completed by the engine (`cutForage`, `:319`) but cannot be scheduled through the public surface. The source comment now explains the restriction (only plantable ids), but the seam remains.
-**Fix:** add the compatible stand ids to `FORAGE_CROPS` with catalog-derived bands, or validate against `FORAGE_COMPATIBLE_STANDS` in the tool.
+### Medium — Exposed crop ids narrower than cuttable stands [source-verified]
+forage.ts#FORAGE_CROPS (:58) / isForageCropId expose alfalfa and cover_mix to tools while FORAGE_COMPATIBLE_STANDS also allows clover/vetch/cereal_rye to be cut, so an agent cannot legitimately cut some stands the engine accepts.
 
-## Medium — no dedicated forage counterfactual [source-verified]
+**Fix:** Expose the full FORAGE_COMPATIBLE_STAND set in forageToolEntries (:31) validation and in status, keeping FORAGE_CROPS as the storage catalog only.
 
-Neither the published environmental lenses nor the v6 persona specs in `runner/lifecycle-drivers-environmental.ts` include `hay-windrow-weather-farmer`; the only forage lens is `58-forage-seed-byproduct-farmer` (`:1429`). There is no paired dry-cut/wet-cut NAV or feed evidence.
-**Fix:** add a `lotLens` or scripted lane on hay lot value/feed cover with fixed-seed weather arms.
+**Positive regression:** An agent can cut a clover stand and bale a canonical hay lot at seed 1.
 
-## Low — cut moisture band is provisional for cover_mix [source-verified]
+**Negative regression:** A non-forage crop is still rejected; a forged crop label cannot mint a hay lot.
 
-`FORAGE_CROPS#cover_mix:71-75` uses hard-coded bands and the `cutForage` sensitivity `68 + (RH−70)×0.25` (`:354-356`) is an `estimate`/`low` figure, not catalog-derived (the comment flags M2-14/M2-20).
-**Fix:** source the baseline/sensitivity from `catalog/data/grain-handling.json` where a profile exists.
+### Medium — No dedicated forage counterfactual [source-verified]
+No hay-windrow-weather-farmer lens exists in the runner environmental drivers or baseline reference artifact, so the feed/cash/loss delta of waiting for a dry cut window is unproven at season level.
 
-## Low — over-dry hay not docked at baling [source-verified]
+**Fix:** Add a paired cropLens comparing a dry cut window against a rain-bound cut at the same seed, asserting feed/cash/loss and NAV delta.
 
-`baleForage:675-676` discounts only above-band moisture (`moistureFactor = 0.75` when above safe max); below-band hay gets factor 1, so over-drying below the band is free.
-**Fix:** add a below-band over-dry factor.
+**Positive regression:** The dry-window arm yields more feed value and less spoilage than the rained-on arm.
 
-## Low — combustion risk opaque in status [source-verified]
+**Negative regression:** The rained arm takes capped combustion/spoilage loss once; lens id drift fails loudly.
 
-`manage_forage status` shows `combustionRiskPct` (`tools/registry-work-order-forage.ts:150-159`) but not the expected nightly loss, so the agent cannot price holding a wet bale against the capped combustion settlement.
-**Fix:** add `expectedNightlyCombustionLossKg` to per-lot status.
+### Low — cover_mix cut moisture band is provisional [source-verified]
+The cut moisture band for cover_mix is provisional rather than calibrated, so the weather-derived moisture uses an approximate curve for that crop.
 
-## Non-findings (verified working)
+**Fix:** Calibrate the cover_mix band in forage.ts against the same weather inputs used by the other FORAGE_CROPS entries.
 
-Weather-derived cut moisture (`#cutForage`), real Night cure with rain/heat (`#advanceCuring` via `labor-system.ts`), state-derived storage spoilage and capped combustion with ledger settlement (`#advanceForageNight:408`), the wet-hay/severe-moisture refusal, capacity gate, canonical provenance `hay` lot and bounded `qualityFactor` (`#baleForage`), alerts (`#forageAlerts:1126`) and the exposed `manage_forage` tool are all live. Forged moisture/quality labels cannot enter these paths. **[source-verified]**
+**Positive regression:** A cover_mix cut after rain shows moisture comparable to alfalfa under identical weather.
 
-## Previously reported, now resolved
+**Negative regression:** A dry cut stays within the published band; no forged quality label enters the cut.
 
-None — all five formal findings still reproduce against current source.
+### Low — Over-dry hay not docked at baling [source-verified]
+baleForage computes moistureFactor but does not dock grade for over-dry hay, so excessive curing is not penalised at settlement.
 
-## Fix order
+**Fix:** Apply a bounded over-dry grade modifier in the bale path and carry it to the hay lot's settlement price.
 
-Tool/engine crop-id seam → forage counterfactual → catalog-derived cover_mix band → over-dry factor → combustion loss in status.
+**Positive regression:** Over-cured hay sells for less than optimally cured hay at the same seed.
+
+**Negative regression:** Optimal-moisture hay keeps full grade; no double dockage with the combustion term.
+
+### Low — Combustion risk opaque in status [source-verified]
+forageToolEntries (:31) shows a combustionRiskPct but not the expected bushel/loss consequence behind it, so the agent cannot weigh the risk before choosing a cut.
+
+**Fix:** Publish the expected loss together with combustionRiskPct in the per-lot status row.
+
+**Positive regression:** Status quantifies the loss the Night cure would charge for a wet windrow.
+
+**Negative regression:** Dry hay shows zero combustion risk; a forged label cannot change the published value.
+
+## Resolved since the prior audit
+
+- None. No previously-open finding was closed by the remediation wave; the open items above all reproduce against current source.
+
+## Evidence chain / working mechanics (not findings)
+
+- forage.ts#FORAGE_CROPS (:58), #advanceForageNight (:409), #applyForageWorkOrderCompletion, #forageAlerts (:1140) **[source-verified]**
+- forage-constants.ts#FORAGE_STORAGE; tools/registry-work-order-forage.ts#forageToolEntries (:31) **[source-verified]**
+- soil.ts#coverFractionForField; drying.ts#MAX_DRYING_AIR_TEMP_C (:1036); weather.ts#dailyWeather **[source-verified]**
+- labor-system.ts Night caller of advanceForageNight **[source-verified]**
+

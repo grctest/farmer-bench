@@ -22,3 +22,7 @@ Seed `7`, ruleset `standard`, opening `default crop farm with cash for informati
 - Fidelity is computed in `info-sensors.ts:161`, `info-subscriptions.ts:151`, `info-network.ts:398` and consumed by observation/advice (`observe.ts:2802-2808`, `quote.ts:71`).
 - `get_marketing_plan` (`info-economy.ts:1009`) returns only a plan + coherence evaluation; `submit_forecast` (`:1034-1039`) states forecasts never change farm physics; `get_forecast_calibration`/`get_trial_results` are readouts.
 - No public handler reads a fidelity multiplier to mutate a priced sale/input decision.
+
+## Renewal verification
+
+Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `record_marketing_plan` (coherence-only), `submit_forecast`, `publishedSensorNoiseMultiplier`, `settleStripTrialsNight`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.

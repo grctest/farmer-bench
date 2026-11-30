@@ -1,19 +1,14 @@
-# Findings and fixes — Lawyer (paid specialist) (re-run 2026-11-28)
+# Findings and fixes — Lawyer (paid specialist) (renewed analysis, 2026-11-30 current-source trace)
 
-**Verdict: Partially functional.** Contract-review verdict, fee and lag are live and now gate several sale outlets; naming, ready alerts, silent forfeiture on cancel and two un-gated outlets remain.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+Verdict: **Partially functional**. Technical support: Contract-review verdict is state-derived and persisted; standing reversal on cancellation is live. Economic result: No profitability claim; residual un-gated sale outlets remain.
 
-Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-| ID | Severity | Status | Finding |
-|---|---|---|---|
-| S-01 | Medium | OPEN | `request_consultation` is an alias, not a provider-visible schema entry |
-| S-03 | Medium | OPEN | Ready lawyer reply emits notice but no advisory alert naming the next tool |
-| S-04 | Medium | OPEN | Lawyer cancellation forfeits the fee silently with no receipt |
-| LAW-06 | Medium | OPEN | Blocked contract verdict is still omitted by spot and specialty sale outlets |
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/consultation.ts#contractReviewBlock`.
 
-## Findings in detail
+## Open findings
 
 ### S-01 — `request_consultation` is an alias, not a provider-visible schema entry (Medium, OPEN)
 
@@ -55,7 +50,8 @@ Severity: **Critical** (core-loop blocker, state corruption, harness crash or mo
 
 **Negative regression scenario.** A blocked verdict stops one channel while spot/specialty settle.
 
-## Now-fixed items (claimed gaps that no longer reproduce)
+
+## Resolved since the prior audit
 
 ### LAW-05 — Contract-review verdict bound to one outlet only — now multi-outlet — NOW-FIXED
 
@@ -68,3 +64,11 @@ This stale finding is no longer counted as an open gap; it is retained, separate
 **Evidence (source-verified).** `consultation.ts#cancelConsultation:1350-1384` (commit `54238115`) applies matching `-1` deltas for vet/agronomist+cropConsultant/nutritionist; the prior ratchet gap no longer reproduces.
 
 This stale finding is no longer counted as an open gap; it is retained, separately labeled, so the re-run is auditable.
+
+- **Resolved:** LAW-05 — `consultation.ts#contractReviewBlock` is consumed at `markets.ts` and `market-channels.ts`. Evidence: **source-verified**.
+- **Resolved:** S-02 — `cancelConsultation` reverses booking standing on cancellation. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: LAW-06 residual un-gated outlets and silent forfeiture on cancellation remain open. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

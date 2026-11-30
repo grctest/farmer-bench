@@ -19,7 +19,7 @@ import {
 } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { domainCapabilityMap } from './active-domains.ts';
-import { fieldMoaResistance } from './agronomy.ts';
+import { fieldMoaResistance, waterStressKyDiagnostics } from './agronomy.ts';
 import { fishPondStatus } from './animal-enterprises.ts';
 import {
   DEFAULT_HERBICIDE_CARRYOVER,
@@ -110,10 +110,16 @@ import {
   perennialBlockView,
 } from './perennial-blocks.ts';
 import {
+  leafWetnessHours,
+  PEST_PROFILES,
+  pestDegreeDayPressure,
+} from './pests.ts';
+import {
   type GradedLotState,
   POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
   POSTHARVEST_LINES,
 } from './postharvest.ts';
+import { layerProductionFactor, poultryFlockObservation } from './poultry.ts';
 import {
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
   FSA_ENROLMENT_DEADLINE_DAY,
@@ -130,6 +136,7 @@ import type {
   ObligationState,
   ScheduledItemState,
 } from './state/types.ts';
+import { stripTrialAlerts } from './strip-trials.ts';
 import { stateDerivedTaxPosition } from './tax.ts';
 import type { ValueAddedState } from './value-added-processing.ts';
 import { verificationFieldsFor } from './verification.ts';
@@ -1076,6 +1083,13 @@ export function environmentalReadinessAlerts(
           severity: 'medium',
           message: `${field.id} is in stage ${stand.waterStressKyStage} with ET deficit factor ${(stand.etDeficitFactor ?? 1).toFixed(2)}; check irrigation`,
           enablingTool: 'get_soil_report',
+          data: {
+            ky: waterStressKyDiagnostics({
+              cropId: stand.cropId,
+              stage: stand.stage,
+            }),
+            etDeficitFactor: stand.etDeficitFactor ?? null,
+          },
         });
       }
       // Lodging warning before commitment: a tangled standing crop will lose
@@ -1415,20 +1429,150 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
   return alerts;
 }
 
-/** Spoilage alert sourced only from an existing value-added seam. */
+/** Next-day infection-pressure forecast from the published pest profiles. */
+export function pestForecastAlerts(
+  state: FarmState,
+  seed: string | undefined,
+): AlertObservation[] {
+  if (seed === undefined) return [];
+  const targetDay = Math.min(365, state.clock.day + 1);
+  const alerts: AlertObservation[] = [];
+  for (const field of state.fields) {
+    const stand = field.cropStand;
+    if (stand === undefined) continue;
+    const point = forecastWeatherWithConfidence(
+      seed,
+      targetDay,
+      Math.max(1, targetDay - state.clock.day),
+      state.clock.day,
+      {
+        fieldId: field.id,
+        ...(state.climate === undefined ? {} : { climate: state.climate }),
+        yearIndex: state.clock.yearIndex,
+      },
+    ).point;
+    const wetness = leafWetnessHours({
+      precipMm: point.precipMm,
+      tMinC: point.tMinC,
+      tMaxC: point.tMaxC,
+      ...(point.relativeHumidityPct === undefined
+        ? {}
+        : { humidityPct: point.relativeHumidityPct }),
+    });
+    let best:
+      | {
+          readonly id: string;
+          readonly name: string;
+          readonly pressure: number;
+          readonly threshold: number;
+        }
+      | undefined;
+    for (const profile of Object.values(PEST_PROFILES)) {
+      if (!(profile.cropIds ?? []).includes(stand.cropId)) continue;
+      if (
+        stand.stage !== undefined &&
+        profile.susceptibleStages !== undefined &&
+        !profile.susceptibleStages.includes(stand.stage)
+      ) {
+        continue;
+      }
+      const meanC = (point.tMinC + point.tMaxC) / 2;
+      const degreeDays = Math.max(
+        0,
+        Math.min(profile.upperTempC, meanC) - profile.baseTempC,
+      );
+      const pressure = pestDegreeDayPressure({
+        profile,
+        degreeDays,
+        leafWetnessHours: wetness,
+      });
+      if (best === undefined || pressure > best.pressure) {
+        best = {
+          id: profile.id,
+          name: profile.name,
+          pressure,
+          threshold: profile.actionThreshold,
+        };
+      }
+    }
+    if (best === undefined || best.pressure <= best.threshold) continue;
+    alerts.push({
+      id: `pest:forecast:${field.id}:${best.id}`,
+      kind: 'event',
+      severity: best.pressure >= 0.6 ? 'high' : 'medium',
+      message: `${best.name} forecast pressure on ${field.id} is ${Math.round(best.pressure * 100)}% next day (threshold ${Math.round(best.threshold * 100)}%); scout_field before spraying`,
+      enablingTool: 'scout_field',
+      data: {
+        forecastPressure: Math.round(best.pressure * 1000) / 1000,
+        actionThreshold: best.threshold,
+        forecastDay: targetDay,
+      },
+    });
+  }
+  return alerts;
+}
+
+/** Days ahead of expiry that a value-added batch becomes an actionable sale. */
+export const VALUE_ADDED_PENDING_EXPIRY_DAYS = 7;
+
+/** Spoilage and pending-expiry alerts sourced only from an existing seam. */
 export function valueAddedAlerts(state: FarmState): AlertObservation[] {
   const valueAdded = state.extendedSystems?.valueAdded;
   if (valueAdded === undefined) return [];
-  const spoiled = valueAdded.batches.filter((batch) => batch.spoiled).length;
-  if (spoiled === 0) return [];
-  return [
-    {
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const shelfLife = (batch: (typeof valueAdded.batches)[number]) => {
+    const produced = batch.producedYearIndex * 365 + batch.producedDay;
+    return {
+      ageDays: Math.max(0, now - produced),
+      daysToExpiry: produced + batch.shelfLifeDays - now,
+    };
+  };
+  const spoiledBatches = valueAdded.batches.filter((batch) => batch.spoiled);
+  const pending = valueAdded.batches
+    .filter((batch) => !batch.spoiled)
+    .map((batch) => ({ batch, ...shelfLife(batch) }))
+    .filter(
+      (row) =>
+        row.daysToExpiry >= 0 &&
+        row.daysToExpiry <= VALUE_ADDED_PENDING_EXPIRY_DAYS,
+    )
+    .sort((left, right) => left.daysToExpiry - right.daysToExpiry);
+  const alerts: AlertObservation[] = [];
+  if (spoiledBatches.length > 0) {
+    const oldest = spoiledBatches
+      .map((batch) => ({ batch, ...shelfLife(batch) }))
+      .sort((left, right) => right.ageDays - left.ageDays)[0];
+    alerts.push({
       id: 'value_added:spoilage',
       kind: 'finance',
       severity: 'medium',
-      message: `${spoiled} value-added batch(es) spoiled; call get_value_added_status to review finished lots`,
-    },
-  ];
+      message: `${spoiledBatches.length} value-added batch(es) spoiled; call get_value_added_status to review finished lots`,
+      enablingTool: 'get_value_added_status',
+      ...(oldest === undefined
+        ? {}
+        : {
+            data: {
+              ageDays: oldest.ageDays,
+              daysToExpiry: oldest.daysToExpiry,
+            },
+          }),
+    });
+  }
+  for (const row of pending.slice(0, 4)) {
+    alerts.push({
+      id: `value_added:pending_expiry:${row.batch.id}`,
+      kind: 'finance',
+      severity: row.daysToExpiry <= 2 ? 'high' : 'medium',
+      message: `${row.batch.outputLotId} batch ${row.batch.id} expires in ${row.daysToExpiry} day(s) (age ${row.ageDays}d); sell through the direct channel before the haircut`,
+      requires: `sell within ${row.daysToExpiry} day(s)`,
+      enablingTool: 'sell_direct',
+      data: {
+        ageDays: row.ageDays,
+        daysToExpiry: row.daysToExpiry,
+      },
+    });
+  }
+  return alerts;
 }
 
 /** Compact value-added state for observation, derived without invented fields. */
@@ -1731,6 +1875,7 @@ export function domainObservationAlerts(
     ...farmPlanAlerts(state),
     ...contractorBookingAlerts(state),
     ...tillBookingAlerts(state),
+    ...stripTrialAlerts(state),
   ];
   const verification = state.extendedSystems?.verification;
   if (verification !== undefined && verification.outcomes.length > 0) {
@@ -2164,6 +2309,27 @@ export function herdDecisionProjection(
     },
     /** Daily enterprise flow from the one published reference helper. */
     dailyOutput: enterpriseDailyOutput(herd.speciesId, herd.head),
+    ...(herd.speciesId === 'layer' || herd.speciesId === 'broiler'
+      ? (() => {
+          const lay = layerProductionFactor(herd, clock);
+          const flock = poultryFlockObservation(herd, clock);
+          return {
+            eggLay: {
+              uncollectedEggs: Math.max(0, Math.floor(herd.productUnits ?? 0)),
+              layingHead: lay.layingHead,
+              layMultiplier: lay.multiplier,
+              enablingTool: 'manage_livestock action=collect',
+            },
+            flock: {
+              registered: flock.registered,
+              photoperiodHours: flock.photoperiodHours,
+              daysToMolt: flock.daysToMolt,
+              moltRecoveryRemaining: flock.moltRecoveryRemaining,
+              enablingTool: flock.enablingAction,
+            },
+          };
+        })()
+      : {}),
     silageDaysRemaining: reserve.feedDaysRemaining,
     mineral: {
       deficiencyFlags: [...(herd.minerals?.deficiencyFlags ?? [])],

@@ -20,3 +20,7 @@ Verified current: `runNightAutomations` executes only when a serviced, powered, 
 ## Findings / now-fixed
 
 - No current finding at this stage. (The shared `applied` note-count issue is tracked for the feeder/milker; the scraper's 0.6 effect always changes state when a target has manure, so no no-op log issue arises here.)
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 4 — Night execution and the advisory trap (auto scraper, rerun3)** is **fully functional** against current source. Live symbols for this path include `buyAutomationAsset`, `assetForRule`, `boundAssetIdsForRules`, `useAutomationAsset`, `serviceAutomationAsset`, `sellAutomationAsset`, `runNightAutomations`, `automation-effects.ts#autoScraping`, `get_automation_status`, `buildObservation`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

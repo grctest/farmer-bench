@@ -13,3 +13,7 @@
 **Trace:** `TOOL_REGISTRY` → `manage_manure` → `registerManureFacility` → cash pay + state → `assertManureStorageState`. Duplicate/cap/cash rejections are specific.
 
 **Findings:** [M-06](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `manure-storage.ts#MANURE_STORAGE_KINDS`, `MANURE_PROFILE_BANDS`, `waste-system.ts#WASTE_DUTY_REGULATIONS (distinct tables)`. No dispatcher probe, live provider, `bun test` or full suite was run.

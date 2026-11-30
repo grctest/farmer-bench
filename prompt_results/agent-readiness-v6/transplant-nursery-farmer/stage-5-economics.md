@@ -19,3 +19,7 @@
 - **Settled/durable:** ledger/state survive ticks/year.
 - **Repeatable/economical:** a second raise→plant→sell cycle works mechanically under schema parity; no payback claim.
 - **Finding links:** F102-01, F102-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `createPlantingWorkOrder`, `transplantWeatherFactor`, `TransplantBatchState` (no health field), `transplantAlerts`. Historical stage analysis above is retained.

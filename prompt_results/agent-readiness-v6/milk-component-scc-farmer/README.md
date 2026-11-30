@@ -44,3 +44,11 @@ Current `lat.md/` implementation-map docs, root `README.md`/`CHANGELOG.md`, and 
 - Prior MC-02 "`milkComponentPricing.skillFactor` has no live caller": **resolved** — collection passes `skillFactor: workerSkillFactor(state, boundMilker)` into `milkComponentPricing` (`tools/livestock/registry-livestock.ts:1405`); factor clamped in `engine/dairy-operations.ts:755-757`.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-audited against current `src/farmbench` (post-remediation working tree); earlier dates/commit metadata above are **historical** and prior status was never inherited.
+
+**Core gaps (current):** Open findings: High 1, Low 2. Resolved since prior audit: none confirmed.
+
+Runtime behavior was not re-probed; economic viability is not verifiable from source alone. Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`.

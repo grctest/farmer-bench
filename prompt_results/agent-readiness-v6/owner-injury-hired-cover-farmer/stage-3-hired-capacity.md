@@ -21,3 +21,7 @@
 - **Settled/durable:** payroll state persists; wages accrue at Night.
 - **Repeatable/economical:** a second hiring cycle works; payback not re-probed.
 - No open finding in this stage (but see F107-01: no obligation triggers the hire).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `advanceOwnerWellbeingTick`, `rollOwnerInjury`, `requiredHiredCoverageShare` (0 callers), `ownerWorkOutcome`. Historical stage analysis above is retained.

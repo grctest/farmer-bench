@@ -23,3 +23,8 @@
 - **Repeatability:** same-day repeat safely returns `PRECONDITION_FAILED`.
 
 **F6 (Low):** if interval discipline should be enforceable, add an ordinal check against `lastChoreOrdinal` returning `PRECONDITION_FAILED` with `dueDay`; otherwise document advisory semantics. Positive: repeating `manage_litter` before the interval returns a specific early-call code. Negative: repeat within the same tick still returns `PRECONDITION_FAILED` (existing guard).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) F6 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN`, `src/farmbench/engine/poultry.ts#poultryFlockObservation`.
+Changed files: `src/farmbench/engine/species-husbandry.ts`, `src/farmbench/engine/poultry.ts`, `src/farmbench/engine/automation-effects.ts`, `src/farmbench/tools/registry/species-husbandry.ts`. Historical stage analysis above is retained; no runtime probe was run.

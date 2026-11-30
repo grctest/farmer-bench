@@ -17,3 +17,7 @@
 ## Complete trace
 
 The prior caller-authored-capacity mechanism no longer reproduces: both `cartId` and `cartCapacityBu` are absent from the schema vocabulary and rejected at validation. `assignGrainCart` uses `CART_CAPACITY_BU = 250`, computes `starvationRisk` from that constant, and the only consumers are `harvestLogisticsAlerts` and `assertHarvestLogisticsState`; `capacityResourcesForState` never reads carts. Finding: **V33-01 (High, restated)**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`. Historical stage analysis above is retained; no runtime probe was run.

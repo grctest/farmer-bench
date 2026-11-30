@@ -12,3 +12,7 @@
 **Trace:** state.scheduled deliveries + catalog band → `remainingReceivingBu` → matrix readout → agent decision → booking gate. The reported free space and the enforced free space derive from the same helper and canonical day/year.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `tools/registry/logistics.ts#remainingReceivingBu / #receivingDestinationCapacities`. No dispatcher probe, live provider, `bun test` or full suite was run.

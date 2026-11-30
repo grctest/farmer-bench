@@ -19,3 +19,7 @@ A fixed-seed 365-day year should make identical regional weather yield different
 ## How to fix
 
 - Ship diverse profiles across canonical fields, apply the profile in the cell path, and assert a yield/moisture divergence in the lens.
+
+## Renewal (current source)
+
+Stage is partially functional: per-field frost/hail/weather and resolved drydown make profiled fields genuinely diverge, but only one shipped field is profiled (F3), the cell path ignores the profile (F1), and the published lens uses fixed 'uniform'/'differentiated' style arms rather than a measured divergence proof.

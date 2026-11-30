@@ -20,3 +20,7 @@
 ## How to fix
 
 - Optional: expose `lightFactor`/`moltSuppressed` per batch so the agent can see the saturation point (L-01).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: layerLayMultiplier (:444) drives the egg count from persisted light/molt.

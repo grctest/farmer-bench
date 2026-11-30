@@ -33,3 +33,8 @@ Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening 
 | T-04 buffer caller-overridable | still open | source-verified |
 
 No `lat.md/` changes were made, so `lat check` was not run. No project files outside the eight assigned `prompt_results/agent-readiness-v6/` folders were modified.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/spray-ticket-terms.ts#sprayTicketCompleteness callers (154, 337) only price drift and build audit input; no booking gate. New/relevant symbols: `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/application-constraints.ts#DRIFT_RISK_TOLERANCE`.
+Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/tools/registry-work-order-activation.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

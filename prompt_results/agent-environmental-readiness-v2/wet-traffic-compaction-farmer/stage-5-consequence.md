@@ -30,3 +30,7 @@ Add the paired lens (L2).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: compactionYieldFactor (:125/:458) uses the persisted value; no paired lens (Low) remains open.

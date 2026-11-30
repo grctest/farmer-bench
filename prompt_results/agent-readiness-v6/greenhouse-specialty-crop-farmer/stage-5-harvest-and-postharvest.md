@@ -19,3 +19,7 @@ Postharvest lines consume raw lots and mint positive graded lots with grade-tabl
 ## How to fix
 
 Add `pendingRawLb`/`capacityLbPerDay`/`projectedProcessingDays` to status and require `confirmLotId` for ambiguous processing.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — GRH-04 remains open in current source. Current relevant symbols: `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Historical stage analysis above is retained; no runtime probe was run.

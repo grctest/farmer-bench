@@ -30,3 +30,7 @@ Add those fields using the settlement helpers (M3).
 ## Evidence
 
 [source-verified].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Water readout exists but omits discounted capacity/energy (Medium). Open lens-level caveats: Medium get_water_status omits discounted capacity and energy (see findings-and-fixes.md).

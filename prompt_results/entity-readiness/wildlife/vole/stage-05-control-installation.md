@@ -41,3 +41,7 @@ None open at this stage. Resolved: WLD-vole-04, WLD-vole-05, WLD-vole-09. See `f
 - Positive: default install at above-threshold pressure posts 56,000c once, returns payback true, lowers peak damage ~62%.
 - Negative: duplicate / 5th-control / insufficient-cash / enforced below-threshold leaves cash and ledger unchanged.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `community.ts`, `emergency-response.ts`, `events.ts`, `observe-alerts.ts`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

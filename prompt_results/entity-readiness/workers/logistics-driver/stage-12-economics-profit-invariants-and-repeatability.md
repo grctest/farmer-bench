@@ -40,3 +40,7 @@ LG-06 (High), LG-03/LG-04 (Medium), LG-01/LG-SEAM/LG-05 (Low), generic-reference
 - Positive (authorized operator): fixed-seed 365-day run posts one wage line per settlement and stable NAV across year boundary.
 - Negative: CDL failure, overload or empty fuel leave inventory and cash unchanged.
 - Probe status: **not run**; economic viability **not established**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `LG-01`, `LG-03`, `LG-04`, `LG-05`, `LG-06`, `LG-SEAM`. No runtime provider or full suite was run.

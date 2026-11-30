@@ -21,3 +21,7 @@ Real armed-vs-unarmed driver with a cold-night injection, NAV band and profitabl
 ## Previously reported — now resolved / partial
 
 Frost survival persisted and not overwritten by weaker guards (`water-operations.ts:333-343`) [S]; harvest override risk priced (`crop-completion.ts:2116-2168`) [S]; planting gate applies structural buffer (`registry-work-order-planting.ts:1181-1182`) [S]; three bounded structure buffers [S]; NEW public catalog-event arming provides reachability/perception [S].
+
+## Renewal (current source)
+
+Stage remains only partially functional: `lifecycle-drivers-environmental.ts:770-773` still uses `cropLens('frost-chain-farmer', ..., 160, 55, ['frost-free','frosted'])`, injecting yield rather than pricing arming (F2), and no frost occurs on the audit seed (F1). No profitable reference seed is published.

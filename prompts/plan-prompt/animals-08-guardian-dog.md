@@ -93,3 +93,13 @@ Keep scope focused on the guardian dog and the predation seam it governs. Audit 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/animals/guardian-dog/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId` is live on the tick path; `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD` is live in health gates; `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` is consumed by sale tools.
+Changed files: `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/engine/species-husbandry.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/livestock-sale-gate.ts`.
+Resolved (verified in current source; do not re-report as open):
+- GD-03's "no housing cap" premise is refuted: species and housing caps are live and enforced at purchase, so the finding is a brief-level correction, not a missing mechanism.
+- Species-id aliases normalise through `normalizeCalibratedSpeciesId`, and the exported welfare floor is applied by `livestock-health.ts`.
+- Procedure-adjusted sale pricing is live rather than a helper without callers.
+Remaining caveat: GD-01 (guardian registration path in the brief is stale, High) and GD-02 (`walk_guardian_dogs` is not a `CARE_TASK_SPECS` id) are still open. No runtime probe was performed.

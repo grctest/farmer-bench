@@ -27,3 +27,7 @@ Feed live WFPS to the writer (M1).
 ## Evidence
 
 [source-verified].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: workWindowOperationForOrder (:229) gates heavy passes.

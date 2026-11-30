@@ -17,3 +17,7 @@
 ## Complete trace
 
 At Night, `applyDeliveryWindowMisses` walks scheduled deliveries, applies penalty funds and receivable/cash effects through the ledger, and updates standing via `reputation.ts`. Rejection codes name the enabling tool and leave inventory intact. No source-verified finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`. Historical stage analysis above is retained; no runtime probe was run.

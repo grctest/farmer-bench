@@ -89,3 +89,13 @@ Keep scope on the tile grid and the water state it controls. Audit crops, pivots
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/water/tile-drainage-system/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/agronomy-field-weather.ts#blowoutProbabilityForField`, `src/farmbench/engine/soil.ts#slopePctForField`, `src/farmbench/engine/calibrated-weather.ts#majorFloodTrafficabilityDays`, `src/farmbench/engine/soil.ts#coverFractionForField`.
+Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/agronomy-field-weather.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/events.ts`.
+Resolved in current source (do not re-report as open):
+- TD-01 is resolved: `blowoutProbabilityForField` derives risk from `slopePctForField` and cover rather than a hardcoded status slope.
+- TD-02 is resolved: setback distances come from `fieldSetbackDistancesFromFeatures`/`withFieldSetbacks`.
+- TD-04 drift is corrected: drainage decay, maintenance and blowout writers are live at Night.
+Remaining caveat: WF-01 (caller-understated acres buying a full-field right) was still OPEN in the matching audit; re-verify before closing. No runtime probe was performed.

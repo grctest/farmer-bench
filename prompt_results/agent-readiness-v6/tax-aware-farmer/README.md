@@ -52,3 +52,10 @@ Evidence classes: **source-verified** (current `src/` reads at `b170effb`), **co
 - **Basis recording — FIXED.** `buyMachine` → `recordPurchaseBasis` and `postTaxDepreciationNight` are live; a rejected purchase leaves no basis residue.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** High 1, Medium 1 open finding(s). Resolved: TAX-05 — no tax lane (High); TAX-03 — statement tools; TAX-04 — disposal gains; basis recording. No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

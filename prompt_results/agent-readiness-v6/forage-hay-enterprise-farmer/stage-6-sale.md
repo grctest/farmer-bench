@@ -32,3 +32,7 @@ Partially functional: sale execution sound, but certification identity used for 
 ## Findings touching this stage
 
 - **F23-01 (High):** caller `cropId` feeds `resolveCertificationSale` instead of lot provenance.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/lender.ts#warehouseReceiptKey`, `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS`. Historical stage analysis above is retained; no runtime probe was run.

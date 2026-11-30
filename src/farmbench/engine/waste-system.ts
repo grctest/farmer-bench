@@ -658,6 +658,17 @@ export function sampleWasteDutiesForInspection(
 /** Provisional pollution-rider cap (cents) when no rider is on file. */
 export const POLLUTION_RIDER_DEFAULT_CAP_CENTS = 0;
 
+/** Provisional rider premium as a share of the purchased cover cap. */
+export const POLLUTION_RIDER_PREMIUM_RATE = 0.1;
+
+/** Published one-time premium for a pollution-rider cap, in cents. */
+export function pollutionRiderPremiumCents(capCents: number): number {
+  if (!Number.isSafeInteger(capCents) || capCents < 0) {
+    throw new RangeError('rider cap must be non-negative whole cents');
+  }
+  return Math.round(capCents * POLLUTION_RIDER_PREMIUM_RATE);
+}
+
 /**
  * Pollution-rider liability: the spill penalty less the rider cover. An
  * active rider absorbs up to its cap; without one the farm carries the full

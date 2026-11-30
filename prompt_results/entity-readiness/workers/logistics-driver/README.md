@@ -1,6 +1,6 @@
-# Logistics driver — audit index (re-run 2026-11-28)
+# Logistics driver — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** The `logistics` hired-driver loop is source-verified strong — band, skill≥0.5 + CDL/150-mile exemption, 25-short-ton payload, Feb–Apr 15,000 lb axle limit, 80,000 lb GVW, unified farm+NPC elevator queue, 5 L fuel reserve, per-diem genuinely absent. Gaps remain in seam-vs-state wording, conditional nightly recovery, two-phase wage settlement, and the absence of a runtime season probe. Hired haul is kept separate from CONTRACTOR hauling.
+**Overall verdict: Partially functional.** Core gap now: Low — Low — `logistics` band 1700–3000¢ enforced from `context.catalog.labour.wage_bands` keyed by `ROLE_WAGE_BAND[logistics]='logistics'`; without ca.
 
 - **Technical support:** Partially functional/strong — all named compliance gates enforced at binding with specific codes.
 - **Economic result:** Not established — source-only; no fixed-seed 365-day run.
@@ -44,3 +44,24 @@ Seed `farmbench-audit-049-logistics`; ruleset `standard`; opening farm hires a `
 - Per-diem is genuinely absent from the ledger (not a hidden cost), as the prompt expects.
 
 See `findings-and-fixes.md` and `verification.md`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — `logistics` band 1700–3000¢ enforced from `context.catalog.labour.wage_bands` keyed by `ROLE_WAGE_BAND[logistics]='logistics'`; without ca.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `LG-01` — Low — Low — `logistics` band 1700–3000¢ enforced from `context.catalog.labour.wage_bands` keyed by `ROLE_WAGE_BAND[logistics]='logistics'`; without catalog the 
+- `LG-03` — Medium — Medium — Night −12 now applies to ordinary day workers: at Night `orderHours` forced to 0, so the `orderHours===0` gate no longer blocks a hand who wor
+- `LG-04` — Medium — Medium — Night settles wages to `labour.wagesPayableCents` only; cash debits through `pay_payroll`. `payrollPenaltyCents`/`workersCompPremiumCents` quo
+- `LG-05` — Low — Low — `src/farmbench/engine/labor-management.ts` (American spelling) does not exist; British `labour-management.ts` is the single live hiring authority.
+- `LG-06` — High — High — No fixed-seed 365-day public-dispatcher run authorized; full-season support and entity profitability not runtime-probed.
+- `LG-SEAM` — Low — Low — Specialty/comp/authority state persists on `state.workerSeams[].specialty` (`setSpecialty` at `workforce.ts:930-950`), not on `WorkerState` as promp
+
+Resolved since the prior audit:
+
+- Per-role wage bands / overtime / Night recovery / standing — **Re-verified fixed:** `ROLE_WAGE_BAND` (`labour-management.ts:139-145`), `orderHours=0` at Night (`labor-system.ts:876-893`), `MAX_SPEND_AUTHORITY_CENTS` (`workforce.ts:839`), `regulatorStandingView` (`reputation.ts:434`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

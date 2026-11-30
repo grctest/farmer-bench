@@ -35,3 +35,7 @@ OPE-04 (Low). See `findings-and-fixes.md`.
 - Positive: qualified operator completes a haul and inventory lots increase.
 - Negative: blocked spray binding reports which cert is missing and names `manage_workforce certify`.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. Open finding(s) carried here: `OPE-04`. No runtime provider or full suite was run.

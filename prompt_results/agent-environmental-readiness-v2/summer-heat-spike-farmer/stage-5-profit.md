@@ -11,3 +11,7 @@ A fixed-seed spike-year loss versus a no-spike counterfactual seed was not run; 
 ## Verdict
 
 **Not established.** Technical support for the spike→yield/health→NAV chain is present in source; economic loss magnitude is unverified. Per prompt §2 no seed/ruleset/horizon runtime claim is made. Fix: H-F1 closes the observation gap; a counterfactual needs an authorized probe.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Spike year settles a real loss; no dedicated counterfactual lens beyond the committed baseline

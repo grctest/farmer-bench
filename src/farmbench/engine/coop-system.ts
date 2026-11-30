@@ -298,18 +298,38 @@ export function settleDueCoopCapitalCalls(
       deferrals >= COOP_CALL_DEFERRAL_CAP
     ) {
       next = applyCoopCallDefault(next, item, clock);
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-COOP-CALL-DEFERRAL-CAP-${clock.yearIndex}-${item.id}`,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'DEFERRAL_CAP_REACHED',
+            message: `Co-op capital call ${item.id} reached the ${COOP_CALL_DEFERRAL_CAP}-deferral cap and defaulted; enablingTool pay_coop_call`,
+          },
+        ],
+      };
       continue;
     }
     if (
       next.finance.cashCents < callCents &&
       deferrals < COOP_CALL_DEFERRAL_CAP
     ) {
-      const shiftedDay = Math.min(365, clock.day + 7);
+      const shiftedAbsolute = clock.yearIndex * 365 + (clock.day - 1) + 7;
+      const shiftedDay = (shiftedAbsolute % 365) + 1;
+      const shiftedYearIndex = Math.floor(shiftedAbsolute / 365);
       next = {
         ...next,
         scheduled: next.scheduled.map((scheduledItem) =>
           scheduledItem.id === item.id
-            ? { ...scheduledItem, dueDay: shiftedDay }
+            ? {
+                ...scheduledItem,
+                dueDay: shiftedDay,
+                dueYearIndex: shiftedYearIndex,
+              }
             : scheduledItem,
         ),
         programsState: {
@@ -327,7 +347,7 @@ export function settleDueCoopCapitalCalls(
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'COOP_CAPITAL_CALL_DEFERRED',
-            message: `Co-op capital call ${item.id} deferred to day ${shiftedDay}: insufficient cash`,
+            message: `Co-op capital call ${item.id} deferred ${deferrals + 1}/${COOP_CALL_DEFERRAL_CAP} to ${shiftedYearIndex}:${shiftedDay}: insufficient cash; enablingTool coop_capital_call`,
           },
         ],
       };

@@ -13,3 +13,7 @@ Verifies `effectiveGradeForLot` is the one grade every outlet consumes and a `sa
 
 **Trace:** persisted lot → `effectiveGradeForLot` → outlet price/ticket. The gate itself is authoritative; the *ticket builder* input set is not uniformly wired, so full single-grade settlement is NOT proven.
 **Verdict:** PARTIAL — SD-01, SD-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **single grade gate**, the current source is partially functional: `engine/lender.ts#recordWarehouseReceipt/#warehouseReceiptKey`, `engine/crop-quality.ts#publishedTestWeightBandForCrop/#harvestGradeForCrop/#advanceStoredCropQuality`, `engine/storage-logistics.ts#binMixingDecision`, `engine/drying.ts#dryGrainLot`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`. The open item on this stage is CLN-01 (Overdraft distress fee compounds nightly) SM-03 (Advertised NAV delta does not match `computeNav`). No runtime provider or full test suite was run.

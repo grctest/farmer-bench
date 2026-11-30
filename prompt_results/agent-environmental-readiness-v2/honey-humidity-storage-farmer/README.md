@@ -1,8 +1,8 @@
-# Honey-humidity-storage farmer — audit index (current-source re-run)
+# Honey-humidity-storage farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 ## Scope and evidence basis
 
-Re-run of prompt 35 against current source at HEAD `b170effb`. Narrow lens: warm/humid storage downgrades honey, cool storage crystallizes it, and residue holds force processing; does the model work end-to-end through the public tool surface over a fixed-seed 365-day season (`--seed 1`)? Cattle, poultry, greenhouse and crop-sale trees are out of scope; weather is in scope only as a storage driver.
+Renewed 2026-11-30 by current-source trace for prompt 35. Narrow lens and scope are unchanged from the prompt. No live model provider invoked; fixed seed `--seed 1` is the persona's planning seed.
 
 **Evidence labels**
 
@@ -12,7 +12,7 @@ Re-run of prompt 35 against current source at HEAD `b170effb`. Narrow lens: warm
 
 ## Verdict
 
-**WORKS WITH OBSERVABILITY/GOVERNANCE GAPS.** The headline gap from the original audit — storage temperature/humidity being caller defaults with no weather linkage — is **fixed**: `relativeHumidityForDay` → `weatherForRunDay` → `settleApiaryWinterAndStorage` → `advanceHoneyStorage` → `apiaryStorageQuality` → `dryStorageSuitability`/`honeyGrade` is live. Storage, grading, residue holds, capacity and sale are functional. Remaining issues are that a storage action overwrites every colony with one caller-chosen climate and that the primary quality/food-safety reads omit persisted storage fields.
+**Renewed 2026-11-30: profitable storage lens, weather→honey chain, tool route and graded quality are resolved. 3 findings remain (1 Medium, 2 Low): stale moisture/purity names, one climate broadcast to all colonies, storage state missing from quality tool.**
 
 **Current open finding count: 3** (1 MEDIUM, 2 LOW). Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
 

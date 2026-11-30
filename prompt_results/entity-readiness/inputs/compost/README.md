@@ -1,4 +1,6 @@
-# FarmBench individual-entity audit — `compost` (Finished compost, 4,200¢/acre)
+# Compost — individual-entity audit index (renewed 2026-11-30)
+
+**Overall verdict: Partially functional.** Core gap now: Medium — Medium — Duplicated price authority (Medium).
 
 **Entity under audit.** One amendment input and the state it changes; crops/soil/weather/labour are in scope only where an application directly depends on them.
 
@@ -29,3 +31,23 @@ Fixed seed **1001** (analytical frame), ruleset `standard`, opening canonical sc
 
 - [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, exact fixes, regression pairs, resolved items.
 - [verification.md](verification.md) — symbol/live-caller table, evidence classes, explicit non-claims.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Medium — Medium — Duplicated price authority (Medium).
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-01` — Medium — Medium — Duplicated price authority (Medium)
+- `F-02` — Medium — Medium — Catalog SKU has no inventory-consuming application path (Medium)
+- `F-03` — Medium — Medium — No application-window/timing gate (Medium)
+- `F-04` — Low — Low — Duplicate N-credit helper (Low)
+- `F-06` — Low — Low — Alert enabling-tool name drift (Low)
+
+Resolved since the prior audit:
+
+- `F-05` — **Resolved:** `amendmentEndOrdinal` / `amendmentDurationDays` (`soil-amendments.ts`) preserve long-duration records; `nitrateLeachingKgHa`/`runoffForField` (`soil.ts`) are the current loss authorities
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

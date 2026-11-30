@@ -26,3 +26,7 @@ See F4.
 ## Evidence
 
 All `[source-verified]`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Partial** against current source: Introduction multiplier is live, but the flag is not observed (F4). Governing symbols re-verified in `src/`: `MOVEMENT_RECORD_CAP`, `DISPOSAL_COMPOUND_DEADLINE_DAYS`. Leading caveat: [Medium] two divergent risk projections remain and realized loss is not attributed in observation.

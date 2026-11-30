@@ -16,3 +16,7 @@ A second seasonal hiring/cutting cycle and a year boundary are mechanically supp
 **Trace:** repeated cycle → ledger/NAV → Night/year settlement → invariants. Technical support **partial** (SL-05, AUD-02 open). Economic viability **not verifiable** from source and reported separately.
 
 **Verdict: partial (technical); economic verdict not verifiable.**
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `applyFlowerHarvestCompletion` (Flower cut labour line), `setStandingDuty`, `handHarvestLabourRequirementForCrop`, `workerSkillFactor`. Historical stage analysis above is retained.

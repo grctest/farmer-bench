@@ -1,6 +1,6 @@
 # Greenhouse / protected high-value crop farmer — agent-readiness re-audit (current source)
 
-**Overall verdict: Partially functional. Technical support: strong across climate, structure, transplants, postharvest and direct/specialty sale. Economic viability: not verifiable.** Evidence class: **source-verified** for all findings; **committed-artifact** for the dated reference; **runtime-probed: none**; **historical** only where a prior audit is named.
+**Overall verdict: Partially functional. Technical support: strong across climate, structure, transplants, postharvest and direct/specialty sale. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
 
 Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Recorded persona parameters: **seed 1–3 (reference only), ruleset `standard`, opening scenario scripted crop-and-layer, horizon 365 days**; no protected-cultivation fixed-seed driver exists, so no payback claim is made.
 
@@ -17,7 +17,7 @@ Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Re
 
 ## Finding summary
 
-**5 open findings** — GRH-01 High; GRH-04 Medium; GRH-02/GRH-03/GRH-05 Low. Full fixes and regression scenarios in `findings-and-fixes.md`.
+**5 open findings — GRH-01 High; GRH-04 Medium; GRH-02/03/05 Low** Full fixes and regression scenarios in `findings-and-fixes.md`.
 
 ## Now-fixed / no-longer-reproducing items
 
@@ -28,3 +28,9 @@ No prior GRH finding was fully resolved this re-run. Two partial improvements we
 ## Evidence limits
 
 No runtime probe, no `bun test`, no full check chain. Protected-cultivation payback is not established by the dated mixed-enterprise reference.
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 5 open findings — GRH-01 High; GRH-04 Medium; GRH-02/03/05 Low. No GRH finding fully closed this wave; GRH-03/05 fixed halves noted, postharvestProduceGrade now grades processed lots.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

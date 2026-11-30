@@ -19,3 +19,7 @@ Publish `coldExposureCount`/`remainingExposureNights` and either implement or re
 ## Evidence
 
 [S] `src/farmbench/engine/machinery-system.ts:1529-1553,1733`, `src/farmbench/tools/registry/machinery-logistics.ts:1131-1132`, `lat.md/machinery-labor.md#Acquisition and auctions`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Orientation'. Governing symbols re-verified in `src/`: `COLD_WEAR_MULTIPLIER`, `sellAutomationAsset`, `workWindowGateForOrder`. Leading caveat: [High] `applyMachineLayUp` is still private and the six-night cold-loss cap remains.

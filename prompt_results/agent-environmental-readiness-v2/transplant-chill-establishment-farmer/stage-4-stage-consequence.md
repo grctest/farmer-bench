@@ -19,3 +19,7 @@
 ## How to fix
 
 - If the lens needs a material chill penalty, widen the per-crop `establishmentBonusPct` band or add a separate cold-establishment survival curve; keep the invariant cap in sync.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Population reaches yield via the completion path; population/bonus conflation (Low) remains open.

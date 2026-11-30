@@ -17,3 +17,7 @@
 ## Complete trace
 
 Covenant tests/remedies and collateral headroom are live; all sale/disposal outlets share `lienSaleGuard`. The read-only what-if branch recomputes covenants from caller inputs and returns the same shape as the recorded status (only `whatIf` differs), which is **V34-02 (Medium)**. Three of its caller keys are blocked by the closed schema but the main ones are admitted.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/lender.ts#warehouseReceiptKey`. Historical stage analysis above is retained; no runtime probe was run.

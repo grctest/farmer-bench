@@ -21,3 +21,7 @@
 - **Settled/durable:** arena persisted on `state.competitors`.
 - **Repeatable/economical:** a fresh run creates a fresh arena; no double seeding source-identified.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `shareArenaCapacity` (live caller at `advanced-systems.ts:2053`), `DAILY_RETURN_BPS` (two tables), `competitorQueueBuForDay`. Historical stage analysis above is retained.

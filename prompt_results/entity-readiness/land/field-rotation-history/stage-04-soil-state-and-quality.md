@@ -12,3 +12,7 @@
 **Trace:** `FieldState.soil` → `agronomy.ts` daily stand update → `managementQuality`/`nutrientQuality` → yield → lot → ledger → `computeNav`. `get_field_status` discloses `soilClass` and parcel features, resolving the dated omission claim.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `soil.ts#slopePctForField / #coverFractionForField / #runoffForField / #nitrateLeachingKgHa`, `water-rights.ts#withFieldSetbacks`. No dispatcher probe, live provider, `bun test` or full suite was run.

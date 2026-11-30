@@ -26,3 +26,7 @@ One complaint records one state-bound standing debit and increments the neighbou
 - **Ledger / NAV:** no direct cash for a filed complaint; standing enters NAV quality buckets only.
 - **Source symbols:** `community.ts#recordNeighbourComplaint:516`, `#complaintStandingDelta:179`, `#applyCommunityComplaintEvents:1081`, `registry/community.ts#file_complaint:1373`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `neighbourSaleBlock`, `driftComplaintRisk`, `recordNeighbourComplaint`, `resolveDonationLot`, `deliver_to_coop`. Historical stage analysis above is retained.

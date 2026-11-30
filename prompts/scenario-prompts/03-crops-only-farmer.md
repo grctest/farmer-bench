@@ -72,3 +72,10 @@ Keep scope focused on agentic farming operations and system functionality — th
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/agent-readiness-v6/crops-only-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`.
+Changed files: `src/farmbench/engine/drying.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts`.
+Resolved since audit: CRO-04 - the opportunity slice reserves a persona-critical slot via `PERSONA_CRITICAL_OPPORTUNITY_IDS`; proposed orders no longer consume seed before binding.
+Still open (High): CRO-01 - no fixed-seed crops-only margin; the reference mixed driver is unprofitable on seeds 1-3. CRO-03 zone VRI still requires `realism_v1`.

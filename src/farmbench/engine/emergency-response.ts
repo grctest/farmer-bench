@@ -8,6 +8,8 @@
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { CropStand } from './phenology.ts';
+import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Assets carry flood exposure so a playbook action can protect something real. */
@@ -152,6 +154,12 @@ export const MAX_INCIDENTS = 12;
 /** Upper bound on retained action records per incident. */
 export const MAX_INCIDENT_ACTIONS = 8;
 
+export const MAX_UNMITIGATED_LOSSES = 4;
+
+export const REPLANT_SEED_UNITS = 100;
+
+export const REPLANT_YIELD_FACTOR = 0.85;
+
 /** True when a string names a published incident kind. */
 export function isIncidentKind(value: string): value is IncidentKind {
   return Object.hasOwn(INCIDENT_PLAYBOOKS, value);
@@ -172,7 +180,68 @@ export function applyPlaybookAssetEffect(
   state: FarmState,
   kind: IncidentKind,
   action: string,
+  clock?: SimClock,
 ): FarmState {
+  if (kind === 'replant_squeeze' && action === 'order_seed') {
+    const cropId =
+      state.fields.find((field) => field.cropStand?.stage === 'failed')
+        ?.cropStand?.cropId ?? 'corn';
+    const yearIndex = clock?.yearIndex ?? state.clock.yearIndex;
+    const day = clock?.day ?? state.clock.day;
+    const id = `seed-replant-${yearIndex}-${day}-${cropId}`;
+    if (state.inventory.some((lot) => lot.id === id)) return state;
+    const cost =
+      INCIDENT_PLAYBOOKS.replant_squeeze.actions.find(
+        (entry) => entry.id === 'order_seed',
+      )?.costCents ?? 0;
+    const lot: InventoryLotState = {
+      id,
+      productId: `seed-${cropId}`,
+      quantity: REPLANT_SEED_UNITS,
+      unit: 'kg',
+      valueCents: cost,
+      seedLot: { lotKey: id },
+    };
+    return { ...state, inventory: [...state.inventory, lot] };
+  }
+  if (kind === 'replant_squeeze' && action === 'replant_field') {
+    const index = state.fields.findIndex(
+      (field) => field.cropStand?.stage === 'failed',
+    );
+    const field = state.fields[index];
+    if (field?.cropStand === undefined) return state;
+    const previous = field.cropStand;
+    const yearIndex = clock?.yearIndex ?? state.clock.yearIndex;
+    const day = clock?.day ?? state.clock.day;
+    const replanted: CropStand = {
+      ...previous,
+      plantingDay: day,
+      plantingYear: yearIndex,
+      stage: 'planted',
+      gddAccrued: 0,
+      dailyQuality: 1,
+      cumulativeQuality: REPLANT_YIELD_FACTOR,
+      biologicalYieldPerAcre: 0,
+      populationFactor: previous.populationFactor * REPLANT_YIELD_FACTOR,
+      qualityAccumulator: null,
+      qualityHistory: [],
+      floweringHotDays: 0,
+    };
+    const inventory = state.inventory.map((lot) =>
+      lot.id.startsWith('seed-replant-') && lot.quantity > 0
+        ? { ...lot, quantity: Math.max(0, lot.quantity - REPLANT_SEED_UNITS) }
+        : lot,
+    );
+    return {
+      ...state,
+      inventory,
+      fields: state.fields.map((candidate, candidateIndex) =>
+        candidateIndex === index
+          ? { ...candidate, cropStand: replanted }
+          : candidate,
+      ),
+    };
+  }
   if (kind === 'flood' && action === 'move_machinery') {
     return {
       ...state,
@@ -234,6 +303,8 @@ export interface IncidentState {
   readonly actions: readonly IncidentActionRecord[];
   readonly lossPosted: boolean;
   readonly lastLossDay?: number;
+  readonly lastLossAbsoluteDay?: number;
+  readonly lossCount?: number;
   readonly eventId?: string;
   readonly severity?: 'low' | 'medium' | 'high';
   readonly deadlineTick?: number;
@@ -407,7 +478,12 @@ export function respondToIncident(
   );
   const nextIncidents = [...incidents];
   nextIncidents[index] = updated;
-  const withAssets = applyPlaybookAssetEffect(state, incident.kind, action);
+  const withAssets = applyPlaybookAssetEffect(
+    state,
+    incident.kind,
+    action,
+    clock,
+  );
   return {
     ok: true,
     state: {
@@ -455,19 +531,42 @@ export function advanceIncidentsNight(
   const incidents = state.extendedSystems?.incidents;
   if (incidents === undefined) return state;
   const now = clock.yearIndex * 365 + clock.day;
+  const compoundFactor = Math.min(
+    2,
+    Math.max(
+      1,
+      state.events.find(
+        (event) =>
+          event.compoundFactor !== undefined &&
+          event.startTick <= clock.ticks &&
+          clock.ticks < event.expiresAtTick,
+      )?.compoundFactor ?? 1,
+    ),
+  );
   let ledger = state.ledger;
   let changed = false;
   const next = incidents.map((incident) => {
     const profile = INCIDENT_PLAYBOOKS[incident.kind];
     const opened = incident.openedYearIndex * 365 + incident.openedDay;
     const elapsed = now - opened;
-    if (incident.status !== 'open' || elapsed <= profile.deadlineDays) {
+    if (
+      (incident.status !== 'open' && incident.status !== 'escalated') ||
+      elapsed <= profile.deadlineDays
+    ) {
       return incident;
     }
+    if (
+      incident.lastLossAbsoluteDay !== undefined &&
+      now - incident.lastLossAbsoluteDay < profile.deadlineDays
+    ) {
+      return incident;
+    }
+    const lossCount = incident.lossCount ?? 0;
+    if (lossCount >= MAX_UNMITIGATED_LOSSES) return incident;
     changed = true;
     const containment = incidentContainmentFraction(incident, incident.kind);
     const lossCents = Math.round(
-      profile.lossPerDayCents * (1 - containment * 0.75),
+      profile.lossPerDayCents * (1 - containment * 0.75) * compoundFactor,
     );
     ledger = postLedgerEntry(
       ledger,
@@ -491,6 +590,8 @@ export function advanceIncidentsNight(
       status: 'escalated' as const,
       lossPosted: true,
       lastLossDay: clock.day,
+      lastLossAbsoluteDay: now,
+      lossCount: lossCount + 1,
     } as IncidentState;
   });
   if (!changed) return state;

@@ -21,3 +21,7 @@
 - **Settled/durable:** static factor persists for the session.
 - **Repeatable/economical:** a new session recomputes from current standing; in-session memory absent.
 - **Finding link:** F108-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F108-01 open — no post-open `relationshipScore`/`factor` write. Current symbols: `negotiationRelationshipFactor`, `createNegotiationSession`, `submitNegotiationOffer`, `counterQuoteForRound`. Historical stage analysis above is retained.

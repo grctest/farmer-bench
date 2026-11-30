@@ -17,3 +17,7 @@ Seed `b041-reaudit`, ruleset `standard` (shipped catalog), opening `buildStartin
 | Prior CHANGELOG / agent-readiness notes | committed-artifact / historical | dated leads only; not proof of current behavior |
 
 Every stage evidence matrix in this folder uses the labels **source-verified**, **committed-artifact**, **runtime-probed** (none here) and **historical** (prior stale report, lead only). No file outside this output folder was modified.
+
+## Renewal verification
+
+Renewed 2026-11-30 from direct source reads only: `src/farmbench/catalog/community.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/elevator.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/negotiation.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/state/invariants.ts`, `src/farmbench/engine/tick.ts`, `src/farmbench/engine/work-windows.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/tools/registry/community.ts`. Exact symbol/caller checks are listed in `findings-and-fixes.md`; 4 prior finding(s) resolved, 1 remain open. No live model provider, `bun test`, full check chain, or fixed-seed dispatcher run was performed; prior result folders were used as historical leads only.

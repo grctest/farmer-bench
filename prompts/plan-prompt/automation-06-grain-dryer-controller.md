@@ -85,3 +85,13 @@ Keep scope on the single `grain_dryer_controller` asset and the rule it serves. 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/automation/grain-dryer-controller/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C` is exported and published through `src/farmbench/tools/registry/observability.ts` and the infrastructure tools; `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` is live.
+Changed files: `src/farmbench/engine/drying.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation-effects.ts`, `src/farmbench/engine/infrastructure-service.ts`, `src/farmbench/tools/registry/infrastructure.ts`.
+Resolved (verified in current source; do not re-report as open):
+- A-F1 (schema), A-F2 (worn-out alert enabling tool) and A-F3 (no resale) are resolved in current source.
+- The 60 C maximum drying air temperature is now a published constant rather than an unstated literal; heat-damage and mycotoxin paths consume it.
+- Annual maintenance and still-required labour post through `runNightAutomations`; condition wear is live.
+Remaining caveat: D-F1 (capacity/fuel rate falling back to provisional constants when `state.dryer` is absent) may still reproduce at Low severity; verify before re-reporting. No runtime probe.

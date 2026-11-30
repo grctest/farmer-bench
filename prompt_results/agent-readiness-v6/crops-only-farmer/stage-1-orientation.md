@@ -19,3 +19,7 @@ The agent can see trafficability, growth stage and work-order resume conditions,
 ## How to fix
 
 Publish `ruleset`/`zoneCapable` in `get_field_status` and `resultDueDay` in soil-test rows.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — CRO-03 remains open in current source. Current relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`. Historical stage analysis above is retained; no runtime probe was run.

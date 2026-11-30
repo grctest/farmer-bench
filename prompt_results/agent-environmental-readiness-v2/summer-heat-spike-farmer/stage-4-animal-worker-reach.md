@@ -12,3 +12,7 @@ The spike raises livestock heat load through intake/health and worker injury ris
 ## Verdict
 
 **Works in source.** Temperature reaches animal intake/health and worker risk, and a mitigation tool is named. The only weakness is that the pre-warning forecast path lacks the spike (H-F1).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Animal and worker reach via livestock-tick.ts and labor-system.ts is live.

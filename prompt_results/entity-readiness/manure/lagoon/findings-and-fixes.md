@@ -1,8 +1,8 @@
-# Findings and fixes — manure lagoon (`lagoon`)
+# Findings and fixes — manure lagoon (`lagoon`) (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: Critical 0, High 0, Medium 1, Low 2. Source-only; every finding **source-verified**; none runtime-probed. No source, test, catalog, config or `lat.md/` file modified.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 3 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-## Open findings
+## Open findings (still present in current source)
 
 ### M-04 — No field-scout read of facility fill/days-to-full [Medium]
 
@@ -28,13 +28,14 @@ Ranking: Critical 0, High 0, Medium 1, Low 2. Source-only; every finding **sourc
 - **Positive regression scenario:** An agent queries `manage_manure action:status` for lagoon state and a construction-review notice for the 1,000 AU duty.
 - **Negative regression scenario:** A caller-supplied nutrient or audit value is ignored; state-derived values govern settlement.
 
-## Now-fixed items (all source-verified)
+## Resolved since the prior audit
 
-- **FIXED — Night path and guardrail helpers live.** `finance-system.ts:53,147`; `manureStorageSafe` at `manure-storage.ts:1061`/`tools/manure.ts:595`; `manureReconciliation` at `manure-storage.ts:511,630,1076`.
-- **FIXED — Single generation authority with labelled estimators.** `manure-storage.ts:510-511,614-620`; status labels at `tools/manure-storage.ts:76-84`.
-- **FIXED — Facility condition decay.** `finance/household-night.ts:40-52`.
-- **FIXED — MMP filing invariant relaxed.** `state/manure-invariants.ts:190-215` no longer requires non-empty `facilityInstanceIds`.
-- **FIXED — Construction-review notice enabling tool.** `observe-alerts.ts:2310-2311` maps both codes to `file_report`; `compliance.ts:503` sets the 1,000 AU threshold and `recordConstructionReview` is live in `sweepMmpDeadlines`.
-- **FIXED — Setbacks and winter variance.** `manure-application.ts#manureSetbackCheck:630`/`#manureWinterSpreadAssessment:205`/`#manureVarianceActive`.
+- **Night generation path live.** Closed by `src/farmbench/engine/finance-system.ts`; manure generation posts at Night.
+- **Guardrail helpers live.** Closed by `waste-system.ts#manureStorageSafe + manure-storage.ts#manureReconciliation`; called by advanceManureStorageNight, daysToFull, manureAlerts, status and apply_manure.
+- **Single generation authority with labelled estimators.** Closed by `manure-management.ts generation writers`; one authority, labelled estimators.
+- **Facility condition decays.** Closed by `finance/household-night.ts MANURE_FACILITY_MONTHLY_WEAR_PCT + structuresWearNight`; conditionPct decays and NAV prices condition.
+- **MMP filing invariant relaxed.** Closed by `manure-invariants.ts Array.isArray check`; storage-driven filings no longer trip the invariant.
+- **Construction-review notice maps to file_report.** Closed by `observe-alerts.ts#noticeEnablingTool`; the enabling tool resolves for both review codes.
+- **Setbacks / winter gates live.** Closed by `manure-application.ts / agronomy.ts gates`; application setback and winter gates are consumed.
 
-No runtime path was probed.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

@@ -17,3 +17,7 @@
 ## Complete trace
 
 `disposeRinsate` defaults to `legal` and posts the legal disposal cost. The handler's `input['legal'] !== false` (`registry/sprayer-hygiene.ts:86`) cannot be flipped through the public tool because `legal` is absent from `input-schema-fallbacks.ts`/`registry.ts` and the generated closed validation schema rejects it. Finding: **L-36-9 (Low, NEW)**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L`, `src/farmbench/engine/sprayer-hygiene.ts#STORAGE_EFFICACY_HALF_LIFE_DAYS`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`. Historical stage analysis above is retained; no runtime probe was run.

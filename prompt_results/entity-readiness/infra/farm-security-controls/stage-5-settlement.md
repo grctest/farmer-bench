@@ -25,3 +25,7 @@
 ## Fix / next step
 
 Run an authorized fixed-seed season to establish entity economics.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — F-S2 no fixed-seed entity margin**. Current authority/authorities: `finance/transfers-night.ts#theftNight`, `scoring.ts#computeNav (no fixed-seed margin)`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -61,3 +61,13 @@ Keep scope focused on this one program entity and its payment path. Do not audit
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/programs/grazing-disaster-aid/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/water-operations.ts#applyReplantFieldCompletion`, `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/events.ts#activeHazardCount`, `src/farmbench/engine/events.ts#compoundLossFactor`.
+Changed files: `src/farmbench/engine/programs.ts`, `src/farmbench/engine/fsa.ts`, `src/farmbench/engine/tax.ts`, `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/water-operations.ts`.
+Resolved in current source (do not re-report as open):
+- Audit resolved items hold: grazing has distinct rate/pool/documents from feed aid and event-kind membership is enforced.
+- Dedupe by kind/event/field/year and once-only Night settlement are live.
+- `REPLANT_SEED_UNITS`/`REPLANT_YIELD_FACTOR` and `applyReplantFieldCompletion` back the post-disaster replant seam.
+Remaining caveat: GD-01 (ungated `apply_grant`) and GD-04 (double-recovery cap) were still open in the matching audit; re-verify.

@@ -1,21 +1,34 @@
-# Findings and fixes — feedlot finishing farmer
+# Findings and fixes — the feedlot finishing farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived from current source at HEAD `b170effb` (2026-11-28). All three prior findings still reproduce; each exact symbol was re-opened. Regression scenarios are **proposed, not executed**. All claims **source-verified** unless labelled.
+Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. Regression scenarios are proposed, not executed. No fix was applied.
 
-| ID | Sev | Stage | Grounded finding (current source) | Exact source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| F103-01 | High | 5 | `breedable('feedlot') === 'cow'` (`advanced-reproduction.ts:116-126`) and `breedingSpeciesForHerd('feedlot') === 'cow'` (`registry-livestock-sales.ts:1343-1357`), so a bought-in finishing herd can calve via `manage_livestock action=breed`, `schedule_sync_protocol` or `transfer_embryo`; `advanceHerdGestation` adds calves and `livestockSaleGate` can pay a `weaned_calf` premium. No `FEEDLOT_NOT_BREEDABLE` guard exists in current source. | `src/farmbench/engine/advanced-reproduction.ts#breedable:116`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#breedingSpeciesForHerd:1343`; `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` | Return `null` for `feedlot` in both species mappers (or gate only herds carrying a breeding-enterprise flag), add a `FEEDLOT_NOT_BREEDABLE` rejection, and keep `weanedHead`/calf premium zero for feedlot at the sale gate. | Buy feeders and assert `breed`/`schedule_sync_protocol` return `FEEDLOT_NOT_BREEDABLE` with unchanged state. | Breed a `beef_cow_calf` herd and assert the existing calving path still works. |
-| F103-02 | Medium | 2,3 | `rationSwitchPenalty` returns `healthPenaltyPerDay:0.6` for the 7-day acidosis window (`livestock-ration.ts:380-391`); `herdDiscipline:372-378` adds it only to `healthPenalty`, leaving `gainMultiplier` untouched (only heat, `rationOutput` and phase affect gain at `:275-363`), so documented switch loss cannot lower finishing sale weight in-season. | `src/farmbench/engine/livestock-ration.ts#rationSwitchPenalty:380`, `#RATION_TRANSITION_DAYS`; `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline:372` | Multiply `gainMultiplier` by a bounded acidosis output factor during the active window and keep the health penalty; expose the active factor in discipline notices. | Switch ration and assert both health falls and Night weight gain is reduced versus a no-switch control. | After 7 days assert the penalty clears and gain returns to baseline. |
-| F103-03 | Medium | 3 | `manage_livestock action=feed` still persists a caller-supplied `phase` on `feedLot.phase` (`registry-livestock.ts:571-576`, written at `:743`), and `herdDiscipline:350-363` grades that label against `cattlePhaseForAgeDays`. A convenient or omitted label avoids the age-derived gain discount. A `phaseGainFactor` is computed at `:613-615` and stored at `:810` but has **no live consumer**, so it does not enforce state-derived phase. | `src/farmbench/tools/livestock/registry-livestock.ts:571-576,743,810`; `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline:350`; `src/farmbench/engine/livestock-ration.ts#cattlePhaseGainFactor:138` | Derive `feedLot.phase` from `cattlePhaseForAgeDays(herd.daysSinceBirth)` in the feed handler; ignore/echo caller `phase` in `ignoredArgs`, leaving `herdDiscipline` as the single grader (or make `phaseGainFactor` the live multiplier). | Feed a finisher while declaring a wrong phase and assert the nightly gain penalty still applies. | Feed with no phase declared and assert the same state-derived phase and penalty. |
+## Resolved since the prior audit
 
-## Now-fixed / resolved since prior audit (source + committed-artifact)
+- **Wave-1 feeder defaults — RESOLVED.** `buyLivestock` stamps a valid purchase age; `FEEDLOT_PURCHASE_WEIGHT_KG=380`; one authoritative `livestockSaleGate` and `removeHeadAndValue` cap write-downs at book value.
 
-- Wave-1 feeder defaults: `buyLivestock` stamps a valid purchase age; `FEEDLOT_PURCHASE_WEIGHT_KG = 380` at `livestock-growth.ts:45`.
-- One authoritative `livestockSaleGate` enforces standstill/quarantine/withdrawal/movement certificate across all outlets (`lat.md/remediation-state.md#Agent-readiness v4 remediation sweep`, source-verified).
-- `removeHeadAndValue` (`engine/livestock-value.ts`) caps write-downs at book value and asserts balance, closing a prior value-mint path at the sale leg.
+## Still open
 
-## Checked non-findings
+### F103-01 — High — finishing herd can calve and pay weaned-calf premium
 
-- `feedConversionAtWeight`/`dailyGainCeilingKg` are live and drive real liveweight; a poor ration lowers sale weight.
-- `evaluateRation` completeness is state-derived and reduces gain through `rationOutput`.
-- A second feedlot batch holds invariants and NAV.
+**source-verified.** `breedable('feedlot') === 'cow'` (`engine/advanced-reproduction.ts:116-126`, verified) and `breedingSpeciesForHerd('feedlot') === 'cow'` (`tools/livestock/registry-livestock-sales.ts`), so a bought-in finishing herd can breed; `advanceHerdGestation` adds calves and `livestockSaleGate` can pay a `weaned_calf` premium. No `FEEDLOT_NOT_BREEDABLE` guard exists.
+
+**Fix (exact symbol):** return `null` for `feedlot` in both mappers in `src/farmbench/engine/advanced-reproduction.ts#breedable` and `src/farmbench/tools/livestock/registry-livestock-sales.ts#breedingSpeciesForHerd`, add the rejection, and keep calf premium zero for feedlot.
+
+**Positive regression:** buy feeders and assert `breed`/`schedule_sync_protocol` return `FEEDLOT_NOT_BREEDABLE` with unchanged state; **Negative regression:** breed a `beef_cow_calf` herd and assert the existing calving path still works.
+
+### F103-02 — Medium — ration-switch penalty does not lower sale weight
+
+**source-verified.** `rationSwitchPenalty` (`engine/livestock-ration.ts:380`) returns `healthPenaltyPerDay:0.6` for the 7-day acidosis window, but `herdDiscipline` (`engine/livestock-husbandry.ts:372`) adds it only to `healthPenalty`, leaving `gainMultiplier` untouched, so switch loss cannot lower finishing weight in-season.
+
+**Fix (exact symbol):** multiply `gainMultiplier` by a bounded acidosis factor in `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` and expose the active factor in notices.
+
+**Positive regression:** switch ration and assert both health falls and Night weight gain drops versus a control; **Negative regression:** after 7 days assert the penalty clears and gain returns to baseline.
+
+### F103-03 — Medium — caller-supplied phase avoids age-derived gain discount
+
+**source-verified.** `manage_livestock action=feed` still persists a caller `phase` on `feedLot.phase` (`tools/livestock/registry-livestock.ts`), and `herdDiscipline` grades that label against `cattlePhaseForAgeDays`; the computed `phaseGainFactor` has no live consumer.
+
+**Fix (exact symbol):** derive `feedLot.phase` from `cattlePhaseForAgeDays` in the feed handler in `src/farmbench/tools/livestock/registry-livestock.ts` and list caller `phase` in `ignoredArgs`.
+
+**Positive regression:** feed a finisher declaring a wrong phase and assert the nightly penalty still applies; **Negative regression:** feed with no phase and assert the same state-derived penalty.
+

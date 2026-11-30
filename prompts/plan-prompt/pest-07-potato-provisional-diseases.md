@@ -83,3 +83,13 @@ Keep scope on the single `potato_pvy / potato_blackleg` pressure and its host cr
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/pests/potato-provisional-diseases/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/pests.ts#pestAdvisoryPressure`, `src/farmbench/engine/pests.ts#pestCropValueCentsPerAcre`, `src/farmbench/engine/pests.ts#pestSettledValueFactor`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`.
+Changed files: `src/farmbench/engine/pests.ts`, `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/crop-completion-harvest.ts`.
+Resolved in current source (do not re-report as open):
+- The 'all helpers advisory-only' premise is stale: `pestSettlementEconomics` reaches harvest, `pestObservationAlerts` publishes, and `agronomy.ts#fieldMoaResistance` consumes the resistance trajectory.
+- V-04 is resolved: alert crop value now comes from `pestCropValueCentsPerAcre` and is reused by settlement at `crop-completion-harvest.ts:1115`.
+- V-05 is resolved: `pestSettledValueFactor` applies the profile loss factor at settlement; `MIN_SUPPRESSION` is the shared beneficial-suppression floor.
+Remaining caveat: the degree-day band remains advisory-only (V-03) and economic viability was not runtime-probed.

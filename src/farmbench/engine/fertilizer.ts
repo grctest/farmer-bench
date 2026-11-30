@@ -28,6 +28,30 @@ export function isNitrogenFertilizerProductId(productId: string): boolean {
   );
 }
 
+export function nitrogenRetentionForApplication(input: {
+  readonly persistedRetentionFactor?: number;
+  readonly splitNitrogenEfficacyFactor?: number;
+  readonly ureaIncorporationEfficacyFactor?: number;
+}): number {
+  const persisted = input.persistedRetentionFactor;
+  if (
+    persisted !== undefined &&
+    Number.isFinite(persisted) &&
+    persisted >= 0 &&
+    persisted <= 1
+  ) {
+    return persisted;
+  }
+  const split = input.splitNitrogenEfficacyFactor ?? 1;
+  const incorporation = input.ureaIncorporationEfficacyFactor ?? 1;
+  for (const value of [split, incorporation]) {
+    if (!Number.isFinite(value) || value < 0 || value > 1) {
+      throw new RangeError('nitrogen efficacy factors must be within [0, 1]');
+    }
+  }
+  return Math.max(0, Math.min(1, split * incorporation));
+}
+
 /** Converts a nutrient-basis rate into a field-average soil application. */
 export function fertilizerNutrientApplication(
   productId: FertilizerProductId,

@@ -1,4 +1,6 @@
 # Integrated two-enterprise farmer (cross-domain seams) — agent readiness v6 (re-run)
+**Overall verdict: Partially functional. Pollination settlement is live; the forage head-day budget is advisory rather than enforced. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 **Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (`265dcc16`, re-run `b22a8a34`) retained only as **historical** leads. Every claimed gap was re-verified by direct reads; no open gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
@@ -46,3 +48,9 @@ Exactly two linked enterprises (cattle+crop forage, or bees+crop pollination), n
 - No previously-open integrated finding was resolved by commits after the prior audit; F19-02 remains open. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 1 open finding — F19-02 Medium. F19-01 resolved at its current owner; no other integrated finding closed this wave.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

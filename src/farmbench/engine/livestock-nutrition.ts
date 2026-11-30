@@ -659,6 +659,8 @@ export interface CopperPoisoningOutcome {
   readonly dosedHead: number;
   /** True when the flock exceeded the per-head cap (group fallback). */
   readonly capped: boolean;
+  /** Explicit state-derived attribution cap flag consumed by the sale gate. */
+  readonly attributionCapped?: boolean;
   readonly deathsHead: number;
   /** Group treatment record; present only without individuals. */
   readonly treatment?: TreatmentRecord;
@@ -721,6 +723,7 @@ export function applyCopperPoisoning(
       },
       dosedHead: 0,
       capped: head > COPPER_DOSING_PER_HEAD_CAP,
+      attributionCapped: head > COPPER_DOSING_PER_HEAD_CAP,
       deathsHead: deaths,
       treatment,
     };
@@ -783,7 +786,8 @@ export function applyCopperPoisoning(
       individuals: stamped,
     },
     dosedHead: markCount,
-    capped: head > COPPER_DOSING_PER_HEAD_CAP,
+    capped: sorted.length > COPPER_DOSING_PER_HEAD_CAP,
+    attributionCapped: sorted.length > COPPER_DOSING_PER_HEAD_CAP,
     deathsHead: dead.size,
   };
 }

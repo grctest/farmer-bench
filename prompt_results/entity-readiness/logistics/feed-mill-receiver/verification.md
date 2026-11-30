@@ -17,3 +17,9 @@ Scope: source-only; `bun test`, check chain and live model providers not run; no
 | Stale booking cannot reserve twice (runtime) | idempotency + `SLOT_FULL` source structure | not re-probed |
 
 Evidence: **source-verified** for source claims; **committed-artifact** for catalog JSON; **runtime-probed = none**.
+
+## Renewal verification
+
+Renewal date 2026-11-30. Verified by direct `grep`/read of current `src/farmbench/**` for the exact symbols cited in the prompt "Current implementation notes (post-remediation)" and in the stage renewal paragraphs; the `lat.md/` implementation map was used only for orientation. No live model provider, dispatcher probe, `bun test`, check chain or full test suite was run, so nothing here is runtime-probed. Prior artifacts remain labelled committed-artifact/historical.
+
+Exact source reads used (direct `src/farmbench/**` reads, this renewal): `catalog/data/grain-handling/receiving.json feed_mill band`, `tools/registry/logistics.ts#BUYER_RECEIVING_CAPACITY_BU`, `tools/registry/logistics.ts#canonicalDeliveryDest`, `tools/registry/logistics.ts#remainingReceivingBu / #receivingDestinationCapacities`, `tools/registry/logistics.ts#rankHaulDestinations (does not skip full receivers)`, `elevator.ts#elevatorBuyerAlternatives`, `elevator.ts#buildSettlementTicket`, `SLOT_FULL gate`, `computeNav`.

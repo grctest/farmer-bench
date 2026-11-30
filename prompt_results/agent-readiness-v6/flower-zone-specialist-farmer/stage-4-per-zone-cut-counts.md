@@ -15,3 +15,7 @@ Each zone cut yields a positive count, a unique lot id, and a persisted cut numb
 **Trace:** `harvestZone` → fanout → bound cut work orders → completion → per-zone `FL-` lots + `cutsThisYear` → zone alerts. `fieldRollupCropId` preserves distinct zone stands rather than merging them.
 
 **Verdict: supported (ZO-05 resolved; ZO-04 qualifier).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: ZO-05 resolved — per-zone cut/grade/vase observations live. Current symbols: `zoneStandPlanterParity` (0 callers), `zone-observability.ts#cutCount/flowerGrade`, `buildZoneAlerts`, `get_zone_detail`. Historical stage analysis above is retained.

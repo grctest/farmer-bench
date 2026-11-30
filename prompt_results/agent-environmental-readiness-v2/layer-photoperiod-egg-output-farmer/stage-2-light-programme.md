@@ -19,3 +19,7 @@
 ## How to fix
 
 - Post a bounded per-night lighting/electricity cost from `hours - STIMULATORY_LIGHT_HOURS` (or a flat metered cost) to the utilities account when the light programme is set/changed (L-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Light tool has 8-18 h invariants but is free (Medium). Open lens-level caveats: Medium Lighting is free (see findings-and-fixes.md).

@@ -20,3 +20,8 @@
 - **Repeatability:** not runtime-probed.
 
 **DC-03 (Low):** publish a fixed-seed turnover lens with a reviewed floor. Positive: disciplined turnover shows a positive productive-head/NAV delta. Negative: overpaying/overholding shows empty-stall and fee losses. Economic viability remains **Not verifiable**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) DC-03 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`.
+Changed files: `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/livestock/registry-livestock-depth.ts`. Historical stage analysis above is retained; no runtime probe was run.

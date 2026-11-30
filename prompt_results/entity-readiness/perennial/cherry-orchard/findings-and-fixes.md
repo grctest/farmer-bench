@@ -1,43 +1,40 @@
-# Findings and fixes — Cherry orchard (`cherry`)
+# Findings and fixes — Cherry orchard (`cherry`) (renewed analysis, 2026-11-30 current-source trace)
 
-Full rewrite against current source (HEAD `b170effb`). Open findings re-verified by direct read; resolved items listed at the end. Ranked by severity; every finding has an exact file/symbol fix and positive/negative regressions.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-Persona: seed 1001, ruleset `standard`, canonical opening, 365-day horizon + source-arithmetic second year. **source-verified** = direct read of current `src/`; **committed-artifact** = dated doc/prior-pack claim; **runtime-probed = none**.
+## Resolved since the prior audit
 
-## CH-01 — High — Five-year bearing gate makes in-year cherry income impossible
-**source-verified.** `PERENNIAL_PROFILES.cherry.bearingAgeYears = 5` (`perennial-blocks.ts:92`) and `harvestBlock` rejects while `clock.yearIndex − establishedYearIndex + 1 < 5` (`:476-477`). With the canonical opening a year-0 block is juvenile throughout the 365-day horizon; bearing arrives in year index 4 — several crop years beyond a scored run. Committed-artifact: `get_perennial_profiles.noMonetizationPath` (`:495`) and `paybackBeyondHorizon` warning (`:556-572`) disclose the constraint. Source-derived arithmetic, not a runtime claim.
-**Fix:** No engine fix; retain gate and pre-commitment disclosures. Classify cherry as a capital/NAV play.
-**Positive:** At year index 4, `harvestBlock` passes the gate and mints `FRUIT-<fieldId>-4`.
-**Negative:** At year index 0–3, `harvestBlock` returns `NOT_BEARING`, inventory unchanged.
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-## CH-02 — Medium — Disclosed unit price and booked revenue can disagree
-**source-verified.** `sellPerennialFruitLot` computes `priceCentsPerUnit = Math.round(lot.valueCents / lot.quantity)` (`:590`) but posts `revenueCents = lot.valueCents` (`:598`). For a non-divisible cherry lot, disclosed price × quantity differs from posted cash; cash still equals the single book value, so this is reporting mismatch, not a mint.
-**Fix:** Settle from `priceCentsPerUnit * lot.quantity` and persist that unit price on the lot at harvest (`perennial-blocks.ts:590-598`).
-**Positive:** Divisible value: disclosed × quantity == posted revenue. **Negative:** Non-divisible: assert equality; no double posting.
+- Score validation at the tool boundary (`tools/registry/perennial-blocks.ts#harvest_perennial_block`) rejects non-finite/<0/>1 `yieldScore`, and `engine/perennial-blocks.ts#harvestBlock` clamps the stored factor to <=1.
+- The `crop_id` alias is admitted (`tools/registry/perennial-blocks.ts:203`) and `ownerHourGateDisclosure` publishes `ownerHourGate: 'advisory'`, `enforced: false` with a reason.
+- Frost/chilling authority is exported and live: `VERNALIZATION_REQUIRED_CHILLING_HOURS` (`phenology.ts#`), `FROST_CROP_HARDINESS_C` (`water-rights.ts#`) and `frostPlantingGate` (`tools/registry-work-order-planting.ts:1242`) / `frostHarvestGateForField` (`water-operations.ts#`).
+- CH-F1..CH-F4 are resolved: score validation/clamp, corrected 'no age adjustment' tool description with `structure.resaleValueCents` credited by `removeBlock`, live `perennialBlockView` age/load/next-tool in `get_perennial_status`, and the `crop_id` alias plus owner-hour disclosure.
 
-## CH-03 — Medium — Duplicate harvest code collapsed at the tool boundary
-**source-verified.** `harvestBlock` returns `DUPLICATE_LOT` (`:485-488`), but `harvest_perennial_block` remaps it to `PRECONDITION_FAILED` with only a `reason` field (`tools/registry/perennial-blocks.ts:359-371`). The specific recovery code is lost to the agent.
-**Fix:** Preserve `DUPLICATE_LOT` in the invoke result and document recovery (next year or `remove_perennial_block`).
-**Positive:** Second same-year harvest returns `DUPLICATE_LOT`, no second lot/ledger entry. **Negative:** Alias variants cannot bypass dedupe.
+## Open findings
 
-## CH-04 — Medium — Thinning alert never escalates to high severity
-**source-verified.** `perennialBlockAlerts` sets prune severity `late > 30 ? 'high' : 'medium'` (`:856`) but thin severity `late > 30 ? 'medium' : 'low'` (`:871`). A cherry block past day 165 by >30 days still emits only `medium`.
-**Fix:** Align the thinning branch with the prune rule (`perennial-blocks.ts:863-876`).
-**Positive:** Day 200 with thinning overdue emits `high` `perennial:thin:<fieldId>` with `enablingTool = thin_perennial_fruit`. **Negative:** Inside the window emits only `low`/`medium`.
+### CH-01 — High — Five-year bearing gate makes in-year cherry income impossible
 
-## CH-06 — Medium — NAV carries full basis while removal credits depreciated resale
-**source-verified.** `structureNavBasisCents` prices a structure from `fullResaleValueCents` when present (`engine/scoring.ts:276-298`, stamped in `machinery.ts:436-445`), so a fresh cherry block contributes ~2,000,000¢/ac undepreciated. `removeBlock:668` credits the current `resaleValueCents`, which decays on nightly wear (`finance/household-night.ts:25-33`). One-shot each; no double posting.
-**Fix:** Document the NAV-versus-salvage gap in `get_perennial_status` (`tools/registry/perennial-blocks.ts:515-589`) rather than changing settlement semantics.
-**Positive:** Fresh block: salvage equals full basis; one equipment/cash posting. **Negative:** After wear: salvage below full basis, NAV still full; no double posting.
+source-verified. `PERENNIAL_PROFILES.cherry.bearingAgeYears = 5` (`perennial-blocks.ts#`) and `harvestBlock` rejects while age < 5; `get_perennial_profiles.noMonetizationPath` and `paybackBeyondHorizon` disclose the constraint. Source-derived arithmetic, not a runtime claim.
 
-## CH-05 — Low — Stale 'age-based salvage' phrase in the design note
-**source-verified + committed-artifact.** `removeBlock` has no age term (`:668`); tool description says 'no age adjustment' (`tools/registry/perennial-blocks.ts:442`). A stale note in `lat.md/plan-prompts.md` still frames the age-based claim as live.
-**Fix:** Update that doc note to state salvage is structure-resale based (wear/condition, no age term). No code change.
-**Positive:** Doc audit finds no non-test doc asserting age-based salvage. **Negative:** No age expression in `removeBlock`/`perennialBlockValueCents`.
+**Fix:** No engine fix is warranted; retain the bearing gate and the `noMonetizationPath`/`paybackBeyondHorizon` disclosures in `get_perennial_profiles`/`get_perennial_status`, and classify the crop as a capital/NAV play.
 
-## Resolved (do not re-report as open)
+**Positive regression:** At the bearing year index, `harvestBlock` passes the gate and mints exactly one `FRUIT-<fieldId>` lot.  
+**Negative regression:** At year 0..N-1 `harvestBlock` returns `NOT_BEARING` and inventory is unchanged; a forged in-year call mints no lot.
 
-- **CH-F1** score validated at tool boundary (`:407-418`) and engine clamp (`:453`) — source-verified.
-- **CH-F2** tool description corrected to 'no age adjustment' (`:442`); `removeBlock:668` credits resale — source-verified.
-- **CH-F3** block age/load/next-tool live via `perennialBlockView:754-790` and `observe-views.ts:2666` — source-verified.
-- **CH-F4** `crop_id` alias handled (`tools/registry/perennial-blocks.ts:203`) and owner-hour gap disclosed (`:89-107`) — source-verified.
+### CH-06 — Medium — NAV carries full basis while removal credits depreciated resale
+
+source-verified. `structureNavBasisCents` (`engine/scoring.ts#`) prices from `fullResaleValueCents` while `removeBlock:668` credits the current `resaleValueCents` which decays on nightly wear (`finance/household-night.ts#structuresWearNight`). One-shot each; no double posting.
+
+**Fix:** Document the NAV-versus-salvage basis gap in `get_perennial_status` (`tools/registry/perennial-blocks.ts`) and reconcile `crop-valuation.ts#perennialStandValueCents` with `engine/perennial-blocks.ts#removeBlock` if parity is required; no settlement semantics change here.
+
+**Positive regression:** A fresh block: stand NAV basis and structure-resale salvage agree; removal posts one cash/equipment entry.  
+**Negative regression:** After wear: salvage is below the NAV basis and `assertStateInvariants` still holds; no double posting.
+
+## Verdict and evidence chain
+
+- **Overall: Partially functional.**
+- **Technical support:** partially supported — block establishment, age/load/next-tool status, frost exposure and once-only removal settlement are live; a five-year bearing gate keeps cherry out of a single-season sale and the NAV/resale basis gap remains.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/perennial-blocks.ts#createBlock/#harvestBlock/#removeBlock/#perennialBlockView`, `engine/crop-valuation.ts#perennialStandValueCents` -> `engine/scoring.ts#computeNav`, `engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS/#stageForStandGdd`, `engine/water-rights.ts#FROST_CROP_HARDINESS_C`, `engine/water-operations.ts#frostHarvestGateForField`, `tools/registry/perennial-blocks.ts#get_perennial_profiles/#get_perennial_status`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

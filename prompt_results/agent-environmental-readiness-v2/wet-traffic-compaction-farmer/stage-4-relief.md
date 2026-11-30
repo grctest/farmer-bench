@@ -27,3 +27,7 @@ None.
 ## Evidence
 
 [source-verified]
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: tillage/freeze-thaw/rooting relief binds to real work orders; no change this pass.

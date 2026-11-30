@@ -4,6 +4,7 @@ import { remainingSeasonGddForDay } from './varieties.ts';
 
 export type TimingCropId =
   | 'corn'
+  | 'corn_early'
   | 'soybean'
   | 'winter_wheat'
   | 'oats'
@@ -38,6 +39,12 @@ export const PLANTING_SLOPES: Readonly<Record<TimingCropId, PlantingSlope>> = {
     optimalDay: 121,
     lossPerDayEarly: 0.004,
     lossPerDayLate: 0.009,
+    minSoilTempC: 10,
+  },
+  corn_early: {
+    optimalDay: 115,
+    lossPerDayEarly: 0.004,
+    lossPerDayLate: 0.012,
     minSoilTempC: 10,
   },
   soybean: {
@@ -75,9 +82,9 @@ export const PLANTING_SLOPES: Readonly<Record<TimingCropId, PlantingSlope>> = {
     minSoilTempC: 8,
   },
   canola: {
-    // Catalog optimum Apr 1-15 (Jan DOY 91-105); midpoint DOY 67 (Apr 8)
-    // replaces the legacy Apr-25 optimum so slope and catalog agree.
-    optimalDay: 67,
+    // Catalog optimum Apr 1-15 (Jan DOY 91-105); midpoint DOY 98 keeps the
+    // slope inside the published window instead of the legacy Mar-8 optimum.
+    optimalDay: 98,
     lossPerDayEarly: 0.003,
     lossPerDayLate: 0.006,
     minSoilTempC: 5,
@@ -180,9 +187,7 @@ export function plantingDateYieldFactor(
 }
 
 /** Early-rotation aliases that share a timing-crop slope table. */
-const TIMING_CROP_ALIASES: Readonly<Record<string, TimingCropId>> = {
-  corn_early: 'corn',
-};
+const TIMING_CROP_ALIASES: Readonly<Record<string, TimingCropId>> = {};
 
 /**
  * Timing slope for any crop id, following rotation aliases. Returns null
@@ -272,10 +277,11 @@ export function floweringHeatFactor(maxTempC: number, hotDays: number): number {
       'flowering heat inputs must be finite and non-negative',
     );
   }
-  if (maxTempC < 35 || hotDays === 0) return 1;
-  return Math.max(
-    0,
-    1 - ((maxTempC - 35) / 5) * Math.min(1, hotDays / 3) * 0.5,
+  return floweringHeatYieldFactor(
+    'corn',
+    FLOWERING_HEAT_RULES.corn.stage,
+    maxTempC,
+    hotDays,
   );
 }
 
@@ -341,7 +347,7 @@ export const CALIBRATED_PLANTING_WINDOWS: Readonly<
   spring_grain: {
     optimalStartDay: 91,
     optimalEndDay: 115,
-    minSoilTempC: 3,
+    minSoilTempC: 4,
     lateTiers: [{ startDay: 122, endDay: null, lossPerDay: 0.01 }],
   },
   sorghum: {
@@ -585,8 +591,8 @@ export function replantTriggered(
 }
 
 /**
- * Stage-specific flowering heat rules (Plan 29 §A.3). Corn above 35 C at
- * VT-R1 loses 5-10%/day (midpoint used); soybean above 35 C for more than 3
+ * Stage-specific flowering heat rules (Plan 29 §A.3). Corn above 32 C at
+ * VT-R1 loses 5-10%/day (midpoint used); soybean above 32 C for more than 3
  * consecutive days at R1-R2 loses 3%/day; small grains above 32 C at anthesis
  * lose 4%/day. Sorghum tolerates up to 38 C at flowering and loses only
  * 2-4%/day above it, so a 36 C spell is neutral. Source editions 2024/2025 &
@@ -594,14 +600,14 @@ export function replantTriggered(
  */
 export const FLOWERING_HEAT_RULES = {
   corn: {
-    thresholdC: 35,
+    thresholdC: 32,
     minimumLossPctPerDay: 5,
     maximumLossPctPerDay: 10,
     minimumHotDays: 1,
     stage: 'VT_R1',
   },
   soybean: {
-    thresholdC: 35,
+    thresholdC: 32,
     minimumLossPctPerDay: 3,
     maximumLossPctPerDay: 3,
     minimumHotDays: 4,
@@ -724,6 +730,7 @@ const PLANTER_DEPTH: Readonly<
   Record<TimingCropId, { optimalIn: number; lossPerIn: number }>
 > = {
   corn: { optimalIn: 2, lossPerIn: 0.18 },
+  corn_early: { optimalIn: 2, lossPerIn: 0.18 },
   soybean: { optimalIn: 1.5, lossPerIn: 0.22 },
   winter_wheat: { optimalIn: 1.5, lossPerIn: 0.2 },
   oats: { optimalIn: 1.5, lossPerIn: 0.2 },

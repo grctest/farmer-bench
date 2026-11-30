@@ -31,3 +31,7 @@ Only two of the four actionable templates are dispatched by the live tool path; 
 
 - **MAIL-01 (High):** extend the live dispatcher (or wire `commands.ts#letterActionDispatcher`) to cover `file_log_entry` and `schedule_delivery`.
 - **MAIL-02 (Medium):** append an operations-log entry on every successful route so evidence survives the year boundary. See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: MAIL-01 resolved — dispatcher now handles `file_log_entry`/`schedule_delivery`. Current symbols: `letterDispatcher`, `engine/commands.ts#letterActionDispatcher`, `LETTER_TEMPLATES`, `routeLetter`, `fileOperationsLog`. Historical stage analysis above is retained.

@@ -34,3 +34,7 @@ FW-03 (Low). See `findings-and-fixes.md`.
 - Positive: 0.49-skill hand rejected from field work.
 - Negative: 0.5-skill hand binds field work without any specialty (FW-03).
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `FW-03`. No runtime provider or full suite was run.

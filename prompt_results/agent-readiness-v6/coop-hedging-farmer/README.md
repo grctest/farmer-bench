@@ -1,4 +1,6 @@
 # Co-op and price-hedging farmer — agent readiness v6
+**Overall verdict: Partially functional. Hedge fee overrides are neutralized; negotiated-sale quantity can still come from an offer without persisted quantity. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 Current-source re-run (rerun3 / batch-047), re-derived from direct reads of current `src/` and `lat.md/`. One overall verdict: **Partially functional**.
 
@@ -46,3 +48,9 @@ Open findings — Critical 0, High 0, Medium 0, Low 1. Findings now fixed in cur
 - **F21-02 (was Medium):** cancel fee now defaults to published shortfall fee
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 1 open finding — F21-03 Low. F21-01/02 resolved; co-op payable wall re-verified as non-finding.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

@@ -34,3 +34,7 @@ LW-03 (Medium). See `findings-and-fixes.md`.
 - Positive: a standing feed duty runs daily and changes herd state; bedding older than 7 days raises welfare penalty.
 - Negative: night-exposed hand does not get −12 conditional recovery.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `LW-03`. No runtime provider or full suite was run.

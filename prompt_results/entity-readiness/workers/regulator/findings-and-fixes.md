@@ -1,26 +1,24 @@
-# Regulator counterparty — findings and fixes (source-first re-audit)
+# Findings and fixes — Regulator counterparty (renewed analysis, 2026-11-30 current-source trace)
 
-Status re-derived from current source. Evidence class for every item is **source-verified** unless marked otherwise.
+Scope: only Regulator counterparty. Re-derived from current `src/` by direct symbol/caller reads; claims are `source-verified` unless marked `committed-artifact`. No live model provider, `bun test`, or full suite was run, and dispatcher success is **not runtime-probed**. 2 prior finding(s) resolved since the prior audit; 0 finding(s) remain open.
 
-### Open — R-01 (Medium) — One-hit-per-day regulator suppression is unreachable
+## Open findings
 
-`reputation.ts#adjustReputation:212-222` suppresses a negative regulator adjustment only when a same-day mark's key `kind` satisfies `reason === kind || reason.startsWith(kind + ' ')` (`:217-220`). `recordViolationReputation:270-293` calls it with reason `violation: <kind>` (`:281`) while writing the mark under key `<kind>` (`:289`). A reason of `violation: application_records` can never equal `application_records` nor start with `application_records `, so every same-day repeat applies a second hit. The practical double-count on a filing penalty is avoided elsewhere (`compliance.ts#sweepComplianceFilings` never re-applies `reputationDelta`), so this is a dead safety seam rather than an observed money/reputation exploit.
+**No source-level findings remain open.** Evidence chain: every symbol cited in the post-remediation notes was confirmed present in current source with a live caller/gate (see `## Resolved since the prior audit` and `verification.md`); the verdict-level economic-viability limitation is the only residual caveat — no fixed-seed 365-day dispatcher run was authorized, so economic support is `source-verified` only and not runtime-proven.
 
-- **Fix:** `src/farmbench/engine/reputation.ts#adjustReputation:217-220` — match the bare kind carried in the reason, e.g. `const violated = reason === kind || reason === \`violation: ${kind}\` || reason.startsWith(\`violation: ${kind} \`);` (or pass the bare kind from `#recordViolationReputation`).
-- **Positive regression:** two `recordViolationReputation(state, 'application_records')` calls on the same day apply one −4 hit.
-- **Negative regression:** two same-day calls apply −8; the test must fail after the fix.
+## Resolved since the prior audit
 
-### Open — R-02 (Low) — No regulator-specific status slice in observation
+| Prior ID / item | Prior claim | Current resolution (exact symbol) | Evidence |
+|---|---|---|---|
+| R-01 | one-hit-per-day regulator suppression was unreachable | `adjustReputation` (`reputation.ts:205-232`) now strips the `violation: ` prefix into `bareReason` (`:219-221`) and matches the bare `kind` before the same-day suppression (`:223-230`) | source-verified |
+| R-02 | no regulator-specific status slice in observation | `regulatorStandingView` (`reputation.ts:434`) is published as `regulatorStanding` at `observe-views.ts:3504`; `REPUTATION_TRUSTED_MIN_SCORE` is the published threshold; `pollutionRiderPremiumCents`/`POLLUTION_RIDER_PREMIUM_RATE` (`waste-system.ts:662-669`) are the exported liability authorities | source-verified |
 
-Observation exposes a generic counterparty slice (`observe-views.ts:754-763`) and a `marketReport` slice when rhythm is enabled, but nothing that names `COUNTERPARTY.regulator`, its band, open obligations or the next filing/enabling tool. A late filing is visible as a notice (`compliance.ts` notices) but not as a standing dashboard row.
+## Finding inventory
 
-- **Fix:** `src/farmbench/engine/observe-views.ts` — add a `regulator` slice sourced from `getReputationScore(state, COUNTERPARTY.regulator)`, `reputationBand`, outstanding `applications` markers and the next enabling tool.
-- **Positive regression:** a late filing surfaces regulator score, band, penalty and next enabling tool in observation.
-- **Negative regression:** the filing remains notice-only with no standing row; the test must fail after the fix.
+| ID | Severity | Status |
+|---|---|---|
+| R-01 | — | RESOLVED in current source (see above) |
+| R-02 | — | RESOLVED in current source (see above) |
 
-## Resolved items (not open findings)
+Verdict: **Fully functional**. Technical support is source-verified; economic viability is not runtime-established because no fixed-seed dispatcher run was authorized.
 
-- **Regulator standing now changes price and terms** — `buyer-standing.ts#regulatorComplianceFactor:60-72` applied at `:100`, `:112`, `:115`. [source-verified]
-- **Violation hit magnitude and marking** — `reputation.ts#recordViolationReputation:270-293` (−12 severe, −4 otherwise, keyed marks). [source-verified]
-- **Filing penalty double-count avoidance** — `compliance.ts#sweepComplianceFilings` reports but does not re-apply the schedule delta. [source-verified]
-- **Identity/catalog** — `COUNTERPARTY.regulator` pre-seeded by `reputation.ts#createReputationState`. [source-verified]

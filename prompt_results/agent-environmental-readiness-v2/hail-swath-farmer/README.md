@@ -1,8 +1,8 @@
-# Hail-swath farmer — audit index (current re-run)
+# Hail-swath farmer — audit index (renewed 2026-11-30)
 
-Re-run against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[R] runtime-probed**, **[A] committed-artifact**. All stale findings re-verified; two are partial (H-01 arming reachability, H-04 perception).
+Re-verified against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[A] committed-artifact**. All stale findings re-verified against current source; resolved items are listed in `findings-and-fixes.md`.
 
-**Lens:** wind-driven hail swaths — swath geometry and per-field multipliers deciding which fields are struck and how hard. **Persona:** fixed-seed 365-day spatial hail season; use per-field exposure to focus scouting/replant; no fertility, irrigation or marketing. **Verdict:** swath geometry is real and per-field, and a public arming tool now exists, but the default seed is dormant, a background floor mutes clean fields, and profit is a proxy. Seven findings (2 High, 4 Medium, 1 Medium-High→Medium; Critical downgraded to High/partial).
+**Lens:** wind-driven hail swaths — swath geometry and per-field multipliers deciding which fields are struck and how hard. **Persona:** fixed-seed 365-day spatial hail season; use per-field exposure to focus scouting/replant; no fertility, irrigation or marketing. **Verdict:** swath geometry, per-field damage, public arming and the damage alert are live. Five findings remain (2 High, 2 Medium, 1 Low): a 0.3 background intensity floor, an injected-yield profit lens, free microclimate repositioning, damage-blind response, and a binary kill cliff. Three former findings are resolved.
 
 ## Stage map
 

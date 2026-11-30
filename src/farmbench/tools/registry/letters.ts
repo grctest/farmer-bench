@@ -1,14 +1,12 @@
 /** Agent mail tool: seasonal arrival, light triage and routing. */
 // @lat: [[information-programs#Physical letters and light triage]]
-import { requestConsultation } from '../../engine/consultation.ts';
-import { testForageLot } from '../../engine/forage.ts';
+import { letterActionDispatcher } from '../../engine/commands.ts';
 import { infoDate } from '../../engine/info-state.ts';
 import {
   flagLetter,
   LETTER_REQUIRED_ACTION_ARGS,
   LETTER_TEMPLATES,
   type LetterActionDispatcher,
-  type LetterDispatchRequest,
   letterExpiry,
   letterFresh,
   lettersAlerts,
@@ -26,49 +24,13 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
-/**
- * Builds the dispatcher `routeLetter` needs so a routed letter actually invokes
- * the engine action its template requires. Required actions map to the
- * already-registered engine implementations rather than to new tool names.
- */
 const LETTER_ACTION_KEY = 'action';
 const LETTER_LOT_KEY = 'lotId';
 
 function letterDispatcher(state: FarmState): LetterActionDispatcher {
-  return (request: LetterDispatchRequest) => {
-    const action = String(request.args[LETTER_ACTION_KEY] ?? 'none');
-    if (action === 'test_forage') {
-      const lotId = String(request.args[LETTER_LOT_KEY] ?? '');
-      const result = testForageLot(state, lotId, state.clock);
-      return {
-        state: result.ok ? result.state : state,
-        ok: result.ok,
-        ...(result.ok ? {} : { code: result.code }),
-      };
-    }
-    if (action === 'consult_union_rep') {
-      const result = requestConsultation(
-        state,
-        'union_rep',
-        'labour',
-        'Union notice requires representation at the grievance meeting',
-        state.clock,
-        typeof request.args['letterId'] === 'string'
-          ? request.args['letterId']
-          : undefined,
-      );
-      return {
-        state: result.ok ? result.state : state,
-        ok: result.ok,
-        ...(result.ok ? {} : { code: result.code }),
-      };
-    }
-    return {
-      state,
-      ok: false,
-      code: 'UNSUPPORTED_LETTER_ACTION',
-    };
-  };
+  void LETTER_ACTION_KEY;
+  void LETTER_LOT_KEY;
+  return letterActionDispatcher(state);
 }
 
 /** Single entry point for the opt-in physical mail domain. */

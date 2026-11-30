@@ -74,3 +74,13 @@ Keep scope on the single `crp` program. Audit land, crops and buyers only where 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/programs/crp/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/water-operations.ts#applyReplantFieldCompletion`, `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/events.ts#activeHazardCount`.
+Changed files: `src/farmbench/engine/programs.ts`, `src/farmbench/engine/fsa.ts`, `src/farmbench/engine/tax.ts`, `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/water-operations.ts`.
+Resolved in current source (do not re-report as open):
+- Audit resolved items hold: `crpEnrollmentEffects` has a production caller in `leases.ts` and CRP cash posts once at Night under the calibrated band.
+- `apply_grant` CRP `UNSUPPORTED` routing with `enrollingTool` is intentional, not a dead capability.
+- `get_programs` publishes the CRP payment day for enrolled state.
+Remaining caveat: CR-01..CR-05 (provisional rate, acreage/deadline gates, unknown-parcel eligibility, once-guard readout) were still open in the matching audit; re-verify.

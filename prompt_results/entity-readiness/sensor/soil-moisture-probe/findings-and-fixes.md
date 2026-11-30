@@ -1,38 +1,28 @@
-# Findings and fixes — soil-moisture probe (current source)
+# Findings and fixes — Soil-moisture probe (`soil_probe`) (renewed analysis, 2026-11-30 current-source trace)
 
-**source-verified** unless labeled. Seed 7, `standard`, default opening with a field and cash to buy a probe, 365-day horizon; no runtime success claimed. Finding IDs preserved from prior reports; every gap re-verified against current source.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-## SM-01 — Published 0.62 noise band becomes 0.82 in advice [Medium]
+## Resolved since the prior audit
 
-- **Evidence**: `SENSOR_CATALOG.soil_moisture_probe.noiseMultiplier = 0.62` (`info-sensors.ts:55`). `tools/registry/info-records.ts#toSensorState:47` maps `accuracy = clampUnit(1 - sensor.noiseMultiplier)` → 0.38 with `drift: 0` (`:48`). `engine/sensor-irrigation.ts#moistureNoiseMultiplier:59` computes `max(0.2, min(1, 1.2 - accuracy + drift))` → 0.82. `sensorIrrigationAdvice:80` applies `errorMm = (draw×2−1) × 12 × 0.82` → ±9.84 mm instead of the advertised ±7.44 mm.
-- **Impact**: the instrument's published accuracy benefit is materially under-delivered in the only decision that consumes it; the agent pays 24,000¢ for a smaller improvement than advertised.
-- **Exact fix**: in `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier`, use the installed public `noiseMultiplier` directly (or map accuracy so `1.2 − accuracy === noiseMultiplier`), preserving the catalog band.
-- **Positive regression**: with one active probe, `advice.noiseMultiplier === 0.62` and the error bound is ±7.44 mm.
-- **Negative regression**: with no sensor, `noiseMultiplier === 1` and the bound stays ±12 mm; hidden truth is never exposed.
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-## SM-02 — Field-binding helper does not verify field existence [Low]
+- SM-01 is resolved: `publishedSensorNoiseMultiplier` is consumed at `sensor-irrigation.ts:58`, so the published 0.62 band reaches advice; catalog identity/price are authoritative and `sensorResidualCents('soil_probe')` is counted once in `computeNav`; field existence is validated before cash moves.
 
-- **Evidence**: `engine/info-sensors.ts#sensorAppliesToField:111-116` accepts any non-null `fieldId` for a field device; `createInstalledSensor:119-142` stamps it without state. The public `buy_sensor` handler validates `state.fields` (`tools/registry/info-economy.ts:301-312`, `UNKNOWN_FIELD`), so the exploit is not reachable through the tool surface.
-- **Impact**: a direct engine caller could bind a probe to a nonexistent field, weakening the "one probe → one real field" invariant.
-- **Exact fix**: pass `FarmState` into `createInstalledSensor` (or validate in the helper using a field-id set) and reject unknown ids with `UNKNOWN_FIELD`.
-- **Positive regression**: `buy_sensor {sensorId:'soil_moisture_probe', fieldId:'field-1'}` creates exactly one bound sensor.
-- **Negative regression**: an unknown field id returns `UNKNOWN_FIELD` with no cash debit or sensor row.
+## Open findings
 
-## SM-03 — Catalog is a TS constant, not loader-backed [Low]
+### MD-01/YM-02 — Medium — Duplicate active-sensor installs are not refused
 
-- **Evidence**: `SENSOR_CATALOG` is a hardcoded array (`info-sensors.ts:34-95`); `catalog/sensors.ts#loadSensorCatalog` loads a JSON sensor catalog but the buy/read tools import the TS constant directly (`info-economy.ts:13,399`). No provenance/confidence fields are exposed for sensor terms.
-- **Impact**: doc claims about catalog-authoritative, provenance-backed sensor terms are only partially true; price/noise live in code.
-- **Exact fix**: make `buy_sensor`/`get_sensors` consume the validated loaded sensor catalog (or document `SENSOR_CATALOG` as the authoritative constant).
-- **Positive regression**: `get_sensors` returns the same `noiseMultiplier`/`costCents` used by `buy_sensor`.
-- **Negative regression**: a caller-supplied `sensorId`/price is rejected with `UNKNOWN_ID`/catalog price.
+source-verified. `info-sensors.ts#duplicateActiveSensor` is exported but a source-wide search finds no live caller in `buy_sensor` (`tools/registry/info-economy.ts`), so buying a second active sensor of the same kind/scope is not refused.
 
-## Now-fixed / resolved (re-verified)
+**Fix:** Call `duplicateActiveSensor(state, kind, fieldId)` in `buy_sensor` before the cash debit and return a specific `DUPLICATE_SENSOR` code.
 
-- `buy_sensor`/`get_sensors` are provider-visible with complete schemas (aliases, quantity 1–10, `MAX_SENSORS`, cash/hour checks).
-- No caller-forged id or price: `sensorDefinition` is the sole authority; cash debit from catalog cost.
-- `sensorResidualCents('soil_probe')` = purchase cost, counted once in `computeNav` (`scoring.ts:232-238`).
-- `sensorIrrigationAdvice` → gated `schedule_irrigation` → `settleVariableIrrigation` once at `applyIrrigateCompletion` (`water-rights.ts:1200`).
+**Positive regression:** A second active install of the same kind/scope is refused with `DUPLICATE_SENSOR` and no cash moves.  
+**Negative regression:** A distinct kind or field scope installs normally; a forged scope cannot bypass the check.
 
-## Non-findings / verified-correct boundaries
+## Verdict and evidence chain
 
-The band derives from published accuracy, never hidden `field.soil.waterMm`; `observe` exposes only the noisy read, multiplier and confidence. No right/burst/saturated gate is bypassed by advice.
+- **Overall: Partially functional.**
+- **Technical support:** partially supported — catalog acquisition, noise authority, decision reach, once-only settlement and NAV residual are source-present; duplicate active installs are not refused because `duplicateActiveSensor` has no live caller, and economics were not runtime-probed.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/info-sensors.ts#publishedSensorNoiseMultiplier/#duplicateActiveSensor/#sensorResidualCents/#marketSensorMultiplier`, `engine/info-subscriptions.ts#pruneExpiredSubscriptions/#hasActiveSubscription`, `engine/automation-assets.ts#sellAutomationAsset`, `engine/sensor-irrigation.ts:58`, `engine/scoring.ts#computeNav`, `engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

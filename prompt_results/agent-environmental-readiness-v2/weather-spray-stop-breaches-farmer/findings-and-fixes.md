@@ -1,40 +1,62 @@
-# Findings and fixes — weather-spray-stop-breaches farmer (current-source re-run)
+# Findings and fixes — weather-spray-stop-breaches-farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked, source-first; prior-folder claims were not reused. Evidence: **[source-verified]**, **committed-artifact**, **runtime-probed** (earlier cutoff probe, source-reverified).
+Renewed against current `src/` on 2026-11-30; the existing result folder was read for historical leads only. Evidence labels: **source-verified** (direct current-source reads), **committed-artifact** (checked-in runner/lens/baseline config). No live model provider, no full test suite and no `bun test` were run this pass; source-verified and committed-artifact claims only. Prior runtime probes were not repeated.
 
-## Medium — no live mid-job stop action [source-verified]
+## Still open (5)
 
-`spray-ticket-terms.ts#sprayStopBreach:241-258` is evaluated only in `crop-operations.ts#completeSprayWorkOrder` (~`:863-872`), after the job has been worked through. A source-wide search finds no `pause_spray`/`resume_spray` tool (only `get_spray_stop_status` at `observability.ts:2521`). An agent that sees rain or wind mid-job cannot halt the work order; it can only decline to complete it.
-**Fix:** add a spray weather pause in `engine/scheduler/work-orders.ts` and a tool action in `tools/registry/field-work.ts`, reusing the weather-pause auto-resume rule.
+### Medium — No live mid-job pause action [source-verified]
+weatherForSprayStop (:226) and sprayStopBreach (:241) evaluate a stop condition before/at the job, but there is no exposed action that pauses an already-running spray job when a rain or wind cutoff arrives mid-job.
 
-## Medium — no post-spray rain washoff [source-verified]
+**Fix:** Add a pause/cancel tool in the crop-operations job loop that re-checks weatherForSprayStop each tick and halts the unsprayed remainder with an enabling tool.
 
-`application-constraints.ts#rainfastMet:136-143` gates only pre-application dry hours (call at `:362`). `agronomy-spray-efficacy.ts#sprayEfficacyForField:6-31` has no rain term, and `spray-ticket-terms.ts#sprayTicketReworkHours:201` covers vague tickets, not rain. Post-spray rain never revokes efficacy or forces rework.
-**Fix:** read seeded precipitation after the last spray in `sprayEfficacyForField` and reduce efficacy below the label's rainfast window, with bounded rework.
+**Positive regression:** A job interrupted by rain applies chemical only up to the cutoff and books no further breach.
 
-## Medium — breach penalty is binary [source-verified]
+**Negative regression:** A job under the cutoff completes normally; a forged weather flag cannot pause or resume a job.
 
-`priceSprayStopBreach:266-317` always returns `SPRAY_STOP_COST_HOURS` (`=2`, `:49`; returned at `:316`) regardless of how far wind/precip exceed the cutoff; `crop-operations.ts` multiplies by a constant hourly rate. There is no exceedance scaling or cap.
-**Fix:** scale `stopCostHours` by exceedance with a published cap.
+### Medium — No post-spray rain washoff [source-verified]
+rainfastMet (:215) gates application at the time of spraying, but post-application rain does not revoke already-applied efficacy, so a rain immediately after a 'rainfast satisfied' spray still leaves full effect.
 
-## Low — drift geometry not exposed to the agent [source-verified]
+**Fix:** Add a washoff term to the spray efficacy path that reduces deposited efficacy when rain follows within rainfastHours, reusing weather.ts#driftDepositionFactor/dailyWeather.
 
-`weather.ts#driftDepositionFactor:1354` is deterministic, but `get_spray_stop_status` data (`observability.ts:2574-2575`) publishes only `stopRule` and `breach` — no downwind target, setback distance or wind speed — so the agent cannot tell why a ticket is risky.
-**Fix:** add `driftSetbackM`, `windMs` and `downwindTarget` to the spray-stop status data.
+**Positive regression:** Rain within the rainfast window lowers efficacy and prompts a rework recommendation.
 
-## Low — counterfactual prices yield only [source-verified] [committed-artifact]
+**Negative regression:** Rain after the window leaves efficacy unchanged; a caller-supplied rain flag cannot fabricate washoff.
 
-`runner/lifecycle-drivers-environmental.ts:990-995` uses a `cropLens` on yield (`160` vs `70`); the cash penalty path from `priceSprayStopBreach` is not part of the published lens.
-**Fix:** add a NAV/cash lens for stop obedience vs breach.
+### Medium — Breach penalty is binary [source-verified]
+priceSprayStopBreach (:266) applies a flat penalty per breach; severity/duration of the overrun does not scale the cash/complaint consequence.
 
-## Non-findings (verified working)
+**Fix:** Scale the breach price and complaint severity by overrun hours and drift deposition from applicationConditionsFromGeometry (:85).
 
-Field-weather stop derivation (`#weatherForSprayStop:226`), real cutoff comparison (`#sprayStopBreach:241-258`), violation + complaint + cash penalty (`#priceSprayStopBreach`, `crop-operations.ts`), ticket-precision drift modifier (`#applySprayTicketDriftTerm:167`), physical deposition (`weather.ts#driftDepositionFactor:1354`, `crop-operations.ts:685-703`), and spray-loop wiring (`completeSprayWorkOrder`, `crop-interventions.ts:294`) are all live. **[source-verified]**
+**Positive regression:** A long wind-driven breach costs more than a short marginal one at the same seed.
 
-## Previously reported, now resolved (support item, still resolved)
+**Negative regression:** A compliant stop posts no penalty; the penalty is charged once per breach event.
 
-- **Status lacked stopRule/breach preview — RESOLVED.** `tools/registry/observability.ts#get_spray_stop_status:2574-2575` returns both `stopRule` and `breach`. The distinct drift-geometry gap is retained above as a formal Low finding. **[source-verified]**
+### Low — Drift geometry not exposed to the agent [source-verified]
+applicationConditionsFromGeometry (:85) and sprayDriftDecision (:41) compute drift from field geometry/buffers, but the consolidated readout does not surface the geometry inputs behind the drift term.
 
-## Fix order
+**Fix:** Publish the geometry-derived drift inputs and enabling tool in the observation rows that surface spray tickets.
 
-Mid-job stop action → rain washoff → breach scaling → drift geometry → cash lens.
+**Positive regression:** The agent sees the same buffer/wind geometry the penalty uses.
+
+**Negative regression:** A caller-supplied geometry label is ignored; no drift term appears when geometry is absent.
+
+### Low — Counterfactual prices yield only [source-verified]
+The committed-artifact counterfactual for this lens compares yield but not the cash penalty/complaint side of a breach, so the economic advantage of obeying stops is only partly proven.
+
+**Fix:** Extend the paired lens assertion to include breach cash penalties and complaint standing at the same seed.
+
+**Positive regression:** The compliant arm wins on NAV once penalties and standing are priced.
+
+**Negative regression:** A breach arm cannot win by ignoring drift/complaint costs; lens id drift fails loudly.
+
+## Resolved since the prior audit
+
+- **stopRule/breach preview gap — RESOLVED.** spray-ticket-terms.ts#sprayStopBreach (:241) and #priceSprayStopBreach (:266) are wired into crop-operations.ts:865-870, so the preview now reflects the real cutoff comparison and cash penalty. **[source-verified]**
+
+## Evidence chain / working mechanics (not findings)
+
+- spray-ticket-terms.ts#weatherForSprayStop (:226), #sprayStopBreach (:241), #priceSprayStopBreach (:266), #applySprayTicketDriftTerm (:167) **[source-verified]**
+- application-constraints.ts#rainfastMet (:215), #sprayDriftDecision (:41), #applicationConditionsFromGeometry (:85), #carryoverPlantBackMet (:360) **[source-verified]**
+- weather.ts#driftDepositionFactor; community.ts#waterSetbackGate (:628) **[source-verified]**
+- crop-operations.ts:865-870 (stop/price in job loop), crop-interventions.ts (drift) **[source-verified]**
+

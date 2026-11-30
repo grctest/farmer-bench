@@ -19,3 +19,7 @@ A fixed-seed 365-day year should make the stacked campaign consequential and rew
 ## How to fix
 
 - Arm the prompted campaign for the persona, wire replant actions, and apply the compound factor to incident losses before asserting a profit delta.
+
+## Renewal (current source)
+
+Stage remains only partially functional: `lifecycle-drivers-environmental.ts:800-805` still uses `soilLens('machine condition + crop yield', SOUND, WORN, ...)`, pricing machine wear rather than a correct-vs-missed campaign response (F1). Events and incidents post real, now compound-adjusted cash losses, but no campaign-response NAV band is published.

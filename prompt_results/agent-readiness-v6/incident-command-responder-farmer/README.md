@@ -1,5 +1,11 @@
 # Incident-command responder farmer — agent readiness v6 (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Fully functional by source.** **Core gap:** no findings reproduce; all five stages have live callers. **Still open:** none reproduced. **Resolved since prior audit:** none (no prior folder).
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
 **Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` (2026-11-28 21:23 UTC). No earlier v6 folder existed for this persona; findings are formed from direct current-source reads. Prior audit folders are treated as **historical** leads only. No source, test, config, catalog, `lat.md/`, prompt, or golden artifact was modified.
 
 ## Overall verdict: Fully functional by source

@@ -19,3 +19,7 @@ Wire `coldStore` into incident effects and make losses recur per night up to a c
 ## Evidence
 
 [S] `src/farmbench/engine/events.ts:751-784`, `src/farmbench/engine/emergency-response.ts:29+,196-205,280,451-505`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Incident open'. Governing symbols re-verified in `src/`: `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `compoundLossFactor`, `REPLANT_SEED_UNITS`. Leading caveat: [High] the 1-day condition proxy lens, one-shot incident loss and one-night flood protection remain.

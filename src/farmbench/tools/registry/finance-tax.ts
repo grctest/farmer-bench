@@ -14,11 +14,13 @@ import {
 } from '../../engine/ledger.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
+  applyTaxElection,
   LAND_SALE_MEMO_PREFIX,
   LAND_SALE_TAX_PREFIX,
   landSaleGainCents,
   postLandSaleGain,
   stateDerivedTaxPosition,
+  TAX_ELECTION_PREFIX,
   TAX_FILED_PREFIX,
   TAX_FILING_WINDOW_START_DAY,
   unsupportedDeductionAssessmentCents,
@@ -28,6 +30,7 @@ import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
+  stringArg,
 } from '../registry-types.ts';
 
 /**
@@ -125,6 +128,58 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             prepaidCents: amount,
             totalPrepaidCents: (state.finance.taxPrepaidCents ?? 0) + amount,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 23.5,
+    tool: {
+      name: 'set_tax_election',
+      domain: 'finance',
+      action: 'set_tax_election',
+      phase: 'M/A/E',
+      description:
+        'Record one bounded tax depreciation election per crop year. The asset class is validated against the calibrated MACRS table and caller cost or expensing assertions against recorded purchase basis; unsupported values are rejected.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const assetClass = stringArg(input, 'assetClass');
+        const result = applyTaxElection(state, state.clock, {
+          ...(assetClass.length > 0 ? { assetClass } : {}),
+          ...(input['expensingLimitCents'] === undefined
+            ? {}
+            : {
+                expensingLimitCents: numberArg(
+                  input,
+                  'expensingLimitCents',
+                  -1,
+                ),
+              }),
+          ...(input['assetCostCents'] === undefined
+            ? {}
+            : { assetCostCents: numberArg(input, 'assetCostCents', -1) }),
+        });
+        if (!result.ok) {
+          return {
+            state,
+            code: result.code,
+            data: {
+              yearIndex: state.clock.yearIndex,
+              markerPrefix: `${TAX_ELECTION_PREFIX}${state.clock.yearIndex}:`,
+              violations: result.violations,
+              ignoredArgs: result.ignoredArgs,
+            },
+          };
+        }
+        return {
+          state: result.state,
+          code: 'OK',
+          data: {
+            yearIndex: state.clock.yearIndex,
+            markerPrefix: `${TAX_ELECTION_PREFIX}${state.clock.yearIndex}:`,
+            election: result.election,
+            ignoredArgs: result.ignoredArgs,
           },
         };
       },

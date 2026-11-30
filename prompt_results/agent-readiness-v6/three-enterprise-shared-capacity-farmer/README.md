@@ -1,5 +1,13 @@
 # Three-enterprise shared-capacity farmer — agent-readiness v6 audit (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** scheduler/capacity resolved; shared-asset cost not allocated per enterprise (F105-01). **Still open:** F105-01 Medium. **Resolved since prior audit:** scheduler arbitration, capacityResourcesForState, ancillary caps, NAV double-count removal.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** Domain activation, one farm-wide capacity pool, deterministic scheduler arbitration and once-per-bucket NAV are live and source-verified. The narrow strategy's defining claim — that three enterprises each debit one shared cooler/generator and that shared costs are allocated once per enterprise — is only partly represented: power and ancillary costs are debited at farm level, with no per-enterprise attribution (F105-01). **Technical support:** near-complete (1 open Medium). **Economic viability:** **Not verifiable** — no authorized fixed-seed 365-day three-enterprise dispatcher probe.

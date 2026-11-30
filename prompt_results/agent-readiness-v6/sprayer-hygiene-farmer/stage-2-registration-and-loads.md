@@ -17,3 +17,7 @@
 ## Complete trace
 
 `registerSprayer` rejects only an empty id (M-36-1, Medium); `inventoryPesticide` mints arbitrary litres at zero cost with a default 365-day shelf life because `shelfLifeDays` is absent from the closed schema (H-36-2, High). `siteId`/`verb`/`product`/`rate` aliases are admitted (L-36-5/L-36-7 FIXED), but stored litres are never linked to spray inventory.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L`, `src/farmbench/engine/sprayer-hygiene.ts#STORAGE_EFFICACY_HALF_LIFE_DAYS`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`. Historical stage analysis above is retained; no runtime probe was run.

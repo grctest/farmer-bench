@@ -17,7 +17,7 @@ Persona (analytical): seed 1001, ruleset `standard`, canonical opening, 365-day 
 - **Technical support: partially functional** — identity, establishment, paid care, in-year bearing, grading, sale, NAV and removal are wired once; the provisional band remains a marker, not a settlement haircut.
 - **Economic viability: not verifiable (source-only)** — a one-year gate permits an in-year lot, but `FAST_BEARING_PERENNIAL_PROVISIONAL` (`:129-136`) marks the yield/price band unverified; no calibrated profitability figure is claimed.
 
-Findings: **5 open (1 High, 3 Medium, 1 Low); 3 resolved.** An analogous NAV/salvage-basis gap (CH-06 family) is also observable but not re-numbered here.
+Findings (renewed 2026-11-30): 2 open — `FAST_BEARING_PERENNIAL_PROVISIONAL` is a marker only with no calibrated haircut; the NAV stand basis differs from `removeBlock` salvage. Economics are source-only.
 
 ## Documents
 
@@ -31,3 +31,11 @@ Stages 1–12 (`stage-01-identity-catalog-discovery.md` … `stage-12-profit-inv
 - **ST-F4:** `crop_id` alias handled (`:203`) and owner-hour gap disclosed (`:89-107`) — **source-verified**.
 
 Source-first: non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md` read before re-deriving findings; prior packs preserved IDs only.
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** `FAST_BEARING_PERENNIAL_PROVISIONAL` is a marker only with no calibrated haircut; the NAV stand basis differs from `removeBlock` salvage. Economics are source-only.
+- **Resolved since prior audit:** 4 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 2 finding group(s): ST-01; CH-06 family.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

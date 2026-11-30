@@ -27,3 +27,7 @@ None.
 ## Evidence
 
 [source-verified].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: dailyManureKg (:470) derives volume from per-head baselines with a single debit.

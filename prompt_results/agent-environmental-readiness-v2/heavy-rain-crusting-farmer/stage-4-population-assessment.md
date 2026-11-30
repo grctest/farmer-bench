@@ -13,3 +13,7 @@ Compute the advisory from the shared `crustRain48hMm` derivation so the tool and
 
 ## Evidence
 [S] source-verified, [R] runtime-probed; `lat.md/crops.md#Planting timing and weather losses` is the design authority.
+
+## Renewal (current source)
+
+Stage is fully functional: `replantTriggered` (`timing-curves.ts#REPLANT_TRIGGERS`) and `get_replant_advice` (`tools/registry/observability.ts:2546-2599`) are live, and the tool now takes `crustLoss` from `stand.crustRain48hMm` and the trigger from `janDayOfYearFromRunDay(plantingDay)` (`:2581-2587`), so the previously stale input is gone.

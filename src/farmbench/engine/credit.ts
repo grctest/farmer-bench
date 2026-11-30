@@ -13,8 +13,10 @@ import { CALIBRATED_LENDERS } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
+  getReputationScore,
   LENDER_REPUTATION_KEY,
   recordDefaultReputation,
+  reputationTermsMultiplier,
 } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -114,6 +116,34 @@ export const EMERGENCY_MICRO_LOAN_PREFIX = 'EMERG-MICRO-';
 
 /** Flat interest charged per 10-day emergency micro-loan period. */
 export const EMERGENCY_MICRO_PERIOD_PCT = 0.08;
+
+/** Published length of one emergency micro-loan charge period, in days. */
+export const EMERGENCY_MICRO_PERIOD_DAYS = 10;
+
+/**
+ * State-derived distress gate for emergency micro-credit. The draw is a
+ * last-resort instrument: a farm with healthy cash, no arrears and no default
+ * cannot manufacture a distress loan. Owner: credit domain.
+ */
+export function emergencyMicroDistressReason(state: FarmState): string | null {
+  const finance = state.finance;
+  if (finance.cashCents < 0 || (finance.negativeCashDays ?? 0) > 0) {
+    return 'NEGATIVE_CASH';
+  }
+  if (finance.defaultedLoanId !== undefined) return 'LOAN_DEFAULT';
+  if (finance.mandatoryPaymentFailure !== undefined) {
+    return 'MANDATORY_PAYMENT_FAILURE';
+  }
+  if ((finance.insolventDays ?? 0) > 0) return 'INSOLVENT';
+  if (
+    finance.debtCents > 0 &&
+    finance.debtCents >= finance.operatingLineCents &&
+    finance.cashCents < finance.operatingLineCents * 0.1
+  ) {
+    return 'AT_CREDIT_LIMIT';
+  }
+  return null;
+}
 
 /** Down payment required on a farm storage facility loan. */
 export const STORAGE_FACILITY_DOWN_PAYMENT_PCT = 0.15;
@@ -693,6 +723,11 @@ export function creditRateBps(
   return Math.round(creditRatePct(product, rating, primePct) * 100);
 }
 
+export function lenderStandingTermFactor(state: FarmState): number {
+  const score = getReputationScore(state, LENDER_REPUTATION_KEY);
+  return Math.round((2 - reputationTermsMultiplier(score)) * 1000) / 1000;
+}
+
 /** Provisional default prime rate (pct) when the caller states none. */
 export const DEFAULT_PRIME_PCT = 8.0;
 
@@ -751,15 +786,23 @@ export function pledgedCollateralValueCents(
   applications?: readonly string[],
 ): number {
   if (funds === undefined) return 0;
+  const entries = applications ?? [];
   const released = new Set(
-    (applications ?? [])
+    entries
       .filter((entry) => entry.startsWith(CREDIT_LIEN_RELEASE_PREFIX))
       .map((entry) => entry.slice(CREDIT_LIEN_RELEASE_PREFIX.length)),
+  );
+  const pledged = new Set(
+    entries
+      .filter((entry) => entry.startsWith('collateral_pledge:'))
+      .map((entry) => entry.slice('collateral_pledge:'.length)),
   );
   return Object.entries(funds)
     .filter(([key]) => {
       if (!key.startsWith('collateral_value:')) return false;
-      return !released.has(key.slice('collateral_value:'.length));
+      const collateralId = key.slice('collateral_value:'.length);
+      if (released.has(collateralId)) return false;
+      return applications === undefined || pledged.has(collateralId);
     })
     .reduce(
       (total, [, value]) => total + (Number.isFinite(value) ? value : 0),

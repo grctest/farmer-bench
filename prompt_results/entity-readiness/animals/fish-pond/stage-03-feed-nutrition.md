@@ -21,3 +21,7 @@ Verified current: 100¢/fingerling feed is charged once and drives the 120-day 1
 ## Findings / now-fixed
 
 - No current finding; FP-03's `FISH_FEED` symbol naming note is doc-level.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 3 — Feed and nutrition (fish pond, rerun3)** is **fully functional** against current source. Live symbols for this path include `animal-enterprises.ts#pondWaterDeliveredL/#pondDroughtSeverity/#careForFishPond`, `community.ts#WATER_SETBACK_MIN_DISTANCE_M`, `fishProvisionalPrice`, `createFishHarvestWorkOrder`, `buildObservation`, `runTick`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

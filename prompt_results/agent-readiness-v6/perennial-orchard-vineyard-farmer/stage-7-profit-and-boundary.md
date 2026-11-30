@@ -39,3 +39,7 @@ Apple/grape/peach/cherry at day 365 → `NOT_BEARING`, `paybackBeyondHorizon ===
 ## Evidence caveat
 
 Source-only at `b170effb`; no dispatcher run; terminal state/invariants/profitability **not runtime-probed**; horizon unchanged.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`, `src/farmbench/engine/lender.ts#warehouseReceiptKey`. Historical stage analysis above is retained; no runtime probe was run.

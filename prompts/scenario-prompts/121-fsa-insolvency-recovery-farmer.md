@@ -49,7 +49,7 @@ Walk every stage and decide whether the described reality is actually present, r
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler to engine mutation to scheduler/Night to observation to ledger/scoring to invariants. Search for callers of every named helper. Specifically verify:
 
-- `src/farmbench/engine/fsa.ts#insolvencyRecovery`, `src/farmbench/engine/fsa.ts#liquidationPriority`, `src/farmbench/engine/fsa.ts#debtDischarge`, `src/farmbench/engine/scoring.ts#terminalSettlementPayout` — that recovery is live and single.
+- `src/farmbench/engine/fsa.ts#insolvencyRecovery`, `src/farmbench/engine/fsa.ts#liquidationPriority`, `src/farmbench/engine/fsa.ts#debtDischarge`, `src/farmbench/engine/finance/obligations-night.ts#terminalSettlementPayout` — that recovery is live and single.
 - `src/farmbench/tools/registry/finance.ts`, `src/farmbench/engine/finance/`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that the terminal freeze and ledger hold.
 
 ## 5. Scope guardrails
@@ -59,3 +59,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Write results to `prompt_results/agent-readiness-v6/fsa-insolvency-recovery-farmer/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/programs.ts#fsaElectionDayFor`, `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`.
+Changed files: `src/farmbench/engine/programs.ts`, `src/farmbench/engine/credit.ts`, `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/finance-system.ts`.
+Resolved since audit: No prior folder and no claim removed as resolved; all four named symbols (`insolvencyRecovery`, `liquidationPriority`, `debtDischarge`, `terminalSettlementPayout`) were re-opened, and the asset-class liquidation order is documented behavior, not a defect.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (Medium) FSA-01 - those four helpers have no provider-visible tool (only harness `terminalSettlementPosting`), so the strategy is not agent-operable.

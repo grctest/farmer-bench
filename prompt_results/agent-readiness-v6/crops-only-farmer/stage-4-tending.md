@@ -19,3 +19,7 @@ Tending operations change persisted state and blocked work is recoverable, but t
 ## How to fix
 
 Publish `zoneCapable` and `resultDueDay` in field status/observation.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — CRO-03, CRO-05 remain open in current source. Current relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`. Historical stage analysis above is retained; no runtime probe was run.

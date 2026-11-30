@@ -1,5 +1,13 @@
 # Audit index — The flower value-added farmer
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** packaging now reachable (VA-04 resolved); VA-06 (in-code prices) and AUD-02 remain. **Still open:** VA-06 Medium; AUD-02 Medium; AUD-01 premise drift. **Resolved since prior audit:** VA-05, VA-04 (newly resolved), AUD-03.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 **Overall verdict: Partially functional.** Value-added lines, batching, shelf-life spoilage, sale gates, and finished-good lineage are live; but the packaging mechanic is engine-only (not exposed through the public tool) and finished-good prices are provisional in-code rather than catalog-backed. Economics are **not verifiable** from source alone.
 
 Control (every matrix): seed **1** recorded, **not executed** (no dispatcher-probe or live-model authorization); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.

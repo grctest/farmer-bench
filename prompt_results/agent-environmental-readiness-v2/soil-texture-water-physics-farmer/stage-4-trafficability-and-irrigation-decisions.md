@@ -13,3 +13,7 @@ After F1, publish a bounded `textureIrrigationNeed` derived from available water
 
 ## Evidence
 [S] source-verified; design basis `lat.md/land-water#Irrigation timing`.
+
+## Renewal (current source)
+
+Stage is functional: `isTrafficable`/`soilTrafficabilityReason` (`soil.ts:631`) gate work and texture affects ponding via `pondDepthMmForField(... infiltrationCapacityMm(...))` (`agronomy-field-weather.ts:318-331`). With `hours: 6` now passed, texture-limited water reaches these decisions; no current-source finding remains.

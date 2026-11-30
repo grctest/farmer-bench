@@ -1,6 +1,6 @@
-# Landlord Hansen (named lessor) — agentic readiness (source-first re-audit)
+# Landlord Hansen (named lessor) — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** Technical support: partial (named lessor is catalogued and prices leases/NAV; negotiation opening uses the generic key and clawback is cash-capped). Economic viability: not verifiable from source alone.
+**Overall verdict: Partially functional.** Core gap now: High — High — (High) — Named-lessor standing drives leases/NAV but not the negotiation opening.
 
 ## Recorded context
 
@@ -36,3 +36,22 @@
 ## Now-fixed items
 
 None. All five still reproduce against current source. See `findings-and-fixes.md` and `verification.md`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: High — High — (High) — Named-lessor standing drives leases/NAV but not the negotiation opening.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `LH-01` — High — High — (High) — Named-lessor standing drives leases/NAV but not the negotiation opening
+- `LH-02` — Medium — Medium — (Medium) — Named lease clawback is cash-capped and coarsely triggered
+- `NB-03` — Low — Low — (Low) — NAV prices neighbour standing but donated points undisclosed
+
+Resolved since the prior audit:
+
+- `NB-01` — **Resolved:** `TRADE_COUNTERPARTY_KINDS = ['farm','beekeeper']` (`community.ts:93-96`) enforced at `tools/registry/community.ts:803-810`, returning `INVALID_COUNTERPARTY` with `validKinds`
+- `NB-02` — **Resolved:** drift exposure is now kind/bounded by `neighbourWithinDriftDistance` and `DRIFT_KIND_MAX_DISTANCE_KM` (`community.ts:576-611`), with `driftExposureForPlacement` (`apiary-quality.ts:740`) and `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` (`certifications.ts:303`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

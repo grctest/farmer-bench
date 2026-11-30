@@ -26,3 +26,7 @@ All material claims are **source-verified** against current `src/` unless the ro
 ## Gap / agent consequence
 
 A named buyer key exists in reputation/marketing but has no catalogued staff identity; the abstract key is still the only addressable buyer entity.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `EL-01`. No runtime provider or full suite was run.

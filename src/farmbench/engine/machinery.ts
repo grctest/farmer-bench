@@ -56,6 +56,7 @@ declare module './state/land-state.ts' {
      * and status readouts interpret the value as percent, never as a fraction.
      */
     readonly coldStartRiskPct?: number;
+    readonly appliedWearMultiplier?: number;
     /**
      * Winter-exposure eligibility independent of the diesel fuel regime.
      * Purpose: tractor-fed implements have no `fuelTankL` but still freeze,
@@ -137,7 +138,7 @@ const MUD_WEAR_MULTIPLIER = 2.5;
 /** Wear multiplier applied to work on frozen ground. */
 const FROZEN_WEAR_MULTIPLIER = 1.6;
 /** Extra wear multiplier applied to cold-season work. */
-export const COLD_WEAR_MULTIPLIER = 2;
+export const COLD_WEAR_MULTIPLIER = 4;
 /** Fuel-burn uplift share for saturated-ground work. */
 const MUD_FUEL_UPLIFT = 0.15;
 /** Fuel-burn uplift share for frozen-ground work. */
@@ -1303,13 +1304,15 @@ export function machineFuelBurnL(
   );
 }
 
+export const COLD_START_UPSET_PCT = 0.25;
+
 /** Cold-start failure probability: summer fuel in freezing weather may wax. */
 export function coldStartFailureRisk(
   winterDiesel: boolean,
   freezing: boolean,
 ): number {
   if (!freezing) return 0;
-  return winterDiesel ? 0 : 0.25;
+  return winterDiesel ? 0 : COLD_START_UPSET_PCT;
 }
 
 /**
@@ -1320,7 +1323,7 @@ export function coldStartFailureRisk(
  * `coldStartFailureRisk`; the lay-up seam clears eligibility consequences.
  */
 export function sprayerWaterFreezeRisk(freezing: boolean): number {
-  return freezing ? 0.25 : 0;
+  return freezing ? COLD_START_UPSET_PCT : 0;
 }
 
 /**

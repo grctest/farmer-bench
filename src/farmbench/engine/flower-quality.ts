@@ -156,14 +156,16 @@ export function advanceFlowerQuality(
     throw new RangeError('flower decay days must be non-negative and finite');
   }
   if (input.days === 0) return input.quality;
+  const linkedCooler =
+    typeof input.holdingTemperatureC === 'number' ||
+    typeof input.holdingRhPct === 'number';
+  const mode = input.holdingMode ?? (linkedCooler ? 'cooler' : 'no_cooler');
   const temperature =
-    input.holdingMode === 'no_cooler'
+    mode === 'no_cooler'
       ? NO_COOLER_TEMPERATURE_C
       : (input.holdingTemperatureC ?? 12);
   const humidity =
-    input.holdingMode === 'no_cooler'
-      ? NO_COOLER_RH_PCT
-      : (input.holdingRhPct ?? 70);
+    mode === 'no_cooler' ? NO_COOLER_RH_PCT : (input.holdingRhPct ?? 70);
   const temperaturePenalty = clamp((temperature - 4) * 0.18, 0, 3);
   const humidityPenalty =
     humidity < 80 ? clamp((80 - humidity) * 0.03, 0, 2) : 0;

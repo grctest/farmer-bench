@@ -20,3 +20,7 @@
 ## How to fix
 
 - Include `droughtSeverityForState(state) > 0` (or a scaled dearth floor) in the `forageDearth` predicate so a drought-driven dearth is observable and health-priced (H-03).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Stress factors (:76/:78) are live; dearth predicate is bloom-based (Medium). Open lens-level caveats: Medium Dearth predicate is bloom-calendar-based (see findings-and-fixes.md).

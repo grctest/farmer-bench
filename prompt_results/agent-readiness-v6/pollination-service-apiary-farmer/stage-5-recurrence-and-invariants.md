@@ -19,3 +19,7 @@
 - **Settled/durable:** contracts survive ticks/year; `assertApiaryContracts` bounds ids and colony reservations.
 - **Repeatable/economical:** recurrence works mechanically; revenue direction fixed (F100-01 resolved), cancel recovery remains blocked (F100-02).
 - No new finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `bees.ts` rent-out branch, `rentedHivesForField`, `cancel_contract`, `invokeApiaryTool`, `apiarySeams`. Historical stage analysis above is retained.

@@ -19,3 +19,7 @@ Biologicals change live pest/yield factors and observation projects both noisy s
 ## How to fix
 
 Label sticky-card rows `advisory: true` in `observe-views.ts`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — GRH-03 remains open in current source. Current relevant symbols: `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Historical stage analysis above is retained; no runtime probe was run.

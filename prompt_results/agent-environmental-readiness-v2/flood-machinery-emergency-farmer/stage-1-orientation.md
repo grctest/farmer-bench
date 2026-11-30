@@ -19,3 +19,7 @@ Publish `coldStore` and `floodProtectedThroughDay` in the infrastructure/inciden
 ## Evidence
 
 [S] `src/farmbench/engine/emergency-response.ts:23,29+,196-205`, `src/farmbench/engine/infrastructure-assets.ts:64-68`, `lat.md/environmental-systems.md`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works with dead seam (`F-02`)** against current source: stage 'Orientation'. Governing symbols re-verified in `src/`: `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `compoundLossFactor`, `REPLANT_SEED_UNITS`. Leading caveat: [High] the 1-day condition proxy lens, one-shot incident loss and one-night flood protection remain.

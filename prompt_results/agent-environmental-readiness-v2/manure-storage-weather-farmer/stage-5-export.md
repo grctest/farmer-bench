@@ -27,3 +27,7 @@ Add the paired lens (L3).
 ## Evidence
 
 [source-verified].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: haulManure mints an already-settled lot; no paired lens (Low) remains open.

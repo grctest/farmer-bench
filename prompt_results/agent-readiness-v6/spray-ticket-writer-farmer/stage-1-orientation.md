@@ -15,3 +15,8 @@
 `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `get_field_status`/`get_spray_stop_status`/`scout_field` are registered in the field-work and observability groups and return crop stage, trafficability, wind/rain, buffers and neighbours before booking. `get_spray_stop_status` derives weather live from `weatherForSprayStop` (`spray-ticket-terms.ts:226`) and evaluates `sprayStopBreach` (`:241`), so stop inputs are genuinely observable before a ticket is written. The gap is not visibility but consequence timing: the same weather is re-read at completion (`crop-operations.ts:860-868`) rather than being a pre-booking gate (T-02). No inventory/cash mutation occurs at this stage, and no invariant is at risk.
 
 Finding links: [T-02](../findings-and-fixes.md#t-02--stop-breach-consequences-are-discovered-at-completion-rather-than-before-execution).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) T-02 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/application-constraints.ts#DRIFT_RISK_TOLERANCE`.
+Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/tools/registry-work-order-activation.ts`. Historical stage analysis above is retained; no runtime probe was run.

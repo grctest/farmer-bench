@@ -21,3 +21,7 @@
 - **Settled/durable:** lifecycle persists across ticks/year boundary.
 - **Repeatable/economical:** a fresh run resets the lifecycle; no harness fault source-identified.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `advanceOwnerWellbeingTick`, `rollOwnerInjury`, `requiredHiredCoverageShare` (0 callers), `ownerWorkOutcome`. Historical stage analysis above is retained.

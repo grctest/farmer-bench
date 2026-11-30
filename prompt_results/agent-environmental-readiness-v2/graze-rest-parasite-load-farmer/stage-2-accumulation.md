@@ -12,3 +12,7 @@ Real graze days raise a persisted parasite load through a live, validated helper
 ## Verdict
 
 **Works.** Accumulation is real state mutation with a bounded ceiling, reachable through public tools. The gap is downstream consumption, not accumulation.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: PARASITE_GAIN_PER_GRAZE_DAY (:90) raises persisted load from real graze days.

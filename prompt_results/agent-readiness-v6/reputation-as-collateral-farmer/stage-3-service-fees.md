@@ -30,3 +30,7 @@ Only the vet fee is discounted by standing. Nutritionist/agronomist multipliers 
 ## Finding
 
 - **REP-01 (Medium):** apply `reputationServiceFeeMultiplier` to nutritionist/agronomist (and contractor rate) or stop publishing multipliers that are not applied. Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: REP-01 open — nutritionist/agronomist standing multipliers never reduce cash. Current symbols: `requestConsultation`, `reputationServiceFeeMultiplier`, `counterpartyReputationMultipliers`, `buyerStandingBlock`, `regulatorStandingView`. Historical stage analysis above is retained.

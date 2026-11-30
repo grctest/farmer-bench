@@ -19,3 +19,7 @@ Offer discovery, hive reservation, contract windows and settlement kind are live
 ## How to fix
 
 Add apiary-only seed drivers.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — HNY-01 remains open in current source. Current relevant symbols: `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`, `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`, `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L`. Historical stage analysis above is retained; no runtime probe was run.

@@ -17,3 +17,7 @@
 ## Complete trace
 
 `fallAnhydrousAllowed` and `wetSpringRetentionFromHistory` gate recommendation math; `nitrateCreditDecay` (`nutrient-timing.ts:126`) is definition-only across the tree. `splitNitrogenEfficacy` shapes staged-N records, and `soil.ts` daily mineralization/denitrification consume persisted clock/weather. Rejected work orders are non-destructive; activation re-checks timing. Finding: **V29-01 (Medium)** — advertised nitrate-credit decay never changes a rate.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/soil.ts#runoffForField`. Historical stage analysis above is retained; no runtime probe was run.

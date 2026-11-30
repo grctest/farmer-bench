@@ -23,6 +23,7 @@ import { createMarketSystem } from './market-system.ts';
 import { DEFAULT_CAPACITY_RESOURCES } from './scheduler/capacity.ts';
 import { createSchedulerSystem } from './scheduler/index.ts';
 import type { GridWorld } from './spatial/grid-tick.ts';
+import type { RunConfigState } from './state/advanced-systems-state.ts';
 import { createSupplyShockSystem } from './supply-shocks.ts';
 import { systemSeed } from './system-seed.ts';
 import type { TickSystem, TickSystemName } from './tick.ts';
@@ -71,6 +72,7 @@ export interface StandardSystemOptions {
 export function catalogSystemOptions(
   catalog: LoadedCatalogBundle,
   rulesetId: string,
+  runConfig?: RunConfigState,
 ): Pick<
   StandardSystemOptions,
   | 'equipment'
@@ -84,27 +86,16 @@ export function catalogSystemOptions(
   // ruleset. In particular the machinery system must burn the catalog L/h
   // (rather than the provisional 12 L/h fallback) against the catalog-sized
   // starting tank, or a single work phase can drain it and strand the order.
-  if (rulesetId !== 'realism_v1') {
-    return {
-      equipment: catalog.equipment,
-      ...(catalog.climate === undefined
-        ? {}
-        : { climateCatalog: catalog.climate }),
-      // Standard runs own ecosystem programmes too: finance receives them for
-      // credit settlement, and the Night compliance sweep auto-settles expired
-      // verified records in every ruleset.
-      ...(catalog.ecosystemMarkets === undefined
-        ? {}
-        : { ecosystemPrograms: catalog.ecosystemMarkets.programs }),
-      certificationDefinitions: catalog.certifications.certifications,
-    };
-  }
+  const shocksEnabled =
+    rulesetId === 'realism_v1' ||
+    (runConfig?.shockFrequencyMultiplier !== undefined &&
+      runConfig.shockFrequencyMultiplier > 0);
   return {
     equipment: catalog.equipment,
     ...(catalog.climate === undefined
       ? {}
       : { climateCatalog: catalog.climate }),
-    ...(catalog.supplyShocks === undefined
+    ...(catalog.supplyShocks === undefined || !shocksEnabled
       ? {}
       : {
           supplyShocks: createSupplyShockSystem({

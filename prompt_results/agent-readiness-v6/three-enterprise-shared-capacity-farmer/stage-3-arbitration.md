@@ -22,3 +22,7 @@
 - **Settled/durable:** queue and priority persist; overdue bump budget is bounded to avoid head-of-line pinning.
 - **Repeatable/economical:** guard paths fail safe; economic reachability not re-probed.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `capacityResourcesForState`, `generatorBurnForNight`, `ancillaryIncomeCents`, `computeNav`. Historical stage analysis above is retained.

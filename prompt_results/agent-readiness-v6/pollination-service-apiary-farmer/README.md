@@ -1,5 +1,13 @@
 # Pollination-service apiary farmer — agent-readiness v6 audit (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** rent-out revenue resolved; cancel path unreachable (F100-02) and description drift (F100-03). **Still open:** F100-02 Medium; F100-03 Low. **Resolved since prior audit:** F100-01, booking-fee settlement, settlementDueDay, fieldId seams.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** Offers, colony reservation, calibrated fees, bloom delivery and booking-fee fallback are live and state-bound, and the prior revenue-direction defect is now **fixed** (rent-out contracts post cash/revenue). Two gaps remain: `cancel_contract` is implemented but not routed through the public tool, and the tool description does not disclose the contract sub-API. **Technical support:** partial — 1 Medium, 1 Low open; 1 High + 3 others resolved. **Economic viability:** **Not verifiable** — no authorized fixed-seed run; no claim of persona profitability.

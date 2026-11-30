@@ -77,3 +77,14 @@ Keep scope on the single `digester` site and its power/energy state. Audit field
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/energy/biogas-digester/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` and `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L` are newly exported power-registration constants. `src/farmbench/engine/diversified-enterprises.ts#DIGESTATE_HANDLING_COST_CENTS_PER_KG` is exported for digestate handling.
+Changed files: `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/diversified-enterprises.ts`, `src/farmbench/tools/registry/diversification.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/weather.ts`
+Resolved (verified in current source; do not re-report as open):
+- The decommission-discharge seam (SO-01/WI-01) is resolved: retire_enterprise target:energy releases the payable once and clears energyUse.
+- The observation mislabel (F-BG-01/F-PE-01) is resolved: observe-views.ts publishes digesterAnnualRevenueCents from the installed record, not digesterNavDeltaCents.
+- Caller-supplied kWh/price is resolved: those args are echoed in ignoredArgs and powerExportQuoteCents reads the state meter.
+- Unregistered result codes, missing digesterStatus fields and the missing single-sale-gate/once-per-year guard are resolved in diversification.ts and diversified-enterprises.ts.
+Remaining caveat: No High or Critical finding remains open; no runtime probe was performed.

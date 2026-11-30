@@ -26,3 +26,7 @@ Open/flag/list/route triage is live and exposes `requiredAction` plus `requiredA
 - **Ledger / NAV:** triage itself posts nothing.
 - **Source symbols:** `letters.ts#openLetter:306`, `#flagLetter:323`, `#letterDispatchRequest:340`, `#routeLetter:371`; `registry/letters.ts:180`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `letterDispatcher`, `engine/commands.ts#letterActionDispatcher`, `LETTER_TEMPLATES`, `routeLetter`, `fileOperationsLog`. Historical stage analysis above is retained.

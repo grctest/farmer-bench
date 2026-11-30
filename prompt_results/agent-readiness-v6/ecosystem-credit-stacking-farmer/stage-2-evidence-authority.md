@@ -20,3 +20,7 @@
 - **Settled/durable:** no credit issued on rejection; records unchanged.
 - **Repeatable/economical:** a prior-year entry can back a current-year claim (F101-02), so evidence freshness cannot be relied on in a 365-day stack.
 - **Finding links:** F101-02, F101-03.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F101-02/03 open — no evidence recency and a shape-only verify path. Current symbols: `requiredActionsForPractice`, `verifyEcosystemCreditsFromState`, `certificationEvidenceCorroborated`, `recordLoanDefaultConsequences`. Historical stage analysis above is retained.

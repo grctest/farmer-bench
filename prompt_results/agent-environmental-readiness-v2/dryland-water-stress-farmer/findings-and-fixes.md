@@ -1,59 +1,24 @@
-# Findings and fixes — dryland water-stress farmer (current re-run)
+# Findings and fixes — dryland water-stress farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-audit against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[R] runtime-probed** (Node 26 type-stripping), **[A] committed-artifact**. No live provider; no source/`lat.md/`/golden/reference changes.
+Severity-ranked against current `src/`. Evidence: **[S]** source-verified, **[A]** committed-artifact. No live provider, full suite or `bun test` run; no source/test/lat.md edits. Scope: rainfed stage-weighted drought only.
 
-## Verdict
+## Current findings
 
-Seven stale findings re-verified. Stage-weighted Ky is real and partly observed; reachability improved this pass (a public arming tool can now stage drought), but the default seed is still dormant and the profit proof remains a fertility proxy. No finding is fully resolved; W-01 is downgraded from Critical to Critical/partial.
+### F1 — High [S][A] Defining drought is dormant on the default seed
+`arm_disaster_campaign` with `eventId:'drought'` (`tools/registry/events.ts`) can stage a drought publicly and the crop ET branch responds once armed, but the fixed audit seed produces no drought roll across the season, so no unassisted fixed-seed run exercises the deficit. The persona's whole edge is dormant by default. **Fix:** ship a scenario pack (or published default arming) that guarantees a drought on the audit seed and assert the ET deficit widens. **Positive regression:** the seeded year shows `droughtActiveForState === true` and a non-zero `etDeficitFactor` at a sensitive stage. **Negative regression:** a control run without the drought shows zero ET-driven deficit.
 
-## Summary table
+### F2 — High [S][A] Profit lens is a fertility proxy, not water stress
+`lensCounterfactuals['dryland-water-stress-farmer']` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:752-758`) is `soilLens('soil.N/P/K + organic matter', FERTILE, DEPLETED, ['rainfed','dryland-stressed'])`, with the same delta as the nutrient and wind-drift lenses; the published seeds in `docs/reference/scripted-year-baseline.json` are unprofitable. **Fix:** paired ET/Ky drought-vs-control driver using `arm_disaster_campaign`, with a published NAV band and a profitable seed. **Positive regression:** drought-armed arm NAV < control arm NAV at fixed soil. **Negative regression:** equal-drought arms differing only in soil reproduce the old shared delta (proxy remains).
 
-| ID | Severity | Finding | Status | Evidence |
-|---|---|---|---|---|
-| W-01 | Critical→partial | Drought dormant on audit seed; new arming path exists | PARTIAL | [R][S] |
-| W-02 | High | Proxy counterfactual and no profit floor | OPEN | [A][S] |
-| W-03 | High | ET demand crop-agnostic (no Kc) | OPEN | [S] |
-| W-04 | Medium-High | `irrigated` flag inert | OPEN | [S] |
-| W-05 | Medium | Flat 50 mm infiltration cap in live flux | OPEN | [S] |
-| W-06 | Medium | Silent Ky fallback | OPEN | [R][S] |
-| W-07 | Medium | ET flux/outlook absent from observation | OPEN | [S] |
+## Resolved since the prior audit
 
-### W-01 — Drought dormant on default seed (partial)
-[R] 0 drought rolls on seed 1 across 365×4 draws (catalog p=0.12); crop ET gates on `isEventActive` (`agronomy.ts:769`), not `droughtActiveForState` (`events.ts:304-309`). NEW [S]: `arm_disaster_campaign` with `eventId:'drought'` (`tools/registry/events.ts:203-290`) publicly stages the event, and `isEventActive` then fires — reachability is fixed, default-seed occurrence is not.
-**Fix:** assert the audit seed sees drought (scenario pack or default arming); route crop ET through `droughtActiveForState`.
+- **Former W-03 — crop-agnostic ET demand:** RESOLVED. `agronomy.ts:1540-1553` calls `cropCoefficient(cropId, stage)` and uses `et0 × cropKc` in `etPotentialMm`. [S]
+- **Former W-04 — `irrigated` flag inert:** RESOLVED. `etWaterQualityFactor` (`agronomy.ts:155-165`) picks `irrigatedFactor` vs `rainfedFactor` from `etWaterQualityCounterfactual` (`:186-220`); the caller derives the flag from irrigation events (`:1541-1553`). [S]
+- **Former W-05 — flat infiltration cap:** RESOLVED. `agronomy-field-weather.ts:295-299` passes `hours: 6` into `updateSoilWithFlux`. [S]
+- **Former W-06 — silent Ky fallback:** RESOLVED. `waterStressKyDiagnostics` (`agronomy.ts:169-180`) publishes numeric `ky` and `kyStageFallback`; both are exposed in `observe-views.ts:1956` and `observability.ts:874`. [S]
+- **Former W-07 — ET flux/outlook absent from observation:** RESOLVED. `FieldObservation` (`observe.ts:874-880`, `observe-views.ts:1946-1968`) publishes `waterStressKyStage`, `kyStageFallback`, `etPotentialMm`, `etActualMm` and `etDeficitMm`. [S]
+- **Former partial W-01 (reachability):** `arm_disaster_campaign` publicly stages drought; default-seed occurrence remains F1. [S]
 
-### W-02 — Proxy counterfactual
-`soilLens('dryland-water-stress-farmer','soil.N/P/K + organic matter',FERTILE,DEPLETED,...)` (`lifecycle-drivers-environmental.ts:751-757`); artifact seed 3 delta 142479, `pass:true`; seeds 1/2/3 `profitable:false`. [A][S]
-**Fix:** real ET/Ky paired driver with a profitable seed.
+## Verified working (not findings)
 
-### W-03 — Crop-agnostic ET demand
-`et0Mm = max(0.5,(tMean+10)/5+0.5·u1)` (`weather.ts:357`); `etPotentialMm = et0 × (drought?1.5:1)/4` (`agronomy.ts:1419`) with no `Kc(stage)`. [S]
-**Fix:** `et0 × cropCoefficient(cropId, stage)` with published bands.
-
-### W-04 — Irrigation flag inert
-`irrigated?: boolean` declared (`agronomy.ts:148`), passed (`:1420-1422`), never read in `etWaterQualityFactor` (`:142-167`). [S]
-**Fix:** consume or delete; add rainfed-vs-irrigated counterfactual.
-
-### W-05 — Flat infiltration cap
-`soil.ts:501-508`: texture capacity used only when `hours` supplied, else flat 50; `agronomy-field-weather.ts:266-272` omits `hours`. [S]
-**Fix:** pass `hours: 0.25`.
-
-### W-06 — Silent Ky fallback
-`waterStressStageFor` returns undefined for unmapped stages (`yield.ts:240-276`); `kyForCropStage` returns `overall` silently (`:278-290`). [R] corn `planted` → undefined; fallback Ky 1.3; ETa/ETm 0.5 gives 0.25 (VT_R1) vs 0.35 (fallback). [S]
-**Fix:** publish numeric Ky + `kyStageFallback` flag.
-
-### W-07 — Observation gaps
-`FieldObservation` (`observe.ts:713-824`) has `etDeficitFactor`/`waterStressKyStage` but no ETa/ETm/demand or multi-day outlook; `get_climate` registered (`advanced-systems.ts:1950`) but absent from fallback JSON. [S]
-**Fix:** add flux/outlook fields, `waterStressAlerts()`, `get_climate` to fallback.
-
-## Previously reported — now resolved / partial
-
-`droughtActiveForState` detects event OR regime and is observed (`events.ts:304-309`, `observe-views.ts:1991`) [S]; Ky overlay gated by crop/stage mapping [S]; tile drainage reaches soil water via flux [S]; waterStressFactor documented advisory in `lat.md/crops.md#Yield and harvest` [S]; NEW public arming tool for drought [S].
-
-## Confirmed working (not findings)
-
-`updateSoilWithFlux` mass-conserving water step [S]; `WATER_STRESS_KY` calibrated table [S]; `etDeficitYieldFactor` canonical Ky relation [S][R]; daily quality telemetry published [S].
-
-## Recommended fix order
-
-W-02 + W-01 → W-03 + W-05 → W-04 + W-06 + W-07.
+`updateSoilWithFlux` (`soil.ts`) is a mass-conserving daily water step; `WATER_STRESS_KY` and `etDeficitYieldFactor` (`yield.ts`) apply the canonical Ky relation; `droughtActiveForState` detects event OR regime (`events.ts:304-309`); `waterStressFactor` is documented advisory; the quality product reaches `biologicalYield` (`yield.ts:28-33`). No runtime probe or artifact regeneration.

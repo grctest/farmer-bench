@@ -13,3 +13,7 @@ No new profit finding. The lens is a priced proxy over a honey lot seam, and F37
 ## How to fix
 
 After F37-02 lands, drive the careful/control arms through actual feeding/mite treatment and the winter settlement so NAV/survivor deltas reflect the real authority.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Committed `wintered` vs `lost` lens exists (priced proxy). Governing symbols re-verified in `src/`: `normalizeCalibratedSpeciesId`, `DROUGHT_DEARTH_SEVERITY`. Leading caveat: [Medium] the calibrated survivor curve is still advisory and the day-1 queen checkpoint preempts orientation.

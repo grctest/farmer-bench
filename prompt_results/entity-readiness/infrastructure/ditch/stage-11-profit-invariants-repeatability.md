@@ -27,3 +27,7 @@ Verdict: **Not verifiable at runtime; technical support partial**. Evidence: **s
 ## Economics statement
 
 A fixed-seed 365-day reconciliation of registration/inspection/repair cost against avoided field-access, storage, housing, power or theft loss was **not** run. Source arithmetic establishes the opening NAV asymmetry (DIT-06) and the missing storm/service legs (DIT-01, DIT-07), but neither generic reference profitability nor one seed establishes ditch profitability. Technical support and economic viability are reported separately as required.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — mechanics hold, no fixed-seed entity margin exists**. Current authority/authorities: `scoring.ts#computeNav`, `capped service factors`, `no fixed-seed entity margin`. No dispatcher probe, live provider, `bun test` or full suite was run.

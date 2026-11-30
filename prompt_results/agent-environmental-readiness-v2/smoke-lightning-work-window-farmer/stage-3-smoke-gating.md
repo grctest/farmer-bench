@@ -19,3 +19,7 @@
 ## How to fix
 
 - Map crew/outdoor operations to `workWindowGate(state, 'outdoor', ...)` at order creation and keep `trafficOverride` trafficability-only.
+
+## Renewal (current source)
+
+Stage is partial: spray/harvest creation is gated (`registry-work-orders.ts:449-457`), but `workWindowGateForOrder` (`work-windows.ts:238`) has no caller and outdoor/crew orders bypass the smoke gate (F1).

@@ -26,3 +26,8 @@ Seed `--seed 1`; ruleset default `standard`; opening: default livestock opening 
 ## Limits
 
 No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: tools/registry/markets.ts#send_to_processing (1180-1214, `find` at 1208, no herdId read). New/relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#settleDueProcessing`.
+Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/registry/markets.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

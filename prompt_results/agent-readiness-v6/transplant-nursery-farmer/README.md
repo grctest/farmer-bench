@@ -1,5 +1,13 @@
 # Plug-and-transplant nursery farmer — agent-readiness v6 audit (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** planting hand-off live; frost-killed plug still establishes full-value crop (F102-01). **Still open:** F102-01 High; F102-02 Medium; F102-03 Low. **Resolved since prior audit:** planting hand-off, replantRecommended, TRANSPLANT_CROPS flower ids.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** Batch creation, cell caps and the hand-off into a real planting work order are live, but weather only shaves a ≤2.5% establishment bonus (no batch health reaches stand population), alerts carry no enabling tool, and ids can be reused after consumption (F102-01/02/03). **Technical support:** partial — 1 High, 1 Medium, 1 Low; 2 prior items resolved. **Economic viability:** **Not verifiable** — no authorized fixed-seed run.

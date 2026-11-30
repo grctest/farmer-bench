@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add a `lensSpec` with a maintained-14 h careful arm and a short-day control arm (plus a molt arm), asserting NAV/cash ordering after lighting cost is posted (L-03/L-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Egg lot settles via market-system.ts/computeNav; no paired lens (Medium) remains open.

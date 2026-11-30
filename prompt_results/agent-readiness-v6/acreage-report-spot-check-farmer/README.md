@@ -1,5 +1,11 @@
 # Agent readiness v6 re-run — the acreage-report and spot-check farmer (prompt 91)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** four gaps remain: dual FSA deadline authorities (A-01), no program invariant (A-02), no filing-time preview (A-03), no haircut provenance (A-04). **Still open:** A-01 High; A-02 Medium; A-03 Medium (partial mitigation via get_fsa_payment); A-04 Low. **Resolved since prior audit:** none fully resolved (A-03 partially mitigated).
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
 Audit control (re-run 2026-11-29): seed **1** (recorded, **not executed**); ruleset **`standard`** (README.md:13); opening scenario **`standard`** (`CANONICAL_OPENING_ID`); opening state canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe or live model provider was run (no operator authorization); runtime is **not runtime-probed**. Claims are **source-verified**, **committed-artifact** or **historical**.
 
 ## Overall verdict

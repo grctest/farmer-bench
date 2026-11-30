@@ -89,3 +89,13 @@ Use one overall verdict: **Fully functional**, **Partially functional**, **Not f
 Write results to `prompt_results/entity-readiness/contractors/custom-combine-harvest/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
 
 Run one prompt at a time so results do not overwrite one another or the generic, v1–v6, environmental, sales, testing or extra-readiness audits.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` is newly exported and drives the persisted trusted-standing band used by contractor counterparties. `src/farmbench/engine/water-operations.ts#frostHarvestGateForField` is the exported frost/maturity gate.
+Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consultation.ts`, `src/farmbench/tools/registry/machinery/hire-contractor.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/machinery.ts`
+Resolved (verified in current source; do not re-report as open):
+- The synthetic maturity gate and real completion are resolved: hire-contractor.ts builds WO-CONTRACTOR-HARVEST to applyCropWorkOrderCompletion only for mature stands.
+- Night +2/-3 and expiry forfeiture are resolved: coop-system.ts applies honour/forfeit exactly once with idempotency keys.
+- The compact observation contractor slice is resolved: observe-views.ts publishes quotes, bookings, score and enabling tools.
+Remaining caveat: CH-01 (pay-without-harvest when the crops catalog is absent) and CH-OBSSEED (hardcoded observation seed) remain open; no runtime probe was performed.

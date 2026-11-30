@@ -50,3 +50,8 @@ Runtime behavior, one-seed profitability and the 365-day terminal-state path wer
 
 ## Scope guardrails
 Deterrence and theft settlement only. Production depth, insurance claims and community relations beyond alarm effects are out of scope except where a security decision directly changes them.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/finance/transfers-night.ts#theftNight:174 still calls `theftDeterrenceFactor(next)` without siteId; theft loss has no receivable. New/relevant symbols: `src/farmbench/engine/events.ts#activeHazardCount`, `src/farmbench/engine/events.ts#compoundLossFactor`.
+Changed files: `src/farmbench/engine/farm-security.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/farm-security.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

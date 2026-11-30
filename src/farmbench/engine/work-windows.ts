@@ -226,6 +226,27 @@ export function workWindowGate(
   };
 }
 
+export function workWindowOperationForOrder(
+  operation: string | undefined,
+): 'spray' | 'harvest' | 'outdoor' {
+  const normalised = (operation ?? '').trim().toLowerCase();
+  if (normalised === 'spray') return 'spray';
+  if (normalised === 'harvest') return 'harvest';
+  return 'outdoor';
+}
+
+export function workWindowGateForOrder(
+  state: FarmState,
+  operation: string | undefined,
+  trafficable = true,
+): ReturnType<typeof workWindowGate> {
+  return workWindowGate(
+    state,
+    workWindowOperationForOrder(operation),
+    trafficable,
+  );
+}
+
 /** Cached-seam smoke/lightning values used by resume gates. */
 export interface WorkWindowObservation {
   readonly smokeIndex: number;

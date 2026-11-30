@@ -1,6 +1,6 @@
-# Machine operator specialty — agentic readiness audit (index)
+# Machine operator specialty — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Core gap now: Low — Low — `src/farmbench/engine/labor-management.ts` (American spelling) absent; British `labour-management.ts` is the single live hiring authority..
 
 - **Technical support:** Partially functional/strong — specialty mapping, pre-bind machine/cold/fuel/header gates, service discipline and contractor fallback are live; payroll two-phase settlement and runtime proof remain.
 - **Economic result:** Not established — source-only; no fixed-seed 365-day run.
@@ -41,3 +41,22 @@ All material claims are **source-verified** against current `src/` unless the ro
 - MO-04 'cold-start/lay-up/trafficability applied only at execution' — RESOLVED: `scheduler/machine-capability.ts:100-282` is a shared pre-bind/activation gate returning `COLD_START_REFUSED`, `MACHINE_LAID_UP`, `FUEL_EMPTY`, `DUE_SERVICE`, `MACHINE_OUT_OF_SERVICE` with enabling tools; trafficability gated at creation/dispatch (`registry-work-order-planting.ts:664`, `scheduler/index.ts:832`). _[source-verified]_
 - Prior missing combine setting-window consumers — resolved: `machinery.ts:1352-1397` with persisted loss. _[source-verified]_
 - Prior blanket Night-recovery blocker — fixed for ordinary hands. _[source-verified]_
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — `src/farmbench/engine/labor-management.ts` (American spelling) absent; British `labour-management.ts` is the single live hiring authority..
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `MO-01` — Low — Low — `src/farmbench/engine/labor-management.ts` (American spelling) absent; British `labour-management.ts` is the single live hiring authority.
+- `MO-02` — Medium — Medium — Night −12 recovery now applies to ordinary day hands; skipped for overtime, injured, night-exposed.
+- `MO-03` — Medium — Medium — Night accrues wages only; penalty/premium quoted, injury comp claims posted.
+- `MO-05` — High — High — No authorized fixed-seed 365-day run; role profitability not runtime-probed.
+
+Resolved since the prior audit:
+
+- MO-04 cold-start/lay-up/trafficability (already resolved) — **Re-verified fixed:** `scheduler/machine-capability.ts` is a shared pre-bind gate returning `COLD_START_REFUSED`/`MACHINE_LAID_UP`/`FUEL_EMPTY`; `workWindowGateForOrder`/`workWindowOperationForOrder` (`work-windows.ts`) are the exported order-level authorities
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

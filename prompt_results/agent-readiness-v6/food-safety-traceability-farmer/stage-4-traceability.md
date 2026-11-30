@@ -39,3 +39,7 @@ M-37-2 (Low). M-37-3 (multi-outlet finished-good gate) is **fixed** and re-verif
 
 ## Evidence caveat
 Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — M-37-2 remains open in current source. Current relevant symbols: `src/farmbench/engine/value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

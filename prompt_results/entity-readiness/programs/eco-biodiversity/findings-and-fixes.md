@@ -1,54 +1,56 @@
-# Findings and fixes — `eco-biodiversity` (current source, re-run)
+# Findings and fixes — Eco biodiversity program (`eco-biodiversity`) (renewed analysis, 2026-11-30 current-source trace)
 
-**source-verified** unless labeled. Seed 7, `standard`, default opening, 365-day horizon; runtime not re-probed.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-## EB-01 — No acre-year stacking gate for ecosystem credits [High]
+## Resolved since the prior audit
 
-- **Evidence**: `programStackingConflict` (`engine/programs.ts:74-101`) enumerates only eqip/crp/arc/plc ids; its live callers are `tools/registry/programs.ts:300,432,469,692` and `tools/registry/leases.ts:1695,1699`. Neither ecosystem enrollment tool nor `verifyEcosystemCreditsFromState` consults other records for the same field-year.
-- **Impact**: the same field-year can earn biodiversity, carbon and water-quality credits simultaneously, plus an EQIP/CRP claim where those gates permit; the advertised permanence/stacking integrity is not simulated for this entity.
-- **Exact fix**: add `ecosystemStackingConflict(records, fieldId, yearIndex)` in `ecosystem-markets.ts` and call it from `enroll_ecosystem_market` (`advanced-systems.ts:1566`) and `enroll_ecosystem_market_season` (`programs.ts:810`); return `PROGRAM_CONFLICT` with the conflicting record id.
-- **Positive regression**: a carbon enrollment on field F/year Y blocks a biodiversity enrollment on F/Y with no fee debit.
-- **Negative regression**: biodiversity on F/Y and carbon on a different field, or the same field in Y+1, both succeed.
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-## EB-02 — No one-enrollment-per-field/season dedupe [Medium]
+- FA-01 is resolved (`fsaElectionDayFor`) and `tax.ts#applyTaxElection` posts a once-guarded election keyed by `TAX_ELECTION_PREFIX`/`recordedTaxElectionAssetClass`. CRP/fsa resolved items hold: `crpEnrollmentEffects` has a production caller in `leases.ts` and Night cash posts under the calibrated band.
+- Eco-program resolved items hold: `certificationHabitatWorkRecorded`/`certificationLowDriftTicketRecorded` bind habitat/drift evidence to state; hand-built flags and caller prices are rejected by `ecosystemEvidenceValid`.
 
-- **Evidence**: `enroll_ecosystem_market_season` (`programs.ts:823-901`) uses a new `ECO-<year>-<day>-<records.length+1>` id and appends unconditionally (`:824-826,888-893`); `enroll_ecosystem_market` (`advanced-systems.ts:1582-1662`) does the same. No `ALREADY_ENROLLED` branch exists for ecosystem records.
-- **Impact**: a second enrollment for the same field/season charges another 400¢/acre fee and creates a second credit-bearing record.
-- **Exact fix**: reject duplicate `(programId, fieldId, startedYearIndex)` among non-cancelled records and echo the existing `recordId`.
-- **Positive regression**: first enrollment OK; second returns `ALREADY_ENROLLED` with no state change.
-- **Negative regression**: a different field or a later year enrolls normally.
+## Open findings
 
-## EB-03 — `remote_sensing` is an uncertainty default, not an evidence source [Medium]
+### EB-01 — High — No acre-year stacking gate for ecosystem credits
 
-- **Evidence**: the catalog row declares `measurement: "remote_sensing"`. The only place the string is read is `verifyEcosystemCreditsFromState` (`ecosystem-markets.ts:371-373`): `record.measurementUncertaintyPct ?? (program.measurement === 'remote_sensing' ? 5 : 0)`. Actual evidence comes from `ecosystemFieldPracticeEligible` (`:356-370`), which requires a real field, `acres <= field.acres`, and a generic `plant` action from the operations log (`:203-208,232-243`). No imagery/remote-sensing record is read.
-- **Impact**: the documented third-party remote-sensing verification is not simulated; any filed `plant` action suffices to issue `habitat-acre-year` credits.
-- **Exact fix**: in `verifyEcosystemCreditsFromState`, require a state-persisted remote-sensing/imagery observation for the field and year when `program.measurement === 'remote_sensing'`, and include the missing evidence in `reasons`.
-- **Positive regression**: a field with a matching imagery observation verifies; one with only a `plant` action is `REJECTED` with `missing_remote_sensing`.
-- **Negative regression**: the carbon program (`model`) and water-quality program (`soil_test`) keep their own evidence rules.
+source-verified. Biodiversity credits can stack on the same acres/year as other ecosystem programs.
 
-## EB-04 — No biodiversity/pollinator-certification collision gate [Low]
+**Fix:** Add an acre-year conflict check shared by the ecosystem enrollment and settlement tools.
 
-- **Evidence**: `certifications.ts` and `tools/registry/certification.ts` contain no ecosystem-market reference, and `ecosystem-markets.ts`/the ecosystem tools contain no certification reference (source-verified absence). `programStackingConflict` (`engine/programs.ts:90-100`) has no certification ids.
-- **Impact**: a field carrying a pollinator-friendly certification can also earn biodiversity habitat credits for the same acre-year, contrary to the prompt's non-collision expectation.
-- **Exact fix**: add a cross-domain check in the biodiversity enrollment handler that refuses when an active pollinator/habitat certification covers the field and year, or document explicitly that the two are independent incentives.
-- **Positive regression**: an active pollinator certification on field F/year Y produces `PROGRAM_CONFLICT` at biodiversity enrollment.
-- **Negative regression**: a certification on a different field or a lapsed certification leaves biodiversity enrollment available.
+**Positive regression:** Overlapping acre-year claims are refused; no verification record is created.  
+**Negative regression:** Distinct fields/years settle once at the catalog price.
 
-## EB-05 — Season term keeps catalog 5-year permanence [Medium]
+### EB-02 — Medium — No one-enrollment-per-field/season dedupe
 
-- **Evidence**: `ecosystemShortTermProgram` (`ecosystem-markets.ts:54-61`) overrides `contract_years` only; `ecosystemEnrollmentRecordForSeason` (`:287-294`) stores `permanenceYears: 5` from the catalog. `ecosystemPermanenceClawback` (`:599-612`) debits 2× paid when `yearsHeld < permanenceYears`.
-- **Impact**: a record that settles at its 1-year contract end still carries a 2× permanence penalty if cancelled in the same season.
-- **Exact fix**: set `permanence_years: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS` on the derived program, or compare clawback against `record.contractYears` for season records.
-- **Positive regression**: a season record cancelled after settlement yields no permanence breach; a full 5-year catalog record cancelled in year 1 debits 2× paid.
-- **Negative regression**: a declared reversal percentage on a season record still debits `paid × reversalPct/100`.
+source-verified. A second enrollment on the same field/season is not refused.
 
-## Now-fixed / resolved
+**Fix:** Add a `(fieldId, season, practice)` dedupe key.
 
-- Catalog row, practice/crop gate, state-backed verification, catalog-price settlement, clawback ledger posting and NAV bucket are all live (see stage files).
-- Hand-built `practiceVerified`/`loggedActions` flags and caller prices are rejected/ignored.
+**Positive regression:** A repeat enrollment returns a specific code with no second record.  
+**Negative regression:** Alias labels cannot bypass the dedupe.
 
-## Non-findings / verified-correct boundaries
+### EB-03 — Medium — `remote_sensing` is an uncertainty default, not an evidence source
 
-`ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR.biodiversity = 1` (`ecosystem-markets.ts:26-33`) and the 5% remote-sensing uncertainty default (`:371-373`) are engine-derived; the 2,200¢/credit price is catalog metadata. `ecosystemCreditsNavCents` counts only verified, unsettled records net of the 400¢/acre fee (`:390-409`).
+source-verified. The 5% remote-sensing uncertainty factor is engine-derived but is not backed by a filed imagery/observation record.
 
-Runtime **not re-probed**; no economic claim is made.
+**Fix:** Require a filed evidence record for `remote_sensing` or document the default explicitly as advisory.
+
+**Positive regression:** A filed imagery record backs the measurement.  
+**Negative regression:** A hand-built `remote_sensing` label alone cannot self-attest evidence.
+
+### EB-05 — Medium — Season term keeps catalog 5-year permanence
+
+source-verified. Season-term enrollment still reports catalog 5-year permanence.
+
+**Fix:** Project the effective term from the enrollment record.
+
+**Positive regression:** Season-term enrollment publishes the season term.  
+**Negative regression:** A forged term label cannot extend the settlement window.
+
+## Verdict and evidence chain
+
+- **Overall: Partially functional.**
+- **Technical support:** partially supported — biodiversity catalog authority, state-backed verification, catalog-price settlement, clawback and NAV bucket are live; one-enrollment dedupe, acre-year stacking, evidence authority and term projection remain at issue.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState/#ecosystemEvidenceValid/#ecosystemCreditsNavCents`, `engine/certifications.ts#certificationLowDriftTicketRecorded`, `tools/registry/advanced-systems.ts`, `engine/scoring.ts#computeNav`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

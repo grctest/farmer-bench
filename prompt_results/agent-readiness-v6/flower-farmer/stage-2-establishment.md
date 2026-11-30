@@ -16,3 +16,7 @@
 Seed/plug inputs arrive the next morning and bind to a planting work order with a qualified machine/operator or queue with an activation path. `TRANSPLANT_CROPS` now includes `cut_flowers` and `sunflower_flowers` (prior HI-04 resolved), and `createCropStand` establishes an annual stand with `flowering`-stage cut windows from the catalog. Caller flower prices/units are ignored in favour of catalog truth. No open finding at this stage.
 
 Finding link: none (see [AUD-01](../findings-and-fixes.md#aud-01--high--the-prompt-premise-is-stale-not-the-source) for the premise correction).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `FLOWER_CROP_IDS`, `applyFlowerHarvestCompletion`, `flowerCoolingGate`, `buyerStandingBlock`, `flower_cull`, `harvestGradeForCrop`. Historical stage analysis above is retained.

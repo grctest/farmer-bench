@@ -11,3 +11,7 @@
 | Pre-sale calf grade | **gap** | C-F4 |
 
 Withdrawal/disease blocks premium shipment. No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 8 — Products and quality grading** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `buyLivestock`, `BREEDING_WINDOWS`, `thiConceptionPenalty`, `advanceHerdGestation`, `ROUTINE_PROCEDURES`, `cullQuoteForHerd`, `processorDeliveryAcceptance`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. Mostly functional: C-F4 leaves no pre-sale calf-grade tool; C-F5 leaves manure flows unpinned by an assertion. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

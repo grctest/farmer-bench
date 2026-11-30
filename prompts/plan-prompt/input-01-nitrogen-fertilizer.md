@@ -76,3 +76,13 @@ Keep scope on the single `fertilizer-n` input and the state it changes. Audit cr
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/inputs/nitrogen-fertilizer/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication` is the state-derived retention authority called by `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`.
+- Changed files: `src/farmbench/engine/fertilizer.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/tools/registry-work-orders.ts`.
+- Resolved since audit: F-I3 — the live completion now computes a bounded retention factor from split/incorporation efficacy instead of relying on the ungated default.
+- Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
+- Remaining caveat: F-I1 caller-supplied expiry/override can bypass `EXPIRED_PRODUCT`; F-I2 no published max application rate; F-I4 fallback schemas over-advertise; F-I5 economics not evidenced.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

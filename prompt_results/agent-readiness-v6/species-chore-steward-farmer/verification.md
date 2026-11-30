@@ -44,3 +44,8 @@ Design context: 365-day horizon, four-phase day clock. No `bun test`, full check
 ## Probe limitations and scope guardrails
 
 Runtime, one-seed profitability and the 365-day terminal path were **not re-probed**; conclusions are source-only. Scope: species chores and their live consumers only; home life, succession, disease diagnosis, ration formulation, breeding and marketing are out of scope except where a chore touches them.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/species-husbandry.ts#performSpeciesChore (325-350), engine/predation.ts#assignedGuardianReduction (268-290), engine/livestock-tick.ts:1432. New/relevant symbols: `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN`, `src/farmbench/engine/poultry.ts#poultryFlockObservation`.
+Changed files: `src/farmbench/engine/species-husbandry.ts`, `src/farmbench/engine/poultry.ts`, `src/farmbench/engine/automation-effects.ts`, `src/farmbench/tools/registry/species-husbandry.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

@@ -22,3 +22,7 @@ Verified current: pond capital, fingerlings, feed, care and water reconcile agai
 ## Findings / now-fixed
 
 - Carries FP-02/03/04. **FP-01 resolved** (stage 2). No 180¢/lb High finding — source is 500¢/lb authoritative.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 12 — Profit, invariants and repeatability (fish pond, rerun3)** is **fully functional** against current source. Live symbols for this path include `animal-enterprises.ts#pondWaterDeliveredL/#pondDroughtSeverity/#careForFishPond`, `community.ts#WATER_SETBACK_MIN_DISTANCE_M`, `fishProvisionalPrice`, `createFishHarvestWorkOrder`, `buildObservation`, `runTick`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

@@ -35,3 +35,7 @@ No injury-gate finding; `rollInjury` privacy is OWN-06 citation drift. See `find
 - Positive: injured owner with 3 recovery days is unbookable and reports `recovering`.
 - Negative: no injury seam → available; safe draw applies no injury.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `OWN-06`. No runtime provider or full suite was run.

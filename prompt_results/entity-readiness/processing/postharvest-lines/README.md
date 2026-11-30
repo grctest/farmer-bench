@@ -49,3 +49,11 @@ All findings are `source-verified`; none is `runtime-probed`.
 | 9 | `stage-09-profit-invariants-and-repeatability.md` | NOT VERIFIABLE |
 
 Supporting: `findings-and-fixes.md`, `verification.md`. No source, test, catalog, config, `lat.md/`, prompt or golden artifact was modified; only this folder was rewritten.
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** Packaged shelf-life bonus unreachable from its tool (VF4); economics not verified by runtime probe.
+- **Resolved since prior audit:** 4 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 1 finding group(s): VF4.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

@@ -3,11 +3,13 @@
 import { customWorkRevenueCents } from '../../engine/ancillary-income.ts';
 import {
   buyerStandingBlock,
+  buyerStandingKey,
   getBuyerStanding,
 } from '../../engine/buyer-standing.ts';
 import {
   adjustNeighbourStanding,
   COMMUNITY_COMPLAINT_KINDS,
+  COMMUNITY_DEFAULT_STANDING,
   clampComplaintMagnitude,
   communityReport,
   communityStandingBand,
@@ -22,9 +24,13 @@ import {
   foodBankIntakeOf,
   nearestSensitiveNeighbour,
   neighbourSaleBlock,
+  neighboursForCrop,
   recordNeighbourComplaint,
   resolveDonationLot,
+  sprayDriftDecision,
+  TOWN_DONATION_MAX_DISTANCE_KM,
   TRADE_COUNTERPARTY_KINDS,
+  waterSetbackGate,
 } from '../../engine/community.ts';
 import {
   COOP_DELIVERY_BUYER_ID,
@@ -55,8 +61,10 @@ import {
 } from '../../engine/markets.ts';
 import { counterpartyKind } from '../../engine/negotiation.ts';
 import {
+  COUNTERPARTY,
   getCounterpartyReputation,
   landlordReputationKey,
+  REPUTATION_TRUSTED_MIN_SCORE,
   recordCommunityReputation,
   reputationBand,
   reputationReport,
@@ -81,6 +89,7 @@ import {
   type OrderedToolDefinition,
   stringArg,
   stringArgAny,
+  type ToolInvocationContext,
 } from '../registry-types.ts';
 import { foundationToolEntries } from './foundation.ts';
 
@@ -92,6 +101,29 @@ export const COMMUNITY_EQUIPMENT_SHARE_FEE_CEILING_CENTS = 5_000;
 
 /** Published days until a shared machine is due back. */
 export const COMMUNITY_EQUIPMENT_LOAN_DUE_DAYS = 30;
+
+export const FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT = 100;
+
+function buyerStaffView(
+  state: FarmState,
+  context?: ToolInvocationContext,
+): Record<string, unknown> | null {
+  const channel = context?.catalog?.markets.channels.find(
+    (candidate) => candidate.buyer_contact_id === COUNTERPARTY.elevatorStaff,
+  );
+  if (channel === undefined) return null;
+  const standing = getBuyerStanding(state, COUNTERPARTY.elevatorStaff);
+  return {
+    id: COUNTERPARTY.elevatorStaff,
+    name: `${channel.name} buyer contact`,
+    channelId: channel.id,
+    shifts: [...channel.delivery_slots],
+    standingKey: buyerStandingKey(COUNTERPARTY.elevatorStaff),
+    score: standing.score,
+    band: standing.band,
+    priceMultiplier: standing.priceMultiplier,
+  };
+}
 
 /**
  * Writes both standing stores for one neighbour interaction.
@@ -182,12 +214,34 @@ function donationPreconditions(
       },
     };
   }
-  const actingAs =
-    stringArgAny(input, 'actingAs', 'operator', 'operatorId') || ORG_OWNER_ID;
-  if (actingAs !== ORG_OWNER_ID && !canSupervise(state, actingAs)) {
+  if (
+    neighbour.kind === 'town' &&
+    neighbour.distanceKm > TOWN_DONATION_MAX_DISTANCE_KM
+  ) {
+    return {
+      code: 'INVALID_COUNTERPARTY',
+      data: {
+        neighbourId: neighbour.id,
+        kind: neighbour.kind,
+        distanceKm: neighbour.distanceKm,
+        maxDistanceKm: TOWN_DONATION_MAX_DISTANCE_KM,
+        reason: 'town outside the published donation buffer',
+        enablingTool: 'get_community',
+      },
+    };
+  }
+  const actingAs = stringArgAny(input, 'actingAs', 'operator', 'operatorId');
+  if (
+    actingAs === '' ||
+    (actingAs !== ORG_OWNER_ID && !canSupervise(state, actingAs))
+  ) {
     return {
       code: 'NO_AUTHORITY',
-      data: { actingAs, enablingTool: 'delegate_work_order' },
+      data: {
+        actingAs,
+        required: 'explicit actingAs operator id',
+        enablingTool: 'delegate_work_order',
+      },
     };
   }
   if (!FOOD_BANK_INTAKE_PHASES.includes(state.clock.phase)) {
@@ -293,7 +347,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return the per-counterparty reputation graph (buyers, landlord, vet, contractor, workers, regulator, neighbours) separately from financial standing.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const counterpartyId = stringArgAny(
           input,
@@ -347,6 +401,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             counterparties: reputationReport(state),
             community: communityReport(state),
+            buyerStaff: buyerStaffView(state, context),
           },
         };
       },
@@ -361,10 +416,13 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return neighbours, their standing bands and complaint counts. Only standing above the neutral 50 that was not earned by donations is priced into NAV; donated points are disclosed and neutral.',
-      invoke: (state) => ({
+      invoke: (state, _args, context) => ({
         state,
         code: 'OK',
-        data: communityReport(state),
+        data: {
+          ...communityReport(state),
+          buyerStaff: buyerStaffView(state, context),
+        },
       }),
     },
   },
@@ -533,10 +591,11 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const coopStanding = getBuyerStanding(state, COOP_DELIVERY_BUYER_ID);
-        const premiumPct =
-          coopStanding.band === 'trusted'
-            ? (channel?.price_premium_pct ?? 0)
-            : 0;
+        const premiumThresholdScore = REPUTATION_TRUSTED_MIN_SCORE;
+        const premiumEligible = coopStanding.score >= premiumThresholdScore;
+        const premiumPct = premiumEligible
+          ? (channel?.price_premium_pct ?? 0)
+          : 0;
         const quotedPrice = Math.max(
           1,
           Math.round(quote.priceCentsPerUnit * (1 + premiumPct / 100)),
@@ -576,6 +635,7 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           shrinkQuantityBu: shrink.shrinkQuantityBu,
           dryingFeeCents,
         });
+        const settlementTicketId = `SETTLE-COOP-${state.clock.yearIndex}-${state.clock.day}-${lot.id}-${state.ledger.postings.length + 1}`;
         const conformingBushels = Math.max(
           0,
           bushels - shrink.shrinkQuantityBu,
@@ -699,6 +759,14 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             ),
             revenueCents: sale.revenueCents,
             settlementTicket: ticket,
+            settlementTicketId,
+            premiumThresholdScore,
+            premiumEligible,
+            premiumBand: reputationBand(coopStanding.score),
+            coopNeighbourBand: communityStandingBand(
+              findNeighbour(state, COOP_NEIGHBOUR_ID)?.standing ??
+                COMMUNITY_DEFAULT_STANDING,
+            ),
             patronageCents: patronage,
             standing: newStanding,
             standingBand: coopStanding.band,
@@ -1356,6 +1424,24 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           transferId,
         );
         if (rejected !== null) return { state, ...rejected };
+        const intakeRateCents = FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT;
+        const intakeUnits = Math.ceil(amountCents / intakeRateCents);
+        const remaining =
+          foodBankIntakeOf(state)?.remainingUnits ??
+          FOOD_BANK_DAILY_INTAKE_CAP_UNITS;
+        if (intakeUnits > remaining) {
+          return {
+            state,
+            code: 'INTAKE_CAPACITY_EXCEEDED',
+            data: {
+              intakeUnits,
+              remainingUnits: remaining,
+              intakeRateCents,
+              nextWindow: 'next day after end_day',
+              enablingTool: 'end_day',
+            },
+          };
+        }
         const paid = applyCashLedger(
           state,
           `${transferId} donation to ${neighbour.name}`,
@@ -1371,11 +1457,19 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             gain,
             'cash donated',
             transferId,
-            0,
+            intakeUnits,
             { lotId: 'cash', amountCents },
           ),
           code: 'OK',
-          data: { neighbourId, amountCents, transferId, standingGain: gain },
+          data: {
+            neighbourId,
+            amountCents,
+            transferId,
+            standingGain: gain,
+            intakeUnits,
+            intakeRateCents,
+            remainingUnits: remaining - intakeUnits,
+          },
         };
       },
     },
@@ -1650,12 +1744,18 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
         const seed = context?.seed ?? 'farmbench';
         const weather = dailyWeather(seed, state.clock.day);
         const sprayedCropId = stringArgAny(input, 'cropId', 'crop');
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const windDirectionDeg = numberArg(
           input,
           'windDirectionDeg',
           weather.windDirectionDeg,
         );
         const windMs = numberArg(input, 'windMs', weather.windMs);
+        const risk = driftComplaintRisk(
+          state,
+          { windMs, windDirectionDeg },
+          sprayedCropId.length > 0 ? sprayedCropId : undefined,
+        );
         return {
           state,
           code: 'OK',
@@ -1663,12 +1763,19 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             day: state.clock.day,
             windMs,
             windDirectionDeg,
-            driftComplaintRisk: driftComplaintRisk(
-              state,
-              { windMs, windDirectionDeg },
-              sprayedCropId.length > 0 ? sprayedCropId : undefined,
-            ),
+            driftComplaintRisk: risk,
+            sprayDriftDecision: sprayDriftDecision(risk),
             sprayedCropId: sprayedCropId.length > 0 ? sprayedCropId : null,
+            cropNeighbours:
+              sprayedCropId.length > 0
+                ? neighboursForCrop(state, sprayedCropId).map(
+                    (neighbour) => neighbour.id,
+                  )
+                : [],
+            waterSetback: waterSetbackGate(
+              state,
+              fieldId.length > 0 ? fieldId : undefined,
+            ),
             neighbours: communityReport(state).neighbours,
             enablingTool: 'spray_field',
           },

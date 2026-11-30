@@ -20,3 +20,7 @@ Verified current: `set_milking` IS a member of `AUTOMATION_RULE_KINDS` and is va
 ## Findings / now-fixed
 
 - **RM-01 resolved**: prior "unreachable rule" claim is historical/committed-artifact; current rule is reachable and routed (source-verified).
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 3 — Rule setup and enabling tools (robotic milker, rerun3)** is **fully functional** against current source. Live symbols for this path include `AUTOMATION_RULE_KINDS`, `set_automation`, `runNightAutomations`, `assetForRule`, `useAutomationAsset`, `automation-effects.ts#autoMilking`, `dairy-operations.ts#milkAndBlock`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

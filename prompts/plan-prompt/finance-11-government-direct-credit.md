@@ -61,3 +61,14 @@ Keep scope on the single credit product and its cash flows. Audit other lenders 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/finance/government-direct-credit/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/credit.ts#lenderStandingTermFactor` and `#supplierHoldOnRecord` are the current standing and supplier-hold authorities.
+- Changed files: `src/farmbench/engine/credit.ts`, `src/farmbench/engine/finance.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/tools/registry/finance-credit.ts`.
+- Verified present in current source: caller filing/rating flags echoed in `ignoredArgs`, caps from calibrated lenders, `commercialDenialOnRecord` advisory-only marker and Night settlement.
+- Resolved for this seam: OL-04 horizon guard returns `LEAD_TIME_EXCEEDS_HORIZON` before the guarantee fee posts; do not re-report as past-horizon posting.
+- Remaining high-priority caveat: GOV-01 a second approved `request_credit` duplicates the scheduled disbursement and term loan (money-mint risk).
+- Further caveats: GOV-02 supplier hold writes an authoritative commercial denial; GOV-03 14-day fallback advisory-only; GOV-04 lag can exceed 365; GOV-05 `creditProductAvailable` off the live path.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

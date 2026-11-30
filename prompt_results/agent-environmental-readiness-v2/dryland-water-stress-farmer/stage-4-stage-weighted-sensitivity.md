@@ -17,3 +17,7 @@ The deficit must be converted to yield loss through a stage-weighted Ky factor r
 ## How to fix
 
 Publish numeric Ky and an explicit `kyStageFallback` boolean in telemetry/observation, with band tests for mapped and unmapped stages.
+
+## Renewal (current source)
+
+Stage is fully functional: `waterStressKyDiagnostics` (`agronomy.ts:169-180`) publishes numeric `ky` and `kyStageFallback`, surfaced in `observe-views.ts:1956` and `observability.ts:874`. The former silent fallback (W-06) is resolved; `WATER_STRESS_KY` and `etDeficitYieldFactor` (`yield.ts`) remain the calibrated authority.

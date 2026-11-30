@@ -376,6 +376,7 @@ export function advanceLabourComplianceNight(state: FarmState): FarmState {
     };
   });
   const obligations = [...(compliance.obligations ?? [])];
+  const applications = [...(state.programsState?.applications ?? [])];
   for (const requirement of LABOUR_FILING_REQUIREMENTS) {
     if (state.clock.day <= requirement.dueDay) continue;
     const filed = filings.some(
@@ -384,6 +385,8 @@ export function advanceLabourComplianceNight(state: FarmState): FarmState {
         record.yearIndex === state.clock.yearIndex,
     );
     if (filed) continue;
+    const marker = `labour_filing_unfiled:${state.clock.yearIndex}:${requirement.id}`;
+    if (applications.includes(marker)) continue;
     if (
       obligations.some(
         (record) =>
@@ -403,6 +406,7 @@ export function advanceLabourComplianceNight(state: FarmState): FarmState {
       `Overdue unfiled labour obligation: ${requirement.id}`,
       chargedCents,
     );
+    applications.push(marker);
     obligations.push({
       filingId: requirement.id,
       yearIndex: state.clock.yearIndex,
@@ -426,6 +430,14 @@ export function advanceLabourComplianceNight(state: FarmState): FarmState {
     ...state,
     ledger,
     notices,
+    ...(applications.length === 0 && state.programsState === undefined
+      ? {}
+      : {
+          programsState: {
+            applications,
+            funds: state.programsState?.funds ?? {},
+          },
+        }),
     finance: {
       ...state.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),

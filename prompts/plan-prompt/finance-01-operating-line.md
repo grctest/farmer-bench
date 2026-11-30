@@ -79,3 +79,14 @@ Keep scope on the single `operating line` instrument and its cash flows. Audit f
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/finance/operating-line/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/credit.ts#lenderStandingTermFactor` and `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` now price lender standing into the line.
+- Changed files: `src/farmbench/engine/credit.ts`, `src/farmbench/engine/finance.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/tools/registry/finance.ts`, `src/farmbench/tools/registry/finance-credit.ts`.
+- Resolved since audit: OL-02/TL-02 — `lenderStandingTermFactor` is applied in `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` and `src/farmbench/engine/finance.ts#issueTermLoan`.
+- Resolved in audit: OL-01 caller filing flags gated under `whatIf` and echoed in `ignoredArgs`; OL-03 fractional draw returns `VALIDATION_ERROR`, not a harness fault.
+- Resolved in audit: OL-04 disbursement past the horizon returns `LEAD_TIME_EXCEEDS_HORIZON` before any guarantee fee posts.
+- Remaining caveat: OL-05 no entity-specific seed-1 interest evidence; term-loan refinancing (TL-06) still bypasses the duplicate-id guard.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

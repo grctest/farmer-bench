@@ -17,3 +17,7 @@
 ## Complete trace
 
 `soil_test` has a declared `schemaWithExtraArgs('soil_test','field_work',...)` (`field-work.ts:707`) covering grid sampling; `order_input` reserves catalog fertilizer; `fertilise_field` builds a work order through `registry-work-orders.ts:1113` using `authoritativeCreditedNRecommendation`. `apply_lime` raises pH via `soil.ts#applyLime`; `nutrientSufficiency` and `dailyNitrogenMineralizationKgHa`/`dailyDenitrificationLossKgHa` Read persisted truth. Inventory reservation and cash posting occur at activation/completion; `assertStateInvariants` guards pools. No finding unique to this stage; guidance-path blocker V29-04 prevents an agent from obtaining the MRTN rate that should drive `fertilise_field`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/soil.ts#runoffForField`. Historical stage analysis above is retained; no runtime probe was run.

@@ -26,3 +26,7 @@ Control: seed **1** recorded (not executed); ruleset **`standard`**; scenario **
 - Committed artifacts (`markets.json`, `varieties.json`, `CHANGELOG.md`) are dated evidence; they corroborate but do not prove today's dispatcher behavior.
 - Economic viability (saved input spend vs grade/price/spoilage) is **not verifiable** from source alone and is reported separately from technical support.
 - Technical support verdict: **partial** (AUD-02, MI-05 open). Economic verdict: **not verifiable**.
+
+## Renewal verification
+
+Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `applyFlowerHarvestCompletion`, `NO_COOLER_TEMPERATURE_C`, `advanceFlowerQuality`, `flower_cull`, `buyerStandingBlock`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.

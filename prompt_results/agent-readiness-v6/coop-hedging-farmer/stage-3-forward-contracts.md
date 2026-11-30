@@ -32,3 +32,7 @@ Fully functional after the roll/cancel fee fixes.
 ## Findings touching this stage
 
 None open. **F21-01 and F21-02 are FIXED** (published fee bands now bound caller overrides).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS`, `src/farmbench/engine/reputation.ts#regulatorStandingView`. Historical stage analysis above is retained; no runtime probe was run.

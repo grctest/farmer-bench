@@ -14,3 +14,7 @@ Training and morale have live effects on worker skill and cut value/cost.
 **Trace:** training → persisted skill/performance → Night development → `workerSkillFactor` at cut settlement → different grade value and per-cut labour charge. Skill gains are economically visible at the cut boundary.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `applyFlowerHarvestCompletion` (Flower cut labour line), `setStandingDuty`, `handHarvestLabourRequirementForCrop`, `workerSkillFactor`. Historical stage analysis above is retained.

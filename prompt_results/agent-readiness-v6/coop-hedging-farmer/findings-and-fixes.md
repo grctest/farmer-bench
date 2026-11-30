@@ -1,19 +1,29 @@
-# Findings and fixes — Co-op and price-hedging farmer
+# Findings and fixes — coop hedging farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Current-source findings re-derived by direct reads. Fixes and regression scenarios are **proposed only**. Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-## Open findings
+## Still open in current source
 
-| ID | Severity | Stage | Grounded finding (source-verified) | Current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| F21-03 | Low | 5 Negotiation and sale | `settle_negotiated_sale` computes quantity as `acceptedOffer.quantity` when present, otherwise `numberArg(input, 'quantity', lot.quantity)`. An accepted offer without a persisted quantity leaves sale size caller-controlled (bounded by the lot). | src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries (settle_negotiated_sale); src/farmbench/engine/negotiation.ts#negotiatedSalePriceWithinBand | Require the accepted offer to carry a positive quantity and reject when absent, or derive quantity solely from the persisted lot. | Settle an offer with a persisted quantity and assert cash equals agreed price times that quantity. | Supply a caller quantity larger than the accepted offer and assert rejection. |
+### F21-03 — Low — `settle_negotiated_sale` computes quantity as `acceptedOffer
 
-## Resolved since the prior audit (no longer reproduce)
+**Finding (source-verified).** `settle_negotiated_sale` computes quantity as `acceptedOffer.quantity` when present, otherwise `numberArg(input, 'quantity', lot.quantity)`. An accepted offer without a persisted quantity leaves sale size caller-controlled (bounded by the lot).
 
-- **F21-01 (was Medium) — FIXED (source-verified).** `advanced-systems.ts#roll_forward_contract` still reads `feeCentsPerUnit`, but it flows into `marketing-contracts.ts#contractRollOutcome`, whose `publishedFeePerUnit` is `DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU`, validated against `CONTRACT_FEE_BANDS.htaRoll` and flagged `ignoredFeeOverride` for out-of-band values. A zero or below-band caller fee no longer avoids the published carry cost.
-- **F21-02 (was Medium) — FIXED (source-verified).** `cancel_forward_contract` passes `cancelFeeCents` to `contractCancelOutcome`, which defaults to `htaShortfallCancellationFeeCentsPerBu() * quantity` and ignores out-of-band overrides within `CONTRACT_FEE_BANDS.htaShortfallCancellation`.
+**Fix.** Require the accepted offer to carry a positive quantity and reject when absent, or derive quantity solely from the persisted lot.
 
-## Historical / remediated leads (not current findings)
+**Positive regression scenario (proposed).** Settle an offer with a persisted quantity and assert cash equals agreed price times that quantity.
 
-- Prior V21-01 is remediated: `open_negotiation` derives the fair-price base from engine state/catalog and `settle_negotiated_sale` validates the agreed price against the engine-mark band before selling.
-- Co-op capital calls are scheduled and visible on the payable wall via `upcomingObligationItems`; no deadline gap was found in the co-op path.
+**Negative regression scenario (proposed).** Supply a caller quantity larger than the accepted offer and assert rejection.
+
+## Resolved since the prior audit
+
+- **F21-01 resolved** — `marketing-contracts.ts#contractRollOutcome` uses the published roll fee and flags out-of-band overrides `ignoredFeeOverride`.
+
+- **F21-02 resolved** — `contractCancelOutcome` defaults to `htaShortfallCancellationFeeCentsPerBu() * quantity` and ignores out-of-band cancellation-fee overrides.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS`, `src/farmbench/engine/reputation.ts#regulatorStandingView`. Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/tools/registry/markets.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

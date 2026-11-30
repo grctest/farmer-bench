@@ -32,3 +32,8 @@ All applicable gates: **Exposed** (exactly one registry entry, correct phase/dom
 
 ## Findings
 None open; F1/F3 affect loss recognition; economics not verifiable.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) F1, F3 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/events.ts#activeHazardCount`, `src/farmbench/engine/events.ts#compoundLossFactor`.
+Changed files: `src/farmbench/engine/farm-security.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/farm-security.ts`. Historical stage analysis above is retained; no runtime probe was run.

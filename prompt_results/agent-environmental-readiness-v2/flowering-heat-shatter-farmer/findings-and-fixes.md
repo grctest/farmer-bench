@@ -1,54 +1,30 @@
-# Findings and fixes — flowering-heat / shatter farmer (current re-run)
+# Findings and fixes — flowering-heat / shatter farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-audit against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[R] runtime-probed** (Node 26 type-stripping), **[A] committed-artifact**. No live provider; no source/`lat.md/`/golden/reference changes.
+Severity-ranked against current `src/`. Evidence: **[S]** source-verified, **[A]** committed-artifact. No live provider, full suite or `bun test` run; no source/test/lat.md edits. Scope: anthesis heat and pre-harvest shatter only.
 
-## Verdict
+## Current findings
 
-Six stale findings re-verified: four OPEN, two now PARTIAL (F-04 stage mismatch resolved via a crop→rule-stage mapping; F-05 perception improved via a new field harvest-outlook tool). Heat/shatter factors are real and applied, but the defining anthesis heat never occurs on the audited seeds and profit is an injected-yield proxy.
+### F1 — High [S][A] Defining grain heat thresholds are unreachable on the audit seeds
+`FLOWERING_HEAT_RULES` (`timing-curves.ts:595-653`) sets corn/soybean grain thresholds at 35 °C (sorghum 38), while the audited seeds peak near 33 °C with no days at or above the cutoff. `floweringHeatFactor`/`floweringHeatYieldFactor` therefore stay neutral for the persona's crops, so the heat edge has no variance. Reachable alternatives exist (canola 30 °C, pumpkin/small-grain 32 °C). **Fix:** recalibrate grain cutoffs to a reachable 30–32 °C band or ship a fixed-seed heat scenario. **Positive regression:** a seeded hot day at 31 °C cuts corn grain-set factor below 1 at flowering. **Negative regression:** a cool season leaves the factor at 1 for all days.
 
-## Summary table
+### F2 — High [S][A] Profit lens injects yield rather than pricing a steer decision
+`lensCounterfactuals['flowering-heat-shatter-farmer']` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:758-761`) is `cropLens(..., 160, 60, ['protected-bloom','heat-shattered'])`; the delta prices an injected 160 vs 60 bu/ac, and the published seeds in `docs/reference/scripted-year-baseline.json` are unprofitable. **Fix:** real steer-vs-control driver that shifts planting date against forecast tMax, with a published NAV band and profitable seed. **Positive regression:** steered arm NAV > unsteered arm under an identical seeded heat window. **Negative regression:** equal-heat arms with identical planting dates return equal NAV.
 
-| ID | Severity | Finding | Status | Evidence |
-|---|---|---|---|---|
-| F-01 | Critical | Flowering-heat thresholds unreachable | OPEN | [R][S] |
-| F-03 | High | Proxy counterfactual / no profit floor | OPEN | [A][S] |
-| F-02 | High | No heat-forecast steering tool | OPEN | [S] |
-| F-04 | Medium-High→Low | Stage mismatch RESOLVED; dead curve remains | PARTIAL | [S] |
-| F-05 | Medium-High→Medium | Shatter perception improved; settlement still regime-blind | PARTIAL | [S] |
-| F-06 | Medium | No heat/shatter factor breakdown | OPEN | [S] |
+### F3 — Medium [S] No heat-forecast steering tool
+`predictedFloweringDayFor` uses a flat `CALIBRATED_DAILY_GDD = 12` (`phenology.ts:14,23-50`), and `get_planting_thermal_advice` exists only in `tools/input-schema-fallbacks.json` with no handler in `src/farmbench/tools/`. An agent cannot project a flowering window against p10/p50/p90 tMax and the calibrated threshold. **Fix:** register a planting/heat advice tool publishing the percentile tMax projection and crop threshold with `enablingTool: 'plant_field'`. **Positive regression:** the tool returns a flowering-window heat risk that changes with planting day. **Negative regression:** a crop with no heat rule returns a neutral risk.
 
-### F-01 — Thresholds unreachable
-[R] Seeds 1/2/3 max tMax 32.8/33.2/33.6 °C (seed-1 day 129), 23 days ≥30, 3 ≥32, 0 ≥33/35; `floweringHeatFactor(32.8,3)=1`, `(35,3)=1`. [S] `FLOWERING_HEAT_RULES` corn/soybean 35 °C, sunflower 36, sorghum 38 (`timing-curves.ts:595-653`); canola 30 and pumpkin/small-grain 32 are reachable (probe canola 31 °C → 0.92).
-**Fix:** recalibrate grain thresholds to reachable bands or add a fixed-seed heat scenario.
+### F4 — Medium [S] Shatter risk and factor attribution are absent from reads
+`FieldObservation` has no `shatterRiskPct` (no such symbol in `src/`), and the harvest report (`crop-completion.ts`/`crop-completion-harvest.ts`) omits the applied heat/shatter factor breakdown, so an agent cannot attribute a yield delta to either mechanism. **Fix:** publish `shatterRiskPct` with `enablingTool:'harvest_field'` and emit `floweringHeatFactor`/`shatterLossFactor`/`daysDelayed` pre/post settlement. **Positive regression:** a dry delayed field shows a non-zero `shatterRiskPct` and a shatter factor < 1. **Negative regression:** a timely moist harvest shows zero risk and factor 1.
 
-### F-03 — Proxy profit
-`cropLens('flowering-heat-shatter-farmer', …, 160, 60, …)` (`lifecycle-drivers-environmental.ts:758-761`); artifact seed 3 delta 1,600,000, `pass:true`; seeds 1/2/3 `profitable:false`. [A][S]
-**Fix:** real steer-vs-control driver, NAV band and profitable seed.
+### F5 — Low [S] Dead `floweringHeatFactor` alias remains
+`timing-curves.ts:274-280` defines `floweringHeatFactor` only as an alias of `floweringHeatYieldFactor` (`:676`); the live path uses `floweringHeatYieldFactor` directly (`agronomy.ts:1411`). **Fix:** delete the alias or route the production call through it, leaving one curve. **Positive regression:** only one symbol owns the flowering-heat curve. **Negative regression:** removing the alias leaves the live heat kill unchanged.
 
-### F-02 — No steering tool
-`predictedFloweringDayFor` uses flat `CALIBRATED_DAILY_GDD = 12` (`phenology.ts:14,23-50`); `get_planting_thermal_advice` phantom; no tMax percentile projection. [S]
-**Fix:** register a planting/heat tool with p10/p50/p90 tMax and the crop threshold.
+## Resolved since the prior audit
 
-### F-04 — Partial: stage mismatch resolved, dead curve remains
-RESOLVED: `floweringHeatGroup` (`crop-zones.ts:1346-1374`) maps machine `flowering` → rule stage; agronomy passes it to `floweringHeatYieldFactor` (`agronomy.ts:1281-1307`). [S] OPEN (Low): `floweringHeatFactor` (`timing-curves.ts:269-280`) has no production caller. [S]
-**Fix:** delete or unify the dead helper.
+- **Former F-04 stage mismatch:** RESOLVED. `floweringHeatGroup` (`crop-zones.ts:1346-1374`) maps machine `flowering` to the calibrated rule stage; agronomy passes it to `floweringHeatYieldFactor` (`agronomy.ts:1411`). Residual dead alias is F5. [S]
+- **Former F-05 regime-blind settlement:** RESOLVED. `crop-completion.ts:522,563` now uses `weatherForRunDay` for harvest moisture; the calibrated shatter curve (`calibrated-weather.ts:471-481`) is live at settlement (`crop-completion-harvest.ts:537`). Residual perception gap is F4. [S]
+- **Former F-05 perception (part):** `get_field_harvest_outlook` (`quotes.ts:1043-1085`) predicts per-field moisture. [S]
 
-### F-05 — Partial: perception improved
-NEW [S]: `get_field_harvest_outlook` predicts field moisture (`quotes.ts:1043-1085`). OPEN [S]: settlement moisture uses `dailyWeather` (`crop-completion.ts:515,549`), not `weatherForRunDay`; no `shatterRiskPct` in `FieldObservation`.
-**Fix:** regime-aware drydown + publish projected moisture/risk.
+## Verified working (not findings)
 
-### F-06 — No factor breakdown
-Harvest report (`crop-completion.ts`) omits heat/shatter factors. [S]
-**Fix:** publish both factors pre/post settlement.
-
-## Previously reported — now resolved (verified)
-
-`floweringHeatYieldFactor` applied at flowering with stand heat-kill (`agronomy.ts:1281-1307,1386-1397`); `shatterLossFactor` at settlement (`crop-completion-harvest.ts:537`) with a calibrated soybean curve (`calibrated-weather.ts:471-481`); predicted flowering day published (`observe-views.ts:2070-2072`). [S]
-
-## Confirmed working (not findings)
-
-`FLOWERING_HEAT_RULES` calibrated bands [S]; `shatterLossFactor` continuous in moisture/delay [S][R]; crop→rule-stage mapping single authority [S]; heat-kill mutates stand to `failed` with `deathCause: 'heat'` [S].
-
-## Recommended fix order
-
-F-01 → F-03 → F-02 → F-04/F-05/F-06.
+`FLOWERING_HEAT_RULES` bands are calibrated; `floweringHeatYieldFactor` applies at anthesis with stand heat-kill (`agronomy.ts:1281-1412`); `shatterLossFactor` (`timing-curves.ts:677-691`) is continuous in moisture/delay; crop→rule-stage mapping is a single authority; predicted flowering day is published (`observe-views.ts:2070-2072`). No runtime probe or artifact regeneration.

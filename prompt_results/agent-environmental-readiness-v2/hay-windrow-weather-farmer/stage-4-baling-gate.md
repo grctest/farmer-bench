@@ -17,3 +17,7 @@ Question: does the bale action refuse wet hay, respect capacity, mint provenance
 ## How to fix
 
 Add a below-band over-dry factor symmetric to the 0.75 above-band factor.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Wet-hay refusal, capacity and provenance lot are live; over-dry dockage (Low) remains open.

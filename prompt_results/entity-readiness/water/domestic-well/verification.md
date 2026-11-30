@@ -39,3 +39,9 @@ Seed **7**, ruleset `standard`, opening: default farm with irrigable fields and 
 ## What source reads can and cannot prove
 
 Source reads prove pricing formulas, gate structure, single-posting paths and the presence/absence of callers. They cannot prove that a dispatcher path succeeds at runtime, that a 365-day season reaches terminal state, or that this entity is profitable. Those claims remain **not re-probed** and economic viability remains **Not verifiable**.
+
+## Renewal verification
+
+Renewal date 2026-11-30. Verified by direct `grep`/read of current `src/farmbench/**` for the exact symbols cited in the prompt "Current implementation notes (post-remediation)" and in the stage renewal paragraphs; the `lat.md/` implementation map was used only for orientation. No live model provider, dispatcher probe, `bun test`, check chain or full test suite was run, so nothing here is runtime-probed. Prior artifacts remain labelled committed-artifact/historical.
+
+Exact source reads used (direct `src/farmbench/**` reads, this renewal): `catalog/water.ts#selectWaterSource`, `tools/registry/water.ts#buy_water_right`, `tools/registry/water.ts#buy_water_right (caller acres understated)`, `water-rights.ts#acquireWaterRight`, `water-rights.ts#checkIrrigationFeasibility / #pipeBurstIrrigationGate`, `community.ts#waterSetbackGate`, `catalog/water.ts#selectWaterSource / #waterSourceDroughtAvailability`, `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`.

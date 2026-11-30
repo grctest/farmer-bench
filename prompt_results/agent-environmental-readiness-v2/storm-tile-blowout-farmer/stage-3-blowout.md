@@ -19,3 +19,7 @@ Question: does a blowout actually reduce drainage capacity?
 ## How to fix
 
 Preserve `outletBlocked` (or emit a `TILE_BLOWOUT` message that names the lost setting) in `applyTileBlowout`, and restore `waterwayCondition` in `repairTileBlowout`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: `applyTileBlowout` (`tile-drainage.ts:562-578`) sets `tileBlowout: true`, cuts `tileCondition` ×0.6 (`:573`) and `waterwayCondition` ×0.7 (`:574`), and returns a priced repair bill (`tileBlowoutRepairCostCents`, `:552-559`, 8% of install cost). Governing symbols re-verified in `src/`: `blowoutProbabilityForField`, `runoffForField`. Leading caveat: [High] the profit lens prices soil fertility, direct repair can charge twice and repair never restores the waterway.

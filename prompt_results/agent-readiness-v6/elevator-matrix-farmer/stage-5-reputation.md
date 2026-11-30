@@ -17,3 +17,7 @@
 ## Complete trace
 
 Sale/default/delivery-miss effects feed `recordSaleReputation`; `applyReputationTermsToSettlement` (`elevator.ts:1184`) is called from `logistics.ts:1662`, so standing reaches posted price/cash in the same settlement that emits the ticket. `deliveryMissPenaltyCents` also uses buyer score. Finding: **V30-01 FIXED** (wrapper `elevatorSettlementWithReputation` remains unused but non-material).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`. Historical stage analysis above is retained; no runtime probe was run.

@@ -1,15 +1,18 @@
-# Findings and fixes — Neighbour-standing complaint farmer
+# Findings and fixes — the neighbour-standing complaint farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived from current source at commit `b170effb` (2026-11-28). No earlier v6 folder existed for this persona; there are no prior finding IDs to re-status. Regression scenarios are **proposed, not executed**. Evidence is **source-verified** unless labelled otherwise.
+Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. Regression scenarios are proposed, not executed. No fix was applied.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| NSC-01 | High | 3 | `deliver_to_coop` calls `neighbourSaleBlock(state, lot.productId)` without the persisted lot. For every non-`processed_` product, `neighbourSaleBlock` returns `null` when `lot === undefined` (community.ts:353), so held, residue-failed, untraceable or unsound grain bypasses the shared safety gate that `trade_with_neighbour` (registry:822) and `donate` (registry:1269) enforce. `spotQuoteForLot` (markets.ts:721) grades and prices but does not re-check holds. | src/farmbench/tools/registry/community.ts:451; src/farmbench/engine/community.ts#neighbourSaleBlock:325/353; src/farmbench/engine/markets.ts#spotQuoteForLot:721 | source-verified | Pass the resolved lot and seed: `neighbourSaleBlock(state, lot.productId, lot, context?.seed)` at registry/community.ts:451, matching the `trade_with_neighbour` call; return the block code with its enabling tool before any quote/ledger write. | Plant a residue-failed or held grain lot, call `deliver_to_coop`; assert `RESIDUE_HOLD_ACTIVE` / `UNSOUND_LOT` and no inventory consumption or cash posting until remediated. | Deliver a conforming lot with the same call; assert `OK`, one lot consumed, one balanced cash posting, and no false block. |
+## Resolved since the prior audit
 
-## Re-statused claims
+- **None.** No prior v6 folder existed; no claim was removed as resolved. All four named helpers (`driftComplaintRisk`, `recordNeighbourComplaint`, `neighbourSaleBlock`, `resolveDonationLot`) were re-opened and have live callers.
 
-- No prior v6 deliverables existed for this persona; no claim could be removed as resolved. All four named core helpers (`driftComplaintRisk`, `recordNeighbourComplaint`, `neighbourSaleBlock`, `resolveDonationLot`) were re-opened in current source and have live callers.
+## Still open
 
-## Now-fixed items
+### NSC-01 — High — co-op delivery bypasses the shared safety gate
 
-- None established in this run.
+**source-verified.** `deliver_to_coop` calls `neighbourSaleBlock(state, lot.productId)` (`tools/registry/community.ts:510`) without the persisted lot. For every non-`processed_` product, `neighbourSaleBlock` (`engine/community.ts:353`) returns `null` when `lot === undefined`, so held/residue-failed/untraceable lots bypass the gate that `trade_with_neighbour` (`:903`) and `donate` (`:1350`) enforce by passing the lot. `spotQuoteForLot` grades/prices but does not re-check holds.
+
+**Fix (exact symbol):** pass the resolved lot and seed at `src/farmbench/tools/registry/community.ts#deliver_to_coop`: `neighbourSaleBlock(state, lot.productId, lot, context?.seed)`, matching `trade_with_neighbour`.
+
+**Positive regression:** plant a residue-failed or held lot, call `deliver_to_coop`; assert `RESIDUE_HOLD_ACTIVE`/`UNSOUND_LOT` and no inventory/cash posting; **Negative regression:** deliver a conforming lot; assert `OK`, one lot consumed and one balanced cash posting.
+

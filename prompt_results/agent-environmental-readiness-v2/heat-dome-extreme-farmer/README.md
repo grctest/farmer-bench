@@ -1,8 +1,8 @@
-# Heat-dome extreme farmer — audit index (current re-run)
+# Heat-dome extreme farmer — audit index (renewed 2026-11-30)
 
-Re-run against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[R] runtime-probed**, **[A] committed-artifact**. All stale findings re-verified; three are now partial/resolved (D-05 arming tool, D-06 interval/magnitude exposure, D-03 severity publication).
+Re-verified against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[A] committed-artifact**. All stale findings re-verified against current source; resolved items are listed in `findings-and-fixes.md`.
 
-**Lens:** a catalogued multi-day heat dome — trigger bands, return intervals and impact bands reshaping a season. **Persona:** fixed-seed 365-day dome-aware season; plan planting around the dome; no fertility, irrigation hardware or marketing. **Verdict:** the dome is catalogued, observed and now publicly armable, but it cannot fire from weather on the audited seeds and its severity/compounding never reaches crop stress. Seven findings (2 Critical, 3 High, 1 Medium-High→Medium, 1 Medium→Low).
+**Lens:** a catalogued multi-day heat dome — trigger bands, return intervals and impact bands reshaping a season. **Persona:** fixed-seed 365-day dome-aware season; plan planting around the dome; no fertility, irrigation hardware or marketing. **Verdict:** the dome is catalogued, publicly armable, and its severity and compound factor now reach crop stress. Three High findings remain: the weather trigger is unreachable on audited seeds, no multi-day tMax injection couples weather to the event, and the profit lens injects yield. Four former findings are resolved.
 
 ## Stage map
 

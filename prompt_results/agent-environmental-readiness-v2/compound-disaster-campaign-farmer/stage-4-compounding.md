@@ -20,3 +20,7 @@
 ## How to fix
 
 - Multiply incident `lossCents` by `min(2, factor)`; interpolate magnitude from raw severity within the band; dedupe the hazard count by event/campaign id.
+
+## Renewal (current source)
+
+Stage is fully functional: incident losses now multiply by `compoundFactor` (`emergency-response.ts:534-569`), `eventMagnitude` (`events-breadth.ts:56-67`) interpolates raw severity in-band, and `activeHazardCount` (`events.ts:1099`) de-duplicates fired steps. Former M4/M5/M6 are resolved.

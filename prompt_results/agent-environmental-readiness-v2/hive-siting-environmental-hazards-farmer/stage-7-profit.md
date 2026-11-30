@@ -19,3 +19,7 @@ Add a 365-day `hive_siting_year` lens/driver whose arms call the public placemen
 ## Evidence
 
 [C] `docs/reference/scripted-year-baseline.json:9-41,735+`, `tests/unit/final-cross-dispatcher-lenses.test.ts:59`. [S] `src/farmbench/runner/lifecycle-drivers-environmental.ts:14-20,890-897`, `src/farmbench/runner/scenario-library.ts:789-829`, `scripts/reference-year.ts:25`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Unproven (`F41-01`)** against current source: stage 'Profit'. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `MAX_FIELD_SETBACK_M`, `fieldSetbackDistancesFromFeatures`, `WATER_SETBACK_MIN_DISTANCE_M`, `waterSetbackGate`. Leading caveat: [High] no 365-day siting profit lens exists and `manage_bees place` still leaves a stale `siteKind`.

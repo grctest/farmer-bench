@@ -12,3 +12,7 @@
 **Trace:** enrollment → `FieldState.enrolledAcres`/`enterpriseUse` → `agronomy.ts` daily development → stand → plant/harvest fan-out. The exclusion is a real production gate for fully committed fields, but not a strict acre-level exclusion for partial enrollments.
 
 **Findings:** [C-02](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — C-01/C-02 booking and partial-acre scope caveats**. Current authority/authorities: `land-enterprises.ts#LAND_ENTERPRISES.conservation_easement / #enrollLandEnterprise / #advanceLandEnterpriseNight`. No dispatcher probe, live provider, `bun test` or full suite was run.

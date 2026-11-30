@@ -12,3 +12,7 @@
 **Trace:** lagoon → haul/windrow → cure (Night) → soil amendment → ledger. Winter/setback gates are state-derived.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `agronomy.ts#applyFinishedCompost (live weather winter gate)`, `manure haul tools`. No dispatcher probe, live provider, `bun test` or full suite was run.

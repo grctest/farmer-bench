@@ -1,6 +1,6 @@
-# Cooperative representative — agentic readiness audit (index)
+# Cooperative representative — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Core gap now: Medium — Medium — Premium is gated by the trusted buyer band (≥85) rather than the published neighbour band; a high-standing member below 85 gets no p.
 
 - **Technical support:** Partially functional/strong — co-op identity, capital calls, equity/patronage NAV and shared grade gates are live; premium-band divergence, actingAs default and trade-kind allow-list remain.
 - **Economic result:** Not established — source-only; no fixed-seed 365-day run.
@@ -41,3 +41,22 @@ All material claims are **source-verified** against current `src/` unless the ro
 - Prior 'no co-op equity in NAV' claim — resolved: `scoring.ts:176` includes `coopEquityValueCents`. _[source-verified]_
 - Prior 'no capital-call consequence' claim — resolved: `coop-system.ts:198-243` posts default debt and equity write-down. _[source-verified]_
 - Prior 'co-op and competitor conflated' claim — resolved: `COOP_NEIGHBOUR_ID` vs separate competitor catalog. _[source-verified]_
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Medium — Medium — Premium is gated by the trusted buyer band (≥85) rather than the published neighbour band; a high-standing member below 85 gets no p.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `CR-01` — Medium — Medium — Premium is gated by the trusted buyer band (≥85) rather than the published neighbour band; a high-standing member below 85 gets no premium.
+- `CR-02` — Medium — Medium — Community authority defaults to `ORG_OWNER_ID` when `actingAs` is omitted; `canSupervise` only runs for a non-owner id.
+- `CR-NORUN` — High — High — No authorized fixed-seed 365-day run; relationship profitability not runtime-probed.
+- `NB-03` — Low — Low — NAV prices neighbour standing but donated points are undisclosed; `get_community` says relationships do not affect NAV.
+
+Resolved since the prior audit:
+
+- `NB-01` — **Resolved:** `TRADE_COUNTERPARTY_KINDS = ['farm','beekeeper']` (`community.ts:93-96`) enforced at `tools/registry/community.ts:803-810`, returning `INVALID_COUNTERPARTY` with `validKinds`
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

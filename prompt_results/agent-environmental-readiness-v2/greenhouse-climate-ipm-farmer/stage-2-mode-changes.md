@@ -31,3 +31,7 @@ Emit an unpaid-energy notice/alert on the cash-guard branch (M1).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: enableGreenhouseClimate (:90)/setGreenhouseClimate (:148) mutate state and charge CLIMATE_ENERGY_CENTS (:20) on the shared Night; energy fail-open (Medium) remains open.

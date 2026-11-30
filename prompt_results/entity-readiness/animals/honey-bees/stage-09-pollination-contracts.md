@@ -22,3 +22,7 @@ Verified current: `pollinationFactor`/`effectiveHives` consume persisted colony 
 ## Findings / now-fixed
 
 - No current finding at this stage. New rent-out posting and `contractBloomSpray` are source-verified seam strengthenings.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 9 — Pollination contracts and crop sensitivity (honey bees, rerun3)** is **mostly functional** against current source. Live symbols for this path include `bees.ts`, `apiary-quality.ts#driftExposureForPlacement/#extractionLabour/#honeyGrade`, `apiary-gates.ts#splitGate`, `certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `manage_bees`, `assertApiaryContracts`, `buildObservation`, `assertStateInvariants`. Mostly functional: HB-05 leaves two pollination fee authorities to document. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

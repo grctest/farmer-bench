@@ -19,3 +19,7 @@
 - **Observable/recoverable:** notices disclose switch/phase; both failures economically exploitable and non-crashing.
 - **Settled/durable / repeatable:** feed state persists; bounded ration records; second cycle works.
 - **Finding links:** F103-02, F103-03.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F103-03 open — caller `phase` persisted; `phaseGainFactor` has no consumer. Current symbols: `breedable`, `breedingSpeciesForHerd`, `rationSwitchPenalty`, `herdDiscipline`, `cattlePhaseGainFactor`. Historical stage analysis above is retained.

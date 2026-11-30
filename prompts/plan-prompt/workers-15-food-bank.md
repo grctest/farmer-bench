@@ -88,3 +88,13 @@ Keep scope focused on the food bank as a **working counterparty and non-cash don
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/workers/food-bank/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/tools/registry/community.ts#FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT`, `src/farmbench/engine/community.ts#TOWN_DONATION_MAX_DISTANCE_KM`, `src/farmbench/engine/reputation.ts#regulatorStandingView`.
+Changed files: `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/work-windows.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/community.ts`.
+Resolved in current source (do not re-report as open):
+- Audit verified-correct boundaries hold: food-bank identity, safety gate, replay guard and NAV-neutralization are intact.
+- `FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT` is the exported cash-intake authority in the community tool registry.
+- `TOWN_DONATION_MAX_DISTANCE_KM` bounds eligible donation distance.
+Remaining caveat: the matching audit resolved no food-bank findings and every listed finding remained reproducible; re-verify before closing.

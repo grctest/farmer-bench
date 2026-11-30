@@ -17,3 +17,7 @@ Minor nuance: `dryStorageSuitability` returns crystallized in `gradeAfterDays` b
 - Store per-colony conditions: apply args only to the targeted colony (or require `colonyId`), and leave others on their weather-derived values.
 - Treat `advanceHoneyStorage` output as authoritative between explicit storage decisions; bound or reject caller `days` values that jump the rolling climate.
 - Include `crystallized` in `dryStorageSuitability.issues` when `tempC < 10 && days > 90`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Humid→processing, cool→crystallized/B. Works; one-climate overwrite. Governing symbols re-verified in `src/`: `colonyWaterHaulCostCents`, `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`. Leading caveat: [Medium] the food-safety read still uses stale moisture/purity field names and storage broadcasts one climate to all colonies.

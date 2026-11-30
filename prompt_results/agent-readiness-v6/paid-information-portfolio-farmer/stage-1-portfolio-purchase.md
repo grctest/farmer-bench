@@ -21,3 +21,7 @@
 - **Settled/durable:** records persist with expiry across ticks/year boundary.
 - **Repeatable/economical:** a second season must re-purchase; no free reuse.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `record_marketing_plan` (coherence-only), `submit_forecast`, `publishedSensorNoiseMultiplier`, `settleStripTrialsNight`. Historical stage analysis above is retained.

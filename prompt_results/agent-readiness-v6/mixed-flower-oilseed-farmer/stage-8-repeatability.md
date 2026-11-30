@@ -15,3 +15,7 @@ A flower cutting cycle and an oilseed harvest cycle can both repeat and cross a 
 **Trace:** repeated cycles → shared ledger/NAV → Night/year rollover → invariants. Technical support **partial** (AUD-02, MX-07 open). Economic viability **not verifiable** from source and reported separately; no seed proves two-enterprise profitability.
 
 **Verdict: partial (technical); economic verdict not verifiable.**
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `varietiesForCrop`, `FL-${order.id}` lot prefix, `L-${order.id}`, `flower_cull`, `oil_crush`, `isFlowerLot`. Historical stage analysis above is retained.

@@ -14,3 +14,7 @@ A saved trait seed is fined and replant-blocked, but the fine lacks per-lot idem
 **Trace:** activation/planting → saved-seed check → `postStewardshipFine` ledger debit `fines`/credit `cash` → observation. Caller flags can be omitted, and the fine can post at both seams for one lot (SP-01).
 
 **Verdict: partial — SP-01 (Medium).** Fix and regression scenarios in `findings-and-fixes.md`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: SP-01 open — caller flags plus no per-lot fine idempotency. Current symbols: `isApprovedSeedSku`, `seedSkuGateMet`, `SAVED_TRAIT_SEED_FINE_CENTS`, `postStewardshipFine`, `plantingBlocked`. Historical stage analysis above is retained.

@@ -1,5 +1,13 @@
 # Audit index — The high-input premium flower farmer
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** high-input pollination live; only AUD-02 (no flower heat branch) remains. **Still open:** AUD-02 Medium; AUD-01 premise drift. **Resolved since prior audit:** HI-05, HI-06, HI-04, AUD-03.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 **Overall verdict: Partially functional.** The premium input chain (transplants, protected structure/climate, irrigation/fertigation, pollination sensitivity, grading/cooling, florist contracts with shortfall) is live in source; one calibration gap remains (AUD-02). Economic viability and payback are **not verifiable** from source alone.
 
 Control (every matrix): seed **1** recorded, **not executed** (no dispatcher-probe or live-model authorization); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.

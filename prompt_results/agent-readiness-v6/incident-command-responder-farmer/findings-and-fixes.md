@@ -1,19 +1,12 @@
-# Findings and fixes — Incident-command responder farmer
+# Findings and fixes — the incident-command responder farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived from current source at commit `b170effb` (2026-11-28). No earlier v6 folder existed for this persona; there are no prior finding IDs to re-status. Regression scenarios are **proposed, not executed**. Evidence is **source-verified** unless labelled otherwise.
+Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. Regression scenarios are proposed, not executed. No fix was applied.
 
-## Findings
+## Resolved since the prior audit
 
-**None reproduced.** Every named symbol (`INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries`, `scoreEventResponse`) has a live caller in current source, and the documented advisory-only nature of the response score is disclosed by the tool result.
+- **None.** No prior v6 folder existed; no claim was removed as resolved.
 
-| ID | Severity | Stage | Grounded finding | Source | Evidence | Fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|---|---|
-| — | — | — | No source-verified gap found in the five-stage loop. | — | source-verified | — | — | — |
+## Still open
 
-## Re-statused claims
+**None remain.** No findings remain. Every named symbol has a live caller in current source — `INCIDENT_PLAYBOOKS` and `respondToIncident` (`engine/emergency-response.ts` ← `tools/registry/emergency-response.ts`), `incidentContainmentRate` (same path), `emergencyResponseToolEntries` (`tools/registry.ts`), and `scoreEventResponse` (`engine/events.ts` ← `tools/registry/emergency-response.ts`). The documented advisory-only nature of the response score is disclosed by the tool result. The dated "none reproduced" status is confirmed against current source.
 
-- No prior v6 deliverables existed for this persona; no claim was removed or resolved by this run.
-
-## Now-fixed items
-
-- None established in this run.

@@ -47,3 +47,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/cold-wet-newborn-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`.
+- Relevant changed files: `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/livestock-cohorts.ts`.
+- Resolved since the matching audit: the verified-correct set holds: prompt-cited assessment symbols exist and the tick wires them into head loss and health.
+- Remaining high-priority caveat: [High] the bedding-dry window contradiction and inert creep zones for tracked cohorts remain.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/cold-wet-newborn-farmer/findings-and-fixes.md`.

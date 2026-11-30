@@ -31,3 +31,7 @@ Use `dynamicWaterFilledPoreSpace(field.soil)` at both writers (M1).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: compactionUplift is live (crop-completion.ts:1054); static-saturation uplift (Medium) remains open.

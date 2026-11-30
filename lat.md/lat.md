@@ -36,6 +36,7 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[validity-evidence]] — baselines, capabilities, errata, retention, coverage.
 - [[public-api]] — API barrels, versioning, settings, logging.
 - [[scripts-and-tooling]] — checks, calibration, release, bench, docs.
+- [[post-audit-remediation]] — deduplicated post-audit fixes, shared authorities and renewed analyses.
 - [[state-model]] — core/extended state, canonical envelopes, openings.
 - [[weather]] — daily weather, forecasts, field weather, climate regimes.
 - [[precision-agronomy]] — scouting, soil tests, variable rate, trials, pests.

@@ -18,3 +18,7 @@ Question: do status tools expose seeded cuts, windrow moisture, storage lots/cap
 ## How to fix
 
 Add `expectedNightlyCombustionLossKg` to status and widen the exposed crop-id validation.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: seeded cuts, windrow moisture, storage lots/capacity and feed budget are exposed; combustion risk detail is thin (Low). Open lens-level caveats: Low Combustion risk opaque in status (see findings-and-fixes.md).

@@ -1,8 +1,12 @@
-# Findings and fixes — Wind turbine site (`wind`)
+# Findings and fixes — Wind turbine site (`wind`) (renewed analysis, 2026-11-30 current-source trace)
 
-Severity scale: **Critical** (core-loop blocker, state corruption, harness crash, money mint); **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap); **Medium** (partial mechanic, hidden state, material agent friction); **Low** (localized schema/document/helper drift).
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Every finding was re-derived from **current working-tree source** by direct reads. The prior pack is **committed-artifact / historical** only, never proof of current status. No runtime probe (no operator authorization); no source, test, catalog, config, prompt or `lat.md/` file was modified. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+Verdict: **Partially functional**. Technical support: Retire path releases the payable once and clears site records; settlement multiplier persisted and invariant-bounded. Economic result: Economic viability not established; published regime multipliers reach settlement only indirectly.
+
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
+
+**Current symbols verified in this renewal:** `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`, `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`, `src/farmbench/engine/weather.ts#dailyWeather`.
 
 ## Open findings
 
@@ -30,7 +34,8 @@ Every finding was re-derived from **current working-tree source** by direct read
 
 **Negative regression scenario:** No behavioural change; regression is documentation-only.
 
-## Resolved / now-fixed since the prior pack
+
+## Resolved since the prior audit
 
 - **WI-01 — decommission discharge seam: RESOLVED (source-verified).** `retire_enterprise` `target:'energy'` (`diversification.ts:675-747`) releases the payable once via a balanced ledger entry, clears `energyUse`, removes structures and site records, and reports released/paid/unpaid amounts. The prior "no consumer discharges it" claim does not reproduce.
 - **WI-R3 — wind settlement multiplier persisted and invariant-bounded (source-verified).** `diversified-enterprises.ts:868`; `invariants-extra.ts:273-276`; `diversification.ts:218-226`.
@@ -40,3 +45,10 @@ Every finding was re-derived from **current working-tree source** by direct read
 ## Finding count
 
 Open: **2** (1 Medium, 1 Low). Resolved/now-fixed: **4**. No Critical/High finding reproduces on current source.
+
+- **Resolved:** WI-01 — `retire_energy` releases the payable once, clears `energyUse` and removes site records. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: WI-02 remains Medium; applied multiplier absent from status. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

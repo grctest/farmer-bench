@@ -24,3 +24,7 @@
 ## Fix / next step
 
 No fix required; the prior F-C2 finding is resolved.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `infrastructure-assets.ts#flowerCoolerCapacityGate`, `tools/registry/storage.ts#holdFlowers`. No dispatcher probe, live provider, `bun test` or full suite was run.

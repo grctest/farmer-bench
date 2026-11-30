@@ -13,3 +13,7 @@ Pass `hours` into `updateSoilWithFlux` and use `extremeSeverityMidpoint('major_f
 
 ## Evidence
 [S] source-verified. Design basis: `lat.md/land-water#Drainage`, `lat.md/weather.md#Per-field weather and soil settlement`.
+
+## Renewal (current source)
+
+Stage is fully functional: `agronomy-field-weather.ts:295-299` passes `hours: 6`, `updateSoilWithFlux` applies drainage, and `tileReopensField`/`drainageTrafficabilityGain` (`tile-drainage.ts`) reopen fields. The former hours gap is resolved.

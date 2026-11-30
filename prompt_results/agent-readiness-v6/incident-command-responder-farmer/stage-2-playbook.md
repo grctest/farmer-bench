@@ -26,3 +26,7 @@
 - **Ledger / NAV:** `repairs`/`cash` ledger legs adjust cash once per action.
 - **Source symbols:** `emergency-response.ts#INCIDENT_PLAYBOOKS:29`, `#remainingPlaybookActions:209`, `#respondToIncident:348`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries`, `scoreEventResponse`. Historical stage analysis above is retained.

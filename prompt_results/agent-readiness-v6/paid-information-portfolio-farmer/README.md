@@ -1,5 +1,13 @@
 # Paid-information-portfolio farmer — agent-readiness v6 audit (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** purchase/fidelity/trial wiring resolved; information has no settled payoff (F110-01). **Still open:** F110-01 High. **Resolved since prior audit:** single infoEconomyToolEntries, centralized fidelity, settleStripTrialsNight.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** Sensor/subscription purchases, bounded fidelity, forecast scoring and strip-trial inference are live and state-bound. The defining economic loop is broken at the decision seam: the value-of-information readouts are observation-only and no tool consumes purchased fidelity into a priced marketing/agronomy decision (F110-01). **Technical support:** partial (1 open High). **Economic viability:** **Not verifiable** — no authorized fixed-seed 365-day information-portfolio run.

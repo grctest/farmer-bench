@@ -1,8 +1,8 @@
-# Bloom-calendar farmer — audit index (current-source re-run)
+# Bloom-calendar farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 ## Scope and evidence basis
 
-Re-run of prompt 33 against current source at HEAD `b170effb`. Narrow lens: wildflower nectar windows and crop bloom state drive honey flow, and mowing a bloom crop blackouts nectar. Crop sales, tillage, irrigation and marketing are out of scope; fields matter only as nectar/bloom sources. No live model provider invoked; fixed seed `--seed 1` is the persona's planning seed.
+Renewed 2026-11-30 by current-source trace for prompt 33. Narrow lens and scope are unchanged from the prompt. No live model provider invoked; fixed seed `--seed 1` is the persona's planning seed.
 
 **Evidence labels**
 
@@ -12,7 +12,7 @@ Re-run of prompt 33 against current source at HEAD `b170effb`. Narrow lens: wild
 
 ## Verdict
 
-**WORKS WITH GAPS.** The bloom-driven honey-flow model is live and consequential end-to-end: `APIARY_BLOOM_CALENDAR`, `apiaryBloomActive`, `bloomBonusForField`, the cut-blackout factor and catalog nectar season all reach the daily honey-gain mutation (`createApiarySystem`). A forage cut genuinely blackouts nectar for 45 days. However the **mow action that would trigger the blackout is unreachable for a blooming cash crop**, the **blackout window is not published in the observation**, and the **calendar converts month/day with a flat 30-day month**.
+**Renewed 2026-11-30: bloom-derived purity, the blackout consequence and the counterfactual are resolved. 3 findings remain (2 Medium, 1 Low): cash-crop bloom cannot be mowed to stamp the blackout, blackout window unpublished, flat 30-day months.**
 
 **Current open finding count: 3** (2 MEDIUM, 1 LOW). Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
 

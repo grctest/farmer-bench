@@ -31,3 +31,7 @@ Add the two numeric fields and mirror into `buildObservation` (M1/M2).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Field status publishes progress/satisfied but omits hours/requirement (Medium); buildObservation lacks the fields (Medium). Open lens-level caveats: Medium get_field_status omits accumulated hours and requirement; Medium buildObservation has no vernalization/shortfall fields (see findings-and-fixes.md).

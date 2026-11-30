@@ -118,6 +118,20 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           : [];
         const aidKind = kind as DisasterAidKind;
         const filing = aidFilingFor(state, eventId, state.clock.yearIndex);
+        if (filing === undefined) {
+          return {
+            state,
+            code: 'NO_FILING',
+            data: {
+              eventId,
+              enablingTool: 'file_disaster_aid_documents',
+              ignoredArgs: [
+                ...(numberArg(input, 'lossDay', 0) !== 0 ? ['lossDay'] : []),
+                ...(numberArg(input, 'acres', 0) !== 0 ? ['acres'] : []),
+              ],
+            },
+          };
+        }
         const prerequisites = disasterProgramPrerequisites(state);
         const verifiedLossDay = filing?.lossDay ?? lossDay;
         const verifiedAcres = Math.min(

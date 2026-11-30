@@ -26,3 +26,7 @@ Letter expiry and stale flags are disclosed; a stale or unmapped route fails clo
 - **Ledger / NAV:** no cash for expiry itself; unmapped actions post nothing.
 - **Source symbols:** `letters.ts#letterExpiry:116`, `#letterFresh`, `#lettersAlerts:440`; `registry/letters.ts:127-147`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `letterDispatcher`, `engine/commands.ts#letterActionDispatcher`, `LETTER_TEMPLATES`, `routeLetter`, `fileOperationsLog`. Historical stage analysis above is retained.

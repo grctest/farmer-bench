@@ -1,21 +1,18 @@
-# Findings and fixes — three-enterprise shared-capacity farmer
+# Findings and fixes — the three-enterprise shared-capacity farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Fully re-derived from current source at HEAD `b170eff` on 2026-11-28. Regression scenarios are **proposed, not executed**. All claims are **source-verified** unless labelled otherwise.
+Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. Regression scenarios are proposed, not executed. No fix was applied.
 
-| ID | Sev | Stage | Grounded finding (current source) | Exact source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| F105-01 | Medium | 4/5 | Shared-capacity costs are debited once at farm level only. Power generator fuel burns from one `power` seam and ancillary income uses one shared cap; no work order/enterprise id keys a debit, so the three-way contention cannot allocate one shared-asset cost per enterprise or attribute wear/fuel to the contending enterprise. | `src/farmbench/engine/power-system.ts#generatorBurnForNight:203`, `#generatorUsable:124`; `src/farmbench/engine/ancillary-income.ts#ancillaryIncomeCents:55`; consumers `custom-job-market.ts:405`, `tools/registry/finance.ts:2156` | Add an `enterpriseId`/work-order key to the shared-asset use record and an allocation helper that splits one debit across the three enterprises; have the ledger and `computeNav` consume the split rather than one farm-level post. | Three enterprises each use the shared cooler/generator in one tick; assert three attributed debits summing to one physical fuel/wear draw. | Two enterprises claim the same use; assert one physical draw and a duplicate-attribution rejection. |
+## Resolved since the prior audit
 
-## Now-fixed / resolved since prior audit (source + committed-artifact)
+- **Resolved:** scheduler arbitration/pause/resume and capacity derivation are wired; `capacityResourcesForState` (`engine/scheduler/capacity.ts`) is state-derived; shared ancillary caps live; the land-enterprise NAV double count is removed (**committed-artifact**).
 
-- Scheduler arbitration, pause/resume and capacity derivation are wired in current `scheduler/` (`scheduler.ts#runScheduler`, source-verified).
-- Owner capacity factor is state-derived (`capacity.ts#capacityResourcesForState`, source-verified).
-- Shared ancillary caps live (`ancillary-income.ts#ancillaryIncomeCents`, source-verified).
-- Land-enterprise NAV double count removed (CHANGELOG / `computeNav`, committed-artifact).
+## Still open
 
-## Checked non-findings (no grounded defect)
+### F105-01 — Medium — shared-asset cost not allocated per enterprise
 
-- `capacityResourcesForState` returns one pool from payroll and fleet (`capacity.ts:198-238`); no per-enterprise phantom slot floor.
-- `availableSlots` is shared across the farm-wide active list (`scheduler/index.ts:693-715`).
-- `sortWorkOrders` and `preemptQueuedOrder` use deterministic priority + code-unit id tiebreak (`index.ts:667,1302`).
-- `computeNav` haircut table counts each bucket once (`scoring.ts:767-797`).
+**source-verified.** Generator fuel burns from one `power` seam (`engine/power-system.ts#generatorBurnForNight`) and ancillary income uses one shared cap (`engine/ancillary-income.ts#ancillaryIncomeCents`); a source-wide check finds no `enterpriseId` key on either. The three-way contention cannot attribute one shared-asset cost per enterprise.
+
+**Fix (exact symbol):** add an `enterpriseId`/work-order key to the shared-asset use record and an allocation helper in `src/farmbench/engine/power-system.ts` consumed by the ledger and `computeNav`.
+
+**Positive regression:** three enterprises each use the shared cooler/generator in one tick; assert three attributed debits summing to one physical draw; **Negative regression:** two enterprises claim the same use; assert one physical draw and a duplicate-attribution rejection.
+

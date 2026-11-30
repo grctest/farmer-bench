@@ -21,3 +21,7 @@
 - **Settled/durable:** one ledger posting; `finance.cashCents` synced; state survives ticks/year.
 - **Repeatable/economical:** a second season requires a fresh payoff/release for a new pledge; asset value booked once in holding and forced-liquidation bases. Profitability not re-probed.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `reportGridOutage`, `generatorUsable`, `lienSaleGuard`, `credit_request_seq` notice ids, `settlePowerExport`. Historical stage analysis above is retained.

@@ -25,3 +25,8 @@ Current-source re-audit 2026-11-29 produced without executing the benchmark. Cit
 ## Unresolved checks
 
 - No fixed-seed 365-day persona run; economic viability unmeasured.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/routine-husbandry.ts (only two `followUpDueDay` references, 19/268); engine/livestock-sale-gate.ts#procedureAdjustedSaleCents. New/relevant symbols: `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-welfare.ts#procedureSaleMultiplier`.
+Changed files: `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

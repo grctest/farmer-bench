@@ -39,3 +39,7 @@ M-41-2 (Medium).
 
 ## Evidence caveat
 Source-only at HEAD `b170effb`; runtime **not re-probed**. Persona params as in README.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — M-41-2 remains open in current source. Current relevant symbols: `src/farmbench/engine/application-constraints.ts#weedChargeMemo`, `src/farmbench/engine/application-constraints.ts#WEED_CHARGE_MEMO_MARKER`, `src/farmbench/engine/soil.ts#projectWeedSeedbank`, `src/farmbench/engine/pests.ts#weedSpeciesTreatmentChargeCents`. Historical stage analysis above is retained; no runtime probe was run.

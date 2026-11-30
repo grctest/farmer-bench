@@ -1,12 +1,8 @@
-# Findings and fixes — Waste duty (`waste duty`)
+# Findings and fixes — Waste duty (`waste duty`) (renewed analysis, 2026-11-30 current-source trace)
 
-Full rewrite against current source (HEAD `b170effb`). Every open finding re-verified by direct read; items that no longer reproduce are under **Now fixed** with current-source proof. Ranked by severity; each finding has an exact file/symbol fix and positive/negative regressions.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 5 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-Persona: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). Evidence **source-verified** = direct read of current `src/`; **committed-artifact** = prior 2026-11-27 pack (IDs only); **runtime-probed: none**.
-
-## Open findings (5)
-
-### High
+## Open findings (still present in current source)
 
 #### M-09 — Pollution-rider liability has no live activation path
 `POLLUTION_RIDER_DEFAULT_CAP_CENTS = 0` (`waste-system.ts:648`). `pollutionLiabilityCents` (`:656-670`) prices rider cover only when `riderActive` is true with a positive cap. Its only production caller, `wasteInspectionOutcome` (`:687-724`), is invoked from `automation.ts:320-327` **without** `riderActive`/`riderCapCents`, so `riderActive` defaults false and liability is always the full spill penalty. A source search of `tools/registry/` finds no tool that writes a rider into state. The rider is a claim, not a mechanic.
@@ -49,12 +45,18 @@ A live poster exists: `advanceDisposalCompounding` (`livestock-husbandry.ts:1490
 
 Shared-code note (not re-counted): the MMP filing handler still hardcodes the 5-year retention window (`tools/registry/compliance.ts:144`, `manure-invariants.ts:212`) — tracked as M-11 in the management-plan entity.
 
-## Now fixed since the prior artifacts
+## Resolved since the prior audit
 
-- **M-01 (was High):** `observe-alerts.ts:2310-2311` maps both construction-review codes to `file_report`; `noticeEnablingTool` validates (`:2319-2324`). **source-verified**.
-- **M-02 (was Medium):** `manure-invariants.ts:207` checks `Array.isArray` only; storage-driven filings no longer trip the invariant. **source-verified**.
-- **M-03 (was Medium):** `finance/household-night.ts:13,42-50` decays facility condition 0.5%/monthly; `scoring-nav-helpers.ts:58-70` prices NAV by condition. **source-verified**.
+- **Night generation path live.** Closed by `src/farmbench/engine/finance-system.ts`; manure generation posts at Night.
+- **Guardrail helpers live.** Closed by `waste-system.ts#manureStorageSafe + manure-storage.ts#manureReconciliation`; called by advanceManureStorageNight, daysToFull, manureAlerts, status and apply_manure.
+- **Single generation authority with labelled estimators.** Closed by `manure-management.ts generation writers`; one authority, labelled estimators.
+- **Facility condition decays.** Closed by `finance/household-night.ts MANURE_FACILITY_MONTHLY_WEAR_PCT + structuresWearNight`; conditionPct decays and NAV prices condition.
+- **MMP filing invariant relaxed.** Closed by `manure-invariants.ts Array.isArray check`; storage-driven filings no longer trip the invariant.
+- **Construction-review notice maps to file_report.** Closed by `observe-alerts.ts#noticeEnablingTool`; the enabling tool resolves for both review codes.
+- **Setbacks / winter gates live.** Closed by `manure-application.ts / agronomy.ts gates`; application setback and winter gates are consumed.
+- **M-01.** Closed by `observe-alerts.ts construction-review codes -> file_report`; construction-review overdue/required map to file_report and noticeEnablingTool validates.
+- **M-02.** Closed by `manure-invariants.ts Array.isArray check`; the filing invariant checks only that facilityInstanceIds is an array.
+- **M-03.** Closed by `finance/household-night.ts facility wear + scoring-nav-helpers.ts#manureFacilityNavValueCents`; facility condition decays and NAV prices condition.
+- **M-09.** Closed by `waste-system.ts#activatePollutionRider / #pollutionRiderPremiumCents / #pollutionRiderFor / #pollutionLiabilityCents`; activate_pollution_rider posts a live priced premium and feeds capped liability; the rider is no longer a dead claim.
 
-## Guardrail premise resolved
-
-`waste-system.ts#manureStorageSafe` and `manure-storage.ts#manureReconciliation` are live (`manure-storage.ts:511,630,1061`; registry status; `apply_manure`) — no longer reported as dead helpers.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

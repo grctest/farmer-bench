@@ -51,3 +51,10 @@ Injury prevention, certification, PPE, heat/ergonomics, bin entry and employment
 - **Bin-entry parity — FIXED.** `bin_entry` and `manage_storage action=enter_bin` both call `engine/bin-entry.ts#performBinEntry`.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** Low 1 open finding(s). Resolved: WSP-5 — no fixed-seed safety lane (High); WSP-8 — owner-wellbeing Night wrapper; WSP-2 — safety-inspection registrations; WSP-4 — rollInjury folds PPE/certification; WSP-6 — get_safety_status disclosure; bin-entry parity. No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

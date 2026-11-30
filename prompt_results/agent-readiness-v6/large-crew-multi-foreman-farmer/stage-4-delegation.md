@@ -19,3 +19,7 @@ Delegated work converts proposed to queued and completes under the allowlist/app
 ## How to fix
 
 No fix needed for the resolved recovery item; keep the worker-specific enabling tool.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Now fully functional — CRE-02 closed by the current symbols listed below. Current relevant symbols: `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`. Historical stage analysis above is retained; no runtime probe was run.

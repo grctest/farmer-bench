@@ -17,3 +17,7 @@
 ## How to fix
 
 - Emit `unbounded: true` alongside the sentinel in `reserveQualityReport`.
+
+## Renewal (current source)
+
+Stage is functional: `reserveCoverageDays`/`dailyMortality` (`livestock-reserves.ts`) consume reserves and settle shortage losses, and the tick debits feed/water by id order. The only residual is that the 999-day infinity sentinel is published without an `unbounded` flag (F5).

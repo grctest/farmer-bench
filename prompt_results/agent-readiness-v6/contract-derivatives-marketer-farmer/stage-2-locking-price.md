@@ -17,3 +17,7 @@
 ## Complete trace
 
 `sign_marketing_contract` handles forward/deferred-pay/HTA/basis/min-price variants via `signForwardContract`, with engine offer price, bounded basis/floor, fee bands, capacity/moisture terms, delivery slot/day and committed quantity. `price_hta` reprices an open HTA from the engine mark. No source-verified finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_ENABLING_TOOL`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS`. Historical stage analysis above is retained; no runtime probe was run.

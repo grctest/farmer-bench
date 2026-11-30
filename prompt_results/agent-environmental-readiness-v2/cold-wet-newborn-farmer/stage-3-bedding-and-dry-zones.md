@@ -17,3 +17,7 @@
 ## How to fix
 
 - Replace both literals with `BEDDING_DRY_DAYS`; add a three-surface agreement test for a 5-day-old bed.
+
+## Renewal (current source)
+
+Stage is functionally live but the read disagrees: `herdDiscipline` and observation use `BEDDING_DRY_DAYS = 7` and bedding upkeep mutates `care.lastBeddingDay`, while `get_herd_status` still uses `<= 2` (`foundation.ts:487,499`) (F1).

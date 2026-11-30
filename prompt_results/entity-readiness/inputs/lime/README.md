@@ -1,8 +1,8 @@
-# Entity readiness audit — lime (`lime`)
+# Lime — individual-entity audit index (renewed 2026-11-30)
 
 ## Overall verdict
 
-**Partially functional.** Technical support: **Partially functional**. Economic viability: **Not verifiable; no fixed-seed 365-day dispatcher run**.
+**Partially functional.** Core gap now: Low — Low — [Low] fallback schemas over-advertise ignored arguments.
 
 Lime identity, purchase, rate-bound application and pH→quality channel are live. Three findings remain; two stale fertilizer findings were removed as inapplicable.
 
@@ -39,3 +39,21 @@ pH response is state-derived with a live incorporation lag: a surface pass credi
 None — no prior finding was resolved by a current-source fix.
 
 **Count:** 3 active finding(s); 0 resolved since the prior pack.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — [Low] fallback schemas over-advertise ignored arguments.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-I4` — Low — Low — [Low] fallback schemas over-advertise ignored arguments
+- `F-I5` — Medium — Medium — [Medium] economic viability not established
+- `F-L0` — Medium — Medium — [Medium] "only catalog soil amendment" premise is stale; lime unit unresolved
+
+Resolved since the prior audit:
+
+- F-I1/F-I2 inapplicable — **Re-verified fixed:** lime is a soil amendment with its own rate/spreader checks, not a fertilizer expiry path; `LIME_HOPPER_CAPACITY_KG`/`LIME_PH_CEILING` (`registry-work-order-lime.ts`) bound rate and window
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

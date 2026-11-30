@@ -21,3 +21,7 @@
 ## How to fix
 
 - Document the population-vs-bonus split in the tool description, or (if a true population factor is wanted) multiply `seedUnits` by the persisted factor at work-order creation (T-04).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: useTransplantBatch (:214) consumes one plug batch once; no change this pass.

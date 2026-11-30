@@ -20,3 +20,7 @@
 - **Settled/durable:** balanced ledger writes; `assertValueAddedState` bounds batches/lines; snapshots survive Night/year.
 - **Repeatable/economical:** a second batch/sale cycle is mechanically repeatable; no payback claimed. One outlet can book a spoiled-lot sale (F10-01), so a "careful vs control" spoilage comparison is not trustworthy there.
 - **Finding links:** F10-01, F10-02, F10-03.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Historical stage analysis above is retained; no runtime probe was run.

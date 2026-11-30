@@ -17,3 +17,7 @@
 ## How to fix
 
 - Thread the profile into `standardCellWeatherFor` and scale the swath factor by `hailRiskMultiplier` before calling `cellWeatherInputs`.
+
+## Renewal (current source)
+
+Stage is split: `hailSwathIntensity`/`hailDamageForField` (`weather.ts`) and agronomy apply the per-field `hailRiskMultiplier`, but the cell path (`spatial/weather-field.ts:156-251`) still ignores it (F1).

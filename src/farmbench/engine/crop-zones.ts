@@ -276,6 +276,9 @@ export interface ZonePlantInput {
   readonly referencePriceCentsPerUnit?: number;
   readonly seedQuality?: number;
   readonly populationFactor?: number;
+  readonly targetPopulationPerAcre?: number;
+  readonly planterDepthIn?: number;
+  readonly downForcePsi?: number;
   readonly rowSpacingM?: number;
   readonly seedSkuId?: string;
   readonly seedLotId?: string;
@@ -504,6 +507,15 @@ export function plantZone(
     plantingYear: input.yearIndex,
     ...(input.cropId === 'winter_wheat' ? { vernalizationIncluded: true } : {}),
     populationFactor,
+    ...(input.targetPopulationPerAcre === undefined
+      ? {}
+      : { targetPlantsPerAcre: input.targetPopulationPerAcre }),
+    ...(input.planterDepthIn === undefined
+      ? {}
+      : { planterDepthIn: input.planterDepthIn }),
+    ...(input.downForcePsi === undefined
+      ? {}
+      : { downForcePsi: input.downForcePsi }),
     seedQuality,
     soilClassMultiplier: 1,
     plantingFitness,
@@ -536,6 +548,30 @@ export function plantZone(
             ? {}
             : { priorCropHistory: input.priorHistory }),
         },
+  );
+}
+
+export function zoneStandPlanterParity(input: {
+  readonly stand: Pick<
+    CropStand,
+    'targetPlantsPerAcre' | 'planterDepthIn' | 'downForcePsi'
+  >;
+  readonly expected: {
+    readonly targetPopulationPerAcre?: number;
+    readonly planterDepthIn?: number;
+    readonly downForcePsi?: number;
+  };
+}): boolean {
+  const matches = (actual: number | undefined, wanted: number | undefined) =>
+    wanted === undefined ||
+    (actual !== undefined && Math.abs(actual - wanted) <= 1e-6);
+  return (
+    matches(
+      input.stand.targetPlantsPerAcre,
+      input.expected.targetPopulationPerAcre,
+    ) &&
+    matches(input.stand.planterDepthIn, input.expected.planterDepthIn) &&
+    matches(input.stand.downForcePsi, input.expected.downForcePsi)
   );
 }
 
@@ -1434,6 +1470,7 @@ export interface CropWeatherStress {
   readonly replantTarget: number | undefined;
   readonly crustEmergenceFactor: number;
   readonly replantRecommended: boolean;
+  readonly hailReplantRecommended: boolean;
   readonly leafWetnessHoursValue: number;
   readonly infectionPressure: number;
   readonly recentFungicide: boolean;
@@ -1446,6 +1483,7 @@ export function cropWeatherStress(input: {
   readonly drought: boolean;
   readonly workOrders: FarmState['workOrders'];
   readonly ticks: number;
+  readonly hailDamagePct?: number;
 }): CropWeatherStress {
   const { field, weather, drought, workOrders, ticks } = input;
   const stand = field.cropStand;
@@ -1490,6 +1528,10 @@ export function cropWeatherStress(input: {
           janDayOfYearFromRunDay(stand.plantingDay),
         )
       : false;
+  const hailReplantRecommended =
+    stand !== undefined &&
+    (stand.deathCause === 'hail' ||
+      Math.max(0, input.hailDamagePct ?? 0) >= 0.35);
   const leafWetnessHoursValue =
     stand === undefined
       ? 0
@@ -1535,6 +1577,7 @@ export function cropWeatherStress(input: {
     replantTarget,
     crustEmergenceFactor,
     replantRecommended,
+    hailReplantRecommended,
     leafWetnessHoursValue,
     infectionPressure,
     recentFungicide,

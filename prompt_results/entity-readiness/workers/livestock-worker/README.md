@@ -1,6 +1,6 @@
-# Livestock worker — audit index (re-run 2026-11-28)
+# Livestock worker — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** The `livestock` worker loop is source-verified present — band, `milker`/`stockperson` specialties at minSkill 0.5, standing duties, bedding-age welfare, night-work exposure, bounded tools, Night settlement. Gaps remain in seam-vs-state wording, conditional nightly recovery, two-phase wage settlement, and the absence of a runtime season probe.
+**Overall verdict: Partially functional.** Core gap now: Low — Low — `livestock` band 1600–2800¢ enforced from `context.catalog.labour.wage_bands` keyed by `ROLE_WAGE_BAND[livestock]='livestock'`; without ca.
 
 - **Technical support:** Partially functional — mechanics present; one High unprobed item, two Medium gaps, three Low drift items.
 - **Economic result:** Not established — source-only; no fixed-seed 365-day run.
@@ -44,3 +44,24 @@ Seed `farmbench-audit-049-livestock`; ruleset `standard`; opening farm hires `li
 - Prior union-of-all-bands wage bug → fixed: per-role `ROLE_WAGE_BAND[livestock]='livestock'`.
 
 See `findings-and-fixes.md` and `verification.md`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — `livestock` band 1600–2800¢ enforced from `context.catalog.labour.wage_bands` keyed by `ROLE_WAGE_BAND[livestock]='livestock'`; without ca.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `LW-01` — Low — Low — `livestock` band 1600–2800¢ enforced from `context.catalog.labour.wage_bands` keyed by `ROLE_WAGE_BAND[livestock]='livestock'`; without catalog the 
+- `LW-02` — Low — Low — Specialty/comp/authority state persists on `state.workerSeams[].specialty` (`setSpecialty` at `workforce.ts:930-950`), not on `WorkerState` as promp
+- `LW-03` — Medium — Medium — Night −12 now applies to ordinary day workers: at Night `orderHours` forced to 0, so the `orderHours===0` gate no longer blocks a hand who wor
+- `LW-04` — Medium — Medium — Night settles wages to `labour.wagesPayableCents` only; cash debits through `pay_payroll`. `payrollPenaltyCents`/`workersCompPremiumCents` quo
+- `LW-05` — Low — Low — `src/farmbench/engine/labor-management.ts` (American spelling) does not exist; the single live hiring authority is `labour-management.ts` (British s
+- `LW-06` — High — High — No fixed-seed 365-day public-dispatcher run authorized; full-season technical support and entity profitability not runtime-probed.
+
+Resolved since the prior audit:
+
+- Per-role wage bands / overtime / Night recovery / standing — **Re-verified fixed:** `ROLE_WAGE_BAND` (`labour-management.ts:139-145`), `orderHours=0` at Night (`labor-system.ts:876-893`), `MAX_SPEND_AUTHORITY_CENTS` (`workforce.ts:839`), `regulatorStandingView` (`reputation.ts:434`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

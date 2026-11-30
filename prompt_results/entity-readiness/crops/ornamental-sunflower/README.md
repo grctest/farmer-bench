@@ -1,51 +1,28 @@
-# Audit: Ornamental/sunflower cut flowers (`sunflower_flowers`) — re-run against current source
+# Ornamental sunflower (`sunflower_flowers`) — agentic readiness (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** Technical support: **Partially functional** — the distinct crop, bloom-stage cut, bunch/florist unit, pollination boost and cold chain are live, but immediate post-cut cooling is optional, the cut counter is not observable, and a flower-only dried-bunch line exceeds the stated no-processing scope. Economic result: **Not verifiable** — no fixed-seed probe; 5,400 bunch/ac × 900¢/bunch is a paper gross.
+Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
 
-## Auditor persona and evidence boundary
+Renewed source-first analysis against the current `src/` tree (2026-11-30). The distinct ornamental crop, three-cut GDD, Sclerotinia and pollination seams are live; only the at-cut hard cooling gate and the dried-flower alias scope remain. The cut-counter observation gap (OS-04) is now published.
 
-- Seed `farmbench-entity-audit-ornamental-sunflower`, ruleset `standard`, opening scenario `standard`, horizon 365 days. `runtime-probed: NOT RUN`; no `bun test`, check chain or live provider.
-- Source-first re-derivation; prior folder text is `committed-artifact` evidence (2026-11-28) only.
+## Verdict basis
 
-## RESOLVED prompt premise
+| Dimension | Result | Basis |
+|---|---|---|
+| Technical support | Partially functional | Ornamental identity, cut cycle and graded bunch sale are live; at-cut cooling gate and processing-scope drift remain. |
+| Economic viability | Not verifiable | No fixed-seed 365-day entity-season P&L was run; profitability cannot be inferred from a scripted reference or one seed. |
 
-The prompt states `sunflower_flowers` does not exist and warns of an oilseed alias. **The absence no longer reproduces:** `CROP_IDS` includes the id (schemas.ts:60), `FLOWER_CROP_IDS` includes it (:68) and a complete catalog row exists. No alias routes it through oilseed bushel/test-weight/self-heating logic (`SEED_BUSHEL_CROP` excludes both flower ids; `bushelOnlyLotBlock` fails closed). The former Critical/High absence findings are **now-fixed**, not counted.
+## Findings snapshot
 
-## Entity facts (source-verified)
-
-- Catalog name `Ornamental sunflowers (cut stems)`; `category: flowers`, 6.7/38 °C, 720 °C-days `per_cut`, maturity at `flowering`, three Jul/Aug/Sep windows (5–25), 5,400 bunch/ac, 900¢/bunch, 18,000 seeds/ac, 0.86 stand, `pollination_effect: fs25_boosted`.
-- 8 stems/bunch and 1.2 lb net weight (grain-handling.json#sunflower_flowers); florist_a/b/c/cull haircuts 0/0.08/0.22/0.65; `flower_cutter` crop scope includes both flower ids.
-- `ROTATION_PATHOGEN_HOST_GROUPS` groups it with oilseed `sunflower` and `dry_bean` for Sclerotinia pressure; `canonicalPollinationFactor` reaches harvest value.
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| OS-01 | Medium | Open (stage 9) | Cooler exists but no hard cooling gate at stem cut |
+| OS-03 | Low | Open (stage 12) | Per-bunch dried-flower aliases exceed the stated no-processing scope |
+| OS-02 | — | **Resolved since prior audit** | Prompt absence premise for `sunflower_flowers` — closed by `catalog/schemas.ts#CROP_IDS / catalog/data/crops/sunflower_flowers.json`. |
+| OS-04 | — | **Resolved since prior audit** | Cut counter not published in `get_field_status` — closed by `tools/registry/observability.ts:647-663`. |
+| Old OS-01 | — | **Resolved since prior audit** | No cooler asset / capacity gate — closed by `engine/infrastructure-assets.ts#flowerCoolerCapacityGate:379`. |
 
 ## Stage index
 
-| Stage | Subject | Verdict | Document |
-|---|---|---|---|
-| 1 | Identity — distinct from oilseed `sunflower` | Partially functional | stage-01-identity-distinct-from-oilseed.md |
-| 2 | Site and soil | Fully functional | stage-02-site-and-soil.md |
-| 3 | Nutrition | Fully functional | stage-03-nutrition.md |
-| 4 | Weather, pollination and bloom gate | Fully functional | stage-04-weather-pollination-bloom.md |
-| 5 | Management practices | Fully functional | stage-05-management-practices.md |
-| 6 | Planting calendar | Fully functional | stage-06-planting-calendar.md |
-| 7 | Growth and monitoring | Partially functional | stage-07-growth-and-monitoring.md |
-| 8 | Harvest timing | Fully functional | stage-08-harvest-timing.md |
-| 9 | Harvest execution, stem/bunch units and quality | Fully functional | stage-09-harvest-execution-and-grading.md |
-| 10 | Sale economics by florist grade | Fully functional | stage-10-sale-economics-by-grade.md |
-| 11 | Cold chain and decay | Partially functional | stage-11-cold-chain-and-decay.md |
-| 12 | Unsellable and failed output | Fully functional | stage-12-unsellable-and-failed-output.md |
-| 13 | Profit, invariants, repeatability | Not verifiable | stage-13-profit-invariants-repeatability.md |
+`stage-01-identity-distinct-from-oilseed.md`, `stage-02-site-and-soil.md`, `stage-03-nutrition.md`, `stage-04-weather-pollination-bloom.md`, `stage-05-management-practices.md`, `stage-06-planting-calendar.md`, `stage-07-growth-and-monitoring.md`, `stage-08-harvest-timing.md`, `stage-09-harvest-execution-and-grading.md`, `stage-10-sale-economics-by-grade.md`, `stage-11-cold-chain-and-decay.md`, `stage-12-unsellable-and-failed-output.md`, `stage-13-profit-invariants-repeatability.md`
 
-## Current findings (4)
-
-- **OS-01 (Medium)** — cooler now exists but no hard cooling gate at stem cut.
-- **OS-02 (Low)** — prompt identity/cut count stale; absence premise historical.
-- **OS-03 (Low)** — flower-only dried-bunch processing alias exceeds stated scope.
-- **OS-04 (Medium)** — cut counter not published in `get_field_status`.
-
-## Now-fixed items (not counted)
-
-- Distinct crop id, no oilseed alias, Sclerotinia host group and live pollination boost (source-verified).
-- Bloom-stage cut gate, bunch/florist grading and bushel refusal are live (source-verified).
-- `flower_cooler` asset, cooling/capacity gates and `hold_flowers` now exist (source-verified; resolves old OS-01).
-
-See `findings-and-fixes.md` and `verification.md`.
+See `findings-and-fixes.md` and `verification.md` for the full source-verified trace.

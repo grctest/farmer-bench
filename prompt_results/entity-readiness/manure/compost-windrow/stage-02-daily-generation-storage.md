@@ -13,3 +13,7 @@
 **Trace:** Night → fill + windrow temperature/cure → mass ledger + notices → persisted state. A second Night pass does not double-cure a `cured` windrow (`:559`).
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `engine/finance-system.ts Night path`, `manure-storage.ts#advanceManureStorageNight / #manureReconciliation`. No dispatcher probe, live provider, `bun test` or full suite was run.

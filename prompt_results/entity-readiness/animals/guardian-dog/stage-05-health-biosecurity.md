@@ -21,3 +21,7 @@ Verified current: treatment, withdrawal and disease paths are generic herd seams
 ## Findings / now-fixed
 
 - No current finding at this stage.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 5 — Health and biosecurity (guardian dog, rerun3)** is **mostly functional** against current source. Live symbols for this path include `buyLivestock`, `assignGuardian`, `assignedGuardianReduction`, `guardianWalkReduction`, `predationRisk`, `species-husbandry.ts#SPECIES_CHORES`, `perform_species_chore`, `herdWelfare`, `livestockSaleGate`, `assertStateInvariants`. Mostly functional: GD-04 leaves no dedicated working-dog health/thermal model; GD-05 is a redundant legacy refresh. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

@@ -1,17 +1,35 @@
-# Agent environmental readiness — hive-water-stress forage-dearth farmer (v2 re-audit)
+# hive-water-stress-forage-dearth-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose only edge is keeping a colony watered through a hot dry forage dearth so honey gain and colony health survive. No live model provider was invoked; evidence comes from direct reads of current `src/`, `lat.md/`, `README.md` and a Node 26 type-stripping probe.
+## Verdict
 
-Evidence labels: **[source-verified]** = current-tree file/symbol read; **[runtime-probed]** = probe executed on current source; **[committed-artifact]** = checked-in reference/driver config. Items that no longer reproduce are removed from the open set and listed under "Now resolved" in `findings-and-fixes.md`.
+**Daily colony water draw, the health/nectar stress factors, the enabling water action and the observation helper are live in current source; those prior items stay resolved. Four gaps remain (1 High, 3 Medium): refill is still free and non-idempotent, the consolidated readout omits the waterStressed flag, the dearth predicate is bloom-calendar-based rather than drought-weather-based, and no paired watered counterfactual lens exists.**
 
-Overall verdict: **Mostly agent-ready.** The suspected dead seam is resolved: colony water is consumed each Night tick and cuts both health and nectar. Remaining edges: the refill is free and has no unique-id idempotency, `waterStressed` is declared on the observation but never populated, and the dearth floor is bloom-calendar-driven rather than drought-severity-driven.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Stage index
+## Lens
 
-1. [Orientation](stage-1-orientation.md) — water reserve, dearth floor and enabling water action.
-2. [Draw](stage-2-draw.md) — litres debited per tick from persisted colony state.
-3. [Stress](stage-3-stress.md) — health/nectar loss under forage dearth.
-4. [Refill](stage-4-refill.md) — water action cost and repeated-call semantics.
-5. [Profit](stage-5-profit.md) — honey/health loss vs watered arm.
+One narrow environmental lens: a colony's daily water draw and a drought-driven nectar dearth jointly cut honey gain and colony health
 
-[Findings and fixes](findings-and-fixes.md) — severity-ranked, with exact symbol-level fixes and resolved items.
+## Design docs read first
+
+`lat.md/livestock.md#Apiary` — colony state, ration and water. `lat.md/livestock-systems.md#Species-specific husbandry` — bee husbandry. `lat.md/weather.md#Daily weather` — heat and drought. `lat.md/enterprise-economics.md#Apiary quality` — honey grade and value. root `README.md`.
+
+## Key source symbols (source-verified)
+
+- bees.ts#consumeColonyWater (:118), #COLONY_WATER_L_PER_TICK=1 (:72), #COLONY_WATER_STRESS_HEALTH_PER_TICK=0.5 (:76), #COLONY_WATER_STRESS_NECTAR_FACTOR=0.5 (:78), #colonyWaterObservation (:131)
+- bees.ts#colonyWaterHaulCostCents (:149), #WATER_HAUL_CENTS_PER_L=2 (:80), #DROUGHT_DEARTH_SEVERITY=0.6 (:79)
+- apiary-quality.ts; tools/livestock/registry-livestock-bees-actions.ts; observe-views.ts; scoring.ts#computeNav
+
+## Stage documents
+
+1. [Orientation](stage-1-orientation.md) · 2. [Draw](stage-2-draw.md) · 3. [Stress](stage-3-stress.md) · 4. [Refill](stage-4-refill.md) · 5. [Profit](stage-5-profit.md)
+
+## Finding count: 4 (1 High, 3 Medium); 1 resolved since the prior audit
+
+1. **High** — Refill is free and non-idempotent.
+2. **Medium** — Consolidated readout omits waterStressed flag.
+3. **Medium** — Dearth predicate is bloom-calendar-based.
+4. **Medium** — No paired watered counterfactual lens.
+- **Resolved:** Reserve consumption / stress factor / enabling water action / observation helper.
+
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

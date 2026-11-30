@@ -15,3 +15,7 @@
 **Own unit.** The catalog publishes `credit_unit: "lb-N-reduced"` and the engine computes credits at 12 per acre-year (`ecosystem-markets.ts:26-33`), net of measurement uncertainty (`:111-131`). No caller price or unit override reaches settlement.
 
 Runtime **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **payment permanence stacking**, the current source is partially functional: `engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState/#ecosystemEvidenceValid/#ecosystemCreditsNavCents`, `engine/certifications.ts#certificationHabitatWorkRecorded`, `tools/registry/advanced-systems.ts`, `engine/scoring.ts#computeNav`. The open item on this stage is EW-01 (No acre-year stacking gate for ecosystem credits) EW-02 (No one-enrollment-per-field/season dedupe) EW-03 (`soil_test` measurement is not backed by a soil-test record) EW-04 (Season term keeps catalog 3-year permanence). No runtime provider or full test suite was run.

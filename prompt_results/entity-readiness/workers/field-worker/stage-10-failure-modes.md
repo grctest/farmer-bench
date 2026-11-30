@@ -34,3 +34,7 @@ FW-01 (Low); runtime non-destructiveness unprobed (FW-07). See `findings-and-fix
 - Positive: an injured field hand's work stays queued and is reassigned.
 - Negative: sub-skill binding and out-of-band wage reject without consuming hours or cash.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `FW-01`, `FW-07`. No runtime provider or full suite was run.

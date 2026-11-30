@@ -1,8 +1,8 @@
-# Findings and fixes — feed-mill receiving destination
+# Findings and fixes — feed-mill receiving destination (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: Critical 0, High 0, Medium 1, Low 1. Source-only; every finding **source-verified** unless noted **committed-artifact**; none runtime-probed. No source, test, catalog, config or `lat.md/` file modified.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 2 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-## Open findings
+## Open findings (still present in current source)
 
 ### L-02 — `rankHaulDestinations` does not exclude zero-free-capacity receivers [Medium]
 
@@ -20,13 +20,8 @@ Ranking: Critical 0, High 0, Medium 1, Low 1. Source-only; every finding **sourc
 - **Positive regression scenario:** A calibrated band replaces the estimate and both the matrix and the booking gate derive from the same value.
 - **Negative regression scenario:** A caller-supplied `capacityBu` argument is ignored and the catalog band still governs the `SLOT_FULL` decision.
 
-## Verified-present items (all source-verified)
+## Resolved since the prior audit
 
-- `feed_mill` is a distinct receiving key with its own band and 24 km distance (`receiving.json:26-29`; `logistics.ts:195,112-118`).
-- `canonicalDeliveryDest` maps buyer id to receiving key; unknown ids keep their own key (`logistics.ts:230-238`).
-- `remainingReceivingBu` and `receivingDestinationCapacities` disclose free space per receiver, consumed by `get_elevator_matrix` (`:146-184,859`).
-- Booking enforces `booked + npc + bushels <= capacity` once on the canonical key with `SLOT_FULL` (`:642-659`).
-- `rankHaulDestinations` prefers nearer/lower-queue/higher-net offers (`:435-527`; `elevator.ts:585+`).
-- Settlement uses `engine/elevator.ts#buildSettlementTicket` (`:871`); NAV is `computeNav` (`scoring.ts`).
+- **Resolved status.** No prior finding was resolved for this audit; L-01 and L-02 both reproduced on current source.
 
-No runtime path was probed; no dispatcher success is claimed.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

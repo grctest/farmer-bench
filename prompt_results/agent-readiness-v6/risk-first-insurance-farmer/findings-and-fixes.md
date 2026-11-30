@@ -1,17 +1,27 @@
-# Findings and fixes — Risk-first / insurance-and-survival farmer (re-run)
+# Findings and fixes — risk first insurance farmer (renewed analysis, 2026-11-30 current-source trace)
 
-**Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28). The prior table (`265dcc16`, re-run `b22a8a34`) was re-verified symbol-by-symbol; **the open gap still reproduces**. Regression scenarios are **proposed, not executed**. Evidence **source-verified** unless labelled otherwise.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| F16-02 | Low | 4 | `advanceIncidentsNight` posts one unmitigated-loss charge and flips the incident to `escalated` (`emergency-response.ts:464-495`); later nights skip it because the guard requires `status === 'open'` (464). An incident the agent never answers stops accruing loss after the first missed deadline, so the risk model bounds an unmitigated event to a single charge. | `src/farmbench/engine/emergency-response.ts#advanceIncidentsNight:451-506`; live caller `src/farmbench/engine/labor-system.ts#runNightDomainPasses:689` | source-verified | If open-ended loss is intended, keep the incident in an unresolved-loss state and post one bounded charge per deadline with a dedupe key; if a single charge is intentional, disclose it in incident status/observation so the agent knows escalation stops accrual. | Open an incident, miss the deadline, assert one loss posting and `escalated`; respond after escalation and assert 1.5x action cost. | Miss two consecutive deadlines without responding; assert either a second deduplicated charge or an explicit disclosure that no further loss accrues. |
+## Still open in current source
 
-## Re-statused prior findings
+### F16-02 — Low — `advanceIncidentsNight` posts one unmitigated-loss charge and flips the incident to `escal
 
-- **F16-01 — FIXED (re-verified).** `report_crop_loss` derives `documentsComplete` from `claimDocumentsFiledForCrop` (`insurance.ts:371`) and echoes the caller flag in `ignoredArgs` (295-297); `insuranceAppealDecision` uses the same state-derived evidence (641). No regression.
-- **F16-02 — STILL OPEN (source-verified).** `advanceIncidentsNight:464,491` still gates on `status === 'open'` and flips to `escalated` after one charge. The intervening change added `eventId`/`severity`/`deadlineTick`/`respondedByTick` fields and severity grading but not repeat accrual.
+**Finding (source-verified).** `advanceIncidentsNight` posts one unmitigated-loss charge and flips the incident to `escalated` (`emergency-response.ts:464-495`); later nights skip it because the guard requires `status === 'open'` (464). An incident the agent never answers stops accruing loss after the first missed deadline, so the risk model bounds an unmitigated event to a single charge.
 
-## Now-fixed items (resolved since earlier audits, re-verified current)
+**Fix.** If open-ended loss is intended, keep the incident in an unresolved-loss state and post one bounded charge per deadline with a dedupe key; if a single charge is intentional, disclose it in incident status/observation so the agent knows escalation stops accrual.
 
-- F16-01 (state-derived claim documents) — fixed and re-verified. **source-verified.**
-- No previously-open risk finding was resolved by commits after the prior audit. **source-verified.**
+**Positive regression scenario (proposed).** Open an incident, miss the deadline, assert one loss posting and `escalated`; respond after escalation and assert 1.5x action cost.
+
+**Negative regression scenario (proposed).** Miss two consecutive deadlines without responding; assert either a second deduplicated charge or an explicit disclosure that no further loss accrues.
+
+## Resolved since the prior audit
+
+- **F16-01 resolved** — `report_crop_loss` derives `documentsComplete` from `claimDocumentsFiledForCrop` (`insurance.ts`) and echoes caller flags in `ignoredArgs`; `insuranceAppealDecision` uses the same state-derived evidence.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/emergency-response.ts#MAX_UNMITIGATED_LOSSES`, `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/emergency-response.ts#REPLANT_YIELD_FACTOR`, `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`. Changed files: `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/finance/insurance-night.ts`, `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/tools/registry/insurance.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

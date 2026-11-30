@@ -81,6 +81,10 @@ export interface FuturesPosition {
   readonly lastMarkYearIndex?: number;
   /** Crop-year day of the last nightly mark. */
   readonly lastMarkDay?: number;
+  /** Crop-year day by which an open margin call must be cured. */
+  readonly marginCallDeadlineDay?: number;
+  /** Crop-year index of an open margin call. */
+  readonly marginCallYearIndex?: number;
 }
 
 // @lat: [[events-markets#Markets and risks#Contracts and futures]]

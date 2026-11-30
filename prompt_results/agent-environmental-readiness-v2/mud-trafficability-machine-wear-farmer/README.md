@@ -1,6 +1,6 @@
-# Mud-trafficability machine-wear farmer — agent readiness (re-run vs current source)
+# Mud-trafficability machine-wear farmer — agent readiness (renewed analysis, 2026-11-30 current-source trace)
 
-Verdict: **PARTIAL — blocks and wear are live, but the scheduler trusts a cached boolean and spray windows still ignore trafficability.** 5 open findings (1 High, 3 Medium, 1 Low); one prior finding is **partially resolved** (harvest is now gated; spray is not).
+Verdict: **F-03 is partially resolved — harvest windows close on trafficability and the frozen Night pause consults soil truth. 5 findings remain (1 High, 3 Medium, 1 Low): `workWindowOperationForOrder` maps only spray/harvest/outdoor, scheduler gates on cached boolean, fuel burn without internal weather term, doc/override mismatches.**
 
 Scope: saturated/frozen soil blocking fieldwork, work-window gating, scheduler refusal/reschedule, and weather-driven wear/fuel. Fixed seed, public tools, no live provider.
 

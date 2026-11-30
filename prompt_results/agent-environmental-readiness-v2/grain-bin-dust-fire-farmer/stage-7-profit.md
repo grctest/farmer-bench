@@ -17,3 +17,7 @@ Question: does a fixed-seed 365-day year reward cooling and drying and punish ho
 ## How to fix
 
 Keep the lot-value lens, but add a scripted lane that holds a wet lot in hot humid weather and shows the Night fire/dock path, so the careful/control difference is earned rather than injected.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Risk mechanics are consequential only on entry; with no Night event the profit edge is partially advisory (Medium).

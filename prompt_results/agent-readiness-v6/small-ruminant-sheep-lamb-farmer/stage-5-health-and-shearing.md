@@ -26,3 +26,7 @@ Vaccination, FEC-directed drench, herd-work weigh/drench and shearing are live; 
 - **Ledger / NAV:** wool lot value enters inventory/NAV once; no double mint due to annual gate.
 - **Source symbols:** `animal-enterprises.ts#shearWool:232`, `#livestockProductLotAmounts`; `livestock-husbandry.ts#shearReliefActive:1616/#shearingYield`; `care.ts#recordCareTask:368/416`; `animal-care.ts:496,542-569,731-738`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

@@ -1,44 +1,35 @@
-# Audit: warm-winter-vernalization-farmer — audit index (re-run against current source)
+# warm-winter-vernalization-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-**Lens:** A warm winter fails the chilling requirement so a winter crop never joints/heads, independent of calendar GDD, and the shortfall reaches the agent and yield.
+## Verdict
 
-**Verdict:** The suspected dead/advisory seam is resolved: chill is credited at Night from soil temperature, gates GDD and reaches yield. 3 open findings (2 medium, 1 low) are observability/proof gaps, not dead mechanics.
+**The suspected dead/advisory seam is resolved: Night chill credit gates GDD and reaches yield, with the calibrated planting haircut live. Three gaps remain (2 Medium, 1 Low): field status omits accumulated chilling hours/requirement, buildObservation has no vernalization/shortfall fields, and no paired warm-winter counterfactual lens exists.**
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. Every file in this folder was fully rewritten; stale prior content was replaced. Every claimed gap was re-checked and only gaps that still reproduce are listed as open; items that no longer reproduce are in the resolved table of `findings-and-fixes.md`.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Evidence legend
+## Lens
 
-- `[source-verified]` — direct read of the cited symbol in current `src/` at working tree `b170effb`.
-- `[runtime-probed]` — pure-function probe with `node --experimental-strip-types` against current `src/` (no live model provider, no state writes).
-- `[committed-artifact]` — design intent read from `lat.md/*.md` (non-test) and root `README.md`, both read only.
+One narrow environmental lens: a warm winter fails the chilling requirement so a winter crop never joints and heads, independent of calendar GDD
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified.
+## Design docs read first
 
-## Stage map
+`lat.md/crops.md#Crop development` — GDD, photoperiod and vernalization. `lat.md/crops.md#Planting timing and weather losses` — planting windows and winter survival. `lat.md/weather.md#Daily weather` — soil temperature and cold-season weather. `lat.md/spatial-realism.md` — per-cell temperature where realism is enabled. root `README.md`.
 
-| Stage | Status | One-line current result |
-|---|---|---|
-| Stage 1 — Orientation | Partial | Progress and satisfied flag are visible, but raw hours and requirement are not. |
-| Stage 2 — Chilling accrual | Works | Only the documented cold band accrues full hours; a warm winter leaves the stand short. |
-| Stage 3 — Development gate | Works | vernalizationProgress/Satisfied gate effective GDD and therefore stage advance. |
-| Stage 4 — Provisional haircut | Works | Late winter-wheat planting haircut reaches yield potential at settlement. |
-| Stage 5 — Recovery | Partial | One real cash outcome per year is settled; the season-level warm-winter counterfactual is unproven. |
+## Key source symbols (source-verified)
 
-## Design docs consulted
+- agronomy.ts#chillingHoursSincePlanting (:733), #WINTER_WHEAT_CHILLING_HOURS=600 (:233)
+- phenology.ts#vernalizationProgress (:954), #vernalizationSatisfied (:976), #VERNALIZATION_REQUIRED_CHILLING_HOURS (:134), #stageForStandGdd (:563), #solarGddModifier (:1061)
+- timing-curves.ts#CALIBRATED_PLANTING_WINDOWS (:326); crop-completion.ts haircut caller; tools/registry/observability.ts
+- observe.ts#buildObservation
 
-`lat.md/crops.md#Crop development` and `#Planting timing and weather losses`, `lat.md/weather.md#Daily weather`, `lat.md/spatial-realism.md`, plus root `README.md`. [committed-artifact]
+## Stage documents
 
-## File index
+1. [Orientation](stage-1-orientation.md) · 2. [Chilling Accrual](stage-2-chilling-accrual.md) · 3. [Development Gate](stage-3-development-gate.md) · 4. [Provisional Haircut](stage-4-provisional-haircut.md) · 5. [Recovery](stage-5-recovery.md)
 
-- `stage-1-orientation.md` — Stage 1 — Orientation.
-- `stage-2-chilling-accrual.md` — Stage 2 — Chilling accrual.
-- `stage-3-development-gate.md` — Stage 3 — Development gate.
-- `stage-4-provisional-haircut.md` — Stage 4 — Provisional haircut.
-- `stage-5-recovery.md` — Stage 5 — Recovery.
-- `findings-and-fixes.md` — severity-ranked open findings, exact file/symbol fixes, and re-verified resolved items.
+## Finding count: 3 (2 Medium, 1 Low); 1 resolved since the prior audit
 
-## Bottom line
+1. **Medium** — get_field_status omits accumulated hours and requirement.
+2. **Medium** — buildObservation has no vernalization/shortfall fields.
+3. **Low** — No paired warm-winter counterfactual lens.
+- **Resolved:** Suspected dead/advisory seam (satisfaction flag/haircut never consulted).
 
-- **Works:** 600 h winter-wheat requirement, cold-band accrual, GDD gate, planting haircut and one real cash outcome per year.
-- **Broken/missing:** field status omits raw chilling hours and requirement, the main observation payload has no vernalization fields, and no paired lens.
-- **Resolved since prior run:** the suspected write-only satisfaction flag / uncalled haircut — both now have live settlement callers.
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

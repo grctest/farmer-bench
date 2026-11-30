@@ -16,3 +16,7 @@
 `close_program_documents` validates a known `programId` or an explicit required-document list, computes transitive closure via `programDocumentClosure`, rejects missing documents without mutation, and writes unique filed/closed markers. Caller-supplied document lists cannot fabricate evidence because `filedProgramDocuments` reads persisted rows. The payment-release path reads the closure marker before posting cash. No open finding at this stage.
 
 Finding link: none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `FSA_ENROLMENT_DEADLINE_DAY`, `fsaSignupOpen`, `fsaElectionDayFor`, `fsaPaymentReadout#acreageSpotCheck`, `programDocumentClosure`, `programStackingConflict`, `fsaReceivableValuation`. Historical stage analysis above is retained.

@@ -36,3 +36,7 @@ Current source commit `b170effb` (HEAD); prior deliverables at `b22a8a34`. All 1
 ## Caveat
 
 Source snapshot only at `b170effb`; parallel edits possible. Source-only audit can establish defects, not dispatcher success or persona profitability.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/manure-management.ts#MmpCadenceStatus`; changed files `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/tools/registry/manure.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

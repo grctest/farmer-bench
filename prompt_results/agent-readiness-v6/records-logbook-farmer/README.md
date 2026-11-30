@@ -48,3 +48,10 @@ Evidence-first recordkeeper: file every recordable action, close coverage gaps, 
 - **M-38-3 — CLOSED AS INTENTIONAL.** `commands.ts:1-4` marks `executeCommand` `@intentional-unwired`; `recordCompletedWorkOrder` has live callers (`scheduler/index.ts:2090`, `withAutoRecordedWorkOrders` via `registry/scheduler.ts:1023`). **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** Medium 2, Low 1 open finding(s). Resolved: M-38-3 — unwired executeCommand (reclassified intentional). No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

@@ -27,3 +27,7 @@ None.
 ## Evidence
 
 [source-verified].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: advanceManureStorageNight (finance-system.ts:201) charges overflow and cures compost with turn labour.

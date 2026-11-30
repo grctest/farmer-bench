@@ -24,3 +24,8 @@
 
 **F2 (Medium):** replace the count with a bounded projection of `speciesChoreAlerts(state)` (`id`, `choreId`, `message`, `severity`, `enablingTool`), keeping the count. Positive: status names a specific overdue chore and enabling tool. Negative: unregistered eligible herd yields count-only and no enabling tool (current behavior).
 **F4 (Low):** project missed chores into `observe-alerts.ts` with `enablingTool:'perform_species_chore'` and a bounded cap. Positive: a missed litter chore surfaces a high-severity alert naming the remedy. Negative: forced miss surfaces only the generic notice (current behavior).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) F2, F4 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN`, `src/farmbench/engine/poultry.ts#poultryFlockObservation`.
+Changed files: `src/farmbench/engine/species-husbandry.ts`, `src/farmbench/engine/poultry.ts`, `src/farmbench/engine/automation-effects.ts`, `src/farmbench/tools/registry/species-husbandry.ts`. Historical stage analysis above is retained; no runtime probe was run.

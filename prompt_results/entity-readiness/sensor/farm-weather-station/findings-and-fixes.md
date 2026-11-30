@@ -1,38 +1,28 @@
-# Findings and fixes — farm weather station (current source)
+# Findings and fixes — Farm weather station (`weather_station`) (renewed analysis, 2026-11-30 current-source trace)
 
-**source-verified** unless labeled. Seed 7, `standard`, farm-wide station purchase, 365-day horizon; no runtime success claimed.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-## WST-01 — Published 0.5 accuracy degrades to 0.7 in irrigation advice [Medium]
+## Resolved since the prior audit
 
-- **Evidence**: `SENSOR_CATALOG.farm_weather_station.noiseMultiplier = 0.5` (`info-sensors.ts:79`). The weather path is honest: `weatherSensorMultiplier:204` → `sensorNoiseMultiplier:161-174` multiplies the raw 0.5. But `tools/registry/info-records.ts#toSensorState:47` maps it to `accuracy = 1 − 0.5 = 0.5`, and `engine/sensor-irrigation.ts#moistureNoiseMultiplier:59` computes `1.2 − 0.5 + drift(0) = 0.7`.
-- **Impact**: the station's advertised weather fidelity is under-delivered in the irrigation decision path, and the two consumers of the same device disagree about its accuracy. An agent paying 65,000¢ gets a 0.5 band on weather reads but only a 0.7 improvement on moisture reads.
-- **Exact fix**: in `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier`, derive the multiplier from the public `noiseMultiplier` (or map `accuracy` so `1.2 − accuracy === noiseMultiplier`), and add an invariant that a station's published multiplier is identical across weather and moisture helpers.
-- **Positive regression**: with one active station, `advice.noiseMultiplier === 0.5` and `weatherSensorMultiplier === 0.5`.
-- **Negative regression**: with no station, both helpers return 1; hidden weather/moisture truth is never exposed.
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-## WST-02 — Catalog is a TS constant, not loader-backed [Low]
+- WST-01 is resolved: `publishedSensorNoiseMultiplier` is the shared published band consumed at `sensor-irrigation.ts:58`; WST-02/WST-03 drift corrected — station multiplier is live in advice/observation/imagery and residual is priced at or below cost; farm-wide acquisition needs no field id and rejects caller-forged id/price.
 
-- **Evidence**: `SENSOR_CATALOG` is a hardcoded array (`info-sensors.ts:34-95`); `catalog/sensors.ts#loadSensorCatalog` and its `supported_crop_ids` cross-reference checks are not used by `buy_sensor`/`get_sensors` (`info-economy.ts:13,399`).
-- **Impact**: provenance-backed catalog claims apply to JSON domains but not to sensor terms; price and fidelity live in code.
-- **Exact fix**: wire the buy/read tools to the validated loaded sensor catalog, or document `SENSOR_CATALOG` as the authoritative constant.
-- **Positive regression**: `get_sensors` reports the same price/noise used by settlement and NAV.
-- **Negative regression**: a caller-supplied sensor id/price is rejected with `UNKNOWN_ID`/catalog price.
+## Open findings
 
-## WST-03 — Prompt influence is indirect via observation [Low]
+### MD-01/YM-02 — Medium — Duplicate active-sensor installs are not refused
 
-- **Evidence**: `providers/prompt.ts#buildDayPrompt:350` contains no direct station field; the station's tighter bands reach the day prompt only through `tools/registry/observe.ts:528` → observation snapshot. `lat.md/weather.md` describes the station as improving prompt strings.
-- **Impact**: documentation precision only — the mechanic is live, but an auditor looking at `buildDayPrompt` alone would conclude the station is unwired.
-- **Exact fix**: documentation-only — state that station fidelity reaches the agent through `get_advice`, imagery and the observation snapshot embedded by `buildDayPrompt`.
-- **Positive regression**: an active station visibly narrows the forecast band in the observation carried into the day prompt.
-- **Negative regression**: no station leaves the forecast band at its published base width.
+source-verified. `info-sensors.ts#duplicateActiveSensor` is exported but a source-wide search finds no live caller in `buy_sensor` (`tools/registry/info-economy.ts`), so buying a second active sensor of the same kind/scope is not refused.
 
-## Now-fixed / resolved
+**Fix:** Call `duplicateActiveSensor(state, kind, fieldId)` in `buy_sensor` before the cash debit and return a specific `DUPLICATE_SENSOR` code.
 
-- Farm-wide acquisition: `coverageAcres === null` means no field id is required; catalog-derived price and unique id are enforced.
-- `sensorDefinition` is the sole price authority; caller id/price cannot be forged.
-- `sensorResidualCents('weather_station')` = purchase cost, counted once in `computeNav`.
-- Station multipliers are live in `get_advice`, `observe` and imagery; purchase posts one cash expense and expires on the 365-day calendar.
+**Positive regression:** A second active install of the same kind/scope is refused with `DUPLICATE_SENSOR` and no cash moves.  
+**Negative regression:** A distinct kind or field scope installs normally; a forged scope cannot bypass the check.
 
-## Non-findings / verified-correct boundaries
+## Verdict and evidence chain
 
-`toSensorState` preserves the `weather_station` kind (unlike market terminal → imagery and rain gauge → soil_moisture), so NAV and focus mapping resolve correctly. Runtime decisions and economics are **not verifiable** here.
+- **Overall: Partially functional.**
+- **Technical support:** partially supported — catalog acquisition, noise authority, decision reach, once-only settlement and NAV residual are source-present; duplicate active installs are not refused because `duplicateActiveSensor` has no live caller, and economics were not runtime-probed.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/info-sensors.ts#publishedSensorNoiseMultiplier/#duplicateActiveSensor/#sensorResidualCents/#marketSensorMultiplier`, `engine/info-subscriptions.ts#pruneExpiredSubscriptions/#hasActiveSubscription`, `engine/automation-assets.ts#sellAutomationAsset`, `engine/sensor-irrigation.ts:58`, `engine/scoring.ts#computeNav`, `engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

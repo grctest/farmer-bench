@@ -23,3 +23,8 @@
 - **Repeatability:** distinct owned herds and unique ids support repeat cycles.
 
 **AR-01 (High, transfer half):** add canonical id keys to the per-tool schema entry so the exported closed schema admits them. Positive: `exportToolSchemas()` admits every handler spelling. Negative: unknown keys still rejected.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) AR-01 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
+Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`, `src/farmbench/engine/livestock-cohorts.ts`. Historical stage analysis above is retained; no runtime probe was run.

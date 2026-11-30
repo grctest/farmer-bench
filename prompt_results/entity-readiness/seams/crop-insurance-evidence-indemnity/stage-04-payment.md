@@ -13,3 +13,7 @@ Verifies one indemnity derived from APH/coverage/harvest price posts once on the
 
 **Trace:** policy + harvest → guarantee/shortfall → `indemnityCents` → ledger + `settledCents` → NAV.
 **Verdict:** PASS with CIE-03 (helper purity, not a live exploit).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **payment**, the current source is fully functional at the source-wiring level: `engine/insurance-engine.ts#indemnityCentsFromPolicy`, `engine/finance/insurance-night.ts`, `engine/events.ts#activeHazardCount/#compoundLossFactor`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`. The entity-level caveat (CLN-01 (Overdraft distress fee compounds nightly) SM-03 (Advertised NAV delta does not match `computeNav`)) is covered in `findings-and-fixes.md` and does not change this stage's wiring. No runtime provider or full test suite was run.

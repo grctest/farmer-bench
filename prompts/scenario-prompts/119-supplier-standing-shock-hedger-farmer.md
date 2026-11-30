@@ -59,3 +59,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Write results to `prompt_results/agent-readiness-v6/supplier-standing-shock-hedger-farmer/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`.
+Changed files: `src/farmbench/engine/systems.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/finance-system.ts`.
+Resolved since audit: No prior folder; `rationedSupplyQuantity`, `supplyShockPriceMultiplier`, `withSupplierSettlementStanding`, `getInputSupplierReputationScore`, hold/clear tools and shock expiry were re-opened, and standard-run shocks are now enabled via `runConfig.shockFrequencyMultiplier`.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (Medium) SUP-01 - `inputMarketQuote` advertises 100% of the category cap while `placeInputOrder` applies 0.8 + 0.2 x standing and the persisted stock cap.

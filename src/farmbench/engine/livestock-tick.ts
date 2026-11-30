@@ -7,9 +7,9 @@ import type { AnimalDefinition } from '../catalog/schemas.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
-  type CalibratedSpeciesId,
   calibratedPeakYieldKg,
   dairyDryOffDue,
+  normalizeCalibratedSpeciesId,
   SPECIES_LIFECYCLE_BASELINES,
 } from './calibrated-livestock.ts';
 import {
@@ -117,16 +117,6 @@ import type { FarmState, HerdState, NoticeState } from './state/types.ts';
 import type { TickSystemContext } from './tick.ts';
 import { waterSystemStatus } from './water-operations.ts';
 import type { DailyWeather } from './weather.ts';
-
-const CALIBRATED_SPECIES_BY_ID: Readonly<Record<string, CalibratedSpeciesId>> =
-  {
-    layer: 'layer',
-    broiler: 'broiler',
-    sheep: 'sheep',
-    swine: 'swine_finish',
-    feedlot: 'beef_feedlot',
-    beef_cow_calf: 'beef_cow_calf',
-  };
 
 /** Sustainable stocking density (animal units per hectare) by species. */
 const SUSTAINABLE_AU_PER_HA: Readonly<Record<string, number>> = {
@@ -708,6 +698,8 @@ export function advanceHerdForTick(
       seed,
       yearIndex: context.completedClock.yearIndex,
       day: context.completedClock.day,
+      tMaxC: runWx.tMaxC,
+      rhPct: runWx.relativeHumidityPct,
     });
     const calved = gestation.head !== undefined;
     // Birth gain stacks on same-tick losses (fox, smothering, chill)
@@ -1185,7 +1177,7 @@ export function advanceHerdForTick(
       dailyWaterLPerHead: animal.daily_water_l_per_head,
       clock: context.completedClock,
     });
-    const calibratedSpecies = CALIBRATED_SPECIES_BY_ID[herd.speciesId];
+    const calibratedSpecies = normalizeCalibratedSpeciesId(herd.speciesId);
     const growthRatio =
       calibratedSpecies !== undefined &&
       GROWTH_RATIO[herd.speciesId] !== undefined

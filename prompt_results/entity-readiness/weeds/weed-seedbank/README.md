@@ -1,4 +1,4 @@
-# Weed seedbank — agentic-readiness audit
+# Weed seedbank — individual-entity audit index (renewed 2026-11-30)
 
 ## Verdicts
 
@@ -43,3 +43,21 @@ stages 1–8: [identity-state](stage-01-identity-state.md), [dynamics-live-calle
 ## Supporting documents
 
 [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md). Re-audited 2026-11-28 at HEAD `b170effb`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low: weed-ladder costs are engine constants, not catalog-backed rows.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `WD-04` — Low — Low: weed-ladder costs are engine constants, not catalog-backed rows
+- `WD-05` — Verdict-level: economic viability is not verifiable without an authorized fixed-seed dispatcher probe
+
+Resolved since the prior audit:
+
+- `WD-02` — **Resolved:** `fieldMoaResistance` (`agronomy.ts:355`) reaches settlement at `agronomy.ts:1253`, `invariants.ts:602`, `field-work-resistance.ts:31`, and observation at `observe-alerts.ts:1665`; `resistanceFactorAfterSpray` has live callers
+- `WD-03` — **Resolved:** `projectWeedSeedbank` is a live advisory reader on `get_field_status`; `advanceWeedSeedbank` has a Night writer in `agronomy.ts` with state bounded 0..1; advisory-only is by design
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

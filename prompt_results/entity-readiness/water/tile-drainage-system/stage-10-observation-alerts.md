@@ -13,3 +13,7 @@
 | Repeatable | PASS | readers idempotent |
 
 `get_water_status` (`tools/registry/water.ts`) exposes `availabilityFactor`/`capacityLpm` and `recommendedSourceId: recommended?.id ?? null`; the prompt's 'hidden scarcity' friction is partially mitigated but a null recommendation still lacks a reason and enabling tool. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — TD-05 advisory aliases not callable by settlement**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -4,6 +4,8 @@ import { uniform } from '../../core/rng.ts';
 import {
   CULL_PRODUCT_BY_SPECIES,
   livestockProductLotAmounts,
+  WOOL_CENTS_PER_LB,
+  woolGradeForHerd,
 } from '../../engine/animal-enterprises.ts';
 import {
   CARE_EXPENSE_ACCOUNTS,
@@ -76,6 +78,7 @@ import {
   recordWelfareViolation,
   transportWelfare,
 } from '../../engine/livestock-welfare.ts';
+import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
 import {
   adjustReputation,
   COUNTERPARTY,
@@ -547,9 +550,25 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           herd.speciesId === 'sheep' &&
           herd.woolLastShearYearIndex !== state.clock.yearIndex
         ) {
-          woolLb = shearingYield(herd.head).woolLb;
+          const yieldInfo = shearingYield(herd.head);
+          woolLb = yieldInfo.woolLb;
+          const woolGrade = woolGradeForHerd(herd, state.clock);
+          const woolValueCents = yieldInfo.valueCentsAtPrice(
+            WOOL_CENTS_PER_LB * gradeMultiplier(woolGrade),
+          );
           next = {
             ...next,
+            inventory: [
+              ...next.inventory,
+              {
+                id: `WOOL-${state.clock.yearIndex}-${herdId}`,
+                productId: 'wool',
+                quantity: woolLb,
+                unit: 'lb',
+                valueCents: woolValueCents,
+                grade: woolGrade,
+              },
+            ],
             livestock: next.livestock.map((candidate) =>
               candidate.id === herdId
                 ? {
@@ -582,15 +601,17 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             }
           | undefined;
         if (rawTask === 'dispose') {
-          const method =
+          const requestedMethod =
             stringArg(input, 'method') ||
             stringArg(input, 'disposalMethod') ||
-            'renderer';
-          if (method !== 'renderer' && method !== 'compost') {
+            'render';
+          const method =
+            requestedMethod === 'renderer' ? 'render' : requestedMethod;
+          if (method !== 'render' && method !== 'compost') {
             return {
               state,
               code: 'VALIDATION_ERROR',
-              data: { method, allowed: ['renderer', 'compost'] },
+              data: { method, allowed: ['render', 'compost'] },
             };
           }
           const clockOrdinal = state.clock.yearIndex * 365 + state.clock.day;

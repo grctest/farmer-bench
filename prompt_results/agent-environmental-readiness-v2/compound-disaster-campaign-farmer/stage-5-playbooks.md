@@ -18,3 +18,7 @@
 ## How to fix
 
 - Convert `order_seed` into a charged seed-lot delivery and `replant_field` into a `create_work_order('plant_field')` / stand reset with a yield-penalty stamp, reusing `crop-completion.ts` authorities.
+
+## Renewal (current source)
+
+Stage is fully functional: `applyPlaybookAssetEffect` (`emergency-response.ts:185-240`) creates a `seed-replant-*` lot with `REPLANT_SEED_UNITS` and resets a failed stand with `REPLANT_YIELD_FACTOR`. Former M2 (paid no-ops) is resolved; flood/outage asset effects were already real.

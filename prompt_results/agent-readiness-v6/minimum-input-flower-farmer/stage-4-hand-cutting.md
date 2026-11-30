@@ -16,3 +16,7 @@ Repeat cuts are gated to the bloom window, mint unique lots, and now carry a rea
 **Trace:** `harvest_field` work order → `registry-work-order-harvest.ts` gate → `invokeTool` → `crop-completion-harvest.ts:360` → `applyFlowerHarvestCompletion` → positive `bunch` lot, field history, ledger labour line, NAV inventory. Idempotency: cut window/cycle count prevents re-cutting an exhausted stand. `assertHistoryAndGradedLots` holds after tick.
 
 **Verdict: supported (MI-04 resolved; no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `applyFlowerHarvestCompletion`, `NO_COOLER_TEMPERATURE_C`, `advanceFlowerQuality`, `flower_cull`, `buyerStandingBlock`. Historical stage analysis above is retained.

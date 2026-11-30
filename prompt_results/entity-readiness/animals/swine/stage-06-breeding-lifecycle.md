@@ -25,3 +25,7 @@ Verified current: sow eligibility (240 d, BCS 2.5), 114-day gestation, 900-day l
 - SW-03 (Low): brief says 115 d; engine/catalog say 114 d (no engine defect).
 - SW-05 (Medium): 7 kg is curve wean weight; minimum gate is 2.45 kg.
 - Now-fixed: `advanceReproduction` is a dead helper; live authority is `advanceReproductionNight`; aged-sow cull lives in `cullClassForHerd` (stage 9).
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 6 — Breeding and lifecycle timing (swine, rerun3)** is **fully functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `canonicalSpeciesId`, `buyLivestock`, `SPECIES_RATIONS`, `BREEDING_WINDOWS`, `livestock-reportable.ts#orderStandstill`, `livestock-sale-gate.ts#livestockSaleGate`, `cullClassForHerd`, `buildObservation`, `runTick`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

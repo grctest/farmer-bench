@@ -1,39 +1,27 @@
-# Audit: Corn → soybean rotation seam (`corn → soybean seam`) — re-run against current source
+# Corn-to-soybean rotation seam — agentic readiness (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** Technical support: **Partially functional** — field history, bounded sequence and two-way nutrient hand-off are wired, but the documented continuous-corn penalty has no production caller at harvest, rotation acceptance gives only penalty relief, and the once-per-crop-year history helper is unused. Economic result: **Not verifiable** — no fixed-seed probe; no profitability claim is made.
+Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
 
-## Auditor persona and evidence boundary
+Renewed source-first analysis against the current `src/` tree (2026-11-30). The continuous-corn penalty and once-per-crop-year history dedupe now have live harvest callers (CS-01/CS-03 resolved). Only the absolute-vs-relative legume establishment bonus question remains.
 
-- Seed `farmbench-entity-audit-corn-soybean-seam`, ruleset `standard`, opening scenario `standard`, horizon 365 days (repeated crop years). `runtime-probed: NOT RUN`; no `bun test`, check chain or live provider.
-- Source-first re-derivation; prior folder text is `committed-artifact` evidence (2026-11-28) only.
+## Verdict basis
 
-## Entity facts (source-verified)
+| Dimension | Result | Basis |
+|---|---|---|
+| Technical support | Partially functional | Penalty, N debit/credit and dedupe are live; rotation acceptance gives penalty relief, not an absolute >1 bonus. |
+| Economic viability | Not verifiable | No fixed-seed 365-day entity-season P&L was run; profitability cannot be inferred from a scripted reference or one seed. |
 
-- `withFieldHistory` keeps the most recent four seasons; `cropHistorySequence` and `yearsSinceHistoryCrop` read them across year boundaries (field-history.ts:17-29,65-89).
-- `continuousCornYieldFactor` publishes 5/10/15% penalties (yield.ts:326-340) but is applied only through `harvestedYield`'s optional `rotation` argument (:75-86), which the single production caller omits (crop-completion-harvest.ts:539-543).
-- `rotationAcceptance`/`plantingRotationQuality` return `penaltyFactor ≤ 1` (field-history.ts:107-157,567-583); `refinedRotationQualityFactor` gives +2% after a legume predecessor (crop-quality.ts:606-611).
-- Harvest debits corn N/P/K through `settleCropNutrientsAtHarvest` (crop-completion-harvest.ts:544); soybean banks its catalog N credit into field soil (:551-565), damped by `cropNitrogenFixationFraction` (nutrient-demand.ts:522+).
+## Findings snapshot
+
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| CS-02 | Medium | Open (stage 3) | Rotation acceptance gives penalty relief only, no absolute legume bonus |
+| CS-01 | — | **Resolved since prior audit** | Continuous-corn penalty had no live harvest caller — closed by `engine/crop-completion-harvest.ts:555-560`. |
+| CS-03 | — | **Resolved since prior audit** | Once-per-crop-year history dedupe helper had no caller — closed by `engine/crop-completion.ts:1376`. |
+| History write / nutrient hand-off | — | **Resolved since prior audit** | Cross-year carry-over verified — closed by `engine/field-history.ts:17-29,65-89 / engine/crop-completion-harvest.ts:561-577`. |
 
 ## Stage index
 
-| Stage | Subject | Verdict | Document |
-|---|---|---|---|
-| 1 | History write | Fully functional | stage-01-history-write.md |
-| 2 | Continuous-corn penalty | Not functional | stage-02-continuous-corn-penalty.md |
-| 3 | Rotation acceptance | Partially functional | stage-03-rotation-acceptance.md |
-| 4 | Nutrient hand-off | Fully functional | stage-04-nutrient-hand-off.md |
-| 5 | Repeatability | Partially functional | stage-05-repeatability.md |
+`stage-01-history-write.md`, `stage-02-continuous-corn-penalty.md`, `stage-03-rotation-acceptance.md`, `stage-04-nutrient-hand-off.md`, `stage-05-repeatability.md`
 
-## Current findings (3)
-
-- **CS-01 (High)** — continuous-corn 5/10/15% penalty never reaches harvested yield in the live path.
-- **CS-02 (Medium)** — rotation acceptance provides only penalty relief, not an absolute legume establishment bonus.
-- **CS-03 (Medium)** — `withFieldHistoryOncePerCropYear` has no external caller.
-
-## Now-fixed items (not counted)
-
-- History write, bounded sequence and years-since functions are live and read persisted field state (source-verified).
-- Nutrient hand-off is live in both directions without a minted credit (source-verified).
-- Final-planting deadlines share one canonical authority (source-verified).
-
-See `findings-and-fixes.md` and `verification.md`.
+See `findings-and-fixes.md` and `verification.md` for the full source-verified trace.

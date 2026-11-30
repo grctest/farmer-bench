@@ -17,3 +17,7 @@ A frost event must kill tender stands through a real factor that mutates the sta
 ## How to fix
 
 Add a fixed-seed frost scenario that injects a cold night inside the growing window, or make the armed event inject its temperature band into `weatherForRunDay`.
+
+## Renewal (current source)
+
+Stage is mechanically live but inert on the audit seed: `frostKillFactor`/`gradedFrostFactor` (`agronomy.ts:1308-1331`) mutate stands to `failed` with `deathCause:'frost'`, but no growing-season night reaches the trigger. This is finding F1; public arming exists but does not inject temperature.

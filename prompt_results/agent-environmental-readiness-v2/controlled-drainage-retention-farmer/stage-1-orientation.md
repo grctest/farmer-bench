@@ -21,3 +21,7 @@
 ## How to fix
 
 - Add `controlledDrainageRetention(field.drainage, clock.day)` to the `manage_water_ops action=status` outlet rows and to `get_field_status` (D-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Field readout shows outlet mode/coefficient/trafficability; retention fraction unpublished (Low). Open lens-level caveats: Low Derived retention fraction is unpublished (see findings-and-fixes.md).

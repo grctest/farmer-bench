@@ -13,6 +13,7 @@ import {
   DISASTER_AID_DOCUMENT_IDS,
   DISASTER_AID_NOTICE_DAYS,
   DISASTER_AID_POOLS_CENTS,
+  FORAGE_DISASTER_EVENTS,
   farmAcreageForAid,
 } from '../../engine/disaster-aid.ts';
 import {
@@ -51,6 +52,7 @@ import {
   GRADE_DISCOUNTS,
   MALTING_PREMIUM_CENTS_PER_BU,
 } from '../../engine/market-sale-paths.ts';
+import { futuresMaintenanceFloorCents } from '../../engine/market-system.ts';
 import {
   contractFeeBandMenu,
   forceMajeureClaimStatus,
@@ -642,9 +644,9 @@ const getFuturesPositions: Entry = {
           initialMarginCents: Math.round(
             notional * FUTURES_INITIAL_MARGIN_RATE,
           ),
-          maintenanceFloorCents: Math.round(
-            notional * FUTURES_MAINTENANCE_MARGIN_RATE,
-          ),
+          maintenanceFloorCents: market
+            ? futuresMaintenanceFloorCents(state, position, markCents)
+            : Math.round(notional * FUTURES_MAINTENANCE_MARGIN_RATE),
         };
       });
       return {
@@ -678,20 +680,30 @@ const getContractTerms: Entry = {
           contract.id === contractId ||
           contract.status === 'open',
       );
-      const spot =
-        state.market === undefined ? 0 : marketPrice(state.market, 'corn');
-      const rows = contracts.map((contract) => ({
-        ...contract,
-        spotCents: spot,
-        offerCents: forwardOfferPriceCents(spot),
-        feeBands: contractFeeBandMenu(),
-        enablingTool: 'roll_forward_contract',
-      }));
-      const claim = forceMajeureClaimStatus({
-        filed: input['filed'] === true,
-        inspectorSignoff: input['inspectorSignoff'] === true,
-        weatherRecord: input['weatherRecord'] === true,
+      const market = state.market;
+      const spotForCrop = (cropId: string): number =>
+        market === undefined ? 0 : marketPrice(market, cropId);
+      const rows = contracts.map((contract) => {
+        const spotCents = spotForCrop(contract.cropId);
+        return {
+          ...contract,
+          spotCents,
+          offerCents: forwardOfferPriceCents(spotCents),
+          feeBands: contractFeeBandMenu(),
+          enablingTool: 'roll_forward_contract',
+        };
       });
+      const zeroTicks = state.forceMajeure?.zeroTicks ?? 0;
+      const windowTicks = state.forceMajeure?.windowTicks ?? 0;
+      const claim = forceMajeureClaimStatus({
+        filed: state.forceMajeure?.filed === true,
+        inspectorSignoff:
+          (state.programsState?.applications ?? []).some((entry) =>
+            entry.startsWith('safety_inspection_done:'),
+          ) || state.notices.some((n) => n.code === 'SAFETY_INSPECTION_DONE'),
+        weatherRecord: windowTicks > 0 && zeroTicks >= windowTicks,
+      });
+      void input;
       return {
         state,
         code: 'OK',
@@ -852,11 +864,12 @@ const getDisasterAidStatus: Entry = {
     invoke: (state, args) => {
       const input = asRecord(args);
       const kind = stringArgAny(input, 'kind') || 'feed';
-      const pool = DISASTER_AID_POOLS_CENTS[kind as 'feed' | 'grazing'] ?? 0;
+      const aidKind = kind === 'grazing' ? 'grazing' : 'feed';
+      const pool =
+        state.programsState?.funds[`${aidKind}_disaster`] ??
+        DISASTER_AID_POOLS_CENTS[aidKind];
       const eligibleEvents = state.events.filter((event) =>
-        ['flood', 'drought', 'tornado', 'wildfire', 'severe_storm'].some(
-          (needle) => event.eventId.includes(needle),
-        ),
+        (FORAGE_DISASTER_EVENTS as readonly string[]).includes(event.eventId),
       );
       const rows = eligibleEvents.map((event) => {
         const filing = aidFilingFor(

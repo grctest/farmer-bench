@@ -17,3 +17,7 @@ Question: does a fixed-seed 365-day year reward weather-aware aeration?
 ## How to fix
 
 Add a driver that aerates wet lots via `storageAirForDay` under fixed-seed humid weather and compares NAV/cash to a no-aeration control; publish as separate evidence.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Season reward unproven: no paired aeration lens (Medium). Open lens-level caveats: Medium No full-season aeration profitability evidence (see findings-and-fixes.md).

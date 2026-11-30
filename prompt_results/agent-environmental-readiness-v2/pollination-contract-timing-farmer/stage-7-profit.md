@@ -13,3 +13,7 @@ No new profit finding. The lens is a priced proxy over a honey/pollination lot s
 ## How to fix
 
 After F38-02/F38-03 land, drive the careful/control arms through accepted contracts with aligned vs misaligned windows and publish NAV/settlement deltas from the real settlement.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Committed `timed` vs `missed` lens exists (priced proxy). Governing symbols re-verified in `src/`: `stageForStandGdd`, `normalizeCalibratedSpeciesId`, `driftExposureForPlacement`. Leading caveat: [Medium] contract acceptance relocates hives for free and offer IDs embed mutable GDD-derived days.

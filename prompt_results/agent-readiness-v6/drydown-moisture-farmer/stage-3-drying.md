@@ -17,3 +17,7 @@
 ## Complete trace
 
 `manage_storage action=dry/dry_batch` resolves the persisted dryer, profiles and capacity; caller `capacityBuPerHour`/`fuelLitresPerBu`/`rateCentsPerBu` are echoed in `ignoredArgs` (`:628-634`). `targetMoisturePct`, `availableHours` and `maxMoisturePct` are read but absent from the schema vocabulary, so closed validation rejects them (V31-04, Low); engine defaults apply. No double charge is source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`, `src/farmbench/engine/calibrated-weather.ts#majorFloodTrafficabilityDays`. Historical stage analysis above is retained; no runtime probe was run.

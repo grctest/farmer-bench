@@ -24,3 +24,7 @@
 ## Fix / next step
 
 Correct the "only catalog soil amendment" premise and resolve the ton conversion.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `products.ts`, `schemas.ts`, `seed-populations.ts`, `fertilizer.ts`, `ledger.ts`, `scoring.ts`. Open finding(s) carried here: `F-L0`. No runtime provider or full suite was run.

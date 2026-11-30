@@ -36,3 +36,7 @@ OPE-05 (Low); OPE-03 resolved. See `findings-and-fixes.md`.
 - Positive: 10 h operator day on 8 h shift pays 2 h at 1.5× once via `assign_task`.
 - Negative: within-shift hours pay plain rate; fatigue ≥90 returns `OPERATOR_EXHAUSTED` with unchanged hours.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. Open finding(s) carried here: `OPE-05`. No runtime provider or full suite was run.

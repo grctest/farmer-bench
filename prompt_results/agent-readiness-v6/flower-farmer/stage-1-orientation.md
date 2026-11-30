@@ -16,3 +16,7 @@
 `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → the five orientation reads can discover `cut_flowers`/`sunflower_flowers`, `FLOWER_SALE_UNIT='bunch'`, a buildable `flower_cooler`, `florist_direct`/`flower_cull` channels and the next enabling tool before buying seed. `lat.md/flowers.md` is the current design map. The only finding at this stage is AUD-01 (High): the prompt (and older audit folders) assert no flower enterprise, which current source contradicts; honoring the prompt's "do not cite hypothetical symbols" rule, every cited symbol exists.
 
 Finding link: [AUD-01](../findings-and-fixes.md#aud-01--high--the-prompt-premise-is-stale-not-the-source).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `FLOWER_CROP_IDS`, `applyFlowerHarvestCompletion`, `flowerCoolingGate`, `buyerStandingBlock`, `flower_cull`, `harvestGradeForCrop`. Historical stage analysis above is retained.

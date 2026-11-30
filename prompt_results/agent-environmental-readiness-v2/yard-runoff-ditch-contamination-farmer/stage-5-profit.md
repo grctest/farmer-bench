@@ -11,3 +11,7 @@ A fixed-seed wet year cannot show a standing or compliance cost for an uncontain
 ## Verdict
 
 **Not established.** Technical support for routing math exists but the loop is severed before settlement; no profit difference can be sourced. Per prompt §2 no dispatcher probe was run. Fix: Y-F1/Y-F2.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: A contained-vs-uncontained cost cannot be expressed until the Night caller uses state.

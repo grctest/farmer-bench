@@ -41,7 +41,7 @@ Settlement pricing uses one catalog-derived sensor residual, conflict-free forec
 
 Replay and reference artifacts were regenerated after these correctness fixes.
 
-Golden replay and [[docs/reference/scripted-year-baseline.json]] were regenerated. The check verifies that published `profitable` flags agree with recomputed profit and clear the one-cent floor. All three published attempts are unprofitable under the corrected cost model: seed 1 −20,105,289, seed 2 −26,548,381 and seed 3 −13,077,812 cents; see [[lat.md/validity-evidence.md]].
+Golden replay and [[docs/reference/scripted-year-baseline.json]] were regenerated. The check verifies that published `profitable` flags agree with recomputed profit and clear the one-cent floor. All three published attempts are unprofitable under the corrected cost model: seed 1 −23,045,970, seed 2 −27,508,202 and seed 3 −16,597,981 cents; see [[lat.md/validity-evidence.md]].
 
 The reference file is produced by `bun run reference:year` from the fixed-seed 365-day driver described in [[runner-scripts#Scripted runs and runners#Scripted farm driver]]. The check recomputes profit from persisted score components rather than trusting a saved boolean, so a flag cannot drift from the economics it claims to report. These artifacts are reference data for comparison, not a new scoring rule; the bits they pin are consumed by the validity gates in [[validity#Validity#Publication gates]].
 

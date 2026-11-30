@@ -41,3 +41,7 @@ WLD-vole-01/02 remain open as spec drift; WLD-vole-04 resolved. See `findings-an
 - Positive (requires operator authorization): fixed-seed 365-day run with a justified vole control yields higher harvested-lot revenue than an unscouted control run, with intact invariants.
 - Negative: enforced below-threshold install leaves cash unchanged; unscouted run keeps factor 1.
 - Probe status: **not run**; technical support source-verified, economic viability **not established**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `community.ts`, `emergency-response.ts`, `events.ts`, `observe-alerts.ts`. Open finding(s) carried here: `WLD-vole-01`. No runtime provider or full suite was run.

@@ -1,6 +1,6 @@
 # Fish pond / aquaculture — agentic readiness (source-first re-audit, rerun3 2026-11-28)
 
-**Overall verdict: Partially functional.** The bounded enterprise is live end to end (build → stock → Night tick → work order → harvest → sell → care). The formerly-High water-adequacy gap (FP-01) is **resolved**. Three Low/Medium gaps remain (labour binding, symbol/residue drift, no named disease model). Economic viability **not verifiable** (no dispatcher probe authorized).
+**Overall verdict: Mostly functional.** Drought water delivery, worker-bound pond care and catalog-authoritative pricing are live; only two Low documentation/model gaps remain (symbol-name drift and no named pond disease model). Economic viability is not verifiable.
 
 - **Technical support:** supported with the listed gaps (see `verification.md`).
 - **Economic viability:** not verifiable from source alone; no fixed-seed 365-day run was executed.
@@ -11,6 +11,10 @@
 - **Ruleset:** shipped catalog (`provisional.ts` `fish-cents-per-lb`, calibration registry); no live model provider.
 - **Opening scenario:** empty farm; ponds built via `build_fish_pond`; 4 phases/day, 365-day horizon.
 - **Evidence classes:** **source-verified** by direct reads; **committed-artifact** only for dated prior output; **historical** for stale claims; no **runtime-probed** claims. No `bun test`/full check chain/live provider.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Mostly functional**. 2 finding(s) remain open; 4 previously reported finding(s) are resolved. See `findings-and-fixes.md` for exact closing symbols.
 
 ## Stage index
 
@@ -29,13 +33,10 @@
 | 11 Death/disposal | `stage-11-death-disposal.md` | Mostly functional |
 | 12 Profit/repeatability | `stage-12-profit-repeatability.md` | Partially functional |
 
-## Current findings (3)
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
 
-FP-02 (Medium) pond care charges 500¢ but binds no worker; FP-03 (Low) brief symbol names / residue seam drift; FP-04 (Low) no named pond disease/treatment model.
 
-## Now-fixed / resolved since prior audit
+## Current finding status (renewed)
 
-- **FP-01 (formerly High) — RESOLVED.** `pondWaterDeliveredL` returns `demandL * (1 - droughtSeverity * 0.75)` when no wells/rights exist; `pondDroughtSeverity` reads `dailyWeather` (heat × dryness); shortage reaches health and mortality at Night. Prior "unconditional adequate water" claim is **historical/committed-artifact**. **source-verified**.
-- Fish price is catalog-authoritative at **500¢/lb** (`animal-enterprises.ts#FISH_CENTS_PER_LB`, `fishProvisionalPrice`, `provisional.ts`); **no 180¢/lb path** exists. The prompt's High-finding condition is not triggered.
+2 finding(s) remain open in current source: FP-03 (LOW), FP-04 (LOW). 4 previously reported finding(s) are resolved. Exact closing symbols are in `findings-and-fixes.md`; source reads are in `verification.md`.
 
-See `findings-and-fixes.md` and `verification.md`. No claim is `runtime-probed`.

@@ -46,3 +46,10 @@ Uptime engineer: grid power backed by fuelled generator, irrigation timers and s
 - **M-39-1 observability half — FIXED.** `get_power_status` emits `installedSwitchConditionPct` and a purchase-install note (`operations.ts:1026-1037`). **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** Medium 1, Low 2 open finding(s). Resolved: get_power_status installed-switch condition / purchase-install note (M-39-1 observability half). No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

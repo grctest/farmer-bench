@@ -48,6 +48,7 @@ import {
   PAYROLL_DEADLINE_DAYS,
   payrollDepositCents,
   payrollPenaltyCents,
+  resolveNightEmergency,
   retentionOfferCents,
   type WorkersCompSeverity,
   workersCompClaimCents,
@@ -85,6 +86,7 @@ import {
 import type { TickSystem } from './tick.ts';
 import { advanceProcessingNight } from './value-added-processing.ts';
 import { advanceWaterOpsNight } from './water-operations.ts';
+import { burstActive } from './water-rights.ts';
 import { weatherForRunDay } from './weather.ts';
 import {
   advanceOwnerWellbeing,
@@ -615,6 +617,29 @@ function applyHouseholdNight(
     prevSeam?.offFarmIncomeCents ?? 0,
     ownerAvailable,
   );
+  if (
+    offFarmIncomeCents > 0 &&
+    !(prevSeam?.yearIndex === clock.yearIndex && prevSeam?.day === clock.day)
+  ) {
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      `Off-farm income (household, day ${clock.yearIndex}:${clock.day})`,
+      [
+        {
+          accountId: 'cash',
+          direction: 'debit',
+          amountCents: offFarmIncomeCents,
+        },
+        {
+          accountId: 'other_income',
+          direction: 'credit',
+          amountCents: offFarmIncomeCents,
+        },
+      ],
+    );
+    financeCashCents = accountBalanceCents(ledger, 'cash');
+  }
   const shortfallPerDay =
     draw -
     Math.round(
@@ -678,6 +703,61 @@ function contractorBookingEffectInput(
   };
 }
 
+function resolvePersistedNightEmergencies(
+  state: FarmState,
+  clock: FarmState['clock'],
+): FarmState {
+  if (state.labourReserve === undefined) return state;
+  const triggered: ('burst_pipe' | 'cooler_failure')[] = [];
+  if (state.fields.some((field) => burstActive(field, clock))) {
+    triggered.push('burst_pipe');
+  }
+  if (
+    state.events.some(
+      (event) =>
+        event.eventId === 'cooler_failure' &&
+        event.startTick <= clock.ticks &&
+        clock.ticks < event.expiresAtTick,
+    )
+  ) {
+    triggered.push('cooler_failure');
+  }
+  let next = state;
+  for (const kind of triggered) {
+    const noticeId = `NOTICE-NIGHT-EMERGENCY-${kind}-${clock.yearIndex}-${clock.day}`;
+    if (next.notices.some((notice) => notice.id === noticeId)) continue;
+    const outcome = resolveNightEmergency({
+      kind,
+      onCallHead: next.labourReserve?.onCallHead,
+      bondCents: next.labourReserve?.bondCents,
+    });
+    next = {
+      ...next,
+      labourReserve: {
+        ...next.labourReserve,
+        bondCents: outcome.bondAfterCents,
+        lastDrawYearIndex: clock.yearIndex,
+        lastDrawDay: clock.day,
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: noticeId,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: outcome.covered
+            ? 'NIGHT_EMERGENCY_COVERED'
+            : 'NIGHT_EMERGENCY_UNCOVERED',
+          message: `${kind}: ${outcome.note}`,
+          enablingTool: 'resolve_night_emergency',
+        },
+      ],
+    };
+  }
+  return next;
+}
+
 /** Runs the full set of nightly domain passes in canonical order. */
 function runNightDomainPasses(
   state: FarmState,
@@ -710,6 +790,7 @@ function runNightDomainPasses(
     contractorBookingEffectInput(next, crops),
   );
   next = advanceLabourComplianceNight(next);
+  next = resolvePersistedNightEmergencies(next, clock);
   return next;
 }
 
@@ -883,13 +964,18 @@ export function createLaborSystem(
           });
           const { injury: priorInjury, ...rest } = recovered;
           void priorInjury;
+          const exposureDebit =
+            (worker.nightWorkExposure ?? 0) * NIGHT_WORK_FATIGUE_PER_CHORE;
           return {
             ...rest,
             ...(injury === undefined ? {} : { injury }),
             ...(remaining > 0 ? { timeOffDays: remaining } : {}),
             fatigue: Math.max(
               0,
-              worker.fatigue - NIGHT_FATIGUE_RECOVERY_POINTS,
+              Math.min(
+                100,
+                worker.fatigue + exposureDebit - NIGHT_FATIGUE_RECOVERY_POINTS,
+              ),
             ),
             morale: Math.min(100, (worker.morale ?? STARTING_MORALE) + 5),
           };
@@ -1044,7 +1130,7 @@ export function createLaborSystem(
         const nightExposure = worker.nightWorkExposure ?? 0;
         const recoveryDue = isNight && (worker.nightWorkRecoveryDays ?? 0) > 0;
         const exposureDebit =
-          recoveryDue && nightExposure > 0
+          isNight && nightExposure > 0
             ? nightExposure * NIGHT_WORK_FATIGUE_PER_CHORE
             : 0;
         const nightFatigueDelta =

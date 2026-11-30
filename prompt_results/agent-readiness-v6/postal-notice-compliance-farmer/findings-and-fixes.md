@@ -1,16 +1,19 @@
-# Findings and fixes — Postal-notice compliance farmer
+# Findings and fixes — the postal-notice compliance farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived from current source at commit `b170effb` (2026-11-28). No earlier v6 folder existed for this persona; there are no prior finding IDs to re-status. Regression scenarios are **proposed, not executed**. Evidence is **source-verified** unless labelled otherwise.
+Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. Regression scenarios are proposed, not executed. No fix was applied.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| MAIL-01 | High | 3 | `registry/letters.ts#letterDispatcher:37-71` handles only `test_forage` and `consult_union_rep`. `LETTER_TEMPLATES` also publishes `records_request` → `file_log_entry` and `delivery_confirmation` → `schedule_delivery`; routing those letters returns `DISPATCH_FAILED` with code `UNSUPPORTED_LETTER_ACTION` and never sets `routedTo`. `commands.ts#letterActionDispatcher:124-175` implements both missing actions but is `@intentional-unwired` and has no source caller. | src/farmbench/tools/registry/letters.ts#letterDispatcher:37; src/farmbench/engine/letters.ts#LETTER_TEMPLATES:22; src/farmbench/engine/commands.ts#letterActionDispatcher:124 | source-verified | Add `file_log_entry` (call `fileOperationsLog` with letter id) and `schedule_delivery` (state-derived lot/quantity from `request.args`, same shape as `commands.ts:152-171`) branches to `registry/letters.ts#letterDispatcher`, each returning `{state, ok, code?}`; alternatively wire `commands.ts#letterActionDispatcher` into `route`. | Generate a `records_request` letter, open and route with `toolName:'file_log_entry'`; assert `dispatched:true` and one operations-log row naming the letter. | Route a `delivery_confirmation` letter with `toolName:'consult_union_rep'`; assert `DISPATCH_FAILED` with mismatch, no scheduled row, and no false `dispatched` flag. |
-| MAIL-02 | Medium | 5 | No successful `manage_mail route` appends an operations-log entry. The only letter-related logging branch (`commands.ts#letterActionDispatcher:144-150`, `fileOperationsLog`) is in the intentionally-unwired helper; `lat.md/engine-support.md:17` nevertheless describes it as "the live consumer pattern". An actioned letter therefore leaves only a `dispatched` boolean on the letter record. | src/farmbench/tools/registry/letters.ts#letterDispatcher:37-71; src/farmbench/engine/commands.ts:1-5, :144; src/farmbench/engine/operations-log.ts#fileOperationsLog | source-verified | In `routeLetter` (or `registry/letters.ts#letterDispatcher`), append one `fileOperationsLog`/`appendOperationsLogEntry` row on a successful dispatch, keyed by letter id and clock, so verification can prove the notice was actioned after a year boundary. | Route a `union_notice` successfully; assert one operations-log entry with letter id and `filedByAgent:false`, surviving the next Night pass. | Route an unmapped action; assert no operations-log entry and an explicit `UNSUPPORTED_LETTER_ACTION` code. |
+## Resolved since the prior audit
 
-## Re-statused claims
+- **MAIL-01 (was High) — RESOLVED.** `letterDispatcher` (`tools/registry/letters.ts:30-32`) now delegates to `engine/commands.ts#letterActionDispatcher`, which implements `test_forage`, `consult_union_rep`, `file_log_entry` and `schedule_delivery` (`:124-175`). `records_request` → `file_log_entry` and `delivery_confirmation` → `schedule_delivery` therefore mutate state, set `dispatched:true` and clear `UNSUPPORTED_LETTER_ACTION`. The dated "only two actions handled / dispatcher unwired" premise is stale (the `@intentional-unwired` comment applies to `executeCommand`, a different function).
+- **MAIL-02 — partially resolved.** `records_request` routing now appends a `fileOperationsLog` row via the `file_log_entry` branch of `letterActionDispatcher`; the blanket "no successful route logs" claim is false. Other actions (e.g. `union_notice`) still leave no operations-log row.
 
-- No prior v6 deliverables existed for this persona; no claim removed as resolved. `receiveLetters`, `routeLetter`, `LETTER_TEMPLATES` and `lettersToolEntries` were re-opened directly.
+## Still open
 
-## Now-fixed items
+### MAIL-02 — Low — not every successful route appends an operations-log row (narrowed)
 
-- None established in this run.
+**source-verified.** After the MAIL-01 fix, only the `file_log_entry` branch of `engine/commands.ts#letterActionDispatcher` calls `fileOperationsLog`. A `union_notice`/`lab_report`/`delivery_confirmation` route still leaves only a `dispatched` boolean on the letter record, so those notice types cannot be proved actioned across a year boundary.
+
+**Fix (exact symbol):** append one `fileOperationsLog`/`appendOperationsLogEntry` row for every successful dispatch in `src/farmbench/tools/registry/letters.ts#letterDispatcher`, keyed by letter id and clock.
+
+**Positive regression:** route a `union_notice` successfully; assert one operations-log entry with letter id surviving the next Night pass; **Negative regression:** route an unmapped action; assert no operations-log entry and an explicit `UNSUPPORTED_LETTER_ACTION` code.
+

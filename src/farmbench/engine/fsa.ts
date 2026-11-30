@@ -13,6 +13,7 @@ import {
   FSA_PLC_REFERENCE_CENTS,
   FSA_SPOT_CHECK_CODE,
   filedAcreageFor,
+  fsaElectionDayFor,
   fsaPlantedAcresForCrop,
   plcPaymentCents,
   validateArcBenchmarkAgainstState,
@@ -39,6 +40,8 @@ export interface FsaPaymentReadout {
   readonly benchmarkCentsPerAcre: number;
   readonly arcBenchmarkValidation: ArcBenchmarkValidation;
   readonly signupWindowOpen: boolean;
+  readonly enrolledDay: number;
+  readonly signupWindowEnforced: boolean;
   /** The Sep 16-Dec 11 window is disclosed, not enforced: enrolment still uses the Day-30 election gate. */
   readonly signupWindowUnenforced: boolean;
   readonly grossPaymentCents: number;
@@ -69,8 +72,14 @@ export function fsaPaymentReadout(
     electionEntry === undefined
       ? null
       : (electionEntry.split(':')[1] as 'ARC' | 'PLC');
+  const recordedElectionDay = fsaElectionDayFor(
+    applications,
+    state.clock.yearIndex,
+    crop,
+  );
+  const enrolledDay = recordedElectionDay ?? state.clock.day;
   const enrolled =
-    election !== null && state.clock.day <= FSA_ENROLMENT_DEADLINE_DAY;
+    election !== null && enrolledDay <= FSA_ENROLMENT_DEADLINE_DAY;
   const baseAcres = state.programs.baseAcres[crop] ?? 0;
   const aphYield = state.programs.aph[crop] ?? 0;
   const referenceCents =
@@ -106,6 +115,8 @@ export function fsaPaymentReadout(
     benchmarkCentsPerAcre: benchmark,
     arcBenchmarkValidation,
     signupWindowOpen: fsaSignupOpen(state.clock.day),
+    enrolledDay,
+    signupWindowEnforced: true,
     signupWindowUnenforced: false,
     grossPaymentCents: 0,
     sequestrationCents: 0,

@@ -26,3 +26,8 @@ Seed `--seed 1`; ruleset `standard` default (`realism_v1` adds cohort/individual
 ## Limits
 
 No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: tools/livestock/registry-livestock-sales.ts:1563-1576 caller lactating/lactationDay; catalog fixed heifer price unchanged. New/relevant symbols: `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`.
+Changed files: `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/livestock/registry-livestock-depth.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

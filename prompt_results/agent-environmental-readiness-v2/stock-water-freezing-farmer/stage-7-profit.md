@@ -27,3 +27,7 @@ Close H1, H2, M4 first; then M3/L6.
 ## Evidence
 
 `[source-verified]` + `[committed-artifact]`.
+
+## Renewal (current source)
+
+Stage is consequential with caveats: the counterfactual lens (`lifecycle-drivers-environmental.ts:852`, reference artifact) and freeze-driven settlement are live, but the rotation default (F1), missing forecast alerts (F2) and weather-source split (F4) can mislead the agent's preparation decisions.

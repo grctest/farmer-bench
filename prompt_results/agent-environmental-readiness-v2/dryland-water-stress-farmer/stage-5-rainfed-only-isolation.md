@@ -15,3 +15,7 @@ With irrigation excluded, the drought effect must stand on its own instead of be
 ## How to fix
 
 Either consume the flag (suppress/reduce the deficit for confirmed irrigated stands) or delete it and add an explicit rainfed-vs-irrigated counterfactual that proves the effect is isolated.
+
+## Renewal (current source)
+
+Stage is fully functional: `etWaterQualityFactor` (`agronomy.ts:155-165`) now consumes `irrigated`, selecting `irrigatedFactor` vs `rainfedFactor` from `etWaterQualityCounterfactual` (`:186-220`), and the caller derives the flag from irrigation events (`:1541-1553`). W-04 is resolved.

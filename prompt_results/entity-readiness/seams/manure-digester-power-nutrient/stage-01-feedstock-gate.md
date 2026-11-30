@@ -13,3 +13,7 @@
 | Repeatable | NOT PROBED | A second season cannot build a second digester (`ALREADY_BUILT`), but annual settlement repeats (stage 2). |
 
 Runtime **not re-probed**; no claim that a fixed-seed run had ≥100 head and 2,000,000¢ cash.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **feedstock gate**, the current source is partially functional: `engine/diversified-enterprises.ts#DIGESTATE_HANDLING_COST_CENTS_PER_KG/#applyDigestate`, `engine/waste-system.ts#pollutionRiderPremiumCents`, `engine/market-system.ts#byproductSaleGate`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`. The open item on this stage is CLN-01 (Overdraft distress fee compounds nightly) SM-03 (Advertised NAV delta does not match `computeNav`). No runtime provider or full test suite was run.

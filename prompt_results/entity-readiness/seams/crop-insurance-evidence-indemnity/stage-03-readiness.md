@@ -13,3 +13,7 @@ Verifies readiness decides indemnity eligibility with specific denials for missi
 
 **Trace:** policy claim fields → `cropClaimReadiness` → Night pay/deny → `claimDenialNotice`. Denials are specific and observable.
 **Verdict:** PARTIAL — the decision logic is live and specific, but its evidence input is a stamped boolean.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **readiness**, the current source is fully functional at the source-wiring level: `engine/insurance-engine.ts#indemnityCentsFromPolicy`, `engine/finance/insurance-night.ts`, `engine/events.ts#activeHazardCount/#compoundLossFactor`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`. The entity-level caveat (CLN-01 (Overdraft distress fee compounds nightly) SM-03 (Advertised NAV delta does not match `computeNav`)) is covered in `findings-and-fixes.md` and does not change this stage's wiring. No runtime provider or full test suite was run.

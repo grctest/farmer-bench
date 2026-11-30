@@ -9,7 +9,6 @@ import {
   condition,
   DRAINAGE_ASSET_KINDS,
   drainageAssetServiceFactor,
-  FLOWER_COOLER_CAPITAL_CENTS,
   INFRASTRUCTURE_SERVICE_DERATES,
   type InfrastructureFieldGate,
   infrastructureAssetNavCents,
@@ -48,6 +47,7 @@ import {
 } from './machinery.ts';
 import type { StructureState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
+import { hailSwathIntensity } from './weather.ts';
 
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
@@ -71,6 +71,7 @@ declare module './state/land-state.ts' {
 
 declare module './state/storage-state.ts' {
   interface StructureState {
+    readonly coldStore?: boolean;
     readonly lastConstructMachineId?: string;
     readonly lastConstructWorkOrderId?: string;
     readonly constructYearIndex?: number;
@@ -105,6 +106,9 @@ const MAX_STORM_STRUCTURE_DAMAGE_PCT = 40;
 
 /** Maximum condition lost by an unprotected asset on an overdue flood night. */
 const MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15;
+
+export const COLD_STORE_FLOOD_DAMAGE_FACTOR = 0.5;
+export const COLD_STORE_FLOOD_PROTECTION_FACTOR = 0.5;
 
 /**
  * Provisional stocking density (sq_ft per head) used to bound caller-created
@@ -179,6 +183,7 @@ export interface InfrastructureAssetState {
   readonly floodProtected?: boolean;
   readonly floodProtectedThroughDay?: number;
   readonly floodProtectedYearIndex?: number;
+  readonly lastDueNoticeYearIndex?: number;
 }
 
 /** Bounded infrastructure inventory. */
@@ -188,6 +193,15 @@ export interface InfrastructureState {
 
 /** Maximum tracked infrastructure assets per farm. */
 export const MAX_INFRASTRUCTURE_ASSETS = 100;
+
+function withoutDueNoticeStamp(
+  asset: InfrastructureAssetState,
+): InfrastructureAssetState {
+  if (asset.lastDueNoticeYearIndex === undefined) return asset;
+  const { lastDueNoticeYearIndex: _stamp, ...rest } = asset;
+  void _stamp;
+  return rest;
+}
 
 /** Ownership transfer record for deeper succession. */
 export interface SuccessionTransferState {
@@ -241,6 +255,8 @@ export const STRUCTURE_BUILD_SPECS: Readonly<
     provenance: { source: 'estimate', confidence: 'low' },
   },
 };
+
+export const FLOWER_COOLER_CAPITAL_CENTS = 400_000;
 
 export const FLOWER_COOLER_BUILD_SPEC = {
   id: 'flower_cooler',
@@ -682,7 +698,7 @@ export function inspectInfrastructureAsset(
   );
   const failed = draw < risk;
   const asset: InfrastructureAssetState = {
-    ...existing,
+    ...withoutDueNoticeStamp(existing),
     lastInspectedYearIndex: state.clock.yearIndex,
     lastInspectedDay: state.clock.day,
     ...(failed
@@ -727,7 +743,7 @@ export function clearLinkedStorageFailure(
   if (existing === undefined || existing.failed !== true) return state;
   const updated = [...assets];
   updated[index] = {
-    ...existing,
+    ...withoutDueNoticeStamp(existing),
     failed: false,
     conditionPct: 100,
     lastInspectedYearIndex: clock.yearIndex,
@@ -756,7 +772,7 @@ export function repairInfrastructureAsset(
   if (existing === undefined) throw new RangeError(`unknown asset ${assetId}`);
   if (existing.failed !== true && existing.conditionPct >= 100) return state;
   const asset: InfrastructureAssetState = {
-    ...existing,
+    ...withoutDueNoticeStamp(existing),
     conditionPct: 100,
     failed: false,
     lastInspectedYearIndex: clock.yearIndex,
@@ -1069,13 +1085,30 @@ export function applyStructureWeatherDamage(
       return asset;
     }
     if (asset.lastStormDamageEventId === input.eventId) return asset;
-    const conditionPct = Math.max(0, asset.conditionPct - damagePct);
+    const localSeverity =
+      input.eventId === 'hail' &&
+      asset.fieldId !== undefined &&
+      input.seed !== undefined
+        ? severity *
+          hailSwathIntensity({
+            seed: input.seed,
+            day: input.clock.day,
+            fieldId: asset.fieldId,
+          })
+        : severity;
+    const assetDamagePct = Math.round(
+      Math.min(
+        MAX_STORM_STRUCTURE_DAMAGE_PCT,
+        localSeverity * MAX_STORM_STRUCTURE_DAMAGE_PCT,
+      ),
+    );
+    const conditionPct = Math.max(0, asset.conditionPct - assetDamagePct);
     if (conditionPct === asset.conditionPct) return asset;
     damagedAssetIds.push(asset.id);
     return {
       ...asset,
       conditionPct,
-      stormDamagePct: damagePct,
+      stormDamagePct: assetDamagePct,
       lastStormDamageEventId: input.eventId,
     };
   });
@@ -1394,14 +1427,19 @@ export function applyFloodAssetExposure(
   clock: SimClock,
   severity = 1,
   eventId = `flood:${clock.yearIndex}`,
-): { readonly state: FarmState; readonly damagedIds: readonly string[] } {
+): {
+  readonly state: FarmState;
+  readonly damagedIds: readonly string[];
+  readonly coldStoreDamagedIds: readonly string[];
+} {
+  const coldStoreDamagedIds: string[] = [];
   const damagePct = Math.round(
     Math.min(
       MAX_FLOOD_EXPOSURE_DAMAGE_PCT,
       Math.max(0, severity) * MAX_FLOOD_EXPOSURE_DAMAGE_PCT,
     ),
   );
-  if (damagePct <= 0) return { state, damagedIds: [] };
+  if (damagePct <= 0) return { state, damagedIds: [], coldStoreDamagedIds };
   const damagedIds: string[] = [];
   const machines = state.machinery.machines.map((machine) => {
     const wasProtected = machine.floodSafe === true;
@@ -1448,14 +1486,38 @@ export function applyFloodAssetExposure(
       void _year;
       cleared = rest;
     }
+    const coldStore = structure.coldStore === true;
+    const exposurePct = coldStore
+      ? Math.max(1, Math.round(damagePct * COLD_STORE_FLOOD_DAMAGE_FACTOR))
+      : damagePct;
+    const protectedPct =
+      wasProtected && coldStore
+        ? Math.round(exposurePct * (1 - COLD_STORE_FLOOD_PROTECTION_FACTOR))
+        : 0;
     if (wasProtected || structure.lastFloodDamageEventId === eventId) {
-      return cleared;
+      if (protectedPct < 1 || structure.lastFloodDamageEventId === eventId) {
+        return cleared;
+      }
+      damagedIds.push(structure.id);
+      coldStoreDamagedIds.push(structure.id);
+      return {
+        ...applyStructureConditionWrite(
+          cleared,
+          Math.max(0, structure.condition - protectedPct),
+        ),
+        stormDamagePct: protectedPct,
+        lastStormDamageDay: clock.day,
+        cause: 'flood',
+        lastFloodDamageYearIndex: clock.yearIndex,
+        lastFloodDamageEventId: eventId,
+      };
     }
     damagedIds.push(structure.id);
-    const condition = Math.max(0, structure.condition - damagePct);
+    if (coldStore) coldStoreDamagedIds.push(structure.id);
+    const condition = Math.max(0, structure.condition - exposurePct);
     return {
       ...applyStructureConditionWrite(cleared, condition),
-      stormDamagePct: damagePct,
+      stormDamagePct: exposurePct,
       lastStormDamageDay: clock.day,
       cause: 'flood',
       lastFloodDamageYearIndex: clock.yearIndex,
@@ -1502,7 +1564,7 @@ export function applyFloodAssetExposure(
       (structure, index) => structure !== state.structures[index],
     ) ||
     assets?.some((asset, index) => asset !== originalAssets?.[index]) === true;
-  if (!changed) return { state, damagedIds };
+  if (!changed) return { state, damagedIds, coldStoreDamagedIds };
   return {
     state: applyInfrastructureServiceDerates({
       ...state,
@@ -1536,6 +1598,7 @@ export function applyFloodAssetExposure(
           }),
     }),
     damagedIds,
+    coldStoreDamagedIds,
   };
 }
 
@@ -1677,12 +1740,23 @@ export function advanceInfrastructureNight(
       }
     }
   }
-  const changed = inspected.some((asset, index) => asset !== assets[index]);
-  const flagged = inspected.filter(
+  const dueCandidates = inspected.filter(
     (asset) =>
-      asset.failed === true ||
-      (asset.lastInspectedYearIndex !== clock.yearIndex &&
-        clock.day >= asset.dueDay),
+      asset.failed !== true &&
+      asset.lastInspectedYearIndex !== clock.yearIndex &&
+      clock.day >= asset.dueDay &&
+      asset.lastDueNoticeYearIndex !== clock.yearIndex,
+  );
+  for (const asset of dueCandidates) {
+    const index = inspected.findIndex((item) => item.id === asset.id);
+    if (index >= 0) {
+      inspected[index] = { ...asset, lastDueNoticeYearIndex: clock.yearIndex };
+    }
+  }
+  const changed = inspected.some((asset, index) => asset !== assets[index]);
+  const dueIds = new Set(dueCandidates.map((asset) => asset.id));
+  const flagged = inspected.filter(
+    (asset) => asset.failed === true || dueIds.has(asset.id),
   );
   if (flagged.length === 0) {
     if (!changed) return state;

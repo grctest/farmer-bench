@@ -93,3 +93,13 @@ Keep scope focused on the swine animal and the systems that make it work. Do not
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/animals/swine/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP` is newly exported; `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty` and `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability` now consume day weather; `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` is live.
+Changed files: `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/engine/livestock-husbandry.ts`.
+Resolved (verified in current source; do not re-report as open):
+- SW-01 (formerly High, ASF/PRRS standstill and trace-back) is resolved by `livestock-reportable.ts` plus `livestockSaleGate`'s persisted-radius `STANDSTILL_BLOCK`.
+- Catalog and engine agree on 114-day gestation; the 115-day drift premise is historical.
+- The four-part `SPECIES_RATIONS.swine` and `evaluateRation` omission penalty are live; `cullClassForHerd` derives an aged-sow cull from persisted age.
+Remaining caveat: SW-06 (no dedicated bought-in quarantine tool with a deadline) and SW-02 (nursery/sow alias collapse) are still open. `MOVEMENT_RECORD_CAP` is a cap alias, not a quarantine authority. No runtime probe.

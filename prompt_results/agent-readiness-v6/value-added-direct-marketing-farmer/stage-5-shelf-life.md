@@ -20,3 +20,7 @@
 - **Settled/durable:** haircut reconciles inventory value with ledger; invariants bound batches.
 - **Repeatable/economical:** repeat cycles work; spoilage enforcement at sale is defective at one outlet (F10-01/F10-02).
 - **Finding links:** F10-03, F10-01, F10-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Historical stage analysis above is retained; no runtime probe was run.

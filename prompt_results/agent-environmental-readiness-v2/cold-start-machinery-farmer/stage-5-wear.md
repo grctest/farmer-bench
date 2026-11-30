@@ -18,3 +18,7 @@ Publish `appliedWearMultiplier` per machine and make the freezing decision insid
 ## Evidence
 
 [S] `src/farmbench/engine/machinery.ts:140,152-175,232,178`, `src/farmbench/engine/machinery-system.ts:387-421`. [R] Node TS-strip probes of `weatherWearMultiplier`/`terrainFuelUplift`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **4× switch (`F-04`)** against current source: stage 'Wear'. Governing symbols re-verified in `src/`: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. Leading caveat: [High] the profit lens is a 1-day condition proxy and cold risk still excludes machines without a fuel tank.

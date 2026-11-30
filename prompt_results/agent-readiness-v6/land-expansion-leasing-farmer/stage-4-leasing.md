@@ -22,3 +22,7 @@
 - **Settled/durable:** one rent charge per due date; unique lease ids; snapshots survive year boundary.
 - **Repeatable/economical:** a second lease cycle works; two renegotiation names can stack pending requests on one lease (F11-01).
 - **Finding link:** F11-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`, `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_PROTECTION_FACTOR`, `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`. Historical stage analysis above is retained; no runtime probe was run.

@@ -13,3 +13,7 @@
 | Repeatable | PASS | idempotent notice ids and single postings |
 
 **Trace:** work order → `applyIrrigateCompletion` → volume/energy/setback/uniformity → `postLedgerEntry` → `buildObservation`; the unresolved-right branch is the only silent exit. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — TD-05 advisory aliases not callable by settlement**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

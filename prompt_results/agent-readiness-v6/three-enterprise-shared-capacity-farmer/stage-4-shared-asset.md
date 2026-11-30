@@ -22,3 +22,7 @@
 - **Settled/durable:** cost posts once to the farm ledger; persisted across the tick.
 - **Repeatable/economical:** repeat uses re-draw the same single seam.
 - **Finding link:** F105-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: capacity derivation live and state-derived. Current symbols: `capacityResourcesForState`, `generatorBurnForNight`, `ancillaryIncomeCents`, `computeNav`. Historical stage analysis above is retained.

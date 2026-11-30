@@ -18,3 +18,7 @@
 **Gap E-F1 [Low]:** `valueCents = Math.round((collected / 12) * 320)` (168) hard-codes 320¢/dozen. Engine-derived (never caller-supplied) but bypasses the catalog/quote price authorities used by manual egg sales. See `findings-and-fixes.md`.
 
 Evidence: source-verified; runtime not probed.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 5 — Effect on persisted state (`egg_collector`)** is **mostly functional** against current source. Live symbols for this path include `automation-effects.ts#EGG_CENTS_PER_DOZEN/#autoEggCollection`, `species-husbandry.ts#SPECIES_CHORES.collect_eggs`, `runNightAutomations`, `sellAutomationAsset`, `get_power_status`, `postLedgerEntry`, `assertStateInvariants`. Fully functional now: the egg lot value uses the catalog-derived constant, closing E-F1. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

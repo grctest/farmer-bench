@@ -1,16 +1,14 @@
-# Findings and fixes — `term loan` (current-source re-run, 2026-11-28)
+# Findings and fixes — Term loan (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead or exploitable; **Medium** = partial mechanic, hidden state, friction; **Low** = localized drift.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-All statuses re-derived from current `src/`. Open counts: Critical 0 · High 0 · Medium 2 · Low 1. Three prior findings no longer reproduce.
+Verdict: **Partially functional**. Technical support: Standing multiplier reaches both issuance and nightly accrual; underwriting/covenant/lien/default mechanics live. Economic result: No seed-1 term-loan interest evidence; refinancing can capitalise a compounding fee.
+
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
+
+**Current symbols verified in this renewal:** `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/finance.ts#issueTermLoan`, `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`, `src/farmbench/engine/credit.ts#creditDecision`.
 
 ## Open findings
-
-### TL-02 — Medium — Reputation terms multiplier not wired to term pricing
-- **Finding:** `engine/reputation.ts#reputationTermsMultiplier:112-114` is never called by `engine/credit.ts#creditRateBps:677-683` (product/rating/prime only) or `engine/finance/lending-night.ts#interestAccrualNight:78-84`. Defaults are remembered (`credit.ts:490-500`, `applyCreditRatingEvent`/`recordLoanDefaultConsequences`) but a defaulted borrower's next term is not re-priced from standing. **source-verified.**
-- **Fix (exact symbols):** In `finance/lending-night.ts#interestAccrualNight` (and term-issuance pricing in `finance.ts#issueTermLoan`), read the persisted lender/borrower reputation score and apply `reputationTermsMultiplier`; keep a neutral-score no-op. Otherwise document the multiplier as buyer-side only in `lat.md/finance.md`.
-- **Positive regression:** A recorded default raises the next term loan's rate from persisted standing.
-- **Negative regression:** Neutral standing keeps the published prime + rating spread unchanged.
 
 ### TL-05 — Medium — Entity economics not evidenced
 - **Finding:** No seed-1 term-loan driver or published interest figure; `README.md:3-5` limits the scripted artifact to reproducibility evidence. **source-verified / committed-artifact.**
@@ -24,12 +22,21 @@ All statuses re-derived from current `src/`. Open counts: Critical 0 · High 0 �
 - **Positive regression:** One refinance replaces exactly one loan with a unique id, one published fee and a balanced ledger pair.
 - **Negative regression:** Re-refinancing the replacement is refused with a specific code and no fee capitalisation.
 
-## Now-fixed / resolved items (no longer reproduce against current source)
+
+## Resolved since the prior audit
 
 - **TL-01 (was Medium) — RESOLVED — caller-forged filing flags.** `tools/registry/finance.ts:969,1008-1022,1051` gates all override keys inside `whatIf` and echoes `ignoredArgs` otherwise. **source-verified — fixed.**
 - **TL-03 (was Medium) — RESOLVED — fractional amount misclassified as harness fault.** `finance.ts#borrowOperatingLine:238-240` throws `ToolInputError`; `tools/registry/finance.ts:271-277` returns `VALIDATION_ERROR`. The shared surface is now safe for both instruments. **source-verified — fixed.**
 - **TL-04 (was Medium) — RESOLVED — disbursement beyond scored year.** `finance-credit.ts:308-325` returns `LEAD_TIME_EXCEEDS_HORIZON` before the guarantee fee posts at `:365-396`. **source-verified — fixed.**
 
+
+- **Resolved:** TL-02 — `credit.ts#lenderStandingTermFactor` is applied at `finance.ts#issueTermLoan` and `finance/lending-night.ts#interestAccrualNight`. Evidence: **source-verified**.
+- **TL-02 — RESOLVED since the prior audit:** closed by current source symbols `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/finance.ts#issueTermLoan`; the prior open claim no longer reproduces. Evidence: **source-verified**.
+
 ## Verified present (no finding)
 
 `issueTermLoan` terms validation and balanced posting (`finance.ts`), `creditDecision` underwriting (`credit.ts:215-273`), nightly accrual/service/rollover (`finance/lending-night.ts:64-102`), covenant constants and lien gate (`lender.ts`), default memory (`credit.ts:490-500`), balanced ledger (`ledger.ts`), `computeNav` liabilities and invariants — all **source-verified**.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: TL-05 economics not evidenced; TL-06 refinancing bypasses the duplicate-id guard. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

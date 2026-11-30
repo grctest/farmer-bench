@@ -1,4 +1,9 @@
 # River surface right (`river_surface_right`) — current-source re-audit
+## Renewal verdict (current source, 2026-11-30)
+
+**Overall: Partially functional.** Core gap: WF-01 — High: Caller-understated acres buy a full-field right at a discounted price; WF-03 — Medium: Missing or expired right at irrigation completion silently no-ops; WF-04 — Medium: Null source recommendation has no reason or enabling tool; WF-05 — Medium: `get_water_status` omits winterisation and burst state; WF-06 — Low: Energy tariff is locked into the right at purchase; WF-07 — Low: Reclaimed-water drought branch is unreachable in the shipped catalog; +3 more
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Verdicts
 

@@ -30,3 +30,7 @@ Use the gate result for pricing (H1).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: effectiveGradeForLot (:805) forces sample grade ignoring caller label.

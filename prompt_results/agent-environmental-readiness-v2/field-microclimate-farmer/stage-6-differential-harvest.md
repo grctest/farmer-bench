@@ -18,3 +18,7 @@ The agent should sequence fields differently and see yield and moisture settle a
 ## How to fix
 
 - Derive profiles for all fields and always publish the resolved profile in `FieldObservation`.
+
+## Renewal (current source)
+
+Stage is possible but narrow: per-field weather/hail/frost and live frost harvest gates give real divergence, and drydown now resolves at settlement, but only `F-001` ships profiled (F3) and `get_field_status` hides implicit profiles (F2).

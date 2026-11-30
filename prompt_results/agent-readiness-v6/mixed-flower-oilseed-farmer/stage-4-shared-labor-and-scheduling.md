@@ -15,3 +15,7 @@ Both blocks draw from one labor pool; work orders bind by operation and cannot s
 **Trace:** work orders for both blocks queue against shared capacity; scheduler binds qualified resources and completes through the matching handler; flower cuts post inline labour via `crop-completion.ts:1359-1399`, oilseed harvest uses the grain path. Operation/kind checks prevent a flower cut being bound as a grain harvest.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `varietiesForCrop`, `FL-${order.id}` lot prefix, `L-${order.id}`, `flower_cull`, `oil_crush`, `isFlowerLot`. Historical stage analysis above is retained.

@@ -487,6 +487,31 @@ export const organicMatterWaterRetentionBonus =
 /** Shared trafficability reason constant used across soil calculations. */
 export const trafficabilityReason = soilTrafficabilityReason;
 
+export function nitrateLeachingKgHa(input: {
+  readonly nitrateNitrogenKgHa: number;
+  readonly drainageMm: number;
+  readonly denitrificationKgHa?: number;
+  readonly drainageBasisMm?: number;
+}): number {
+  for (const [label, value] of [
+    ['nitrate', input.nitrateNitrogenKgHa],
+    ['drainage', input.drainageMm],
+    ['denitrification', input.denitrificationKgHa ?? 0],
+    ['drainage basis', input.drainageBasisMm ?? 50],
+  ] as const) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new RangeError(`${label} must be finite and non-negative`);
+    }
+  }
+  const basis = input.drainageBasisMm ?? 50;
+  if (basis === 0) return 0;
+  const leachable = Math.max(
+    0,
+    input.nitrateNitrogenKgHa - (input.denitrificationKgHa ?? 0),
+  );
+  return leachable * Math.min(0.15, input.drainageMm / basis);
+}
+
 /** Advances soil water and temperature by one day and reports nutrient losses. */
 export function updateSoilWithFlux(
   soil: SoilState,
@@ -498,6 +523,7 @@ export function updateSoilWithFlux(
     throw new RangeError('soil update hours must be finite and non-negative');
   }
   const pondedWaterMm = Math.max(0, update.pondedWaterMm ?? 0);
+  const hoursScale = hours === undefined ? 1 : Math.min(1, hours / 24);
   const infiltrationCapacityMmForEvent =
     hours === undefined
       ? undefined
@@ -515,7 +541,7 @@ export function updateSoilWithFlux(
     0,
     soil.waterMm + infiltrated - soil.fieldCapacityMm,
   );
-  const gravityDrainage = excessWaterMm * (1 - retention);
+  const gravityDrainage = excessWaterMm * (1 - retention) * hoursScale;
   const tileFloorMm =
     soil.wiltingPointMm + 0.6 * (soil.fieldCapacityMm - soil.wiltingPointMm);
   const tileDrainage =
@@ -532,9 +558,9 @@ export function updateSoilWithFlux(
   const waterAfterDrain = soil.waterMm + infiltrated - drainage;
   const et = Math.min(waterAfterDrain - soil.wiltingPointMm, update.et0Mm);
   const evapotranspiration = Math.max(0, et);
-  const waterMm = Math.max(
-    soil.wiltingPointMm,
-    waterAfterDrain - evapotranspiration,
+  const waterMm = Math.min(
+    soil.fieldCapacityMm,
+    Math.max(soil.wiltingPointMm, waterAfterDrain - evapotranspiration),
   );
   const temperatureC =
     soil.temperatureC + (update.airTempC - soil.temperatureC) * 0.3;
@@ -554,12 +580,11 @@ export function updateSoilWithFlux(
     evapotranspirationMm: evapotranspiration,
     pondedMm: pondingMmFromRunoff(
       runoff + pondedWaterMm,
-      drainage + drainageRateMmPerHour(soil.texture) / 24,
+      drainage + (drainageRateMmPerHour(soil.texture) * hoursScale) / 24,
     ),
     tileDrainageMm: tileDrainage,
     preDrainWaterFilledPoreSpace: preDrainWfps,
   };
-  const leachingFactor = Math.min(0.15, drainage / 50);
   const mineralizationKgHa = dailyNitrogenMineralizationKgHa({
     activeOrganicNitrogenKgHa: soil.activeOrganicNitrogenKgHa,
     soilTemperatureC: temperatureC,
@@ -575,11 +600,12 @@ export function updateSoilWithFlux(
     onsetWfps: DENITRIFICATION_ONSET_WFPS,
     fullWfps: DENITRIFICATION_FULL_WFPS,
   });
-  const leachableNitrateKgHa = Math.max(
-    0,
-    soil.nitrateNitrogenKgHa - denitrificationKgHa,
-  );
-  const leachingKgHa = leachableNitrateKgHa * leachingFactor;
+  const leachingKgHa = nitrateLeachingKgHa({
+    nitrateNitrogenKgHa: soil.nitrateNitrogenKgHa,
+    drainageMm: drainage,
+    denitrificationKgHa,
+    drainageBasisMm: 50 * Math.max(0.25, hoursScale),
+  });
   const nutrientFlux: NutrientFlux = {
     applied: {},
     cropUptake: {},
@@ -1241,6 +1267,61 @@ export function updatePhosphorusStratification(input: {
 export const PHOSPHORUS_RUNOFF_THRESHOLD_KGHA = 12;
 /** Soil-test K above this pool is agronomically excessive and can run off. */
 export const POTASSIUM_RUNOFF_THRESHOLD_KGHA = 90;
+
+export function slopePctForField(field: {
+  readonly soilClass: string;
+}): number {
+  return field.soilClass.startsWith('C')
+    ? 6
+    : field.soilClass.startsWith('B')
+      ? 3
+      : 1;
+}
+
+export function coverFractionForField(field: {
+  readonly cropStand?: unknown;
+  readonly residueKgHa?: number;
+}): number {
+  return (
+    (field.cropStand === undefined ? 0.1 : 0.6) +
+    Math.min(0.2, (field.residueKgHa ?? 0) / 20000)
+  );
+}
+
+export function runoffForField(input: {
+  readonly field: {
+    readonly soilClass: string;
+    readonly cropStand?: unknown;
+    readonly residueKgHa?: number;
+    readonly soil: SoilState;
+  };
+  readonly precipMm: number;
+  readonly runoffMm?: number;
+  readonly residueKgHa?: number;
+  readonly phosphorusKgHa?: number;
+  readonly potassiumKgHa?: number;
+}): { readonly phosphorusKgHa: number; readonly potassiumKgHa: number } {
+  const managed =
+    input.field.cropStand !== undefined ||
+    input.field.residueKgHa !== undefined ||
+    input.residueKgHa !== undefined ||
+    (input.field as { erosionLossKgHa?: number }).erosionLossKgHa !== undefined;
+  if (!managed) return { phosphorusKgHa: 0, potassiumKgHa: 0 };
+  return phosphorusPotassiumRunoffKgHa({
+    phosphorusKgHa: input.phosphorusKgHa ?? input.field.soil.phosphorusKgHa,
+    potassiumKgHa: input.potassiumKgHa ?? input.field.soil.potassiumKgHa,
+    precipMm: input.precipMm,
+    ...(input.runoffMm === undefined ? {} : { runoffMm: input.runoffMm }),
+    slopePct: slopePctForField(input.field),
+    coverPct:
+      input.residueKgHa === undefined
+        ? coverFractionForField(input.field)
+        : coverFractionForField({
+            ...input.field,
+            residueKgHa: input.residueKgHa,
+          }),
+  });
+}
 
 /**
  * Phosphorus/potassium runoff from the dissolved-and-attached excess above an

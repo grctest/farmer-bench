@@ -1,6 +1,6 @@
-# Hive-siting environmental hazards farmer — agent readiness (re-run vs current source)
+# Hive-siting environmental hazards farmer — agent readiness (renewed analysis, 2026-11-30 current-source trace)
 
-Verdict: **PARTIAL — mechanics live, proof missing.** 4 open findings (1 High, 2 Medium, 1 Low). Re-audited by direct reads of current `src/` and `lat.md/`; every prior claim was re-verified and stale file paths/line numbers were corrected.
+Verdict: **water-point hazard, site-dependent drift and hazard clearing on reposition are resolved. 4 findings remain (1 High, 2 Medium, 1 Low): no 365-day siting profit lens, stale `siteKind` on `manage_bees place`, neighbour proximity only on sprayer route, siting factors missing from quality tool.**
 
 Scope: stock routes, water points, sprayer traffic and sensitive neighbours decide apiary siting and drift exposure. The agent runs a honey-only operation over a fixed-seed 365-day year through public tools; crops, cattle, poultry and greenhouses are out of scope. No live model provider was invoked.
 

@@ -23,3 +23,8 @@
 - **Repeatability:** not runtime-probed.
 
 **DS-05 (Low):** publish a fixed-seed disposal-lens counterfactual with a reviewed floor rather than relying on dated lens 47. Positive: prompt disposal shows a positive NAV delta over neglect. Negative: neglected disposal shows compounding fines/disease and fails closed. Economic viability remains **Not verifiable** by this audit.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) DS-05 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/waste-system.ts#pollutionRiderPremiumCents`.
+Changed files: `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/waste-system.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/tools/registry/animal-care.ts`. Historical stage analysis above is retained; no runtime probe was run.

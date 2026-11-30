@@ -20,3 +20,7 @@
 ## How to fix
 
 - No physics fix required. Optionally expose the applied `tileDrainageMm` and retention factor in the field observation for post-hoc verification (D-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: effectiveDrainageCoefficientMmPerDay and tileDrainageForSoilWater are live on the next tick.

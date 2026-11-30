@@ -42,3 +42,7 @@ No finding is owned by this stage; see [findings-and-fixes.md](findings-and-fixe
 - `H-01` — externalLaborAllowed availability gate (hire-contractor.ts:158; registry.ts:727-729).
 - `C-05` — Night cash-affordability deferral/forfeiture (coop-system.ts:910-994).
 - `C-03 (hire path)` — per-candidate capacity context in the hire hint (hire-contractor.ts:463-471).
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. BA-01 (immediate baling creates real feed despite recorded-only label) remains High. Post-remediation context: C-01 — `get_machinery_status` publishes `row.weeks` and `nextAvailableWeek`. Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

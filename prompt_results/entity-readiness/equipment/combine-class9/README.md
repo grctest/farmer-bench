@@ -1,35 +1,52 @@
-# Entity readiness audit — Combine (class 9) (`equipment/combine-class9`)
+# Entity readiness audit — Combine (class 9) (`combine_class9`) (`equipment/combine-class9`)
 
-## Overall verdict
+**Overall verdict: Fully functional (technical support); economics not established (no fixed-seed run).**
 
-**Fully functional** on technical support (all seven gates source-verified); **Partially functional** on economics — not established, no fixed-seed 365-day run. Two Low findings; one prior item fixed.
+- **Core gap (current status):** Fuel stamp fills the 700 L tank and rotor loss grades lot value; only Low citation/capacity/duplicate items remain.
+- **Economics:** Not established — no fixed-seed 365-day dispatcher run was executed; all costs are source-derived.
+- **Audit record:** seed `not executed (source-only)`; horizon `365 days + second season (not run)`; evidence labeled **source-verified** from direct current-`src/` reads; no runtime provider or full suite.
 
-## Persona and evidence basis
+## Findings summary
 
-Acquire the absent-from-fleet `combine_class9` (T2, 24M new / 12.6M used / 540k lease, 35-day lead) early, run high-capacity harvest with 45 L/h from a 700 L tank and 420 bu loads; concave 4–20 mm / fan 600–1200 rpm / speed ≤8 kph, 365-day calibration, service/repair/lay-up/sale. Seed not probed. No `bun test`, full check chain, dispatcher probe or live provider. Labels: **source-verified** (current `src/` and non-test `lat.md/`), **committed-artifact**, **runtime-probed: none**, **historical**.
+| ID | Severity | Status | Finding |
+| --- | --- | --- | --- |
+| CAP-OBS | Medium | open | advertised working width/capacity absent from public catalog projection |
+| COMMON-01 | Medium | open | a second purchase of the same equipment id is not refused |
+| F-EQ-01 | Low | open | citation-level drift |
+
+## Now-fixed items
+
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED** (`src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`).
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED** (`src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`).
+- **"invariants only at effect/tick boundaries": RESOLVED** (`src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`).
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED** (`src/farmbench/engine/machinery-system.ts#applyMachineOdometer`).
+- **acquisition-tank and rotor-loss notice-only: RESOLVED** (`src/farmbench/catalog/equipment.ts parseEquipmentCatalog (fuel stamp) + src/farmbench/engine/machinery-system.ts#applyCombineLoss`).
 
 ## Stage index
 
-[1 identity/acquisition](stage-1-identity-catalog-acquisition.md) · [2 headers/compatibility](stage-2-work-enabled-compatibility.md) · [3 field conditions](stage-3-field-conditions.md) · [4 settings/calibration](stage-4-settings-calibration.md) · [5 operation/refuelling](stage-5-operation-capacity-refuelling.md) · [6 wear/service/breakdown](stage-6-wear-service-breakdown.md) · [7 repair/parts](stage-7-repair-parts.md) · [8 winter/cold start](stage-8-winter-layup-cold-start.md) · [9 storage/handling](stage-9-enterprise-interaction.md) · [10 resale/auction/NAV](stage-10-resale-auction-nav.md) · [11 failure modes](stage-11-failure-modes-recovery.md) · [12 profit/invariants/repeatability](stage-12-profit-invariants-repeatability.md) · [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md).
+1. [stage 1 identity catalog acquisition](stage-1-identity-catalog-acquisition.md)
+2. [stage 10 resale auction nav](stage-10-resale-auction-nav.md)
+3. [stage 11 failure modes recovery](stage-11-failure-modes-recovery.md)
+4. [stage 12 profit invariants repeatability](stage-12-profit-invariants-repeatability.md)
+5. [stage 2 work enabled compatibility](stage-2-work-enabled-compatibility.md)
+6. [stage 3 field conditions](stage-3-field-conditions.md)
+7. [stage 4 settings calibration](stage-4-settings-calibration.md)
+8. [stage 5 operation capacity refuelling](stage-5-operation-capacity-refuelling.md)
+9. [stage 6 wear service breakdown](stage-6-wear-service-breakdown.md)
+10. [stage 7 repair parts](stage-7-repair-parts.md)
+11. [stage 8 winter layup cold start](stage-8-winter-layup-cold-start.md)
+12. [stage 9 enterprise interaction](stage-9-enterprise-interaction.md)
+
+- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
 
 ## Results by gate
 
 | Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | machinery/configure/calibration/refuel/status tools registered once |
-| Reachable | Pass | T2 catalog row absent from fleet; 35-day lead enforced by buy handler |
-| Executed | Pass | dispatcher → handler → engine; Night `applyCombineLoss` live |
-| Effective | Pass | rotor/dockage/mismatch losses write graded lot |
-| Observable and recoverable | Pass | status + observations; specific enabling-tool codes |
-| Settled and durable | Pass | ledger/NAV/invariants survive tick/year |
-| Repeatable and economical | Technical pass / economics unmeasured | lead + 45 L/h burn affect viability; no runtime season |
-
-## Top findings
-
-- **F-EQ-01 [Low]** `dieselQuoteCentsPerL` cited at `fuel-pricing.ts`; implemented at `engine/machinery.ts#dieselQuoteCentsPerL:1152`.
-- **F-EQ-03 [Low]** Combine catalog rating reaches switch-trip math only; field plans use header-row speed with 8 kph ceiling.
-
-## Now-fixed items
-
-- **F-EQ-02 RESOLVED:** unconditional Night odometer pass documented and sourced (`machinery-system.ts:525`).
-- Prior "acquisition tank not stamped" claim does not reproduce: `catalogFuelStamp` stamps the 700 L tank.
+| --- | --- | --- |
+| Exposed | Pass | tools registered once, provider-visible, complete schemas |
+| Reachable | Pass | catalog load, gates and prices state-derived |
+| Executed | Pass | dispatcher -> tool -> engine; work orders and Night pass live |
+| Effective | Pass | wear/fuel/calibration/repair/sale mutate persisted state |
+| Observable and recoverable | Pass | status/alerts and specific enabling-tool codes |
+| Settled and durable | Pass | ledger, NAV and post-invoke invariants survive tick/year |
+| Repeatable and economical | Technical pass / economics unmeasured | no runtime season probed |

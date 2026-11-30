@@ -2,7 +2,7 @@
 
 ## Verdict
 
-**Partially functional.** Certification, records/auto-log, premium settlement, ecosystem credits and program filings are exposed and wired into ledger/NAV. The headline multi-year `organic` premium is unreachable inside a 365-day run; only reduced-premium/short-transition profiles pay in-season (F09-01). **Technical support:** partial — 1 open Medium; 4 prior items resolved. **Economic viability:** **Not verifiable** — no authorized fixed-seed run; no claim of persona profitability.
+**Overall verdict: Partially functional. Certification/credit wiring is live; the one-season organic premium is unreachable. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
 
 ## Audit basis (recorded persona parameters)
 
@@ -39,3 +39,9 @@
 - **`pollinator_friendly` 0y/6%** confirmed in current catalog (previously 2y); does not change F09-01 (multi-year organic tier).
 
 Full traces: `stage-1-orientation.md` … `stage-7-profit.md`, `findings-and-fixes.md`, `verification.md`.
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 1 open finding — F09-01 Medium. All prior certification-wiring gaps resolved; re-check the current catalog before re-reporting.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

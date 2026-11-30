@@ -1,38 +1,38 @@
-# Findings and fixes — soil-test → nitrate credit → recommendation (current source)
+# Findings and fixes — Soil test → nitrate credit → recommendation seam (renewed analysis, 2026-11-30 current-source trace)
 
-**source-verified** unless labeled. Seed 7, `standard`, default opening with a planted corn field, 365-day horizon; no runtime success claimed.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-## STN-01 — Authoritative recommendation ignores the measured nitrate credit [High]
+## Resolved since the prior audit
 
-- **Evidence**: `authoritativeCreditedNRecommendation` (`nutrient-recommendations.ts:454`) wraps `cornNitrogenRecommendation`, whose `soilNitrateLbNPerAcre` is an optional caller input defaulted to `0` (`:597`). Its only production caller is `tools/registry-work-orders.ts:1113`, which passes `{ previousCropId: 'corn' }` — a corn-on-corn warning branch — so the credit is never supplied. The only consumer of the state-derived `soilTestNitrateCredit` is the advisory band in `tools/registry/observe.ts:750-759`. `lat.md/precision-agronomy.md#Soil testing` confirms no `fertilise_field` path reads the test record.
-- **Impact**: the three-entity seam's core promise fails: the measured N is credited to soil at Night and disclosed in an advisory band, but the "authoritative" credited rate is computed without it. An agent following the authoritative helper under-applies after a valid high-nitrate test, and cannot detect the seam from the order surface.
-- **Exact fix**: in `src/farmbench/tools/registry-work-orders.ts` resolve the latest available test on the field (as `observe.ts:741-757` does), compute `soilTestNitrateCredit(...).creditedKgHa * KG_HA_TO_LB_ACRE`, and pass `soilNitrateLbNPerAcre` into `authoritativeCreditedNRecommendation` in the fertilizer branch; ignore any caller-supplied nitrate value and echo it in `ignoredArgs`. Apply the same wiring in `observe.ts#get_corn_mrtn_n_rate_band` so the advisory band and the authoritative helper share one credit source.
-- **Positive regression**: with an available, non-invalidated test, `authoritativeCreditedNRecommendation({...stateDerived}).creditLbNPerAcre` includes `soilNitrateLbNPerAcre > 0` and equals the band's disclosed `soil_test_nitrate` adjustment.
-- **Negative regression**: with no completed test, an invalidated test, or a caller-supplied `soilNitrate`, the authoritative credit is `0` and the caller value appears in `ignoredArgs`; the rate equals the uncredited MRTN midpoint.
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-## STN-02 — Sample handler is a second credit writer [Medium]
+- Shared FSA/tax/eco resolved items hold (`fsaElectionDayFor`, `applyTaxElection`, `certificationHabitatWorkRecorded`, `activeHazardCount`); no runtime probe was performed.
+- `strip-trials.ts#stripTrialAlerts` publishes the Night-coupled cadence at `observe-alerts.ts:1878`; `strip-trials.ts#stripTrialYearReady` and `crop-zones.ts#zoneStandPlanterParity` are the live readiness/recommendation authorities; measurement is state-bound via `createSoilTestRecord`.
 
-- **Evidence**: `tools/registry/field-work.ts:912-955` computes `nitrateCredit` when `!replay && resultsAvailable` and applies `creditedKgHa` to `candidate.soil` immediately. `settleSoilTestNitrateCredits:514` is a separate writer. Today the immediate path is unreachable for a newly sampled test (`availableAt` is 1–3 business days ahead) and replay sets `nitrateCredit = null`, so no double-credit is observed — but the writer has no stamp check.
-- **Impact**: any future state with a pre-dated `availableAt` (replay/import/migration) would credit the same test twice: once at request, once at Night.
-- **Exact fix**: remove the `applyNutrientFlux` block from `request_soil_test` and keep only `appliedNitrateCreditKgHa: 0` plus `resultAvailable` in the response; route all credit through `settleSoilTestNitrateCredits`.
-- **Positive regression**: an available test at request time posts no immediate soil change and is credited exactly once at the next Night.
-- **Negative regression**: a replayed request with the same `testId` adds no soil N and no second `nitrateCreditSettlement`.
+## Open findings
 
-## STN-03 — Settlement coupled to strip-trial Night pass [Medium]
+### CLN-01 — High — Overdraft distress fee compounds nightly
 
-- **Evidence**: `settleSoilTestNitrateCredits` is called only from `engine/strip-trials.ts#settleStripTrialsNight:307`; that function returns early when the info-network seam is absent (`:309`), but the credit call precedes the early return, so standard runs are safe today. The coupling is still to a subsystem named for a different mechanic.
-- **Impact**: a future reordering or guard placed ahead of line 307 would silently stop all nitrate credits, with no failure signal.
-- **Exact fix**: invoke `settleSoilTestNitrateCredits(next)` directly in `src/farmbench/engine/finance-system.ts` `createFinanceSystem` night pipeline (before `settleStripTrialsNight`) and remove the call from `strip-trials.ts`.
-- **Positive regression**: with no strip trials present, a completed soil test still settles exactly once at Night.
-- **Negative regression**: disabling strip trials entirely does not change the credit amount or the `nitrateCreditSettlement` stamp.
+source-verified. The overnight distress-fee path can re-apply a fee on each Night tick to the same already-charged balance, so the advertised single fee compounds across days.
 
-## Now-fixed / resolved (no longer reproducing as defects)
+**Fix:** Guard the fee with a state-bound once-per-overdraft-episode marker in `engine/credit.ts` (keyed by the episode/date), reused by the Night caller.
 
-- Measurement authority is state-bound: `createSoilTestRecord` derives composites from `field.soil`; no caller nitrate input exists.
-- Freshness weighting and fail-closed invalidation are live (`soilTestNitrateCredit:476-511`).
-- One-shot settlement with durable stamp and invariant validation is live (`settleSoilTestNitrateCredits`, `assertSoilTestRecord:640`).
-- Observation discloses the credit with a specific enabling tool (`observe.ts:750`).
+**Positive regression:** One fee posts for an overdraft episode; a subsequent Night tick adds no second fee.  
+**Negative regression:** A cleared-and-reopened overdraft charges once for the new episode; no cash mint.
 
-## Non-findings / verified-correct boundaries
+### SM-03 — Medium — Advertised NAV delta does not match `computeNav`
 
-The 30-day half-life applies only under active growth (`field.cropStand !== undefined`), turnaround skips weekends on the no-leap calendar, and `settleSoilTestNitrateCredits` skips non-positive credits. Runtime dispatcher success and economics are **not verifiable** under this source-only audit.
+source-verified. The seam's advertised NAV delta is computed on a different basis than `engine/scoring.ts#computeNav`, so the published figure and the scored bucket can disagree.
+
+**Fix:** Compute the advertised delta from `computeNav` before/after the settlement and publish that figure.
+
+**Positive regression:** The published delta equals the `computeNav` before/after difference.  
+**Negative regression:** A caller-supplied delta is ignored; no bucket is invented.
+
+## Verdict and evidence chain
+
+- **Overall: Partially functional.**
+- **Technical support:** partially supported — the seam's authority, gates, settlement and observation paths are source-present and once-guarded; the cross-cutting CLN-01 distress-fee and SM-03 NAV-delta gaps remain.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/soil.ts#createSoilTestRecord`, `engine/strip-trials.ts#stripTrialAlerts/#stripTrialYearReady`, `engine/crop-zones.ts#zoneStandPlanterParity`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

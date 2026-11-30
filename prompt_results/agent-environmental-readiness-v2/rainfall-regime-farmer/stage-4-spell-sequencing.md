@@ -13,3 +13,7 @@ Pass regime into `wetProbability`, key the cache on `(seed, regime)` and assert 
 
 ## Evidence
 [S] source-verified. Design intent: `lat.md/weather.md#Daily weather` and `lat.md/design-decisions#Determinism first`.
+
+## Renewal (current source)
+
+Stage is now fully functional: `wetStateForDay(seed, day, regime)` (`weather.ts:271,352`) takes the climate regime and `WET_REGIME_PROBABILITY_MULTIPLIER` (`calibrated-weather.ts`) conditions the wet draw, so streaks and `pWetTomorrow` differ by regime. The former "broken under regime" verdict is resolved.

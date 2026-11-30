@@ -22,3 +22,7 @@
 
 - At spray completion, persist `protectedPressure = pressure × (1 - efficacyFactor)` and the completion ordinal on `field.cropQuality`; have `potatoBlightQuality` prefer that protected value, and publish it in `scout_field` (P-01).
 - If variety resistance is in scope, add a `blightResistance` field to the potato variety profile and pass it as a multiplier into `potatoBlightPressure` (P-01).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: agronomy.ts:1094 pressure is live; intervention feedback remains open (Medium-High).

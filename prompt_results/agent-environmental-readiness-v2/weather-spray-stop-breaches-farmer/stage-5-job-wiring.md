@@ -17,3 +17,7 @@ Question: are stops enforced inside the actual spray loop?
 ## How to fix
 
 Add a weather-pause to `engine/scheduler/work-orders.ts` and a `pause_spray`/`resume_spray` tool in `tools/registry/field-work.ts`, reusing the auto-resume rule used by other weather pauses.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Stop/price wiring present in crop-operations.ts:865-870; no change this pass.

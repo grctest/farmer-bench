@@ -13,3 +13,7 @@ Expose a single replant alias that opens the work order and clears the failed st
 
 ## Evidence
 [S] source-verified, [R] runtime-probed. No state mutation performed in this audit.
+
+## Renewal (current source)
+
+Stage is partially functional: drowned stands are settled as failed (`agronomy.ts:1341-1349`) and `plant_field` is replantable on `stage:'failed'` (`registry-work-order-planting.ts:592-593`), but `applyReplantFieldCompletion` (`water-operations.ts:703`) has no production caller (F2), so the playbook's `replant_field` action does not restore a stand.

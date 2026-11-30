@@ -45,3 +45,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/soil-texture-water-physics-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/soil.ts#coverFractionForField`, `src/farmbench/engine/soil.ts#slopePctForField`, `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`.
+- Relevant changed files: `src/farmbench/engine/soil.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/agronomy-field-weather.ts`, `src/farmbench/engine/observe-views.ts`.
+- Resolved since the matching audit: former F1 flat infiltration cap is resolved: production flux now passes `hours: 6`, so texture-limited infiltration reaches live soil water.
+- Remaining high-priority caveat: [Medium] texture-derived observation fields still lack an evidence flag and the published lens remains a generic soil proxy.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/soil-texture-water-physics-farmer/findings-and-fixes.md`.

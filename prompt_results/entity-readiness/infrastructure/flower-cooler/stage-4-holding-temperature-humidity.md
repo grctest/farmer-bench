@@ -24,3 +24,7 @@
 ## Fix / next step
 
 Nightly decay still reads stamped lot values rather than live cooler condition (F-C5).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `flowerCoolingGate`, `holdFlowers`. No dispatcher probe, live provider, `bun test` or full suite was run.

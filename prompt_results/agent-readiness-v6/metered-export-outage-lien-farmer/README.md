@@ -1,5 +1,13 @@
 # Metered-export-outage-lien farmer — agent-readiness v6 audit (first run against current source)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** mostly complete; only cosmetic outage-cause validation remains (M104-01). **Still open:** M104-01 Low. **Resolved since prior audit:** M104-02, M104-03 (both newly resolved); cross-lens lien/guard fixes.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** All five stages are source-supported: metered export ignores caller price/quantity and shares one lien-gated settlement across the canonical tool and alias; the seeded `power_outage` event cuts grid power and auto-opens an incident; a real generator carry burns fuel on outage nights and gates critical chores; lien release requires a posted payoff. Three localized Low gaps remain (verbatim outage cause, a latent asset gate, and array-length notice ids). **Technical support:** near-complete — 3 Low open. **Economic viability:** **Not verifiable** — no authorized fixed-seed run; no claim that export revenue survives the outage profitably.

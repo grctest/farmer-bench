@@ -21,3 +21,7 @@
 - **Settled/durable:** farm reservations mirrored onto slots across refresh.
 - **Repeatable/economical:** contention recomputed each tick.
 - **Finding link:** F109-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F109-01 resolved — `contractorSharePct` now scales published contractor capacity. Current symbols: `shareArenaCapacity` (live caller at `advanced-systems.ts:2053`), `DAILY_RETURN_BPS` (two tables), `competitorQueueBuForDay`. Historical stage analysis above is retained.

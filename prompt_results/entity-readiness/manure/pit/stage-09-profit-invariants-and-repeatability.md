@@ -13,3 +13,7 @@
 **Trace:** register → Night fill/fine → haul/apply → ledger → NAV → year boundary. No profitability figure is claimed from a scripted reference or one seed.
 
 **Findings:** [M-04](../findings-and-fixes.md), [M-05](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — M-05/M-06 hardcoded caps and stale table premise**. Current authority/authorities: `scoring.ts#computeNav`, `no fixed-seed facility margin`. No dispatcher probe, live provider, `bun test` or full suite was run.

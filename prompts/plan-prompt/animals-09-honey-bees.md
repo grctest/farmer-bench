@@ -95,3 +95,13 @@ Keep scope focused on the honey-bee colony and the apiary that holds it. Audit p
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/animals/honey-bees/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement` is live from `src/farmbench/engine/bees.ts`; `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents`, `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L` and `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY` are newly exported water/drought authorities.
+Changed files: `src/farmbench/engine/bees.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/certifications.ts`, `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts`.
+Resolved (verified in current source; do not re-report as open):
+- The "recent source change" in the audit is live: `apiary-gates.ts#splitGate`, monotonic colony ids and `contractBloomSpray` strengthen the seam, and `bees.ts` posts rent-out pollination income.
+- Spray-adjacency drift exposure is now reachable on the apiary path through `driftExposureForPlacement`, so the siting risk is not purely advisory.
+- Certified low-drift buffers now have a published authority in `certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`.
+Remaining caveat: HB-01 (bee chores charge labour without binding a qualified worker) and HB-03 (generic `VALIDATION_ERROR` instead of a dedicated apiary code) are still open. No runtime probe.

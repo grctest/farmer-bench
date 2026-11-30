@@ -21,3 +21,7 @@
 - **Settled/durable:** `note: 'settled'` persists; one settlement per session.
 - **Repeatable/economical:** a second sale needs a new session/lot.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `negotiationRelationshipFactor`, `createNegotiationSession`, `submitNegotiationOffer`, `counterQuoteForRound`. Historical stage analysis above is retained.

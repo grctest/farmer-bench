@@ -34,3 +34,7 @@ None. The previously reported stale-expiry mis-reporting is closed by the author
 ## Evidence class note
 
 All claims **source-verified**; runtime behavior not re-probed. Back: [README.md](README.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `products.ts`, `schemas.ts`, `seed-populations.ts`, `crop-operations.ts`, `fertilizer.ts`, `ledger.ts`. Open finding(s) carried here: `F-03`, `F-06`. No runtime provider or full suite was run.

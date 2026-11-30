@@ -26,3 +26,7 @@ A documented peril's loss is derived from persisted incident/event/asset state, 
 - **Ledger / NAV:** no cash until the claim posts (stage 4).
 - **Source symbols:** `non-crop-insurance.ts#deriveNonCropLossCents:537`, `#resolveNonCropLoss:608`; `registry/insurance.ts:764`, `:1051`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `claimNoticeMet`, `noticedLossDay`, `underwriterInspection` (0 callers), `indemnityCentsFromPolicy`. Historical stage analysis above is retained.

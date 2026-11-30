@@ -15,3 +15,7 @@
 **Now-fixed.** Hand-built `practiceVerified` or `loggedActions` flags cannot mint credits: the tool ignores any such extra key (closed schema) and the engine reads persisted operations-log evidence. The prompt premise of an unwired `verifyEcosystemCreditsFromState` is resolved.
 
 Runtime **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **evidence authority**, the current source is partially functional: `engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState/#ecosystemEvidenceValid/#ecosystemCreditsNavCents`, `engine/certifications.ts#certificationHabitatWorkRecorded`, `tools/registry/advanced-systems.ts`, `engine/scoring.ts#computeNav`. The open item on this stage is EC-01 (No one-enrollment-per-field/season dedupe) EC-02 (No cross-program acre-year stacking gate) EC-03 (Short-term term keeps catalog 10-year permanence). No runtime provider or full test suite was run.

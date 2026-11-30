@@ -19,3 +19,7 @@ The cut changes persisted crop state, but no qualified-crew binding and no per-c
 ## How to fix
 
 Bind the qualified cutter and per-cut hours in `flower_cut` completion so skill/fatigue persist into the next bloom window.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `F-01`, `F-02`. No runtime provider or full suite was run.

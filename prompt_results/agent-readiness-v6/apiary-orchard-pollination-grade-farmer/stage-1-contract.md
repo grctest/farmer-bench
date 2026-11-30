@@ -21,3 +21,7 @@
 - **Settled/durable:** one settlement per contract, recorded with delivery basis.
 - **Repeatable/economical:** second season needs a fresh contract; no free reuse.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `contractBloomSpray`, `rentedHivesForField`, `harvestBlock`, `settledValueFactor`, `computeNav`. Historical stage analysis above is retained.

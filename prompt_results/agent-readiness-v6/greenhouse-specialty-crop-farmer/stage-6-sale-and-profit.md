@@ -20,3 +20,7 @@ Direct and specialty channels enforce standing/certification gates and engine pr
 ## How to fix
 
 Add a seed-1 two-cycle protected driver with positive NAV assertion.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — GRH-01 remains open in current source. Current relevant symbols: `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Historical stage analysis above is retained; no runtime probe was run.

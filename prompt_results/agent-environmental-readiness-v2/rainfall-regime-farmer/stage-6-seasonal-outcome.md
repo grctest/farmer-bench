@@ -13,3 +13,7 @@ Publish a bounded `regimeOutcomeAttribution` on the season summary, derived from
 
 ## Evidence
 [S] source-verified; no golden/reference regeneration performed [A].
+
+## Renewal (current source)
+
+Stage is functional: realized rain reaches soil water via `settleFieldWeatherAndSoil` (`agronomy-field-weather.ts`) and settled yield uses `yieldPotentialPerAcre × cumulativeQuality` with stage-weighted ET deficits (`yield.ts`). The only residual is observability — no `regimeOutcomeAttribution` field attributes the settled difference to regime.

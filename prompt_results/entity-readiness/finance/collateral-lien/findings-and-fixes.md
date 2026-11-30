@@ -1,23 +1,14 @@
-# Findings and fixes — collateral and lien
+# Findings and fixes — Collateral and lien (renewed analysis, 2026-11-30 current-source trace)
 
-Severity: Critical = core-loop blocker/state corruption/mint/harness crash; High = advertised capability dead/materially misleading/exploitable; Medium = partial mechanic/hidden state/material friction; Low = localized schema/doc drift.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Verdict: **Partially functional** (technical partial; economics not evidenced). Re-derived 2026-11-28.
+Verdict: **Partially functional**. Technical support: Canonical alias schema parity fixed; pledge/lien gates widely wired; state-recorded receipts gate stored-lot collateral. Economic result: No entity economics evidence; the `whatIf` readout still publishes a caller-influenced `rateBps`.
 
-| ID | Severity | Class | Status | Summary |
-|---|---|---|---|---|
-| LIEN-01 | Medium | source-verified | **NOW-FIXED** | Canonical pledge/release/lender schemas admit handler-read aliases |
-| LIEN-02 | Low | source-verified | open | `whatIf` lender readout publishes caller-influenced `rateBps` |
-| LIEN-03 | Low (informational) | source-verified | open | Sale-outlet enumeration recounted: 17 guarded calls / 15 files |
-| LIEN-04 | Low | source-verified | open | Alias tool names absent from fallback arg map |
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## Finding detail
+**Current symbols verified in this renewal:** `src/farmbench/engine/lender.ts#hasWarehouseReceipt`, `src/farmbench/engine/lender.ts#eligibleCollateralFromState`.
 
-### LIEN-01 — NOW-FIXED: canonical alias schema parity
-The prior finding claimed the fallback map lacked handler-read aliases on `pledge_collateral`/`release_lien`/`get_lender_status`. Current source disproves this: `input-schema-fallbacks.ts:226-254` spreads `...raw.tools` (the committed JSON), whose entries for all three canonical tools include `loanId`/`loan_id`, `rating`, `guaranteePct`, `collateralId` and the deadline labels. **source-verified. Remove as resolved.**
-- Exact fix: none required for canonical tools.
-- Positive regression: exported schemas contain their handler-read aliases.
-- Negative regression: an unknown key such as `forgedRate` remains rejected.
+## Open findings
 
 ### LIEN-02 — `whatIf` lender readout publishes caller-influenced `rateBps`
 `tools/registry/finance.ts:1096-1102` lets a caller set `rating` under `whatIf`; `:1219` publishes top-level `rateBps = creditRateBps('operating_line', rating, DEFAULT_PRIME_PCT)` with only `whatIf:true` (`:1173`) to distinguish it. Persisted fields (`:1156-1163`) mitigate but do not remove the ambiguity. **source-verified.**
@@ -37,8 +28,19 @@ Current grep yields **17** `lienSaleGuard(` call sites across 15 files (definiti
 - Positive regression: dispatch `record_collateral_pledge {collateral_id, loan_id}` and assert the pledge marker is recorded.
 - Negative regression: an unknown key is still rejected with `VALIDATION_ERROR`.
 
-## Now-fixed / resolved items (verified against current source)
+
+## Resolved since the prior audit
+
 **LIEN-01** is resolved: canonical tools now admit their handler-read aliases. LIEN-02/03/04 reproduce (LIEN-03 recounted).
+
+
+- **Resolved:** LIEN-01 — canonical `pledge_collateral`/`release_lien`/`get_lender_status` schemas admit their handler aliases. Evidence: **source-verified**.
+- **Resolved:** `lender.ts#hasWarehouseReceipt` and `#warehouseReceiptKey` now gate stored-lot collateral. Evidence: **source-verified**.
+- **LIEN-01 — RESOLVED since the prior audit:** closed by current source symbols `src/farmbench/engine/lender.ts#hasWarehouseReceipt`, `src/farmbench/engine/lender.ts#eligibleCollateralFromState`; the prior open claim no longer reproduces. Evidence: **source-verified**.
 
 ## Verified present (no finding)
 Published covenant constants/thresholds/check day, shared guard code, idempotent pledge, payoff-gated release, 17 guarded outlets, balanced ledger and NAV — all **source-verified**.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: LIEN-02 whatIf `rateBps`; LIEN-04 alias tool names lack fallback keys; LIEN-03 sale-outlet note informational. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

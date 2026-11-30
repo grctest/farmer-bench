@@ -31,3 +31,7 @@ Align status with the settlement weather authority (M1).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Heat maths is live (safety-system.ts#heatInjuryFactor); status/settlement weather source split (Medium) remains open.

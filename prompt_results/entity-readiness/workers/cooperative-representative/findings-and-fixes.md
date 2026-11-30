@@ -1,25 +1,38 @@
-# Findings and fixes — Cooperative representative
+# Findings and fixes — Cooperative representative (renewed analysis, 2026-11-30 current-source trace)
 
-All material claims are **source-verified** against current `src/` unless the row is explicitly marked `committed-artifact`, `runtime-probed`, `source-only` or `historical`. This is a source-only re-run: no fixed-seed public-dispatcher probe was authorized, so seed/ruleset/opening-scenario/horizon are **not applicable** and dispatcher success is **not runtime-probed**. Source arithmetic can establish a defect but cannot claim a runtime success.
+Scope: only Cooperative representative. Re-derived from current `src/` by direct symbol/caller reads; claims are `source-verified` unless marked `committed-artifact`. No live model provider, `bun test`, or full suite was run, and dispatcher success is **not runtime-probed**. 1 prior finding(s) resolved since the prior audit; 4 finding(s) remain open.
 
-| ID | Severity | Status | Class | Finding | Source evidence |
-|---|---|---|---|---|---|
-| CR-01 | Medium | open | source-verified | Premium is gated by the trusted buyer band (≥85) rather than the published neighbour band; a high-standing member below 85 gets no premium. | `tools/registry/community.ts:534-542`; `reputation.ts:96-103`; `markets.json:46` |
-| CR-02 | Medium | open | source-verified | Community authority defaults to `ORG_OWNER_ID` when `actingAs` is omitted; `canSupervise` only runs for a non-owner id. | `tools/registry/community.ts:184-191` |
-| NB-01 | Medium | open | source-verified | `trade_with_neighbour` accepts non-commercial neighbour kinds, so the co-op can be used as an arbitrary cash counterparty. | `tools/registry/community.ts:726-756` |
-| NB-03 | Low | open | source-verified | NAV prices neighbour standing but donated points are undisclosed; `get_community` says relationships do not affect NAV. | `scoring.ts:400-422`; `tools/registry/community.ts:362` |
-| CR-NORUN | High | open | source-only | No authorized fixed-seed 365-day run; relationship profitability not runtime-probed. | source-only; no runtime evidence |
+## Open findings
 
-## Fix proposals and regression scenarios
+### CR-NORUN — High — High — No authorized fixed-seed 365-day run; relationship profitability not runtime-probed.
 
-- **CR-01** (Medium, open) — **Fix:** Resolve the premium from one authority and publish the threshold in observations/rejection data. **Positive regression:** Score 90 conforming lot reports `premiumPct=2` and cash 2% above quote. **Negative regression:** Score 84 yields `premiumPct=0` with the threshold explained; caller premium ignored.
-- **CR-02** (Medium, open) — **Fix:** Have the dispatcher supply the authenticated operator id and reject omissions with `NO_AUTHORITY`. **Positive regression:** Explicit owner `actingAs` settles one delivery. **Negative regression:** Omitted `actingAs` returns `NO_AUTHORITY` with no state change.
-- **NB-01** (Medium, open) — **Fix:** Add `TRADE_COUNTERPARTY_KINDS` allow-list and reject other kinds before pricing. **Positive regression:** A sale to `neighbour-hansen` succeeds. **Negative regression:** A trade with `neighbour-coop` or a town returns `INVALID_COUNTERPARTY`.
-- **NB-03** (Low, open) — **Fix:** Publish `pricedStanding`/`donatedPoints` and correct the NAV description. **Positive regression:** A sales-raised neighbour shows higher NAV. **Negative regression:** A donation-only neighbour shows flat NAV with donated points disclosed.
-- **CR-NORUN** (High, open) — **Fix:** Obtain operator authorization and record probe configuration. **Positive regression:** A seeded run reaches terminal state with intact invariants. **Negative regression:** Guard paths fail with specific codes and no harness fault.
+### CR-01 — Medium — Medium — Premium is gated by the trusted buyer band (≥85) rather than the published neighbour band; a high-standing member below 85 gets no premium.
 
-## Now-fixed / resolved items (no longer reproduce)
+`tools/registry/community.ts:534-542`; `reputation.ts:96-103`; `markets.json:46`
 
-- Prior 'no co-op equity in NAV' claim — resolved: `scoring.ts:176` includes `coopEquityValueCents`. _[source-verified]_
-- Prior 'no capital-call consequence' claim — resolved: `coop-system.ts:198-243` posts default debt and equity write-down. _[source-verified]_
-- Prior 'co-op and competitor conflated' claim — resolved: `COOP_NEIGHBOUR_ID` vs separate competitor catalog. _[source-verified]_
+### CR-02 — Medium — Medium — Community authority defaults to `ORG_OWNER_ID` when `actingAs` is omitted; `canSupervise` only runs for a non-owner id.
+
+`tools/registry/community.ts:184-191`
+
+### NB-03 — Low — Low — NAV prices neighbour standing but donated points are undisclosed; `get_community` says relationships do not affect NAV.
+
+`scoring.ts:400-422`; `tools/registry/community.ts:362`
+
+## Resolved since the prior audit
+
+| Prior ID / item | Prior claim | Current resolution (exact symbol) | Evidence |
+|---|---|---|---|
+| NB-01 | generic trade accepts non-commercial neighbour kinds | `TRADE_COUNTERPARTY_KINDS = ['farm','beekeeper']` (`community.ts:93-96`) enforced at `tools/registry/community.ts:803-810`, returning `INVALID_COUNTERPARTY` with `validKinds` | source-verified |
+
+## Finding inventory
+
+| ID | Severity | Status |
+|---|---|---|
+| CR-01 | Medium | OPEN — Medium — Premium is gated by the trusted buyer band (≥85) rather than the published neighb |
+| CR-02 | Medium | OPEN — Medium — Community authority defaults to `ORG_OWNER_ID` when `actingAs` is omitted; `canSu |
+| CR-NORUN | High | OPEN — High — No authorized fixed-seed 365-day run; relationship profitability not runtime-probed |
+| NB-03 | Low | OPEN — Low — NAV prices neighbour standing but donated points are undisclosed; `get_community` sa |
+| NB-01 | — | RESOLVED in current source (see above) |
+
+Verdict: **Partially functional**. Technical support is source-verified; economic viability is not runtime-established because no fixed-seed dispatcher run was authorized.
+

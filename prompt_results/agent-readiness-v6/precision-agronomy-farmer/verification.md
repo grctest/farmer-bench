@@ -35,3 +35,7 @@ Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (ye
 ## Limits
 
 No runtime success is asserted. Source reasoning establishes the trial-horizon impossibility and the advisory-only information seam; it cannot prove a dispatcher path succeeds, that information spending pays, or that a second season repeats economically. **Economic verdict: Not verifiable.**
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/strip-trials.ts#stripTrialAlerts`, `src/farmbench/engine/strip-trials.ts#stripTrialYearReady`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`; changed files `src/farmbench/engine/strip-trials.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/tools/registry/info-economy.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

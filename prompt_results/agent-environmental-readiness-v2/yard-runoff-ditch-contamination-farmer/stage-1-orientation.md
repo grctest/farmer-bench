@@ -12,3 +12,7 @@ There is no yard readout that discloses containment state, ditch proximity and t
 ## Verdict
 
 **Partial.** The agent can learn recent rain from forecast/microclimate tools, but cannot read whether the yard is contained or how close the ditch is before committing to an uncontained layout — the enabling information for stage 2 is missing (Y-F2).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: No yard-status readout for containment/ditch/rain (Medium). Open lens-level caveats: Medium No enabling yard-status readout for containment/ditch distance/last rain (see findings-and-fixes.md).

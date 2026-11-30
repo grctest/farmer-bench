@@ -1,10 +1,10 @@
-# thermal-index early-warning farmer — audit index (re-run)
+# thermal-index early-warning farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 **Lens:** THI and wind-chill indices should flag dangerous herd conditions before losses land, and reach the agent in time.
 
-**Verdict:** Indices are live, exported and consumed by tick and observation; the 'no live caller' hypothesis is again false. 3 open findings (1 medium, 2 low) about enabling tools and delivery; two prior items resolved including the two-heat-danger payload issue.
+**Verdict:** Renewed 2026-11-30: the 'no live caller' hypothesis remains false, the two-danger payload issue is resolved and the thermal counterfactual is present. **3 findings remain (1 Medium, 2 Low)**: danger rows without enabling tools, duplicated projections, observation-only delivery.
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
+Renewed 2026-11-30 by current-source trace. Findings were re-checked against current `src/` and only those still reproducing are listed as open; closed items are recorded in `findings-and-fixes.md`.
 
 ## Evidence legend
 
@@ -12,7 +12,7 @@ Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliv
 - `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
 - `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this renewal.
 
 ## Stage map
 

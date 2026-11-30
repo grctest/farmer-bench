@@ -9,6 +9,7 @@ import {
   apiaryGeographyFromLandscape,
   BLOOM_CROPS,
   buyerStanding,
+  buyerStandingPriceMultiplier,
   extractionLabour,
   forageIndex,
   geographyForageFactor,
@@ -1295,8 +1296,12 @@ export function manageBeesGrade(
     code: 'OK',
     data: {
       grades,
+      gradeSource: 'state',
       ...(rejectedCallerGradeArgs.length > 0
-        ? { rejectedCallerGradeArgs }
+        ? {
+            rejectedCallerGradeArgs,
+            ignoredArgs: rejectedCallerGradeArgs,
+          }
         : {}),
       source: 'hive health and care records (state-derived)',
     },
@@ -1543,7 +1548,7 @@ export function manageBeesForage(
 export function manageBeesStanding(
   state: FarmState,
   input: Record<string, unknown>,
-  _context?: ToolInvocationContext,
+  context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const derived = derivedApiaryBuyerStanding(state);
   const counters = {
@@ -1600,15 +1605,28 @@ export function manageBeesStanding(
         },
       }))
     : state.apiary;
+  const honeyProduct = context?.catalog?.products.products.find(
+    (candidate) => candidate.id === 'honey_extracted',
+  );
+  const baseQuoteCents =
+    honeyProduct?.base_price.unit === 'lb'
+      ? honeyProduct.base_price.amount_cents
+      : 0;
+  const standingAdjustedQuoteCents = Math.round(
+    baseQuoteCents *
+      buyerStandingPriceMultiplier(effective.band, effective.premiumPct),
+  );
   return {
     state: { ...state, apiary },
     code: 'OK',
     data: {
       ...effective,
+      standingAdjustedQuoteCents,
       ...(hasOverrides ? { advisory: overrides } : {}),
       ...(rejectedStandingArgs.length > 0
         ? {
             rejectedCallerStandingArgs: rejectedStandingArgs,
+            ignoredArgs: rejectedStandingArgs,
             note: 'caller counters are untrusted for pricing; the sale re-derives standing from state',
           }
         : {}),

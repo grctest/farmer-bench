@@ -1,15 +1,18 @@
-# Findings and fixes — Supplier-standing shock-hedger farmer
+# Findings and fixes — the supplier-standing shock-hedger farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived from current source at commit `b170effb` (2026-11-28). No earlier v6 folder existed for this persona; there are no prior finding IDs to re-status. Regression scenarios are **proposed, not executed**. Evidence is **source-verified** unless labelled otherwise.
+Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. Regression scenarios are proposed, not executed. No fix was applied.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| SUP-01 | Medium | 4 (quote/readout) | `inputMarketQuote` computes `available` from `supplierOrderFill({ quantity: capUnits })` — `availabilityPct` defaults to 100 and no `stockUnits` is passed — while `placeInputOrder` applies `inputAvailability(orderStock, quantity, reputationScore/100)` (0.8 + 0.2 × score) and the persisted stock cap. At neutral standing the quote advertises 100% of the category cap but the order fills only 90%; with a persisted stock position the gap widens. | src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote:80-88; src/farmbench/engine/input-market.ts#inputAvailability:158, :624-632; src/farmbench/engine/reputation.ts#getInputSupplierReputationScore:315 | source-verified | In `inputMarketQuote`, pass `stockUnits: state.extendedSystems?.inputMarket?.stock` and `availabilityPct: getInputSupplierReputationScore(state, supplier?.id)` to `supplierOrderFill`, mirroring `placeInputOrder`, so the published `available` equals the order-path fillable quantity. | With neutral standing (50) and no persisted stock, assert quote `available === Math.floor(cap × 0.9)` and that `order_input` fills exactly that quantity. | With high standing (100) and a tight persisted stock, assert quote `available` equals the stock-capped, standing-scaled fillable amount, never the uncapped category cap. |
+## Resolved since the prior audit
 
-## Re-statused claims
+- **None.** No prior folder; `rationedSupplyQuantity`, `supplyShockPriceMultiplier`, `withSupplierSettlementStanding`, `getInputSupplierReputationScore`, hold/clear tools and shock expiry were re-opened; standard-run shocks enabled via `runConfig.shockFrequencyMultiplier`.
 
-- No prior v6 deliverables existed for this persona; no claim removed as resolved. `rationedSupplyQuantity`, `supplyShockPriceMultiplier`, `withSupplierSettlementStanding`, `getInputSupplierReputationScore`, hold/clear tools and shock expiry were re-opened directly.
+## Still open
 
-## Now-fixed items
+### SUP-01 — Medium — quote advertises uncapped 100% fill
 
-- None established in this run.
+**source-verified.** `inputMarketQuote` (`tools/registry/market-input-quote.ts:80-88`) computes `available` from `supplierOrderFill({ quantity: capUnits })` with `availabilityPct` defaulting to 100 and no `stockUnits`, while `placeInputOrder` applies `inputAvailability(orderStock, quantity, reputationScore/100)` (0.8 + 0.2 × score) and the persisted stock cap (`engine/input-market.ts:624-632`). At neutral standing the quote advertises 100% of the category cap but the order fills ~90%.
+
+**Fix (exact symbol):** in `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote`, pass `stockUnits` and `availabilityPct: getInputSupplierReputationScore(...)` to `supplierOrderFill`, mirroring `placeInputOrder`.
+
+**Positive regression:** neutral standing and no stock; assert quote `available === Math.floor(cap × 0.9)` and that `order_input` fills exactly that; **Negative regression:** high standing with tight persisted stock; assert quote equals the stock-capped, standing-scaled amount, never the uncapped cap.
+

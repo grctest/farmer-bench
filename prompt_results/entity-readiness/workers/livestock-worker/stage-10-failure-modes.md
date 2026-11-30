@@ -35,3 +35,7 @@ LW-03 (Medium), LW-06 (High, probe). See `findings-and-fixes.md`.
 - Positive: missed duty stays queued and is reassigned; stale bedding raises welfare penalty.
 - Negative: sub-skill specialty assignment and night overload reject without cash mint.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `LW-03`, `LW-06`. No runtime provider or full suite was run.

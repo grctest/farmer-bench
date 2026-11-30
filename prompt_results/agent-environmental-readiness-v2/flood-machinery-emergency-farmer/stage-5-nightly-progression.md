@@ -18,3 +18,7 @@ Post per-night losses with a bounded cap, or rename the field to `oneShotLossCen
 ## Evidence
 
 [S] `src/farmbench/engine/emergency-response.ts:42,451-505`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **One-shot loss (`F-03`)** against current source: stage 'Nightly progression'. Governing symbols re-verified in `src/`: `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `compoundLossFactor`, `REPLANT_SEED_UNITS`. Leading caveat: [High] the 1-day condition proxy lens, one-shot incident loss and one-night flood protection remain.

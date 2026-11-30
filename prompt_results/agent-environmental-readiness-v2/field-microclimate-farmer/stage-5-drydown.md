@@ -18,3 +18,7 @@
 ## How to fix
 
 - Cite `harvest-moisture.ts` in the prompt/doc set; if `drying.ts` is meant to be the single authority, add a `drydownRatePctPerDay` parameter and have `harvest-moisture.ts` delegate to it. Pass the resolved profile rate in harvest settlement with explicit override precedence.
+
+## Renewal (current source)
+
+Stage is functionally complete: `crop-completion-harvest.ts:478-487` now uses `resolvedProfile.drydownRatePctPerDay` when no explicit seam exists, resolving M2, and `harvest-moisture.ts` is the real drydown driver. The only residual is the prompt's citation of `drying.ts#aerationEquilibriumMoisturePct` (F4).

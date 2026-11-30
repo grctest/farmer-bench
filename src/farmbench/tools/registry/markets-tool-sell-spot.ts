@@ -579,6 +579,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                   settledValueFactor: (
                     lot as { settledValueFactor?: number | null }
                   ).settledValueFactor,
+                  stateDerivedValueFactor: true,
                 }
               : {}),
             ...(typeof (lot as { qualityIndex?: unknown } | undefined)

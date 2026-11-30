@@ -135,6 +135,13 @@ export function activeSubscriptions(
   );
 }
 
+export function pruneExpiredSubscriptions(
+  subscriptions: readonly ActiveSubscription[] | undefined,
+  current: InfoDate,
+): readonly ActiveSubscription[] {
+  return activeSubscriptions(subscriptions, current);
+}
+
 /** Whether an identical subscription is already active. */
 export function hasActiveSubscription(
   subscriptions: readonly ActiveSubscription[] | undefined,

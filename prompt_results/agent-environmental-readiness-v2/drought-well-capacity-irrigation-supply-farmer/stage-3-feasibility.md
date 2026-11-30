@@ -31,3 +31,7 @@ Add enabling tool and event-expiry disclosure (M2).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: checkIrrigationFeasibility (:360) refuses over-capacity passes; enabling tool missing (Medium). Open lens-level caveats: Medium WELL_CAPACITY_EXCEEDED refusal carries no enabling tool (see findings-and-fixes.md).

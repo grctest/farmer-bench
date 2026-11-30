@@ -24,3 +24,7 @@
 ## Fix / next step
 
 Disclose `outletControl`/`outletBlocked`/retention in `get_drainage_status`; remove the redundant second write.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `outletBlocked`. No dispatcher probe, live provider, `bun test` or full suite was run.

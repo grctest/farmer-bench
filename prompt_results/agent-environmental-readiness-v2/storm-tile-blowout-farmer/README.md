@@ -1,8 +1,8 @@
-# Storm-tile-blowout farmer — agentic readiness audit (v2, current-source re-run)
+# Storm-tile-blowout farmer — agentic readiness audit (renewed analysis, 2026-11-30 current-source trace)
 
 ## Verdict
 
-**The core drainage-resilience loop is live; one previously reported gap is now resolved and four remain.** Storm-conditioned blowout probability is real (runtime-probed dry 0.0219 vs storm 0.1232), a blowout throttles effective drainage ~10×, the nightly agronomy loop emits a `TILE_BLOWOUT` notice and queues a `repair_tile` order, and the tool restores capacity at a posted cost. Sediment loss now **settles** through the nightly soil-fertility debit (`agronomy.ts:991-1021`) — previously reported as unpriced, now resolved. Remaining gaps: the committed profit lens still prices soil N/P/K, a direct repair can charge twice, blowout clears the outlet setting and repair never restores `waterwayCondition`, and the nightly roll ignores tile age / repeats identical rolls on multiple ticks.
+**Renewed 2026-11-30: sediment loss is resolved — settlement consumes conveyance-aware loss and debits soil. 4 findings remain (1 High, 1 Medium-High, 1 Medium, 1 Low): soil-fertility lens, double-charge repair, unrestored waterway/outlet, age-blind repeated nightly roll.**
 
 Evidence labels: **source-verified** (direct reads of current `src/` and `lat.md`), **runtime-probed** (read-only Node TS-strip calls this pass), **committed-artifact** (lens registrations / reference JSON). No live provider; nothing outside the 8 assigned folders modified.
 

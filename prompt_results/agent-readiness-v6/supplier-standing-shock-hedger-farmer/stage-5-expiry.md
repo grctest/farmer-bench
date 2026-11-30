@@ -26,3 +26,7 @@ Expired shocks stop taxing quotes and orders via active-record filtering, and th
 - **Ledger / NAV:** expired shock produces no further price/quantity effect.
 - **Source symbols:** `supply-shocks.ts#expireSupplyShocks:96`, `#advanceSupplyShocks:257`, `#activeRationingShock:147`; `market-system.ts:210`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `inputMarketQuote`, `placeInputOrder`, `inputAvailability`, `getInputSupplierReputationScore`, `shockFrequencyMultiplier`. Historical stage analysis above is retained.

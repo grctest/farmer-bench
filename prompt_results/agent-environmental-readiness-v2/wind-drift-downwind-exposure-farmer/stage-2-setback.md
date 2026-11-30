@@ -17,3 +17,7 @@ Drift setback distance must scale from wind speed and direction, not a fixed lab
 ## How to fix
 
 One canonical threshold in one unit, converted at the boundary; publish the applied setback in observation.
+
+## Renewal (current source)
+
+Stage is fully functional: `driftSetbackDistanceM` (`weather.ts:1387-1398`) is wind-scaled and used by settlement (`crop-interventions.ts:265-271`), and `MPH_PER_MS`/`windMphFromMs` (`application-constraints.ts`) resolve the former unit mismatch. W-06 is resolved.

@@ -16,3 +16,7 @@ Capital/energy/irrigation/pollination/labor/cooling costs and premium revenue al
 **Trace:** repeated cycle → ledger + NAV → Night/year settlement → invariants. Technical support **partial** (AUD-02 open). Economic payback **not verifiable** from source and reported separately.
 
 **Verdict: partial (technical); economic verdict not verifiable.**
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `CROP_POLLINATION`, `requiredHivesPerAcre`, `canonicalPollinationFactor`, `bloomSprayHiveRisk`, `contractBloomSpray`. Historical stage analysis above is retained.

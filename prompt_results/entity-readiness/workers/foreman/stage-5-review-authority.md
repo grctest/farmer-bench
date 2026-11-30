@@ -35,3 +35,7 @@ FOR-01 (Medium). See `findings-and-fixes.md`.
 - Positive: foreman with policy 0.7 and score 0.8 verifies a normal delegated task.
 - Negative: same foreman gets `NOT_TASK_MANAGER` on a failed critical task; no policy gives `FOREMAN_NOT_AUTHORISED`.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

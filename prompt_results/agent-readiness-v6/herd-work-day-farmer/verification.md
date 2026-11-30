@@ -29,3 +29,7 @@ No fixed-seed public-dispatcher probe was executed (no operator authorization), 
 ## Source drift since the prior deliverable
 
 Re-read 2026-11-29. Changed since prior deliverable: engine/labor-system.ts (15:41), tools/registry/observe.ts (15:19), engine/livestock-depth.ts (18:21), engine/observe.ts (17:21), engine/observe-alerts.ts (17:09). No changed file removed HW-01/02/03; HW-04/05 remain resolved.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`; changed files `src/farmbench/engine/herd-work.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/livestock-sale-gate.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

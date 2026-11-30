@@ -74,3 +74,13 @@ Keep scope on the single `vole` pressure and its controls. Audit crops and tools
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/wildlife/vole/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/community.ts#neighbourWithinDriftDistance`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/emergency-response.ts#MAX_UNMITIGATED_LOSSES`, `src/farmbench/engine/events.ts#activeHazardCount`.
+Changed files: `src/farmbench/engine/community.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/observe-alerts.ts`.
+Resolved in current source (do not re-report as open):
+- WLD-*-09/05 are resolved: `install_wildlife_control` declares the `advisoryOnly` boolean and passes `requireEconomicPayback` true by default.
+- WLD-*-03/04 are resolved: `economicThresholdForSpecies` is the single authority and `wildlifeTreatmentDecision` reports acre-scaled totals.
+- WLD-*-08 is resolved: an all-zero scout on an unseamed field returns unchanged state.
+Remaining caveat: all prior WLD-vole findings were resolved in the matching audit; only the verdict-level economic-viability limitation remains (no authorized dispatcher probe).

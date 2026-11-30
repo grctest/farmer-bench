@@ -21,3 +21,7 @@
 - **Settled/durable:** rolling slots survive the crop-year boundary via modulo-365 ids.
 - **Repeatable/economical:** deterministic under replay; no harness fault source-identified.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `shareArenaCapacity` (live caller at `advanced-systems.ts:2053`), `DAILY_RETURN_BPS` (two tables), `competitorQueueBuForDay`. Historical stage analysis above is retained.

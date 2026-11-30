@@ -1,10 +1,10 @@
-# weather-fly-lameness farmer — audit index (re-run)
+# weather-fly-lameness farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 **Lens:** Hot months drive fly-strike and wet months drive footbath/lameness pressure; shearing gives heat and fly relief.
 
-**Verdict:** Husbandry penalties and shear relief are live, but a footbath can silently opt a herd into the full parasite programme, unmanaged fly-strike is sheep-only, hygiene does not touch lameness, and no lameness risk is observed. 4 open findings (1 high, 3 medium); three prior items resolved.
+**Verdict:** Renewed 2026-11-30: SHEAR_HEAT_RELIEF_MONTHS, `bcsTrend` and the husbandry counterfactual are resolved. **4 findings remain (1 High, 3 Medium)**: footbath opts into the parasite programme, sheep-only fly strike, hygiene does not cut lameness, no lameness risk observed.
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
+Renewed 2026-11-30 by current-source trace. Findings were re-checked against current `src/` and only those still reproducing are listed as open; closed items are recorded in `findings-and-fixes.md`.
 
 ## Evidence legend
 
@@ -12,7 +12,7 @@ Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliv
 - `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
 - `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this renewal.
 
 ## Stage map
 

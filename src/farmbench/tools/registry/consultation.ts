@@ -231,6 +231,7 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
                   contractReview: request.contractReview ?? null,
                   requestKey: request.requestKey ?? null,
                   deliverable: request.deliverable ?? null,
+                  taxDeliverables: request.taxDeliverables ?? [],
                   secondOpinion: request.secondOpinion ?? null,
                 })),
               },

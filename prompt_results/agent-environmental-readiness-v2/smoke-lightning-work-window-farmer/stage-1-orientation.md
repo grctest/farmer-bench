@@ -21,3 +21,7 @@
 ## How to fix
 
 - Return full alert objects from the work-window tool; add the tool to the catalog doc; thread the session seed into `buildObservation` in `play.ts:67`.
+
+## Renewal (current source)
+
+Stage is functional but low-detail: `assessWorkWindow` and `workWindowAlerts` are live and consumed by `buildObservation`, but the dedicated tool returns only alert ids and the human-play briefing is seedless (F5).

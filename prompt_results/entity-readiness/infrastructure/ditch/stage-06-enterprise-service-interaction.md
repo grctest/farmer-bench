@@ -27,3 +27,7 @@ Verdict: **Partially functional** (drainage derate live only for tiled fields). 
 ## Finding
 
 DIT-07 (Medium, open): a failed ditch on an untiled field has no persisted service consequence. Per the prompt, this absence is recorded rather than assumed away. The power-continuity bucket `extendedSystems.power.availabilityFactor` is documented as having no producer and is **not** credited here.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `infrastructure-service.ts#fieldInfrastructureServiceFactor`, `applyInfrastructureServiceDerates`. No dispatcher probe, live provider, `bun test` or full suite was run.

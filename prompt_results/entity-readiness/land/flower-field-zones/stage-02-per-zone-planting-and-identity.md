@@ -13,3 +13,7 @@
 **Trace:** `TOOL_REGISTRY` → zone-scoped plant work order → `applyZoneDECommit` (plant) → `plantZone` → `writeZones` → `FieldState.zones[].cropStand`. `priorHistory` is forwarded to `plantZone` from `zone.priorCropHistory` (`:256-258,300-302`).
 
 **Findings:** [F-08](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `catalog/data/parcels.json`, `tools/registry/land-auctions.ts#get_land_auctions`. No dispatcher probe, live provider, `bun test` or full suite was run.

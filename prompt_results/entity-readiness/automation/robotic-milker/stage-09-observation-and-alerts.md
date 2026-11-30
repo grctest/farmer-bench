@@ -21,3 +21,7 @@ Verified current: `get_automation_status`, `get_power_status` and `buildObservat
 
 - RM-05 (Medium): the "test-only callers" claim is refuted — doc correction only.
 - Now-fixed: no phantom test-only count.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 9 — Observation and alerts (robotic milker, rerun3)** is **mostly functional** against current source. Live symbols for this path include `AUTOMATION_RULE_KINDS`, `set_automation`, `runNightAutomations`, `assetForRule`, `useAutomationAsset`, `automation-effects.ts#autoMilking`, `dairy-operations.ts#milkAndBlock`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`. Fully functional now: asset helpers have live status/observation callers (RM-05 resolved). Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

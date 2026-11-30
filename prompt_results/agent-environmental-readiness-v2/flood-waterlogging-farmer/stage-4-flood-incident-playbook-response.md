@@ -13,3 +13,7 @@ Add a `replant_field` work-order alias gated on `stage:'failed'` or document the
 
 ## Evidence
 [S] source-verified, [R] runtime-probed (tool inventory). `lat.md/environmental-systems#Environmental readiness integration` is the design basis.
+
+## Renewal (current source)
+
+Stage is functional for asset protection: `INCIDENT_PLAYBOOKS.flood` and `respond_to_incident` post real costs and set `floodSafe`/`floodProtected` (`emergency-response.ts:176-192`). Stand restoration still needs the ordinary plant work order; the dedicated replant mutation gap is F2.

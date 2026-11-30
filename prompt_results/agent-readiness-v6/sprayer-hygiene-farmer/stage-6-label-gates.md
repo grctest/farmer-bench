@@ -17,3 +17,7 @@
 ## Complete trace
 
 Label/resistance authority is `CROP_PROTECTION_LABELS`, `stageAllowed`, `bufferMet`, `reiUntilTickFromHours`, `resistanceFactorAfterSpray`; only current blocking reasons refuse (`BLOCKING_LABEL_REASONS`/`isBlockingLabelReason`). Caller underlying economics are ignored. No new finding at this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L`, `src/farmbench/engine/sprayer-hygiene.ts#STORAGE_EFFICACY_HALF_LIFE_DAYS`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`. Historical stage analysis above is retained; no runtime probe was run.

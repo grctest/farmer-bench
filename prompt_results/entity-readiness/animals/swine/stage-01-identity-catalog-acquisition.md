@@ -25,3 +25,7 @@ Verified current: `swine` is a distinct catalog species at 30000¢/head with a 0
 
 - SW-02 (Medium): `swine_finish`/`pig`/`hog` collapse to `swine`; one growth track, no distinct nursery/sow species.
 - Now-fixed: 114-day gestation agreement; `swine` distinct in `ANIMAL_IDS`.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 1 — Identity, catalog and acquisition (swine, rerun3)** is **fully functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `canonicalSpeciesId`, `buyLivestock`, `SPECIES_RATIONS`, `BREEDING_WINDOWS`, `livestock-reportable.ts#orderStandstill`, `livestock-sale-gate.ts#livestockSaleGate`, `cullClassForHerd`, `buildObservation`, `runTick`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

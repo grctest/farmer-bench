@@ -25,3 +25,7 @@
 ## Fix / next step
 
 No fix required; the prompt's "advisory-only" risk does not reproduce.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `farm-security.ts#theftDeterrenceFactor`, `finance/transfers-night.ts#theftNight`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -85,3 +85,13 @@ Keep scope on the single `auto_scraper` asset and the rule it serves. Audit herd
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/automation/auto-scraper/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` and `src/farmbench/engine/automation-assets.ts#automationAssetConditionAlerts` are exported and live; `src/farmbench/tools/input-schema-fallbacks.ts` now carries automation handler keys including `generatedKwh`.
+Changed files: `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation-effects.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/tools/registry/operations.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`.
+Resolved (verified in current source; do not re-report as open):
+- A-F2 (Medium, worn-out alert told the agent to buy a replacement) is resolved: both alert kinds now name `service_automation`.
+- A-F1 (empty/partial provider schema) is resolved by generated closed schemas plus fallback keys; A-F3 (no cash resale) is resolved by the live `sellAutomationAsset` handler.
+- `autoScraping` multiplies persisted herd manure by 0.6 on the live Night path; annual maintenance and still-required labour post once/nightly.
+Remaining caveat: no High or Critical finding remains verified open for this entity. Unbound assets record `no_enabled_rule` rather than executing; no runtime probe was performed.

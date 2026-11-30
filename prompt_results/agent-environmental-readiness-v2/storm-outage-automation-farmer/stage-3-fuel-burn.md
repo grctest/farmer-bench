@@ -19,3 +19,7 @@ Emit a distinct exhaustion notice with `enablingTool: 'refuel_generator'` in the
 ## Evidence
 
 [S] `src/farmbench/engine/power-system.ts:124,232-281`, `lat.md/land-water.md#Farm utilities`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Fuel burn'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_FUEL_L`, `GENERATOR_REGISTRATION_KW`, `sellAutomationAsset`. Leading caveat: [High] the profit lens is a 1-day power proxy and repeated `report_grid_outage` can silently extend an outage.

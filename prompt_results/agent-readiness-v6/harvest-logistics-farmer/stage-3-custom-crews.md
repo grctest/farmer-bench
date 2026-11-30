@@ -17,3 +17,7 @@
 ## Complete trace
 
 `bookCustomCrew` writes a priced non-overlapping window and posts cash; the gate at `registry-work-order-harvest.ts:491` returns `QUEUED/HAND_HARVEST_CREW_REQUIRED` when no crew covers the hand-harvest day. Machine-harvest bookings stay advisory-only (residual). **V33-02 FIXED** re-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`. Historical stage analysis above is retained; no runtime probe was run.

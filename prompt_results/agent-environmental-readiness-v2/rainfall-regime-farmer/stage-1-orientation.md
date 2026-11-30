@@ -13,3 +13,7 @@ Rewrite the `get_climate` description; add the consolidated `get_weather_regime_
 
 ## Evidence
 [S] source-verified, [R] runtime-probed. Design basis: `lat.md/weather.md#Daily weather`, `lat.md/weather.md#Climate regimes`.
+
+## Renewal (current source)
+
+Stage is functional: `observe-views.ts:1233-1241` publishes `dailyAnchorGapMm`/`seasonAnchorGapMm`/`solarAnchorGapMj` and `get_climate`/`get_field_status` are registered. The remaining gap is the missing consolidated regime read tool (finding F1) and the stale tool description (F4), not the anchor computation itself.

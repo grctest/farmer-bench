@@ -23,3 +23,7 @@
 - **Settled/durable:** one ledger posting; NAV includes cash; invariants bound sequence.
 - **Repeatable/economical:** a second season re-accrues meter and settles again; profitability not re-probed.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `reportGridOutage`, `generatorUsable`, `lienSaleGuard`, `credit_request_seq` notice ids, `settlePowerExport`. Historical stage analysis above is retained.

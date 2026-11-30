@@ -12,3 +12,7 @@
 | Seeded calving before day 365 | **not re-probed** | C-F2 (arithmetic fits) |
 
 Early breeding fails by gate; too-late misses the calving window. No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 6 — Breeding and lifecycle timing** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `buyLivestock`, `BREEDING_WINDOWS`, `thiConceptionPenalty`, `advanceHerdGestation`, `ROUTINE_PROCEDURES`, `cullQuoteForHerd`, `processorDeliveryAcceptance`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. Mostly functional: C-F2/C-F3 are verification limits (no fixed-seed calving/dystocia probe), not proven engine defects. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

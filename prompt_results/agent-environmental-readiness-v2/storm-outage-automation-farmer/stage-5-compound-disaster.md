@@ -19,3 +19,7 @@ Publish the combined/separate outage probabilities in `get_power_status` and in 
 ## Evidence
 
 [S] `src/farmbench/engine/events.ts:255-259,475-480,752-758,785-794`, `src/farmbench/engine/weather-compound-disasters.ts:37`, `src/farmbench/engine/emergency-response.ts:29+`. [C] `src/farmbench/catalog/data/events/events.json:302-305`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Fixed; probability disclosure gap (`F-03`)** against current source: stage 'Compound disaster'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_FUEL_L`, `GENERATOR_REGISTRATION_KW`, `sellAutomationAsset`. Leading caveat: [High] the profit lens is a 1-day power proxy and repeated `report_grid_outage` can silently extend an outage.

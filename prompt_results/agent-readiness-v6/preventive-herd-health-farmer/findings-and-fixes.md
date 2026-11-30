@@ -1,31 +1,44 @@
-# Findings and fixes — preventive herd-health farmer (current-source re-run, 2026-11-29)
+# Findings and fixes — preventive herd-health farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived by direct reads of current source at commit `b170effb`. Each prior gap was reopened against its current symbol; prior text is retained only as **historical** leads. No fix was applied and no regression executed. Material claims are **source-verified** or **committed-artifact**; runtime is **not re-probed**.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| PHH-8 | Low | 5 | `herdWorkFor` returns a synthetic zero-excursion fridge and Night materializes it only on outage or when already present, so a programme-only powered farm reports a perfect cold chain without recorded state. | `src/farmbench/engine/herd-work.ts#herdWorkFor:86-95`, `#advanceHerdWorkNight:438-450`; `engine/vaccine-efficacy.ts:7` | source-verified | Materialize `extendedSystems.herdWork` on first vaccination/programme scheduling, or mark the synthetic view `status:'unobserved'`. | A scheduled vaccination creates a visible fridge record; a later excursion decays efficacy from it. | Status keeps showing zero excursions with no seam ever written. |
-| PHH-11 | Low | 4 | Programme diagnostics and vaccination never call `recordCareTask`, so no care-ledger stamp or neglect penalty is recorded. | `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic:200`; `engine/care.ts#recordCareTask:368`; `engine/livestock/call-vet.ts` (no import/call) | source-verified | Stamp a care record on each completed programme task using the same state-derived operator as the diagnostic gate, so care and programme routes cannot double-charge. | A completed programme task appears in `careStatus` and clears neglect. | Care status shows the herd neglected despite completed programme tasks. |
+**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
 
-## Re-statused prior findings
+## Still open in current source
 
-- **PHH-12 — RESOLVED (source-verified + committed-artifact).** The prior High "no complete-programme vs deliberate-gap lane in `V6_PERSONA_LENSES`" no longer reproduces. `src/farmbench/validity/persona-lanes.ts:41,70` declares `v6-herd-health-programme-farmer`; `runner/lifecycle-drivers-environmental.ts:1746` spreads it; `runner/scenario-library.ts:847-853` runs it; `lat.md/v6-remediation.md:19-23` documents it. Caveat (not a finding): the lane is `proxy:true`, injects a fixed-value `CF-PERSONA-LOT`, runs only `end_phase`, and is 90 days (`persona-lanes.ts:20,131,146`); it does not schedule programmes or count quarantine days.
-- **PHH-8 — STILL OPEN (source-verified).** `herd-work.ts:86-95` and `:438-450` re-read; synthetic view retained (comment refined, behavior unchanged).
-- **PHH-11 — STILL OPEN (source-verified).** No `recordCareTask` call in `herd-health-programme.ts` or `call-vet.ts`.
-- **PHH-6/4 — CLOSED (re-verified).** Due gating and operator-skill authority are live.
+### PHH-11 — Low — Programme diagnostics and vaccination never call `recordCareTask`, so no care-ledger stamp or neglect penalty is recorded
 
-## Now-fixed / re-verified items
+**Finding (source-verified).** Programme diagnostics and vaccination never call `recordCareTask`, so no care-ledger stamp or neglect penalty is recorded. Applies to stage(s) 4.
 
-- **PHH-6 — FIXED (source-verified).** `taskIsDue` gates diagnostics with a specific `TASK_NOT_DUE` result (`herd-health-programme.ts:234,397`).
-- **PHH-4 — FIXED (source-verified).** `routineOperatorSkill` replaces caller skill (`tools/registry/herd-health.ts`).
-- **Night wiring — FIXED (source-verified).** `advanceHerdWorkNight` is called from `engine/labor-system.ts:700`, so cold-chain work runs each Night with power dependence.
-- **Alternate vet route — source-verified.** `engine/livestock/call-vet.ts#callVetLivestock` is live; it does not stamp care, reinforcing PHH-11 rather than resolving it.
+**Fix.** Stamp a care record on each completed programme task using the same state-derived operator as the diagnostic gate, so care and programme routes cannot double-charge.
 
-## Severity counts
+**Positive regression scenario (proposed).** A completed programme task appears in `careStatus` and clears neglect.
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low | 2 |
+**Negative regression scenario (proposed).** Care status shows the herd neglected despite completed programme tasks.
+
+### PHH-8 — Low — `herdWorkFor` returns a synthetic zero-excursion fridge and Night materializes it only on outage or when already present, so a programme-only powered …
+
+**Finding (source-verified).** `herdWorkFor` returns a synthetic zero-excursion fridge and Night materializes it only on outage or when already present, so a programme-only powered farm reports a perfect cold chain without recorded state. Applies to stage(s) 5.
+
+**Fix.** Materialize `extendedSystems.herdWork` on first vaccination/programme scheduling, or mark the synthetic view `status:'unobserved'`.
+
+**Positive regression scenario (proposed).** A scheduled vaccination creates a visible fridge record; a later excursion decays efficacy from it.
+
+**Negative regression scenario (proposed).** Status keeps showing zero excursions with no seam ever written.
+
+## Resolved since the prior audit
+
+These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+
+- **PHH-12 — no herd-health lane (High) — resolved (source-verified).** Closed by: validity/persona-lanes.ts:41,70 declares v6-herd-health-programme-farmer; spread at runner/lifecycle-drivers-environmental.ts:1746.
+- **PHH-6 — due gating — resolved (source-verified).** Closed by: engine/herd-health-programme.ts#taskIsDue returns TASK_NOT_DUE (:234,397).
+- **PHH-4 — routineOperatorSkill replaces caller skill — resolved (source-verified).** Closed by: tools/registry/herd-health.ts:91 -> engine/routine-husbandry.ts#routineOperatorSkill.
+- **PHH Night wiring — cold-chain — resolved (source-verified).** Closed by: engine/labor-system.ts:700 calls #advanceHerdWorkNight.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Changed files: `src/farmbench/engine/herd-health-programme.ts`, `src/farmbench/engine/herd-work.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/livestock-sale-gate.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.

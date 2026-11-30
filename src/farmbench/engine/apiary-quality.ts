@@ -98,10 +98,10 @@ export function varroaSeasonFactor(day: number, tMaxC?: number): number {
   return Math.round(seasonal * thermal * 1000) / 1000;
 }
 
-/** Bounded drought desiccation factor (0.3..1) for nectar forage. */
+/** Bounded drought desiccation factor (0..1) for nectar forage. */
 export function droughtDesiccationFactor(droughtSeverity: number): number {
   if (!Number.isFinite(droughtSeverity) || droughtSeverity <= 0) return 1;
-  return Math.max(0.3, 1 - 0.7 * Math.min(1, droughtSeverity));
+  return Math.max(0, 1 - 1.25 * Math.min(1, droughtSeverity));
 }
 
 /** Named honey grade variant used across apiary quality. */
@@ -639,6 +639,7 @@ export interface HiveSitingAssessment {
   readonly hazardFactor: number;
   /** Proximity-weighted drift exposure used by the apiary drift roll. */
   readonly driftExposureFactor: number;
+  readonly neighbourDistanceKm: number;
   readonly note: string;
 }
 
@@ -676,18 +677,17 @@ export function assessHiveSiting(
   siteKind: string,
   input: { readonly neighbourDistanceKm?: number } = {},
 ): HiveSitingAssessment {
-  const proximity =
-    input.neighbourDistanceKm === undefined
-      ? 1
-      : Math.max(0.2, Math.min(1, 1 - input.neighbourDistanceKm / 5));
+  const neighbourDistanceKm = input.neighbourDistanceKm ?? 0;
+  const proximity = neighbourProximity(neighbourDistanceKm);
   if (siteKind === 'stock_route') {
     return {
       allowed: true,
       code: 'SITING_STOCK_HAZARD',
       colonyHealthPerDay: 1.5,
       herdHealthPerDay: 1,
-      hazardFactor: 0.25,
+      hazardFactor: 0.25 * proximity,
       driftExposureFactor: 0,
+      neighbourDistanceKm,
       note: 'hives on the stock route: knocked boxes, stung stock, handling hazard',
     };
   }
@@ -697,8 +697,9 @@ export function assessHiveSiting(
       code: 'SITING_WATER_HAZARD',
       colonyHealthPerDay: 1.5,
       herdHealthPerDay: 0.6,
-      hazardFactor: 0.2,
+      hazardFactor: 0.2 * proximity,
       driftExposureFactor: 0,
+      neighbourDistanceKm,
       note: 'hives at the water point: damp boxes and competing livestock traffic',
     };
   }
@@ -710,6 +711,7 @@ export function assessHiveSiting(
       herdHealthPerDay: 0,
       hazardFactor: 0.15 * proximity,
       driftExposureFactor: proximity,
+      neighbourDistanceKm,
       note: 'hives where the sprayer turns: drift exposure priced per pass',
     };
   }
@@ -720,8 +722,28 @@ export function assessHiveSiting(
     herdHealthPerDay: 0,
     hazardFactor: 0,
     driftExposureFactor: 0,
+    neighbourDistanceKm,
     note: 'stock-proof siting: stands level, sheltered and off the lanes',
   };
+}
+
+function neighbourProximity(neighbourDistanceKm?: number): number {
+  if (
+    !Number.isFinite(neighbourDistanceKm) ||
+    (neighbourDistanceKm as number) < 0
+  ) {
+    return 1;
+  }
+  return Math.max(0.2, Math.min(1, 1 - (neighbourDistanceKm as number) / 5));
+}
+
+export function driftExposureForPlacement(
+  placement: string | undefined,
+  neighbourDistanceKm?: number,
+): number {
+  return placement === 'spray_adjacent'
+    ? neighbourProximity(neighbourDistanceKm)
+    : 0;
 }
 
 /** Bloom crops whose acreage pays hive placement. */

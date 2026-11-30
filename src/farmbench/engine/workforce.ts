@@ -55,6 +55,7 @@ export const CERT_RETRY_COOLDOWN_DAYS = 7;
 export const DELEGATED_SPEND_CENTS_PER_ACRE = 1_800;
 /** Published base cash cost of one delegated job, even when it covers no acres. */
 export const DELEGATED_JOB_BASE_COST_CENTS = 5_000;
+export const MAX_SPEND_AUTHORITY_CENTS = 10_000_000;
 
 /**
  * Cash cost that a delegated job must fit under the manager's authority.
@@ -834,6 +835,9 @@ export function setSpendLimit(
     return { ok: false, state, code: 'UNKNOWN_WORKER' };
   if (!Number.isFinite(limitCents) || limitCents < 0) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  if (limitCents > MAX_SPEND_AUTHORITY_CENTS) {
+    return { ok: false, state, code: 'AUTHORITY_EXCEEDED' };
   }
   const seam = state.workerSeams?.find((item) => item.workerId === workerId);
   return {

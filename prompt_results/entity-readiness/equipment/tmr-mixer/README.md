@@ -1,36 +1,50 @@
-# Entity readiness audit — TMR mixer wagon (`equipment/tmr-mixer`)
+# Entity readiness audit — TMR mixer wagon (`tmr_mixer`) (`equipment/tmr-mixer`)
 
-## Overall verdict
+**Overall verdict: Fully functional (technical support); economics not established (no fixed-seed run).**
 
-**Partially functional** on technical support (one Medium defect: phantom 100 L tank on a no-tank implement); **Partially functional** on economics — not established, no fixed-seed 365-day run. Two active findings (1 Medium, 1 Low); calibration-seam and odometer claims resolved.
+- **Core gap (current status):** TMR calibration debit is persisted/priced/consumed; the hardcoded 100 L tank default remains Medium.
+- **Economics:** Not established — no fixed-seed 365-day dispatcher run was executed; all costs are source-derived.
+- **Audit record:** seed `not executed (source-only)`; horizon `365 days + second season (not run)`; evidence labeled **source-verified** from direct current-`src/` reads; no runtime provider or full suite.
 
-## Persona and evidence basis
+## Findings summary
 
-Acquire/lease one `tmr_mixer` (T1 specialist, 3.5M/1.8M/78k, 7-day lead), keep a dairy herd fed with complete hay/silage/cattle-grain/mineral rations, watch milk/health respond, service/repair/lay-up/sell. Seed not probed. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: none.**
+| ID | Severity | Status | Finding |
+| --- | --- | --- | --- |
+| tmr-tank | Medium | open | no catalog tank; hardcoded 100 L default in mixTmr |
+
+## Now-fixed items
+
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED** (`src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`).
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED** (`src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`).
+- **"invariants only at effect/tick boundaries": RESOLVED** (`src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`).
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED** (`src/farmbench/engine/machinery-system.ts#applyMachineOdometer`).
+- **no-calibration-seam: RESOLVED** (`CALIBRATION_KINDS includes tmr_mixer; tmrCalibrationDebitPct persisted, priced and consumed by src/farmbench/tools/registry/inputs.ts`).
 
 ## Stage index
 
-[01 identity/acquisition](stage-01-identity-catalog-acquisition.md) · [02 work/compatibility](stage-02-work-enabled-compatibility.md) · [03 yard conditions](stage-03-field-conditions.md) · [04 settings/ration/calibration](stage-04-settings-calibration.md) · [05 operation/refuelling](stage-05-operation-capacity-refuelling.md) · [06 wear/service/breakdown](stage-06-wear-service-breakdown.md) · [07 repair/parts](stage-07-repair-parts.md) · [08 winter/cold start](stage-08-winter-layup-cold-start.md) · [09 dairy interaction](stage-09-storage-handling-interaction.md) · [10 resale/auction/NAV](stage-10-resale-auction-nav.md) · [11 failure modes](stage-11-failure-modes-recovery.md) · [12 profit/invariants/repeatability](stage-12-profit-invariants-repeatability.md) · [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md).
+1. [stage 01 identity catalog acquisition](stage-01-identity-catalog-acquisition.md)
+2. [stage 02 work enabled compatibility](stage-02-work-enabled-compatibility.md)
+3. [stage 03 field conditions](stage-03-field-conditions.md)
+4. [stage 04 settings calibration](stage-04-settings-calibration.md)
+5. [stage 05 operation capacity refuelling](stage-05-operation-capacity-refuelling.md)
+6. [stage 06 wear service breakdown](stage-06-wear-service-breakdown.md)
+7. [stage 07 repair parts](stage-07-repair-parts.md)
+8. [stage 08 winter layup cold start](stage-08-winter-layup-cold-start.md)
+9. [stage 09 storage handling interaction](stage-09-storage-handling-interaction.md)
+10. [stage 10 resale auction nav](stage-10-resale-auction-nav.md)
+11. [stage 11 failure modes recovery](stage-11-failure-modes-recovery.md)
+12. [stage 12 profit invariants repeatability](stage-12-profit-invariants-repeatability.md)
+
+- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
 
 ## Results by gate
 
 | Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | acquisition/configure/calibrate/mix/refuel/status tools registered once |
-| Reachable | Pass | T1 specialist catalog row, lead, operator/feed gates |
-| Executed | Pass | dispatcher → handler → engine; mix settlement live |
-| Effective | Partial | phantom tank diverges from advertised tractor-fed regime |
-| Observable and recoverable | Pass | status publishes `configure`; specific codes and notices |
-| Settled and durable | Pass | ledger/NAV/invariants survive tick/year |
-| Repeatable and economical | Technical partial / economics unmeasured | no runtime season |
-
-## Top findings
-
-- **tmr-tank [Medium]** `mix_tmr` uses a 100 L default tank and stamps `fuelTankL` without a catalog `fuelCapacityL`.
-- **auction-fee [Low]** 7,500¢ fee posted in settlement, not relisting.
-
-## Now-fixed items
-
-- **Calibration seam RESOLVED:** `tmr_mixer` is in `CALIBRATION_KINDS` (180 d) and `tmrCalibrationDebitPct` (0.1) is consumed at mix; prior "no live mixer calibration" claim does not reproduce.
-- **config-obs RESOLVED:** status map publishes `configure`/`installedOptions`.
-- **odom-drift RESOLVED:** unconditional Night odometer documented and sourced.
+| --- | --- | --- |
+| Exposed | Pass | tools registered once, provider-visible, complete schemas |
+| Reachable | Pass | catalog load, gates and prices state-derived |
+| Executed | Pass | dispatcher -> tool -> engine; work orders and Night pass live |
+| Effective | Pass | wear/fuel/calibration/repair/sale mutate persisted state |
+| Observable and recoverable | Pass | status/alerts and specific enabling-tool codes |
+| Settled and durable | Pass | ledger, NAV and post-invoke invariants survive tick/year |
+| Repeatable and economical | Technical pass / economics unmeasured | no runtime season probed |

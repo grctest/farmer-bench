@@ -13,3 +13,7 @@ After wiring `hours`, run a sand-versus-clay driver at constant class and publis
 
 ## Evidence
 [A] committed-artifact, [S] source-verified. No artifact modified.
+
+## Renewal (current source)
+
+Stage is only partially functional: `lifecycle-drivers-environmental.ts:727-732` still defines the lens as `soilLens(FERTILE, DEPLETED, ['loam','compacted-clay'])`, a generic fertility/starting-soil proxy rather than a physics-only contrast (F2), and no profitable reference seed is published.

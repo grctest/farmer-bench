@@ -298,7 +298,18 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           ...(Number.isSafeInteger(input['yearIndex']) ? ['yearIndex'] : []),
           ...(input['reportedDay'] !== undefined ? ['reportedDay'] : []),
         ];
-        const lossDay = Math.round(numberArg(input, 'lossDay', currentDay));
+        const callerLossDay = Math.round(
+          numberArg(input, 'lossDay', currentDay),
+        );
+        const noticedLossDay =
+          policy.claimYearIndex === yearIndex &&
+          policy.claimLossDay !== undefined
+            ? policy.claimLossDay
+            : undefined;
+        const lossDay = noticedLossDay ?? callerLossDay;
+        if (noticedLossDay !== undefined && noticedLossDay !== callerLossDay) {
+          ignoredArgs.push('lossDay');
+        }
         const callerReportedDay = Math.round(
           numberArg(input, 'reportedDay', currentDay),
         );

@@ -13,3 +13,7 @@
 ## How to fix
 
 Return `enablingTool: 'manage_sprayer action=register'` on the `NOT_FOUND` branch (and/or auto-register on first `notify` call), and surface the prerequisite in `get_bee_spray_status`/observation.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Spray windows/restrictions visible; notice prerequisite hard to discover. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `certificationLowDriftTicketRecorded`, `PESTICIDE_STORAGE_CENTS_PER_L`. Leading caveat: [Medium] the bee-hazard yield factor is still a flat boolean and notice protection is field-wide.

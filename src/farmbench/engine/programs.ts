@@ -2,6 +2,7 @@
 import {
   FSA_CALIBRATED_REFERENCE_CENTS,
   fsaNetPaymentCents,
+  fsaSignupOpen,
 } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -121,6 +122,23 @@ export const FSA_ENROLMENT_DEADLINE_DAY = 30;
 export const FSA_ACREAGE_REPORT_DEADLINE_DAY = 137;
 /** Shared fsa payment day constant used across programs calculations. */
 export const FSA_PAYMENT_DAY = 215;
+
+export function fsaElectionDayFor(
+  applications: readonly string[],
+  yearIndex: number,
+  crop: string,
+): number | null {
+  const prefix = `fsa_election_day:${yearIndex}:${crop}:`;
+  let day: number | null = null;
+  for (const entry of applications) {
+    if (!entry.startsWith(prefix)) continue;
+    const parsed = Number(entry.slice(prefix.length));
+    if (Number.isSafeInteger(parsed) && (day === null || parsed < day)) {
+      day = parsed;
+    }
+  }
+  return day !== null && fsaSignupOpen(day) ? FSA_ENROLMENT_DEADLINE_DAY : day;
+}
 
 /** Reference prices shared by the Night posting path and readouts. */
 export const FSA_PLC_REFERENCE_CENTS: Readonly<Record<string, number>> =

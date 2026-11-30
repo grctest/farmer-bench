@@ -20,6 +20,7 @@ import {
   assessHiveSiting,
   beekeeperFallout,
   bloomBonusForField,
+  driftExposureForPlacement,
   FORAGE_DEARTH_FLOOR,
   forageIndex,
   MITE_GROWTH_HEALTH_FLOOR,
@@ -75,6 +76,8 @@ export const COLONY_WATER_DEFAULT_L = 4;
 export const COLONY_WATER_STRESS_HEALTH_PER_TICK = 0.5;
 /** Nectar multiplier on a dehydrated colony. */
 export const COLONY_WATER_STRESS_NECTAR_FACTOR = 0.5;
+export const DROUGHT_DEARTH_SEVERITY = 0.6;
+export const WATER_HAUL_CENTS_PER_L = 2;
 /** Catalog winter feed target used when a catalog has no colony rules. */
 export const DEFAULT_WINTER_FEED_TARGET_KG = 15;
 /**
@@ -141,6 +144,12 @@ declare module './observe.ts' {
     readonly waterL?: number;
     readonly waterStressed?: boolean;
   }
+}
+
+export function colonyWaterHaulCostCents(quantityL: number): number {
+  if (!Number.isFinite(quantityL) || quantityL <= 0) return 0;
+  const litres = Math.min(COLONY_WATER_DEFAULT_L * 75, quantityL);
+  return Math.round(litres * WATER_HAUL_CENTS_PER_L);
 }
 
 /** Structured mite treatment state exchanged between bees callers. */
@@ -228,6 +237,9 @@ export interface ApiaryState {
   readonly chorePhaseKey?: string;
   /** Direct-charge apiary chores already performed in this phase. */
   readonly choreCount?: number;
+  readonly lastWaterActionId?: string;
+  readonly lastWaterYearIndex?: number;
+  readonly lastWaterDay?: number;
 }
 
 /** Landscape-derived geography shared with placement math. */
@@ -758,6 +770,7 @@ export function apiaryAlerts(state: FarmState): readonly ApiaryAlert[] {
         message: `${colony.id} water reserve is ${colony.waterL ?? 0} L: water (manage_bees action:water) to protect health and nectar`,
         severity: 'medium',
         requires: 'manage_bees action:water with quantityL',
+        enablingTool: 'manage_bees action=water',
       });
     }
     if (colony.healthPct < 50) {
@@ -769,13 +782,18 @@ export function apiaryAlerts(state: FarmState): readonly ApiaryAlert[] {
       });
     }
     const varroaSeason = varroaSeasonFactor(state.clock.day);
-    if (colony.miteLevel > WINTER_RISK_MITE_THRESHOLD || varroaSeason >= 0.7) {
+    const miteWatchLevel = MITE_HEALTH_DEBIT_THRESHOLD / 5;
+    if (colony.miteLevel > miteWatchLevel) {
+      const severe =
+        colony.miteLevel > WINTER_RISK_MITE_THRESHOLD ||
+        (varroaSeason >= 0.7 && colony.miteLevel > miteWatchLevel * 2);
       alerts.push({
         id: `apiary:mite:${colony.id}`,
         kind: 'event',
         message: `${colony.id} mite load ${Math.round(colony.miteLevel * 100)}% in a ${Math.round(varroaSeason * 100)}% brood season: treat before the ${Math.round(MITE_HEALTH_DEBIT_THRESHOLD * 100)}% damage gate (manage_bees action:treat)`,
-        severity: colony.miteLevel > 0.4 ? 'high' : 'medium',
+        severity: severe ? 'high' : 'medium',
         requires: 'manage_bees action:treat with a mite-treatment dose',
+        enablingTool: 'manage_bees action=treat',
       });
     }
     if ((entry.smokeTaintPct ?? 0) >= SMOKE_TAINT_ONSET_INDEX) {
@@ -953,7 +971,7 @@ export function createApiarySystem(
           queenStatus = 'queenright';
           requeenUntilTick = undefined;
         }
-        const queenCheckpointDays = [1, 120, 240];
+        const queenCheckpointDays = [30, 120, 240];
         const queenCheckpointProbability =
           1 - (1 - rules.annual_queen_failure_probability) ** (1 / 3);
         if (
@@ -995,7 +1013,12 @@ export function createApiarySystem(
         const coordinated =
           targetFieldId !== undefined &&
           pollinatorNoticeActive(state, targetFieldId, completedClock);
-        let driftProbability = rules.spray_drift_exposure_probability;
+        const neighbourDistanceKm = nearestNeighbour?.distanceKm;
+        const driftExposure =
+          siting?.driftExposureFactor ??
+          driftExposureForPlacement(entry.placement, neighbourDistanceKm);
+        let driftProbability =
+          rules.spray_drift_exposure_probability * driftExposure;
         if (
           activeSprayOrder &&
           sprayFieldId !== undefined &&
@@ -1013,10 +1036,7 @@ export function createApiarySystem(
               targetM: fieldLocationFromId(seam.fieldId),
               bufferM,
             });
-            driftProbability *= Math.max(
-              0,
-              Math.min(1, deposition * (siting?.driftExposureFactor ?? 1)),
-            );
+            driftProbability *= Math.max(0, Math.min(1, deposition));
           } catch {
             // keep the catalog probability when field geometry is unavailable
           }
@@ -1024,8 +1044,7 @@ export function createApiarySystem(
         let lastDriftExposureOrdinal = currentLastDriftExposureOrdinal;
         let driftHealthLoss = 0;
         if (
-          (entry.placement === 'spray_adjacent' ||
-            siting?.code === 'SITING_SPRAYER_ROUTE') &&
+          driftExposure > 0 &&
           activeSprayOrder &&
           lastDriftExposureOrdinal !== currentDayOrdinal &&
           !coordinated &&
@@ -1057,7 +1076,7 @@ export function createApiarySystem(
         const placementFactor = entry.placementFactor ?? 1;
         const sitingHazard =
           siting?.hazardFactor ??
-          (entry.placement === 'spray_adjacent' ? 0.15 : 0);
+          (entry.placement === 'spray_adjacent' ? 0.15 * driftExposure : 0);
         // Field bloom and the wildflower calendar gate placed-hive nectar.
         let bloomMultiplier = 1;
         let blooming = inNectarSeason;
@@ -1087,8 +1106,9 @@ export function createApiarySystem(
         }
         const forageDearth =
           inNectarSeason &&
-          seam?.fieldId !== undefined &&
-          bloomMultiplier <= FORAGE_DEARTH_FLOOR;
+          (droughtSeverity >= DROUGHT_DEARTH_SEVERITY ||
+            (seam?.fieldId !== undefined &&
+              bloomMultiplier <= FORAGE_DEARTH_FLOOR));
         const forageDearthTicks = forageDearth
           ? (entry.forageDearthTicks ?? 0) + 1
           : 0;
@@ -1326,7 +1346,7 @@ export function createApiarySystem(
           starvationTicks,
           forageDearthTicks,
           sitingHazardFactor: sitingHazard,
-          driftExposureFactor: siting?.driftExposureFactor ?? 0,
+          driftExposureFactor: driftExposure,
           smokeTaintPct,
           ...(entry.smokeTaintMitigationPct === undefined
             ? {}
@@ -1429,7 +1449,7 @@ export function createApiarySystem(
               yearIndex: completedClock.yearIndex,
               phase: completedClock.phase,
               code: 'APIARY_WINTER_LOSS',
-              message: `${removedColonyIds.size} of ${beforeCount} colonies lost over winter (calibrated expectation ${expectedSurvivors.toFixed(1)} survivors)`,
+              message: `${removedColonyIds.size} of ${beforeCount} colonies lost over winter (calibrated expectation ${expectedSurvivors.toFixed(1)} survivors; advisory, removals are per-colony rolls)`,
             },
           ];
         }

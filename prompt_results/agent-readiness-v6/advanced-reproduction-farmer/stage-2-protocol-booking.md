@@ -26,3 +26,8 @@
 
 **AR-01 (High):** add a per-tool entry in `TOOL_ARG_KEYS_BY_NAME` (`input-schema-fallbacks.ts:232`) with `protocolId`, `protocol_id`, `donorHerdId`, `recipientHerdId`, `recipient_id`. Positive: `exportToolSchemas()` admits all handler identifier spellings. Negative: an unknown key is still rejected; `herdId` remains admitted.
 **AR-02 (High):** compute an absolute ordinal `yearIndex*365+day+daysToAi` and split back to `{aiYearIndex, aiDay}`. Positive: a presynch booked on day 360 resolves 14 days later in the next year. Negative: a mid-season protocol still resolves on its originally published day.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) AR-01, AR-02 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
+Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`, `src/farmbench/engine/livestock-cohorts.ts`. Historical stage analysis above is retained; no runtime probe was run.

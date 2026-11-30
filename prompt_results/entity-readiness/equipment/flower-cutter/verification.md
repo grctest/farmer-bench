@@ -37,3 +37,18 @@ No fixed-seed season run; no cutter profitability claim; no runtime cut/grade me
 
 ## Still-open claims (re-verified, not inherited)
 FC-01 through FC-06 reproduce against current source; no gap was newly resolved beyond the three already-recorded items.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used for this trace (no live model provider, no `bun test`, no full check chain, no fixed-seed dispatcher run):
+
+- `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER:141, #travelSpeedKphFor:664, #dieselQuoteCentsPerL:1153, #COLD_START_UPSET_PCT:1307, #AUCTION_RELIST_COST_CENTS:1438, #duplicateEquipmentAcquisition:601, equipmentCatalog workingWidthM:678`
+- `src/farmbench/engine/machinery-system.ts:555/#applyMachineOdometer:1601, #MACHINE_LAY_UP_COST_CENTS:1596, #applyCalibrationConsequences, #applyCombineLoss, #layUpCoverActive`
+- `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine:1117 (NO_COVERED_STORAGE/SHED_FAILED)`
+- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor:877/904 (buy_machine recommendationId)`
+- `src/farmbench/runner/dispatcher.ts:1580 -> src/farmbench/engine/state/invariants.ts#assertStateInvariants`
+- `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS` (cooler asset basis)
+- Resolved-symbol check: `src/farmbench/catalog/data/equipment.json has a single flower_cutter entry with [cut_flowers, sunflower_flowers] scope; src/farmbench/engine/crop-operations.ts crop-scope gate is live`
+- Resolved-symbol check: `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS re-exported by infrastructure-service.ts`
+
+No runtime provider or full season suite was run; all open findings above are source-verified symbol/behavior claims, not runtime-probed outcomes.

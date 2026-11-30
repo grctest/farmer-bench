@@ -26,3 +26,7 @@ Coverage, premium and deductible come from the catalog/state record; caller rate
 - **Ledger / NAV:** one premium posting at purchase; no NAV mint.
 - **Source symbols:** `non-crop-insurance.ts#nonCropPremiumCents:17`, `#coinsurancePayoutCents:35`, `#deductiblePayoutCents:83`; `registry/insurance.ts#insuranceToolEntries:62`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `claimNoticeMet`, `noticedLossDay`, `underwriterInspection` (0 callers), `indemnityCentsFromPolicy`. Historical stage analysis above is retained.

@@ -44,3 +44,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/greenhouse-climate-ipm-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION`, `src/farmbench/engine/pests.ts#pestAdvisoryPressure`, `src/farmbench/engine/phenology.ts#solarGddModifier`.
+- Relevant changed files: `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/phenology.ts`, `src/farmbench/tools/registry/field-work-advisory.ts`.
+- Resolved since the matching audit: the shared Night caller, weather-blended humidity and settlement factor are verified; none of the five findings was resolved.
+- Remaining high-priority caveat: [Medium] night climate energy fails open when cash is short and no paired climate/IPM lens exists.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/greenhouse-climate-ipm-farmer/findings-and-fixes.md`.

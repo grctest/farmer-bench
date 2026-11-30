@@ -14,3 +14,7 @@ Zone-cut lots are flower-namespaced and cannot be sold or consumed as grain lots
 **Trace:** zone cut → `FL-` lot with handlingClass/unit `bunch` → sale gate validates unit/grade → ledger once. Duplicate id rejection and field-level provenance are preserved through the fanout; a zone flower lot cannot enter a bushel grain outlet.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `zoneStandPlanterParity` (0 callers), `zone-observability.ts#cutCount/flowerGrade`, `buildZoneAlerts`, `get_zone_detail`. Historical stage analysis above is retained.

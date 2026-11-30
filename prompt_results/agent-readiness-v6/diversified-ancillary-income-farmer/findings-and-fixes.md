@@ -1,18 +1,37 @@
-# Findings and fixes — Diversified / ancillary-income farmer (re-run)
+# Findings and fixes — diversified ancillary income farmer (renewed analysis, 2026-11-30 current-source trace)
 
-**Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28). The prior table (`265dcc16`, re-run `b22a8a34`) was re-verified symbol-by-symbol; **both open gaps still reproduce**. Regression scenarios are **proposed, not executed**. Evidence **source-verified** unless labelled otherwise.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| F18-01 | Medium | 6 | With insufficient cash, `retire_enterprise target=energy` clears all `energySites` (`diversification.ts:734-737`) so `diversifiedDecommissionLiabilityCents(state)` becomes zero, while `accounts_payable` still holds the unpaid decommission balance. Result reports `unpaidDecommissionCents` (745) but no state field or NAV bucket carries the residual obligation after site removal. | `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries:675-747`; `src/farmbench/engine/diversified-enterprises.ts#diversifiedDecommissionLiabilityCents:397` | source-verified | Keep the unpaid liability as a recorded state field until the payable is cleared, or derive the readout from `accountBalanceCents(state.ledger,'accounts_payable')`; include it in terminal NAV. | Pay the full payable at retirement; assert both state readout and ledger payable reach zero. | Retire with zero cash; assert residual decommission liability remains observable and in NAV instead of disappearing with the site. |
-| F18-02 | Medium | 4 | `settleBiogasRevenue` credits `other_income` for the digestate coproduct's book value without a matching cost-of-production charge (`diversified-enterprises.ts:1035-1051`), so annual settlement raises income and inventory value without cash. The DIGESTATE lot is real and later consumed by `applyDigestate`, but income is recognized at settlement rather than at use. | `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue:999-1088` / `#applyDigestate:1091-1201` | source-verified | Book digestate value only when the produced lot is consumed (`applyDigestate`), or add a matching production-cost debit at settlement so net income reflects a real cost and cash basis. | Settle biogas, consume the digestate lot, assert net income ties to cash plus realized coproduct use. | Settle with no herd/digestate use; assert no inventory or `other_income` value appears from the coproduct alone. |
+## Still open in current source
 
-## Re-statused prior findings
+### F18-01 — Medium — With insufficient cash, `retire_enterprise target=energy` clears all `energySites` (`diver
 
-- **F18-01 — STILL OPEN (source-verified).** `retire_enterprise` energy branch pays payable up to cash and reports `unpaidDecommissionCents` (682-746) but still clears `energySites` (736), so a state-derived liability readout is zero while the ledger payable remains.
-- **F18-02 — STILL OPEN (source-verified).** `settleBiogasRevenue` credits `other_income` for digestate value and debits `inventory` at settlement (1035-1051); the lot is real and consumed by `applyDigestate`.
+**Finding (source-verified).** With insufficient cash, `retire_enterprise target=energy` clears all `energySites` (`diversification.ts:734-737`) so `diversifiedDecommissionLiabilityCents(state)` becomes zero, while `accounts_payable` still holds the unpaid decommission balance. Result reports `unpaidDecommissionCents` (745) but no state field or NAV bucket carries the residual obligation after site removal.
 
-## Now-fixed items (resolved since earlier audits, re-verified current)
+**Fix.** Keep the unpaid liability as a recorded state field until the payable is cleared, or derive the readout from `accountBalanceCents(state.ledger,'accounts_payable')`; include it in terminal NAV.
 
-- None newly resolved in this re-run window. Both current findings remain open at their prior severities. **source-verified.**
-- Power-export canonical/alias pair re-verified (`diversification.ts:250-352`, caller price/quantity ignored via `ignoredArgs`); not a finding. **source-verified.**
+**Positive regression scenario (proposed).** Pay the full payable at retirement; assert both state readout and ledger payable reach zero.
+
+**Negative regression scenario (proposed).** Retire with zero cash; assert residual decommission liability remains observable and in NAV instead of disappearing with the site.
+
+### F18-02 — Medium — `settleBiogasRevenue` credits `other_income` for the digestate coproduct's book value with
+
+**Finding (source-verified).** `settleBiogasRevenue` credits `other_income` for the digestate coproduct's book value without a matching cost-of-production charge (`diversified-enterprises.ts:1035-1051`), so annual settlement raises income and inventory value without cash. The DIGESTATE lot is real and later consumed by `applyDigestate`, but income is recognized at settlement rather than at use.
+
+**Fix.** Book digestate value only when the produced lot is consumed (`applyDigestate`), or add a matching production-cost debit at settlement so net income reflects a real cost and cash basis.
+
+**Positive regression scenario (proposed).** Settle biogas, consume the digestate lot, assert net income ties to cash plus realized coproduct use.
+
+**Negative regression scenario (proposed).** Settle with no herd/digestate use; assert no inventory or `other_income` value appears from the coproduct alone.
+
+## Resolved since the prior audit
+
+No previously-open finding was fully closed in this remediation window; partial improvements are noted on the still-open findings above.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/diversified-enterprises.ts#DIGESTATE_HANDLING_COST_CENTS_PER_KG`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`. Changed files: `src/farmbench/engine/diversified-enterprises.ts`, `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/diversification.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

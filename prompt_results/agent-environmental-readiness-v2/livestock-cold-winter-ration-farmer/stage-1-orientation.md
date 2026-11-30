@@ -18,3 +18,7 @@
 ## How to fix
 
 - Share one `herdWeatherFor(state, context)` across readers, and import `BEDDING_DRY_DAYS` in `foundation.ts`.
+
+## Renewal (current source)
+
+Stage is partly functional: `get_herd_status` now uses `weatherForStateRead` (former H2 resolved), but its bedding-dry window is still 2 days against the engine's `BEDDING_DRY_DAYS = 7` (F2). Observation publishes housing, bedding age and reserve quality from regime-aware weather.

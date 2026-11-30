@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add a `lensSpec` with a staged-uncovered control arm and a covered/binned careful arm on a fixed wet seed day; assert NAV/cash ordering after fixing G-01 (G-03).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Shrink reaches NAV; no paired lens (Low) remains open.

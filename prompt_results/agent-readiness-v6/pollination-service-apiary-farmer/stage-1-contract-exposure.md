@@ -21,3 +21,7 @@
 - **Settled/durable:** contract persisted with unique offer id; invariants bound state.
 - **Repeatable/economical:** one contract/year; a second cycle needs cancellation to free colonies, currently blocked (F100-02).
 - **Finding links:** F100-02, F100-03.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F100-02 open — `cancel_contract` not in the `invokeApiaryTool` routing set. Current symbols: `bees.ts` rent-out branch, `rentedHivesForField`, `cancel_contract`, `invokeApiaryTool`, `apiarySeams`. Historical stage analysis above is retained.

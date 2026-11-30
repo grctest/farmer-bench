@@ -74,3 +74,14 @@ Keep scope on the single `lady_beetle` release and the pest it suppresses. Audit
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/beneficials/lady-beetle/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION` is now exported (0.4) and `src/farmbench/engine/beneficials.ts#beneficialProvenanceId` is live through `src/farmbench/tools/registry/field-work.ts#release_beneficials`; the handler now returns `releaseId`, `lotId` and `provenanceId`.
+Changed files: `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/tools/registry/field-work.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`.
+Resolved (verified in current source; do not re-report as open):
+- The stale `beneficialFieldFactor`-only/dead-settlement-path claim is resolved: `fieldPestSuppression` reaches `fieldPestQuality` through `cropRelevantBeneficialSuppression`.
+- BEN-03 (private `MIN_SUPPRESSION`), BEN-07 (provenance never exposed) and BEN-09/BEN-10 (missing `releaseId`; duplicate release charged again) are resolved: the constant is exported, provenance and id are returned, and the handler rejects same-day duplicates.
+- `lotId`/`lot_id` is now forwarded as `options` and admitted by the generated schema; suppression is floored by `Math.max(MIN_SUPPRESSION, 1 - efficacy)`.
+
+Remaining caveat: B-F1 is still open at Low/Medium severity - the 1,800c release price is per acre and the tool result does not state that basis. No runtime probe was performed.

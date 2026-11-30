@@ -1,8 +1,8 @@
-# Entity readiness audit — nitrogen fertilizer (`fertilizer-n`)
+# fertilizer-n (nitrogen) — individual-entity audit index (renewed 2026-11-30)
 
 ## Overall verdict
 
-**Partially functional.** Technical support: **Partially functional**. Economic viability: **Not verifiable; no fixed-seed 365-day dispatcher run**.
+**Partially functional.** Core gap now: High — High — [High] product expiry is a caller-supplied label with an override.
 
 Nitrogen fertilizer identity, purchase, application and soil effect are live. Five findings remain; none were resolved by recent source changes.
 
@@ -41,3 +41,22 @@ Reference N 148 lb/ac with removal 0.90 lb/bu at harvest. Split-N and urea-incor
 None — no prior finding was resolved by a current-source fix.
 
 **Count:** 5 active finding(s); 0 resolved since the prior pack.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: High — High — [High] product expiry is a caller-supplied label with an override.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-I1` — High — High — [High] product expiry is a caller-supplied label with an override
+- `F-I2` — Medium — Medium — [Medium] no hard upper bound on application rate
+- `F-I4` — Low — Low — [Low] fallback schemas over-advertise ignored arguments
+- `F-I5` — Medium — Medium — [Medium] economic viability not established
+
+Resolved since the prior audit:
+
+- `F-I3` — **Resolved:** `nitrogenRetentionForApplication` (`fertilizer.ts`) is the state-derived retention authority called by `applyFieldOperationCompletion` (`crop-operations.ts`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

@@ -1,4 +1,6 @@
-# FarmBench individual-entity audit — `diesel` (input product entity)
+# Diesel — individual-entity audit index (renewed 2026-11-30)
+
+**Overall verdict: Partially functional.** Core gap now: Low — Low — Helper accepts an unvalidated price argument (Low).
 
 **Entity under audit.** The `diesel` fuel product, its pricing helpers, tank bound and per-operation burn; unrelated fuel products are in scope only where tier or shock logic depends on them.
 
@@ -27,3 +29,21 @@ Fixed seed **1001** (analytical frame), ruleset `standard`, canonical opening wi
 | 5 Shock behaviour | [stage-05-shock-behaviour.md](stage-05-shock-behaviour.md) | active-only shock pricing + expiry |
 
 - [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — Helper accepts an unvalidated price argument (Low).
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-01` — Low — Low — Helper accepts an unvalidated price argument (Low)
+- `F-02` — Low — Low — `refuelTank` clamps and omits the reserve (Low)
+- `F-03` — Low — Low — Economics not attributable (Low)
+
+Resolved since the prior audit:
+
+- Price / burn authorities — **Re-verified fixed:** `dieselQuoteCentsPerL` derives price from catalog + shocks + market; volume-only tiers; one-time delivery posting with unique lot; `COLD_WEAR_MULTIPLIER`/`COLD_START_UPSET_PCT` (`machinery.ts`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

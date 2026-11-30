@@ -1,8 +1,12 @@
 # Feedlot (`feedlot`) — agentic readiness re-audit (current source, 2026-11-28)
 
-**Overall verdict: Partially functional.** Technical support is broad and mostly live; economic viability is **not verifiable** from a source-only audit.
+**Overall verdict: Partially functional.** Purchase caps, live phase-gain, THI conception loss, grading and sale gates are live; remaining gaps are pre-purchase disclosure, a missing mud/cold-pen authority, and documentation/verification-limit items. No dedicated `COLD_WEAR_MULTIPLIER` pen authority exists. Economic viability is not verifiable.
 
 **Context** — Seed: none pinned (no fixed-seed dispatcher probe authorized → runtime **not re-probed**). Ruleset: shipped catalog with calibrated `beef_feedlot` alias; no live model provider. Opening scenario: ≤60 feeder head at 120,000¢/head into a pen, grain+hay ration, starter/grower/finisher sequence over 180 d toward 650 kg; 4 ticks/day, 365-day horizon. Evidence: **source-verified**. No `bun test`/`lat check`/check chain run.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Partially functional**. 5 finding(s) remain open; 4 previously reported finding(s) are resolved. See `findings-and-fixes.md` for exact closing symbols.
 
 ## Stage index
 
@@ -21,4 +25,7 @@
 | 11 Death/disease | `stage-11-death-disposal-disease.md` | Mostly (source) |
 | 12 Profit/invariants/repeat | `stage-12-profit-invariants-repeatability.md` | Technical only |
 
-Findings: `findings-and-fixes.md` (FF-F1/FF-F2/FF-F3 Medium; FF-F4/FF-F5 Low). Method: `verification.md`. Now-fixed items are at the end of `findings-and-fixes.md`.
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
+
+
+Renewal 2026-11-30: 5 open finding(s); 4 resolved since the prior audit. See `findings-and-fixes.md` and `verification.md`.

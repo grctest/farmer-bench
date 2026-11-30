@@ -17,3 +17,7 @@
 
 ## Not claimed
 No runtime success, no dispatcher path proof, no persona profitability. Technical support for the cattle loop is source-proven; settlement success is not.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC`, `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`; changed files `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/registry/manure.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

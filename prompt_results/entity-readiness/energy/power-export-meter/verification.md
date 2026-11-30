@@ -31,3 +31,7 @@ Persona parameters: ruleset `standard`, horizon 365 days plus a second year (not
 ## Scope guardrails
 
 Energy sites, storms and the grid were examined only where a metering action depends on them; field conversion and site generation appear only as the upstream source of metered kWh. No file outside the eight assigned `prompt_results/entity-readiness/...` folders was modified.
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`, `src/farmbench/engine/power-system.ts#powerExportQuoteCents`. The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Fully functional** — F-PE-03 is a Low provider-surface alias note only.

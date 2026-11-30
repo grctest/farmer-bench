@@ -34,3 +34,7 @@ No fixed-seed season run; no instrument profit claim; no runtime rate-change mea
 
 ## Still-open claims (re-verified, not inherited)
 TL-02 (reputation not wired to rate), TL-05 (economics not evidenced), TL-06 (refinance duplicate/fee capitalisation) reproduce against current source.
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/finance.ts#issueTermLoan`, `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`, `src/farmbench/engine/credit.ts#creditDecision`. The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Partially functional** — TL-05 economics not evidenced; TL-06 refinancing bypasses the duplicate-id guard.

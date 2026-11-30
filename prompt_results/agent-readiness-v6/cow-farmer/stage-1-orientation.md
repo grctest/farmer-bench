@@ -19,3 +19,7 @@ The agent can see calving dates, lactation stage, care-due reasons, feed cover a
 ## How to fix
 
 Publish dairy/beef margin bands in `profit-levers.ts#profitLeversToolEntries`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — COW-01 remains open in current source. Current relevant symbols: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC`, `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`. Historical stage analysis above is retained; no runtime probe was run.

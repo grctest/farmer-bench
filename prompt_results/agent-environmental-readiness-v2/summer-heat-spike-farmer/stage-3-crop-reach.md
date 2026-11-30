@@ -12,3 +12,7 @@ Higher realised maximum temperature changes flowering heat loss and final yield;
 ## Verdict
 
 **Works (source).** The spike's temperature uplift reaches flowering yield loss and, through harvest lots, NAV. No runtime claim is made.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: floweringHeatYieldFactor is live at agronomy.ts:1411; stale citation (Low) remains open.

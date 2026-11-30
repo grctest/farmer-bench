@@ -31,3 +31,7 @@ None.
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: chill accrues only in the cold band (:733) and is crop-specific at 600 h (:233).

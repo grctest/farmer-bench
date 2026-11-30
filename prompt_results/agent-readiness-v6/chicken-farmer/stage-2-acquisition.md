@@ -19,3 +19,7 @@ Buying chicks/pullets and feed is live with housing caps and starter reserves; t
 ## How to fix
 
 Publish a catalog-derived layer/broiler margin band in `profit-levers.ts#profitLeversToolEntries`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — CHK-01 remains open in current source. Current relevant symbols: `src/farmbench/engine/poultry.ts#poultryNextActions`, `src/farmbench/engine/poultry.ts#poultryFlockObservation`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

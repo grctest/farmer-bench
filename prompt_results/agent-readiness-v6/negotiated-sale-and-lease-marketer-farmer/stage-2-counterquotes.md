@@ -22,3 +22,7 @@
 - **Settled/durable:** offers append to persisted session.
 - **Repeatable/economical:** round cap prevents infinite haggling.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `negotiationRelationshipFactor`, `createNegotiationSession`, `submitNegotiationOffer`, `counterQuoteForRound`. Historical stage analysis above is retained.

@@ -15,3 +15,7 @@ Flowers stay in integer `bunch` units; oilseed stays in `lb`/bushel; no `bu` fal
 **Trace:** harvest → lot with booked unit → `consumeInventoryQuantity` validates unit at sale → ledger. A flower bunch cannot be reinterpreted as a bushel (`markets.ts:733-736` refuses ornamentals in bushel spot), so no cross-enterprise unit forgery is possible.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: MX-07 open — no dedicated flower NAV bucket. Current symbols: `varietiesForCrop`, `FL-${order.id}` lot prefix, `L-${order.id}`, `flower_cull`, `oil_crush`, `isFlowerLot`. Historical stage analysis above is retained.

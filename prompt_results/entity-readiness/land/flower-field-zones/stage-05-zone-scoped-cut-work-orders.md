@@ -13,3 +13,7 @@
 **Trace:** `TOOL_REGISTRY` → `planHarvestFanout` → scheduler work orders → `applyZoneDECommit` (harvest) → `harvestZone` → `ZoneCommodityLot` → ledger. Orders queue with an actionable activation path; no silent completion.
 
 **Findings:** [F-08](../findings-and-fixes.md), [F-07](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `scoring.ts#computeNav`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -23,3 +23,7 @@
 - **Settled/durable:** power/incident state persists across ticks/year; cause string persists verbatim (M104-01).
 - **Repeatable/economical:** repeat outages possible; a second season re-rolls the event.
 - **Finding link:** M104-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: M104-01 open — caller `cause` persisted verbatim. Current symbols: `reportGridOutage`, `generatorUsable`, `lienSaleGuard`, `credit_request_seq` notice ids, `settlePowerExport`. Historical stage analysis above is retained.

@@ -1,52 +1,28 @@
-# Findings and fixes — cold-wet newborn
+# Findings and fixes — cold-wet newborn farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity: **H** = agent misled into losing young stock, **M** = protection gap or hidden risk. Labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. All six stale findings were re-checked; none reproduce differently.
+Evidence: **[S]** source-verified, **[A]** committed-artifact. No live provider, full suite or `bun test` run; no source/test/lat.md edits. Scope: cold/wet neonatal protection via bedding, brooders and creep zones.
 
-## Summary table
+## Current findings
 
-| ID | Severity | Finding | Status | Stages |
-|---|---|---|---|---|
-| H1 | High | `get_herd_status` bedding-dry window contradicts engine | OPEN | 1,3,7 |
-| H2 | High | Creep zones inert outside the natural farrowing tick | OPEN | 5,7 |
-| M3 | Medium | Brooders are poultry-only | OPEN | 4 |
-| M4 | Medium | Cold-wet loss can be applied to the whole herd | OPEN | 6 |
-| M5 | Medium | Neonatal warnings are truncated | OPEN | 4,6 |
-| M6 | Medium | Cold-wet risk has no exposure detail in reads | OPEN | 1,2,7 |
+### F1 — High [S] `get_herd_status` bedding window contradicts `herdDiscipline`
+`tools/registry/foundation.ts:487,499` treats bedding dry for `<= 2` days, while `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:531,661`, `observe-views.ts:1933`). On day 5 the tool reports dry bedding while the nightly pass already charges cold-wet losses. **Fix:** import `BEDDING_DRY_DAYS` into `foundation.ts` and add a three-surface agreement test. **Positive regression:** a 5-day-old bed is reported wet by tool, observation and discipline. **Negative regression:** a 1-day-old bed is dry in all three.
 
-## H1 — Bedding-window contradiction (OPEN)
+### F2 — Medium [S] Brooders remain poultry-only even with an explicit warmth source
+`livestock-husbandry.ts:447-455` requires `speciesId === 'broiler' || 'layer'` even when `brooderTempC` is set, so calves and lambs are never assessed despite `assessBrooder` being species-agnostic (`livestock-ration.ts:582`). **Fix:** extend the gate to ruminant young stock when `brooderTempC` (or a renamed `warmthSource`) is present. **Positive regression:** a calf with `brooderTempC` set gets a brooder assessment and reduced cold loss. **Negative regression:** an adult with no warmth source is skipped.
 
-- **Evidence [source-verified]:** `foundation.ts:484,496` `<= 2`; `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts:531,661`) and `observe-views.ts:1933`.
-- **Fix:** import the constant and add a three-surface agreement test for a 5-day-old bed.
+### F3 — Medium [S] Cold-wet loss can be charged to the whole herd
+`newbornHeadFor` (`livestock-husbandry.ts:132-138`) falls back to `herd.head` when `newbornHead` is absent; the loss at `:543-548` then uses that full count, so an untracked "newborn" herd can lose mature animals. **Fix:** when `newborn === true` but `newbornHead` is absent, bound the cohort by `daysSinceBirth` or refuse with a "record newborn head" enabling tool. **Positive regression:** a tracked herd of 100 head with 10 newborns loses at most 10. **Negative regression:** a herd with an explicit `newbornHead` still uses that value.
 
-## H2 — Creep zones inert for tracked cohorts (OPEN)
+### F4 — Medium [S] Neonatal risk reads expose only a boolean
+`foundation.ts:485` and `observe-views.ts:1956` publish `coldWetRisk: boolean`, while `assessColdWetNewborn` (`livestock-ration.ts:1063+`) also returns `exposure`, `newbornLossShare` and `healthPenalty`. An agent cannot compare protection options quantitatively. **Fix:** publish the full assessment fields with an enabling tool for bedding/brooder actions. **Positive regression:** a wet-cold night reports non-zero loss share and health penalty. **Negative regression:** a dry, mild night reports zero exposure.
 
-- **Evidence [source-verified]:** `herdDiscipline` gates creep on `if (calvedSwine)` (`livestock-husbandry.ts:465`), derived from `calved && species === 'swine'` (`livestock-tick.ts:731`); the `daysSinceBirth <= 21` condition at `livestock-husbandry.ts:449` applies only to brooders.
-- **Fix:** mirror the brooder gate with an OR on `daysSinceBirth <= 21` and `newbornHeadFor`.
+### F5 — Low [S] Neonatal safety notices can be truncated
+`livestock-husbandry.ts:580` returns `notices.slice(0, 3)`, which can drop the cold-wet/brooder notice explaining a head loss. **Fix:** prioritise mortality-causing notices before the slice or remove it. **Positive regression:** a cold-wet loss still carries its explaining notice. **Negative regression:** a benign night returns no notices.
 
-## M3 — Brooders poultry-only (OPEN)
+## Resolved since the prior audit
 
-- **Evidence [source-verified]:** `livestock-husbandry.ts:447-455` requires broiler/layer even with `brooderTempC` set; `assessBrooder` is at `livestock-ration.ts:582`.
-- **Fix:** extend to ruminant young stock with an explicit warmth source.
+- **Former H2 — creep zones inert for tracked cohorts:** RESOLVED. `herdDiscipline` now evaluates creep when `calvedSwine || (daysSinceBirth !== undefined && daysSinceBirth <= 21)` (`livestock-husbandry.ts:457-458`), using `newbornHeadFor` for the cohort (`assessCreepZone` in `livestock-ration.ts`). The prompt's retained caveat is no longer reproducible. [S]
 
-## M4 — Whole-herd cold-wet loss (OPEN)
+## Verified working (not findings)
 
-- **Evidence [source-verified]:** `newbornHeadFor:132-138` falls back to `herd.head`; loss at `:543-548`.
-- **Fix:** bound the cohort by `daysSinceBirth` or refuse with an enabling tool.
-
-## M5 — Truncated warnings (OPEN)
-
-- **Evidence [source-verified]:** `livestock-husbandry.ts:577` `notices.slice(0,3)`.
-- **Fix:** prioritise mortality-causing notices or remove the slice.
-
-## M6 — Boolean-only risk (OPEN)
-
-- **Evidence [source-verified]:** `foundation.ts:485`, `observe-views.ts:1956` publish `coldWetRisk` boolean; `assessColdWetNewborn` (`livestock-ration.ts:1063+`) returns exposure/loss share/health penalty.
-- **Fix:** publish the full assessment.
-
-## Now resolved
-
-**None.** The verified-correct set holds: all prompt-cited symbols exist (`assessColdWetNewborn`, `assessBrooder`, `assessCreepZone` in `livestock-ration.ts`; `herdDiscipline` in `livestock-husbandry.ts`; `bodyConditionScore` via `livestock-tick-helpers.ts`; `buildObservation` and schema fallbacks listing `brooderTempC`/`creepZoneWarmed`), and the tick wires assessments into `headLost`/health (`livestock-tick.ts:722-747`).
-
-## Fix order
-
-1. H1 + H2, 2. M3 + M4, 3. M5 + M6.
+`assessColdWetNewborn`, `assessBrooder`, `assessCreepZone` (`livestock-ration.ts`), `herdDiscipline` (`livestock-husbandry.ts`) and `bodyConditionScore` (`livestock-depth.ts`) are live; the tick wires assessments into `headLost`/health (`livestock-tick.ts:722-747`); `MOVEMENT_RECORD_CAP` (`livestock-cohorts.ts`) and `DISPOSAL_COMPOUND_DEADLINE_DAYS` (`livestock-husbandry.ts`) are published; schema fallbacks list `brooderTempC`/`creepZoneWarmed`. No runtime probe or artifact regeneration.

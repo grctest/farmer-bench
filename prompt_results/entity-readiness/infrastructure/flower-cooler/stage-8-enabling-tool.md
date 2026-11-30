@@ -25,3 +25,7 @@
 ## Fix / next step
 
 Add a cooler availability predicate to `availableToolsForState`/sale gate and a cooler view to `buildObservation`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — F-C3 sale path is not cooler-gated**. Current authority/authorities: `flowerCoolingGate at hold only`, `sale path ungated (F-C3)`. No dispatcher probe, live provider, `bun test` or full suite was run.

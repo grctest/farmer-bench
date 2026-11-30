@@ -26,3 +26,7 @@ A successfully routed letter does not append an operations-log entry in the live
 - **Ledger / NAV:** no NAV change from logging.
 - **Source symbols:** `registry/letters.ts#letterDispatcher:37`; `engine/commands.ts:1-5` (`@intentional-unwired`), `:124`, `:144`; `engine/operations-log.ts#fileOperationsLog`, `#appendOperationsLogEntry`.
 - **Evidence class:** source-verified; committed-artifact for `lat.md/engine-support.md:17` which calls the unwired dispatcher "the live consumer pattern" (documentation drift, not changed here).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: MAIL-02 narrowed — `file_log_entry` logs; other routes still leave no operations-log row. Current symbols: `letterDispatcher`, `engine/commands.ts#letterActionDispatcher`, `LETTER_TEMPLATES`, `routeLetter`, `fileOperationsLog`. Historical stage analysis above is retained.

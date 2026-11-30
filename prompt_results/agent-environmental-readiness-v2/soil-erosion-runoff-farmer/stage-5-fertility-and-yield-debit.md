@@ -13,3 +13,7 @@ Publish `standSoilLostKgHa` and `fieldErosionLossKgHa` separately (`findings-and
 
 ## Evidence
 [S] source-verified; no golden/reference regeneration [A].
+
+## Renewal (current source)
+
+Stage is functional but observation remains lossy: `observability.ts:2376-2384` still sums stand and field soil loss into one `soilLostKgHa` key, so the agent cannot attribute the settled yield debit to erosion (finding F2). The debit mechanics themselves (`applyNutrientFlux`, `applyErosionSoilDebit`, `soilMemoryYieldFactor`) are live.

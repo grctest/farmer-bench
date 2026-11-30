@@ -27,6 +27,7 @@ import {
   creditRatingFromApplications,
   creditYearAndDay,
   DEFAULT_PRIME_PCT,
+  hasPendingCreditDisbursement,
   pledgedCollateralHeadroomCents,
   pledgedCollateralValueCents,
   STORAGE_FACILITY_DOWN_PAYMENT_PCT,
@@ -43,6 +44,7 @@ import {
   hasLienPayoff,
   hasLienRelease,
   hasSupplierReinstatement,
+  hasWarehouseReceipt,
   isCollateralPledged,
   LENDER_FILED_DOC_PREFIX,
   LENDER_PACKAGE_DOCUMENTS,
@@ -60,9 +62,11 @@ import {
   recordLienRelease,
   recordPendingPledge,
   recordSupplierReinstatement,
+  recordWarehouseReceipt,
   resolveCollateralValueCents,
   SUPPLIER_REINSTATEMENT_FEE_CENTS,
   SUPPLIER_REINSTATEMENT_PREFIX,
+  warehouseReceiptKey,
 } from '../../engine/lender.ts';
 import { computeNav } from '../../engine/scoring.ts';
 import {
@@ -180,6 +184,24 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             data: { amountCents: requestedAmountCents },
           };
         }
+        if (hasPendingCreditDisbursement(state.scheduled, product)) {
+          const pending = state.scheduled.find(
+            (item) =>
+              item.kind === CREDIT_DISBURSEMENT_KIND &&
+              item.productId === product,
+          );
+          return {
+            state,
+            code: 'DUPLICATE_CREDIT_REQUEST',
+            data: {
+              product,
+              reason: 'one pending credit disbursement per product per year',
+              pendingId: pending?.id ?? null,
+              pendingDueDay: pending?.dueDay ?? null,
+              enablingTool: 'get_credit_status',
+            },
+          };
+        }
         const applications = state.programsState?.applications ?? [];
         const ignoredArgs: string[] = [];
         const ratingRaw = creditRatingFromApplications(applications);
@@ -280,7 +302,11 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                 );
         if (!decision.approved) {
           let nextApplications = [...applications];
-          if (COMMERCIAL_CREDIT_PRODUCTS.has(product) && !denialOnRecord) {
+          if (
+            COMMERCIAL_CREDIT_PRODUCTS.has(product) &&
+            !denialOnRecord &&
+            decision.reason !== 'SUPPLIER_HOLD'
+          ) {
             nextApplications = [
               ...nextApplications,
               `${COMMERCIAL_DENIAL_PREFIX}${product}`,
@@ -709,6 +735,27 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             ? []
             : ['collateral_value_cents']),
         ];
+        const isStoredLot = state.inventory.some(
+          (lot) => lot.id === collateralId,
+        );
+        if (
+          isStoredLot &&
+          !hasWarehouseReceipt(
+            state.programsState?.applications ?? [],
+            collateralId,
+          )
+        ) {
+          return {
+            state,
+            code: 'INELIGIBLE_COLLATERAL',
+            data: {
+              collateralId,
+              reason: 'stored grain requires a live warehouse receipt',
+              enablingTool: 'record_warehouse_receipt',
+              ignoredArgs,
+            },
+          };
+        }
         const collateralValueCents = resolveCollateralValueCents(
           state,
           collateralId,
@@ -828,13 +875,20 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const releasedState: typeof state = {
+          ...state,
+          programsState: {
+            applications: nextApplications,
+            funds: state.programsState?.funds ?? {},
+          },
+        };
         return {
           state: {
             ...state,
             programsState: {
               applications: nextApplications,
               funds: {
-                ...(state.programsState?.funds ?? {}),
+                ...deriveCollateralFunds(releasedState),
                 credit_request_seq: sequence,
               },
             },
@@ -1192,6 +1246,53 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           },
           code: 'OK',
           data: { supplierHold: holdKey, cleared, reinstatementFeeCents },
+        };
+      },
+    },
+  },
+  {
+    order: 21.93,
+    tool: {
+      name: 'record_warehouse_receipt',
+      domain: 'finance',
+      action: 'record_warehouse_receipt',
+      phase: 'M/A/E',
+      description:
+        'File a live warehouse receipt for a stored grain lot so the lot becomes eligible collateral and can be pledged against the borrowing base.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const lotId = stringArg(input, 'lotId') || stringArg(input, 'lot_id');
+        if (lotId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { lotId, reason: 'lotId is required' },
+          };
+        }
+        const lot = state.inventory.find((candidate) => candidate.id === lotId);
+        if (lot === undefined) {
+          return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+        }
+        let next = state;
+        try {
+          next = recordWarehouseReceipt(state, lotId);
+        } catch (error) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { message: errorMessage(error) },
+          };
+        }
+        return {
+          state: next,
+          code: 'OK',
+          data: {
+            lotId,
+            receiptKey: warehouseReceiptKey(lotId),
+            valueCents: lot.valueCents,
+            alreadyFiled: next === state,
+            enablingTool: 'pledge_collateral',
+          },
         };
       },
     },

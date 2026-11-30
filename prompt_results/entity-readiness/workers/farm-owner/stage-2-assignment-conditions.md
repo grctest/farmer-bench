@@ -35,3 +35,7 @@ OWN-04 (Low, provisional band), OWN-05 (Low, dual accounting). See `findings-and
 - Positive: a 10 h owner day on a 12 h band pays regular hours with no premium.
 - Negative: a 13 h request is rejected by the daily cap; fatigue ≥90 removes availability.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `OWN-04`, `OWN-05`. No runtime provider or full suite was run.

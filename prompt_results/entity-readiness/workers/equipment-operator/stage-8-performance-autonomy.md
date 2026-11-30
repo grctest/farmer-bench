@@ -35,3 +35,7 @@ None stage-specific. See `findings-and-fixes.md`.
 - Positive: coaching an operator raises `taskReviewScore` for reviewed work.
 - Negative: `set_autonomy_policy` on an operator returns `FOREMAN_NOT_AUTHORISED`.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

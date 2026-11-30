@@ -2,7 +2,7 @@
 
 ## Verdict
 
-**Partially functional.** Capital, processing, shelf-life write-down, marketing and receivables are exposed and wired. One sale-outlet parity defect lets a spoiled `processed_*` lot settle through the specialty channel (F10-01); the spoilage gate is duplicated rather than centralized and the authoritative gate still lacks a spoilage clause (F10-02); shelf-life alerts are post-expiry only (F10-03). **Technical support:** partial — 1 High, 1 Medium, 1 Low; 3 prior items resolved. **Economic viability:** **Not verifiable** — no authorized fixed-seed run or payback evidence.
+**Overall verdict: Partially functional. Processing, isolation and direct sale are wired; the specialty outlet still lacks the spoilage block. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
 
 ## Audit basis (recorded persona parameters)
 
@@ -39,3 +39,9 @@
 - Shelf-life write-down posts a cash-neutral losses/inventory entry (`advanceProcessingNight:860-879`) so NAV reconciles.
 
 Full traces: `stage-1-orientation.md` … `stage-7-profit.md`, `findings-and-fixes.md`, `verification.md`.
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 3 open findings — F10-01 High; F10-02 Medium; F10-03 Low. Prior isolation/duplicate/write-down items resolved; FinishedGoodSaleBlockWithSpoilage exists but the specialty path checks only finishedGoodSaleGate.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

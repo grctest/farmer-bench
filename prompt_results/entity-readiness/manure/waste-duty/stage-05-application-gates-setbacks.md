@@ -14,3 +14,7 @@ Verdict: **Partially functional**. All evidence **source-verified** against curr
 Findings: **M-06** (Low, stale premise). Anchors: `manure-application.ts#manureSetbackCheck`, `#manureWinterSpreadAssessment`; `manure-storage.ts#applyFinishedCompost`.
 
 Persona: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `manure-application.ts gates`, `agronomy.ts winter gate`. No dispatcher probe, live provider, `bun test` or full suite was run.

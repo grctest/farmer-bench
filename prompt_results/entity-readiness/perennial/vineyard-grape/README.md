@@ -43,3 +43,11 @@ Top open: P-05 (`blockStructureId` private), P-06 (stale 'age-based salvage' pre
 ## Supporting documents
 
 `findings-and-fixes.md`, `verification.md`.
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** No in-horizon monetisation for grape: `PERENNIAL_PROFILES.grape.bearingAgeYears = 3` and `harvestBlock` returns `NOT_BEARING` while age < 3; source-derived, not runtime-probed. A second gap is the NAV stand basis (`computeNav` via `perennialStandValueCents`) versus the structure-resale credit at `removeBlock`.
+- **Resolved since prior audit:** 4 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 2 finding group(s): P-07; CH-06/P-08.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

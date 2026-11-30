@@ -659,20 +659,6 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         // The same state-derived grade already gated lot eligibility above.
         const directEffectiveGrade = gradeOf(lot);
         if (finishedPrice !== undefined) {
-          const spoiled = state.extendedSystems?.valueAdded?.batches.some(
-            (batch) => batch.outputLotId === lot.id && batch.spoiled,
-          );
-          if (spoiled === true) {
-            return {
-              state,
-              code: 'EXPIRED_PRODUCT',
-              data: {
-                crop,
-                lotId: lot.id,
-                reason: 'finished lot past shelf life',
-              },
-            };
-          }
           const block = finishedGoodSaleGate(state, lot, state.clock);
           if (block !== null) {
             return {
@@ -682,7 +668,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 crop,
                 lotId: lot.id,
                 reason: `finished-good sale blocked: ${block.toLowerCase().replaceAll('_', ' ')}`,
-                enablingTool: 'process_value_added_batch',
+                enablingTool:
+                  block === 'EXPIRED_PRODUCT'
+                    ? 'get_food_safety_status'
+                    : 'process_value_added_batch',
+                settlementCents: 0,
               },
             };
           }

@@ -10,3 +10,7 @@
 | Capacity binding / contractor fallback | source-verified | `labor-system.ts`, `machinery-labor.md` |
 
 A blocked chore leaves an observable due state rather than silently applying the benefit. No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 7 — Daily management chores** is **fully functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `buyLivestock`, `HERD_CAPACITY_CAPS`, `SPECIES_RATIONS`, `evaluateRation`, `poultry.ts#setIncubatorEggs/#advanceLayerProgramNight/#poultryFlockObservation`, `species-husbandry.ts#SPECIES_CHORES`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

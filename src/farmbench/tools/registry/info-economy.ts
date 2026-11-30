@@ -371,6 +371,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             ownerHours: installHours,
             noiseMultiplier: sensor.noiseMultiplier,
             installed,
+            catalogAuthority: 'engine/info-sensors.ts#SENSOR_CATALOG',
           },
         };
       },
@@ -397,6 +398,19 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
               (sensor) => !activeSensors([sensor], current).includes(sensor),
             ),
             catalogue: SENSOR_CATALOG,
+            catalogAuthority: 'engine/info-sensors.ts#SENSOR_CATALOG',
+            residualBySensorId: Object.fromEntries(
+              (info.sensors ?? []).map((sensor) => [
+                sensor.id,
+                (() => {
+                  try {
+                    return sensorDefinition(sensor.sensorId).costCents;
+                  } catch {
+                    return 0;
+                  }
+                })(),
+              ]),
+            ),
           },
         };
       },

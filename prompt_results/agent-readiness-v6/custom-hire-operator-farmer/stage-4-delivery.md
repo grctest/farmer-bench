@@ -32,3 +32,7 @@ Fully functional after F26-01 fix (no forced tillage).
 ## Findings touching this stage
 
 None open. **F26-01 is FIXED** — the `operation: 'till'` override was removed.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/community.ts#waterSetbackGate`, `src/farmbench/engine/reputation.ts#regulatorStandingView`. Historical stage analysis above is retained; no runtime probe was run.

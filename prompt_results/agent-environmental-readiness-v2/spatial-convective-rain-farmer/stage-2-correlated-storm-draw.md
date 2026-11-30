@@ -13,3 +13,7 @@ Derive `cellDelta`'s factor from `convectiveRainCorrelation` and the shared cell
 
 ## Evidence
 [S] source-verified, [R] runtime-probed. `lat.md/weather.md#Field weather` documents the intended decay for both paths.
+
+## Renewal (current source)
+
+Stage is functionally complete for both paths: `cellDelta` (`spatial/weather-field.ts:135`) now derives `precipFactor` from `convectiveRainCorrelation(distanceKm)`, matching `fieldWeather`; correlation floors are asserted at climate build. The former grid-path gap is resolved; only the dead `standardCellWeatherFor` helper remains (F1).

@@ -5,18 +5,14 @@
  * Owner: engine/finance/. Sync: premium billing runs fifth in the Night order;
  * settlement runs seventh (after payroll).
  */
-import {
-  RMA_CROP_PROFILES,
-  type RmaCropId,
-  rmaHarvestPriceCentsPerBu,
-} from '../calibrated-finance.ts';
 import type { SimClock } from '../clock.ts';
 import { applyEffects } from '../effects.ts';
 import type { InsurancePolicy } from '../insurance-engine.ts';
 import {
+  claimDocumentsFiledForCrop,
   coverageVoidForFilings,
   cropClaimReadiness,
-  indemnityCents,
+  indemnityCentsFromPolicy,
   insuranceDenialNotice,
   insuranceSubsidyCents,
 } from '../insurance-engine.ts';
@@ -151,13 +147,6 @@ export function insuranceSettlementNight(
         plantedAcres += field.acres;
       }
     }
-    const actualBuPerAcre = plantedAcres > 0 ? harvestedBu / plantedAcres : 0;
-    const guaranteeBuPerAcre = policy.aph * policy.coverageLevel;
-    const indemnityPriceCentsPerBu =
-      policy.harvestPriceCentsPerBu ??
-      (Object.hasOwn(RMA_CROP_PROFILES, cropId)
-        ? rmaHarvestPriceCentsPerBu(cropId as RmaCropId)
-        : policy.projectedPriceCents);
     if (plantedAcres <= 0 && policy.insuredAcres > 0) {
       // Nothing was planted, so there is no covered yield to indemnify.
       updatedPolicies[pi] = {
@@ -185,7 +174,9 @@ export function insuranceSettlementNight(
       // Fraud: insured acres exceed anything planted. No indemnity, a
       // 25%-of-premium fine, and a notice. The acres stay insured.
       const fine = Math.round(policy.premiumCents * 0.25);
-      if (fine > 0 && next.finance.cashCents >= fine) {
+      if (fine > 0) {
+        const cashPortion = Math.min(fine, Math.max(0, next.finance.cashCents));
+        const payablePortion = fine - cashPortion;
         next = applyEffects(
           next,
           [
@@ -198,11 +189,24 @@ export function insuranceSettlementNight(
                   direction: 'debit',
                   amountCents: fine,
                 },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: fine,
-                },
+                ...(cashPortion > 0
+                  ? [
+                      {
+                        accountId: 'cash',
+                        direction: 'credit' as const,
+                        amountCents: cashPortion,
+                      },
+                    ]
+                  : []),
+                ...(payablePortion > 0
+                  ? [
+                      {
+                        accountId: 'accounts_payable',
+                        direction: 'credit' as const,
+                        amountCents: payablePortion,
+                      },
+                    ]
+                  : []),
               ],
             },
           ],
@@ -224,18 +228,17 @@ export function insuranceSettlementNight(
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'INSURANCE_FRAUD',
-            message: `Insured acres exceed planted acres on ${policy.policyId}; indemnity denied`,
+            message:
+              `Insured acres exceed planted acres on ${policy.policyId}; indemnity denied` +
+              (fine > Math.min(fine, Math.max(0, state.finance.cashCents))
+                ? `; ${fine - Math.min(fine, Math.max(0, state.finance.cashCents))}c fine posted to accounts_payable`
+                : ''),
           },
         ],
       };
       continue;
     }
-    const indemnity = indemnityCents(
-      guaranteeBuPerAcre,
-      actualBuPerAcre,
-      indemnityPriceCentsPerBu,
-      policy.insuredAcres,
-    );
+    const indemnity = indemnityCentsFromPolicy(next, policy);
     if (indemnity <= 0) {
       updatedPolicies[pi] = {
         ...policy,
@@ -276,7 +279,12 @@ export function insuranceSettlementNight(
       };
       continue;
     }
-    const claim = cropClaimReadiness(policy, clock.yearIndex, clock.day);
+    const claim = cropClaimReadiness(
+      policy,
+      clock.yearIndex,
+      clock.day,
+      claimDocumentsFiledForCrop(next, clock.yearIndex, cropId),
+    );
     if (!claim.ready) {
       updatedPolicies[pi] = {
         ...policy,

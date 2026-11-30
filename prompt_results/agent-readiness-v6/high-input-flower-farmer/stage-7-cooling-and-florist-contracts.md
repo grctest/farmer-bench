@@ -17,3 +17,7 @@ Standing florist contracts have published slots, identity/grade gates, receivabl
 **Trace:** sign → file documents → settle → standing/slot/identity/grade gates → state-derived price → receivable + inventory consumption once → ledger/NAV → observation of deadlines (`specialty_delivery` alerts). Guard paths fail with specific codes (wrong slot, unsampled, cull, blacklisted buyer).
 
 **Verdict: supported (AUD-03 resolved; no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `CROP_POLLINATION`, `requiredHivesPerAcre`, `canonicalPollinationFactor`, `bloomSprayHiveRisk`, `contractBloomSpray`. Historical stage analysis above is retained.

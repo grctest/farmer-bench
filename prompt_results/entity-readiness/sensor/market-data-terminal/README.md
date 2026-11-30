@@ -39,3 +39,11 @@ Files: [1](stage-01-catalog-identity-acquisition.md), [2](stage-02-farm-wide-ins
 | 3 | Noise reduction authority | PASS |
 | 4 | Decision reach | PASS |
 | 5 | Settlement and recurrence | PARTIAL (MD-03) |
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** Duplicate-install gap (MD-01/YM-02) remains open; economics not runtime-probed.
+- **Resolved since prior audit:** 1 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 1 finding group(s): MD-01/YM-02.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

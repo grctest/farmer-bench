@@ -26,3 +26,7 @@
 - **Ledger / NAV:** risk itself posts no cash; standing enters `environmentalQualityBreakdown` (scoring.ts), donated portion neutralized.
 - **Source symbols:** `community.ts#driftComplaintRisk:571`, `#neighbourIsDriftExposed:550`, `crop-interventions.ts:310`, `registry/community.ts#get_drift_risk`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `neighbourSaleBlock`, `driftComplaintRisk`, `recordNeighbourComplaint`, `resolveDonationLot`, `deliver_to_coop`. Historical stage analysis above is retained.

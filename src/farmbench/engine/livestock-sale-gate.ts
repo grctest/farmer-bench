@@ -32,6 +32,7 @@ import {
   insideStandstillRadius,
 } from './livestock-reportable.ts';
 import { weanedHerdNavCents } from './livestock-value.ts';
+import { procedureSaleMultiplier } from './livestock-welfare.ts';
 import type { FarmState, HerdState, InventoryLotState } from './state/types.ts';
 
 declare module './state/types.ts' {
@@ -99,6 +100,22 @@ export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
     default:
       return 'manage_livestock action:inspect';
   }
+}
+
+/**
+ * One shared sale-pricing seam: every outlet prices a herd with the procedure
+ * history the observation already publishes, so a complication docks and a
+ * clean record earns the same bounded premium at every buyer.
+ */
+export function procedureAdjustedSaleCents(
+  baseCentsPerHead: number,
+  multiplier: number,
+): number {
+  if (!Number.isFinite(baseCentsPerHead) || baseCentsPerHead < 0) {
+    throw new RangeError('base price must be finite and non-negative');
+  }
+  const factor = Number.isFinite(multiplier) && multiplier > 0 ? multiplier : 1;
+  return Math.round(Math.max(0, baseCentsPerHead) * factor);
 }
 
 /** Food-safety hold published by the one lot gate shared by every outlet. */
@@ -198,6 +215,8 @@ export interface LivestockSaleGateResult {
   readonly weanedCalfProductId: string;
   /** NAV basis that readouts and sales both consume. */
   readonly navCents: number;
+  /** Procedure-history multiplier applied at every sale outlet. */
+  readonly procedureMultiplier: number;
   readonly pathogen: string | undefined;
   readonly evasionFineCents: number;
   readonly evasionFinePosted: boolean;
@@ -313,6 +332,10 @@ export function livestockSaleGate(
         : 0,
     weanedCalfProductId: weanedCalfProductId(herd.speciesId),
     navCents: weanedHerdNavCents(herd),
+    procedureMultiplier: procedureSaleMultiplier(
+      herd.procedures,
+      state.clock.day,
+    ),
     pathogen: herd.disease?.pathogen,
     enablingTool: '' as string,
   };

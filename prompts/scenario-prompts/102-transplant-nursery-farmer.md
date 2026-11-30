@@ -60,3 +60,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Write results to `prompt_results/agent-readiness-v6/transplant-nursery-farmer/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity`, `src/farmbench/engine/water-operations.ts#applyReplantFieldCompletion`.
+Changed files: `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/tools/registry-work-order-planting.ts`.
+Resolved since audit: Planting hand-off is live through `createPlantingWorkOrder` (a consumed batch becomes a real work order, no direct-seed substitution); `replantRecommended` counts as a failed stand; `TRANSPLANT_CROPS` gained flower crops.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (High) F102-01 - `transplantWeatherFactor` only scales a ≤2.5% bonus and `TransplantBatchState` has no health field, so a frost-killed plug still establishes a full-value crop.

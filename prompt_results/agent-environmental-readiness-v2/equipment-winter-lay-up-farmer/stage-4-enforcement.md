@@ -19,3 +19,7 @@ Share one protection predicate and add the busy-order guard; no change to the pr
 ## Evidence
 
 [S] `src/farmbench/engine/machinery-system.ts:1529-1553,1717`, `lat.md/machinery-labor.md#Machinery wear`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Enforcement'. Governing symbols re-verified in `src/`: `COLD_WEAR_MULTIPLIER`, `sellAutomationAsset`, `workWindowGateForOrder`. Leading caveat: [High] `applyMachineLayUp` is still private and the six-night cold-loss cap remains.

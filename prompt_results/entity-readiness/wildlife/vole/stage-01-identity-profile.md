@@ -36,3 +36,7 @@ WLD-vole-01 (Medium), WLD-vole-06 (Low), WLD-vole-10 (Low). See `findings-and-fi
 - Positive: planted host field at day 30 yields a seeded vole pressure inside the declared 0–365 window.
 - Negative: day >150 or non-host crop yields 0 and an all-zero observation (no seam created).
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `community.ts`, `emergency-response.ts`, `events.ts`, `observe-alerts.ts`. Open finding(s) carried here: `WLD-vole-01`, `WLD-vole-06`, `WLD-vole-10`. No runtime provider or full suite was run.

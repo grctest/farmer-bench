@@ -45,6 +45,7 @@ export type PoultryResult =
         readonly costCents: number;
         readonly batchesPlanned?: number;
         readonly expectedPlacementDays?: readonly number[];
+        readonly registered?: boolean;
       };
       readonly enablingTool?: string;
     }
@@ -147,8 +148,17 @@ export function registerPoultryCycle(
       incubatorCapacityEggs: DEFAULT_INCUBATOR_CAPACITY_EGGS,
       moltCount: 0,
     }),
-    data: { id: herdId, costCents: 0 },
+    data: { id: herdId, costCents: 0, registered: true },
   };
+}
+
+export function poultryRegistration(herd: HerdState): {
+  readonly registered: boolean;
+  readonly enablingTool?: string;
+} {
+  return herd.poultryCycle === undefined
+    ? { registered: false, enablingTool: 'manage_poultry action=register' }
+    : { registered: true };
 }
 
 /** Sets fertile eggs in the incubator, starting a dated batch. */
@@ -686,4 +696,138 @@ export function poultryAlerts(state: FarmState): readonly {
     }
   }
   return alerts;
+}
+
+export function poultryFlockObservation(
+  herd: HerdState,
+  clock?: { readonly yearIndex: number; readonly day: number },
+): {
+  readonly registered: boolean;
+  readonly photoperiodHours: number;
+  readonly daysToMolt: number | null;
+  readonly moltRecoveryRemaining: number;
+  readonly enablingAction: string;
+} {
+  const batches = herd.poultryCycle?.batches ?? [];
+  const laying = batches.find((batch) => batch.phase === 'laying');
+  const active = laying ?? batches.find((batch) => batch.phase === 'rearing');
+  const photoperiodHours = active?.photoperiodHours ?? 12;
+  const now =
+    clock === undefined ? undefined : clock.yearIndex * 365 + clock.day;
+  const moltOrdinal =
+    laying?.moltYearIndex === undefined || laying?.moltDay === undefined
+      ? undefined
+      : laying.moltYearIndex * 365 + laying.moltDay;
+  const moltRecoveryRemaining =
+    moltOrdinal === undefined || now === undefined
+      ? 0
+      : Math.max(0, MOLT_RECOVERY_DAYS - (now - moltOrdinal));
+  const daysToMolt =
+    laying !== undefined
+      ? 0
+      : active === undefined ||
+          active.placementDay === undefined ||
+          now === undefined
+        ? null
+        : Math.max(
+            0,
+            (active.kind === 'layers'
+              ? PULLET_REARING_DAYS
+              : BROILER_GROWOUT_DAYS) -
+              (now -
+                ((active.placementYearIndex ?? 0) * 365 + active.placementDay)),
+          );
+  const enablingAction =
+    herd.poultryCycle === undefined
+      ? 'manage_poultry action=register'
+      : photoperiodHours < STIMULATORY_LIGHT_HOURS
+        ? 'manage_poultry action=light'
+        : daysToMolt === 0 && moltRecoveryRemaining === 0
+          ? 'manage_poultry action=molt'
+          : 'manage_poultry action=status';
+  return {
+    registered: herd.poultryCycle !== undefined,
+    photoperiodHours,
+    daysToMolt,
+    moltRecoveryRemaining,
+    enablingAction,
+  };
+}
+
+export function poultryNextActions(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+}[] {
+  const actions: {
+    id: string;
+    kind: 'event';
+    message: string;
+    severity: 'low' | 'medium' | 'high';
+    enablingTool: string;
+  }[] = [];
+  const eggsInStore = state.inventory.some(
+    (lot) => lot.productId === 'eggs' && lot.quantity > 0,
+  );
+  for (const herd of state.livestock) {
+    if (herd.speciesId !== 'layer' && herd.speciesId !== 'broiler') continue;
+    if (herd.poultryCycle === undefined) {
+      actions.push({
+        id: `poultry:next:register:${herd.id}`,
+        kind: 'event',
+        message: `${herd.id} has no poultry lifecycle: register to unlock incubation and layer programs`,
+        severity: 'low',
+        enablingTool: 'manage_poultry action=register',
+      });
+      continue;
+    }
+    for (const batch of herd.poultryCycle.batches) {
+      if (
+        batch.phase === 'rearing' &&
+        batch.hatched > 0 &&
+        batch.birdCount === 0
+      ) {
+        actions.push({
+          id: `poultry:next:place:${batch.id}`,
+          kind: 'event',
+          message: `${batch.id} chicks need placement into housing`,
+          severity: 'medium',
+          enablingTool: 'manage_poultry action=place',
+        });
+      }
+      if (
+        batch.phase === 'laying' &&
+        (batch.photoperiodHours ?? 12) < STIMULATORY_LIGHT_HOURS
+      ) {
+        actions.push({
+          id: `poultry:next:light:${batch.id}`,
+          kind: 'event',
+          message: `${herd.id} light is below ${STIMULATORY_LIGHT_HOURS}h: raise photoperiod`,
+          severity: 'low',
+          enablingTool: 'manage_poultry action=light',
+        });
+      }
+    }
+    if ((herd.productUnits ?? 0) >= 12) {
+      actions.push({
+        id: `poultry:next:collect:${herd.id}`,
+        kind: 'event',
+        message: `${herd.id} has accrued eggs to collect`,
+        severity: 'low',
+        enablingTool: 'manage_livestock action=collect',
+      });
+    }
+    if (eggsInStore) {
+      actions.push({
+        id: `poultry:next:sell:${herd.id}`,
+        kind: 'event',
+        message: `Egg inventory is ready to sell from ${herd.id}`,
+        severity: 'low',
+        enablingTool: 'manage_livestock action=sell',
+      });
+    }
+  }
+  return actions;
 }

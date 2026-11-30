@@ -12,3 +12,7 @@
 **Trace:** state → alerts → `buildObservation` → notices with enabling tools. Facility observable via `manage_manure`, not scouting.
 
 **Findings:** [M-04](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — M-04 no scout_field facility read**. Current authority/authorities: `tools/registry/manure-storage.ts action:status`, `observe-alerts.ts (scout_field gap)`. No dispatcher probe, live provider, `bun test` or full suite was run.

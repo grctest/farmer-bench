@@ -26,3 +26,7 @@ All sale outlets enforce the shared gate on state-derived prices/quantities; a f
 - **Ledger / NAV:** one settlement; `scoreFarmRun`/`computeNav` include herd value, debt, cash, inventory.
 - **Source symbols:** `engine/livestock-sale-gate.ts#livestockSaleGate`; `registry-livestock-sales.ts#sellLivestockProduct:489/#speciesForLivestockProduct`; `engine/scoring.ts#scoreFarmRun`.
 - **Evidence class:** source-verified for gates; no runtime-probed profitability claim.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

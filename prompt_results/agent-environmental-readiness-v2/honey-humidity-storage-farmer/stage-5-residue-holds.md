@@ -13,3 +13,7 @@ No open finding. The hold is a real settlement gate, not a notice.
 ## How to fix
 
 No fix required. (The former "sale-block date not surfaced" claim is resolved — the guard now reports `withdrawalDaysRemaining`/`lotHoldActive`.)
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Withdrawal/residue block sale across outlets. Works. Governing symbols re-verified in `src/`: `colonyWaterHaulCostCents`, `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`. Leading caveat: [Medium] the food-safety read still uses stale moisture/purity field names and storage broadcasts one climate to all colonies.

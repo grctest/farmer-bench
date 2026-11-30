@@ -13,3 +13,7 @@
 **Trace:** delivery → `SLOT_FULL` gate → work order → Night settlement → `buildSettlementTicket` → ledger → `computeNav` → year boundary. No caller label drives the settlement amount.
 
 **Findings:** none. Runtime durability **not re-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `elevator.ts#buildSettlementTicket`, `SLOT_FULL gate`, `computeNav`. No dispatcher probe, live provider, `bun test` or full suite was run.

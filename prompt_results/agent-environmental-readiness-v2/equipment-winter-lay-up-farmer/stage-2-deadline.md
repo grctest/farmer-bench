@@ -18,3 +18,7 @@ Publish the countdown in `get_machinery_status` and let the real handler consume
 ## Evidence
 
 [S] `src/farmbench/engine/machinery.ts:1248`, `src/farmbench/engine/machinery-system.ts:1582-1590`, `src/farmbench/tools/registry/machinery-logistics.ts:1223`, `lat.md/season-workflows.md`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works, countdown not published (`F-05` family)** against current source: stage 'Deadline'. Governing symbols re-verified in `src/`: `COLD_WEAR_MULTIPLIER`, `sellAutomationAsset`, `workWindowGateForOrder`. Leading caveat: [High] `applyMachineLayUp` is still private and the six-night cold-loss cap remains.

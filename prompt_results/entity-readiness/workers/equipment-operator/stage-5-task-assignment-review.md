@@ -34,3 +34,7 @@ None stage-specific. See `findings-and-fixes.md`.
 - Positive: owner reviews a qualified operator's spray work order and stamps it verified.
 - Negative: foreman attempting spray review returns `FOREMAN_NOT_AUTHORISED` with no hours consumed.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

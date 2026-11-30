@@ -23,3 +23,7 @@ Verify +2/−3 updates, the next-booking capacity effect and observation of stan
 ## Stage verdict
 
 **Fully functional.** Verdict reflects the stage-specific evidence above; see `findings-and-fixes.md` for ranked gaps.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. HL-01 (immediate haul moves grain while labelled recorded-only) remains High. Post-remediation context: Recorded-only future booking — `hire-contractor.ts` writes `effectKind:'recorded_only'`; `coop-system.ts` settles cost without grain movement. Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

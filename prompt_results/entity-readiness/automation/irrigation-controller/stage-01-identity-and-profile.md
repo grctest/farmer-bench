@@ -17,3 +17,7 @@
 Profile-derived only; no caller supplies economics. `AUTOMATION_POWER_KW` derives 2 kW from the same row (181–190). `get_automation_status` reports condition, serviceDue, wornOut and `profiles`. Invariants: `invariants-extra.ts#assertLeverageState` (319–335), called from `invariants.ts:133`, enforce cap and [0,100] condition. Evidence: source-verified; runtime not probed.
 
 No finding for this stage.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 1 — Identity and profile (`irrigation_controller`)** is **fully functional** against current source. Live symbols for this path include `runNightAutomations`, `assetForRule`, `boundAssetIdsForRules`, `executeAutomationAsset`, `automation-effects.ts#autoIrrigationTuning`, `AUTO_IRRIGATION_UNIFORMITY_GAIN`, `sellAutomationAsset`, `get_power_status`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

@@ -1,6 +1,6 @@
 # Robotic milker — agentic readiness (source-first re-audit, rerun3 2026-11-28)
 
-**Overall verdict: Partially functional.** The asset is purchasable, scale-gated, powered and its `set_milking` rule executes at Night (the formerly-High RM-01 gap is **resolved**). Its effect is a stamped milking clock, not a milk lot, and the `applied` flag over-reports no-ops. Four gaps remain. Economic viability **not verifiable** (no dispatcher probe authorized).
+**Overall verdict: Partially functional.** The `set_milking` rule is reachable, wears with real work and reports `applied` correctly; one Medium seam remains: the effect stamps the milking clock but does not create a saleable milk lot, which the brief must state honestly. Economic viability is not verifiable.
 
 - **Technical support:** purchase, rule, power and a consequential stamp are source-verified; direct milk minting is correctly absent.
 - **Economic viability:** not verifiable from source alone; no fixed-seed 365-day run was executed.
@@ -11,6 +11,10 @@
 - **Ruleset:** shipped catalog + automation profiles (`automation-profiles.ts`), calibration registry; no live model provider.
 - **Opening scenario:** empty farm → dairy herd ≥40 head → buy/bind `set_milking`/service/power one milker; 4 phases/day, 365-day horizon.
 - **Evidence classes:** **source-verified** by direct reads; **committed-artifact** only for dated prior output; **historical** for stale claims; no **runtime-probed** claims. No `bun test`/full check chain/live provider.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Partially functional**. 1 finding(s) remain open; 4 previously reported finding(s) are resolved. See `findings-and-fixes.md` for exact closing symbols.
 
 ## Stage index
 
@@ -29,14 +33,10 @@
 | 11 Failure modes and recovery | `stage-11-failure-modes-and-recovery.md` | Mostly functional |
 | 12 Profit, invariants, repeatability | `stage-12-profit-invariants-and-repeatability.md` | Partially functional |
 
-## Current findings (4)
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
 
-RM-02 (Medium) `autoMilking` is stamp-only — no milk lot minted; RM-03 (Medium) `applied` flag counts no-op notes as applied; RM-04 (Low) profile symbols live in a leaf module; RM-05 (Medium) "test-only callers" claim refuted (doc correction).
 
-## Now-fixed / resolved since prior audit
+## Current finding status (renewed)
 
-- **RM-01 (formerly High) — RESOLVED.** `AUTOMATION_RULE_KINDS` (`state/advanced-systems-state.ts`) includes `'set_milking'`; `set_automation` validates against it (`tools/registry/operations.ts`); `runNightAutomations` routes `set_milking` to the robotic-milker asset (`automation.ts:522-530`, `:586-587`). The "advertised but unreachable" seam does **not** exist. Prior claim is **historical/committed-artifact**. **source-verified**.
-- `NO_OP_EFFECT_CODES` (`automation.ts`) expanded; `didWork` correct but `applied` unchanged, so RM-03 remains current.
-- `assetForRule(state,'set_milking',herdId)` also serves as a dairy-parlor capacity lookup (`scheduler/capacity.ts`), as the brief notes.
+1 finding(s) remain open in current source: RM-02 (MEDIUM). 4 previously reported finding(s) are resolved. Exact closing symbols are in `findings-and-fixes.md`; source reads are in `verification.md`.
 
-See `findings-and-fixes.md` and `verification.md`. No claim is `runtime-probed`.

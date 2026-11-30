@@ -18,3 +18,7 @@ A fixed-seed 365-day year should reward winter preparation and punish under-feed
 ## How to fix
 
 - Unify weather, bedding and water-heated inputs across read and tick, then assert a prepared-vs-neglected mortality delta at seed 1.
+
+## Renewal (current source)
+
+Stage is consequential but the preparation signal is still unreliable: `get_herd_status` is now regime-aware, yet it reports a 2-day bedding window (F2) and confined herds show zero frozen water (F1), so an agent can under-prepare for losses that the tick really settles.

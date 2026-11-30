@@ -30,3 +30,7 @@
 ## Note
 
 The prompt's creditor-class priority expectation (secured/FSA/unsecured) is not implemented; documented design is asset-class ordering. Recorded as design mismatch, not a defect.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: FSA-01 resolved — read-only `get_insolvency_status` publishes priority/recovery/discharge. Current symbols: `insolvencyRecovery`, `liquidationPriority`, `debtDischarge`, `terminalSettlementPayout`, `get_insolvency_status`, `terminalSettlementPosting`. Historical stage analysis above is retained.

@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add a `cropLens` spec whose careful arm transplants on a warm seeded night and control arm on the cold night, asserting positive NAV/cash delta; fix T-01 before publishing it (T-03).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Bonus reaches NAV; no paired lens (Medium) remains open.

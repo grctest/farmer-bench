@@ -19,3 +19,7 @@ Withdrawal, standstill and movement gates are enforced at sale, but the agent ha
 ## How to fix
 
 Add `get_poultry_health_status` with withdrawal/standstill fields and enabling tools.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — CHK-05 remains open in current source. Current relevant symbols: `src/farmbench/engine/poultry.ts#poultryNextActions`, `src/farmbench/engine/poultry.ts#poultryFlockObservation`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

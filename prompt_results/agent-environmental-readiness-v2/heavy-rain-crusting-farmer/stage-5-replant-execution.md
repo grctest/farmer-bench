@@ -13,3 +13,7 @@ Optionally add a `replant_field` alias that presents the same work-order effect 
 
 ## Evidence
 [S] source-verified. The former field-level block and calendar-basis defects are resolved and listed in `findings-and-fixes.md`.
+
+## Renewal (current source)
+
+Stage is functional: `registry-work-order-planting.ts:592-593` accepts `replantRecommended` and the `REPLANT_REQUIRED` economics path charges a second seed; `emergency-response.ts#REPLANT_SEED_UNITS` / `#REPLANT_YIELD_FACTOR` name the replant cost and yield penalty. No named `replant_field` tool exists, but the standard `plant` path is reachable.

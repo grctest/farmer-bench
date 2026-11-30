@@ -1,10 +1,14 @@
-# Findings and fixes — `combine_harvest` (Custom combine harvest)
+# Findings and fixes — `combine_harvest` (Custom combine harvest) (renewed analysis, 2026-11-30 current-source trace)
 
-Verdict: **Partially functional** — every finding below was re-derived from current source; none relies on a prior report for its status.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
+Verdict: **Partially functional**. Technical support: Service exposed once, capacity-gated, priced from state, maturity-gated to a real WO-CONTRACTOR-HARVEST and settled once. Economic result: No seed-1 or 3500c reference-rate profitability claim; locked cost vs delivered grain reconciled only with a crops catalog.
 
-**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
+
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`.
+
+## Open findings
 
 ## CH-01 — High: Catalogless hire charges 3500–8750¢/acre without harvesting
 
@@ -96,7 +100,8 @@ Verdict: **Partially functional** — every finding below was re-derived from cu
 
 ---
 
-## Now-fixed items (verified resolved — removed from the active finding set)
+
+## Resolved since the prior audit
 
 - **Synthetic harvest maturity gate and real completion** — `hire-contractor.ts:756-904` refuses non-mature stands (`CROP_NOT_MATURE`) and builds `WO-CONTRACTOR-HARVEST` → `applyCropWorkOrderCompletion` with header scope and combine settings. Evidence: `source-verified`.
 - **Future booking maturity deferral** — `coop-system.ts:1059-1106` defers immature harvest bookings with a specific notice and no charge. Evidence: `source-verified`.
@@ -105,3 +110,12 @@ Verdict: **Partially functional** — every finding below was re-derived from cu
 - **Whole-field integer acres and zero owned-machine wear/fuel** — `hire-contractor.ts:300-323`, `:1127-1129`, `:1212-1214`. Evidence: `source-verified`.
 
 No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.
+
+- **Resolved:** Synthetic maturity gate and real completion — `hire-contractor.ts` builds `WO-CONTRACTOR-HARVEST` to `applyCropWorkOrderCompletion` only for mature stands. Evidence: **source-verified**.
+- **Resolved:** Night +2/-3 and expiry forfeiture — `coop-system.ts` applies honour/forfeit once with idempotency keys. Evidence: **source-verified**.
+- **Resolved:** Compact observation contractor slice — `observe-views.ts` publishes quotes, bookings, score and enabling tools. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: Catalogless hire still pays without cutting the stand; observation capacity uses a hardcoded seed. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

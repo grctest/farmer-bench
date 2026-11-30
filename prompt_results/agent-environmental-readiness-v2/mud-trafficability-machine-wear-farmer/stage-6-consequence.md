@@ -19,3 +19,7 @@ No new consequence mechanics needed; fix the upstream gates.
 ## Evidence
 
 [S] `src/farmbench/engine/machinery.ts:152-175,232`, `src/farmbench/engine/machinery-system.ts:303-315`, `src/farmbench/engine/scheduler/index.ts:749-849`, `lat.md/machinery-labor.md#Machinery wear`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Consequence'. Governing symbols re-verified in `src/`: `workWindowOperationForOrder`, `COLD_WEAR_MULTIPLIER`, `coverFractionForField`. Leading caveat: [High] `createWorkOrder` still maps only spray/harvest and the scheduler gates on the cached boolean.

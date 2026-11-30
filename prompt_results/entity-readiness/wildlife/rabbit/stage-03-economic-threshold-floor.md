@@ -41,3 +41,7 @@ None open. Resolved: WLD-rabbit-03, WLD-rabbit-05, WLD-rabbit-09. See `findings-
 - Positive: enforced install at pressure 0.03 returns `BELOW_ECONOMIC_THRESHOLD` with unchanged cash.
 - Negative: pressure 0.08 with default enforcement posts 900c/acre × acres once and returns payback true.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `community.ts`, `emergency-response.ts`, `events.ts`, `observe-alerts.ts`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

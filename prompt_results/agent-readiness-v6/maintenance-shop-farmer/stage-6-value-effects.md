@@ -22,3 +22,7 @@ Repair and resale quote helpers share a stable condition basis and `withRecomput
 - **MSH-06 (Medium) — upkeep debt hidden under `standard`** (`finance.ts:696`).
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — MSH-12, MSH-06 remain open in current source. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`. Historical stage analysis above is retained; no runtime probe was run.

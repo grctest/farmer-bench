@@ -41,3 +41,7 @@
 
 - `VET-05` — dedicated vet-engine module is present and owns the procedure contract.
 - `VET-06` — vet-engine module is now wired into the public call_vet handler.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. S-03 (no ready-reply advisory alert) and S-04 (silent forfeiture on cancel) remain Medium. Post-remediation context: S-02 — `consultation.ts#cancelConsultation` applies -1 for vet, mirroring the request-side +1. Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

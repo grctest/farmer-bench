@@ -94,14 +94,23 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
         'Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.',
       invoke: (state, args) => {
         const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
-        const boundTerminate = state.workOrders.find(
-          (order) =>
-            order.fieldId === fieldId &&
-            order.operation === 'terminate_cover' &&
-            order.machineId !== null &&
-            (order.status === 'active' || order.status === 'reserved'),
+        const companionField = state.fields.find(
+          (field) =>
+            field.id === fieldId &&
+            field.intercrop !== undefined &&
+            field.intercrop.terminatedYearIndex === undefined,
         );
-        if (boundTerminate === undefined) {
+        const boundTerminate =
+          companionField === undefined
+            ? state.workOrders.find(
+                (order) =>
+                  order.fieldId === fieldId &&
+                  order.operation === 'terminate_cover' &&
+                  order.machineId !== null &&
+                  (order.status === 'active' || order.status === 'reserved'),
+              )
+            : undefined;
+        if (companionField === undefined && boundTerminate === undefined) {
           return {
             state,
             code: 'ENABLING_TOOL_REQUIRED',

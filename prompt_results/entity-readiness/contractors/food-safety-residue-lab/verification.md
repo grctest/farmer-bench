@@ -34,3 +34,7 @@ Source-first re-audit of the single `food_safety_residue_lab` service. Design in
 ## Runtime and economics
 
 No dispatcher probe was authorized or run, so no claim of runtime success is made. Fee (1,500¢) and fine (30,000¢) are rule-derived and post once from source; a fixed-seed season A/B would be required to establish economic viability, which remains **Not verifiable**.
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/food-safety.ts#matchingWithdrawalActive`, `src/farmbench/engine/food-safety.ts#residueTestOutcome`. The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Partially functional** — No High or Critical finding remains open; only Low drift.

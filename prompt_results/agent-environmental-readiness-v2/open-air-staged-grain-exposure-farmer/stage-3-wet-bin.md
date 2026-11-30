@@ -19,3 +19,7 @@
 ## How to fix
 
 - Persist a `binnedAtTick` and use elapsed hours since binning for the first Night debit (G-04).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: WET_BIN_SPOILAGE_RATE_PER_HOUR (:273) applies per hour once resolved.

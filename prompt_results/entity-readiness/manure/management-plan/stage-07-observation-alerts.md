@@ -26,3 +26,7 @@ Verdict: **Partially functional**. All evidence **source-verified** against curr
 `observe-views.ts:2679`; `manure-storage.ts#manureAlerts`, `#mmpCadenceView`; `observe-alerts.ts#noticeEnablingTool`.
 
 Persona/evidence: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — M-04 no scout_field facility read**. Current authority/authorities: `tools/registry/manure-storage.ts action:status`, `observe-alerts.ts (scout_field gap)`. No dispatcher probe, live provider, `bun test` or full suite was run.

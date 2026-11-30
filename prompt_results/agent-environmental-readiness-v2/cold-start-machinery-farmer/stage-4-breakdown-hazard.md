@@ -18,3 +18,7 @@ Add the water-freeze risk to the Night roll for `winterExposureEligible` impleme
 ## Evidence
 
 [S] `src/farmbench/engine/machinery.ts:266,1322-1323`, `src/farmbench/engine/machinery-system.ts:318-321,384-392,1688-1746`, `src/farmbench/engine/scheduler/machine-capability.ts:233-243`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Partial (`F-03`)** against current source: stage 'Breakdown hazard'. Governing symbols re-verified in `src/`: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. Leading caveat: [High] the profit lens is a 1-day condition proxy and cold risk still excludes machines without a fuel tank.

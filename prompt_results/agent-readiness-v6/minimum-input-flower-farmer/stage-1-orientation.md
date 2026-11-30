@@ -15,3 +15,7 @@ The agent can read the input market, stand/quality state, no-input options, and 
 **Trace:** registry entries → `TOOL_REGISTRY`, provider-visible via `providerVisibleTools`, schemas via `exportToolSchemas`; availability via `availableToolsForState`; dispatch via `runner/dispatcher.ts#invokeTool` with `validateToolArgs` and `normalizeToolArgKeys`. All four reads are phase-`*`/read-only and require no purchase, so orientation is reachable at tick 0 of `buildStartingState`. Idempotency is read-only. Observation/alert is the readout itself; no ledger/NAV mutation.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `applyFlowerHarvestCompletion`, `NO_COOLER_TEMPERATURE_C`, `advanceFlowerQuality`, `flower_cull`, `buyerStandingBlock`. Historical stage analysis above is retained.

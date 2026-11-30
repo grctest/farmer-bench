@@ -16,7 +16,10 @@
 
 import { compareCodeUnits } from '../core/canonical.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { calibratedPeakYieldKg } from './calibrated-livestock.ts';
+import {
+  CALIBRATED_DAIRY,
+  calibratedPeakYieldKg,
+} from './calibrated-livestock.ts';
 import {
   dailyMilkKg,
   deriveMilkComponents,
@@ -45,6 +48,7 @@ import {
   withdrawalTicksRemaining,
 } from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
+import { HERD_MOVEMENT_CAP } from './livestock-movements.ts';
 import {
   normalizeNeedsToTotals,
   rollupCohortsHungerThirst,
@@ -65,8 +69,8 @@ export const SENTINEL_SAMPLE_CAP = 250;
 export const ANIMAL_IDS_PER_OP_CAP = 100;
 /** Default observation page size for animals/movements. */
 export const ANIMAL_PAGE_LIMIT = 50;
-/** Max movement records retained per herd (raised from 64, paginated). */
-export const MOVEMENT_RECORD_CAP = 256;
+/** Max movement records retained per herd (single shared authority). */
+export const MOVEMENT_RECORD_CAP = HERD_MOVEMENT_CAP;
 /** Genetics ledger cap (bounded; dead records archived first). */
 export const GENETICS_LEDGER_CAP = 400;
 /** Withdrawal block error codes for individual ops. */
@@ -1356,6 +1360,7 @@ export function isDeadAnimal(animal: AnimalState): boolean {
 /** Named cull classes used by the state-derived cull quote. */
 export type StateCullClass =
   | 'aged_sow'
+  | 'dairy_cow'
   | 'open_cow'
   | 'spent_hen'
   | 'lame_ewe'
@@ -1381,7 +1386,26 @@ export function cullClassForHerd(herd: HerdState): CullClassAssessment {
   const health = herd.healthPct ?? 100;
   const condition = herd.conditionScore ?? 3;
   const daysOpen = herd.daysOpen ?? 0;
-  if (herd.speciesId === 'layer' || herd.speciesId === 'broiler') {
+  if (herd.speciesId === 'broiler') {
+    const marketWeightKg =
+      SPECIES_GROWTH_CURVES['broiler']?.marketWeightKg ?? 2.5;
+    const weight = herd.avgWeightKg ?? 0;
+    const share = marketWeightKg > 0 ? weight / marketWeightKg : 0;
+    const sick = herd.disease !== undefined || health < 70;
+    const ready = share >= 0.85 && !sick;
+    return {
+      cullClass: ready ? 'ready' : 'not_ready',
+      monthsLate: ready
+        ? 0
+        : Math.min(12, Math.max(0, Math.round((0.85 - share) * 12))),
+      reason: ready
+        ? `broiler market-ready derived from ${Math.round(weight * 10) / 10}/${marketWeightKg} kg at health ${health}%`
+        : sick
+          ? 'broiler held back by disease or low health'
+          : `broiler below market weight (${Math.round(share * 100)}% of target)`,
+    };
+  }
+  if (herd.speciesId === 'layer') {
     const age = herd.daysSinceBirth ?? herd.ageDays ?? 0;
     const spent = age >= 400 || condition <= 2 || health < 70;
     return {
@@ -1462,15 +1486,83 @@ export function cullClassForHerd(herd: HerdState): CullClassAssessment {
         : 'breeding sow on prime farrow-to-finish schedule',
     };
   }
+  if (herd.speciesId === 'dairy_cow') {
+    const scc = herd.scc ?? 0;
+    const mastitis = herd.mastitis ?? 0;
+    const lactationDay = herd.lactationDay ?? 0;
+    const age = herd.daysSinceBirth ?? herd.ageDays ?? 0;
+    const lifespanDays =
+      SPECIES_GROWTH_CURVES['dairy_cow']?.lifespanDays ?? 3650;
+    const dailyYieldKg = dailyMilkKg({
+      id: herd.id,
+      daysInMilk: lactationDay,
+      peakYieldKg: calibratedPeakYieldKg(),
+      somaticCellCount: scc,
+      mastitisCases: mastitis,
+    });
+    const highScc = scc >= CALIBRATED_DAIRY.sccPenaltyMinCellsPerMl;
+    const chronicMastitis = mastitis >= 3;
+    const lowYield = dailyYieldKg < 15;
+    const openTooLong = herd.breeding?.status === 'open' && daysOpen > 120;
+    const agedOut = age >= lifespanDays;
+    const cull =
+      agedOut ||
+      highScc ||
+      chronicMastitis ||
+      lowYield ||
+      openTooLong ||
+      condition <= 2 ||
+      health < 70;
+    const monthsLate = cull
+      ? Math.min(
+          12,
+          Math.max(
+            0,
+            Math.floor((age - lifespanDays) / 30),
+            Math.floor((daysOpen - 120) / 30),
+            Math.floor((lactationDay - CALIBRATED_DAIRY.lactationDays) / 30),
+          ),
+        )
+      : 0;
+    return {
+      cullClass: cull ? 'dairy_cow' : 'prime',
+      monthsLate,
+      reason: cull
+        ? highScc
+          ? `dairy cow cull derived from SCC ${scc} cells/mL`
+          : chronicMastitis
+            ? `dairy cow cull derived from ${mastitis} mastitis cases`
+            : lowYield
+              ? `dairy cow cull derived from ${Math.round(dailyYieldKg)} kg/day yield`
+              : openTooLong
+                ? `dairy cow cull derived from ${daysOpen} days open`
+                : agedOut
+                  ? `dairy cow cull derived from ${age} d lifespan`
+                  : 'dairy cow cull derived from condition or health state'
+        : 'dairy cow on prime lactation schedule',
+    };
+  }
   if (herd.speciesId === 'sheep') {
-    const lame = condition <= 2 || health < 75 || herd.disease !== undefined;
+    const age = herd.daysSinceBirth ?? herd.ageDays ?? 0;
+    const aged = age >= 2190;
+    const lame =
+      aged || condition <= 2 || health < 75 || herd.disease !== undefined;
     return {
       cullClass: lame ? 'lame_ewe' : 'prime',
       monthsLate: lame
-        ? Math.min(12, Math.max(0, 5 - Math.floor(condition)))
+        ? Math.min(
+            12,
+            Math.max(
+              0,
+              5 - Math.floor(condition),
+              Math.floor((age - 2190) / 30),
+            ),
+          )
         : 0,
       reason: lame
-        ? 'lame ewe derived from health, condition and disease state'
+        ? aged
+          ? `aged ewe at ${age} d (2190 d lifespan) derived from persisted age`
+          : 'lame ewe derived from health, condition and disease state'
         : 'sound ewe on prime schedule',
     };
   }

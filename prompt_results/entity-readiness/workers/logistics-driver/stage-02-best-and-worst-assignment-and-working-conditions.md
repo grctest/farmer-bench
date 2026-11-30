@@ -34,3 +34,7 @@ None open. See `findings-and-fixes.md`.
 - Positive: rested certified driver binds a legal load inside 150 miles with fuel reserve.
 - Negative: out-of-exemption haul, overload, frost axle breach or empty reserve rejects specifically.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

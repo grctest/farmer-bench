@@ -61,3 +61,14 @@ Keep scope focused on this one competitor entity and the arena it shares. Do not
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/competitors/npc-willow/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/scoring.ts#npcCapacityNavAdjustmentCents` now applies a bounded arena-occupancy NAV adjustment gated on `state.competitors`; `src/farmbench/tools/registry/advanced-systems.ts#get_competitors` now calls `shareArenaCapacity`, `clearSharedMarket` and `relativeNavRanking`; `src/farmbench/engine/competitor-arena.ts#elevatorSlots` sums every catalog competitor.
+Changed files: `src/farmbench/engine/facade.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/engine/systems.ts`, `src/farmbench/engine/observe-views.ts`.
+Resolved (verified in current source; do not re-report as open):
+- The dead farm-NAV lever finding (NH-01/NO-01/NP-01/NW-01) is resolved: `scoreFarmRun` applies the arena adjustment and returns unchanged state when no arena exists.
+- The unwired runner helpers finding (NH-03/NO-02/NO-03/NP-02/NP-03/NW-02/NW-03) is resolved: capacity, basis clearing and relative NAV rows are published on the live competitor tool path.
+- Single-owner/zero-occupancy findings (NH-02/NO-04/NP-04) are resolved: `elevatorSlots` uses all four catalog rows with per-owner booked units; arena creation and the canonical tick system are installed at run open.
+
+Remaining caveat: NW-04 (runtime determinism not probed) remains a verification limit; the apiary/pollination contention finding NW-03 is addressed by the live shared-capacity and ranking calls above, but no runtime probe confirms it.

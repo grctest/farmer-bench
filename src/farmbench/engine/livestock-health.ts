@@ -1,5 +1,6 @@
 /** Tracks livestock treatments, withdrawal timelines, and sale eligibility. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { WELFARE_MINIMUM_STANDARD } from './livestock-constants.ts';
 import {
   ageClassForAge,
   ageFromWeightDays,
@@ -285,9 +286,6 @@ export function cohortStatus(herd: HerdState): CohortStatus | null {
   };
 }
 
-/** Buyer welfare floor mirrored from livestock-welfare to avoid an import cycle. */
-const PROCESSOR_WELFARE_MINIMUM = 50;
-
 /** Seeded processor pickup outcome: a missed truck delays and discounts pay. */
 export function processorPickupOutcome(input: {
   readonly seed: string;
@@ -310,7 +308,7 @@ export function processorPickupOutcome(input: {
   const heatExcess = Math.max(0, (input.tMaxC ?? 0) - 32) / 8;
   const weatherSeverity = Math.min(1, Math.max(precipExcess, heatExcess));
   const reasons: ('WELFARE' | 'WEATHER' | 'CAPACITY')[] = [];
-  if (welfare < PROCESSOR_WELFARE_MINIMUM) reasons.push('WELFARE');
+  if (welfare < WELFARE_MINIMUM_STANDARD) reasons.push('WELFARE');
   if (weatherSeverity > 0) reasons.push('WEATHER');
   let missProbability = 0.03;
   if (reasons.includes('WELFARE')) missProbability += 0.04;
@@ -341,7 +339,7 @@ export function processorPickupOutcome(input: {
     };
   }
   const reason =
-    welfare < PROCESSOR_WELFARE_MINIMUM
+    welfare < WELFARE_MINIMUM_STANDARD
       ? 'WELFARE_REFUSAL'
       : weatherRisk
         ? 'WEATHER'

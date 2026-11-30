@@ -23,3 +23,8 @@ Current-source re-audit 2026-11-29 produced without executing the benchmark. Cit
 
 - No fixed-seed 365-day persona run; economic viability unmeasured.
 - Stage-weighted damage and repeat scouting/re-installation economics traced but not measured.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/wildlife.ts#wildlifeFieldFactor (465-488) and #recordWildlifeObservation (701+). New/relevant symbols: No new-export symbol is wildlife-specific; re-verified authorities are `src/farmbench/engine/wildlife.ts#wildlifeTreatmentDecision` and `src/farmbench/engine/wildlife.ts#freshWildlifeObservation`.
+Changed files: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/systems.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

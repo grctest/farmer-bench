@@ -44,3 +44,10 @@ Seven stages of prompt 35 §3. Co-op membership/patronage, crop production depth
 - **V35-01 — FIXED (Critical resolved, re-verified).** The prior "second `settle_option` re-releases margin and mints cash" path no longer reproduces: the handler returns `ALREADY_SETTLED` before any ledger work (`advanced-systems.ts:879-885`), `optionSettlementCashFlowCents` returns all-zero flows when the position is non-open or cash is zero (`options.ts:477-483`), and `settleOptionPosition` clears `marginCents` on the settled record (`:424,438`). Caller `underlyingPriceCents`/`exercise` are reported in `ignoredArgs` (`:898-901`). **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** Medium 1, Low 1 open finding(s). Resolved: V35-01 — repeated-settlement money-mint (Critical). No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

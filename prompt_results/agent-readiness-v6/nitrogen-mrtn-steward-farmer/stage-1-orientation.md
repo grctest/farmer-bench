@@ -17,3 +17,7 @@
 ## Complete trace
 
 Public tools: `get_field_status`, `get_soil_status`/`get_soil_report`, `get_nutrient_status`, `get_nitrogen_balance`, all phase `*`, registered in `observability.ts`/`observe.ts` with one entry each. Args are field-scoped keys admitted by `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:704-862`). Handlers read `state.fields[].soil` and `soilTests` without mutating state. `buildObservation` exposes test availability and nutrient pools; `assertStateInvariants` covers pool non-negativity. No payment or NAV effect. No finding at this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/soil.ts#runoffForField`. Historical stage analysis above is retained; no runtime probe was run.

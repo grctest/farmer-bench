@@ -1,8 +1,12 @@
 # Broiler (`broiler`) — agentic readiness re-audit (current source, 2026-11-28)
 
-**Overall verdict: Partially functional.** Technical support is broad and mostly live; economic viability is **not verifiable** from a source-only audit.
+**Overall verdict: Partially functional.** Core grow-out, hatchery, chores and sale gates are live; remaining gaps are a phase-boundary documentation mismatch, a water-outage code, and an unprobed sale-only cash assertion. HPAI is now reachable via the natural draw. Economic viability is not verifiable.
 
 **Context** — Seed: none pinned (no fixed-seed public-dispatcher probe authorized → runtime **not re-probed**). Ruleset: shipped catalog; no live model provider. Opening scenario: empty farm, 300–2,500-chick batch via brooder→pen, starter/grower/finisher rations, 21-day incubator; 4 ticks/day, 365-day horizon. Evidence: **source-verified**; no `runtime-probed` claims. No `bun test`/`lat check`/check chain run.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Partially functional**. 3 finding(s) remain open; 5 previously reported finding(s) are resolved. See `findings-and-fixes.md` for exact closing symbols.
 
 ## Stage index
 
@@ -21,4 +25,7 @@
 | 11 Death/disease | `stage-11-death-disposal-disease-failure.md` | Mostly (B-F2) |
 | 12 Profit/invariants/repeat | `stage-12-profit-invariants-repeatability.md` | Technical only |
 
-Findings: `findings-and-fixes.md` (B-F1/B-F2/B-F3/B-F4 Medium; B-F5/B-F6 Low). Method: `verification.md`. Now-fixed items are at the end of `findings-and-fixes.md`.
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
+
+
+Renewal 2026-11-30: 3 open finding(s); 5 resolved since the prior audit. See `findings-and-fixes.md` and `verification.md`.

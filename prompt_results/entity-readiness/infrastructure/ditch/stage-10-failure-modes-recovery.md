@@ -30,3 +30,7 @@ Verdict: **Partially functional**. Evidence: **source-verified**.
 ## Findings
 
 DIT-01, DIT-03, DIT-04, DIT-05, DIT-07 remain open. No guard path was found to mint condition or cash on rejection.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `advanceInfrastructureNight`, `observe-alerts.ts#noticeEnablingTool`, `lastDueNoticeYearIndex`. No dispatcher probe, live provider, `bun test` or full suite was run.

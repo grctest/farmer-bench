@@ -1,37 +1,39 @@
-# Findings and fixes — FSA ARC/PLC (re-run against current source)
+# Findings and fixes — FSA ARC/PLC (`arc_plc`) (renewed analysis, 2026-11-30 current-source trace)
 
-**source-verified** unless labeled. Seed 7, `standard`, default opening, 365-day horizon; no runtime success claimed.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-## FA-01 — Readout eligibility uses current day, not recorded election day [Medium]
+## Resolved since the prior audit
 
-- **Evidence**: `tools/registry/observe.ts#get_programs:1292-1304` calls `fsaEligibility({enrolledDay: state.clock.day, ..})`, whereas `apply_grant` records `fsa_election_day:<year>:<crop>:<day>` (`tools/registry/programs.ts:652-690`, helper at `:198`) and `postFsaArcPlc` relies on the persisted election key (`engine/programs.ts:1223`).
-- **Impact**: after day 30 an election legally recorded on day ≤30 can read `eligible: false` / `MISSED_ENROLMENT`, contradicting the settlement path. Observation-only; no cash effect.
-- **Exact fix**: in `observe.ts#get_programs`, derive `enrolledDay` from the `fsa_election_day:` application key (the same `fsaElectionDay` helper used by `apply_grant`) before calling `fsaEligibility`.
-- **Positive regression**: a day-30 election read on day 200 shows `eligible: true` and the same base acres as settlement.
-- **Negative regression**: a day-31 election still reports `MISSED_ENROLMENT`.
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-## FA-02 — FSA document-closure gate has no published default document set [Medium]
+- FA-01 is resolved: `programs.ts#fsaElectionDayFor` recovers the recorded election day instead of the current day (`engine/fsa.ts:75`).
+- FA-03 drift is resolved: `tax.ts#applyTaxElection` posts a once-guarded keyed election via `TAX_ELECTION_PREFIX`/`recordedTaxElectionAssetClass`.
+- The 'no production caller for `crpEnrollmentEffects`' premise is stale: `postFsaArcPlc` is wired at `engine/finance/lending-night.ts:130`.
 
-- **Evidence**: `postFsaArcPlc` withholds when `fsaDocumentClosureReady(apps, crop)` is false (`engine/programs.ts:1284-1300`) and discloses `enablingTool: close_program_documents`; but `close_program_documents` (`tools/registry/programs.ts:1019-1131`) resolves required documents only from `DISASTER_PROGRAMS`/`COST_SHARE_DEFINITIONS` (`:1028-1035`), neither containing `arc_plc`/`fsa`, so the agent must supply an unpublished `requiredDocuments` list plus matching documents.
-- **Impact**: a legally elected and spot-check-passing crop can be silently unpaid with `FSA_DOCUMENTS_INCOMPLETE` and no discoverable document list.
-- **Exact fix**: add an `arc_plc` definition to `COST_SHARE_DEFINITIONS` with the published FSA `requiredDocuments`, and have `close_program_documents` disclose those in `MISSING_DOCUMENT.data` (already returns `required`/`missing`).
-- **Positive regression**: closing the published FSA set produces `program_docs_closed:arc_plc` and the day-215 payment posts.
-- **Negative regression**: an unclosed set withholds payment with a specific missing-document list.
+## Open findings
 
-## FA-03 — `signupWindowUnenforced` readout field is stale [Low]
+### EQ-01/EQ-02 — High — EQIP rate band and caller-declared practice cost remain open (family carry-over)
 
-- **Evidence**: `engine/fsa.ts:42-43` documents the Sep 16–Dec 11 window as "disclosed, not enforced", but `fsaPaymentReadout` hardcodes `signupWindowUnenforced: false` (`:109`) and `apply_grant` enforces the window (`tools/registry/programs.ts:257,291+`).
-- **Impact**: the field name/comment misleads an agent reading the contract; behavior itself is correct.
-- **Exact fix**: documentation-only — rename/remove `signupWindowUnenforced` or update its comment to "enforced by apply_grant; readout reports enforced".
-- **Positive regression**: readout and handler agree that post-window elections return `DEADLINE_PASSED`.
-- **Negative regression**: no payment is posted for an out-of-window election regardless of the readout flag.
+source-verified. `engine/programs.ts#apply_grant`/`evaluateExtendedProgram` price from `definition.rateCentsPerAcre` constants and a caller-declared practice cost; the published band and the calibrated Night band can diverge, and cost is not fully state-derived.
 
-## Now-fixed / resolved
+**Fix:** Derive both rate and practice cost from catalog/calibration constants in `programs.ts` and reconcile with `finance/transfers-night.ts#grantReceiptsNight`.
 
-- `fsaEligibility` is live in `engine/programs.ts:168` and called from `tools/registry/programs.ts:663` and `observe.ts:1292`.
-- `crpEnrollmentEffects` **has** a live caller at `tools/registry/leases.ts:1739`; the prompt's "no production caller" claim is false.
-- `postFsaArcPlc` is wired at `engine/finance/lending-night.ts:127`, with `fsa_paid:` once-guard (`:1237-1238` in the registry seam), spot check (`:1262-1283`) and doc closure (`:1284-1300`).
+**Positive regression:** A grant posts exactly the calibrated band rate and a state-derived practice cost once on the due day.  
+**Negative regression:** A caller-supplied rate/cost is ignored or rejected; `RATES_PENDING`/`FUNDS_EXHAUSTED` remain non-destructive.
 
-## Non-findings / verified-correct boundaries
+### EB-01/EW-01 — High — No cross-program acre-year stacking gate (family carry-over)
 
-AGI ceiling/payment limit/base-acre factor are enforced in `fsaEligibility` and `arcPaymentCents`/`plcPaymentCents`; integer cents throughout; election, acreage and payment days are published via `get_programs`. No dispatcher was run; runtime success is not claimed.
+source-verified. `engine/programs.ts#programStackingConflict` covers `eqip:crp` but ecosystem-credit acre-year stacking is not uniformly gated across enrollments.
+
+**Fix:** Add an acre-year conflict check shared by `evaluateExtendedProgram` and the ecosystem enrollment tools.
+
+**Positive regression:** Two overlapping program enrollments on the same field/year are refused with a specific conflict code.  
+**Negative regression:** Non-overlapping fields/years enroll normally; no cash is posted on rejection.
+
+## Verdict and evidence chain
+
+- **Overall: Partially functional.**
+- **Technical support:** partially supported — `fsaEligibility`, recorded election day, tax election and Night settlement are live and once-guarded; EQIP rate/cost and acre-year stacking gaps remain in the matching program audits.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/programs.ts#fsaElectionDayFor/#postFsaArcPlc`, `engine/fsa.ts`, `engine/tax.ts#applyTaxElection/#recordedTaxElectionAssetClass`, `engine/finance/lending-night.ts:130`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

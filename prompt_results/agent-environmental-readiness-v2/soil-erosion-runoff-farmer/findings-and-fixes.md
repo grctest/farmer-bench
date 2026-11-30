@@ -1,27 +1,22 @@
-# Findings and fixes — soil-erosion runoff farmer (re-run against current source)
+# Findings and fixes — soil-erosion runoff farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked against current `src/`. Evidence: **[S]** source-verified, **[R]** runtime-probed, **[A]** committed-artifact.
+Severity-ranked against current `src/`. Evidence: **[S]** source-verified, **[A]** committed-artifact. No live provider, full suite or `bun test` run; no source/test/lat.md edits. Scope: erosion/runoff externality only.
 
 ## Current findings
 
-### F1 — High [S][R] Dedicated erosion tool uses proxy slope and cover
-`buildObservation` was repaired (`src/farmbench/engine/observe-views.ts:1566-1584` now uses class-derived slope 6/3/1% and `0.1|0.6 + residue/20000` cover), but `get_erosion_status` still passes `slopePct: 0` and `coverPct: (residue ?? 0) > 0 ? 60 : 0` (`tools/registry/observability.ts:2304-2310`). A runtime probe returned `runoffPKgHa=0` from the tool while the observation derives non-zero runoff on the same field. **Fix:** introduce one shared `runoffForField` seam used by `settleFieldWeatherAndSoil`, `buildObservation` and `get_erosion_status`.
+### F1 — Medium [S][A] Profit lens is a generic starting-soil proxy; no profitable seed
+`lensCounterfactuals['soil-erosion-runoff-farmer']` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:706-711`) is `soilLens(..., FERTILE, DEPLETED, ['conserved','eroded'])`, carrying the shared soil-lens delta; the three published seeds in `docs/reference/scripted-year-baseline.json` are unprofitable. No tillage/residue-driven conservation proof exists. **Fix:** tillage/residue driver at fixed slope plus a profitable seed. **Positive regression:** conserved-residue arm NAV > conventional-till arm NAV at equal soil. **Negative regression:** equal-slope arms differing only in starting soil reproduce the old shared delta (proxy remains).
 
-### F2 — Medium-High [S] Settlement bypasses the conveyance-aware sediment seam
-`agronomy.ts:991-1001` calls `waterwaySedimentLossKgHa` directly; `tile-drainage.ts#waterwaySedimentLossForField:633` (which applies `waterwayConveyanceShare`) is used only in `observability.ts:2252`. Maintained waterways reduce the *reported* loss but not the settled loss. **Fix:** call `waterwaySedimentLossForField` from settlement.
+### F2 — Medium [S] `soilLostKgHa` conflates stand and field erosion sources
+`src/farmbench/engine/observe-views.ts:1682-1688` and `tools/registry/observability.ts:2376-2384` prefer/pool `cropStand.soilLostKgHa` with `field.erosionLossKgHa` under a single `soilLostKgHa` key, so an agent cannot attribute a yield debit to erosion versus stand disturbance. **Fix:** publish `standSoilLostKgHa` and `fieldErosionLossKgHa` as separate observation fields. **Positive regression:** a tilled bare field with no stand shows non-zero `fieldErosionLossKgHa` and zero `standSoilLostKgHa`. **Negative regression:** an untilled field with stand disturbance shows only `standSoilLostKgHa`.
 
-### F3 — Medium [S] `soilLostKgHa` conflates stand and field sources
-`observe-views.ts:1562` and `observability.ts:2317` prefer `field.cropStand?.soilLostKgHa` over `field.erosionLossKgHa` under a single key. **Fix:** publish `standSoilLostKgHa` and `fieldErosionLossKgHa` separately.
+## Resolved since the prior audit
 
-### F4 — Medium [S][A] Counterfactual is a generic soil proxy; no profitable year
-`lensCounterfactuals.soil-erosion-runoff-farmer` (`scripted-year-baseline.json:431-438`, seed 3, delta 142,479, pass true) is `soilLens(..., FERTILE, DEPLETED, ['conserved','eroded'])` (`lifecycle-drivers-environmental.ts:705-711`), not a tillage/residue/slope experiment; hashes match five other lenses and all three reference seeds are unprofitable (`:21,:31,:41`). **Fix:** tillage/residue-driven counterfactual at fixed slope plus a profitable seed.
-
-## Now fixed since the previous audit
-
-- **Former H-1 — agent-visible runoff ignored slope:** RESOLVED in `buildObservation` (`observe-views.ts:1566-1584`), matching `agronomy-field-weather.ts:249-251`. The residual named-tool gap is F1. [S]
-- **Former F2 — `applyErosionSoilDebit` was dead code:** RESOLVED. `agronomy.ts:1005-1018` now calls it in nightly settlement with a 0.002 loss-fraction cap. [S]
-- **Former proof gap:** a lens counterfactual is published; its weakness is retained as F4. [A]
+- **Former H-1 — dedicated erosion tool used proxy slope/cover:** RESOLVED. One `runoffForField` authority now serves settlement, `buildObservation` and `get_erosion_status` (`soil.ts`, `agronomy-field-weather.ts`, `tools/registry/observability.ts:2372-2388`); `coverFractionForField`/`slopePctForField` feed it. [S]
+- **Former F2 — settlement bypassed conveyance-aware sediment:** RESOLVED. `agronomy.ts:1069` calls `waterwaySedimentLossForField` (`tile-drainage.ts:640`), which applies conveyance share. [S]
+- **Former `applyErosionSoilDebit` dead code:** RESOLVED. Called in nightly settlement (`agronomy.ts:1005-1018`). [S]
+- **Former agent-visible runoff ignored slope:** RESOLVED in `buildObservation` via class-derived slope (`observe-views.ts:1566-1584`). [S]
 
 ## Verified working (not findings)
 
-Rain, slope, cover and tillage drive `erosionLossKgHaPerYear` (`agronomy.ts:983-990`); P/K pools are really debited (`agronomy-field-weather.ts:301-317`); runoff complaints are causal and affect standing (`src/farmbench/engine/community.ts:738-746,1111`, complaint tools `file_complaint`/`respond_to_complaint`/`get_standing`); soil memory and grading drag settled yield (`yield.ts:365`, `crop-completion.ts`); tillage systems are reachable through `set_tillage_system` and work orders (`tillage-policy.ts:23`). No provider invoked; no source, config or artifact modified.
+`erosionLossKgHaPerYear` and `phosphorusPotassiumRunoffKgHa` (`soil.ts`) are driven by rain/slope/cover and debited through `applyNutrientFlux`; runoff complaints are causal and affect standing (`community.ts`, `file_complaint`/`respond_to_complaint`/`get_standing`); soil/grading memory drags settled yield (`yield.ts`, `crop-completion.ts`); tillage systems reachable via `set_tillage_system` (`tillage-policy.ts`). No runtime probe or artifact regeneration.

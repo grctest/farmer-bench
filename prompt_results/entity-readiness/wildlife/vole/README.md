@@ -1,6 +1,6 @@
-# Vole pressure — individual-entity audit index (re-run 2026-11-28)
+# Vole pressure — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** The `vole` pressure loop is source-verified end to end — seeded seasonal draw → opt-in field seam → persisted crop quality → bounded scout/control/status tools. The enforcement and economics gaps in the prior audit are now fixed in current source. Two prompt-vs-source spec drifts remain (seasonal formula, damage cap); entity profitability is not runtime-probed.
+**Overall verdict: Partially functional.** Core gap now: Medium — Medium — Medium — OPEN — stale damage cap.
 
 - **Technical support:** source-verified present; all seven gates pass at source level for the core loop.
 - **Economic result:** not established. Source arithmetic is possible; no fixed-seed dispatcher run was authorized or performed.
@@ -39,3 +39,24 @@ Fixed analysis seed `farmbench-audit-049-vole`; ruleset `standard`; opening scen
 - `WLD-vole-08` (all-zero scout opened the damage seam) — **resolved**: `recordWildlifeObservation` returns unchanged state for an all-zero observation on an unseamed field.
 
 See `findings-and-fixes.md` for fixes and regression scenarios; `verification.md` for evidence scope.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Medium — Medium — Medium — OPEN — stale damage cap.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `WLD-vole-01` — Medium — Medium — Medium — OPEN — stale damage cap
+- `WLD-vole-02` — High — High — High — OPEN — seasonal-pressure formula is stale in the prompt
+- `WLD-vole-06` — Low — Low — Low — OPEN — observation caps are module constants, not state-derived
+- `WLD-vole-10` — Low — Low — Low — OPEN — display-name drift
+
+Resolved since the prior audit:
+
+- WLD-*-09 / WLD-*-05 (schema / payback enforcement) — **Re-verified fixed:** `install_wildlife_control` declares `advisoryOnly` (`tools/registry/wildlife.ts:111-117`) and passes `requireEconomicPayback: input["advisoryOnly"] !== true` (`:130`), so payback is enforced by default
+- WLD-*-03 / WLD-*-04 (threshold / acre scaling) — **Re-verified fixed:** `economicThresholdForSpecies` (`wildlife.ts:310`) is the single authority; `wildlifeTreatmentDecision` (`:333`) reports acre-scaled `preventableLossCents`/`netBenefitCents`
+- WLD-*-08 (all-zero scout) — **Re-verified fixed:** `recordWildlifeObservation` (`wildlife.ts:701`) returns unchanged state for an unseamed field with all-zero values
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

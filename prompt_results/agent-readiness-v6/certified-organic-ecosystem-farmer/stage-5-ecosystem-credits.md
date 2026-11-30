@@ -21,3 +21,7 @@
 - **Settled/durable:** unique records; expiry sweep avoids double credit; invariants bound advanced-systems state.
 - **Repeatable/economical:** a second season re-enrolls without carrying payment forward. Cross-program evidence distinctness and recency remain open under F101-01/F101-02 (cross-lens).
 - No prompt-specific finding added here.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded`, `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`. Historical stage analysis above is retained; no runtime probe was run.

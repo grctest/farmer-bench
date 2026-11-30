@@ -750,6 +750,14 @@ export interface FieldObservation {
   readonly soilWaterMm: number;
   readonly soilTemperatureC: number;
   readonly gddAccrued: number;
+  readonly dayLengthHours?: number;
+  readonly latitudeDeg?: number;
+  readonly baseTempC?: number;
+  readonly upperTempC?: number;
+  readonly vernalizationFraction?: number;
+  readonly photoperiodFactor?: number;
+  readonly standGddAccrued?: number;
+  readonly gddFraction?: number;
   readonly crop?: {
     readonly id: string;
     readonly stage: string;
@@ -799,6 +807,12 @@ export interface FieldObservation {
   readonly runoffPKgHa?: number;
   readonly runoffKKgHa?: number;
   readonly soilLostKgHa?: number;
+  readonly standSoilLostKgHa?: number;
+  readonly fieldErosionLossKgHa?: number;
+  readonly leachingKgHa?: number;
+  readonly pondedMm?: number;
+  readonly evidenceStatus?: 'provisional';
+  readonly soilClassMultiplier?: number;
   readonly trafficabilityReason?: string;
   /** Stage band and bounded pressure for the weed decision (no hidden seedbank). */
   readonly weedStage?: string;
@@ -858,7 +872,20 @@ export interface FieldObservation {
     readonly enablingTool: string;
   };
   readonly waterStressKyStage?: string;
+  readonly waterStressKy?: number;
+  readonly kyStageFallback?: boolean;
   readonly etDeficitFactor?: number;
+  readonly etDemandMm?: number;
+  readonly etActualMm?: number | null;
+  readonly etPotentialMm?: number;
+  readonly etDeficitMm?: number | null;
+  readonly hailReplantRecommended?: boolean;
+  readonly flowerCutting?: {
+    readonly cutsThisYear: number;
+    readonly expectedCutsPerYear: number;
+    readonly gddToNextCut: number;
+    readonly enablingTool: string;
+  };
   readonly ph?: number;
   readonly limeStale?: boolean;
   /** Active beneficial releases with the settlement suppression factor. */
@@ -903,6 +930,7 @@ export interface FieldObservation {
   readonly nitrogenProcessFlux?: {
     readonly mineralizationKgHa: number;
     readonly denitrificationKgHa: number;
+    readonly leachingKgHa: number;
   };
   readonly nutrientUptakeKgHa?: {
     readonly nitrogenKgHa: number;
@@ -924,6 +952,12 @@ export interface FieldObservation {
     readonly workWindowStatus: string;
     readonly workWindowCode: string;
     readonly enablingTool: string;
+    readonly driftDecision?: {
+      readonly proceed: boolean;
+      readonly code: string;
+      readonly risk: number;
+      readonly tolerance: number;
+    };
   };
 }
 /** Named herd observation variant used across observe. */
@@ -1084,6 +1118,8 @@ export interface CrewReadinessObservation {
   readonly specialty?: string | null;
   /** Stock chores the worker's earned specialty qualifies them to bind. */
   readonly stockChoresQualified: readonly TaskKind[];
+  /** Live authority for the stockperson specialty when no work-order mapping exists. */
+  readonly specialtyNote?: string;
   /** Standing duties assigned to this hand and the overdue subset. */
   readonly dutyCount: number;
   readonly overdueDutyIds: readonly string[];
@@ -1788,6 +1824,20 @@ export interface Observation {
   readonly opportunities?: readonly OpportunityObservation[];
   /** Per-persona sales/valuation decision slices derived from live seams. */
   readonly sales?: SalesObservation;
+  /** Consolidated dairy parlour and crew readiness view. */
+  readonly parlourCrew?: readonly {
+    readonly herdId: string;
+    readonly milkingsDue: number;
+    readonly milkingsDone: number;
+    readonly milkingsMissed: number;
+    readonly tankTempC: number;
+    readonly scc: number | null;
+    readonly withdrawalTicks: number;
+    readonly qualifiedCrew: number;
+    readonly enablingTool: string;
+  }[];
+  /** Flower-enterprise budget read; always state-derived. */
+  readonly flowerEnterprise?: import('./flower-enterprise.ts').FlowerEnterpriseObservation;
   /** Active enterprise domains derived from state presence. */
   readonly domains: readonly string[];
   /** Capability map distinguishing absent seams from misconfigured ones. */
@@ -1908,6 +1958,14 @@ export interface Observation {
     readonly score: number;
     readonly band: string;
   }[];
+  readonly regulatorStanding?: {
+    readonly id: string;
+    readonly score: number;
+    readonly band: string;
+    readonly filings: number;
+    readonly openViolations: number;
+    readonly nextEnablingTool: string;
+  };
   /** Purchased information services and retained advice reads, when the seam exists. */
   readonly info?: {
     readonly subscriptionIds: readonly string[];
@@ -2012,6 +2070,32 @@ export interface Observation {
       readonly triggerTempC: number;
       readonly requiredHotDays: number;
     };
+    readonly forecastBand?: {
+      readonly band: string;
+      readonly wetStreakDays: number;
+      readonly dryStreakDays: number;
+      readonly pWetTomorrow: number;
+      readonly regime: string;
+    };
+    readonly trafficabilityByFieldId?: Readonly<
+      Record<
+        string,
+        {
+          readonly fieldId: string;
+          readonly trafficable: boolean;
+          readonly reason: string;
+          readonly sprayCode: string;
+          readonly harvestCode: string;
+        }
+      >
+    >;
+    readonly worstCase?: {
+      readonly fieldId: string;
+      readonly trafficable: boolean;
+      readonly reason: string;
+      readonly sprayCode: string;
+      readonly harvestCode: string;
+    } | null;
   };
   /** Active climate regime and calibrated extreme pack, when present. */
   readonly climate?: {
@@ -2776,6 +2860,8 @@ export function buildObservation(
     crewHired,
     visibleOpportunities,
     salesView,
+    flowerEnterpriseView,
+    parlourCrew,
     ponds,
     coop,
     reputation,
@@ -2868,6 +2954,16 @@ export function buildObservation(
     ),
     ...(salesView === undefined ? {} : { sales: salesView }),
     ...(infoView === undefined ? {} : { info: infoView }),
+    ...(parlourCrew.length === 0 ? {} : { parlourCrew }),
+    ...(flowerEnterpriseView.byCrop.some(
+      (budget) =>
+        budget.revenueCents > 0 ||
+        budget.costCents > 0 ||
+        budget.cutCount > 0 ||
+        budget.bunchesOnHand > 0,
+    )
+      ? { flowerEnterprise: flowerEnterpriseView }
+      : {}),
     domains: activeDomains(state),
     capabilities: domainCapabilityMap(state),
     systems: options.systemNames ?? observedSystemNames(state),
@@ -2997,6 +3093,9 @@ export function buildObservation(
           };
         })()),
     ...(reputation === undefined ? {} : { reputation }),
+    ...(tail.regulatorStanding === undefined
+      ? {}
+      : { regulatorStanding: tail.regulatorStanding }),
     ...(marketRhythm === undefined
       ? {}
       : {

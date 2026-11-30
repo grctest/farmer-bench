@@ -45,3 +45,11 @@ Critical 0; High 0; Medium 3; Low 1. Total open findings: 4.
 - **SS-04:** `supplierOrderFill` ignores caller-supplied stock positions.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-audited against current `src/farmbench` (post-remediation working tree); earlier dates/commit metadata above are **historical** and prior status was never inherited.
+
+**Core gaps (current):** Open findings: Medium 2, Low 1. Resolved since prior audit: M-64-1.
+
+Runtime behavior was not re-probed; economic viability is not verifiable from source alone. Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`.

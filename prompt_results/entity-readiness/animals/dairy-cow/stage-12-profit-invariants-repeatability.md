@@ -22,3 +22,7 @@ Verified current: purchases, TMR, water, milking labour, treatments, genetics, c
 ## Findings / now-fixed
 
 - Carries DC-01…DC-06; no new finding. No resolved finding at this stage.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 12 — Profit, invariants and repeatability (dairy cow, rerun3)** is **fully functional** against current source. Live symbols for this path include `buyLivestock`, `thiConceptionPenalty`, `gestationLossProbability`, `dairyDryOffDue`, `milkSettlementMultiplier`, `milkSccDiscountFactor`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

@@ -12,3 +12,7 @@
 **Trace:** `get_field_status` → agent reads `fieldHistory` → planting order → `agronomy.ts` stand quality (`refinedRotationQualityFactor` × `zonedRotationPenaltyFactor`) → yield. The documented "refused or penalised by published factors" is satisfied as a penalty; no hard refusal exists by design (`lat.md/land-water.md:53`, agent free will).
 
 **Findings:** [F-04](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — L-04/F-04 per-zone history does not refresh on harvest**. Current authority/authorities: `field-history.ts#zonedRotationPenaltyFactor`, `crop-zones.ts#harvestZone (zoneHistoryContributions not consumed)`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -1,50 +1,26 @@
-# Findings and fixes — field microclimate
+# Findings and fixes — field-microclimate farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity: **M** = agent misled or profile dropped, **L** = citation/polish. Labels: **[source-verified]**, **[runtime-probed]**, **[committed-artifact]**. All stale findings re-checked; one previously reported item is resolved.
+Evidence: **[S]** source-verified, **[A]** committed-artifact. No live provider, full suite or `bun test` run; no source/test/lat.md edits. Scope: per-field frost/elevation/hail/drydown profiles.
 
-## Summary table
+## Current findings
 
-| ID | Severity | Finding | Status | Stages |
-|---|---|---|---|---|
-| M1 | Medium | Prompt-cited drydown symbol is the wrong mechanism | OPEN | 5 |
-| M2 | Medium | Harvest settlement reads only the explicit drydown seam | OPEN | 5,6 |
-| M3 | Medium | Grid/cell weather ignores the field profile | OPEN | 2,4,7 |
-| M5 | Medium | General observation hides implicit profiles | OPEN | 1,6 |
-| L6 | Low | Default farm has one profiled field | OPEN | 1,6,7 |
+### F1 — Medium [S] Grid/cell weather ignores the field profile
+`cellWeatherInputs` (`engine/spatial/weather-field.ts:156-171`) applies only a precip factor and temperature delta with no `FieldWeatherProfile`, and `standardCellWeatherFor` (`:205-251`) resolves only `fieldLocationFromId`. Frost-pocket offset, elevation, hail multiplier and drydown rate are absent from the cell path even though `fieldWeather`/`agronomy-field-weather.ts:94-104` apply them on the field path. **Fix:** accept `FieldWeatherProfile` in the cell input, apply elevation/frost to `tempDeltaC` and hail multiplier to the swath factor before `cellWeatherInputs`. **Positive regression:** two fields with different frost offsets get different cell `tempDeltaC`. **Negative regression:** fields with identical profiles get identical cell deltas.
 
-## M1 — Wrong drydown authority (OPEN)
+### F2 — Medium [S] General observation hides implicit profiles
+`observe-views.ts:1693-1721` publishes `locationM` always but the `microclimate` block only when the explicit `field.microclimate` seam exists, while `get_field_microclimate` (`observability.ts:2144`) publishes resolved profiles. An agent comparing fields via `get_field_status` understates differences. **Fix:** always publish resolved profile fields with an `explicit: boolean` marker. **Positive regression:** a field with no explicit seam still reports its resolved frost/hail/drydown profile. **Negative regression:** an explicitly profiled field reports `explicit: true`.
 
-- **Evidence [source-verified]:** `drying.ts:642-657` takes only temperature/RH; the drydown driver is `harvest-moisture.ts:30-54,136-174`.
-- **Fix:** cite `harvest-moisture.ts`, or add the rate parameter to `drying.ts` and delegate.
+### F3 — Low [S] Only one canonical field ships profiled
+`scenario.ts:528` assigns `microclimateForIdentity('F-001', lease.id)` only; no other field-creation path assigns a profile, and the resolved drydown default is 0 (`weather.ts:810`). Differential harvest mostly requires an explicit paid `set_field_microclimate` call. **Fix:** derive profiles for every canonical field or document the paid tool as required. **Positive regression:** two unmodified shipped fields show different frost/hail/drydown profiles. **Negative regression:** a single-field farm still resolves one stable profile.
 
-## M2 — Explicit-only drydown at settlement (OPEN)
+### F4 — Low [S] Prompt-cited drydown symbol is the wrong mechanism
+`aerationEquilibriumMoisturePct` (`drying.ts:642-657`) takes only temperature/RH; the drydown driver is `harvest-moisture.ts#estimateFieldHarvestMoistureWithHumidityPct` (`:136-174`). **Fix:** cite `harvest-moisture.ts` in the prompt/doc set or add a `drydownRatePctPerDay` parameter to `drying.ts` and delegate. **Positive regression:** the cited symbol accepts or delegates the rate. **Negative regression:** aeration equilibrium behavior is unchanged.
 
-- **Evidence [source-verified]:** `crop-completion-harvest.ts:466-481` passes `field.microclimate?.drydownRatePctPerDay`; `fieldWeatherProfileForField` supplies a resolved default of 0 (`weather.ts:810`).
-- **Fix:** call `fieldWeatherProfileForField(field)` in settlement and pass its rate, preserving explicit override precedence.
+## Resolved since the prior audit
 
-## M3 — Cell path ignores profile (OPEN)
+- **Former M4 — `frostHarvestGate` had no live caller:** RESOLVED. `tools/registry-work-orders.ts:483-487` and `registry-work-order-harvest.ts:461-466` call `frostHarvestGateForField`/`frostHarvestGate` and return `FROST_RISK` with `protectedBufferC: frostBufferC(field)` and an enabling tool. The prompt's cited caveat is no longer reproducible. [S]
+- **Former M2 — explicit-only drydown at settlement:** RESOLVED. `crop-completion-harvest.ts:478-487` uses `resolvedProfile.drydownRatePctPerDay` when the explicit seam is absent, preserving explicit override precedence. [S]
 
-- **Evidence [source-verified]:** `spatial/weather-field.ts:156-171` `cellWeatherInputs` has no profile; `standardCellWeatherFor:193-251` resolves only `fieldLocationFromId` (`:224`).
-- **Fix:** accept `FieldWeatherProfile`, apply elevation/frost to `tempDeltaC` and hail multiplier to the swath factor.
+## Verified working (not findings)
 
-## M5 — Observation hides implicit profiles (OPEN)
-
-- **Evidence [source-verified]:** `observe-views.ts:1693-1721` publishes `locationM` always but `microclimate` only when the explicit seam exists; `get_field_microclimate` (`observability.ts:2144`) publishes resolved profiles.
-- **Fix:** always publish resolved fields with `explicit: boolean`.
-
-## L6 — One profiled field (OPEN)
-
-- **Evidence [source-verified]:** `scenario.ts:528` assigns `microclimateForIdentity('F-001', lease.id)` only; `set_field_microclimate` (`registry/quotes.ts`) is a priced tool.
-- **Fix:** derive profiles for every canonical field or document the paid tool as required.
-
-## Now resolved
-
-- **M4 (stale: `frostHarvestGate` is helper-only) — RESOLVED.** Two live callers: `tools/registry-work-orders.ts:449-465` and `tools/registry-work-order-harvest.ts:442-473`, each returning `FROST_RISK` with an enabling tool. Residual: neither caller passes the field's own `frostPocketOffsetC` as `protectedBufferC` (`weather.ts:1217+`), but the offset still drives stand risk via `agronomy-field-weather.ts:104`. No longer counted.
-
-## Verified correct (not findings)
-
-- `fieldWeather`, `fieldLocationFromId`, `hailDamageForField`, all four `FieldWeatherProfile` fields and `cellWeatherInputs` exist; local field weather is seeded and field-specific; `get_field_microclimate`/`set_field_microclimate` are registered.
-
-## Fix order
-
-1. M2 + M3, 2. M5 + L6, 3. M1 (citation).
+`fieldWeather`/`fieldLocationFromId`/`hailDamageForField` are live; all four `FieldWeatherProfile` fields are read and applied in the field path; `frostPocketOffsetForProfile` affects field night temperature (`agronomy-field-weather.ts:104`); `get_field_microclimate`/`set_field_microclimate` are registered; `fieldWeatherProfileForField` resolves defaults. No runtime probe or artifact regeneration.

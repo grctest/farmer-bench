@@ -30,3 +30,7 @@ Compute the view from the authoritative gate inputs (M2).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Lot readout shows moisture/temperature/hours/DON but hardcodes 20 C (Medium). Open lens-level caveats: Medium Lot readout hardcodes 20 C and no catalog profile (see findings-and-fixes.md).

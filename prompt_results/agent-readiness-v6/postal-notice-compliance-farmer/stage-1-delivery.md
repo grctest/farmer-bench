@@ -26,3 +26,7 @@
 - **Ledger / NAV:** none at delivery; actions may cause ledger effects later.
 - **Source symbols:** `letters.ts#LETTER_TEMPLATES:22`, `#receiveLetters:216`; `registry/letters.ts:109`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `letterDispatcher`, `engine/commands.ts#letterActionDispatcher`, `LETTER_TEMPLATES`, `routeLetter`, `fileOperationsLog`. Historical stage analysis above is retained.

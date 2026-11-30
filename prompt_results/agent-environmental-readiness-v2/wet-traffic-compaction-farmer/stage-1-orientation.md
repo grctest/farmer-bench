@@ -26,3 +26,7 @@ None.
 ## Evidence
 
 [source-verified].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: get_field_status exposes compaction, moisture and trafficability via observe-views.

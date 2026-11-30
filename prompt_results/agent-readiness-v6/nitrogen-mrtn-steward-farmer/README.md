@@ -1,4 +1,6 @@
 # Nitrogen-MRTN steward farmer — agent readiness v6 (source-only re-run)
+**Overall verdict: Partially functional. Retention/leaching/runoff helpers are live; MRTN guidance is unreachable at the dispatcher boundary. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 **Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` by direct reads. Prior v6 text (commit `b22a8a34`) is **historical** only; every claim below was re-derived from current source.
 
@@ -46,3 +48,9 @@ Seven stages of prompt 29 §3. Tillage, pest control, irrigation hardware and ma
 - No prior finding was resolved by source changes between `b22a8a34` and current HEAD.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 4 open findings — V29-04 High; V29-01 Medium; V29-02/03 Low. No closure: do not mark `nitrateCreditDecay` or the credit-band constants as wired.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

@@ -89,3 +89,12 @@ Keep scope focused on the lender relationship and the credit systems that make i
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/contractors/farm-lender/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` is newly exported and drives the persisted trusted-standing band used by contractor counterparties. `src/farmbench/engine/lender.ts#warehouseReceiptKey`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor` and `src/farmbench/engine/credit.ts#emergencyMicroDistressReason` are exported lending/collateral authorities.
+Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consultation.ts`, `src/farmbench/tools/registry/machinery/hire-contractor.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/credit.ts`
+Resolved (verified in current source; do not re-report as open):
+- L-3 is resolved: get_lender applies day/rating/tierCap/guarantee overrides only when whatIf===true and labels persistedSpreadPts/persistedLineLimitCents.
+- Covenant, package, lien, guarantee and standing mechanics are live and code-driven.
+Remaining caveat: The catalog stub has no named provider and full terms depend on a paid accountant artifact; no runtime probe was performed.

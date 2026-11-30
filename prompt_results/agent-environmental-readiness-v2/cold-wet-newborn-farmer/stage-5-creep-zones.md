@@ -17,3 +17,7 @@
 ## How to fix
 
 - Mirror the brooder gate: evaluate creep when `calvedSwine === true` OR (`speciesId === 'swine'` AND `daysSinceBirth <= 21`), using `newbornHeadFor` for the cohort.
+
+## Renewal (current source)
+
+Stage is fully functional: `herdDiscipline` now evaluates creep on `calvedSwine || (daysSinceBirth <= 21)` (`livestock-husbandry.ts:457-458`) with `newbornHeadFor`, so tracked newborn cohorts take the chilled-creep loss. Former H2 is resolved.

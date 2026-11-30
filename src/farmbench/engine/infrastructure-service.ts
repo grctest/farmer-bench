@@ -9,11 +9,19 @@
  * this module stays a leaf in the value graph.
  */
 import { CALIBRATED_MACHINERY } from './calibrated-livestock.ts';
-import type {
-  InfrastructureAssetKind,
-  InfrastructureAssetState,
+import {
+  FLOWER_COOLER_CAPITAL_CENTS,
+  type InfrastructureAssetKind,
+  type InfrastructureAssetState,
 } from './infrastructure-assets.ts';
+import { infrastructureAssetNavValueCents } from './scoring-nav-helpers.ts';
 import type { FarmState } from './state/types.ts';
+
+declare module './state/field-state.ts' {
+  interface FieldState {
+    readonly infrastructureServiceFactor?: number;
+  }
+}
 
 /**
  * Structure condition at or below which its advertised service is unavailable.
@@ -25,7 +33,7 @@ import type { FarmState } from './state/types.ts';
 export const STRUCTURE_FAILED_CONDITION_PCT = 20;
 
 export const FLOWER_COOLER_DUE_DAY = 150;
-export const FLOWER_COOLER_CAPITAL_CENTS = 400_000;
+export { FLOWER_COOLER_CAPITAL_CENTS };
 
 /** Validates a condition percentage. */
 export function condition(value: number): number {
@@ -216,6 +224,31 @@ export function drainageAssetServiceFactor(
   );
 }
 
+export function fieldInfrastructureServiceFactor(
+  state: FarmState,
+  fieldId: string,
+): number {
+  const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+  const kinds = [
+    ...new Set(
+      assets
+        .filter(
+          (asset) => asset.fieldId === undefined || asset.fieldId === fieldId,
+        )
+        .map((asset) => asset.kind),
+    ),
+  ];
+  return (
+    Math.round(
+      kinds.reduce(
+        (factor, kind) =>
+          factor * infrastructureKindFactor(state, kind, fieldId),
+        1,
+      ) * 1000,
+    ) / 1000
+  );
+}
+
 /**
  * Persists each field's drainage derate from the infrastructure inventory.
  * Purpose: agronomy reads the field's drainage seam directly, so the derate
@@ -229,13 +262,26 @@ export function applyInfrastructureServiceDerates(state: FarmState): FarmState {
   }
   let changed = false;
   const fields = state.fields.map((field) => {
-    if (field.drainage === undefined) return field;
-    const factor = drainageAssetServiceFactor(state, field.id);
-    if ((field.drainage.assetServiceFactor ?? 1) === factor) return field;
+    const generalFactor = fieldInfrastructureServiceFactor(state, field.id);
+    const drainageFactor =
+      field.drainage === undefined
+        ? undefined
+        : drainageAssetServiceFactor(state, field.id);
+    const drainageChanged =
+      drainageFactor !== undefined &&
+      (field.drainage?.assetServiceFactor ?? 1) !== drainageFactor;
+    const generalChanged =
+      (field.infrastructureServiceFactor ?? 1) !== generalFactor;
+    if (!drainageChanged && !generalChanged) return field;
     changed = true;
     return {
       ...field,
-      drainage: { ...field.drainage, assetServiceFactor: factor },
+      ...(generalChanged ? { infrastructureServiceFactor: generalFactor } : {}),
+      ...(drainageChanged && field.drainage !== undefined
+        ? {
+            drainage: { ...field.drainage, assetServiceFactor: drainageFactor },
+          }
+        : {}),
     };
   });
   return changed ? { ...state, fields } : state;
@@ -306,7 +352,7 @@ export function infrastructureFieldGate(
 export function infrastructureAssetNavCents(
   asset: InfrastructureAssetState,
 ): number {
-  const basis = infrastructureRegistrationCostCents(asset.kind);
-  const condition = asset.failed === true ? 0 : asset.conditionPct;
-  return Math.round((basis * condition) / 100);
+  return infrastructureAssetNavValueCents({
+    extendedSystems: { infrastructure: { assets: [asset] } },
+  } as unknown as FarmState);
 }

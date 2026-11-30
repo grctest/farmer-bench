@@ -52,3 +52,10 @@ Saleability guardian: record treatments, wait withdrawals, keep lot lineage, pas
 - **L-37-4 — FIXED.** `run_residue_test` (`food-safety-residue-lab.ts:55`) is an agent-invocable state-derived pre-sale screen; replay returns the persisted result with `feeCents: 0` (`:109-122`). **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** High 1, Low 1 open finding(s). Resolved: M-37-3 — multi-outlet finished-good parity; L-37-4 — buyer-test preview. No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

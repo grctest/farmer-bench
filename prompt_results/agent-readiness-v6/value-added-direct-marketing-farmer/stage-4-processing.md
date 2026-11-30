@@ -21,3 +21,7 @@
 - **Observable/recoverable:** capacity alerts name next tool; duplicate/zero-quantity rejections specific and non-destructive.
 - **Settled/durable / repeatable:** transformation postings balance; bounded lot/batch ids; second cycle works. Profitability unverified.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Historical stage analysis above is retained; no runtime probe was run.

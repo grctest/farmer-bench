@@ -74,3 +74,14 @@ Keep scope focused on the flower seed/plug SKUs and the systems that make them p
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/inputs/flower-seed-and-plugs/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/phenology.ts#solarGddModifier` and `#stageForStandGdd` are current stand-development authorities for planted flower lots.
+- Changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/tools/registry-work-order-planting.ts`.
+- Resolved in audit: flower seed SKUs and crop ids exist, population bands are present, planting identity prevents cross-crop aliasing, and ordering/deposit/delivery/lot creation are live.
+- Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
+F-01 no plug SKU/plug-tray unit; F-02 no flower variety rows; F-03 population has no persisted stand consumer; F-04 no flower saved-seed rule; F-05 stale prompt premise.
+- Remaining caveat: - Verified present: `seedProductIdForCrop` gate, `requireSeedInventoryForPlantOrder`, `consumeSeedInventoryForPlantOrder` and at-most-once seed-expense posting.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

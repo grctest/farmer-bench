@@ -26,3 +26,7 @@
 - **Ledger / NAV:** `repairs` debit and `cash` credit for the exact published cost (or 1.5× if escalated).
 - **Source symbols:** `emergency-response.ts#respondToIncident:348`, `#applyPlaybookAssetEffect:171`; `registry/emergency-response.ts:57`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries`, `scoreEventResponse`. Historical stage analysis above is retained.

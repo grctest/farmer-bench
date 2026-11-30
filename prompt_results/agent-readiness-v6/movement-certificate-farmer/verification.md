@@ -26,3 +26,8 @@ Seed `--seed 1`; ruleset default `standard`; opening: default livestock opening;
 ## Limits
 
 No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP re-export; engine/verification.ts#evaluateVerificationCheck tool callers. New/relevant symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`.
+Changed files: `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

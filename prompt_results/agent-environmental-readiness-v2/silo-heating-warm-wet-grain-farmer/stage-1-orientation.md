@@ -22,3 +22,7 @@
 
 - Thread `lot.storageQuality?.handlingClass === 'oilseed'` into `grainStorageRiskReadout` and its `preSaleStorageRiskView` callers, and publish the active gate with the flag (S-01).
 - Replace the local 25 °C constant with the seeded field-weather temperature already available to the Night context (S-04).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Storage readout exposes moisture/temp/hours/flag but uses the grain gate for oilseed (High). Open lens-level caveats: High Observation readout uses grain gate for oilseed (see findings-and-fixes.md).

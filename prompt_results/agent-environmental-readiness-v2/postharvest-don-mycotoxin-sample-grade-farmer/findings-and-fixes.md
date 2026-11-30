@@ -1,46 +1,44 @@
-# Findings and fixes — postharvest DON mycotoxin sample-grade farmer (re-run against current source)
+# Findings and fixes — postharvest-don-mycotoxin-sample-grade-farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked at working tree `b170effb`. A finding is open only if it still reproduces against current source; resolved prior items are in the table at the bottom. Evidence labels: `[source-verified]`, `[runtime-probed]`, `[committed-artifact]`.
+Renewed against current `src/` on 2026-11-30; the existing result folder was read for historical leads only. Evidence labels: **source-verified** (direct current-source reads), **committed-artifact** (checked-in runner/lens/baseline config). No live model provider, no full test suite and no `bun test` were run this pass; source-verified and committed-artifact claims only. Prior runtime probes were not repeated.
 
-**Verdict:** The suspected advisory-only seam is resolved: the grade gate is called at every outlet and field DON composes into the index. 3 open findings (1 high, 1 medium, 1 low) around a profile/temperature mismatch between the authoritative gate and the cash/readout paths.
+## Still open (3)
 
-## Open findings (3)
+### High — Spot sale prices with a profile-free index while reporting the profile-aware grade [source-verified]
+tools/registry/markets-tool-sell-spot.ts computes mycotoxinRisk from a bare mycotoxinRiskIndex (:533) for price/dockage but derives spotGrade from the profile-aware grade path (:545-556), so the cash dockage and the reported grade can disagree on the same lot.
 
-| ID | Severity | Finding | Evidence | Location |
-|---|---|---|---|---|
-| H1 | **HIGH** | Spot sale prices with a non-profile index while reporting the profile-aware grade | [source-verified] + [runtime-probed] | `tools/registry/markets-tool-sell-spot.ts:501-507,537,760; engine/drying.ts:803-831` |
-| M2 | **MEDIUM** | Lot readout uses a hardcoded 20 C and no catalog profile | [source-verified] + [runtime-probed] | `engine/observe-views.ts:349-386; engine/drying.ts:820-830` |
-| L3 | **LOW** | No paired cool-dry-bin counterfactual lens | [source-verified] | `runner/lifecycle-drivers-environmental.ts; docs/reference/scripted-year-baseline.json` |
+**Fix:** Use one profile-aware index (crop-quality.ts#donAdjustedMycotoxinRisk :1591 with publishedTestWeightBandForCrop :1830) for both the spot price dockage and the reported grade in markets-tool-sell-spot.ts.
 
-### H1 — HIGH — Spot sale prices with a non-profile index while reporting the profile-aware grade
+**Positive regression:** A warm wet lot is docked once to sample grade in both cash and readout.
 
-`sell_spot` computes `mycotoxinRiskIndex` with `{ donRiskPct }` only (`:501-507`) — it uses `lotBinTemperatureC(lot)` like the gate but omits the catalog profile — and uses `grade: mycotoxinSuspect ? 'sample' : lot.grade` for `settledLotPriceCents` (`:537`). In the same call `effectiveGradeForLot(lot)` (`:518`) supplies the catalog profile from `grain-handling.json`, and that value is only reported as `data.grade` (`:760`). Probe: an oats lot at 18% moisture, 25 C, 40 h has profile-free index 48 (<50, so `mycotoxinSuspect` false and pricing uses `US No. 1`) while `effectiveGradeForLot` = `sample` (profile coefficient ~1.8x). The reported grade and the cash haircut can disagree.
+**Negative regression:** A cool dry lot keeps its grade and price; a caller price label is still ignored (spot price engine-controlled).
 
-**Fix:** Use `effectiveGradeForLot` (or pass the catalog profile and lot-bin temperature into the index) for both `mycotoxinSuspect` and the `grade` argument of `settledLotPriceCents`, so one grade drives cash and disclosure.
+### Medium — Lot readout hardcodes 20 C and no catalog profile [source-verified]
+The lot readout feeds a fixed 20 C into the index and does not select the catalog handling profile, so displayed risk can diverge from the settlement-time temperature/profile composition.
 
-### M2 — MEDIUM — Lot readout uses a hardcoded 20 C and no catalog profile
+**Fix:** Read persisted lot temperature and resolve the crop's grainHandling profile in the readout, mirroring the settle path.
 
-The grain-lot view computes `mycotoxinRiskIndex(moisturePct, 20, wetHoldingHours, {donRiskPct})` (`observe-views.ts:353-357`) and sets `sampleGradeSuspected` from it (`:383-386`). `effectiveGradeForLot` instead uses `lotBinTemperatureC(lot)` and the catalog profile. The agent can therefore be told a lot is safe while the authoritative sale gate grades it `sample`, delaying the one profitable decision (dry/sell before the clock runs).
+**Positive regression:** A hot lot shows a higher index than a cool one before sale.
 
-**Fix:** Reuse `effectiveGradeForLot` and its exact risk inputs in the observation view; publish both the raw index and the gate grade.
+**Negative regression:** Missing temperature/profile falls back to one documented value in both readout and settlement.
 
-### L3 — LOW — No paired cool-dry-bin counterfactual lens
+### Low — No paired cool-dry-bin counterfactual lens [source-verified]
+No postharvest-don-mycotoxin-sample-grade-farmer lens exists in the runner environmental drivers/baseline reference artifact, so the cash advantage of a cool dry bin over warm wet holding is unproven.
 
-No `postharvest-don-mycotoxin-sample-grade-farmer` lens is registered in the environmental lifecycle drivers or baseline JSON, so the cash advantage of a cool dry bin versus warm wet holding is unproven at season level.
+**Fix:** Add a paired cropLens comparing cool dry holding against warm wet holding at the same seed, asserting sample-grade dockage and NAV delta.
 
-**Fix:** Add a paired lens on settlement cash comparing cool/dry holding vs warm/wet holding with the same field DON risk.
+**Positive regression:** The cool dry arm avoids sample dockage and nets more cash.
 
-## Previously reported / suspected — re-verified status
+**Negative regression:** The warm wet arm is docked exactly once; lens id drift fails loudly.
 
-| Prior item | Current status | Evidence |
-|---|---|---|
-| Suspected dead/advisory seam: index displayed but never gates a sale | RESOLVED — `effectiveGradeForLot` is called at `markets.ts:742,853`, `registry/market-channels.ts:129`, `registry/logistics.ts:1611` and `registry/markets-tool-sell-spot.ts:518`; `sample` is enforced at each outlet. | [source-verified] |
-| Field Fusarium risk persists onto the lot | WORKING — `crop-completion-harvest.ts:879,1099` stamps `donRiskPct` from head-blight disease pressure; `crop-quality.ts:1546-1557` composes it as a floor. | [source-verified] |
-| Elevator settlement and NAV agree | WORKING — `elevator.ts:871` `buildSettlementTicket` uses the canonical grade discount table; `scoring.ts:757` `computeNav` prices inventory through NAV haircuts. | [source-verified] |
+## Resolved since the prior audit
 
-## Working mechanics (no fix needed)
+- **Advisory-only mycotoxin seam — RESOLVED.** drying.ts#effectiveGradeForLot (:805) is called by markets.ts and markets-tool-sell-spot.ts:550, and crop-quality.ts#donAdjustedMycotoxinRisk (:1591) composes field DON into the index; the gate runs at every outlet. **[source-verified]**
 
-- `mycotoxinRiskIndex:751-795` is bounded 0..100, uses `wetness*warmth*hours*coefficient`, never lets an aeration equilibrium raise moisture, and composes field DON via `donAdjustedMycotoxinRisk` (`crop-quality.ts:1546`). [runtime-probed]
-- `effectiveGradeForLot:803-831` returns `sample` when risk >= `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD = 50`, ignoring any caller-supplied grade label; produce-class crops are exempt.
-- Probe: base index at 18%/25 C/40 h = 48; oats profile index ~86 -> `effectiveGradeForLot` = `sample`; dry 15% lot stays 0. [runtime-probed]
-- Wet-holding hours and field risk are persisted from harvest (`withWetHoldingClockAtHarvest`), so the index is state-derived rather than a caller claim.
+## Evidence chain / working mechanics (not findings)
+
+- drying.ts#mycotoxinRiskIndex, #effectiveGradeForLot (:805) **[source-verified]**
+- crop-quality.ts#donAdjustedMycotoxinRisk (:1591), #publishedTestWeightBandForCrop (:1830), #harvestGradeForCrop **[source-verified]**
+- elevator.ts#buildSettlementTicket (:874) **[source-verified]**
+- postharvest.ts#postharvestProduceGrade (:98); tools/registry/markets-tool-sell-spot.ts:533-556 **[source-verified]**
+

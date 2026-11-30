@@ -1,60 +1,57 @@
-# Findings and fixes — nitrogen-MRTN steward farmer
+# Findings and fixes — nitrogen mrtn steward farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked findings re-derived from current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e`. Each fix names the owning symbol and carries a proposed positive and negative regression.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · opening default/base (not probed) · horizon 365 days (1460 ticks). All evidence is **source-verified**; no runtime probe was run.
+## Still open in current source
 
-| ID | Severity | Status | Title | Primary evidence |
-|---|---|---|---|---|
-| V29-04 | High | NEW / STILL OPEN | Required `previousCropId` is rejected by the closed validation schema; MRTN guidance is unreachable | `observe.ts#get_corn_mrtn_n_rate_band:678-700`; `registry.ts:594-631,418-433`; `tool-validation.ts:59-68`; `dispatcher.ts:1291` |
-| V29-01 | Medium | STILL OPEN | Advertised nitrate-credit decay has no production caller | `nutrient-timing.ts#nitrateCreditDecay:126` (definition only) |
-| V29-02 | Low | STILL OPEN (residual) | MRTN read tool does not emit the builder's final credited rate | `observe.ts:793-847`; `registry-work-orders.ts:1113` |
-| V29-03 | Low | STILL OPEN | Credit-band constants are dead metadata | `nutrient-recommendations.ts:177,214` |
+### V29-04 — High — MRTN guidance unreachable at the dispatcher boundary
 
-## V29-04 — MRTN guidance unreachable at the dispatcher boundary (High, NEW)
+**Finding (source-verified).** The tool entry `get_corn_mrtn_n_rate_band` (`tools/registry/observe.ts:678-852`) declares no `inputSchema`, so `TOOL_REGISTRY` builds a closed generated schema with `additionalProperties:false` (`registry.ts:594-631`). Neither `previousCropId` nor `previous_crop` appears in `input-schema-fallbacks.ts` or `registry.ts`, so `validateToolArgs` (`runner/tool-validation.ts:59-68`, called at `dispatcher.ts:1291`) rejects the call before the handler; a call omitting the arg fails the `previousCropId === ''` guard. The guidance stage has no successful public path.
 
-**Evidence class:** source-verified.
+**Fix.** Declare `inputSchema: schemaWithExtraArgs('get_corn_mrtn_n_rate_band', 'observe', { previousCropId: { type: 'string' }, previous_crop: { type: 'string' }, field_id: { type: 'string' }, fieldId: { type: 'string' } })` in `observe.ts`, or add the two keys to `COMMON_TOOL_ARG_KEYS` in `input-schema-fallbacks.ts:704`.
 
-The tool entry `get_corn_mrtn_n_rate_band` (`tools/registry/observe.ts:678-852`) declares no `inputSchema`. `TOOL_REGISTRY` therefore builds a closed generated schema (`tools/registry.ts:594-600`, `fallbackInputSchema:256-269`) and a closed `validationInputSchema` (`registry.ts:601-631`, `validationSchemaFor:234-253`). `VALIDATION_ARG_KEYS` (`registry.ts:418-433`) is the union of `ALL_TOOL_ARG_KEYS`, `TOOL_ARG_KEYS_BY_NAME` values and required-arg groups. Neither `previousCropId` nor `previous_crop` occurs anywhere in `input-schema-fallbacks.ts` or `registry.ts` (direct string scan), so `additionalProperties:false` rejects the call. `validateToolArgs` (`runner/tool-validation.ts:59-68`) uses that schema and the dispatcher calls it at `dispatcher.ts:1291`; a rejected call never reaches the handler. A call that omits the arg reaches the handler but fails the `previousCropId === ''` guard (`observe.ts:691-700`). The guidance stage therefore has no successful public path; this is a persona core-loop blocker, not a documentation nit.
+**Positive regression scenario (proposed).** get_corn_mrtn_n_rate_band with previousCropId:'soybean' returns a band with minimumRateLbNPerAcre/maximumRateLbNPerAcre and code:'OK'.
 
-**Fix:** Declare `inputSchema: schemaWithExtraArgs('get_corn_mrtn_n_rate_band', 'observe', { previousCropId: { type: 'string' }, previous_crop: { type: 'string' }, field_id: { type: 'string' }, fieldId: { type: 'string' } })` in `observe.ts`, or add the two keys to `COMMON_TOOL_ARG_KEYS` in `input-schema-fallbacks.ts:704`.
+**Negative regression scenario (proposed).** previousCropId:'alfa' returns UNSUPPORTED; an unknown field_id returns VALIDATION_ERROR without state change.
 
-**Positive regression:** `get_corn_mrtn_n_rate_band` with `previousCropId:'soybean'` returns a band with `minimumRateLbNPerAcre`/`maximumRateLbNPerAcre` and `code:'OK'`.
+### V29-01 — Medium — `nitrateCreditDecay` has no production caller
 
-**Negative regression:** `previousCropId:'alfa'` returns `UNSUPPORTED`; an unknown `field_id` returns `VALIDATION_ERROR` without state change.
+**Finding (source-verified).** Whole-tree search finds `nitrateCreditDecay` only at `engine/nutrient-timing.ts:126` (definition only). `wetSpringRetentionFromHistory` and `soilTestNitrateCredit` are live, but no path invokes decay on the persisted soil-test date, so the advertised decay cannot change any credited rate.
 
-## V29-01 — `nitrateCreditDecay` has no production caller (Medium, STILL OPEN)
+**Fix.** Call `nitrateCreditDecay` from `authoritativeCreditedNRecommendation` (`nutrient-recommendations.ts`) using the persisted test timestamp and `state.clock`, or delete the helper and its prose claim.
 
-**Evidence class:** source-verified.
+**Positive regression scenario (proposed).** Two otherwise identical fields with nitrate tests 30 days apart produce different credited rates (older credit smaller).
 
-Whole-tree search finds `nitrateCreditDecay` only at `engine/nutrient-timing.ts:126`. `wetSpringRetentionFromHistory` and `soilTestNitrateCredit` are live, but no path invokes decay on the persisted soil-test date, so the advertised decay mechanic cannot change any credited rate.
+**Negative regression scenario (proposed).** A grep finds a production caller of nitrateCreditDecay outside nutrient-timing.ts.
 
-**Fix:** Call `nitrateCreditDecay` from `authoritativeCreditedNRecommendation` (`nutrient-recommendations.ts`) using the persisted test timestamp and `state.clock`, or delete the helper and its prose claim.
+### V29-02 — Low — Read tool omits the builder's final credited rate
 
-**Positive regression:** Two otherwise identical fields with nitrate tests 30 days apart produce different credited rates (older credit smaller).
+**Finding (source-verified).** `observe.ts:701-847` computes adjusted bands by subtracting the latest nitrate credit and returns `nitrateCredit`, `nitrogenCredits`, `adjustmentsApplied`, `limitation`, `appliedToBand:false`, `evidenceStatus:'provisional'`. The work-order builder uses `authoritativeCreditedNRecommendation` (`registry-work-orders.ts:1104-1113`) which nets alfalfa, manure, OM, nitrate and rye immobilization; the read payload still lacks the builder's exact `rateLbNPerAcre`/`creditKinds`.
 
-**Negative regression:** A grep finds a production caller of `nitrateCreditDecay` outside `nutrient-timing.ts`.
+**Fix.** Include `rateLbNPerAcre`, `appliedCreditLbNPerAcre` and `creditKinds` in the read payload, or alias the whole payload `provisionalBandOnly` and keep the current disclosure.
 
-## V29-02 — Read tool omits the builder's final credited rate (Low, STILL OPEN residual)
+**Positive regression scenario (proposed).** Corn-after-soybean with recorded credits: tool output and builder rate agree or are explicitly labelled provisional.
 
-**Evidence class:** source-verified.
+**Negative regression scenario (proposed).** Feeding the tool's band directly into fertilise_field must not post a rate above the builder's credited recommendation.
 
-`observe.ts:701-847` now computes `adjustedMinimumRateLbNPerAcre`/`adjustedMaximumRateLbNPerAcre` by subtracting the latest valid nitrate credit, and returns `nitrateCredit`, `nitrogenCredits`, `adjustmentsApplied`, `limitation`, `appliedToBand:false`, `evidenceStatus:'provisional'`. The work-order builder uses `authoritativeCreditedNRecommendation` (`registry-work-orders.ts:1104-1113`) which nets alfalfa, manure, OM, nitrate and rye immobilization. The read payload still lacks the builder's exact `rateLbNPerAcre`/`creditKinds`, so an agent cannot read back the rate it will post.
+### V29-03 — Low — Dead credit-band constants
 
-**Fix:** Include `rateLbNPerAcre`, `appliedCreditLbNPerAcre` and `creditKinds` in the read payload, or alias the whole payload `provisionalBandOnly` and keep the current disclosure.
+**Finding (source-verified).** `SOYBEAN_NITROGEN_CREDIT_BAND` (`nutrient-recommendations.ts:177`) and `ALFALFA_NITROGEN_CREDIT_BANDS` (`:214`) have no callers; live paths use point constants via `rotationNitrogenCredits`/`cornNitrogenRecommendation`.
 
-**Positive regression:** Corn-after-soybean with recorded credits: tool output and builder rate agree or are explicitly labelled provisional.
+**Fix.** Consume the bands in `cornNitrogenRecommendation` to bound the point credits, or delete them and update prose.
 
-**Negative regression:** Feeding the tool's band directly into `fertilise_field` must not post a rate above the builder's credited recommendation.
+**Positive regression scenario (proposed).** A band lookup and the credited-rate breakdown agree on the applicable credit range.
 
-## V29-03 — Dead credit-band constants (Low, STILL OPEN)
+**Negative regression scenario (proposed).** An out-of-band alfalfa stand quality is clamped to the published band.
 
-**Evidence class:** source-verified.
+## Resolved since the prior audit
 
-`SOYBEAN_NITROGEN_CREDIT_BAND` (`nutrient-recommendations.ts:177`) and `ALFALFA_NITROGEN_CREDIT_BANDS` (`:214`) have no callers; live paths use point constants via `rotationNitrogenCredits`/`cornNitrogenRecommendation`.
+No previously-open finding was fully closed in this remediation window; partial improvements are noted on the still-open findings above.
 
-**Fix:** Consume the bands in `cornNitrogenRecommendation` to bound the point credits, or delete them and update prose.
+## Verified working (no finding; source-verified)
 
-**Positive regression:** A band lookup and the credited-rate breakdown agree on the applicable credit range.
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/soil.ts#runoffForField`. Changed files: `src/farmbench/engine/fertilizer.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-nutrients.ts`, `src/farmbench/tools/registry/observability.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
 
-**Negative regression:** An out-of-band alfalfa stand quality is clamped to the published band.
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

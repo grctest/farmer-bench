@@ -22,3 +22,7 @@
 
 - Persist a `blightPressureWindow` alongside `cropQuality` when a protectant completes and echo it on `get_field_status`/`scout_field`, with `enablingTool: 'spray_field'` (P-01).
 - Add a bounded multi-day wetness accumulator to `field.cropQuality` and feed it as an extra argument to `potatoBlightPressure` (P-03).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Field readout exposes wet-canopy days, history and pressure via alerts; no change this pass.

@@ -1,17 +1,14 @@
-# Findings and fixes — Farm lender (credit relationship) (re-run 2026-11-28)
+# Findings and fixes — Farm lender (credit relationship) (renewed analysis, 2026-11-30 current-source trace)
 
-**Verdict: Partially functional.** Covenant, package, lien, guarantee and standing mechanics are live and code-driven; the catalog stub has no named provider and full terms depend on a paid accountant artifact.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+Verdict: **Partially functional**. Technical support: Covenant, package, lien, guarantee and standing mechanics are live and code-driven. Economic result: No profitability claim; full terms depend on a paid accountant artifact.
 
-Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-| ID | Severity | Status | Finding |
-|---|---|---|---|
-| H-1 | High | OPEN | No named lender exists; the lenders.json stub is unreferenced |
-| M-2 | Medium | OPEN | Full package terms require a separate paid accountant artifact, not six self-fileable documents |
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/lender.ts#warehouseReceiptKey`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`.
 
-## Findings in detail
+## Open findings
 
 ### H-1 — No named lender exists; the lenders.json stub is unreferenced (High, OPEN)
 
@@ -33,10 +30,18 @@ Severity: **Critical** (core-loop blocker, state corruption, harness crash or mo
 
 **Negative regression scenario.** A forged artifact id still returns `MISSING_DOCUMENT` and leaves the limit at 80% with no cash movement.
 
-## Now-fixed items (claimed gaps that no longer reproduce)
+
+## Resolved since the prior audit
 
 ### L-3 — get_credit_status what-if overrides accepted unlabelled — FIXED — NOW-FIXED
 
 **Evidence (source-verified).** `tools/registry/finance.ts#get_lender:1067,1096` only applies day/rating/tierCap/guarantee overrides when `whatIf===true`; the result now carries `whatIf:1204` alongside `persistedLineLimitCents:1187`/`persistedSpreadPts:1191` and the lenderIdentity notice, so a what-if cannot be mistaken for filed terms.
 
 This stale finding is no longer counted as an open gap; it is retained, separately labeled, so the re-run is auditable.
+
+- **Resolved:** L-3 — `get_lender` applies overrides only when `whatIf===true` and labels persisted values. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: Catalog stub has no named provider; `lender.ts#warehouseReceiptKey` is the current collateral authority. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

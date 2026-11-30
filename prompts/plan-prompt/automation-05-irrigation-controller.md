@@ -85,3 +85,13 @@ Keep scope on the single `irrigation_controller` asset and the rule it serves. A
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/automation/irrigation-controller/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/automation-effects.ts#autoIrrigationTuning` is now reached live by the Night automation-effects switch (`irrigation_controller` case); `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` and `src/farmbench/engine/automation-assets.ts#useAutomationAsset` are exported and live.
+Changed files: `src/farmbench/engine/automation-effects.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/tools/registry/operations.ts`.
+Resolved (verified in current source; do not re-report as open):
+- I-F1 (Critical, `autoIrrigationTuning` +2 uniformity/night unreachable) is resolved: the Night effects dispatcher calls it for a bound `irrigation_controller`.
+- A-F1 (schema), A-F2 (worn-out alert enabling tool) and A-F3 (no resale path) are all resolved in current source.
+- Asset wear/service and annual maintenance are live; unbound assets record `no_enabled_rule`.
+Remaining caveat: re-check I-F2 against the Night rule switch before re-reporting the `irrigation_timer` `assetId` concern; no runtime probe was performed.

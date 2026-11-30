@@ -79,3 +79,14 @@ Keep scope on the single `term loan` instrument and its cash flows. Audit farms,
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/finance/term-loan/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/credit.ts#lenderStandingTermFactor` and `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` re-price a term from persisted standing.
+- Changed files: `src/farmbench/engine/credit.ts`, `src/farmbench/engine/finance.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/tools/registry/finance.ts`.
+- Resolved since audit: TL-02 — standing multiplier now reaches `src/farmbench/engine/finance.ts#issueTermLoan` and `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`.
+- Resolved in audit: TL-01 caller filing flags gated under `whatIf`; TL-03 fractional amount returns `VALIDATION_ERROR`; TL-04 horizon guard posts no guarantee fee.
+- Verified present: `src/farmbench/engine/credit.ts#creditDecision` underwriting, covenant/lien gates, default memory and balanced ledger.
+- Remaining caveat: TL-05 no entity-specific seed-1 interest evidence; TL-06 `refinance_loan` can bypass the duplicate-id guard and capitalise a compounding fee.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

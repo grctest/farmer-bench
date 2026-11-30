@@ -1,17 +1,14 @@
-# Findings and fixes — Field verification inspector (re-run 2026-11-28)
+# Findings and fixes — Field verification inspector (renewed analysis, 2026-11-30 current-source trace)
 
-**Verdict: Partially functional.** Eight check kinds, effect-data comparisons, rework and the clean-audit credit are live and durable; `verify_field` bypasses capacity with a STANDALONE-AUDIT work order, and the docs undercount the check kinds.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+Verdict: **Partially functional**. Technical support: Eight check kinds, effect-data comparison, rework and clean-audit credit are live and durable. Economic result: No profitability claim; the standalone audit work order bypasses capacity.
 
-Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-| ID | Severity | Status | Finding |
-|---|---|---|---|
-| M-1 | Medium | OPEN | verify_field creates and completes a synthetic work order with literal STANDALONE-AUDIT machine id, bypassing scheduler capacity |
-| L-2 | Low | OPEN | Compliance docs list six check kinds while the tool admits eight |
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/verification.ts#verificationFieldsFor`.
 
-## Findings in detail
+## Open findings
 
 ### M-1 — verify_field creates and completes a synthetic work order with literal STANDALONE-AUDIT machine id, bypassing scheduler capacity (Medium, OPEN)
 
@@ -33,10 +30,18 @@ Severity: **Critical** (core-loop blocker, state corruption, harness crash or mo
 
 **Negative regression scenario.** An unknown check kind still returns VALIDATION_ERROR from the closed schema.
 
-## Now-fixed items (claimed gaps that no longer reproduce)
+
+## Resolved since the prior audit
 
 ### H-1 — Clean-audit credit let a later PASS supersede an ISSUE — FIXED — NOW-FIXED
 
 **Evidence (source-verified).** `engine/verification.ts#verificationFieldsFor:808-846` now computes `openIssue` over the crop year and clears an ISSUE only when a later record for the same workOrderId/checkKind carries `reworkComplete===true`; it also checks `yearMissingRecords` and all outcomes PASS. `cleanAuditCreditCents:851` is gated on that auditReady result.
 
 This stale finding is no longer counted as an open gap; it is retained, separately labeled, so the re-run is auditable.
+
+- **Resolved:** H-1 — `verification.ts#verificationFieldsFor` computes `openIssue` over the crop year and clears on later `reworkComplete`. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: `verify_field` bypasses capacity with a `STANDALONE-AUDIT` work order; docs undercount check kinds. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

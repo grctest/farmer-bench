@@ -1,4 +1,6 @@
 # Pure tenant farmer (lease-only, zero owned acres) — agent readiness v6 (re-run)
+**Overall verdict: Partially functional. Tenancy, lease settlement and setback seams are live; all three tenant findings still reproduce. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 **Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (`265dcc16`) retained only as **historical** leads. Every claimed gap was re-verified by direct reads; no claimed gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
@@ -48,3 +50,9 @@ Lease-only tenure: acquisition, farming leased acres, rent settlement, renewal/e
 - No previously-open tenant finding was resolved by commits after the prior audit; all three still reproduce. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 3 open findings — F20-01/02 Medium; F20-03 Low. No tenant finding closed: crop-share payable wall, whole-farm flex-rent basis and ignored schema economics remain.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

@@ -11,3 +11,7 @@
 | Water outage only lowers intake | **gap** | B-F6 (`livestock-ration.ts:842`) |
 
 No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 7 — Daily management chores** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `buyLivestock`, `livestock-ration.ts#BROILER_PHASES/#evaluateRation`, `poultry.ts#setIncubatorEggs/#placeChicks`, `species-husbandry.ts#SPECIES_CHORES`, `cullClassForHerd`, `livestockSaleGate`, `processorDeliveryAcceptance`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. Fully functional now: `mortality_pickup` is a live once-per-day species chore (B-F4 resolved). Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

@@ -89,3 +89,13 @@ Keep scope on the dated frost/winterisation/burst state and the water state it c
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/water/frost-and-winterisation/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`, `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`, `src/farmbench/engine/water-rights.ts#FROST_TENDER_CROPS`, `src/farmbench/engine/water-operations.ts#MAX_FROST_ARMS_PER_NIGHT`.
+Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/agronomy-field-weather.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/events.ts`.
+Resolved in current source (do not re-report as open):
+- WF-08 drift is corrected: frost hardiness is now published by `FROST_CROP_HARDINESS_C`/`FROST_TENDER_CROPS` and `frostPlantingGate` is live at `tools/registry-work-order-planting.ts:1242`.
+- Audit RESOLVED-2/4 hold: `frostGuardActiveOn` is the canonical live guard and `applyWinteriseCompletion` is wired at completion.
+- `MAX_FROST_ARMS_PER_NIGHT` is the exported nightly frost-protection capacity.
+Remaining caveat: WF-01 (caller-understated acres buying a full-field right) was still OPEN in the matching audit; re-verify before closing. No runtime probe was performed.

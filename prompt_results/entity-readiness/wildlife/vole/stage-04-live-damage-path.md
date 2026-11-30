@@ -40,3 +40,7 @@ No engine defect at this stage. Cross-stage: WLD-vole-01 (cap), WLD-vole-02 (pre
 - Positive: scouted planted corn field at day 30 with pressure 0.60 → factor 0.97 (damage 0.03, under cap) and reduced persisted quality.
 - Negative: unscouted or fallow field → factor 1.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `community.ts`, `emergency-response.ts`, `events.ts`, `observe-alerts.ts`. Open finding(s) carried here: `WLD-vole-01`, `WLD-vole-02`. No runtime provider or full suite was run.

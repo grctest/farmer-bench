@@ -1,22 +1,24 @@
-# Findings and fixes — The high-input premium flower farmer
+# Findings and fixes — The high-input premium flower farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-run against current source on 2026-11-29. Control: seed **1** (recorded, not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, horizon **365 days / 1460 ticks**; runtime **not runtime-probed**. Labels: source-verified / committed-artifact / historical. Economics reported separately and not verifiable from source. No fix applied during this audit.
+Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. No fix was applied.
 
-## Resolved in current source (now-fixed / do not re-report) — source-verified
+## Resolved since the prior audit
 
-- **HI-05 — FIXED.** `CROP_POLLINATION` (`engine/bees.ts:514-536`) now carries `cut_flowers` and `sunflower_flowers` with hive density and sensitivity; `requiredHivesPerAcre`/`pollinationSensitivity` (`:539-546`) and `canonicalPollinationFactor` (`engine/agronomy-field-weather.ts:8`) make a placed hive change flower yield/quality. `bloomSprayHiveRisk` (`:554`) keys on `pollinationSensitivity(cropId) > 0`, so flowers are covered; `apiary-gates.ts#contractBloomSpray` (`:144`) is crop-agnostic and applies to flower fields. A separate `flowerPollinationContract` symbol is not required for the mechanic to be live.
-- **HI-06 — FIXED.** `flower_cull` channel (`catalog/data/markets/markets.json:108-122`) accepts cull bunches; `isCullChannel` (`engine/direct-channels.ts:76`).
-- **HI-04 — FIXED.** Flower ids in `TRANSPLANT_CROPS` (`engine/transplants.ts`), wired through `tools/registry/crop-animal-expansion.ts`.
-- **AUD-03 — FIXED.** `buyerStandingBlock(state, channelId)` before pricing (`tools/registry/market-channels.ts:359`).
+- **HI-05 — RESOLVED.** `CROP_POLLINATION` (`engine/bees.ts`) carries both flower ids with hive density/sensitivity; `requiredHivesPerAcre`/`canonicalPollinationFactor`/`bloomSprayHiveRisk` make a placed hive change flower yield/quality.
+- **HI-06 — RESOLVED.** `flower_cull` accepts cull bunches (`isCullChannel`).
+- **HI-04 — RESOLVED.** Flower ids in `TRANSPLANT_CROPS`.
+- **AUD-03 — RESOLVED.** `buyerStandingBlock` before pricing.
 
-## AUD-02 — Medium — flowering heat rule has no flower branch (still reproduces)
+## Still open
 
-**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1343-1377`) has no flower branch; `FLOWERING_HEAT_RULES` (`engine/timing-curves.ts:595-653`) has no flower key. Paid climate/vent/heat inputs reach flower grade only through generic sensitivity weights, so the audit cannot show a calibrated premium-grade response to tuned bloom climate.
+### AUD-02 — Medium — flowering heat rule has no flower branch
 
-**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and flower keys in `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES`. **Positive regression:** a vented/ cooled bloom grades above an unmanaged hot bloom at the same seed. **Negative:** both grade identically, confirming the rule is unwired.
+**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1391-1414`) branches only on corn/soybean/sorghum/sunflower/pumpkin/canola/small-grain and returns `undefined` for either flower id; `FLOWERING_HEAT_RULES` has no flower key. Hot bloom reaches grade only through generic sensitivity weights.
 
-## AUD-01 — Low — stale prompt premise (not a source defect)
+**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and flower keys in `FLOWERING_HEAT_RULES`, then feed `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`.
 
-**source-verified / committed-artifact.** `FLOWER_CROP_IDS` (`catalog/schemas.ts:68`), `GRADE_DISCOUNTS`/`FLOWER_GRADES` premium grade ladder, the florist programme (`engine/specialty-contracts.ts:933-966`), the flower cooler asset (`engine/infrastructure-assets.ts:246,464`), and `CHANGELOG.md:7` confirm the implemented enterprise. Prior reports are **historical** leads only.
+**Positive regression:** a hot flowering window on `cut_flowers` lowers graded price versus a cool control at seed 1; **Negative regression:** grade and price are unchanged, proving the gate is dead.
 
-**Fix (exact symbol):** regenerate the premise of the scenario prompt (out of scope here); keep `lat.md/flowers.md` as the map. **Positive:** source scan resolves every cited premium-flower symbol. **Negative:** pre-flower commit resolves none.
+## Premise / evidence note
+
+AUD-01 (Low, premise drift, not a source defect): `FLOWER_CROP_IDS`, `flower-contract.ts`, the flower cooler asset and `CHANGELOG.md` confirm the enterprise is implemented; the fix is to regenerate the prompt premise (out of scope here), not source. Positive: a source scan resolves every cited flower symbol; negative: a pre-flower commit resolves none.

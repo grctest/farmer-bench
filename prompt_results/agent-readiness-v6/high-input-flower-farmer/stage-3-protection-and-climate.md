@@ -17,3 +17,7 @@ Protected structures and nightly climate are capital/NAV-bearing and settle ener
 **Trace:** `build_protected_structure` / `manage_greenhouse` → invokeTool → engine mutation → Night energy/condition settlement → observation → NAV structures bucket → invariants. Paid climate inputs reach flower grade through generic quality weights only (AUD-02).
 
 **Verdict: supported, with AUD-02 carried.** Economics/payback not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: AUD-02 open — paid climate inputs reach grade only generically. Current symbols: `CROP_POLLINATION`, `requiredHivesPerAcre`, `canonicalPollinationFactor`, `bloomSprayHiveRisk`, `contractBloomSpray`. Historical stage analysis above is retained.

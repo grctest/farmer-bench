@@ -20,3 +20,7 @@ Add `sitingHazardFactor`, `driftExposureFactor`, `nearestSensitiveNeighbourId` a
 ## Evidence
 
 [S] `src/farmbench/engine/observe.ts:1018-1019`, `src/farmbench/engine/observe-views.ts:2035-2040`, `src/farmbench/tools/registry/foundation.ts:609-663`, `src/farmbench/engine/bees.ts:984,1328`, `src/farmbench/engine/community.ts:612`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Partial (`F41-04`)** against current source: stage 'Orientation'. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `MAX_FIELD_SETBACK_M`, `fieldSetbackDistancesFromFeatures`, `WATER_SETBACK_MIN_DISTANCE_M`, `waterSetbackGate`. Leading caveat: [High] no 365-day siting profit lens exists and `manage_bees place` still leaves a stale `siteKind`.

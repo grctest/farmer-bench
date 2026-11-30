@@ -86,3 +86,13 @@ Use one overall verdict: **Fully functional**, **Partially functional**, **Not f
 
 Write results to `prompt_results/entity-readiness/land/home-place-40/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
 Source-current note: `request_rent_renegotiation` stores requests as `pending` with a 14-day deadline; `lease-engine.ts#expireRentRenegotiations` transitions pending to expired (live via `financial-lifecycle.ts`), and `leases.ts#leaseNoticeRequiredDay`/`#missedNoticeRecurrenceDay` are live helpers called by `lease-engine.ts` for notice-day renewal and missed-notice rollover. Do not record these as dead or advisory-only.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/community.ts#waterSetbackGate` and `src/farmbench/engine/water-rights.ts#boundedFieldSetback` are current well/water setback authorities.
+- Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/tools/registry/water.ts`, `src/farmbench/tools/registry/observability.ts`, `src/farmbench/tools/registry/leases.ts`.
+- Resolved in audit: formerly dead land-rights/crop-share/lease helpers now have production callers; lease notice/renewal/renegotiation is live; field and auction reads publish soil class and parcel features; capital gain is a bounded revaluation; financed purchase enforces the LTV minimum down payment; zoned stands reach NAV and quality.
+- Verified present: parcel acquisition basis is purchase-only in the catalog; `src/farmbench/engine/water-rights.ts#parcelSupportsIrrigation` is live.
+- Remaining caveat: L-01 private constants cited as public; L-03 parcel profit not evidenced; L-05 unwired history helpers; L-07 narrow catalog basis.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

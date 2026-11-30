@@ -1,57 +1,31 @@
-# Findings and fixes — pump
+# Findings and fixes — pump (renewed analysis, 2026-11-30 current-source trace)
 
-All active findings **source-verified** against current `src/` (2026-11-28); none runtime-probed. 0 Critical, 2 High, 3 Medium, 1 Low active. Prior packs are **historical/committed-artifact**.
-## F-01 [High] construct work orders cannot restore this asset
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 2 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-**Evidence (source-verified).** `applyInfrastructureConstruction` (`infrastructure-assets.ts` 813-899) with `CONSTRUCT_CONDITION_GAIN_PCT=10` (92) and idempotency on `lastConstructWorkOrderId` is live in the repair tool (`infrastructure.ts` 245-296). But `createOperationWorkOrder` (`registry-work-orders.ts` 300-339) rejects `construct` without a real `structureId`, registering a pump creates no structure row, and `applyFieldOperationCompletion` (`crop-operations.ts` 1216-1217) dispatches only `construct_structure`. The repair tool does not verify the completed order is bound to this asset.
+## Open findings (still present in current source)
 
-**Fix.** Add a `construct_infrastructure` effect keyed by `assetId` in `createOperationWorkOrder`; dispatch it in `applyFieldOperationCompletion`; validate order-to-asset binding in `repair_infrastructure_asset`.
+### F-OBS [Low] Infrastructure observation projection still omits an assets array
 
-**Regression.** + fail pump, complete an asset-bound construct order, repair → +10 condition, `failed:false`, one stamp; − replayed order → `NO_CONSTRUCT_REMAINING`, other-structure order → `PRECONDITION_FAILED`.
+- **Evidence (source-verified):** src/farmbench/engine/observe-views.ts#projectInfrastructureView publishes machines, structures, power and winterisation but no infrastructure-asset array; notices now honour `notice.enablingTool` and status reads remain rich, so this is an observation-surface gap rather than hidden state.
+- **Exact fix:** Add an `assets` projection (id, kind, conditionPct, dueDay, failed) to `projectInfrastructureView` while keeping the status tool unchanged.
+- **Positive regression:** a failed asset appears in the projected observation with its repair enabling tool
+- **Negative regression:** a healthy asset publishes no repair tool.
 
-## F-02 [High] storm damage never reaches this asset
+### F-ECON [Low] No fixed-seed entity-level economics evidence
 
-**Evidence (source-verified).** `applyStructureWeatherDamage` (`infrastructure-assets.ts` 1001-1145, cap 40) accepts `assetIds`, but `events.ts` 818-832 calls it with only `{eventId,severity,clock,seed}`; with no ids/field the asset loop (1050-1072) leaves every asset untouched. `STRUCTURE_DAMAGE_EVENT_IDS` (95-101) is exported but uncalled; flood reaches assets only via `applyFloodAssetExposure` (`events.ts` 846-852).
+- **Evidence (source-verified):** Costs, condition decay and the live consequence (waterSystemStatus reads the live pump derate) are source-verified, but no authorized fixed-seed 365-day entity margin exists; the whole-farm reference artifact is a committed-artifact, not this entity's profit.
+- **Exact fix:** With operator authorization, run a seeded 365-day season booking build/repair/inspection and report the entity-attributable cash/NAV delta.
+- **Positive regression:** a seeded season shows one posted cost and a measurable consequence delta
+- **Negative regression:** an identical replay posts no duplicate cost.
 
-**Fix.** Pass exposed asset ids/`fieldId` from `events.ts` 820; wire or delete `STRUCTURE_DAMAGE_EVENT_IDS`.
+## Resolved since the prior audit
 
-**Regression.** + seeded hail on the pump field reduces condition ≤40 and `waterSystemStatus` reads the derate; − replayed/protected asset takes no second hit.
+- **F-01.** Closed by `tools/registry-work-orders.ts construct_infrastructure keyed by assetId + tools/registry/infrastructure.ts#repair_infrastructure_asset`; construct work orders are asset-bound and validated before restoring condition
+- **F-02.** Closed by `src/farmbench/engine/events.ts#createEventSystem + infrastructure-assets.ts#STRUCTURE_DAMAGE_EVENT_IDS/#applyStructureWeatherDamage`; storm events now pass assetIds and wire the exported damage-event authority
+- **F-03.** Closed by `src/farmbench/engine/observe-views.ts honouring notice.enablingTool + observe-alerts.ts#noticeEnablingTool`; due/failure notices now carry an actionable enabling tool
+- **F-04.** Closed by `src/farmbench/engine/observe-views.ts honouring notice.enablingTool + observe-alerts.ts#noticeEnablingTool`; due/failure notices now carry an actionable enabling tool
+- **F-05.** Closed by `src/farmbench/tools/registry/infrastructure.ts#protect_flood_assets + infrastructure-assets.ts#protectAssetsFromFlood`; flood protection admits infrastructure asset ids and echoes protectedInfrastructureAssetIds
+- **F-06.** Closed by `src/farmbench/engine/infrastructure-service.ts#infrastructureAssetNavCents delegating to scoring-nav-helpers.ts#infrastructureAssetNavValueCents; STRUCTURE_DAMAGE_EVENT_IDS wired`; one NAV pricer is authoritative and the event-id constant is live
+- **F-07.** Closed by `register_infrastructure_asset records conditionPct:100 in src/farmbench/tools/registry/infrastructure.ts`; registration cash matches opening NAV basis
 
-## F-04 [Medium] observation omits assets; two notice codes lack an enabling tool
-
-**Evidence (source-verified).** `projectInfrastructureView` (`observe-views.ts` 1270-1368) returns machines/structures/power but no asset array. `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts` 2214-2316) maps `INFRASTRUCTURE_FAILED` only; `INFRASTRUCTURE_INSPECTION_DUE` and the kind-specific `INFRASTRUCTURE_FAILED_PUMP` (emitted at `infrastructure-assets.ts` 1707-1743 via `infrastructureFailureCode`, `infrastructure-service.ts` 245-248) resolve to undefined.
-
-**Fix.** Add an assets projection to `projectInfrastructureView`; add due and `INFRASTRUCTURE_FAILED_*` prefix rules in `NOTICE_TOOL_BY_CODE`.
-
-**Regression.** + due notice offers `inspect_infrastructure_asset`, failed notice offers repair and observation lists the pump; − healthy pump discloses no enabling tool.
-
-## F-05 [Medium] `protect_flood_assets` refuses infrastructure asset ids
-
-**Evidence (source-verified).** `protectAssetsFromFlood` (`infrastructure-assets.ts` 1320+) stamps infrastructure assets, but the tool (`infrastructure.ts` 735-813) builds `knownIds` from structures/machines only (745-748) and rejects pump ids with `UNKNOWN_ASSET`; its result omits `protectedInfrastructureAssetIds`.
-
-**Fix.** Add infrastructure asset ids to `knownIds` and return `protectedInfrastructureAssetIds` in the tool result.
-
-**Regression.** + sandbagging a pump during a flood protects it; − unknown id → `UNKNOWN_ASSET`, no flood → `NO_FLOOD`.
-
-## F-07 [Medium] registration at condition 80 creates a cash/NAV asymmetry
-
-**Evidence (source-verified).** The register tool posts the full 100,000c basis but records `conditionPct: 80` (`infrastructure.ts` 162); NAV prices `basis*condition/100` (`scoring-nav-helpers.ts` 35-48), so cash falls 100,000c while NAV rises ≈80,000c at registration.
-
-**Fix.** Register at condition 100, or price opening NAV at the paid basis, and publish the basis.
-
-**Regression.** + NAV asset equals cash spent; − duplicate id rejected with no cash/NAV change.
-
-## F-06 [Low] schema over-advertisement and divergent/dead helpers
-
-**Evidence (source-verified).** No hand-written infrastructure schema; fallback `register_infrastructure_asset` echoes ignored `conditionPct`/`dueDay`/`repairCostCents`. `infrastructureAssetNavCents` (`infrastructure-service.ts` 306-311) has no call site; scoring uses `infrastructureAssetNavValueCents`. `STRUCTURE_DAMAGE_EVENT_IDS` is also uncalled.
-
-**Fix.** Mark ignored keys read-only in `input-schema-fallbacks.json`; delete/align the divergent helper; delete/wire the event-id constant.
-
-**Regression.** + provider rejects a forged `dueDay`; − a valid kind/assetId still dispatches.
-
-## Re-verification / now-fixed items
-
-- **F-03 — RESOLVED:** scheduler field-block pause now discloses the failed asset. `scheduler/index.ts` 826-862 now calls `infrastructureFieldGate` and emits its code, `failedKinds`, `failedAssetIds`, `scope` and `enablingTool` (`repair_infrastructure_asset`) when a failed asset blocks a field. The prior "generic reason hides the asset" claim no longer reproduces.
-
-- **Still present:** F-01, F-02, F-04, F-05, F-07, F-06.
-- No source, test, config, catalog or `lat.md/` file was modified during this audit.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

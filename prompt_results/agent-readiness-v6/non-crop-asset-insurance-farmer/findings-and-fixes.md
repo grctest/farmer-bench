@@ -1,16 +1,19 @@
-# Findings and fixes — Non-crop-asset-insurance farmer
+# Findings and fixes — the non-crop-asset-insurance farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived from current source at commit `b170effb` (2026-11-28). No earlier v6 folder existed for this persona; there are no prior finding IDs to re-status. Regression scenarios are **proposed, not executed**. Evidence is **source-verified** unless labelled otherwise.
+Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. Regression scenarios are proposed, not executed. No fix was applied.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| INS-01 | High | 4 | The claim handler reads `lossDay` from the caller (`:990`) and feeds it to `claimNoticeMet(lossDay, currentDay)` (`:1088`), while `reportedDay` is forced to `currentDay` (`:1045`). `resolveNonCropLoss` derives the real loss from an incident/event/asset that may be far older, but the notice clock never uses that evidence day, so a late claim passes by naming `lossDay = currentDay`. | src/farmbench/tools/registry/insurance.ts:990, :1045, :1088; src/farmbench/engine/non-crop-insurance.ts#claimNoticeMet:103, #resolveNonCropLoss:608 | source-verified | Have `resolveNonCropLoss` return the evidence day (incident `openedYearIndex*365+openedDay`, event `startTick`, or asset purchase day) and pass that day to `claimNoticeMet`; list caller `lossDay` in `ignoredArgs`. | Open an incident, wait 45 days, file a claim without `lossDay`; assert `CLAIM_DENIED` with notice-window reason and no ledger posting. | Replay the same claim with `lossDay` equal to the current day; assert the same denial (caller value ignored), not a paid indemnity. |
-| INS-02 | High | 2 | `underwriterInspection` (non-crop-insurance.ts:264-286) returns `premiumUpliftPct`, `exclusions` and `renewalOffered` but has no caller in `src/`; its only references are two public re-exports and a unit test. Upkeep debt and missing records therefore never change non-crop coverage or premium, and no inspection enabling tool is published. | src/farmbench/engine/non-crop-insurance.ts#underwriterInspection:264; src/farmbench/public/engine.ts:873; src/farmbench/public/engine-production.ts:28 | source-verified | Wire `underwriterInspection` into policy purchase/renewal: compute upkeep debt from state and records-missing from the compliance/records seam, apply `premiumUpliftPct` via `renewalPremiumCents`, enforce `exclusions`, and expose an `inspect_policy` enabling tool when `renewalOffered === false`. | Purchase/renew with high upkeep debt and missing records; assert uplifted premium, `NEGLIGENT_MAINTENANCE`/`RECORDS_INADEQUATE` exclusions and the enabling tool in status. | Purchase/renew with clean records and zero upkeep debt; assert uplift 0, no exclusions, renewal offered, and byte-identical premium to today's neutral path. |
+## Resolved since the prior audit
 
-## Re-statused claims
+- **INS-01 (was High) — RESOLVED.** The claim handler now derives `noticedLossDay` from the persisted policy's `claimLossDay` evidence and sets `const lossDay = noticedLossDay ?? callerLossDay`, pushing caller `lossDay` into `ignoredArgs` when it differs (`tools/registry/insurance.ts:301-312`). A late claim can no longer pass by naming `lossDay = currentDay`.
+- **Resolved:** `coinsurancePayoutCents`/`claimNoticeMet`/`nonCropLapsedYear` and the claim/ledger code re-opened; `indemnityCentsFromPolicy` has a live Night caller at `finance/insurance-night.ts:241`.
 
-- No prior v6 deliverables existed for this persona; no claim removed as resolved. `coinsurancePayoutCents`, `claimNoticeMet`, `nonCropLapsedYear` and the claim/ledger code were re-opened directly.
+## Still open
 
-## Now-fixed items
+### INS-02 — High — underwriter inspection has no caller
 
-- None established in this run.
+**source-verified.** `underwriterInspection` (`engine/non-crop-insurance.ts:264-286`) returns `premiumUpliftPct`, `exclusions` and `renewalOffered`, but a source-wide check finds no caller (definition plus public re-exports only, verified). Upkeep debt and missing records never change non-crop coverage or premium, and no inspection enabling tool is published.
+
+**Fix (exact symbol):** wire `src/farmbench/engine/non-crop-insurance.ts#underwriterInspection` into policy purchase/renewal: apply `premiumUpliftPct`, enforce `exclusions`, and expose an `inspect_policy` enabling tool when `renewalOffered === false`.
+
+**Positive regression:** purchase/renew with high upkeep debt and missing records; assert uplifted premium, exclusions and the enabling tool; **Negative regression:** purchase/renew with clean records and zero debt; assert uplift 0, no exclusions and neutral premium.
+

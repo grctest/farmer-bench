@@ -1,16 +1,14 @@
-# Findings and fixes — Equipment dealer (re-run 3)
+# Findings and fixes — Equipment dealer (renewed analysis, 2026-11-30 current-source trace)
 
-All findings below were re-derived from the current `src/` tree. Evidence classes: **source-verified** = direct read of the current symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated file, not runtime proof; **historical** = prior-report pointer only; **runtime-probed** = fixed-seed dispatcher probe (none run). No runtime success is claimed.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Severity: Critical / High / Medium / Low as defined in the prompt (core-loop blocker / advertised-capability dead / partial mechanic / localized drift).
+Verdict: **Partially functional**. Technical support: `quote.ts#equipmentDealerQuote` exists; `get_advice(topic=equipment)` persists a recommendation consumed via `buy_machine`. Economic result: No profitability claim; the dealer quote helper has no live caller.
 
-## Current findings
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-| ID | Severity | Stages | Finding |
-|---|---|---|---|
-| M-1 | Medium | 2, 6 | `equipmentDealerQuote` exists but is not called by any dealer tool — an unwired single quote authority. |
-| M-2 | Medium | 6 | Advertised 800 bps / 365-day equipment loan does not exist; `dealer_financing` is 1,050–1,400 bps / 1,095 days. |
-| M-3 | Medium | 7 | Seller conflict is a hard new/used branch, not a graded bias draw. |
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/quote.ts#equipmentDealerQuote`.
+
+## Open findings
 
 ## M-1 — `equipmentDealerQuote` exists but has no live caller (Medium)
 
@@ -42,7 +40,8 @@ Severity: Critical / High / Medium / Low as defined in the prompt (core-loop blo
 
 **Negative regression scenario.** The recommendation still resolves to a real catalog id, matches `buy_machine`, and never mints a machine or discount.
 
-## Now-fixed / resolved items (no longer reproduce on current source)
+
+## Resolved since the prior audit
 
 ### H-1 (module) — Missing `engine/quote.ts#equipmentDealerQuote` — MODULE FIXED
 
@@ -53,3 +52,10 @@ Severity: Critical / High / Medium / Low as defined in the prompt (core-loop blo
 **Evidence (source-verified).** `get_advice` with `topic=equipment` persists an `EquipmentAdviceRecommendation` on the retained `AdviceRead` (`info-advice.ts:487-495,542`), and `buy_machine` consumes it via `recommendationId` with id/`newOrUsed` checks (`machinery.ts:959-1004,1245-1249`). Dealer advice is consequential, not display-only.
 
 Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks. Seed 1 is used only for source-level reasoning, never as proof of profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+
+- **Resolved:** H-1 module — `quote.ts#equipmentDealerQuote` exists with an ignored-caller-price key list. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: M-1 (`equipmentDealerQuote` has no live caller) remains Medium. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

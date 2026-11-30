@@ -95,6 +95,17 @@ export const POSTHARVEST_LINES = {
 /** One post-harvest line id. */
 export type PostharvestLineId = keyof typeof POSTHARVEST_LINES;
 
+export function postharvestProduceGrade(
+  lot: InventoryLotState,
+  lineGrade: string,
+): string {
+  const loss = lot.storageQuality?.storageLossPct ?? 0;
+  if (!Number.isFinite(loss)) return lineGrade;
+  if (loss >= 0.25) return 'C';
+  if (loss >= 0.1) return 'B';
+  return lineGrade;
+}
+
 /** One installed line. */
 export interface PostharvestLineState {
   readonly id: string;
@@ -124,6 +135,7 @@ export interface GradedLotState extends InventoryLotState {
   readonly gradedAtDay?: number;
   readonly gradedShelfLifeDays?: number;
   readonly gradedSpoiled?: boolean;
+  readonly sourceLotId?: string;
 }
 
 /** Upper bound on installed lines and processed kg per day. */
@@ -411,6 +423,13 @@ export function processHarvestLot(
   const index = state.inventory.findIndex((lot) => lot.id === lotId);
   const lot = state.inventory[index];
   if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (
+    state.inventory.some(
+      (entry) => (entry as GradedLotState).sourceLotId === lotId,
+    )
+  ) {
+    return { ok: false, code: 'DUPLICATE_BATCH' };
+  }
   if (!Number.isSafeInteger(lot.quantity) || lot.quantity <= 0) {
     return { ok: false, code: 'INVALID_QUANTITY' };
   }
@@ -494,7 +513,7 @@ export function processHarvestLot(
     valueCents: processedValue,
     grade: flowerLot
       ? (lot.grade ?? lot.storageQuality?.flowerQuality?.grade ?? 'florist_c')
-      : profile.grade,
+      : postharvestProduceGrade(lot, profile.grade),
     ...(flowerLot && lot.storageQuality !== undefined
       ? { storageQuality: lot.storageQuality }
       : {}),
@@ -503,6 +522,7 @@ export function processHarvestLot(
     gradedAtDay: clock.day,
     gradedShelfLifeDays: POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
     gradedSpoiled: false,
+    sourceLotId: lot.id,
   };
   const fullyConsumed = consumedUnits >= lot.quantity;
   const rawLot: InventoryLotState | null = fullyConsumed
@@ -526,6 +546,20 @@ export function processHarvestLot(
       { accountId: 'labor', direction: 'debit', amountCents: labourCents },
       { accountId: 'utilities', direction: 'debit', amountCents: energyCents },
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
+      ...(premiumCents > 0
+        ? ([
+            {
+              accountId: 'inventory',
+              direction: 'debit',
+              amountCents: premiumCents,
+            },
+            {
+              accountId: 'other_income',
+              direction: 'credit',
+              amountCents: premiumCents,
+            },
+          ] as const)
+        : []),
     ],
   );
   return {

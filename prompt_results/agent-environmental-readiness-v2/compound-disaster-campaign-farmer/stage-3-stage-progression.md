@@ -18,3 +18,7 @@
 ## How to fix
 
 - Extend the mapping to `hail -> hail`, `wind -> wind`, `replant_squeeze -> replant_squeeze`, preserving the per-day handoff notice id.
+
+## Renewal (current source)
+
+Stage is fully functional: `events.ts:567-630` fires a real event per campaign stage with a `compoundFactor`, and `events.ts:509-510,806-809` now maps hail and wind to incidents. Former M3 is resolved; `replant_squeeze` still relies on the playbook rather than an auto-opened incident.

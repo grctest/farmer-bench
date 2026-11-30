@@ -35,6 +35,9 @@ export const OWNER_SPAN_OF_CONTROL = 10;
 /** Number of direct reports one hired foreman can supervise. */
 export const FOREMAN_SPAN_OF_CONTROL = 5;
 
+/** Review score a foreman must clear to override a failed critical ticket. */
+export const FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE = 0.9;
+
 /** One node in the agent-visible org chart. */
 export interface OrgChartNode {
   readonly workerId: string;
@@ -267,10 +270,19 @@ export function verifyTask(
   }
   const failedCritical =
     task.status === 'failed' && TASK_KIND_SPECS[task.kind]?.critical === true;
-  if (failedCritical && reviewerId !== ORG_OWNER_ID) {
+  const foremanOverride =
+    failedCritical &&
+    reviewerId !== ORG_OWNER_ID &&
+    reviewerId === task.managerId &&
+    canSupervise(state, reviewerId) &&
+    supervisorAvailable(state, reviewerId) &&
+    state.workerSeams?.find((entry) => entry.workerId === reviewerId)
+      ?.autoVerify === true &&
+    taskReviewScore(state, task) >= FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE;
+  if (failedCritical && reviewerId !== ORG_OWNER_ID && !foremanOverride) {
     return { ok: false, code: 'NOT_TASK_MANAGER' };
   }
-  const reopeningFailed = failedCritical && reviewerId === ORG_OWNER_ID;
+  const reopeningFailed = failedCritical;
   if (
     (task.status === 'done' ||
       task.status === 'verified' ||
@@ -320,6 +332,7 @@ export function verifyTask(
           status: 'verified' as const,
           reviewSource: 'manager' as const,
           reviewState,
+          ...(foremanOverride ? { ownerAudited: true } : {}),
         }
       : entry,
   );

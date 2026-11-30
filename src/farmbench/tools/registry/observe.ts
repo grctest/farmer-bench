@@ -55,6 +55,7 @@ import {
   soybeanNitrogenGuidance,
 } from '../../engine/nutrient-recommendations.ts';
 import { buildObservation } from '../../engine/observe.ts';
+import { ownerLifecycleOf } from '../../engine/owner-lifecycle.ts';
 import {
   acreageReportDayFor,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
@@ -808,6 +809,17 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             ...(field === undefined ? {} : { fieldId: field.id }),
             minimumRateLbNPerAcre: adjustedMinimumRateLbNPerAcre,
             maximumRateLbNPerAcre: adjustedMaximumRateLbNPerAcre,
+            rateLbNPerAcre: Math.round(
+              (adjustedMinimumRateLbNPerAcre + adjustedMaximumRateLbNPerAcre) /
+                2,
+            ),
+            creditKinds: [
+              ...(nitrateCreditLbAc > 0 ? ['soil_test_nitrate'] : []),
+              ...((rotationCredits?.totalLbNPerAcre ?? 0) > 0
+                ? ['legume_residue']
+                : []),
+              ...(manureLbAc > 0 ? ['manure_soil_pool'] : []),
+            ],
             ...(nitrateCredit === null
               ? {
                   nitrateCredit: {
@@ -1586,14 +1598,30 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_owner',
       phase: '*',
       description: 'Return owner status.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: ownerStatusPayload({
-          wellbeing: state.extendedSystems?.wellbeing,
-          ownerInjury: state.extendedSystems?.ownerInjury,
-        }),
-      }),
+      invoke: (state) => {
+        const lifecycle = ownerLifecycleOf(state);
+        return {
+          state,
+          code: 'OK' as const,
+          data: {
+            ...ownerStatusPayload({
+              wellbeing: state.extendedSystems?.wellbeing,
+              ownerInjury: state.extendedSystems?.ownerInjury,
+            }),
+            ...(lifecycle.status === 'active' || lifecycle.status === 'ill'
+              ? {}
+              : {
+                  ownerOutcome: {
+                    status: lifecycle.status,
+                    landlordMode: lifecycle.landlordMode,
+                    retiredSinceDay: lifecycle.retiredSinceDay ?? null,
+                    deathDay: lifecycle.deathDay ?? null,
+                    deathYearIndex: lifecycle.deathYearIndex ?? null,
+                  },
+                }),
+          },
+        };
+      },
     },
   },
   {

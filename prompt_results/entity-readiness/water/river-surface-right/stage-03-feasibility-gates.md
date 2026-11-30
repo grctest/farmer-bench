@@ -26,3 +26,7 @@ Matrix cells reference numbered facts in the complete trace below; every materia
 ## Verdict for this stage
 
 PARTIAL (WF-02, WF-03). Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — WF-03 expired-right no-op remains**. Current authority/authorities: `water-rights.ts#checkIrrigationFeasibility / #pipeBurstIrrigationGate`, `community.ts#waterSetbackGate`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -16,3 +16,7 @@
 On the Day-215 payment pass, `postFsaArcPlc` reads `fsaPlantedAcresForCrop` (standing crop → same-year field history → base-acre fallback) and applies the 5% `acreageSpotCheck` tolerance; over/under-filing withholds payment with a notice naming the acreage deadline. Preview (`get_fsa_payment`) and Night settlement call the **same helper**, so they cannot disagree. Zero-planted and harvested/leased-acre evidence are handled by the same state-derived path. The only gap is that the **filing** tool does not itself surface the verdict (A-03); a preview is available via `get_fsa_payment`.
 
 Finding link: [A-03](../findings-and-fixes.md#a-03--acreage-filed-acres-are-caller-supplied-at-filing-and-only-checked-against-state-at-payment).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: spot-check truth is live via `fsaPlantedAcresForCrop`/`acreageSpotCheck`; preview only through a read tool. Current symbols: `FSA_ENROLMENT_DEADLINE_DAY`, `fsaSignupOpen`, `fsaElectionDayFor`, `fsaPaymentReadout#acreageSpotCheck`, `programDocumentClosure`, `programStackingConflict`, `fsaReceivableValuation`. Historical stage analysis above is retained.

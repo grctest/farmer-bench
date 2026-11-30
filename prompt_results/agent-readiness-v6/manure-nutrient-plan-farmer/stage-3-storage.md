@@ -23,3 +23,7 @@ Storage fill, drawdown, overflow and compost curing are driven by the finance Ni
 - **MF-04 — RESOLVED** (episode marker at `manure-storage.ts:514,523-531,550-555,619`).
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/manure-management.ts#MmpCadenceStatus`. Historical stage analysis above is retained; no runtime probe was run.

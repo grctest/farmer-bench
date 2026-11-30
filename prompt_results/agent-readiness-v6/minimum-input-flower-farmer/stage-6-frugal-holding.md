@@ -15,3 +15,7 @@ Shelf life and one-time spoilage are live, but the no-cooler variant cannot be s
 **Trace:** Night pass → `crop-quality.ts` one-time decay (ordinal guard prevents double haircut) → persisted grade/turgor/vase days → observation/alert. A genuinely cooler-less holding path is absent from the public surface; the "no cooler" persona decays via default setpoints only.
 
 **Verdict: partial — MI-05 (Medium).** Fix and regression scenarios in `findings-and-fixes.md`. Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: MI-05 half-resolved — `holdFlowers` never sets `holdingMode`. Current symbols: `applyFlowerHarvestCompletion`, `NO_COOLER_TEMPERATURE_C`, `advanceFlowerQuality`, `flower_cull`, `buyerStandingBlock`. Historical stage analysis above is retained.

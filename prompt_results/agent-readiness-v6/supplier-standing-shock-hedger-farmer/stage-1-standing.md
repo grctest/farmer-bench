@@ -26,3 +26,7 @@ Input-supplier standing is derived from persisted settlement history and prices/
 - **Ledger / NAV:** order expense posted once; standing changes future availability/price only.
 - **Source symbols:** `input-supplier-standing.ts#withSupplierSettlementStanding:24`, `#inputSupplierSettlementKey:13`; `reputation.ts#getInputSupplierReputationScore:315`, `#recordInputSupplierStanding:333`; `input-market.ts:624-632`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `inputMarketQuote`, `placeInputOrder`, `inputAvailability`, `getInputSupplierReputationScore`, `shockFrequencyMultiplier`. Historical stage analysis above is retained.

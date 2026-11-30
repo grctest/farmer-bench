@@ -17,3 +17,7 @@ Day length must actually accelerate or delay flowering-stage transitions for sen
 ## How to fix
 
 Allow the bounded `1+sensitivity` ceiling for catalog-declared long-day crops; add a catalog response class and critical hours; publish the applied factor and its latitude in observation.
+
+## Renewal (current source)
+
+Stage remains partial: `photoperiodFactor` supports an `allowCeiling` option (`phenology.ts:1003`) and `advanceStandDayWithClimate` forwards `allowPhotoperiodCeiling`, but the live `agronomy.ts:781-798` call passes no ceiling, so long days still cannot accelerate flowering (F3). The fixed 42° latitude is F4.

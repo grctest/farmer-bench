@@ -93,3 +93,13 @@ Keep scope focused on the dairy cow and the systems that make it work. Do not au
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/animals/dairy-cow/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC` is a newly exported tank-temperature helper; `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` is live; `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty` is now live in loss/conception.
+Changed files: `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock-health.ts`, `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/engine/livestock-breeding.ts`.
+Resolved (verified in current source; do not re-report as open):
+- The heat-stress conception authority (previously missing for breeding dams) is resolved via `thiConceptionPenalty` inside `gestationLossProbability` on the Night conception path.
+- `WELFARE_MINIMUM_STANDARD` is exported and applied in `livestock-health.ts` gates; procedure-adjusted sale pricing is consumed by the livestock registry.
+- `recordWelfareReputation` is live from the processing sale path, so the prior "no callers" finding is historical.
+Remaining caveat: DC-01 (two dry-off authorities, 245 vs 305 days) and DC-02 (two SCC discount tables) are still open at source; `headWeightedTankTempC` has no live caller yet, so treat it as advisory. No runtime probe.

@@ -12,3 +12,7 @@ The persisted paddock load never reaches herd intake, condition, health or valua
 ## Verdict
 
 **Broken / advisory seam.** Load is stored, validated, accumulated, decayed and displayed, yet never consumed by the herd tick. Grazing a parasite-heavy paddock has no health or intake consequence; resting it has no health benefit except forage. See G-F1.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Broken for pricing: no consumer of paddock load in the herd tick (High).

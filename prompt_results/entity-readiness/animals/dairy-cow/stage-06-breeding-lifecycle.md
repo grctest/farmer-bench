@@ -23,3 +23,7 @@ Verified current: 283-day gestation, 305-day lactation, 60-day dry period, Wood 
 
 - DC-01 (Medium): day-245 vs day-305 dry-off authorities cannot both honour a 60-day dry period.
 - No resolved findings at this stage.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 6 — Breeding and lifecycle timing (dairy cow, rerun3)** is **fully functional** against current source. Live symbols for this path include `buyLivestock`, `thiConceptionPenalty`, `gestationLossProbability`, `dairyDryOffDue`, `milkSettlementMultiplier`, `milkSccDiscountFactor`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

@@ -36,3 +36,7 @@ OPE-04 (Low), OPE-05 (Low). See `findings-and-fixes.md`.
 - Positive: certified rested operator binds spray with calibrated machine and no cold-start delay.
 - Negative: injured operator returns `OPERATOR_EXHAUSTED`; overdue calibration raises published penalty.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. Open finding(s) carried here: `OPE-04`, `OPE-05`. No runtime provider or full suite was run.

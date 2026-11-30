@@ -35,3 +35,7 @@ FOR-03 (Low). See `findings-and-fixes.md`.
 - Positive: seeded injury sets `WorkerState.injury` and drops the foreman from `workerAvailable`.
 - Negative: safe draw applies no injury; injured foreman's delegated work stays queued.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `FOR-03`. No runtime provider or full suite was run.

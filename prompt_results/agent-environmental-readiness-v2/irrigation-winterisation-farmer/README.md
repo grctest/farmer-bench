@@ -1,8 +1,8 @@
-# Irrigation-winterisation farmer — agentic readiness audit (v2, current-source re-run)
+# Irrigation-winterisation farmer — agentic readiness audit (renewed analysis, 2026-11-30 current-source trace)
 
 ## Verdict
 
-**Deadline, priced close-out, Night burst, stamped lock, settlement, physical gates, repair and observation are all live; five gaps remain (2 Medium, 3 Low).** The central caveat from the prior audit still holds: `servicePivot` is *not* a winterisation action — an agent that follows "close-out = servicePivot" pays for uniformity and still bursts. The real path is `winterise_irrigation` → `createWinteriseIrrigationWorkOrder` → `applyWinteriseCompletion`. Two previously reported items (stale profitability prose, untyped `burstUntilDay`) remain resolved; the `burstCostPosted` cast persists.
+**Renewed 2026-11-30: stale profitability prose and untyped `burstUntilDay` are resolved; deterministic Night burst and priced close-out remain live. 5 findings remain (2 Medium, 3 Low): `servicePivot` does not winterise, no paired priced lens, duplicated cold-snap predicate, `burstCostPosted` cast, no wait-out guidance.**
 
 Evidence labels: **source-verified** (current `src/` / `lat.md` reads), **committed-artifact** (lens registration / reference JSON). No live provider; no files outside the assigned folder modified.
 

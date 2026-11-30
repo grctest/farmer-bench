@@ -15,3 +15,7 @@ Payroll, workers' compensation, and labour filings post once with deadline alert
 **Trace:** payroll/compliance actions → ledger deposit/penalty/comp charges → Night settlement → deadlines in observation. Late filings and missing PPE emit specific alerts with enabling tools.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: SL-04 resolved — real per-cut `labor`/`cash` posting. Current symbols: `applyFlowerHarvestCompletion` (Flower cut labour line), `setStandingDuty`, `handHarvestLabourRequirementForCrop`, `workerSkillFactor`. Historical stage analysis above is retained.

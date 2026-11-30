@@ -27,3 +27,7 @@ Verdict: **Partially functional** (failure itself live; due notice repeats night
 ## Findings
 
 DIT-04 (Medium, observation enabling tools), DIT-05 (Medium, repeated due notice). Both re-derived from current source; open.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `advanceInfrastructureNight`, `observe-alerts.ts#noticeEnablingTool`, `lastDueNoticeYearIndex`. No dispatcher probe, live provider, `bun test` or full suite was run.

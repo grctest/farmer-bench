@@ -17,3 +17,7 @@
 ## How to fix
 
 - Accept `FieldWeatherProfile` in `StandardCellWeatherInput`, resolve it via `fieldWeatherProfileForField`, and apply elevation/frost offset to `tempDeltaC` and hail multiplier to the swath factor before `cellWeatherInputs`.
+
+## Renewal (current source)
+
+Stage is split: the field path (`fieldWeather`, `agronomy-field-weather.ts:94-104`) applies the resolved profile, but `cellWeatherInputs` (`spatial/weather-field.ts:156-171`) and `standardCellWeatherFor` still ignore it (F1).

@@ -23,3 +23,7 @@ Verified current: pork/piglet/manure products are catalog-listed and grade/weigh
 
 - SW-07 (Low): cite catalog/market price symbols rather than stale literals.
 - Now-fixed: piglet cannot be passed off as market pork; sale and processor gates share the same persisted truth.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 8 — Products and quality grading (swine, rerun3)** is **fully functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `canonicalSpeciesId`, `buyLivestock`, `SPECIES_RATIONS`, `BREEDING_WINDOWS`, `livestock-reportable.ts#orderStandstill`, `livestock-sale-gate.ts#livestockSaleGate`, `cullClassForHerd`, `buildObservation`, `runTick`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

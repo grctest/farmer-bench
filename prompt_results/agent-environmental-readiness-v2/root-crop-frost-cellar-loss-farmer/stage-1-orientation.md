@@ -27,3 +27,7 @@ None.
 ## Evidence
 
 [source-verified].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Storage readout exposes lot temperature/clamp/threshold; alert enabling tool is wrong (Medium). Open lens-level caveats: Medium Frost alert names a tool that cannot set clamp protection (see findings-and-fixes.md).

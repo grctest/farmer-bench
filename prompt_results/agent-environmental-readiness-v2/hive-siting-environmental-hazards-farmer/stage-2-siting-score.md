@@ -20,3 +20,7 @@ Apply `proximity` to stock and water hazard factors and publish the resolved dis
 ## Evidence
 
 [S] `src/farmbench/engine/apiary-quality.ts:615-643,675-725`, `src/farmbench/engine/bees.ts:171-175`, `src/farmbench/engine/state/foundation-seams.ts:116-124`. [R] Node TS-strip probe of `assessHiveSiting` at 0.5 km and 5 km.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works with calibration gap (`F41-03`)** against current source: stage 'Siting score'. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `MAX_FIELD_SETBACK_M`, `fieldSetbackDistancesFromFeatures`, `WATER_SETBACK_MIN_DISTANCE_M`, `waterSetbackGate`. Leading caveat: [High] no 365-day siting profit lens exists and `manage_bees place` still leaves a stale `siteKind`.

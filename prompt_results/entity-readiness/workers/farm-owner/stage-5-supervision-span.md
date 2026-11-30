@@ -34,3 +34,7 @@ No stage-specific finding. See `findings-and-fixes.md`.
 - Positive: owner with 9 reports accepts a 10th; owner `verify_task` clears a failed critical ticket.
 - Negative: `assign_report` targeting `W-owner` is refused; an 11th report is refused.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

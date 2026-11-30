@@ -20,3 +20,7 @@
 ## How to fix
 
 - Optionally advance `holdingTempC` toward seeded ambient/structure temperature per Night so an unmanaged clamp warms (R-05).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER (:255) is live; scoping and static temperature (Low) remain open.

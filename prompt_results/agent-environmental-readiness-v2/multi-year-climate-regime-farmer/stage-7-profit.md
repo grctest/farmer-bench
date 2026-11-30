@@ -19,3 +19,7 @@ A fixed-seed 365-day year should make the regime baseline consequential rather t
 ## How to fix
 
 - Derive the lens bounds from paired regime-aware vs regime-blind runs at the same seed and assert the delta.
+
+## Renewal (current source)
+
+Stage is only partially functional: `lifecycle-drivers-environmental.ts:795-800` still uses `cropLens(..., 170, 60, ...)`, a fixed-yield proxy rather than a regime-aware vs regime-blind paired run (F5), and no planning tool connects the regime to a decision (F3). No measured profit delta is published.

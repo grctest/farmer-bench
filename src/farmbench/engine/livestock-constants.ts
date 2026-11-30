@@ -1,6 +1,12 @@
 /** Housing capacity caps per species, kept dependency-free to break tick cycles. */
 
 /**
+ * Minimum welfare score a mainstream buyer accepts without a discount. Kept in
+ * this dependency-free module so health, welfare and processing share one value.
+ */
+export const WELFARE_MINIMUM_STANDARD = 50;
+
+/**
  * Catalog-advertised working-dog limit (0-4). Purpose: single shared authority
  * for the buy-side cap, the tick-side housing/welfare denominator and the
  * predation guardian-assignment bound. Owner: livestock acquisition, consumed

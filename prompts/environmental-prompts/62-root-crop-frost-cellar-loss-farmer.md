@@ -41,3 +41,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/root-crop-frost-cellar-loss-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`, `src/farmbench/engine/finance-system.ts#INVENTORY_CARRY_RATE_PER_DAY`.
+- Relevant changed files: `src/farmbench/engine/postharvest.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/storage-logistics.ts`.
+- Resolved since the matching audit: the suspected notice-only seam is resolved: Night exposure shrinks quantity/value and regrades persisted lots.
+- Remaining high-priority caveat: [Medium] the frost alert names `configure_root_store`, which cannot set clamp protection; no paired lens exists.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/root-crop-frost-cellar-loss-farmer/findings-and-fixes.md`.

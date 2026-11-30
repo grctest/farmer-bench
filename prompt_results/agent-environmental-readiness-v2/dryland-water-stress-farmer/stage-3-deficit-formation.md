@@ -18,3 +18,7 @@ Dry spells must accumulate an ET deficit relative to crop water demand at each g
 ## How to fix
 
 Make the audit seed reach the drought through a scenario pack or published arming flow; derive `etPotentialMm = et0 × cropCoefficient(cropId, stage)` with calibrated bands.
+
+## Renewal (current source)
+
+Stage is mostly functional: `agronomy.ts:1540-1553` now uses `cropCoefficient(cropId, stage)` so ET demand is crop-specific (W-03 resolved). The deficit still never forms on the default seed because no drought fires (F1); `arm_disaster_campaign(eventId:'drought')` can stage one.

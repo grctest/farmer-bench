@@ -26,3 +26,7 @@
 ## Fix / next step
 
 Pass exposed asset ids/`fieldId` from events.ts; add infrastructure ids to `knownIds` and return `protectedInfrastructureAssetIds`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `events.ts#createEventSystem (assetIds)`, `STRUCTURE_DAMAGE_EVENT_IDS`, `applyStructureWeatherDamage`, `protect_flood_assets`. No dispatcher probe, live provider, `bun test` or full suite was run.

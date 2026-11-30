@@ -13,3 +13,7 @@ No open finding. Runtime probe: `FORAGE_DEARTH_FLOOR=0.3`, bloom multiplier `1.2
 ## How to fix
 
 No honey-flow fix required.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Bloom bonus + cut factor translate into measurable daily gain. Works. Governing symbols re-verified in `src/`: `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`, `stageForStandGdd`. Leading caveat: [Medium] mowing a blooming cash crop cannot stamp the nectar blackout and the calendar uses flat 30-day months.

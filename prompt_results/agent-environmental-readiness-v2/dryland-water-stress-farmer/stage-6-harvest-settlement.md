@@ -17,3 +17,7 @@ The water-stress yield factor must flow into actual harvested bushels and revenu
 ## How to fix
 
 Keep the single quality-product channel; publish the applied Ky and ET factor in the harvest report for attribution.
+
+## Renewal (current source)
+
+Stage is functional: the daily `etDeficitFactor`/`waterStressKyStage` quality channel (`agronomy.ts`) multiplies into `biologicalYield` (`yield.ts:28-33`), and the applied Ky with `kyStageFallback` is now observable. No settlement defect remains; only the dormant default-seed drought (F1) limits proof.

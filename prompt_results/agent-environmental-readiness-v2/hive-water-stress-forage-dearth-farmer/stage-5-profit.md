@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add a `cropLens`/`lensSpec` for a hot dry period, with careful arm watering nightly and control arm not; assert NAV/honey/colonial-health ordering after pricing the water action (H-04/H-01).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Stress reaches honey value; no paired lens (Medium) remains open.

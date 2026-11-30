@@ -13,3 +13,7 @@
 | Repeatable | PASS | pure, deterministic |
 
 `effectiveDrainageCoefficientMmPerDay:178-195` cuts the coefficient to ×0.15 on blowout and ×0.25 on a blocked outlet, and also applies condition, controlled-outlet retention and infrastructure-service derates. **Trace:** `runTick` → `agronomy-field-weather` quarter-day flux → soil water → `tileReopensField` → field work gate. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `water-rights.ts#checkIrrigationFeasibility / #pipeBurstIrrigationGate`, `community.ts#waterSetbackGate`. No dispatcher probe, live provider, `bun test` or full suite was run.

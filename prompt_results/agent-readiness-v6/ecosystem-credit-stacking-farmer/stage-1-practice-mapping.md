@@ -20,3 +20,7 @@
 - **Settled/durable:** records persist; payment dedupes per program-year.
 - **Repeatable/economical:** second season re-enrolls; the one-action/three-credit exploit is economically material (F101-01).
 - **Finding link:** F101-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F101-01 open — cover-crop/nutrient/habitat all map to `['plant']`. Current symbols: `requiredActionsForPractice`, `verifyEcosystemCreditsFromState`, `certificationEvidenceCorroborated`, `recordLoanDefaultConsequences`. Historical stage analysis above is retained.

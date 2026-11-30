@@ -22,3 +22,8 @@
 - **Repeatability:** recomputed per read.
 
 **DC-02 (Low):** wire the target into `buyLivestock` availability/advice or `SalesCullObservation` with an enabling tool, or label explicitly advisory. Positive: a herd below target raises a named replacement alert. Negative: a herd at/above target raises no replacement pressure.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) DC-02 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`.
+Changed files: `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/livestock/registry-livestock-depth.ts`. Historical stage analysis above is retained; no runtime probe was run.

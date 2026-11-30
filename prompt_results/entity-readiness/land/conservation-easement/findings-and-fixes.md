@@ -1,8 +1,8 @@
-# Findings and fixes — conservation easement
+# Findings and fixes — conservation easement (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: Critical 0, High 0, Medium 1, Low 1. Source-only; every finding **source-verified**; none runtime-probed. No source, test, catalog, config or `lat.md/` file modified.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 2 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-## Open findings
+## Open findings (still present in current source)
 
 ### C-02 — Partial-acre enrollment scales crop development rather than strictly excluding enrolled acres [Medium]
 
@@ -20,13 +20,8 @@ Ranking: Critical 0, High 0, Medium 1, Low 1. Source-only; every finding **sourc
 - **Positive regression scenario:** Enrolling on day 200 posts no cash until the published payout day, then posts exactly once and survives the year boundary.
 - **Negative regression scenario:** A second Night pass on the payout day posts no second credit; an expired enrollment cannot be paid again.
 
-## Now-fixed / verified-present items (all source-verified)
+## Resolved since the prior audit
 
-- `LAND_ENTERPRISES.conservation_easement`: 6,500¢/acre, `restrictsCropping: true`, `dutyDueDay: 120`, `accountId: 'gov_payments'` (`land-enterprises.ts:33-41`).
-- Duplicate same-year enrollment rejects `PRECONDITION_FAILED`; `enrolledAcres > field.acres` rejects `VALIDATION_ERROR` (`:144-167`).
-- Unique id `LAND-${kind}-${yearIndex}-${n+1}`; one ledger posting; `enterpriseUse`/`enrolledAcres` set (`:171-243`).
-- Duty breach claws back the published share once and is non-destructive; expired enrollments free the field (`sweepExpiredLandEnterprises:248-284`, `advanceLandEnterpriseNight:420-508`, live via `events.ts:864`).
-- `terminateLandEnterprise` restores acres and debits `EARLY_EXIT_CLAWBACK_SHARE = 0.2` once (`:287-352`).
-- `landEnterpriseNavBucket` is summed in `computeNav` (`scoring.ts:31,596`).
+- **Easement identity / duty / clawback / NAV bucket.** Closed by `land-enterprises.ts#LAND_ENTERPRISES.conservation_easement / #enrollLandEnterprise / #sweepExpiredLandEnterprises / #advanceLandEnterpriseNight + scoring.ts#computeNav`; pricing, duty day, duplicate/acre guards, one ledger posting, clawback, expiry and NAV bucket are live via events.ts.
 
-No runtime path was probed; all classifications are **source-verified** unless noted **committed-artifact** for doc values.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

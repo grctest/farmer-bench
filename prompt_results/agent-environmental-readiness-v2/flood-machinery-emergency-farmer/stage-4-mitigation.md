@@ -19,3 +19,7 @@ Honour `floodProtectedThroughDay` until it expires, allow priced renewal, and sc
 ## Evidence
 
 [S] `src/farmbench/engine/emergency-response.ts:51,171-206,336-338,348+`, `src/farmbench/engine/infrastructure-assets.ts:1320-1365,1392-1500`, `src/farmbench/engine/events.ts:833-856`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **One-night protection (`F-04`), blanket playbook (`F-05`)** against current source: stage 'Mitigation'. Governing symbols re-verified in `src/`: `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `compoundLossFactor`, `REPLANT_SEED_UNITS`. Leading caveat: [High] the 1-day condition proxy lens, one-shot incident loss and one-night flood protection remain.

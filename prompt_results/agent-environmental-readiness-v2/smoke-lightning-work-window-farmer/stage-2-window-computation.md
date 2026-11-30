@@ -19,3 +19,7 @@
 ## How to fix
 
 - No fix required. Keep the `weather.ops` stream isolated from settlement weather.
+
+## Renewal (current source)
+
+Stage is fully functional: `workWindowForDay` (`work-windows.ts:52-79`) draws seeded smoke/lightning from the isolated `weather.ops` stream, and harvest is assessed separately with its own trafficability code (`work-windows.ts:156-182`). The former M5 finding is resolved.

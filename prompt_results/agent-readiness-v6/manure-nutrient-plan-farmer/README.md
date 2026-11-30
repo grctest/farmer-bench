@@ -53,3 +53,10 @@ Regulatory manure path (filings, fees, bans), storage, application, haul/compost
 - **MF-07 — RESOLVED (source-verified).** Finished compost reaches the soil path via `applyFinishedCompost` → `applySoilAmendment`.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** Medium 2, Low 2 open finding(s). Resolved: MF-04 — overflow fine re-charged nightly; MF-06 — MMP AU threshold unreachable; MF-07 — finished compost to soil. No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

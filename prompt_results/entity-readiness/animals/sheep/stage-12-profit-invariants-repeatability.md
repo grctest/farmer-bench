@@ -11,3 +11,7 @@
 | Fixed-seed terminal state / flock profitability | **not re-probed** | no authorized dispatcher run |
 
 Profitability cannot be inferred from the reference or one seed; SH-02 (formerly High) is resolved in source.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 12 — Profit, invariants and repeatability** is **fully functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `buyLivestock`, `SPECIES_RATIONS`, `evaluateRation`, `observe-alerts.ts` copper domain alert, `BREEDING_WINDOWS`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

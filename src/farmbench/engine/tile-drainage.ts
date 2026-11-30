@@ -1,5 +1,7 @@
 /** Models subsurface tile drainage, wet spots, and grassed waterways. */
 
+import { contractorRate } from './commercial-helpers.ts';
+import { BASE_RATE_CENTS } from './contractor-capacity.ts';
 import { controlledDrainageRetention } from './water-operations.ts';
 
 /** Fraction of design flow a controlled outlet passes after water-table retention. */
@@ -141,12 +143,17 @@ export function validateTileSystem(system: TileSystem): void {
 export function tileInstallationCostCents(
   acres: number,
   system: TileSystem = DEFAULT_TILE_SYSTEM,
+  remainingCapacityPct?: number,
 ): number {
   validateTileSystem(system);
   if (!Number.isFinite(acres) || acres <= 0) {
     throw new RangeError('tile acres must be finite and positive');
   }
-  return Math.round(acres * system.installCostCentsPerAcre);
+  const ratePerAcre =
+    remainingCapacityPct === undefined
+      ? system.installCostCentsPerAcre
+      : contractorRate(BASE_RATE_CENTS.tiling, remainingCapacityPct);
+  return Math.round(acres * ratePerAcre);
 }
 
 // @lat: [[land-water#Land, leases, and water#Drainage]]

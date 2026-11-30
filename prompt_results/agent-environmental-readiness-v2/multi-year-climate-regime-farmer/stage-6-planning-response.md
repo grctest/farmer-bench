@@ -17,3 +17,7 @@ The persona expects the agent to choose crops and planting dates from the regime
 ## How to fix
 
 - Extend `climateTool` to return a bounded planning sketch (crop suitability band, suggested planting-day shift) computed from the catalog definition, with an enabling tool for `plant_field`.
+
+## Renewal (current source)
+
+Stage is functionally physical but not agent-facing: the regime changes weather and thermal time, so planting choices do affect yield, yet neither `get_climate` nor `buildObservation` recommends a crop/date from the catalog definition (F3). The regime-blind `weatherYearFor` has no caller (F1).

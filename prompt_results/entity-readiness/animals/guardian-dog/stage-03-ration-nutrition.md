@@ -22,3 +22,7 @@ Verified current: 0.5 kg cattle-grain/day and 4 L water are persisted; no `SPECI
 
 - GD-04 (Low): no dedicated working-dog health/thermal profile.
 - Now-fixed: missing ration/growth entries fail safely rather than crashing or minting state.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 3 — Ration and nutrition (guardian dog, rerun3)** is **fully functional** against current source. Live symbols for this path include `buyLivestock`, `assignGuardian`, `assignedGuardianReduction`, `guardianWalkReduction`, `predationRisk`, `species-husbandry.ts#SPECIES_CHORES`, `perform_species_chore`, `herdWelfare`, `livestockSaleGate`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

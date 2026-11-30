@@ -20,3 +20,7 @@ Stamp `settledThroughDay` and integrate only elapsed days; fix the advertised to
 ## Evidence
 
 [S] `src/farmbench/engine/diversified-enterprises.ts:225-233,277,754-808,866-871`, `src/farmbench/engine/profit-opportunities.ts:351-353`. [R] `ENERGY_SETTLEMENT_DAYS === 365`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Partial (`F-03`)** against current source: stage 'Settlement'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_KW`, `GENERATOR_REGISTRATION_FUEL_L`, `solarGddModifier`. Leading caveat: [High] the profit lens is a 1-day availability proxy, payback ignores metered output and mid-season calls settle a full year.

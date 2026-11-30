@@ -13,3 +13,7 @@
 **Trace:** `flowerQuality` overlay → `ZoneCommodityLot` grade → sale → ledger. Zone identity is bound in the lot id; cut identity is not, so per-cut grade provenance is lost across a zone's repeat cuts.
 
 **Findings:** [F-07](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `soil.ts#slopePctForField / #coverFractionForField / #runoffForField / #nitrateLeachingKgHa`, `water-rights.ts#withFieldSetbacks`. No dispatcher probe, live provider, `bun test` or full suite was run.

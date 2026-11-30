@@ -13,3 +13,7 @@
 **Trace:** `TOOL_REGISTRY` → `enroll_land_enterprise` → handler → `enrollLandEnterprise` → state + ledger → observation → `assertStateInvariants`. Non-destructive on every rejection.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `land-enterprises.ts#LAND_ENTERPRISES.conservation_easement / #enrollLandEnterprise / #advanceLandEnterpriseNight`. No dispatcher probe, live provider, `bun test` or full suite was run.

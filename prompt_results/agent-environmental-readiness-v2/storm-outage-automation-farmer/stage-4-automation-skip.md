@@ -18,3 +18,7 @@ Expose `lastNightExecutions` (including skipped rule ids and reasons) through `g
 ## Evidence
 
 [S] `src/farmbench/engine/automation.ts:376-641`, `src/farmbench/engine/power-system.ts:155`, `lat.md/weather.md#Climate regimes`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Automation skip'. Governing symbols re-verified in `src/`: `GENERATOR_REGISTRATION_FUEL_L`, `GENERATOR_REGISTRATION_KW`, `sellAutomationAsset`. Leading caveat: [High] the profit lens is a 1-day power proxy and repeated `report_grid_outage` can silently extend an outage.

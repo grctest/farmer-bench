@@ -1,10 +1,9 @@
 # Audit index — Waste duty (`waste duty`)
+## Renewal verdict (current source, 2026-11-30)
 
-Overall verdict: **Partially functional**. Technical support is partial; economic viability is **not established** by a source-only audit.
+**Overall: Partially functional.** Core gap: M-09 — Pollution-rider liability has no live activation path; M-04 — No field-scout read of the storage seam; M-10 — Expired dead-stock Night poster is realism-gated, not universal; M-05 — Storage invariant hardcodes facility/windrow/haul caps; M-06 — Prompt identity premise is stale: facility, species and duty tables are distinct
 
-Full rewrite against current source (HEAD `b170effb`; key source mtimes 2026-11-28 18:46–18:52). Every claimed gap was re-derived from `src/`; findings that no longer reproduce are marked **NOW FIXED** and excluded from the open count.
-
-Persona (analytical, not runtime): seed `audit-batch-044`, ruleset `standard`, standard opening (two catalog manure facility instances; `manureStorage` seam opt-in), horizon 365 days + second-year replay. Evidence **source-verified** = direct read of current `src/`; **committed-artifact** = prior dated pack (IDs only); **runtime-probed = none** (no dispatcher probe, `bun test`, check chain or live model authorized). Source wiring never implies runtime success.
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Entity scope
 

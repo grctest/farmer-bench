@@ -52,3 +52,11 @@ Hazard detection, refusal and recovery only. Ration optimization, breeding, heal
 
 ## Re-run summary
 Open findings carried forward (source-verified): **2**. Now-fixed/resolved since `b22a8a34`: **2** (F1 (High), F2 (High)). Evidence labels: source-verified / committed-artifact / runtime-probed / historical (definitions above).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-audited against current `src/farmbench` (post-remediation working tree); earlier dates/commit metadata above are **historical** and prior status was never inherited.
+
+**Core gaps (current):** Open findings: Medium 1, Low 1. Resolved since prior audit: none confirmed.
+
+Runtime behavior was not re-probed; economic viability is not verifiable from source alone. Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`.

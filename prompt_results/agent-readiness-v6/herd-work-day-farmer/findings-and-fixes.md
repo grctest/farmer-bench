@@ -1,22 +1,52 @@
-# Findings and fixes — Herd-work-day farmer
+# Findings and fixes — herd-work-day farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift). Every open finding carries an exact file/symbol fix plus a positive and negative regression scenario.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-Status re-derived from current source on 2026-11-29. RESOLVED items no longer reproduce and are not carried forward. Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
 
-## Open findings
+## Still open in current source
 
-| ID | Sev | Stage(s) | Current-source finding | Source path / symbol | Fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|---|
-| HW-01 | Medium | 2 | scheduleHerdWorkDay posts cost and appends a session; the registry schedule case never calls a work-order or scheduler API, so a booked session has no queue/activation path. | engine/herd-work.ts#scheduleHerdWorkDay (:141); tools/registry/herd-work.ts#invoke (:130-152) | Create a queued work order with an actionable activation path in the schedule case, or rename the action/text to 'record session' so no scheduler execution is implied. | A scheduled trim appears as a queued work order with a discoverable activation tool and runs at the next tick. | A scheduled but uncompleted session stays incomplete and emits a due-session alert without charging twice. |
-| HW-02 | Medium | 2,3,4 | ignoredOperatorArgs is built from input skill/operatorSkill but included only in the OPERATOR_NOT_QUALIFIED return; a successful mutating call returns no ignoredArgs for a caller-supplied skill never used for qualification. | tools/registry/herd-work.ts#invoke (:106-126 rejection branch; success :145-151 omits ignoredArgs) | Always include ignoredArgs for skill/operatorSkill on mutating herd-work actions, not only on failure. | A call with skill=99 returns OK with ignoredArgs naming skill; qualification comes from worker state. | An unqualified operator returns OPERATOR_NOT_QUALIFIED with enablingTool manage_workforce. |
-| HW-03 | Low | 4 | runDrenchDecision sets withdrawalTicks = Math.round(14*4) for every product while TREATMENT_PRODUCT_RULES is consulted only for species compatibility, so product-specific withdrawal never reaches the sale gate. | engine/herd-work.ts#runDrenchDecision (:333-338 species check; :367 fixed 56 ticks) | Source withdrawalTicks from the matched TREATMENT_PRODUCT_RULES entry and expose a product-specific value in the result. | A long-withdrawal product yields a longer sale gate than a short-withdrawal product. | An unknown product is rejected before any treatment is recorded. |
+### HW-01 — Medium — scheduleHerdWorkDay posts cost and appends a session; the registry schedule case never calls a work-order or scheduler API, so a booked session has …
 
-## Now resolved since the prior v6 audit (source-verified, not open)
+**Finding (source-verified).** scheduleHerdWorkDay posts cost and appends a session; the registry schedule case never calls a work-order or scheduler API, so a booked session has no queue/activation path. Applies to stage(s) 2.
 
-| ID | Prior sev | Current-source observation | Evidence class |
-|---|---|---|---|
-| HW-04 | Low | feedHazardLotNotice calls feedHazardTrigger and is invoked by advanceHerdForTick with uniqueNoticeId; the helper-only concern no longer reproduces. | source-verified |
-| HW-05 | Low | Species-specific DEFAULT_CULL_WEIGHT_KG is used by runWeighSession, vaccineEfficacy is re-exported by herd-work.ts, and advanceHerdWorkNight is called from createLaborSystem. | source-verified |
+**Fix.** Create a queued work order with an actionable activation path in the schedule case, or rename the action/text to 'record session' so no scheduler execution is implied.
 
-Continuity: each resolved item was re-read this session and removed from the open set rather than silently dropped.
+**Positive regression scenario (proposed).** A scheduled trim appears as a queued work order with a discoverable activation tool and runs at the next tick.
+
+**Negative regression scenario (proposed).** A scheduled but uncompleted session stays incomplete and emits a due-session alert without charging twice.
+
+### HW-02 — Medium — ignoredOperatorArgs is built from input skill/operatorSkill but included only in the OPERATOR_NOT_QUALIFIED return; a successful mutating call …
+
+**Finding (source-verified).** ignoredOperatorArgs is built from input skill/operatorSkill but included only in the OPERATOR_NOT_QUALIFIED return; a successful mutating call returns no ignoredArgs for a caller-supplied skill never used for qualification. Applies to stage(s) 2,3,4.
+
+**Fix.** Always include ignoredArgs for skill/operatorSkill on mutating herd-work actions, not only on failure.
+
+**Positive regression scenario (proposed).** A call with skill=99 returns OK with ignoredArgs naming skill; qualification comes from worker state.
+
+**Negative regression scenario (proposed).** An unqualified operator returns OPERATOR_NOT_QUALIFIED with enablingTool manage_workforce.
+
+### HW-03 — Low — runDrenchDecision sets withdrawalTicks = Math
+
+**Finding (source-verified).** runDrenchDecision sets withdrawalTicks = Math.round(14*4) for every product while TREATMENT_PRODUCT_RULES is consulted only for species compatibility, so product-specific withdrawal never reaches the sale gate. Applies to stage(s) 4.
+
+**Fix.** Source withdrawalTicks from the matched TREATMENT_PRODUCT_RULES entry and expose a product-specific value in the result.
+
+**Positive regression scenario (proposed).** A long-withdrawal product yields a longer sale gate than a short-withdrawal product.
+
+**Negative regression scenario (proposed).** An unknown product is rejected before any treatment is recorded.
+
+## Resolved since the prior audit
+
+These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+
+- **HW-04 — feedHazardLotNotice helper-only — resolved (source-verified).** Closed by: engine/herd-work.ts#feedHazardLotNotice calls feedHazardTrigger and is invoked by advanceHerdForTick with uniqueNoticeId.
+- **HW-05 — species cull weights / vaccineEfficacy / Night wiring — resolved (source-verified).** Closed by: engine/herd-work.ts species DEFAULT_CULL_WEIGHT_KG, re-exported vaccineEfficacy, and advanceHerdWorkNight called from createLaborSystem.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Changed files: `src/farmbench/engine/herd-work.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/livestock-sale-gate.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.

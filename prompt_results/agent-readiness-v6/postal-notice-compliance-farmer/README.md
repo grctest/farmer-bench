@@ -1,5 +1,11 @@
 # Postal-notice compliance farmer — agent readiness v6 (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** all four dispatch actions now routed (MAIL-01 resolved); only non-file_log_entry routes lack an audit log (MAIL-02 narrowed). **Still open:** MAIL-02 Low (narrowed). **Resolved since prior audit:** MAIL-01 (newly resolved), MAIL-02 partially.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
 **Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e`. No earlier v6 folder existed for this persona; findings are formed from direct current-source reads. Prior audit folders are **historical** leads only. No source, test, config, catalog, `lat.md/`, prompt, or golden artifact was modified.
 
 ## Overall verdict: Partially functional

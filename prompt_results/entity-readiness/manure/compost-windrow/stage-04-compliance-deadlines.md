@@ -12,3 +12,7 @@
 **Trace:** windrow age/turns → cure gate → turn-due notice → `manage_manure action:turn` → compliance records → Night penalty when overdue. A notice alone is not the only consequence: breach clawbacks and fines post through the waste/compliance paths.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `manure-management.ts#mmpCadenceStatus`, `manureManagementStatus`, `MMP_RECORD_RETENTION_YEARS`. No dispatcher probe, live provider, `bun test` or full suite was run.

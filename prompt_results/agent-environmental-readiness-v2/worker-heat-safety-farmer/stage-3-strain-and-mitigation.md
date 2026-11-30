@@ -31,3 +31,7 @@ Use `certifiedRateMultiplier` for strain or publish both constants (L3).
 ## Evidence
 
 [source-verified] + [runtime-probed] + [committed-artifact].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Strain and PPE mitigation are live; certified mitigation 0.75 not 0.5 (Low) remains open.

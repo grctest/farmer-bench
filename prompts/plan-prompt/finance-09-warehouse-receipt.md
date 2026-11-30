@@ -66,3 +66,14 @@ Keep scope on the single warehouse-receipt instrument and its cash flows. Audit 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/finance/warehouse-receipt/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/lender.ts#WAREHOUSE_RECEIPT_PREFIX`, `#warehouseReceiptKey`, `#recordWarehouseReceipt` and `#hasWarehouseReceipt` implement a real receipt record.
+- Changed files: `src/farmbench/engine/lender.ts`, `src/farmbench/tools/registry/finance-credit.ts`.
+- Resolved since audit: WR-01 — `src/farmbench/engine/lender.ts#eligibleCollateralFromState` derives receipted grain from live receipts only, not total inventory.
+- Resolved since audit: WR-02 — `pledge_collateral` returns `INELIGIBLE_COLLATERAL` with `enablingTool:'record_warehouse_receipt'` for an un-receipted lot; `record_warehouse_receipt` rejects unknown lots.
+- Verified present: `src/farmbench/engine/lender.ts#resolveCollateralValueCents`, idempotent pledge, payoff-gated release, single settlement and NAV inventory bucket.
+- Remaining caveat: WR-03 `src/farmbench/engine/lender.ts#pledgedSaleAllowed` omits `enablingTool` and crop-key fallback can miss a pledged lot; WR-04 no receipt observation view.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

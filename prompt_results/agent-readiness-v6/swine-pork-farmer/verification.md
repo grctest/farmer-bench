@@ -41,3 +41,7 @@ Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `avail
 ## Caveat
 
 Source snapshot at `b170effb`. Other agents may edit source in parallel. A source-only audit cannot assert that any dispatcher path succeeds or that the persona is profitable on a fixed seed.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`; changed files `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-sale-gate.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

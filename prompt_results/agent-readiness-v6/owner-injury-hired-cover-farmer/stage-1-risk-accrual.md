@@ -21,3 +21,7 @@
 - **Settled/durable:** injury seam persists; recovery days decrement nightly.
 - **Repeatable/economical:** deterministic under fixed seed; economic payback not re-probed.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `advanceOwnerWellbeingTick`, `rollOwnerInjury`, `requiredHiredCoverageShare` (0 callers), `ownerWorkOutcome`. Historical stage analysis above is retained.

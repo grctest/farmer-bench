@@ -1,10 +1,10 @@
-# drought-pasture-failure livestock farmer — audit index (re-run)
+# drought-pasture-failure livestock farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 **Lens:** Declared drought raises per-head water demand while withering pasture; grazing, reserves and forage aid decide survival.
 
-**Verdict:** Drought authority is unified in live paths and the 1.5x water multiplier is real, but one read tool still uses regime-only drought, the water-shortfall notice ignores the multiplier, and outcomes are opaque. 4 open findings (2 medium, 2 low); three prior items resolved.
+**Verdict:** Renewed 2026-11-30: drought authority is unified in live paths, the factor is published and the counterfactual is present. **4 findings remain (2 Medium, 2 Low)**: regime-only `get_herd_status`, multiplier-blind water notice, unstructured aid validation errors, no realized mortality readout.
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
+Renewed 2026-11-30 by current-source trace. Findings were re-checked against current `src/` and only those still reproducing are listed as open; closed items are recorded in `findings-and-fixes.md`.
 
 ## Evidence legend
 
@@ -12,7 +12,7 @@ Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliv
 - `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
 - `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this renewal.
 
 ## Stage map
 

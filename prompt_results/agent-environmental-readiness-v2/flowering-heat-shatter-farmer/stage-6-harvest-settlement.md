@@ -17,3 +17,7 @@ Heat and shatter factors must flow into real harvested bushels and revenue.
 ## How to fix
 
 Publish `floweringHeatFactor`, `shatterLossFactor` and `daysDelayed` in the harvest report pre- and post-settlement.
+
+## Renewal (current source)
+
+Stage is functional: heat enters `dailyQualityProduct` (`agronomy.ts`) and `shatterLossFactor` is applied before lot minting (`crop-completion-harvest.ts:537`). The remaining gap is attribution — no heat/shatter factor breakdown in the harvest report (F4).

@@ -17,3 +17,7 @@ Findings: **M-04** (Medium, no scout read), **M-05** (Low, hardcoded caps), **M-
 Anchors: `manure-storage.ts#MANURE_STORAGE_KINDS`, `#registerManureFacility`; `waste-system.ts#WASTE_DUTY_REGULATIONS`; `invariants-extra.ts#assertManureStorageState`.
 
 Persona: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `manure-storage.ts#MANURE_STORAGE_KINDS`, `MANURE_PROFILE_BANDS`, `waste-system.ts#WASTE_DUTY_REGULATIONS (distinct tables)`. No dispatcher probe, live provider, `bun test` or full suite was run.

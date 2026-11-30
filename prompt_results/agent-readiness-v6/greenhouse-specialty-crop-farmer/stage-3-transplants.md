@@ -19,3 +19,7 @@ A ready batch is consumed once with a capped establishment bonus through normal 
 ## How to fix
 
 Publish `expiryDay`/`cellsRemaining`/`compatibleCrops` and include them in expiry rejection data.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — GRH-05 remains open in current source. Current relevant symbols: `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Historical stage analysis above is retained; no runtime probe was run.

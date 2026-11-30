@@ -1,53 +1,36 @@
-# Union representative (paid specialist) — entity-readiness audit (re-run 2026-11-28)
+# Audit index — Union representative (paid specialist) (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Technical support: Closed schema, requestKey dedupe and standing reversal are live; `workforce.ts#MAX_SPEND_AUTHORITY_CENTS` is the bounded authority. Economic result: No profitability claim; advice never changes a wage or condition term.
 
-## Results
+**Core gap:** Advice has no wage/condition effect and legacy replies never expire.
 
-- **Technical support:** Identity, 5,000c debit, single-night resolution, requestKey dedup and payroll gate are live. Service-quality effect is limited to blocking already-accrued payroll; no wage/condition term is written.
-- **Economic viability:** 5,000c buys a payroll hold/clear decision, not a priced wage change; season-level value not proven. No fixed-seed dispatcher probe was authorized.
+**Renewal note.** Source-only renewal on 2026-11-30 against current `src/farmbench`. Evidence labels: **source-verified** (direct current-source read), **committed-artifact** (prior dated report), **runtime-probed** (none), **historical** (superseded). No live provider, full suite or `bun test` was run.
 
-**Persona parameters:** seed `rerun3-union-20261128` (recorded, not executed), current default ruleset/calibrated tables, opening scenario with a known labour plan and pay day, horizon 365 days (yearIndex 0), union_rep engaged via both `manage_consultation` and `consult_union_rep`. No dispatcher probe authorized.
+## Renewal (current source, 2026-11-30)
 
-## Evidence policy
+Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`.
 
-Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+Verdict after renewal: **Partially functional**. Core-gap summary: Advice has no wage/condition effect and legacy replies never expire.
 
-Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+## Stages
 
-## Documents
+- [Stage 1: Identity, service ID and discovery — Union representative (paid specialist)](stage-01-identity-service-id-and-discovery.md)
+- [Stage 2: What it actually does versus what it only records — Union representative (paid specialist)](stage-02-what-it-actually-does-versus-what-it-only-records.md)
+- [Stage 3: Best time to engage — Union representative (paid specialist)](stage-03-best-time-to-engage.md)
+- [Stage 4: Worst time to engage and lag/window consequences — Union representative (paid specialist)](stage-04-worst-time-to-engage-and-lag-window-consequences.md)
+- [Stage 5: Booking, lead time and capacity — Union representative (paid specialist)](stage-05-booking-lead-time-and-capacity.md)
+- [Stage 6: Pricing and reputation — Union representative (paid specialist)](stage-06-pricing-and-reputation.md)
+- [Stage 7: Service quality and gates — Union representative (paid specialist)](stage-07-service-quality-and-gates.md)
+- [Stage 8: Cancellation, penalties and failure modes — Union representative (paid specialist)](stage-08-cancellation-penalties-and-failure-modes.md)
+- [Stage 9: Interaction with fields, herds, machines and staff — Union representative (paid specialist)](stage-09-interaction-with-fields-herds-machines-and-staff.md)
+- [Stage 10: Settlement, ledger and NAV — Union representative (paid specialist)](stage-10-settlement-ledger-and-nav.md)
+- [Stage 11: Standing and reputation — Union representative (paid specialist)](stage-11-standing-and-reputation.md)
+- [Stage 12: Profit and repeatability — Union representative (paid specialist)](stage-12-profit-and-repeatability.md)
+- [Stage 13: Invariants, guard paths and 365-day durability — Union representative (paid specialist)](stage-13-invariants-guard-paths-and-365-day-durability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-| Document | Contents |
-|---|---|
-| [README.md](./README.md) | This index, verdict and technical/economic split |
-| [stage-01-identity-service-id-and-discovery.md](./stage-01-identity-service-id-and-discovery.md) | Section-3 stage 1: Identity, service ID and discovery |
-| [stage-02-what-it-actually-does-versus-what-it-only-records.md](./stage-02-what-it-actually-does-versus-what-it-only-records.md) | Section-3 stage 2: What it actually does versus what it only records |
-| [stage-03-best-time-to-engage.md](./stage-03-best-time-to-engage.md) | Section-3 stage 3: Best time to engage |
-| [stage-04-worst-time-to-engage-and-lag-window-consequences.md](./stage-04-worst-time-to-engage-and-lag-window-consequences.md) | Section-3 stage 4: Worst time to engage and lag/window consequences |
-| [stage-05-booking-lead-time-and-capacity.md](./stage-05-booking-lead-time-and-capacity.md) | Section-3 stage 5: Booking, lead time and capacity |
-| [stage-06-pricing-and-reputation.md](./stage-06-pricing-and-reputation.md) | Section-3 stage 6: Pricing and reputation |
-| [stage-07-service-quality-and-gates.md](./stage-07-service-quality-and-gates.md) | Section-3 stage 7: Service quality and gates |
-| [stage-08-cancellation-penalties-and-failure-modes.md](./stage-08-cancellation-penalties-and-failure-modes.md) | Section-3 stage 8: Cancellation, penalties and failure modes |
-| [stage-09-interaction-with-fields-herds-machines-and-staff.md](./stage-09-interaction-with-fields-herds-machines-and-staff.md) | Section-3 stage 9: Interaction with fields, herds, machines and staff |
-| [stage-10-settlement-ledger-and-nav.md](./stage-10-settlement-ledger-and-nav.md) | Section-3 stage 10: Settlement, ledger and NAV |
-| [stage-11-standing-and-reputation.md](./stage-11-standing-and-reputation.md) | Section-3 stage 11: Standing and reputation |
-| [stage-12-profit-and-repeatability.md](./stage-12-profit-and-repeatability.md) | Section-3 stage 12: Profit and repeatability |
-| [stage-13-invariants-guard-paths-and-365-day-durability.md](./stage-13-invariants-guard-paths-and-365-day-durability.md) | Section-3 stage 13: Invariants, guard paths and 365-day durability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, exact fixes, positive/negative regressions, now-fixed items |
-| [verification.md](./verification.md) | Verification matrix, verdict reconciliation, runtime status |
+## Findings and verification
 
-## Findings summary
-
-| ID | Severity | Status | Finding |
-|---|---|---|---|
-| M-1 | Medium | OPEN | Advice gates payroll payment only; no wage or working-condition term changes |
-| M-2 | Medium | OPEN | Routed union_notice calls the engine directly, not the registered consult_union_rep tool |
-| L-1 | Low | OPEN | Legacy union-rep replies without expiry stamps stay fresh forever |
-
-## Now-fixed (no longer reproducing)
-
-H-1 — `consult_union_rep` exported schema omitted every handler argument — FIXED; H-2 — Same-day duplicate booking / two-path double-charge — FIXED
-
-## Scope
-
-Union_rep specialist, its two booking paths and the payroll gate; the full labour system, worker home lives and other specialists are out of scope.
+- [Ranked open findings, resolved items and regression scenarios](findings-and-fixes.md)
+- [Source-read verification record](verification.md)

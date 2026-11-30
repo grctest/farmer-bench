@@ -26,3 +26,7 @@
 - **Ledger / NAV:** response costs are real ledger postings, independent of the score.
 - **Source symbols:** `events.ts#scoreEventResponse:1012`, `registry/emergency-response.ts:72-91`, `runner-scripts.md#Emergency response playbooks` (committed-artifact).
 - **Evidence class:** source-verified (source code); committed-artifact (lat.md design doc).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries`, `scoreEventResponse`. Historical stage analysis above is retained.

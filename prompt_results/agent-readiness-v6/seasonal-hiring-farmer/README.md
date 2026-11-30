@@ -36,3 +36,11 @@ Prompt 87 stages 1–7: market timing, onboarding, morale/retention, payroll and
 **H-03 (was Medium) — RESOLVED against current source, source-verified.** `onboardingRampDaysRemaining` (`engine/labour-ramp.ts:67`) is published as `rampDaysRemaining` by the hire tool (`tools/registry/labor.ts:703`), consumed by observation (`engine/observe-alerts.ts:2206`) and task planning (`engine/task-assignments.ts:911`); elapsed-day logic is live (`labour-ramp.ts:92`). It is no longer an open finding.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-audited against current `src/farmbench` (post-remediation working tree); earlier dates/commit metadata above are **historical** and prior status was never inherited.
+
+**Core gaps (current):** Open findings: High 1, Low 1. Resolved since prior audit: H-01.
+
+Runtime behavior was not re-probed; economic viability is not verifiable from source alone. Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`.

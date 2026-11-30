@@ -23,3 +23,7 @@ None specific to this entity. M-09/M-10 are scoped to the waste-duty entity.
 `manure-management.ts#manureManagementStatus`; `manure-storage.ts#advanceManureStorageNight`, `#mmpCadenceView`; `automation.ts:320`; `finance/lending-night.ts:166`.
 
 Persona/evidence: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `waste-system.ts#manureStorageSafe`, `manure-storage.ts#manureReconciliation (both live)`. No dispatcher probe, live provider, `bun test` or full suite was run.

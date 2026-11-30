@@ -17,3 +17,7 @@ Question: does a fixed-seed year show a real feed/cash/loss delta, and are forge
 ## How to fix
 
 Add a `lotLens` or scripted lane keyed on hay lot value/feed cover with fixed-seed weather arms (dry cut vs rain-delayed cut), reading `nav`/`cash`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Ledger settlement is live; no forage counterfactual (Medium) remains open.

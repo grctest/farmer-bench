@@ -18,3 +18,7 @@
 - **Settled/durable:** liveweight persists; invariants bound weight/head.
 - **Repeatable/economical:** second batch works; switch-loss economics mispriced (F103-02).
 - **Finding link:** F103-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F103-02 open — acidosis penalty does not touch `gainMultiplier`. Current symbols: `breedable`, `breedingSpeciesForHerd`, `rationSwitchPenalty`, `herdDiscipline`, `cattlePhaseGainFactor`. Historical stage analysis above is retained.

@@ -33,3 +33,7 @@ Partially functional only on schema drift (F26-02, Low); reads themselves are so
 ## Findings touching this stage
 
 - **F26-02 (Low):** no dedicated fallback key entries for quote/accept tools.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/community.ts#waterSetbackGate`, `src/farmbench/engine/reputation.ts#regulatorStandingView`. Historical stage analysis above is retained; no runtime probe was run.

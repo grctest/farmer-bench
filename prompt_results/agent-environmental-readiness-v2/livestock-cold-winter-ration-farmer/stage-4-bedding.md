@@ -17,3 +17,7 @@
 ## How to fix
 
 - Import `BEDDING_DRY_DAYS` in `foundation.ts` and add a three-surface agreement test for a 5-day-old bed.
+
+## Renewal (current source)
+
+Stage is functionally live but inconsistent: `WINTER_BEDDING_MULTIPLIER`/`dailyBeddingKg` (`grazing.ts`) and `herdDiscipline`/observation use `BEDDING_DRY_DAYS = 7`, while `get_herd_status` still uses `<= 2` (`foundation.ts:487,499`) (F2).

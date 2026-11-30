@@ -46,3 +46,7 @@ Miss notice, double-settle and supply caller economics; assert no duplicate rent
 ## Evidence caveat
 
 Source-only at `b170effb`; no dispatcher run; terminal state/invariants/profitability **not runtime-probed**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/water-rights.ts#fieldSetbackDistancesFromFeatures`, `src/farmbench/engine/water-rights.ts#withFieldSetbacks`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`. Historical stage analysis above is retained; no runtime probe was run.

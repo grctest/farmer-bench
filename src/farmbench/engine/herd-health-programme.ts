@@ -10,6 +10,7 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { ANTIBIOTIC_WITHDRAWAL_DAYS } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import { mastitisSccUplift } from './dairy-operations.ts';
+import { herdWorkFor } from './herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { vaccinateHerd } from './livestock-disease.ts';
 import { recordTreatment } from './livestock-health.ts';
@@ -308,8 +309,18 @@ export function runHealthDiagnostic(
         readonly vaccineEffective: boolean;
       }
     | undefined;
+  let nextState = state;
   if (kind === 'vaccinate' && 'pathogen' in profile) {
-    const efficacy = vaccineEfficacy(state);
+    if (state.extendedSystems?.herdWork === undefined) {
+      nextState = {
+        ...state,
+        extendedSystems: {
+          ...state.extendedSystems,
+          herdWork: herdWorkFor(state),
+        },
+      };
+    }
+    const efficacy = vaccineEfficacy(nextState);
     const coldChainRoll = uniform(
       seed,
       'health.treatment',
@@ -365,7 +376,7 @@ export function runHealthDiagnostic(
   return {
     ok: true,
     state: {
-      ...state,
+      ...nextState,
       livestock,
       ledger,
       notices: [...state.notices, notice],

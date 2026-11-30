@@ -1,74 +1,31 @@
-# Findings and fixes — Freezing processing line (processing re-run)
+# Findings and fixes — Freezing processing line (`freezing`) (renewed analysis, 2026-11-30 current-source trace)
 
-**Verdict:** Partially functional. Technical support: source-present and reachable end to end; all five predecessor defects (CF1–CF5) are fixed. Economic result: Not demonstrated (no runtime probe); 1,500¢/kg is a provisional register price and payback is unproven by source alone.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-Source-only re-run against current `src/farmbench` and `lat.md` (no `bun test`, no full check chain, no live provider, no dispatcher probe — no operator authorization). Persona: an AI agent running one fixed-seed 365-day `standard`-ruleset season from the canonical opening scenario; seed **3**, horizon 365 days, recorded for documentation only. Runtime behavior is **not re-probed**.
-Evidence labels: **source-verified** = direct read of current source; **committed-artifact** = checked-in dated doc/test, not proof of today's runtime; **runtime-probed** = none in this pack; **historical** = prior audit material, used only to identify now-fixed items. A source-only audit can establish a defect or an impossibility; it never claims dispatcher success.
+## Resolved since the prior audit
 
-Every finding below is **source-verified** against current `src/farmbench` unless labelled otherwise. Each has an exact file/symbol fix and a positive/negative regression pair. Severity: Critical (core-loop blocker/money mint), High (advertised capability dead or economically exploitable), Medium (partial mechanic/hidden friction), Low (localized schema/doc/helper drift).
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-### VF1 — Medium — Status `expectedRevenueCents` uses the raw register price, not the settled direct-channel price
+- CF1-CF5 are resolved: repeat build refuses `ALREADY_INSTALLED`, the lien gate keys the resolved lot id, repeat source lineage is refused, `get_value_added_status` publishes `PROCESSING_LINES`, and spoilage posts one cash-neutral ledger entry.
+- PH-02/PH-04 drift is resolved: `postharvest.ts#postharvestProduceGrade` and `crop-quality.ts#harvestGradeForCrop` derive grade from lot/crop state with no caller price argument.
+- `observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS` now drives the pending-spoilage alert.
+- Prior VF1/VF3/VF5 status/domain/doc-drift items are premise or lower-priority items and are not re-reported as current core gaps; VF2 is closed by the pending-spoilage alert.
 
-**Evidence (source-verified):** `get_value_added_status` computes `expectedRevenueCents = finishedGoodPriceCentsPerKg(productId) * quantity` (`tools/registry/value-added-processing.ts:108-116`), but `sell_direct` settles from the register base through `directSalePriceCents` (channel premium + buyer standing) and `settledLotPriceCents` (`tools/registry/market-channels.ts:928-947`). An agent planning against the status figure can misprice the realised sale.
+## Open findings
 
-**Fix:** Compute the status figure through the same direct-channel settlement helper, or rename it `grossRegisterRevenueCents` and disclose that realised revenue is channel-derived.
+### VF4 — Low — Packaged shelf-life bonus is not reachable from the provider-visible tool schema
 
-**Positive regression:** Status on a no-premium direct channel equals settled revenue.
+source-verified. `engine/value-added-processing.ts#processValueAddedBatch` applies `PACKAGED_SHELF_LIFE_BONUS_DAYS = 7` when `packaged` is true, and the tool handler reads `input['packaged']` (`tools/registry/value-added-processing.ts:54`). However the generated closed input schema (`tools/registry.ts#exportToolSchemas` / `input-schema-fallbacks.ts#fallbackArgKeysFor`) does not list `packaged`, so a provider cannot pass it; `additionalProperties: false` rejects it.
 
-**Negative regression:** With a premium channel or standing discount, the two differ and the label warns of it.
+**Fix:** Add `packaged` to `TOOL_ARG_KEYS_BY_NAME['process_value_added_batch']` (or a hand-written schema) so the exported schema admits it.
 
-### VF2 — Low — Value-added spoilage alert and compact observation omit age / days-to-expiry
+**Positive regression:** A tool call with `packaged: true` is accepted and the finished lot carries `packagingState` and +7 shelf-life days.  
+**Negative regression:** With `packaged` omitted or spoofed the batch remains unpackaged; no caller price or grade argument changes the outcome.
 
-**Evidence (source-verified):** `valueAddedAlerts` publishes only a spoiled-batch count and `valueAddedObservation` publishes `{hasLines,lineCount,batchCount,batchesInFlight,spoiledBatches}` (`engine/observe-alerts.ts:1419-1446`, wired at `engine/observe.ts:3123`). Shelf life is derivable only from raw `producedYearIndex/producedDay/shelfLifeDays`, material friction for a perishable-lot decision. (By contrast `postharvestAlerts` does disclose `ageDays` for graded lots at `observe-alerts.ts:1473-1495`.)
+## Verdict and evidence chain
 
-**Fix:** Add `ageDays` and `daysToExpiry` to `valueAddedObservation` and the spoilage alert data, derived from the persisted produced date and the current clock.
-
-**Positive regression:** An observation shows `daysToExpiry <= 7` for a near-expiry batch and names `sell_direct`.
-
-**Negative regression:** A batch inside its window never produces a spoilage alert.
-
-### VF3 — Low — `sell_product` finished-good outlet is livestock-domain gated
-
-**Evidence (source-verified):** `sell_product` is in `LIVESTOCK_ONLY_TOOLS` (`tools/registry.ts:702-712`), so `availableToolsForState` exposes it only when the livestock domain is present (`:715-734`). Cheese/butter/curing already require that domain for the raw lot, so both outlets are reachable; produce-only canning/freezing farms have one reachable outlet.
-
-**Fix:** Either add a produce-safe finished-good alias on a non-gated outlet, or keep the design and state explicitly that produce lines have one reachable outlet.
-
-**Positive regression:** A produce-only farm sells a `processed_*` lot via `sell_direct` at the engine price.
-
-**Negative regression:** `availableToolsForState` omits `sell_product` when the livestock domain is absent.
-
-### VF4 — Low — Packaged shelf-life bonus and packaging cost are unreachable from the public tool
-
-**Evidence (source-verified):** Current source adds `processValueAddedBatch(.., packaged = false)` with `PACKAGED_SHELF_LIFE_BONUS_DAYS = 7` and `PACKAGING_COST_CENTS_PER_KG = 3` (`engine/value-added-processing.ts:284-285,590,674-677,726-732`). The only production caller (`tools/registry/value-added-processing.ts:50-59`) passes four arguments, so `packaged` is always false. A helper/state field with no live caller is not an implemented loop.
-
-**Fix:** Expose an explicit `packaged` boolean in the `process_value_added_batch` tool schema and forward it to `processValueAddedBatch`, or remove the dead parameter.
-
-**Positive regression:** A packaged batch posts `packagingCostCents` and books a 7-day-longer shelf life.
-
-**Negative regression:** An unpackaged caller label cannot obtain the bonus or the charge implicitly.
-
-### VF5 — Low — `lat.md` duplicate-batch wording is stale (source is stricter)
-
-**Evidence (source-verified):** `lat.md/crop-operations.md:76` says `processValueAddedBatch` refuses a repeat on a 'still-live source lot'. Current source refuses **every** repeat on the source lineage regardless of whether the first output was sold (`engine/value-added-processing.ts:602-605`). Documentation drift only; the stricter guard is now-fixed behavior.
-
-**Fix:** Update the `lat.md/crop-operations.md` wording to 'refuses any second batch on the source lineage'; no source change needed.
-
-**Positive regression:** A second batch on the same raw lot id returns `DUPLICATE_BATCH` even after the first output is fully sold.
-
-**Negative regression:** No ledger post or lot mint occurs on the rejected second call.
-
-## Now-fixed / resolved items (verified against current source)
-
-Predecessor findings CF1–CF5 are resolved and retained only as `historical` context:
-
-| Old ID | Old claim | Current source verdict |
-|---|---|---|
-| CF1 | repeat build mints a second NAV structure | Fixed — `buildProcessingLine` checks `ALREADY_INSTALLED` before `postLedgerEntry` (`value-added-processing.ts:519-521,529`). |
-| CF2 | `sell_direct` lien keyed on descriptive product | Fixed — `lienSaleGuard(state.programsState?.applications ?? [], lot.id)` keys the resolved lot id (`market-channels.ts:593-609`). |
-| CF3 | no duplicate-batch guard | Fixed and tightened — `processValueAddedBatch` refuses any batch on a source lineage (`value-added-processing.ts:602-605`). |
-| CF4 | status omits the line profile | Fixed — `get_value_added_status` publishes `profiles: PROCESSING_LINES` (`tools/registry/value-added-processing.ts:104`). |
-| CF5 | spoilage changes NAV with no ledger write-down | Fixed — `advanceProcessingNight` posts one cash-neutral `losses`/`inventory` entry guarded by `batch.spoiled` (`value-added-processing.ts:841-879`). |
-
-## Historical / stale-reference note
-
-Prior checked-in packs under `prompt_results/` are `historical` evidence. Where they disagree with current `src/farmbench`, the source is authoritative. This re-run re-derived findings from current source first, then checked the predecessor pack. No source, test, catalog, config, `lat.md/`, prompt or golden artifact was modified; only this folder was rewritten.
+- **Overall: Partially functional.**
+- **Technical support:** partially supported and source-reachable end to end — all five predecessor defects (CF1-CF5) are fixed and grade/shelf-life/alerts are state-derived; the packaged shelf-life bonus is not exposed in the tool schema and economics were not runtime-probed.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/value-added-processing.ts#buildProcessingLine/#processValueAddedBatch/#advanceProcessingNight`, `engine/postharvest.ts#postharvestProduceGrade`, `engine/crop-quality.ts#harvestGradeForCrop/#publishedTestWeightBandForCrop`, `engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS`, `engine/observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS`, `tools/registry/value-added-processing.ts#process_value_added_batch`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

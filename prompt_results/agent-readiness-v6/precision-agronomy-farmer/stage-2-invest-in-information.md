@@ -23,3 +23,7 @@
 - **Settled/durable:** costs post once to ledger and `finance.cashCents`; no receivable or inventory effect.
 - **Repeatable/economical:** a second purchase cycle works; economic payoff **not verifiable** (F08-02).
 - **Finding link:** F08-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/strip-trials.ts#stripTrialAlerts`, `src/farmbench/engine/strip-trials.ts#stripTrialYearReady`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`. Historical stage analysis above is retained; no runtime probe was run.

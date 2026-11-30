@@ -7,3 +7,7 @@
 **Complete trace**: read-only NAV tools → no mutation → scoring reads persisted assets at night close/terminal → `assertNavBreakdownReconciles`/`assertStateInvariants` validate → `get_nav_breakdown` publishes the signed bucket in both bases → cash/debt unaffected by the mark; failed asset reduces NAV once, repair restores it. Exact symbols: `infrastructureAssetNavValueCents`, `computeNav`, `computeDetailedNav`, `infrastructureAssetNavCents`, `scoring.ts:555-564,626,725`. Registration asymmetry is LANE-06; power bucket has no producer and is not credited.
 
 **Finding**: LANE-08 (Low).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `infrastructureAssetNavCents -> scoring-nav-helpers.ts#infrastructureAssetNavValueCents`, `computeNav`. No dispatcher probe, live provider, `bun test` or full suite was run.

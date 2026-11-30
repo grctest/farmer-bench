@@ -15,3 +15,7 @@
 **Now-fixed.** The prompt premise “no CRP payment at Night” does not reproduce. `grantReceiptsNight` (`transfers-night.ts:204-267`) is the grant-receivable authority and is **not** used for CRP; `postFsaArcPlc` does not pay CRP.
 
 Runtime **not re-probed**; no claim that a fixed-seed run reached day 200/274 with positive cash.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **night posting**, the current source is partially functional: `engine/programs.ts#crpEnrollmentEffects`, `tools/registry/leases.ts:1809`, `engine/finance/transfers-night.ts#crpRentalNight`, `tools/registry/programs.ts#get_programs`. The open item on this stage is CR-01 (Enrollment quote uses a provisional rate, not the calibrated Night rate) CR-02 (No FSA-style acreage/deadline gates on CRP enrollment) CR-03 (Unknown catalog parcel passes the eligibility feature gate) CR-04 (CRP read-out is conditional and omits the once-guard). No runtime provider or full test suite was run.

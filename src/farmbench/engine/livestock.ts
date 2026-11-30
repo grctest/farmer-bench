@@ -33,6 +33,7 @@ import {
   type LivestockHerdTickContext,
 } from './livestock-tick.ts';
 import { removeHeadAndValue } from './livestock-value.ts';
+import { herdWelfare } from './livestock-welfare.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
 import type { HerdState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
@@ -624,7 +625,10 @@ export function createLivestockSystem(
               ? 60
               : Math.round(
                   speciesHerds.reduce(
-                    (total, candidate) => total + (candidate.healthPct ?? 100),
+                    (total, candidate) =>
+                      total +
+                      herdWelfare(state, candidate, context.completedClock)
+                        .score,
                     0,
                   ) / speciesHerds.length,
                 );

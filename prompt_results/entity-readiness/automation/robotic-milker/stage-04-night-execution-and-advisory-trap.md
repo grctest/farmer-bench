@@ -21,3 +21,7 @@ Verified current: `runNightAutomations` executes only with a serviced, powered, 
 
 - RM-03 (Medium): propagate `didWork` into `applied`.
 - Now-fixed: advisory-only rules are not counted as working loops at the state level.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 4 — Night execution and the advisory trap (robotic milker, rerun3)** is **fully functional** against current source. Live symbols for this path include `AUTOMATION_RULE_KINDS`, `set_automation`, `runNightAutomations`, `assetForRule`, `useAutomationAsset`, `automation-effects.ts#autoMilking`, `dairy-operations.ts#milkAndBlock`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

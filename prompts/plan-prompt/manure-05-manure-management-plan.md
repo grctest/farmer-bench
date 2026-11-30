@@ -78,3 +78,13 @@ Keep scope on the single `manure management plan` facility or duty and the mass 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/manure/management-plan/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus` is the live filing-cadence authority called from `manureManagementStatus`.
+- Changed files: `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/tools/registry/manure.ts`.
+- Resolved in audit: Night path live from `src/farmbench/engine/finance-system.ts`; guardrail helpers live; single generation authority with labelled estimators; facility condition decays; MMP filing invariant relaxed; construction-review notice maps to `file_report`; setbacks/winter gates live.
+- Resolved in audit: M-01 construction-review codes map to `file_report`; M-02 filing invariant checks `Array.isArray` only; M-03 facility condition decays and NAV prices condition; no runtime probe claimed.
+- Remaining caveat: M-04 no field-scout read; M-05 hardcoded 12/12/24 caps; M-06 stale table premise; M-11 five-year retention window hardcoded in handler and invariant.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

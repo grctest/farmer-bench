@@ -20,3 +20,7 @@
 ## How to fix
 
 - Add the catalog row and a lot-conditional roll rule that calls `siloHeatingRiskLots(state.inventory, grainTemperatureC)` on a named `events` coordinate; reuse the shared thresholds so the event and the Night notice cannot disagree (S-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Aeration/drying can clear persisted conditions; no change this pass.

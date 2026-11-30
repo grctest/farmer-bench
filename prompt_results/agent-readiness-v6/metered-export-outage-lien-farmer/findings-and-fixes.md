@@ -1,21 +1,20 @@
-# Findings and fixes — metered-export-outage-lien farmer
+# Findings and fixes — the metered-export-outage-lien farmer (renewed analysis, 2026-11-30 current-source trace)
 
-First audit of this persona, re-derived from current source at HEAD `b170effb` (2026-11-28). Every claimed gap below was verified by direct source read; no inherited findings existed. Regression scenarios are **proposed, not executed**. All claims **source-verified**.
+Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. Regression scenarios are proposed, not executed. No fix was applied.
 
-| ID | Sev | Stage | Grounded finding (current source) | Exact source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| M104-01 | Low | 2 | `reportGridOutage` persists caller/event `cause` verbatim with no catalog/event-id validation (`power-system.ts:167-195`), so an arbitrary string becomes the persisted outage cause and is echoed in the alert (`observe-alerts.ts:1158`). This is cosmetic — it does not change `gridUp`, meter or lien logic. | `src/farmbench/engine/power-system.ts#reportGridOutage:167`; `src/farmbench/engine/observe-alerts.ts` (grid-outage alert) | Validate `cause` against known catalog event ids or normalize unknown strings to `unclassified` before persisting; echo the normalized value in the notice. | A storm event reports a catalog-backed cause. | An arbitrary string is rejected or echoed as `unclassified` without changing power behavior. |
-| M104-02 | Low | 3 | `generatorUsable` returns false whenever `automationAssets` exists without a live `generator_auto_transfer` asset (`power-system.ts:135-140`), even if the power seam has kW/fuel/autoTransfer, so a fuelled switch cannot carry load. Latent: `buyAutomationAsset` installs both the asset and the `installGenerator` power seam (`automation-assets.ts:208-218`), and `refuel_generator` requires `power.generatorKw > 0` (`infrastructure.ts:664-668`), so the normal public path is consistent. | `src/farmbench/engine/power-system.ts#generatorUsable:125-141`; `src/farmbench/engine/automation-assets.ts#buyAutomationAsset:208`; `src/farmbench/tools/registry/infrastructure.ts#refuel_generator:642` | Derive usable capacity from the installed generator asset when assets exist, or keep the status enabling tool (`buy_automation assetKind=generator_auto_transfer`) for a missing asset; prefer the former so a fuelled switch is not ignored. | A fuelled auto-transfer generator carries an outage after installation. | A fuel-only power record cannot silently carry load; status names the missing asset. |
-| M104-03 | Low | 4 | Pledge notice id `NOTICE-PLEDGE-<year>-<day>-${applications.length}` and lien-release id `NOTICE-LIEN-RELEASE-<year>-<day>-${applications.length}` use the applications array length (`finance-credit.ts:741,828`), so a release followed by a re-pledge on the same day can reuse an id. A monotonic `credit_request_seq` already exists in the same handler (`:351,438`). | `src/farmbench/tools/registry/finance-credit.ts:741`, `:828`, `:351` | Use the canonical monotonic credit sequence id already used for scheduled disbursements for pledge/lien notice ids. | Two pledges on one day have distinct notice ids. | A release and re-pledge do not suppress the second notice. |
+## Resolved since the prior audit
 
-## Now-fixed / resolved items
+- **M104-02 (was Low) — RESOLVED.** `generatorUsable` (`engine/power-system.ts:129-141`) now returns `true` when `automationAssets` exists without a `generator_auto_transfer` asset (and `true` when the seam is absent), so a fuelled switch is no longer silently ignored. The prior "false without a live asset" premise is stale.
+- **M104-03 (was Low) — RESOLVED.** Pledge and lien-release notice ids now use the monotonic `${sequence}` (`tools/registry/finance-credit.ts:798,899`) instead of `applications.length`, so a same-day release/re-pledge cannot reuse an id.
+- **Cross-lens re-verified (not findings):** one authoritative `lienSaleGuard` on both export tool names, shared `power-system.ts` Night carry, one-time metered settlement guard.
 
-None — this persona had no prior folder. Relevant cross-lens fixes re-verified as present in current source (not counted as findings here): the single-authority `lienSaleGuard` on both export tool names (`diversification.ts:75-88`), the shared `power-system.ts` Night carry (`automation.ts:640`), and the one-time metered settlement guard (`power-system.ts:503-521`).
+## Still open
 
-## Checked non-findings
+### M104-01 — Low — outage cause persisted verbatim
 
-- `sell_power_export` and `settle_power_export` both ignore caller `priceCents`/`tariffCentsPerKwh`/`exportKwh` and call `settlePowerExport(state, state.clock)` (`diversification.ts:251-356`); no caller-forged economics.
-- `powerExportQuoteCents` derives kWh from the state meter and tariff from the catalog (`power-system.ts:441-461`); meter accrues from state energy-site settlement (`diversified-enterprises.ts:881-883`).
-- `advancePowerNight` has a live Night caller (`automation.ts:640` ← `scheduler/index.ts:1871`), burns load-based fuel, posts a utilities/cash entry and decrements reserve once (`power-system.ts:232-281`).
-- `automation-effects.ts#generator_auto_transfer` is a notice-only install-time case, but the real carry is in `power-system.ts`/`automation.ts`, so it is **not** a "notice-only standby switch" defect.
-- `release_lien` requires a posted payoff (`lender.ts#recordLienRelease:622-632`); `computeNav` values each automation asset once via `automationCapitalCents` (`scoring.ts:220-230`).
+**source-verified.** `reportGridOutage` (`engine/power-system.ts:167-195`) persists caller/event `cause` verbatim (default `unspecified`) with no catalog/event-id validation and echoes it in the alert (`engine/observe-alerts.ts`). Cosmetic only.
+
+**Fix (exact symbol):** validate `cause` against known catalog event ids or normalize unknown strings to `unclassified` in `src/farmbench/engine/power-system.ts#reportGridOutage`.
+
+**Positive regression:** a storm event reports a catalog-backed cause; **Negative regression:** an arbitrary string is rejected or echoed as `unclassified` without changing power behavior.
+

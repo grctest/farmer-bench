@@ -21,3 +21,7 @@
 - **Settled/durable:** costs persist; NAV includes sensor capital at ≤ cost.
 - **Repeatable/economical:** second season re-purchases; economic value **Not verifiable** (F110-01).
 - **Finding link:** F110-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F110-01 open — no handler turns purchased fidelity into a priced decision. Current symbols: `record_marketing_plan` (coherence-only), `submit_forecast`, `publishedSensorNoiseMultiplier`, `settleStripTrialsNight`. Historical stage analysis above is retained.

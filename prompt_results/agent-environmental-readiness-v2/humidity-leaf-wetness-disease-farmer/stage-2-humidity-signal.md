@@ -19,3 +19,7 @@
 ## How to fix
 
 - Route every RH consumer through `weatherForRunDay({ seed, climate, yearIndex, day })` and keep `dailyWeather` as the unconditioned generator only.
+
+## Renewal (current source)
+
+Stage is functional: `relativeHumidityForDay` (`weather.ts:416-444`) is non-neutral and seeded-variable, `dailyWeather` writes `relativeHumidityPct`, and observation uses `weatherForRunDay` regime-aware weather. The residual regime-blind path is the greenhouse module (F2), not the humidity signal itself.

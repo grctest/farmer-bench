@@ -17,3 +17,7 @@ Question: are smoke-damaged grades and spoilage reflected in delivered bushels a
 ## How to fix
 
 Add the Night event from finding 1; settlement itself is already correct.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: grade-discounts.ts:43 smoke_damaged=0.35 applied once at sale; prior overwrite resolved.

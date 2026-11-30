@@ -17,3 +17,7 @@ Swath intensity must convert into real stand damage with harder-hit fields losin
 ## How to fix
 
 Publish the threshold and graded survival; add hail factor and `deathCause` to the harvest report.
+
+## Renewal (current source)
+
+Stage is functionally live: `hailDamageFactor` (`yield.ts:416-435`) is applied at `agronomy.ts:1214-1222` and stage telemetry publishes `hailDamagePct`. Residual gaps are the binary kill cliff at 0.6 and no hail breakdown in the harvest report (F5).

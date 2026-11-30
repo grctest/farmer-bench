@@ -7,7 +7,9 @@
  */
 import { PROVISIONAL_REGISTER } from '../catalog/provisional.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
+import { recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
+import { workerAvailable } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   AQUACULTURE_SEASON_CHAIN,
@@ -251,17 +253,22 @@ export function shearWool(
   const valueCents = Math.round(
     quantityLb * WOOL_CENTS_PER_LB * gradeMultiplier(grade),
   );
-  const livestock = [...state.livestock];
-  livestock[index] = { ...herd, woolLastShearYearIndex: clock.yearIndex };
+  const cared = recordCareTask(state, herdId, 'shear', clock);
+  const caredHerd = cared.livestock[index] ?? herd;
+  const livestock = [...cared.livestock];
+  livestock[index] = {
+    ...caredHerd,
+    woolLastShearYearIndex: clock.yearIndex,
+  };
   return {
     ok: true,
     quantity: quantityLb,
     revenueCents: 0,
     state: {
-      ...state,
+      ...cared,
       livestock,
       inventory: [
-        ...state.inventory,
+        ...cared.inventory,
         {
           id: `WOOL-${clock.yearIndex}-${herdId}`,
           productId: 'wool',
@@ -920,6 +927,16 @@ export function careForFishPond(
   if (pond === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (pond.fingerlings === undefined) {
     return { ok: false, code: 'POND_NOT_STOCKED' };
+  }
+  const worker = (state.labour?.workers ?? []).find((candidate) =>
+    workerAvailable(candidate, 1),
+  );
+  if (worker === undefined) {
+    return {
+      ok: false,
+      code: 'WORKER_UNAVAILABLE',
+      enablingTool: 'hire_worker',
+    };
   }
   const cared: FishPondState = {
     ...pond,

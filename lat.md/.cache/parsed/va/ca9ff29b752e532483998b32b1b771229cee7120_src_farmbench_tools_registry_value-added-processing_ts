@@ -1,2 +1,2 @@
-v6:0fe45018ae0b5fbd51f655617c50f54adb2232ef
-{"path":"src/farmbench/tools/registry/value-added-processing.ts","symbols":[{"name":"valueAddedToolEntries","kind":"const","startLine":18,"endLine":133,"signature":"const valueAddedToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.4727550000025076,"hashMs":0.01465000000098371,"cacheReadMs":2.208968000002642,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.7646029999996244}}
+v6:633f163d1ef4985468eb3f1a06acf2cc6b315a9c
+{"path":"src/farmbench/tools/registry/value-added-processing.ts","symbols":[{"name":"valueAddedToolEntries","kind":"const","startLine":18,"endLine":135,"signature":"const valueAddedToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.528841999999713,"hashMs":0.029439000005368143,"cacheReadMs":2.7960760000059963,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0235169999941718}}

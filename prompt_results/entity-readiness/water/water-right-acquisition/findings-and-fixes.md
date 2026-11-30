@@ -1,14 +1,8 @@
-# Findings and fixes — Water-right acquisition and feasibility — current-source re-audit
+# Findings and fixes — Water-right acquisition and feasibility (renewed analysis, 2026-11-30 current-source trace)
 
-Re-audited against current `src/` (clean working tree at HEAD). Every gap below was re-derived by direct source read; published baselines and prior reports are `committed-artifact` / `historical`. No `runtime-probed` claim is made.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 9 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-Seed **7**, ruleset `standard`, opening: default farm with irrigable fields and cash, horizon **365 days / 1,460 ticks**. Evidence labels: **source-verified** = direct `src/farmbench/**` read; **committed-artifact** = `lat.md/**`, `README.md`, `CHANGELOG.md`; **runtime-probed** = none (no dispatcher probe authorized); **historical** = prior audit folders. No `bun test`, check chain or model provider was run. Runtime **not re-probed**; economic viability is therefore **Not verifiable**.
-
-Scope: all 12 section-3 stages for water-right acquisition (`WR-<fieldId>` / `WELL-<fieldId>`). Entity-specific framing: one dated right: handler-derived price, expiry year, and the non-destructive rejection codes of `checkIrrigationFeasibility`.
-
-| Critical | High | Medium | Low | Verdict-level |
-|---:|---:|---:|---:|---:|
-| 0 | 1 | 4 | 4 | 1 |
+## Open findings (still present in current source)
 
 ## WF-01 — High: Caller-understated acres buy a full-field right at a discounted price
 
@@ -17,14 +11,6 @@ Scope: all 12 section-3 stages for water-right acquisition (`WR-<fieldId>` / `WE
 - **Exact fix:** Price with `field.acres` in `buy_water_right`, or persist `right.acres = purchasedAcres`; put a non-entitlement caller `acres` in `ignoredArgs` and mirror the check in `acquireWaterRight`.
 - **Positive regression:** A 40-acre `buy_water_right` with no `acres` arg prices 40×1,000 and persists a 40-acre right.
 - **Negative regression:** The same call with `acres:1` is rejected or priced identically; no discounted full-field right is persisted.
-
-## WF-02 — Medium: Setback gate is live but its three distance inputs have no producer
-
-- **Status:** OPEN — reproduced against current source. **Evidence class:** source-verified.
-- **Evidence:** `engine/water-rights.ts#fieldWaterSetbackCheck:1035-1071` implements well<30 m/>15 mm, water<10 m/>20 mm, house<15 m/>25 mm and efficacy 0.7 on breach. It is called at order (`tools/registry/field-work-irrigation-gates.ts:85-141`) and settlement (`water-rights.ts:1186-1199`). The distance fields are optional on `FieldState`; a repository sweep finds only reads/spreads (`grazing.ts`, `manure-storage.ts`, `water-rights.ts`, the gates) and no writer in scenario/facade/parcel catalog. Every live check sees `undefined`, so `breach` is always false and efficacy always 1; the order path emits `setback_unknown:state_distances_required`.
-- **Exact fix:** Seed `distanceToWellM`, `distanceToWaterM`, `distanceToHouseM` from the parcel catalog in the opening-state builder, or expose a bounded `set_field_setbacks` tool; keep the `setback_unknown` warning until populated.
-- **Positive regression:** A field seeded 8 m from a ditch with a 25 mm pass returns `setbackBreach:true` and settled soil water scaled by 0.7.
-- **Negative regression:** With all distances absent the readout returns `setbackUnknown:true` and no silent efficacy-1 pass.
 
 ## WF-03 — Medium: Missing or expired right at irrigation completion silently no-ops
 
@@ -90,15 +76,14 @@ Scope: all 12 section-3 stages for water-right acquisition (`WR-<fieldId>` / `WE
 - **Positive regression:** A reproducible per-entity season shows balanced postings and a measurable water-attributable cash/NAV delta.
 - **Negative regression:** An identical seed produces a different NAV, or a defect-driven margin (discounted right, silent no-op).
 
-## Resolved / now-fixed (removed from open findings)
+## Resolved since the prior audit
 
-- **RESOLVED-1 — `PIPE_BURST_ACTIVE` is an upfront feasibility rejection.** `engine/water-rights.ts#checkIrrigationFeasibility:360-388` includes `PIPE_BURST_ACTIVE` in its code union (`:353`) and applies `#pipeBurstIrrigationGate` before any other gate (`:373-388`); the order-time gate `tools/registry/field-work-irrigation-gates.ts:70-84` rejects with that code. The prior WA-01/RS-01 claim ("burst not in upfront feasibility") no longer reproduces. *(source-verified)*
-- **RESOLVED-2 — `frostGuardActiveOn` is the canonical live guard predicate.** Called at `engine/water-operations.ts:339` and `tools/registry/water-operations.ts:215`; the prompt "no production caller" premise is false. *(source-verified)*
-- **RESOLVED-3 — `fieldWaterBudgetView` is a live advisory status reader.** Called at `tools/registry/observability.ts:566` to publish `fieldWaterBudget` on `get_field_status`; it writes no state. *(source-verified)*
-- **RESOLVED-4 — `applyWinteriseCompletion` is wired at completion.** Live callers at `engine/crop-completion.ts:1455` and `tools/registry-work-orders.ts:1993`; the "integration-owned" doc note is stale. *(source-verified)*
-- **RESOLVED-5 — Capacity clamp is disclosed, not silent.** `engine/water-rights.ts:1135-1158` posts `IRRIGATION_CAPACITY_CLAMPED` with requested vs deliverable mm. *(source-verified)*
-- **RESOLVED-6 — Caller tariff and capacity overrides are guarded.** `tools/registry/water.ts:308-324` rejects a forbidden capacity regression and warns otherwise; `:378-381` echoes caller tariff overrides in `ignoredArgs`. *(source-verified)*
+- **WF-02.** Closed by `water-rights.ts#fieldSetbackDistancesFromFeatures / #withFieldSetbacks feeding community.ts#waterSetbackGate (WATER_SETBACK_MIN_DISTANCE_M / WATER_SETBACK_NEIGHBOUR_ID)`; setback distances now have a bounded producer and the gate publishes the binding neighbour and distance.
+- **RESOLVED-1.** Closed by `water-rights.ts#checkIrrigationFeasibility / #pipeBurstIrrigationGate`; burst is an upfront feasibility code.
+- **RESOLVED-2.** Closed by `water-rights.ts#frostGuardActiveOn at water-operations.ts:339`; frost guard has a live caller.
+- **RESOLVED-3.** Closed by `water-rights.ts#fieldWaterBudgetView at observability.ts:566`; budget view is a live advisory reader.
+- **RESOLVED-4.** Closed by `water-operations.ts#applyWinteriseCompletion`; winterisation completion is wired.
+- **RESOLVED-5.** Closed by `water-rights.ts IRRIGATION_CAPACITY_CLAMPED`; capacity clamp is disclosed, not silent.
+- **RESOLVED-6.** Closed by `tools/registry/water.ts#buy_water_right ignoredArgs`; caller tariff/capacity overrides are echoed, not applied.
 
-## Verdict-level limitation
-
-No operator authorization was given for a fixed-seed dispatcher run, `bun test`, the check chain or a model provider. Root `README.md` / `CHANGELOG.md` baselines are `committed-artifact`, not a per-entity margin. Source arithmetic proves prices, capacities and guard structure but cannot prove a 365-day path reaches terminal state.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

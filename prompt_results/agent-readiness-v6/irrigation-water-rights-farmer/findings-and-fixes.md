@@ -1,20 +1,27 @@
-# Findings and fixes — Irrigation and water-rights farmer
+# Findings and fixes — irrigation water rights farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Current-source findings re-derived by direct reads. Fixes and regression scenarios are **proposed only**. Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-## Open findings
+## Still open in current source
 
-| ID | Severity | Stage | Grounded finding (source-verified) | Current source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| F27-01 | High | 4 Precision water; 6 Settlement; 7 Profit | `settleVariableIrrigation` computes each zone `zoneMm = appliedMm * zoneAcres / totalAcres` and `effectiveMm = zoneMm * factor`. For two equal neutral-factor zones, the acreage-weighted effective depth is half the ordered millimetres, while `applyIrrigateCompletion` charges rights (`volumeMl`) and pumping energy from the full `appliedMm`. Adding management zones silently under-waters the crop relative to the paid amount, and the weighted result is not the mean factor. | src/farmbench/engine/variable-irrigation.ts#settleVariableIrrigation; src/farmbench/engine/water-rights.ts#applyIrrigateCompletion; src/farmbench/engine/yield.ts#etDeficitYieldFactor | Apply the full ordered depth to every zone (`zoneMm = appliedMm`) and use factors only to scale effective mm; keep water/energy charges on `appliedMm` and assert the acreage-weighted effective depth equals `appliedMm * weightedFactor * deliveryFactor`. | Order 10 mm on a two-zone field with neutral factors and assert each zone receives 10 mm effective depth and ET/yield reflection. | Order 10 mm on a zoned versus unzoned field and assert identical effective depth when all factors are 1.0. |
+### F27-01 — High — `settleVariableIrrigation` computes each zone `zoneMm = appliedMm * zoneAcres / totalAcres
 
-## Resolved since the prior audit (no longer reproduce)
+**Finding (source-verified).** `settleVariableIrrigation` computes each zone `zoneMm = appliedMm * zoneAcres / totalAcres` and `effectiveMm = zoneMm * factor`. For two equal neutral-factor zones, the acreage-weighted effective depth is half the ordered millimetres, while `applyIrrigateCompletion` charges rights (`volumeMl`) and pumping energy from the full `appliedMm`. Adding management zones silently under-waters the crop relative to the paid amount, and the weighted result is not the mean factor.
 
-- None: every prior open finding still reproduces in current source.
+**Fix.** Apply the full ordered depth to every zone (`zoneMm = appliedMm`) and use factors only to scale effective mm; keep water/energy charges on `appliedMm` and assert the acreage-weighted effective depth equals `appliedMm * weightedFactor * deliveryFactor`.
 
-## Historical / remediated leads (not current findings)
+**Positive regression scenario (proposed).** Order 10 mm on a two-zone field with neutral factors and assert each zone receives 10 mm effective depth and ET/yield reflection.
 
-- V27-01 remediated: `buy_water_right` fallback schema includes `allowCapacityRegression`/`allow_capacity_regression`, and the handler rejects a regressive well when the caller explicitly sets it false.
-- V27-02 remediated: `get_water_status` read path merges `fieldWaterBudgetView` per field.
-- V27-03 remediated: `toolArgSchema("rates")` resolves a typed entry from `TYPED_TOOL_ARGS`.
-- `advanceWaterOpsNight` has a live Night caller; `settleDueContractorBookings` and frost resolution run in the Night sequence.
+**Negative regression scenario (proposed).** Order 10 mm on a zoned versus unzoned field and assert identical effective depth when all factors are 1.0.
+
+## Resolved since the prior audit
+
+No previously-open finding was fully closed in this remediation window; partial improvements are noted on the still-open findings above.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/water-rights.ts#boundedFieldSetback`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`, `src/farmbench/engine/water-rights.ts#withFieldSetbacks`. Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/variable-irrigation.ts`, `src/farmbench/tools/registry/water-operations.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

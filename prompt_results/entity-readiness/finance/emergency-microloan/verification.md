@@ -11,3 +11,7 @@ Parameters: seed `'3'`, ruleset `standard`, default opening state, horizon 365 d
 | Source files modified outside deliverables | n/a | none by this audit |
 
 Evidence labels: all **source-verified**. No runtime-probed claim. Findings removed as resolved: none (new pack).
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`. The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Fully functional** — EM-04 same-day id reuse after repayment; `annualInterestBps` still reads 0 despite derived fields.

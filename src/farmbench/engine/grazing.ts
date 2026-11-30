@@ -462,12 +462,13 @@ export function winterRationForHousing(input: {
   readonly cropYearDay: number;
   readonly tMinC: number;
   readonly silageQuality?: number;
+  readonly waterHeated?: boolean;
 }): WinterRation {
   if (!Number.isFinite(input.tMinC)) {
     throw new RangeError('minimum temperature must be finite');
   }
   const winterActive = !isPastureGrowingSeason(input.cropYearDay);
-  const heated = input.housing === 'confined';
+  const heated = input.waterHeated ?? input.housing === 'confined';
   const frozenWaterFraction = waterFreezeFraction(input.tMinC, heated);
   const ruminant = ['beef_cow_calf', 'dairy_cow', 'sheep', 'feedlot'].includes(
     input.speciesId,

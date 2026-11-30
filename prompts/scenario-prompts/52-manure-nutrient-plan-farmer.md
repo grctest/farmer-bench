@@ -73,3 +73,10 @@ Keep scope focused on agentic farming operations and system functionality — th
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/agent-readiness-v6/manure-nutrient-plan-farmer/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/manure-management.ts#MmpCadenceStatus`.
+Changed files: `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/tools/registry/manure.ts`.
+Resolved since audit: MF-04 - overflow fines no longer re-charge each night (`manureOverflowMarks` episode markers); MF-06 - the MMP AU threshold is reachable via `manureStorageAnimalUnits`; MF-07 - `applyFinishedCompost` routes through `applySoilAmendment`.
+Still open (Medium): MF-01 status advertises unconfigured cadence while Night enforces it; MF-03 generic filing fallback accepts caller penalty rate/cap.

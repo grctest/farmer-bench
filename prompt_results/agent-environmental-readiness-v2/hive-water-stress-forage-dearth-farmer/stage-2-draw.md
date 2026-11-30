@@ -20,3 +20,7 @@
 ## How to fix
 
 - Optionally scale the draw by heat for the hot-dry lens, keeping `COLONY_WATER_L_PER_TICK` as the baseline.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: consumeColonyWater (:118) debits the documented litres from persisted state.

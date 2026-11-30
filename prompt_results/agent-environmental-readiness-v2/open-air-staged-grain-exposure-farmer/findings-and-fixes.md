@@ -1,44 +1,44 @@
-# Findings and fixes — open-air staged-grain exposure farmer
+# Findings and fixes — open-air-staged-grain-exposure-farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Source-first v2 re-audit against the **current** tree. Labels: **[source-verified]** = direct current-source read; **[runtime-probed]** = Node 26 type-stripping probe on current source; **[committed-artifact]** = checked-in reference/runner config. No live provider; no source, `lat.md/`, prompt or golden changes. Every suspected gap was re-checked; items that no longer reproduce are in "Now resolved".
+Renewed against current `src/` on 2026-11-30; the existing result folder was read for historical leads only. Evidence labels: **source-verified** (direct current-source reads), **committed-artifact** (checked-in runner/lens/baseline config). No live model provider, no full test suite and no `bun test` were run this pass; source-verified and committed-artifact claims only. Prior runtime probes were not repeated.
 
-## Summary table
+## Still open (3)
 
-| ID | Severity | Finding | Status | Stages |
-|---|---|---|---|---|
-| G-01 | High | Uncovered/vermin multipliers are dead constants; ledger calls helper with defaults | OPEN | 2,4 |
-| G-02 | Medium-High | No persisted staged-lot cover/hours state or covering tool | OPEN | 1,2,5 |
-| G-03 | Medium | No published fixed-seed counterfactual for this lens | OPEN | 5 |
-| G-04 | Low | Wet-bin spoilage uses flat 24 h rather than hours since binning | OPEN | 3 |
+### High — Cover/vermin multipliers have no staged-lot state to read [source-verified]
+openAirExposureLossBu (:232) applies OPEN_AIR_UNCOVERED_MULTIPLIER (:190) and OPEN_AIR_VERMIN_MULTIPLIER (:192), but no persisted staged-lot cover/vermin field or covering tool exists, so the multipliers are computed from constants rather than from a state the agent can change — the exposure decision cannot be acted on.
 
-## G-01 — High — Dead exposure multipliers (OPEN)
+**Fix:** Add a persisted cover flag on staged lots with an exposed covering/uncovering tool, and have openAirExposureLossBu read that flag (with an ignoredArgs caller label) before applying the multipliers.
 
-- **Evidence [source-verified]:** constants at `drying.ts:190,192`; the only Night call passes four arguments (`drying.ts:323-328`), so `coverMultiplier`/`verminMultiplier` default to 1. No other caller supplies them.
-- **Evidence [runtime-probed]:** 10,000 bu → 10 bu default vs 21 bu with (1.5, 1.4); `grainNightShrinkLoss` returned 10 bu.
-- **Fix:** carry cover/vermin state into `GrainNightShrinkInput` and pass both multipliers into `openAirExposureLossBu`.
+**Positive regression:** A covered staged lot takes only the baseline loss while an uncovered lot takes the 1.5x/1.4x loss at the same seed.
 
-## G-02 — Medium-High — No staged state (OPEN)
+**Negative regression:** A forged cover label without a tool call is ignored; promptly binned grain takes no staged exposure.
 
-- **Evidence [source-verified]:** `stagedOutdoor` is derived from storage linkage (`market-system.ts:400-404`); `InventoryLotState` has no staging/cover fields (`state/storage-state.ts`); no staging tool in `tools/registry/`.
-- **Fix:** add `stagedOutdoorSinceDay`/`stagedCover`, stamp at harvest, publish in storage read, and add a covering action.
+### High — No staged-lot cover state or covering tool [source-verified]
+The harvest/staged readout does not carry a cover state and the public tool surface offers no covering action, so the agent cannot observe or control the condition the exposure multiplier is meant to price.
 
-## G-03 — Medium — No counterfactual (OPEN)
+**Fix:** Publish staged-lot cover and hours in the readout and expose a covering tool with a bounded cost and idempotent state write.
 
-- **Evidence [source-verified]/[committed-artifact]:** no matching id among 134 lens ids (`lifecycle-drivers-environmental.ts:1769-1770`).
-- **Fix:** staged-vs-covered/quick-bin seed-1 lens with NAV assertion.
+**Positive regression:** After covering, the readout shows the covered state and next night's loss drops.
 
-## G-04 — Low — Flat wet-bin hours (OPEN)
+**Negative regression:** Covering already-covered lot is a no-op; no cost is charged on a failed cover.
 
-- **Evidence [source-verified]:** `drying.ts:336` uses one day; readout uses 24 h (`:951`).
-- **Fix:** persist `binnedAtTick` and use elapsed hours.
+### Low — No paired covered/promptly-binned counterfactual lens [source-verified]
+No open-air-staged-grain-exposure-farmer lens exists in the runner drivers/baseline artifact, so the bushel advantage of covering and prompt binning is unproven.
 
-## Now resolved (verified in current source)
+**Fix:** Add a paired cropLens comparing uncovered overnight staging against covered/promptly-binned staging at the same seed, asserting bushel and NAV delta.
 
-- **"Exposure multiplier that never reaches the shrink ledger is a finding"** — this suspicion **does** reproduce and is carried as G-01 (not resolved).
-- **"Wet-bin spoilage applies per hour"** — resolved: `wetBinSpoilageBu` is hourly and shared by readout and Night (`drying.ts:202-229,332-343,948-959`).
-- **"Night writer posts the loss once and regrades"** — resolved (`market-system.ts:419-469`).
-- **"Storage readout exposes moisture/hours"** — resolved for stored lots (`observe-views-slices.ts:157-196`); the staged-specific gap is G-02.
+**Positive regression:** The covered arm loses fewer bushels and nets more.
 
-## Recommended fix order
+**Negative regression:** The uncovered arm takes the Night loss once; lens id drift fails loudly.
 
-1. G-01 + G-02 (price and expose cover), 2. G-03 (counterfactual), 3. G-04 (hourly precision).
+## Resolved since the prior audit
+
+- **Flat wet-bin hours / one-time Night posting / stored-lot readouts — RESOLVED.** drying.ts#WET_BIN_SPOILAGE_RATE_PER_HOUR (:273) and #grainNightShrinkLoss (:376) apply hourly spoilage; market-system.ts:445 posts it once; stored-lot readouts are live. **[source-verified]**
+
+## Evidence chain / working mechanics (not findings)
+
+- drying.ts#openAirExposureLossBu (:232), #OPEN_AIR_UNCOVERED_MULTIPLIER=1.5 (:190), #OPEN_AIR_VERMIN_MULTIPLIER=1.4 (:192), #WET_BIN_SPOILAGE_RATE_PER_HOUR=0.001 (:273), #grainNightShrinkLoss (:376) **[source-verified]**
+- drying.ts#openAirSpoilageBu/#openAirLossBu aliases (:419-421); market-system.ts:445 **[source-verified]**
+- finance-system.ts#INVENTORY_CARRY_RATE_PER_DAY (:65); lender.ts#recordWarehouseReceipt (:159) **[source-verified]**
+- scoring.ts#computeNav **[source-verified]**
+

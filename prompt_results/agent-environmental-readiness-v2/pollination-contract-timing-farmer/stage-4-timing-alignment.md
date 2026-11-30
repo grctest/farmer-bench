@@ -13,3 +13,7 @@ No open finding. Flowering stage is genuinely consulted; an agent can see the ov
 ## How to fix
 
 No fix required (F38-03 makes the offer identity, not the alignment logic, the weak point).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: `stageForGdd` consulted; overlap counted. Works. Governing symbols re-verified in `src/`: `stageForStandGdd`, `normalizeCalibratedSpeciesId`, `driftExposureForPlacement`. Leading caveat: [Medium] contract acceptance relocates hives for free and offer IDs embed mutable GDD-derived days.

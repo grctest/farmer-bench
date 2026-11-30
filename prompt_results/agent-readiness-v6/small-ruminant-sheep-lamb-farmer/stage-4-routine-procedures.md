@@ -26,3 +26,7 @@ Direct `dehorn/castrate/tag_id/hoof_trim/dental` via `manage_livestock` and herd
 - **Ledger / NAV:** procedure cost debited once.
 - **Source symbols:** `engine/routine-husbandry.ts#routineOperatorSkill/#applyRoutineProcedure/#ROUTINE_PROCEDURES`; `engine/herd-work.ts#runHoofTrimSession/#advanceHerdWorkNight`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

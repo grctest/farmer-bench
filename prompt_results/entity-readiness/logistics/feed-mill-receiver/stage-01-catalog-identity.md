@@ -12,3 +12,7 @@
 **Trace:** receiving catalog → `BUYER_RECEIVING_CAPACITY_BU` → `receivingCapacityBu` → booking gate + matrix. No tool argument can set capacity.
 
 **Findings:** [L-01](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — L-01 provisional 6,000 bu/day feed_mill band**. Current authority/authorities: `catalog/data/grain-handling/receiving.json feed_mill band`, `tools/registry/logistics.ts#BUYER_RECEIVING_CAPACITY_BU`. No dispatcher probe, live provider, `bun test` or full suite was run.

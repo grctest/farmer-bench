@@ -32,3 +32,7 @@ See M4, H2.
 ## Evidence
 
 `[source-verified]` + `[runtime-probed]`.
+
+## Renewal (current source)
+
+Stage is fully functional: `waterFreezeFraction` (`livestock-reserves.ts:100-110`) is deterministic and heated-aware, consumed by settlement (`livestock-tick.ts:287,879`), and `paddockWaterShare` (`grazing.ts:408`) applies the freeze factor. No current-source finding at the physics level.

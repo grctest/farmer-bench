@@ -17,3 +17,7 @@
 ## Complete trace
 
 Service intervals, parts/downtime, grounded machines, cold starts and Night service are wired through `machinery-system.ts#createMachinerySystem`; `axleLimitLb` current owner is `calibrated-livestock.ts:499`. No source-verified finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`, `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`. Historical stage analysis above is retained; no runtime probe was run.

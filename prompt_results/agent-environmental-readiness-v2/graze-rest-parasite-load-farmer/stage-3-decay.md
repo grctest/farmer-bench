@@ -12,3 +12,7 @@ Rest days lower the load through two live decay helpers; a long rest reaches a v
 ## Verdict
 
 **Works, with a nuance.** Exponential grazing decay is floored at 0 but only asymptotically approaches it for finite rest; the housing helper reaches 0 linearly. Both are visible in readouts. The floor itself is not published as a named constant or observation field (minor finding G-F3).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: PARASITE_DECAY_PER_REST_DAY (:92) decays load; floor/days-to-clean unpublished (Low). Open lens-level caveats: Low Decay floor and days-to-clean unpublished (see findings-and-fixes.md).

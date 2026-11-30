@@ -61,3 +61,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Write results to `prompt_results/agent-readiness-v6/feedlot-finishing-farmer/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`.
+Changed files: `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
+Resolved since audit: Wave-1 feeder defaults resolved (`buyLivestock` stamps a valid purchase age; `FEEDLOT_PURCHASE_WEIGHT_KG=380`); one authoritative `livestockSaleGate` and `removeHeadAndValue` cap write-downs at book value.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (High) F103-01 - `breedable('feedlot')==='cow'` and `breedingSpeciesForHerd('feedlot')==='cow'`, so a finishing herd can calve and pay a weaned-calf premium; no `FEEDLOT_NOT_BREEDABLE` guard.

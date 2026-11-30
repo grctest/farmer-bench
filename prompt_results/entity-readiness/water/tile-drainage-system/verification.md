@@ -49,3 +49,9 @@ The docs describe drainage as a durable physical grid sharing gates with irrigat
 - `committed-artifact`: root `README.md`/`CHANGELOG.md` whole-farm baseline; git history of prior packs.
 - `historical`: prior finding IDs and the prompt's stale helper-liveness premises.
 - `runtime-probed`: **none**. No operator authorization for a fixed-seed dispatcher run, `bun test`, the full check chain or a model provider. Source arithmetic establishes mechanics, impossibilities and non-destructive rejection structure; it does not establish dispatcher success or per-entity profitability.
+
+## Renewal verification
+
+Renewal date 2026-11-30. Verified by direct `grep`/read of current `src/farmbench/**` for the exact symbols cited in the prompt "Current implementation notes (post-remediation)" and in the stage renewal paragraphs; the `lat.md/` implementation map was used only for orientation. No live model provider, dispatcher probe, `bun test`, check chain or full test suite was run, so nothing here is runtime-probed. Prior artifacts remain labelled committed-artifact/historical.
+
+Exact source reads used (direct `src/farmbench/**` reads, this renewal): `catalog/water.ts#selectWaterSource`, `tools/registry/water.ts#buy_water_right`, `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`, `water-rights.ts#checkIrrigationFeasibility / #pipeBurstIrrigationGate`, `community.ts#waterSetbackGate`.

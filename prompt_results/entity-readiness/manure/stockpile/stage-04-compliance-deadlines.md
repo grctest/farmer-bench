@@ -12,3 +12,7 @@
 **Trace:** spread order → setback/winter gate → soil state → ledger; a missed deadline yields a specific dated notice + tool, not a silent report.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `manure-management.ts#mmpCadenceStatus`, `manureManagementStatus`, `MMP_RECORD_RETENTION_YEARS`. No dispatcher probe, live provider, `bun test` or full suite was run.

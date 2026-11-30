@@ -53,11 +53,18 @@ export const EVENT_MAGNITUDES: Readonly<
 
 // @lat: [[events-markets#Markets and risks#Event magnitude and breadth]]
 /** Severity fallback when an event has no explicit magnitude band. */
-export function eventMagnitude(eventId: string, severity: string): number {
+export function eventMagnitude(
+  eventId: string,
+  severity: string,
+  rawSeverity?: number,
+): number {
   const band = EVENT_MAGNITUDES[eventId];
   const magnitude =
     band !== undefined
-      ? (band.low + band.high) / 2
+      ? rawSeverity !== undefined && Number.isFinite(rawSeverity)
+        ? band.low +
+          (band.high - band.low) * Math.max(0, Math.min(1, rawSeverity))
+        : (band.low + band.high) / 2
       : severity === 'high'
         ? 1
         : severity === 'medium'
@@ -163,7 +170,11 @@ export function summarizeEventBreadth(
 ): readonly EventSummaryRow[] {
   return events.map((event) => {
     const stage = eventStage(event, currentTick);
-    const magnitude = eventMagnitude(event.eventId, event.severity);
+    const magnitude = eventMagnitude(
+      event.eventId,
+      event.severity,
+      event.rawSeverity,
+    );
     return {
       id: event.id,
       eventId: event.eventId,

@@ -26,3 +26,7 @@ Mitigated drift and timely donations restore standing through live `respond_to_c
 - **Ledger / NAV:** mitigation posts once; no NAV mint because cash is debited and standing only affects quality buckets.
 - **Source symbols:** `registry/community.ts#respond_to_complaint:1516`, `community.ts#adjustNeighbourStanding:461`, `community.ts#mirrorNeighbourStanding` (registry:102).
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `neighbourSaleBlock`, `driftComplaintRisk`, `recordNeighbourComplaint`, `resolveDonationLot`, `deliver_to_coop`. Historical stage analysis above is retained.

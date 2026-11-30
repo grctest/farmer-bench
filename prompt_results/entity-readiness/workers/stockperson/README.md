@@ -1,6 +1,6 @@
-# Stockperson — agentic readiness audit (index)
+# Stockperson — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Core gap now: Medium — Medium — `stockperson` is absent from `SPECIALTY_FOR_OPERATION`; binding runs through `SPECIALTY_TASK_REQUIREMENTS`/`SPECIALTY_FOR_CARE_TASK`.
 
 - **Technical support:** Partially functional — care/chore specialty gating, standing duties and night-work exposure are live; work-order wording and diagnostic persistence remain.
 - **Economic result:** Not established — source-only; no fixed-seed 365-day run.
@@ -40,3 +40,24 @@ All material claims are **source-verified** against current `src/` unless the ro
 - Prior 'stockperson unbound to any operation' claim — partially fixed: `SPECIALTY_TASK_REQUIREMENTS` and `SPECIALTY_FOR_CARE_TASK` now gate chores/care tasks. _[source-verified]_
 - Prior blanket Night-recovery blocker — fixed for ordinary hands. _[source-verified]_
 - Disposal clearance and onboarding ramp now surface in crew observation. _[source-verified]_
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Medium — Medium — `stockperson` is absent from `SPECIALTY_FOR_OPERATION`; binding runs through `SPECIALTY_TASK_REQUIREMENTS`/`SPECIALTY_FOR_CARE_TASK`.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `SP-01` — Medium — Medium — `stockperson` is absent from `SPECIALTY_FOR_OPERATION`; binding runs through `SPECIALTY_TASK_REQUIREMENTS`/`SPECIALTY_FOR_CARE_TASK` (now impl
+- `SP-02` — Medium — Medium — BCS/FEC/quarantine/movement diagnostics are partly herd-view values rather than distinct persisted diagnostic records.
+- `SP-03` — Medium — Medium — Night −12 recovery now applies to ordinary day hands; skipped for overtime, injured and night-exposed hands.
+- `SP-04` — Medium — Medium — Night accrues wages only; penalty/premium quoted, injury comp claims posted.
+- `SP-05` — High — High — No authorized fixed-seed 365-day run; full-season technical support and profitability not runtime-probed.
+- `SP-SEAM` — Low — Low — Specialty persists on `workerSeams[].specialty`, not `WorkerState`.
+
+Resolved since the prior audit:
+
+- Per-role wage bands / overtime / Night recovery / standing — **Re-verified fixed:** `ROLE_WAGE_BAND` (`labour-management.ts:139-145`), `orderHours=0` at Night (`labor-system.ts:876-893`), `MAX_SPEND_AUTHORITY_CENTS` (`workforce.ts:839`), `regulatorStandingView` (`reputation.ts:434`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

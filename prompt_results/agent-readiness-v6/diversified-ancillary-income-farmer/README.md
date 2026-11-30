@@ -1,4 +1,6 @@
 # Diversified / ancillary-income farmer — agent readiness v6 (re-run)
+**Overall verdict: Partially functional. Diversified enterprises settle and the power-export alias is verified; retirement liabilities and digestate income timing remain open. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 **Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (`265dcc16`, re-run `b22a8a34`) retained only as **historical** leads. Every claimed gap was re-verified by direct reads; no open gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
 
@@ -47,3 +49,9 @@ Non-traditional revenue only — agritourism, field-to-energy, biogas/digestate,
 - Power-export canonical alias behavior (`settle_power_export` alias of `sell_power_export`) re-verified; no duplicate settlement risk. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 2 open findings — F18-01/F18-02 Medium. No full closure; `DIGESTATE_HANDLING_COST_CENTS_PER_KG` now posts a matching cost (partial improvement), power-export alias re-verified as a non-finding.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

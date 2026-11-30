@@ -16,3 +16,7 @@ Qualified cutters bind to work orders by skill factor; a generic standing-duty s
 **Trace:** schedule → work order → scheduler binds qualified worker → completion stamps `workerSkillFactor` on the cut lot and posts labour. No caller label can bind an unqualified cutter; fatigue/skill are state-derived.
 
 **Verdict: supported, with SL-05 carried.** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `applyFlowerHarvestCompletion` (Flower cut labour line), `setStandingDuty`, `handHarvestLabourRequirementForCrop`, `workerSkillFactor`. Historical stage analysis above is retained.

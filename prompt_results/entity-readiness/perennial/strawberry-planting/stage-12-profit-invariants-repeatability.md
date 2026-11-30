@@ -10,3 +10,7 @@ Verdict: **Partially functional (economics not verifiable source-only)**. Person
 | single-seed profit | provisional band — no calibrated source | not re-probed | Not verifiable |
 
 **Trace/analysis:** a second year preserves block age, care stamps and bounded history. The provisional flag follows the lot into sale results (`:637-642`), so no scorecard can honestly present the band as calibrated profit (ST-01). Technical repeatability is source-supported; economic viability cannot be claimed because the only in-year band is explicitly unverified. No dispatcher run was performed.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **profit invariants repeatability**, the current source is partially functional: `engine/perennial-blocks.ts#createBlock/#harvestBlock/#removeBlock/#perennialBlockView`, `engine/crop-valuation.ts#perennialStandValueCents` -> `engine/scoring.ts#computeNav`, `engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS/#stageForStandGdd`, `engine/water-rights.ts#FROST_CROP_HARDINESS_C`, `engine/water-operations.ts#frostHarvestGateForField`, `tools/registry/perennial-blocks.ts#get_perennial_profiles/#get_perennial_status`. The open item on this stage is ST-01 (Provisional yield/price is a marker with no settlement haircut) CH-06 family (NAV stand basis does not match `removeBlock` salvage). No runtime provider or full test suite was run.

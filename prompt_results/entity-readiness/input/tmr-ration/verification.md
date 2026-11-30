@@ -36,3 +36,7 @@ All rows re-derived from current `src/` during this re-run (2026-11-28). No runt
 - No TMR-attributable profitability claimed for any seed.
 - No claim that an incomplete ration is hard-refused (it is priced).
 - No claim that milk fat/protein respond to ration (only volume does).
+
+## Renewal verification
+
+Renewed 2026-11-30 from direct source reads only: `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-growth.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/scoring.ts`. Exact symbol/caller checks are listed in `findings-and-fixes.md`; 1 prior finding(s) resolved, 4 remain open. No live model provider, `bun test`, full check chain, or fixed-seed dispatcher run was performed; prior result folders were used as historical leads only.

@@ -1,29 +1,34 @@
-# Findings and fixes — breeding and genetics farmer (current-source re-run, 2026-11-29)
+# Findings and fixes — breeding and genetics farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived by direct reads of current source at commit `b170effb`. Each prior gap was reopened against its current symbol; prior text is retained only as **historical** leads. No fix was applied and no regression executed. Material claims are **source-verified** or **committed-artifact**; runtime is **not re-probed**.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| BG-16 | Low | 1,4 | `advancedReproductionAlerts` emits timed-AI due/overdue events without `enablingTool`, so the resolving tool is not named. | `src/farmbench/engine/advanced-reproduction.ts#advancedReproductionAlerts:431-457` (return shape `:431-436`, push at `:448-453`) | source-verified | Add `enablingTool:'manage_livestock'` plus an `action=breed method=ai`/`transfer_embryo` hint to each alert, validated by `validateRegisteredToolReference`. | An overdue protocol alert names the tool that resolves it. | The alert still carries only id/kind/message/severity (current behavior). |
+**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
 
-## Re-statused prior findings
+## Still open in current source
 
-- **BG-14 — RESOLVED (source-verified + committed-artifact).** The prior High "no dedicated genetics NAV bucket / no counterfactual lane in `V6_PERSONA_LENSES`" no longer reproduces in its lane sub-claim. `src/farmbench/validity/persona-lanes.ts:41,56` declares `v6-genetics-index-selection-farmer`; `runner/lifecycle-drivers-environmental.ts:1746` spreads it into `V6_PERSONA_LENSES`; `runner/scenario-library.ts:847-853` runs it; `lat.md/v6-remediation.md:19-23` documents it. Caveat (not a finding): the lane is `proxy:true`, injects a fixed-value `CF-PERSONA-LOT`, runs only `end_phase`, and is 90 days (`persona-lanes.ts:20,131,146`); it does not settle an EPD premium. A partial sale-value path remains via `geneticsBookValueAdjustment`, but `scoreFarmRun` reads no EPD/inbreeding field.
-- **BG-16 — STILL OPEN (source-verified).** Alert objects still carry only `id`/`kind`/`message`/`severity`; no `enablingTool` field.
-- **BG-17 — RESOLVED (re-verified).** `sellLivestock` exists; prior 'absent' status is historical.
-- **BG-07/15 — CLOSED (re-verified).** Donor stamp and hypothetical-candidate boundary are live.
+### BG-16 — Low — `advancedReproductionAlerts` emits timed-AI due/overdue events without `enablingTool`, so the resolving tool is not named
 
-## Now-fixed / re-verified items
+**Finding (source-verified).** `advancedReproductionAlerts` emits timed-AI due/overdue events without `enablingTool`, so the resolving tool is not named. Applies to stage(s) 1,4.
 
-- **BG-17 — RESOLVED (source-verified).** `sellLivestock` is present in `tools/livestock/registry-livestock.ts` as a private handler; the correct public surface is `manageLivestock`/`sellLivestockProduct` (`tools/livestock/registry-livestock-sales.ts`).
-- **BG-07 — FIXED (source-verified).** `donorGeneticsStamp` (`engine/advanced-reproduction.ts:289`) stamps donor EPDs/inbreeding on embryo-transfer pregnancies and is called at `:358`.
-- **BG-15 — FIXED (source-verified).** `ledgerBreedingCandidates` (`engine/livestock-genetics.ts:553`) is hypothetical-only; caller candidate overrides never mutate breeding state.
+**Fix.** Add `enablingTool:'manage_livestock'` plus an `action=breed method=ai`/`transfer_embryo` hint to each alert, validated by `validateRegisteredToolReference`.
 
-## Severity counts
+**Positive regression scenario (proposed).** An overdue protocol alert names the tool that resolves it.
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low | 1 |
+**Negative regression scenario (proposed).** The alert still carries only id/kind/message/severity (current behavior).
+
+## Resolved since the prior audit
+
+These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+
+- **BG-14 — no genetics lane (High) — resolved (source-verified).** Closed by: validity/persona-lanes.ts:41,56 declares v6-genetics-index-selection-farmer; spread at runner/lifecycle-drivers-environmental.ts:1746.
+- **BG-17 — correct public sale surface — resolved (source-verified).** Closed by: tools/livestock/registry-livestock-sales.ts#sellLivestockProduct (public surface; sellLivestock is private).
+- **BG-07 — donor genetics stamp — resolved (source-verified).** Closed by: engine/advanced-reproduction.ts#donorGeneticsStamp (:289, called :358).
+- **BG-15 — hypothetical breeding candidates — resolved (source-verified).** Closed by: engine/livestock-genetics.ts#ledgerBreedingCandidates (:553) hypothetical-only.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`. Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.

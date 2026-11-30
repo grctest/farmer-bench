@@ -1,5 +1,13 @@
 # NPC-competitor benchmark farmer — agent-readiness v6 audit (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** NPC capacity contention now applied live (F109-01 resolved); two DAILY_RETURN_BPS tables can drift (F109-02). **Still open:** F109-02 Medium. **Resolved since prior audit:** F109-01 (newly resolved), live tick, elevator-slot contention, relative rank out of score.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** The live engine opens and ticks a deterministic competitor arena once per day, elevator-slot contention really shrinks the agent's delivery capacity with a documented alternative, and relative rank is kept out of the official score. Two gaps remain: NPC contractor-capacity contention is reported but not consumed by any live hiring/scheduling gate (F109-01), and the live engine and the validity/evidence arena use divergent return tables so published standing can drift from the run state (F109-02). **Technical support:** partial (1 High, 1 Medium). **Economic viability:** **Not verifiable** — no authorized fixed-seed arena run.

@@ -16,7 +16,10 @@ import {
 } from '../machinery.ts';
 import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
-import { onboardingPhaseForDay } from '../task-assignments.ts';
+import {
+  onboardingPhaseForDay,
+  VAGUE_HOURS_MULTIPLIER,
+} from '../task-assignments.ts';
 import { overheadReserveHours } from '../upkeep.ts';
 import {
   ownerCapacityMultiplier,
@@ -206,8 +209,19 @@ export function capacityResourcesForState(
       1 / onboardingHoursFactorForWorker(worker, onboardingPhase, state.clock),
     0,
   );
+  const todayAudits = (state.instructionAudits ?? []).filter(
+    (audit) =>
+      audit.issuedYearIndex === state.clock.yearIndex &&
+      audit.issuedDay === state.clock.day,
+  );
+  const vagueShare =
+    todayAudits.length === 0
+      ? 0
+      : todayAudits.filter((audit) => audit.vagueFlag === true).length /
+        todayAudits.length;
+  const clarityFactor = 1 / (1 + vagueShare * (VAGUE_HOURS_MULTIPLIER - 1));
   const effectiveCrewHoursFactor =
-    employed === 0 ? 1 : effectiveWorkerCrew / employed;
+    (employed === 0 ? 1 : effectiveWorkerCrew / employed) * clarityFactor;
   const serviceable = state.machinery.machines.filter(
     (machine) =>
       (catalog === undefined || !isYardOnlyMachine(machine, catalog)) &&

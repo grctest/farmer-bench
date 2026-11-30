@@ -1,6 +1,9 @@
 # Entity-readiness re-run — Home place 40
+## Renewal verdict (current source, 2026-11-30)
 
-**Overall verdict: Partially functional.** Entity: `home_place_40` — 40 acres, soil B, features home_yard/shed/hopper, starting lease at 22,500¢/acre. Technical support and economic viability are reported separately below.
+**Overall: Partially functional.** Core gap: L-01 — Module-private constants are cited as public symbols [Low]; L-02 — Land-rights quotes are advisory read values, not settlement [Medium]; L-03 — Parcel-attributable profit is not established [Low]; L-04 — Harvest writes per-zone history inline but does not refresh field.zoneHistories [Medium]; L-05 — Three documented history helpers have no production caller [Low]; L-06 — No invariant rejects out-of-order or duplicate crop-history rows [Medium]; +1 more
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Evidence and persona
 

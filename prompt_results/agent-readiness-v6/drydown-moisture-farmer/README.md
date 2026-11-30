@@ -45,3 +45,10 @@ Seven stages of prompt 31 §3. Bin capital, elevator choice, contracts and proce
 - No prior V31 finding was resolved. **V31-04 is a new Low**: `targetMoisturePct`, `availableHours` and `maxMoisturePct` are read by `storage.ts#dryBatch:624-642`/`#estimateStorage:1321-1325` but absent from both schema vocabulary files, so the closed validation schema rejects them; engine-derived targets apply. All three prior findings remain open at Low.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** Low 4 open finding(s). No prior finding was resolved in this re-run. No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

@@ -39,3 +39,11 @@ Buy/read tools provider-visible with complete schemas; catalog-derived id/price 
 | 5 | [stage-05-settlement-recurrence.md](stage-05-settlement-recurrence.md) | PASS |
 
 Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** Duplicate-install gap (MD-01/YM-02) remains open; economics not runtime-probed.
+- **Resolved since prior audit:** 1 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 1 finding group(s): MD-01/YM-02.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

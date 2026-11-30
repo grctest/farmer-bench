@@ -14,3 +14,7 @@ Verdict **Partially functional** (tiled fields only). Evidence **source-verified
 **Complete trace**: `register_infrastructure_asset {fieldId}` and `get_drainage_status` expose the seam → service factor derives from persisted condition/failure via `infrastructureKindFactor` and `drainageAssetServiceFactor` (204-217) → every inventory mutation calls `applyInfrastructureServiceDerates`, but only fields with a `drainage` record receive `assetServiceFactor` → tile drainage consumes that factor → invariants bound drainage state → status tool publishes `serviceFactor`/`serviceAvailable`; drainage status publishes tiled coefficients → no cash/NAV posting for this service itself. The power bucket `extendedSystems.power.availabilityFactor` has no producer and is not credited.
 
 **Finding**: CUL-07 (Medium) — no persisted consequence for an untiled field.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `infrastructure-service.ts#fieldInfrastructureServiceFactor`, `applyInfrastructureServiceDerates`. No dispatcher probe, live provider, `bun test` or full suite was run.

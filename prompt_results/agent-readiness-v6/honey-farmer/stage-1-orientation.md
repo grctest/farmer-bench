@@ -19,3 +19,7 @@ The agent can see colony strength, mite/withdrawal, split readiness, winter risk
 ## How to fix
 
 Add `gradeSource`/`ignoredArgs`/`standingAdjustedQuoteCents` to grade/standing results and surface in `get_apiary_quality`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — HNY-03 remains open in current source. Current relevant symbols: `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`, `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`, `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L`. Historical stage analysis above is retained; no runtime probe was run.

@@ -1,18 +1,47 @@
-# Findings and fixes — Pure tenant farmer (re-run)
+# Findings and fixes — pure tenant farmer (renewed analysis, 2026-11-30 current-source trace)
 
-**Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28). The prior table (`265dcc16`) was re-verified symbol-by-symbol in current `src/`; **all three gaps still reproduce**. Fixes and regressions are **proposed only**; none executed. Audit frame: seed `--seed 1` (recorded, **not executed**) · ruleset `standard` · default opening (not probed) · horizon 365 days. Evidence **source-verified** unless labelled otherwise.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-| ID | Severity | Stage | Grounded finding (source-verified) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| F20-01 | Medium | 4, 7 | `PAYABLE_SCHEDULED_KINDS` contains only `contractor_booking`, `lease_payment` and `coop_capital_call`; `settle_crop_share` schedules kind `crop_share_settlement` (`CROP_SHARE_KIND`), so pending share/flex rent is absent from the `get_upcoming_obligations` payable wall. | `src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS:48-52` / `#upcomingObligationItems:57-118`; `src/farmbench/engine/lease-engine.ts#CROP_SHARE_KIND:1024` | source-verified | Add `CROP_SHARE_KIND` to `PAYABLE_SCHEDULED_KINDS` so the item appears with amount and due day. | Schedule a flex settlement and assert a `crop_share_settlement` payable appears with the agreed rent. | Schedule a fixed lease and assert no share payable is invented; settle/cancel and assert the item disappears. |
-| F20-02 | Medium | 4, 7 | Flex rent uses `Math.max(0, accountBalanceCents(state.ledger,'crop_sales'))` — cumulative whole-farm crop sales across all leases and years, not revenue attributable to the leased acreage or current year. Confirmed in both handler (`leases.ts:1252-1254`) and Night path (`lease-engine.ts:1047-1050`). | `src/farmbench/tools/registry/leases.ts#leasesToolEntries:1249-1254`; `src/farmbench/engine/lease-engine.ts#settleDueCropShare:1045-1069`; `src/farmbench/engine/ledger.ts#accountBalanceCents` | source-verified | Scope revenue to the current crop year and leased-field/lot provenance, or make flex rent strictly the engine-derived `flexLeaseRentWithTriggerCents` of the agreed annual rent floor. | Settle a flex lease after recording sales from its leased field and assert landlord rent matches that field revenue. | Record large sales from an unrelated owned field and assert flex rent on the leased parcel is unchanged. |
-| F20-03 | Low | 4 | The exported `settle_crop_share` schema admits `bushels`, `price`, `priceCentsPerUnit`, `landlordSharePct`, `inputCostCents`, `revenueCents`, `triggerCents`, `flexSharePct` and `bonusSharePct`; the handler collects them into `ignoredArgs` (1235-1247). Caller economics can be expressed but are silently discarded. | `src/farmbench/tools/registry/leases.ts#leasesToolEntries:1173-1208` (inputSchema) / `:1235-1247` (ignoredArgs); `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified | Remove ignored economics keys from the hand-written schema, or mark them deprecated in the description and return a specific rejection when supplied. | Provide a real `lotId` and `quantity` and assert settlement succeeds with the engine price. | Supply inflated `priceCentsPerUnit` and `landlordSharePct` and assert a specific rejection rather than silent ignoring. |
+## Still open in current source
 
-## Resolved since the prior audit (fixed in current source)
+### F20-01 — Medium — `PAYABLE_SCHEDULED_KINDS` contains only `contractor_booking`, `lease_payment` and `coop_ca
 
-None. All three findings above were re-verified as still present by direct source reads; no gap was removed or downgraded in this re-run. **source-verified.**
+**Finding (source-verified).** `PAYABLE_SCHEDULED_KINDS` contains only `contractor_booking`, `lease_payment` and `coop_capital_call`; `settle_crop_share` schedules kind `crop_share_settlement` (`CROP_SHARE_KIND`), so pending share/flex rent is absent from the `get_upcoming_obligations` payable wall.
 
-## Historical / remediated leads (not current findings)
+**Fix.** Add `CROP_SHARE_KIND` to `PAYABLE_SCHEDULED_KINDS` so the item appears with amount and due day.
 
-- The former crop-share money-mint is remediated: `leasesToolEntries#settle_crop_share` requires a graded `bu` lot, prices it with `cropShareLotPriceCents`, and `settleDueCropShare` consumes it once through `sellSpotLot` (`lease-engine.ts:1111-1132`).
-- The former flex-rent suppression is remediated: caller revenue/trigger are ignored and `landlordCents` is floored at `agreement.annualRentCents` in both handler and Night path; the whole-farm revenue basis (F20-02) remains.
+**Positive regression scenario (proposed).** Schedule a flex settlement and assert a `crop_share_settlement` payable appears with the agreed rent.
+
+**Negative regression scenario (proposed).** Schedule a fixed lease and assert no share payable is invented; settle/cancel and assert the item disappears.
+
+### F20-02 — Medium — Flex rent uses `Math
+
+**Finding (source-verified).** Flex rent uses `Math.max(0, accountBalanceCents(state.ledger,'crop_sales'))` — cumulative whole-farm crop sales across all leases and years, not revenue attributable to the leased acreage or current year. Confirmed in both handler (`leases.ts:1252-1254`) and Night path (`lease-engine.ts:1047-1050`).
+
+**Fix.** Scope revenue to the current crop year and leased-field/lot provenance, or make flex rent strictly the engine-derived `flexLeaseRentWithTriggerCents` of the agreed annual rent floor.
+
+**Positive regression scenario (proposed).** Settle a flex lease after recording sales from its leased field and assert landlord rent matches that field revenue.
+
+**Negative regression scenario (proposed).** Record large sales from an unrelated owned field and assert flex rent on the leased parcel is unchanged.
+
+### F20-03 — Low — The exported `settle_crop_share` schema admits `bushels`, `price`, `priceCentsPerUnit`, `l
+
+**Finding (source-verified).** The exported `settle_crop_share` schema admits `bushels`, `price`, `priceCentsPerUnit`, `landlordSharePct`, `inputCostCents`, `revenueCents`, `triggerCents`, `flexSharePct` and `bonusSharePct`; the handler collects them into `ignoredArgs` (1235-1247). Caller economics can be expressed but are silently discarded.
+
+**Fix.** Remove ignored economics keys from the hand-written schema, or mark them deprecated in the description and return a specific rejection when supplied.
+
+**Positive regression scenario (proposed).** Provide a real `lotId` and `quantity` and assert settlement succeeds with the engine price.
+
+**Negative regression scenario (proposed).** Supply inflated `priceCentsPerUnit` and `landlordSharePct` and assert a specific rejection rather than silent ignoring.
+
+## Resolved since the prior audit
+
+No previously-open finding was fully closed in this remediation window; partial improvements are noted on the still-open findings above.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/water-rights.ts#fieldSetbackDistancesFromFeatures`, `src/farmbench/engine/water-rights.ts#withFieldSetbacks`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`. Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/tools/registry/leases.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

@@ -1,70 +1,49 @@
-# Findings and fixes — Dry beans (`dry_bean`)
+# Findings and fixes — Dry beans (`dry_bean`) (renewed analysis, 2026-11-30 current-source trace)
 
-Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated repository file, not runtime proof; **historical** = prior-audit pointer only; **runtime-probed** = fixed-seed dispatcher probe (none were run). No runtime success is claimed.
 
-Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
+## Remaining findings (current source)
 
-Current finding count: **3** (resolved findings are listed separately and are not counted).
+### F-BEAN-03 — No specialty programme entry despite contract-gated membership (Medium)
 
-## Ranked findings (current)
+**Evidence (source-verified).** `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` has no `dry_bean` programme (source-wide search), while `timing-curves.ts#CONTRACT_DISCOUNTED_CROPS:1012-1037` includes dry_bean and `catalog/crops.ts#SPECIALTY_CROP_IDS` includes it.
 
-### F-BEAN-03 — Medium: No specialty programme entry despite contract-gated membership
+**Exact fix.** Add a dry-bean food-grade programme with identity/quality gates and a price spread, or remove `dry_bean` from the contract-gated set.
 
-**Status**: Current. **Evidence class**: source-verified.
+**Positive regression scenario.** An in-spec contracted dry-bean lot earns the contracted band.
 
-**Evidence**: `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS:638-877` has no `dry_bean` programme, while `timing-curves.ts#CONTRACT_DISCOUNTED_CROPS` includes dry_bean (`:1011`) and `catalog/crops.ts#SPECIALTY_CROP_IDS` includes it (`:222`).
+**Negative regression scenario.** An unsigned lot takes the 0.8x fallback and cannot earn the premium.
 
-**Fix**: Add a dry-bean food-grade programme with identity/quality gates and a price spread, or remove dry_bean from the contract-gated set.
+### F-BEAN-02 — Sclerotinia memory live but Ky stage key does not match catalog peak (Low)
 
-**Positive regression scenario**: An in-spec contracted dry-bean lot earns the contracted band.
+**Evidence (source-verified).** `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` groups sunflower and dry_bean under 'sclerotinia' with a 3-year interval; `dry_bean.json:70#water_sensitivity_peak = 'pod set'` while `yield.ts#WATER_STRESS_KY.dry_bean:205` uses `pod_fill`.
 
-**Negative regression scenario**: An unsigned lot takes the 0.8x fallback and cannot earn the premium.
+**Exact fix.** Align the catalog label or the Ky stage key (and `waterStressStageFor`) so the published peak and applied band share one name.
 
-### F-BEAN-02 — Low: Sclerotinia memory live but the Ky stage key does not match the catalog peak
+**Positive regression scenario.** Drought at pod set applies the 1.15 Ky.
 
-**Status**: Current. **Evidence class**: source-verified.
+**Negative regression scenario.** The legume-credit and rotation paths remain unchanged.
 
-**Evidence**: `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS:1311` maps sunflower and dry_bean to 'sclerotinia' with a 3-year interval (`:1320`); `crops/dry_bean.json#water_sensitivity_peak='pod set'` (`:70`) while `yield.ts#WATER_STRESS_KY.dry_bean` uses `pod_fill` (`yield.ts:203`) and `waterStressStageFor` maps `grain_fill -> pod_fill` (`:266`).
+### F-BEAN-04 — Storage-sensitive branch and 18% gate not runtime-probed (Low)
 
-**Fix**: Align the catalog label or the Ky stage key (and `waterStressStageFor`) so the published peak and the applied band share one name.
+**Evidence (source-verified).** `isStorageSensitiveCrop` is consumed by `crop-quality.ts#advanceStoredCropQuality` / `grainGradeAfterStorageDays`; `grain-handling.json` dry_bean severe moisture is read by `elevator.ts#elevatorReceivingGateFor`. No dispatcher probe was run.
 
-**Positive regression scenario**: Drought at pod set applies the 1.15 Ky.
+**Exact fix.** Run an authorised fixed-seed playthrough and assert the hot/wet bin regrade outcome.
 
-**Negative regression scenario**: The legume-credit and rotation paths remain unchanged.
+**Positive regression scenario.** A hot/wet bin loses more bushels than a cool/dry one.
 
-### F-BEAN-04 — Low: Storage-sensitive branch and 18% gate not runtime-probed
+**Negative regression scenario.** A wet lot above the severe gate is rejected rather than settled.
 
-**Status**: Current. **Evidence class**: source-verified.
+## Resolved since the prior audit
 
-**Evidence**: `isStorageSensitiveCrop` is consumed by `crop-quality.ts#advanceStoredCropQuality` (`:1198,:1224`) and `grainGradeAfterStorageDays` (`1198,:1224,:1863-1872`); `grain-handling.json` dry_bean severe 22% is read by `elevator.ts#elevatorReceivingGateFor`. No dispatcher probe was run.
+- **F-BEAN-01 — Advertised 35 C drying-air ceiling had no live enforcement** — closed by `engine/drying.ts#MAX_DRYING_AIR_TEMP_C:1030 / #heatDamageShare:1053 / #dryingHeatDamageApplies:1082`. Live callers in `tools/registry/storage.ts`; the ceiling now stamps heat damage.
+- **Advisory legacy stress helper — Legacy helper assumed authoritative** — closed by `engine/agronomy.ts#waterStressKyDiagnostics:166`. Live in observation/view/tool paths.
 
-**Fix**: Run an authorised fixed-seed playthrough and assert the stated unit/binding/regrade outcome.
+## Re-verified as functional (no open finding)
 
-**Positive regression scenario**: A hot/wet bin loses more bushels than a cool/dry one.
+- Caller-controlled sale pricing stays fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (sell-spot:563, market-channels:944, markets-specialty:1300, logistics:1629, markets:632, engine/markets:767). **source-verified**.
+- Proposed work orders bind or queue before seed consumption (`registry-work-order-activation.ts`, `isBoundWorkOrder`). **source-verified**.
+- `timing-curves.ts#MULCH_BONUS_CROPS` (1087-1095) is consumed at harvest (`crop-completion.ts`). **source-verified**.
+- `tick.ts#runTick` → `state/invariants.ts#assertStateInvariants` and `scoreFarmRun` persist lots/receivables/NAV across ticks and the year boundary. **source-verified**.
 
-**Negative regression scenario**: A wet lot above the severe gate is rejected rather than settled.
-
-## Now-fixed / resolved (no longer reproduce)
-
-### F-BEAN-01 — High: Advertised 35 C drying-air ceiling had no live enforcement
-
-**Status**: Resolved. **Evidence class**: source-verified.
-
-**Evidence**: `drying.ts#MAX_DRYING_AIR_TEMP_C=35` (`:1030`) with `#effectiveDryingAirTempC` (`:1038`), `#heatDamageShare` (`:1053`) and `#dryingHeatDamageApplies` (`:1082`), with live callers in `tools/registry/storage.ts`.
-
-**Fix**: None required; keep the state-derived temperature path.
-
-**Positive regression scenario**: Drying above 35 C stamps heat_damaged and docks the lot.
-
-**Negative regression scenario**: Drying at or below 35 C produces no heat damage.
-
-
-## Now-fixed items (verified against current source)
-
-- F-BEAN-01 resolved: 35 C ceiling enforced (`drying.ts:1030,1038,1053,1082`; `tools/registry/storage.ts`).
-- Earlier caller-controlled sale pricing is fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, markets.ts:612, logistics.ts:1627).
-- Proposed-order seed charging with no bound machine/operator is fixed: work orders bind or queue via `registry-work-order-activation.ts` and `isBoundWorkOrder` gates seed consumption.
-- Shared Sclerotinia pressure with sunflower is explicit in `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS:1311` with a 3-year dry-bean interval (`:1320`).
-- The 60 lb/bu grain profile, 15% safe moisture and `storage_sensitive` branch are live (`grain-handling.json`, `catalog/crops.ts:250-261`).
-
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

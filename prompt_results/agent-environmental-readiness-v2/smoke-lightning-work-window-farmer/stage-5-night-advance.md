@@ -18,3 +18,7 @@
 ## How to fix
 
 - No fix required; keep the cached seam optional and seeded.
+
+## Renewal (current source)
+
+Stage is fully functional: `advanceWorkWindowNight` (`work-windows.ts:106-121`) caches the upcoming day+1 verdict and rolls year 365 → next year/day 1, and `enableWorkWindows` seeds today from the run seed. No current-source finding remains.

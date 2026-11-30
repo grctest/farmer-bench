@@ -287,6 +287,7 @@ export const DIGESTER_ANNUAL_REVENUE_CENTS = 1_000_000;
 export const DIGESTATE_PRODUCT_ID = 'digestate';
 export const DIGESTATE_KG_PER_HEAD_PER_SEASON = 10;
 export const DIGESTATE_VALUE_CENTS_PER_KG = 2;
+export const DIGESTATE_HANDLING_COST_CENTS_PER_KG = 1;
 
 /**
  * Declared product decision: the annual biogas payment is a flat contracted
@@ -1015,6 +1016,7 @@ export function settleBiogasRevenue(
   const head = state.livestock.reduce((total, herd) => total + herd.head, 0);
   const digestateKg = Math.max(1, head * DIGESTATE_KG_PER_HEAD_PER_SEASON);
   const digestateValueCents = digestateKg * DIGESTATE_VALUE_CENTS_PER_KG;
+  const digestateCostCents = digestateKg * DIGESTATE_HANDLING_COST_CENTS_PER_KG;
   const revenueLedger = postLedgerEntry(
     state.ledger,
     clock,
@@ -1032,7 +1034,7 @@ export function settleBiogasRevenue(
       },
     ],
   );
-  const ledger = postLedgerEntry(
+  const inventoryLedger = postLedgerEntry(
     revenueLedger,
     clock,
     'Digestate coproduct booked to inventory',
@@ -1049,16 +1051,35 @@ export function settleBiogasRevenue(
       },
     ],
   );
+  const ledger = postLedgerEntry(
+    inventoryLedger,
+    clock,
+    'Digestate handling cost',
+    [
+      {
+        accountId: 'fertilizer',
+        direction: 'debit',
+        amountCents: digestateCostCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: digestateCostCents,
+      },
+    ],
+  );
   const digestateLotId = `DIGESTATE-${digester.id}-${clock.yearIndex}`;
   return {
     ok: true,
-    revenueCents: digester.annualRevenueCents + digestateValueCents,
+    revenueCents:
+      digester.annualRevenueCents + digestateValueCents - digestateCostCents,
     data: {
       flatRevenue: BIOGAS_REVENUE_IS_FLAT,
       annualRevenueCents: digester.annualRevenueCents,
       feedstockHead: head,
       digestateKg,
       digestateValueCents,
+      digestateCostCents,
     },
     state: {
       ...state,

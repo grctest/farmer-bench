@@ -18,3 +18,7 @@
 ## How to fix
 
 - Import `BEDDING_DRY_DAYS` in `foundation.ts`; publish the full assessment fields in both reads.
+
+## Renewal (current source)
+
+Stage is functional but understating: `buildObservation` publishes counts, days-since-birth and bedding/cold-wet flags, but `get_herd_status` still uses a 2-day bedding window (F1) and only a boolean risk flag (F4).

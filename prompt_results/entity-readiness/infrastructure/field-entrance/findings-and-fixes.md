@@ -1,69 +1,32 @@
-# Findings and fixes — `field_entrance`
+# Findings and fixes — `field_entrance` (renewed analysis, 2026-11-30 current-source trace)
 
-All findings **source-verified** against current `src/` (direct reads, 2026-11-28); none runtime-probed. 0 Critical, 2 High, 5 Medium, 1 Low. Prior packs **historical/committed-artifact**.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 2 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-| ID | Sev | Class | Status | Summary |
-|---|---|---|---|---|
-| FENT-01 | High | source-verified | open | Live storms never damage the asset |
-| FENT-02 | High | source-verified | open | Construct work orders cannot restore it; repair tool ignores order binding |
-| FENT-03 | Medium | source-verified | open | Flood protection rejects field-entrance ids |
-| FENT-04 | Medium | source-verified | open | Observation omits asset; due/kind notices lack enabling tools |
-| FENT-05 | Medium | source-verified | open | Due notice repeats nightly |
-| FENT-06 | Medium | source-verified | open | Registration at 80% creates cash/NAV asymmetry |
-| FENT-07 | Medium | source-verified | open | Drainage consequence only on tiled fields |
-| FENT-08 | Low | source-verified | open | Divergent NAV helper + uncalled event-id constant |
+## Open findings (still present in current source)
 
-## FENT-01 [High] Storm damage never reaches the asset
+### FENT-OBS [Low] Infrastructure observation projection still omits an assets array
 
-`applyStructureWeatherDamage` (`engine/infrastructure-assets.ts:1001-1116`) skips assets when `assetIds`/`fieldId` are absent (1061-1067); its only live caller `engine/events.ts:820-825` passes only `{eventId,severity,clock,seed}`. `STRUCTURE_DAMAGE_EVENT_IDS` (95) uncalled. The 40% cap never reaches a field entrance. Flood does reach assets (`events.ts:847`).
-- **Fix**: pass exposed `assetIds`/`fieldId` from `events.ts:820`; import `STRUCTURE_DAMAGE_EVENT_IDS`.
-- **Positive**: seeded storm lowers condition by ≤40, stamps event id, reduces NAV once. **Negative**: replayed event id or unrelated field unchanged.
+- **Evidence (source-verified):** src/farmbench/engine/observe-views.ts#projectInfrastructureView publishes machines, structures, power and winterisation but no infrastructure-asset array; notices now honour `notice.enablingTool` and status reads remain rich, so this is an observation-surface gap rather than hidden state.
+- **Exact fix:** Add an `assets` projection (id, kind, conditionPct, dueDay, failed) to `projectInfrastructureView` while keeping the status tool unchanged.
+- **Positive regression:** a failed asset appears in the projected observation with its repair enabling tool
+- **Negative regression:** a healthy asset publishes no repair tool.
 
-## FENT-02 [High] Construct work-order path broken / mis-bindable
+### FENT-ECON [Low] No fixed-seed entity-level economics evidence
 
-`applyInfrastructureConstruction` (`infrastructure-assets.ts:813-899`) is reachable from `repair_infrastructure_asset` (`tools/registry/infrastructure.ts:245-296`), but `createOperationWorkOrder` (`registry-work-orders.ts:300-341`) requires a `structureId` and `applyFieldOperationCompletion` (`crop-operations.ts:1216-1225`) dispatches only `construct_structure`. Registering a field entrance creates no structure row. The repair tool accepts any completed `construct` order without checking its bound asset, granting +10 condition by misapplication.
-- **Fix**: add `construct_infrastructure` effect keyed by `assetId`; dispatch in `applyFieldOperationCompletion`; validate binding in `repair_infrastructure_asset`.
-- **Positive**: asset-bound job → +10, `failed:false`, one stamp, no second charge. **Negative**: replay → `NO_CONSTRUCT_REMAINING`; wrong structure → `PRECONDITION_FAILED`.
+- **Evidence (source-verified):** Costs, condition decay and the live consequence (Field-entrance access and drainage service derate) are source-verified, but no authorized fixed-seed 365-day entity margin exists; the whole-farm reference artifact is a committed-artifact, not this entity's profit.
+- **Exact fix:** With operator authorization, run a seeded 365-day season booking build/repair/inspection and report the entity-attributable cash/NAV delta.
+- **Positive regression:** a seeded season shows one posted cost and a measurable consequence delta
+- **Negative regression:** an identical replay posts no duplicate cost.
 
-## FENT-03 [Medium] Flood protection rejects field-entrance ids
+## Resolved since the prior audit
 
-`protectAssetsFromFlood` (`infrastructure-assets.ts:1320-1385`) stamps assets, but `protect_flood_assets` (`infrastructure.ts:735-813`) builds `knownIds` from structures/machines only (745-748) → `UNKNOWN_ASSET`, omitting `protectedInfrastructureAssetIds`.
-- **Fix**: append asset ids to `knownIds`; echo `protectedInfrastructureAssetIds`.
-- **Positive**: sandbagging in a flood protects the entrance one night. **Negative**: unknown id → `UNKNOWN_ASSET`; no flood without payment → `NO_FLOOD`.
+- **FENT-01.** Closed by `src/farmbench/engine/events.ts#createEventSystem + infrastructure-assets.ts#STRUCTURE_DAMAGE_EVENT_IDS/#applyStructureWeatherDamage`; storm events now pass assetIds and wire the exported damage-event authority
+- **FENT-02.** Closed by `tools/registry-work-orders.ts construct_infrastructure keyed by assetId + tools/registry/infrastructure.ts#repair_infrastructure_asset`; construct work orders are asset-bound and validated before restoring condition
+- **FENT-03.** Closed by `src/farmbench/tools/registry/infrastructure.ts#protect_flood_assets + infrastructure-assets.ts#protectAssetsFromFlood`; flood protection admits infrastructure asset ids and echoes protectedInfrastructureAssetIds
+- **FENT-04.** Closed by `src/farmbench/engine/observe-views.ts honouring notice.enablingTool + observe-alerts.ts#noticeEnablingTool`; due/failure notices now carry an actionable enabling tool
+- **FENT-05.** Closed by `InfrastructureAssetState.lastDueNoticeYearIndex in src/farmbench/engine/infrastructure-assets.ts`; repeat due notices are suppressed within a year
+- **FENT-06.** Closed by `register_infrastructure_asset records conditionPct:100 in src/farmbench/tools/registry/infrastructure.ts`; registration cash matches opening NAV basis
+- **FENT-07.** Closed by `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor`; a general per-field service derate now persists beyond tiled fields
+- **FENT-08.** Closed by `src/farmbench/engine/infrastructure-service.ts#infrastructureAssetNavCents delegating to scoring-nav-helpers.ts#infrastructureAssetNavValueCents; STRUCTURE_DAMAGE_EVENT_IDS wired`; one NAV pricer is authoritative and the event-id constant is live
 
-## FENT-04 [Medium] Observation gaps
-
-`projectInfrastructureView` (`observe-views.ts:1270-1369`) has no asset array. `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts:2214-2316`) lacks `INFRASTRUCTURE_INSPECTION_DUE` and `INFRASTRUCTURE_FAILED_FIELD_ENTRANCE`; `buildObservation` ignores notice-carried enabling tools (`observe-views.ts:2760`).
-- **Fix**: add assets projection; add due/prefix notice rules or honour `notice.enablingTool`.
-- **Positive**: due/failed notices disclose enabling tools; observation shows the entrance. **Negative**: healthy on-time entrance publishes none.
-
-## FENT-05 [Medium] Due notice repeats nightly
-
-`advanceInfrastructureNight` reflags due-but-uninspected assets each night (`infrastructure-assets.ts:1681-1686`) with fresh `uniqueNoticeId` (1710-1713); no `lastDueNoticeYearIndex` field (157-182).
-- **Fix**: add `lastDueNoticeYearIndex?: number`; suppress repeats within a year; clear on inspection.
-- **Positive**: one due notice/year. **Negative**: inspection on day 180 suppresses further notices that year.
-
-## FENT-06 [Medium] Registration cash/NAV asymmetry
-
-Registers at condition 80 (`infrastructure.ts:162`) while NAV prices `basis × condition/100` (`scoring-nav-helpers.ts:35-48`, basis 100,000c). Cash −100,000c, NAV bucket +~80,000c.
-- **Fix**: register at 100 or price opening NAV at paid basis; document in `lat.md/scoring.md`.
-- **Positive**: NAV equals cash spent. **Negative**: duplicate id rejected with no posting.
-
-## FENT-07 [Medium] Drainage consequence only on tiled fields
-
-`applyInfrastructureServiceDerates` (`infrastructure-service.ts:226-242`) writes `field.drainage.assetServiceFactor` only when `field.drainage !== undefined` (232). The 0.8 failure floor (159) is consumed by `tile-drainage.ts:187` only through that seam. The work-order blocking consequence of a failed entrance is live through `infrastructureBlocksField` (stage 4) but does not replace a persisted service factor.
-- **Fix**: add a general `field.infrastructureServiceFactor` or require a tiled field at registration.
-- **Positive**: failed entrance on tiled field derates to 0.8; repair restores 1. **Negative**: no matching asset leaves factors at 1.
-
-## FENT-08 [Low] Divergent NAV pricer / dead event constant
-
-`infrastructure-service.ts#infrastructureAssetNavCents:306-312` has no value caller; `scoring.ts:557` uses `scoring-nav-helpers.ts#infrastructureAssetNavValueCents:35-48`. `STRUCTURE_DAMAGE_EVENT_IDS` uncalled.
-- **Fix**: delegate/delete the helper; wire or delete the constant.
-- **Positive**: helpers agree for healthy/worn/failed assets. **Negative**: absent seam contributes zero in both bases.
-
-## Now-fixed / premise corrections
-
-- **RESOLVED**: scheduler field-block now names failed ids/kinds and `repair_infrastructure_asset` (`scheduler/index.ts:826-862`).
-- **RESOLVED**: fallback schema no longer lists ignored registration keys (`input-schema-fallbacks.ts:174`); handler echoes them (`infrastructure.ts:167-171`).
-- Premise correction: live field-work consumer is `tools/registry/field-work-irrigation-gates.ts`.
-- No runtime probe was executed.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

@@ -34,3 +34,7 @@ None stage-specific. See `findings-and-fixes.md`.
 - Positive: a completed feed/bedding duty improves herd welfare state; stale bedding raises penalty.
 - Negative: sub-skill health chore refuses with a specific code and no herd mutation.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

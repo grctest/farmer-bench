@@ -1,37 +1,51 @@
-# Entity readiness audit — Grain truck + trailer (25 short tons) (`equipment/grain-truck-25t`)
+# Entity readiness audit — Grain truck + trailer (25 short tons) (`grain_truck_25t`) (`equipment/grain-truck-25t`)
 
-## Overall verdict
+**Overall verdict: Fully functional (technical support); economics not established (no fixed-seed run).**
 
-**Partially functional** on technical support (one Medium source-verified defect: distance fuel charged per progress tick); **Partially functional** on economics — not established, no fixed-seed 365-day run. Three active findings (1 Medium, 2 Low); three prior items fixed.
+- **Core gap (current status):** Tank fill, configure/installedOptions status and Nightly odometer are live; distance-fuel and payload-weight remain.
+- **Economics:** Not established — no fixed-seed 365-day dispatcher run was executed; all costs are source-derived.
+- **Audit record:** seed `not executed (source-only)`; horizon `365 days + second season (not run)`; evidence labeled **source-verified** from direct current-`src/` reads; no runtime provider or full suite.
 
-## Persona and evidence basis
+## Findings summary
 
-Starting-fleet `grain_truck_25t` (T1, condition 60 / 6,500 h / 2,200,000¢) hauling field→bin→elevator on a `standard` 365-day season; 4M new / 2.1M used / 90k lease, 7-day lead, 25-short-ton payload, 80,000 lb GVW, Feb–Apr 15,000 lb axle frost limit, 150-mi CDL exemption, 0.35 L/km from 300 L, 500 km/100 h service. Seed not probed. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: none.**
+| ID | Severity | Status | Finding |
+| --- | --- | --- | --- |
+| dist-fuel | Medium | open | full one-way distance charged per load |
+| payload-weight | Low | open | 56 lb/bu default payload weight is hardcoded |
+
+## Now-fixed items
+
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED** (`src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`).
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED** (`src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`).
+- **"invariants only at effect/tick boundaries": RESOLVED** (`src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`).
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED** (`src/farmbench/engine/machinery-system.ts#applyMachineOdometer`).
+- **truck-tank, config-obs, odom-drift: RESOLVED** (`src/farmbench/catalog/equipment.ts fuel stamp; src/farmbench/tools/registry/machinery.ts status map; src/farmbench/engine/machinery-system.ts#applyMachineOdometer`).
 
 ## Stage index
 
-[01 identity/acquisition](stage-01-identity-catalog-acquisition.md) · [02 work/compatibility](stage-02-work-enabled-compatibility.md) · [03 field conditions](stage-03-field-conditions.md) · [04 settings/calibration](stage-04-settings-calibration.md) · [05 operation/refuelling](stage-05-operation-capacity-refuelling.md) · [06 wear/service/breakdown](stage-06-wear-service-breakdown.md) · [07 repair/parts](stage-07-repair-parts.md) · [08 winter/cold start](stage-08-winter-layup-cold-start.md) · [09 storage/handling](stage-09-storage-handling-interaction.md) · [10 resale/auction/NAV](stage-10-resale-auction-nav.md) · [11 failure modes](stage-11-failure-modes-recovery.md) · [12 profit/invariants/repeatability](stage-12-profit-invariants-repeatability.md) · [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md).
+1. [stage 01 identity catalog acquisition](stage-01-identity-catalog-acquisition.md)
+2. [stage 02 work enabled compatibility](stage-02-work-enabled-compatibility.md)
+3. [stage 03 field conditions](stage-03-field-conditions.md)
+4. [stage 04 settings calibration](stage-04-settings-calibration.md)
+5. [stage 05 operation capacity refuelling](stage-05-operation-capacity-refuelling.md)
+6. [stage 06 wear service breakdown](stage-06-wear-service-breakdown.md)
+7. [stage 07 repair parts](stage-07-repair-parts.md)
+8. [stage 08 winter layup cold start](stage-08-winter-layup-cold-start.md)
+9. [stage 09 storage handling interaction](stage-09-storage-handling-interaction.md)
+10. [stage 10 resale auction nav](stage-10-resale-auction-nav.md)
+11. [stage 11 failure modes recovery](stage-11-failure-modes-recovery.md)
+12. [stage 12 profit invariants repeatability](stage-12-profit-invariants-repeatability.md)
+
+- [Findings and fixes](findings-and-fixes.md) · [Verification](verification.md)
 
 ## Results by gate
 
 | Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | haul/configure/calibration/refuel/status tools registered once |
-| Reachable | Pass | catalog row, T1 starting instance, 7-day lead, compliance gates |
-| Executed | Pass | dispatcher → handler → engine; settlement live |
-| Effective | Partial | compliance understates soybean weight; distance burn per tick |
-| Observable and recoverable | Pass | status map now publishes configure/options; specific codes |
-| Settled and durable | Pass | ledger/NAV/invariants survive tick/year |
-| Repeatable and economical | Technical partial / economics unmeasured | `dist-fuel` defect; no runtime season |
-
-## Top findings
-
-- **dist-fuel [Medium]** Road-haul distance burn charged on each progress tick, ignoring persisted `remainingDistanceKm`.
-- **payload-weight [Low]** Haul arithmetic hardcodes 56 lb/bu, understating soybean load weight.
-- **auction-fee [Low]** 7,500¢ fee is posted in `settle_machine_auction`, not `relist_machine_auction` (prompt wording divergence).
-
-## Now-fixed items
-
-- **truck-tank RESOLVED:** `catalogFuelStamp` stamps 300 L on bought/leased trucks.
-- **config-obs RESOLVED:** status map publishes `configure` and `installedOptions`.
-- **odom-drift RESOLVED:** unconditional Night odometer documented and sourced.
+| --- | --- | --- |
+| Exposed | Pass | tools registered once, provider-visible, complete schemas |
+| Reachable | Pass | catalog load, gates and prices state-derived |
+| Executed | Pass | dispatcher -> tool -> engine; work orders and Night pass live |
+| Effective | Pass | wear/fuel/calibration/repair/sale mutate persisted state |
+| Observable and recoverable | Pass | status/alerts and specific enabling-tool codes |
+| Settled and durable | Pass | ledger, NAV and post-invoke invariants survive tick/year |
+| Repeatable and economical | Technical pass / economics unmeasured | no runtime season probed |

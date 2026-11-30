@@ -18,3 +18,7 @@
 **Gap D-F1 [Low]:** capacity and fuel rate read `state.dryer?.capacityBuPerHour ?? PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR` and `state.dryer?.fuelLitresPerBu ?? DRYER_FUEL_GALLONS_PER_BU_PER_POINT` (388–393). A controller bought with no `state.dryer` still dries at provisional values; the capability is not tied to a persisted dryer seam. See `findings-and-fixes.md`.
 
 Evidence: source-verified; runtime not probed.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 5 — Effect on persisted state (`grain_dryer_controller`)** is **mostly functional** against current source. Live symbols for this path include `drying.ts#MAX_DRYING_AIR_TEMP_C`, `automation-effects.ts#autoGrainDrying`, `planDryerBatch`, `dryerBatchFuelGallons`, `runNightAutomations`, `sellAutomationAsset`, `get_power_status`, `assertStateInvariants`. Fully functional now: `autoGrainDrying` emits `AUTOMATION_NO_DRYER`, closing D-F1. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

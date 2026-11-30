@@ -25,3 +25,7 @@
 ## Fix / next step
 
 On `kind === 'generator'`, call `installGenerator` with published kW/fuel or add a binding tool; disclose the requirement.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `INFRASTRUCTURE_ASSET_KINDS`, `register_infrastructure_asset (conditionPct:100)`. `power-system.ts#GENERATOR_REGISTRATION_KW / #GENERATOR_REGISTRATION_FUEL_L`, `installGenerator`, `generatorInfrastructureFactor` and `advancePowerNight` consume the registered capacity and fuel. No dispatcher probe, live provider, `bun test` or full suite was run.

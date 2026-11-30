@@ -39,3 +39,7 @@ Residues and resistance confirmed to survive settlement. Back: [README.md](READM
 ## Evidence class note
 
 All claims **source-verified**; economics **not verifiable** at source-only depth.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `LABEL_RATE_EXCEEDED`. Open finding(s) carried here: `F-03`. No runtime provider or full suite was run.

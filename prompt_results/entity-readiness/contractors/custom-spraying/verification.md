@@ -27,3 +27,7 @@ Every stage was re-derived from current source. All verdicts are source-verified
 - Every active finding above **still reproduces** against current symbols and line numbers.
 
 No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays`. The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Partially functional** — Low quote-surface/rounding drift remains; no High or Critical finding is open.

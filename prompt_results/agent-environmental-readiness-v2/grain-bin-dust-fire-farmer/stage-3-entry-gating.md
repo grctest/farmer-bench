@@ -17,3 +17,7 @@ Question: are unsafe entries actually blocked and logged?
 ## How to fix
 
 Derive crusting from persisted wet-holding/storage state or require a work-order confirmation before trusting it.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional hard gate with forged-argument rejection, except caller-supplied crustedGrain (:91) remains open (Low).

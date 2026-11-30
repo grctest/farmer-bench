@@ -1,44 +1,56 @@
-# Findings and fixes — honey-bee colony (rerun3 re-audit 2026-11-28)
+# Findings and fixes — honey-bee colony (renewed analysis, 2026-11-30 current-source trace)
 
-Every current finding is **source-verified** by direct read; no runtime probe. Severity per prompt §6. Verified-current items and recent source changes at end.
+Every claim below is **source-verified** by direct reads of current `src/`; no runtime provider, dispatcher probe or full test suite was run. Severity per prompt §6; each remaining finding has an exact file/symbol fix and positive/negative regression scenarios.
 
-## HB-01 — Bee chores charge labour but bind no qualified worker (Medium)
+## Still open in current source
 
-`manage_bees` actions post `labor`/`cash` (`tools/livestock/registry-livestock-bees-actions.ts`, `registry-apiary-harvest.ts`); `extractionLabour` (`apiary-quality.ts`) assumes a caller-supplied `crewSize` (default 1). `CARE_TASK_SPECS` (`care.ts`) contains no bee tasks and no `workerAvailable` call appears in bee action paths. A paid chore can proceed without a qualified, available worker.
-- **Fix:** bind `workerAvailable` for bee actions (feed/treat/split/harvest) against `state.labour.workers`, or document apiary labour as an owner-operated crew with explicit hours and a capacity gate.
-- **Positive:** with one available qualified worker, `manage_bees action=harvest` charges once and stamps the lot.
-- **Negative:** with no available worker, action returns `WORKER_UNAVAILABLE` and posts no cash or lot.
+## HB-01 — MEDIUM — Bee chores charge labour but bind no qualified worker
 
-## HB-02 — `assertApiaryContracts` citation drift (Low)
+**Finding.** `manage_bees` actions post `labor`/`cash`; `extractionLabour` assumes a caller-supplied crew. `CARE_TASK_SPECS` contains no bee tasks and no `workerAvailable` call appears in the bee action paths.
 
-The function lives in `src/farmbench/engine/state/invariants-livestock.ts` and is imported/called by `state/invariants.ts`, not defined in `invariants.ts` as the brief states.
-- **Fix:** correct the prompt/doc citation to the current owner.
-- **Positive/negative:** invariant hub rejects inconsistent contracts; no duplicate definition.
+**Fix.** Bind `workerAvailable` for bee feed/treat/split/harvest actions against `state.labour`, or document apiary labour as an owner-operated crew with an explicit capacity gate.
 
-## HB-03 — `buy_livestock` bee rejection uses a generic code (Medium)
+**Positive regression.** With one available qualified worker, `manage_bees action=harvest` charges once and stamps the lot. **Negative regression.** With no available worker, the action returns `WORKER_UNAVAILABLE` and posts no cash or lot.
 
-`registry-livestock-sales.ts` returns `VALIDATION_ERROR` with `data.reason='use manage_bees establish for colonies'`. Redirection is real and non-destructive, but there is no dedicated machine-readable code.
-- **Fix:** add `USE_APIARY_TOOL` as a distinct `code` while keeping the reason.
-- **Positive:** `buy_livestock species=bees` returns `USE_APIARY_TOOL`. **Negative:** a real livestock species is unaffected.
+## HB-02 — LOW — `assertApiaryContracts` citation drift
 
-## HB-04 — No dedicated pre-establishment siting brief (Medium)
+**Finding.** The function lives in `state/invariants-livestock.ts` and is imported/called by `state/invariants.ts`, not defined in `invariants.ts` as the brief states.
 
-Forage/stand-plan tools and `apiaryAlerts` disclose siting risk after placement; there is no single pre-`establish` siting brief for spray adjacency/mowed strips.
-- **Fix:** add siting risk to the apiary observation before establishment with `manage_bees action=plan_move` as enabling tool.
-- **Positive/negative:** spray-adjacent/mowed-strip risk surfaced before placement / unconfigured site still establishes safely.
+**Fix.** Correct the prompt/doc citation to the current owner.
 
-## HB-05 — Two pollination fee authorities (Medium)
+**Positive regression.** The invariant hub rejects inconsistent contracts. **Negative regression.** There is no duplicate definition.
 
-Catalog `pollination_fee_cents_per_colony=5000` (`apiary.json`); calibrated band 6500–9000 with 7750 baseline (`calibrated-livestock.ts`, `calibratedPollinationFeeCentsPerHive`); settlement uses the calibrated fee. Both are intentional; the brief should state which applies at offer vs settlement.
-- **Fix:** document 5000 as the catalog offer floor and 7750 as the calibrated settlement baseline.
-- **Positive:** accepted contract at calibrated baseline. **Negative:** no caller fee override.
+## HB-03 — MEDIUM — `buy_livestock` bee rejection uses a generic code
 
-## Verified as current (no finding)
+**Finding.** The `buy_livestock` bee branch at `registry-livestock-sales.ts:1423-1424` returns `VALIDATION_ERROR` with `data.reason` pointing to `manage_bees establish`. The redirect is real and non-destructive but has no dedicated machine-readable code.
 
-- `updateColony`, `deriveSplitReady`, `deriveWinterRisk`, `consumeColonyWater`, `hiveMoveStress`, `pollinationFactor`, `effectiveHives`, `forageWeatherFactor`, `apiaryBloomActive`, `honeyGrade` (`apiary-quality.ts`), `honeyGradeFromHiveState` all exist and are live.
-- `manage_bees establish` charges `hive_value_cents` (25000) once, enforces the 30-colony ceiling, writes `apiary.json` records.
-- Sensitivities (pumpkin 1, canola/sunflower/potato/alfalfa 0.5, soybean 0.25), treatment/withdrawal/requeen clocks and grade multipliers (1.0/0.9/0.72/0.4) match the brief at source.
+**Fix.** Add `USE_APIARY_TOOL` as a distinct `code` while keeping the reason.
 
-## Recent source change (source-verified, not a finding)
+**Positive regression.** `buy_livestock species=bees` returns `USE_APIARY_TOOL`. **Negative regression.** A real livestock species is unaffected.
 
-- `engine/apiary-gates.ts` adds `splitGate` (single split-timing authority), `allocateColonyId`/`withColonyHighWater` (monotonic B-NNN ids so winter loss cannot reuse an id), and `contractBloomSpray` (bloom breach from active/complete spray work orders). `bees.ts` posts `Apiary pollination income` (cash debit / custom_work credit) for `direction:'rent-out'` contracts. These strengthen the seam; no finding resolved by them.
+## HB-04 — MEDIUM — No dedicated pre-establishment siting brief
+
+**Finding.** Forage/stand tools and `apiaryAlerts` disclose siting risk after placement; there is no single pre-`establish` brief for spray adjacency/mowed strips.
+
+**Fix.** Add siting risk to the apiary observation before establishment with `manage_bees action=plan_move` as enabling tool.
+
+**Positive regression.** Spray-adjacent/mowed-strip risk is surfaced before placement. **Negative regression.** An unconfigured site still establishes safely.
+
+## HB-05 — MEDIUM — Two pollination fee authorities
+
+**Finding.** Catalog `pollination_fee_cents_per_colony = 5000`; calibrated band 6500–9000 with 7750 baseline; settlement uses the calibrated fee. Both are intentional but the brief should say which applies at offer vs settlement.
+
+**Fix.** Document 5000 as the catalog offer floor and 7750 as the calibrated settlement baseline.
+
+**Positive regression.** An accepted contract settles at the calibrated baseline. **Negative regression.** No caller fee override is accepted.
+
+## Resolved since the prior audit
+
+- **Spray-adjacency drift exposure — RESOLVED:** `apiary-quality.ts#driftExposureForPlacement` is live from `bees.ts`, so siting risk is no longer purely advisory.
+- **Certified low-drift buffer authority — RESOLVED:** `certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` is a published authority.
+- **Apiary seam strengthening — RESOLVED:** `apiary-gates.ts#splitGate`, monotonic `B-NNN` colony ids with a high-water mark, and `contractBloomSpray` are live.
+- **Pollination income posting — RESOLVED:** `bees.ts` posts `Apiary pollination income` for `direction:'rent-out'` contracts.
+
+## Verified as current (not findings)
+
+`updateColony`, `deriveSplitReady`, `deriveWinterRisk`, `consumeColonyWater`, `honeyGrade`, 30-colony ceiling, `hive_value_cents` charge, sensitivities and grade multipliers are live at source.

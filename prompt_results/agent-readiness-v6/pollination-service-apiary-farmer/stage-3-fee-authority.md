@@ -21,3 +21,7 @@
 - **Settled/durable:** fee persists on contract; invariants bound it.
 - **Repeatable/economical:** repeat offers use the same authority; fee direction is now correct (F100-01 resolved).
 - No finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F100-01 resolved — rent-out posts `debit cash / credit custom_work`. Current symbols: `bees.ts` rent-out branch, `rentedHivesForField`, `cancel_contract`, `invokeApiaryTool`, `apiarySeams`. Historical stage analysis above is retained.

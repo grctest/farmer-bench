@@ -15,3 +15,7 @@ No open finding specific to harvest/grade. The stale "grade independent of bloom
 ## How to fix
 
 No harvest/grade fix required for this lens.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Bloom now reaches purity/grade via storage settlement. Works. Governing symbols re-verified in `src/`: `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`, `stageForStandGdd`. Leading caveat: [Medium] mowing a blooming cash crop cannot stamp the nectar blackout and the calendar uses flat 30-day months.

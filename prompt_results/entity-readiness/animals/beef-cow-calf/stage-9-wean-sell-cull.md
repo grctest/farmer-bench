@@ -10,3 +10,7 @@
 | Every outlet same truth | source-verified | `livestockSaleGate`, caller labels ignored |
 
 Early calf sale forfeits value; late cull wastes feed at FCR 6. No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 9 — When to wean, sell or cull, and price by quality** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `buyLivestock`, `BREEDING_WINDOWS`, `thiConceptionPenalty`, `advanceHerdGestation`, `ROUTINE_PROCEDURES`, `cullQuoteForHerd`, `processorDeliveryAcceptance`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. Mostly functional: C-F4 is a missing pre-sale calf-grade quote. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

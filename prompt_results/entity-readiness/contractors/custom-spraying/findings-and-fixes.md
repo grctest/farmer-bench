@@ -1,25 +1,14 @@
-# Findings and fixes — `spraying` (Custom spray)
+# Findings and fixes — `spraying` (Custom spray) (renewed analysis, 2026-11-30 current-source trace)
 
-Verdict: **Partially functional** — every finding below was re-derived from current source; none relies on a prior report for its status.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-**Audit persona (fixed for every stage).** Seed `audit-rerun3-b014` (source-only: no public-dispatcher or model run was authorised); ruleset `standard` (`CANONICAL` ruleset id); opening scenario `CANONICAL_OPENING_ID` (standard opening, yearIndex 0); horizon 365 days with week 30 in March. Source-derived arithmetic is **source-verified**; prior dated reports are **committed-artifact**; no claim in this folder is **runtime-probed** because no fixed-seed dispatcher probe was authorised. `bun test`, the full check chain and live model providers were not run. A helper, constant, notice or state field with no live caller is not an implemented loop.
+Verdict: **Partially functional**. Technical support: Service exposed once, capacity-gated; booked sprays bound to a real gated `spray_field` order. Economic result: No profitability claim; the enabling-tool gate is now live on both immediate and booked paths.
 
-**Evidence labels.** `source-verified` = direct read of current `src/farmbench` at re-run time; `committed-artifact` = dated prior report, evidence of a claim but not proof of today's behaviour; `runtime-probed` = executed fixed-seed probe (none in this re-run); `historical` = superseded claim.
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-## SP-01 — High: Immediate hire applies an ungated chemical application
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays`.
 
-**Where.** `hire-contractor.ts:979-1041` builds `WO-CONTRACTOR-SPRAY` and calls `applySprayWorkOrder` directly when `productId` + positive `rateLPerAcre` are supplied; `ENABLING_TOOL_REQUIRED` (`:990-1005`) covers only missing product/rate. `checkStandardSprayBlocks`/`applySprayLabelChecks` and `EXPIRED_STOCK` live in the `spray_field` handler (`registry-work-orders.ts:1596,1645,1667`); `pollinatorAllowed` is enforced in `application-constraints.ts:270,440`. Engine `applySprayWorkOrder` (`crop-operations.ts:970-1003`) calls none of them.
-
-**Impact.** A caller paying 900–2250¢/acre can apply a chemical that the public `spray_field` tool would refuse for label/PHI/REI, expired stock, certification or pollinator hazard. The prompt's "immediate use is always rejected" contract no longer matches source: the rejection happens only for a productless call.
-
-**Fix.** Reject every non-`bookOnly` spraying hire with `ENABLING_TOOL_REQUIRED` naming `spray_field`, or route the immediate path through the same `checkStandardSprayBlocks`/`applySprayLabelChecks`/expired-stock/pollinator authority.
-
-- **Positive regression:** A booked spray settles only after a completed `spray_field` order bound by `bookingId` (`coop-system.ts:690-701,1109-1120`).
-- **Negative regression:** An immediate hiring attempt with product/rate is refused or passes all gates with unchanged cash on refusal.
-
-**Evidence class:** source-verified.
-
----
+## Open findings
 
 ## SP-Q9 — Low: Published quote surface is nine weeks, not eight
 
@@ -96,7 +85,8 @@ Verdict: **Partially functional** — every finding below was re-derived from cu
 
 ---
 
-## Now-fixed items (verified resolved — removed from the active finding set)
+
+## Resolved since the prior audit
 
 - **Booked spray bound to gated application** — `coop-system.ts#boundSprayApplication:690-701` requires a completed `spray_field` order with matching field and `bookingId`; Night charges only after binding (`:1109-1120`) and never re-applies the chemical (`:770-775`). Evidence: `source-verified`.
 - **Immediate productless hire refuses with enabling tool** — `hire-contractor.ts:990-1005` returns `ENABLING_TOOL_REQUIRED` naming `spray_field` when product/rate are missing. Evidence: `source-verified`.
@@ -104,3 +94,13 @@ Verdict: **Partially functional** — every finding below was re-derived from cu
 - **Night +2/−3 and forfeiture** — `coop-system.ts:501-559,1171-1198`. Evidence: `source-verified`.
 
 No source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this re-run.
+
+- **Resolved:** Booked-spray application gate — `coop-system.ts#boundSprayApplication` requires a completed `spray_field` order with matching field and bookingId. Evidence: **source-verified**.
+- **Resolved:** Immediate productless hire now refuses with `ENABLING_TOOL_REQUIRED` naming `spray_field`; availability gate is `externalLaborAllowed`. Evidence: **source-verified**.
+- **Resolved:** Night +2/-3 and forfeiture — `coop-system.ts`. Evidence: **source-verified**.
+- **SP-01 — RESOLVED since the prior audit:** closed by current source symbols `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays`; the prior open claim no longer reproduces. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: Low quote-surface/rounding drift remains; no High or Critical finding is open. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

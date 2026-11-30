@@ -16,3 +16,7 @@
 **Trace:** harvest history → `field.fieldHistory` → `refinedRotationQualityFactor` → stand `managementQuality` → yield/quality → next season. The per-zone branch multiplies by `zonedRotationPenaltyFactor`, which returns 1 on the stale store.
 
 **Findings:** [F-04](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — L-04/F-04 per-zone history does not refresh on harvest**. Current authority/authorities: `field-history.ts#zonedRotationPenaltyFactor`, `crop-zones.ts#harvestZone (zoneHistoryContributions not consumed)`. No dispatcher probe, live provider, `bun test` or full suite was run.

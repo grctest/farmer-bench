@@ -22,3 +22,7 @@ Verified current: `livestockSaleGate` applies block reasons to every outlet, cal
 
 - DC-03 (Medium): no dairy-specific cull class for chronic mastitis/failed screen/low yield/2190-day lifespan.
 - Now-fixed: no buyer can override grade/components/price.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 9 — When to sell or cull, and price by grade (dairy cow, rerun3)** is **fully functional** against current source. Live symbols for this path include `buyLivestock`, `thiConceptionPenalty`, `gestationLossProbability`, `dairyDryOffDue`, `milkSettlementMultiplier`, `milkSccDiscountFactor`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

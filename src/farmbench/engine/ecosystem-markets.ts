@@ -173,7 +173,7 @@ export function ecosystemEnrollmentRecord(
       ? {}
       : { measurementUncertaintyPct: input.measurementUncertaintyPct }),
     registryFeeCents: ecosystemRegistryFeeCents(input.program, input.acres),
-    permanenceYears: input.program.permanence_years,
+    permanenceYears: Math.min(input.program.permanence_years, contractYears),
   };
 }
 
@@ -466,7 +466,21 @@ export function verifyEcosystemCreditsFromState(
     };
   }
   const evidenceKind = ecosystemEvidenceKind(program);
-  const claimFieldId = evidence?.fieldId ?? '';
+  const claimFieldId = evidence?.fieldId ?? record.fieldId ?? '';
+  const conflict = ecosystemStackingConflict(
+    (state.ecosystemMarkets?.records ?? []).filter(
+      (candidate) => candidate.id !== record.id,
+    ),
+    claimFieldId,
+    state.clock.yearIndex,
+  );
+  if (conflict !== undefined) {
+    return {
+      record: { ...record, status: 'rejected', creditsIssued: 0 },
+      accepted: false,
+      reasons: ['PROGRAM_CONFLICT'],
+    };
+  }
   if (
     evidenceKind === 'soil_test' &&
     ecosystemSoilTestEvidence(state, claimFieldId) === undefined

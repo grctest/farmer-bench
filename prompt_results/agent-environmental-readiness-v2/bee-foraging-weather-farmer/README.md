@@ -1,10 +1,10 @@
-# bee-foraging-weather farmer — audit index (re-run)
+# bee-foraging-weather farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 **Lens:** Rain, wind and temperature gate bee flight and nectar collection, directly cutting honey gain.
 
-**Verdict:** Forage-index and forage-weather factors are live and suppress nectar; pollination has a live canonical path. 5 open findings (1 medium, 4 low) are dead-code, stale-comment and documentation/wording issues; no prior finding resolved.
+**Verdict:** Renewed 2026-11-30: the foraging counterfactual and live `canonicalPollinationFactor` path are resolved. **5 findings remain (1 Medium, 4 Low)**: dead `pollinationForageWeather`, stale 38 C comment, bounded floors vs zero framing, non-weather honey grade, stale `agronomy.ts.new`.
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
+Renewed 2026-11-30 by current-source trace. Findings were re-checked against current `src/` and only those still reproducing are listed as open; closed items are recorded in `findings-and-fixes.md`.
 
 ## Evidence legend
 
@@ -12,7 +12,7 @@ Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliv
 - `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
 - `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this renewal.
 
 ## Stage map
 

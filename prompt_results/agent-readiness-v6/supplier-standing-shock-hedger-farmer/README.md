@@ -1,5 +1,11 @@
 # Supplier-standing shock-hedger farmer — agent readiness v6 (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** quote advertises uncapped 100% fill while orders apply standing/stock (SUP-01). **Still open:** SUP-01 Medium. **Resolved since prior audit:** none (no prior folder); shock/hold/expiry wiring live.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
 **Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` (2026-11-28 21:23 UTC). No earlier v6 folder existed for this persona; findings are formed from direct current-source reads. Prior audit folders are **historical** leads only. No source, test, config, catalog, `lat.md/`, prompt, or golden artifact was modified.
 
 ## Overall verdict: Partially functional

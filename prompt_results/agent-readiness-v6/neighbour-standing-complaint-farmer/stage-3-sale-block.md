@@ -30,3 +30,7 @@
 ## Finding
 
 - **NSC-01 (High):** `registry/community.ts#deliver_to_coop:451` omits the `lot` argument, so `neighbourSaleBlock` short-circuits to `null` for grain lots and the co-op outlet can settle a lot that `trade_with_neighbour`/`donate` would refuse. Fix and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: NSC-01 open — `deliver_to_coop` calls `neighbourSaleBlock(state, lot.productId)` without the lot. Current symbols: `neighbourSaleBlock`, `driftComplaintRisk`, `recordNeighbourComplaint`, `resolveDonationLot`, `deliver_to_coop`. Historical stage analysis above is retained.

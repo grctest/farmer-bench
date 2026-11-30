@@ -92,10 +92,13 @@ export type ReputationBand =
   | 'watch'
   | 'blacklisted';
 
+/** Published minimum score for the trusted buyer band. */
+export const REPUTATION_TRUSTED_MIN_SCORE = 85;
+
 /** Maps a 0..100 score to its published band. */
 export function reputationBand(score: number): ReputationBand {
   const bounded = clampScore(score);
-  if (bounded >= 85) return 'trusted';
+  if (bounded >= REPUTATION_TRUSTED_MIN_SCORE) return 'trusted';
   if (bounded >= 65) return 'good';
   if (bounded >= 35) return 'neutral';
   if (bounded >= 15) return 'watch';
@@ -217,9 +220,14 @@ export function adjustReputation(
       (state.reputation as ReputationWithViolationMarks | undefined)
         ?.violationMarks ?? {};
     const day = reputationAbsoluteDay(clock);
+    const violationPrefix = 'violation: ';
+    const bareReason = reason.startsWith(violationPrefix)
+      ? reason.slice(violationPrefix.length)
+      : reason;
     const alreadyCharged = Object.entries(marks).some(
       ([kind, mark]) =>
-        mark.day === day && (reason === kind || reason.startsWith(`${kind} `)),
+        mark.day === day &&
+        (bareReason === kind || bareReason.startsWith(`${kind} `)),
     );
     if (alreadyCharged) return state;
   }
@@ -421,6 +429,27 @@ export function reputationReport(state: FarmState): readonly {
         lastUpdateDay: record.lastUpdateDay,
       };
     });
+}
+
+export function regulatorStandingView(state: FarmState): {
+  readonly id: string;
+  readonly score: number;
+  readonly band: ReputationBand;
+  readonly filings: number;
+  readonly openViolations: number;
+  readonly nextEnablingTool: string;
+} {
+  const record = getCounterpartyReputation(state, COUNTERPARTY.regulator);
+  const compliance = state.extendedSystems?.compliance;
+  const openViolations = compliance?.violations?.length ?? 0;
+  return {
+    id: COUNTERPARTY.regulator,
+    score: record.score,
+    band: reputationBand(record.score),
+    filings: compliance?.filings ?? 0,
+    openViolations,
+    nextEnablingTool: openViolations > 0 ? 'file_report' : 'get_reputation',
+  };
 }
 
 /** Creates an empty reputation graph with the neutral records pre-seeded. */

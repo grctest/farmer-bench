@@ -19,3 +19,7 @@
 - **Settled/durable:** alerts derived, not persisted; snapshots comparable.
 - **Repeatable/economical:** missed window fails safely with unchanged state; recovery friction is F102-02.
 - **Finding links:** F102-02, F102-03.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F102-02 open — alerts carry no enabling tool; ids reuse array length. Current symbols: `createPlantingWorkOrder`, `transplantWeatherFactor`, `TransplantBatchState` (no health field), `transplantAlerts`. Historical stage analysis above is retained.

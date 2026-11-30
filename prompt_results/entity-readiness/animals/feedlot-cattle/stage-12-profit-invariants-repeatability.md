@@ -11,3 +11,7 @@
 | Fixed-seed terminal state / pen profitability | **not re-probed** | no authorized dispatcher run |
 
 Profitability cannot be inferred from the reference or one seed; FF-F5 is a proof gap, not a money mint.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 12 — Profit, invariants and repeatability** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `canonicalSpeciesId`, `buyLivestock`, `cattlePhaseGainFactor`, `thiConceptionPenalty`, `beefCarcassGrade`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. Mostly functional: FF-F5 is a verification limit (no seeded prime-vs-standard cash comparison). Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

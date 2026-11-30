@@ -1,6 +1,6 @@
-# Solar-radiation generation farmer — agent readiness (re-run vs current source)
+# Solar-radiation generation farmer — agent readiness (renewed analysis, 2026-11-30 current-source trace)
 
-Verdict: **PARTIAL — conversion and settlement are live, but sunlight is not proven to move settled revenue over a season.** 6 open findings (1 High, 3 Medium, 2 Low). Every claim was re-verified against current source this pass.
+Verdict: **published weather seed, Ames-anchored fallback, `acres` schema and real conversion/settlement are resolved. 6 findings remain (1 High, 3 Medium, 2 Low): 1-day availability proxy, payback ignoring metered kWh, full-year mid-season settlement, unpublished regime gap, wrong advertised tool, duplicated clear-sky constant.**
 
 Scope: daily solar radiation and its forecast converted into settled electricity revenue and capital payback. The agent reads `solarMj`/forecast confidence, converts fields to energy capacity, settles contracts and tracks payback; crop yields, livestock and grain marketing are out of scope. Fixed seed (`--seed 1`), public tools only, no live model provider.
 

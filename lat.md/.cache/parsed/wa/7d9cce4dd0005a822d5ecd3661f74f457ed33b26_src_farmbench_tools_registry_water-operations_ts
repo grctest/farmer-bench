@@ -1,2 +1,2 @@
-v6:5ce82fd9114556676ec0e6dd787d8d7fea93c5c3
-{"path":"src/farmbench/tools/registry/water-operations.ts","symbols":[{"name":"waterOpsToolEntries","kind":"const","startLine":29,"endLine":250,"signature":"const waterOpsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.912122999998246,"hashMs":0.035050000000410364,"cacheReadMs":2.5637209999986226,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.6310630000007222}}
+v6:ed336be3f4e80babe0509f8cbf35611234cc39b4
+{"path":"src/farmbench/tools/registry/water-operations.ts","symbols":[{"name":"waterOpsToolEntries","kind":"const","startLine":29,"endLine":277,"signature":"const waterOpsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.481811999999991,"hashMs":0.031970000000001164,"cacheReadMs":2.73526800000036,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.9398849999997765}}

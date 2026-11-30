@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add an invariant/test that every `produceHoldingLoss.grade` has a non-zero entry in `gradeDiscountTableCents` (R-04).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: produceHoldingLoss (:721) writes persisted grade on the Night cadence.

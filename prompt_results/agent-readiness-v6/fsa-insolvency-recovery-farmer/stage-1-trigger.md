@@ -26,3 +26,7 @@ Bankruptcy is reached through documented cash/payable conditions via the single 
 - **Ledger / NAV:** none at trigger; terminal settlement posts later.
 - **Source symbols:** `scoring.ts#bankruptcyReason:1422`, `#isBankrupt:766`; `fsa.ts#isInsolvent`; `registry/finance.ts:1244`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `insolvencyRecovery`, `liquidationPriority`, `debtDischarge`, `terminalSettlementPayout`, `get_insolvency_status`, `terminalSettlementPosting`. Historical stage analysis above is retained.

@@ -1,5 +1,13 @@
 # Owner-injury hired-cover farmer — agent-readiness v6 audit (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** injury/payroll seams resolved; coverage obligation helper has no caller (F107-01). **Still open:** F107-01 High. **Resolved since prior audit:** wellbeing/injury Night pass, owner-death terminal, payroll Night order.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** Seeded injury risk reduces owner hours through a live wellbeing night pass; hired workers execute queued work and payroll/solvency are wired; owner death terminates cleanly. The documented coverage bridge is broken: `requiredHiredCoverageShare` is a dead helper with no live caller, so missing owner hours never become a visible hiring obligation with an enabling tool (F107-01). **Technical support:** partial (1 open High). **Economic viability:** **Not verifiable** — no authorized fixed-seed 365-day runway probe.

@@ -1,62 +1,49 @@
-# Findings and fixes — Barley (spring type) (`barley`)
+# Findings and fixes — Barley (`barley`) (renewed analysis, 2026-11-30 current-source trace)
 
-Severity rubric: **Critical** (core-loop blocker/state corruption/money mint), **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated repository file, not runtime proof; **historical** = prior-audit pointer only; **runtime-probed** = fixed-seed dispatcher probe (none were run). No runtime success is claimed.
 
-Every current finding is **source-verified** against the checked-out source; no finding depends on a runtime probe that was not run. Prior text in this folder is a `committed-artifact` (2026-11-28) used only to preserve IDs.
+## Remaining findings (current source)
 
-## F-BAR-01 — Prompt cites crop-quality.ts for barley protein; live owner is crop-nutrients.ts
+### F-BAR-04 — Straw byproduct recognises `other_income` in the bale path (High)
 
-**Severity:** Low. **Evidence class:** source-verified.
+**Evidence (source-verified).** The harvest path creates a `straw-bedding` lot without an income credit (`crop-completion-harvest.ts:310-320`). The `bale_straw` operation still posts `inventory` debit / `other_income` credit at `crop-operations.ts:1787-1803`.
 
-**Evidence:** Prompt cites `barleyProteinPctFromNitrogen` in `crop-quality.ts`; the live owner is `src/farmbench/engine/crop-nutrients.ts:127` (callers at crop-completion-harvest.ts:683, crop-operations.ts:347, observability.ts:643). `crop-quality.ts` owns the 9–12.5% acceptance band (`MALTING_PROTEIN_BAND_PCT:1535`, `maltingBarleyQuality:1561`).
+**Exact fix.** Defer `other_income` to a straw sale in `crop-operations.ts:1787-1803`; keep inventory-only at creation and add a double-count guard in `settledLotPriceCents`.
 
-**Exact fix:** Update the citation; no code fix.
+**Positive regression scenario.** Harvesting/baling straw leaves zero `other_income` until a straw sale settles.
 
-**Regression scenarios:**
+**Negative regression scenario.** A replayed harvest or bale produces no second income credit.
 
-- Positive: A metered 80 lb/ac N plan lands protein in 9–12.5% and grades malting.
-- Negative: A heavy early N dose pushes protein above 12.5% and the lot grades feed.
+### F-BAR-01 — Prompt cites crop-quality.ts for barley protein; live owner is crop-nutrients.ts (Low)
 
-## F-BAR-02 — Calibrated spring-grain soil gate is 3 C, not the published 4 C
+**Evidence (source-verified).** `barleyProteinPctFromNitrogen` is owned by `crop-nutrients.ts:132` with callers in `crop-completion-harvest.ts:700` and `crop-operations.ts`; `crop-quality.ts` owns the 9-12.5% `MALTING_PROTEIN_BAND_PCT` acceptance band.
 
-**Severity:** Medium. **Evidence class:** source-verified.
+**Exact fix.** Update the citation; no code fix needed.
 
-**Evidence:** `CALIBRATED_PLANTING_WINDOWS.spring_grain.minSoilTempC = 3` (timing-curves.ts:341-346) while `PLANTING_SLOPES.barley.minSoilTempC = 4` (timing-curves.ts:~80), catalog `gdd.base_c = 4` (barley.json:4-9), and `calibratedPlantingCropForCrop('barley') -> 'spring_grain'` (:395). The calibrated 3 °C gate can admit a seedbed the published 4 °C contract refuses.
+**Positive regression scenario.** A metered N plan lands protein in 9-12.5% and grades malting.
 
-**Exact fix:** Set `spring_grain.minSoilTempC` to 4 or add a distinct small-grain calibrated group keyed to barley.
+**Negative regression scenario.** A heavy early N dose pushes protein above 12.5% and grades feed.
 
-**Regression scenarios:**
+### F-BAR-03 — Malting protein-band plan discrepancy cannot be reconciled from plans (Low)
 
-- Positive: A 4.5 °C seedbed passes and GDD accrues.
-- Negative: A 3.5 °C seedbed is refused at planting and does not bank thermal time.
+**Evidence (source-verified).** The prompt records a plan text stating 11.5-13.5% while the source contract is 9-12.5%; `plans/` is excluded by the prompt's evidence rule.
 
-## F-BAR-03 — Malting protein-band plan discrepancy cannot be reconciled from plans
+**Exact fix.** Reconcile the plan text to the 9-12.5% source band outside this audit; no source change.
 
-**Severity:** Low. **Evidence class:** source-verified.
+**Positive regression scenario.** 12.5% protein grades malting.
 
-**Evidence:** The prompt records a plan text stating an 11.5–13.5% malting spec; source contract is 9–12.5% (`MALTING_PROTEIN_BAND_PCT`). `plans/` is excluded by the prompt's own evidence rule, so the discrepancy cannot be reconciled inside this audit.
+**Negative regression scenario.** 13.0% protein grades feed.
 
-**Exact fix:** Reconcile the plan text to the 9–12.5% source band outside this audit; no source change.
+## Resolved since the prior audit
 
-**Regression scenarios:**
+- **F-BAR-02 — Calibrated spring-grain soil gate was 3 C** — closed by `engine/timing-curves.ts#CALIBRATED_PLANTING_WINDOWS.spring_grain:347-353`. Now `minSoilTempC: 4`, matching the published 4 C floor.
+- **Advisory legacy stress helper — Legacy helper assumed authoritative** — closed by `engine/agronomy.ts#waterStressKyDiagnostics:166`. Live in observation/view/tool paths.
 
-- Positive: 12.5% protein grades malting.
-- Negative: 13.0% protein grades feed.
+## Re-verified as functional (no open finding)
 
-## F-BAR-04 — Straw byproduct posts other_income at harvest
+- Caller-controlled sale pricing stays fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (sell-spot:563, market-channels:944, markets-specialty:1300, logistics:1629, markets:632, engine/markets:767). **source-verified**.
+- Proposed work orders bind or queue before seed consumption (`registry-work-order-activation.ts`, `isBoundWorkOrder`). **source-verified**.
+- `timing-curves.ts#MULCH_BONUS_CROPS` (1087-1095) is consumed at harvest (`crop-completion.ts`). **source-verified**.
+- `tick.ts#runTick` → `state/invariants.ts#assertStateInvariants` and `scoreFarmRun` persist lots/receivables/NAV across ticks and the year boundary. **source-verified**.
 
-**Severity:** High. **Evidence class:** source-verified.
-
-**Evidence:** At barley harvest the `straw_yielding` flag creates a `straw-bedding` lot and posts `inventory` debit / `other_income` credit immediately (crop-completion-harvest.ts:283-311, recovered straw from :1260). The byproduct is counted as revenue before any straw sale; a later sale can count it again.
-
-**Exact fix:** Defer the `other_income` posting to a straw sale; keep an inventory-only entry at creation and add a double-count guard at `settledLotPriceCents`.
-
-**Regression scenarios:**
-
-- Positive: Harvest a straw-yielding barley field and assert zero `other_income` until a straw sale settles.
-- Negative: A replayed harvest or bale produces no second income credit.
-## Now-fixed items (removed from the current finding count)
-
-- Nitrogen-driven protein is wired: `crop-nutrients.ts#barleyProteinPctFromNitrogen` feeds `crop-quality.ts#maltingBarleyQuality` at `crop-completion-harvest.ts:683-700`, and field status projects protein (`observability.ts:639`).
-- Grain profile, `malting_barley` programme, stubble/straw/mulch flags and DON rejection are live (source-verified).
-- Storage/drying/mycotoxin chain persists lot quality and price (`crop-quality.ts#advanceStoredCropQuality`, `drying.ts#mycotoxinRiskIndex`, `storage-logistics.ts#advanceWetHoldingClocks`).
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

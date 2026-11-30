@@ -61,3 +61,14 @@ Keep scope focused on this receiving destination and the haul path that serves i
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/logistics/feed-mill-receiver/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/market-system.ts#futuresSettlementEntries` and `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` are current settlement-path authorities near the receiving seam.
+- Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/market-sale-paths.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/tools/registry/machinery-logistics.ts`, `src/farmbench/runner/dispatcher.ts`.
+- Verified present: `feed_mill` is a distinct receiving key with its own band and distance; canonical destination mapping, free-capacity reads, `SLOT_FULL` booking gate, ranking and settlement ticket are live.
+- No finding was listed as resolved for this audit; L-01 and L-02 both reproduced.
+- Remaining caveat: L-02 `rankHaulDestinations` does not skip a zero-free-capacity receiver — only observation plus the `SLOT_FULL` backstop catch it.
+- Further caveat: L-01 the 6,000 bu/day `feed_mill` band is a low-confidence provisional estimate; catalog-derived, not caller-overridable.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

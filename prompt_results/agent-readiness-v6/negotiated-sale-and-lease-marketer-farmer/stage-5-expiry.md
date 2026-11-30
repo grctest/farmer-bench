@@ -20,3 +20,7 @@
 - **Settled/durable:** expiry status persists across ticks/year boundary.
 - **Repeatable/economical:** a new session resets rounds/cap.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `negotiationRelationshipFactor`, `createNegotiationSession`, `submitNegotiationOffer`, `counterQuoteForRound`. Historical stage analysis above is retained.

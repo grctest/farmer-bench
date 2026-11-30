@@ -17,3 +17,7 @@
 ## How to fix
 
 - Add a read-only `get_climate_plan` returning a crop/date sketch derived from `growing_season_shift_days` and `precipitation_multiplier`, with `enablingTool: 'plant_field'`, and register it in `advancedSystemsToolEntries`.
+
+## Renewal (current source)
+
+Stage remains weak: `advancedSystemsToolEntries` is still read-only (`get_climate`), with no `get_climate_plan` or regime-control tool in `src/`, `lat.md/` or fallback schema (F3). The agent cannot turn a regime label into a crop/date plan through tools.

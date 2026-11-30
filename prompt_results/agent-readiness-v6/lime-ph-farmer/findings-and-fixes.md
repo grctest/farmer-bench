@@ -1,21 +1,51 @@
-# Findings and fixes — Lime-and-pH farmer
+# Findings and fixes — lime-and-pH farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint); High (advertised capability dead, materially misleading, economically exploitable, major compliance gap); Medium (partial mechanic, hidden state, material agent friction); Low (localized schema/document/helper drift). Every open finding carries an exact file/symbol fix plus a positive and negative regression scenario.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-Status re-derived from current source on 2026-11-29. RESOLVED items no longer reproduce and are not carried forward. Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
 
-## Open findings
+## Still open in current source
 
-| ID | Sev | Stage(s) | Current-source finding | Source path / symbol | Fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|---|
-| LP-02 | Medium | 3,4 | variableRateApply returns UNSUPPORTED_PRODUCT for lime with redirect apply_lime, while limeRecommendationsByZone and read tools produce per-zone t/ac prescriptions that cannot settle as one VRA plan. | tools/registry/observability-variable-rate.ts#variableRateApply (:110-119); engine/soil-variable-rate.ts#limeRecommendationsByZone (:173); tools/registry/w3-read-tools.ts | Implement a lime branch in variableRateApply creating one apply_lime work order per approved zone with inventory debit, or have limeRecommendationsByZone emit an advisory marker and enablingTool apply_lime. | A precision-grid lime prescription creates zoned apply_lime orders and each soil pH changes once. | A non-lime VRA product continues through the existing path. |
-| LP-03 | Medium | 2,3,4 | recommend_lime requires a finite positive targetPh and optional bufferPh but still returns a recommendation from field pH when no completed soil test exists; apply_lime delegates to createLimeWorkOrder with no soil-test precondition, accepting caller rate aliases. | tools/registry/w3-read-tools.ts#recommend_lime (:265-335, fieldFallback and soilTestResultAvailable filter); tools/registry/field-work.ts#apply_lime (:405); tools/registry-work-order-lime.ts#createLimeWorkOrder | Require soilTestResultAvailable for the field in recommend_lime/apply_lime handlers and echo ignoredArgs for caller rates above a published ceiling. | A recommendation without a completed soil test returns PRECONDITION_FAILED naming soil_test. | A completed test yields a range-bounded rate and a normal application. |
-| LP-04 | Low | 4 | applyVariableRateToField is referenced only inside soil-variable-rate.ts#applyVariableRatePrescription; no public tool settles a lime or VRA prescription through it. | engine/soil-variable-rate.ts#applyVariableRateToField (:627) and #applyVariableRatePrescription (:665) | Wire applyVariableRateToField into the VRA apply tool for non-lime products, or document it as an internal helper in lat.md/precision-agronomy.md. | An approved non-lime VRA prescription mutates zone soil through a public tool. | A lime prescription remains redirected to apply_lime. |
+### LP-02 — Medium — variableRateApply returns UNSUPPORTED_PRODUCT for lime with redirect apply_lime, while limeRecommendationsByZone and read tools produce per-zone t/ac …
 
-## Now resolved since the prior v6 audit (source-verified, not open)
+**Finding (source-verified).** variableRateApply returns UNSUPPORTED_PRODUCT for lime with redirect apply_lime, while limeRecommendationsByZone and read tools produce per-zone t/ac prescriptions that cannot settle as one VRA plan. Applies to stage(s) 3,4.
 
-| ID | Prior sev | Current-source observation | Evidence class |
-|---|---|---|---|
-| LP-01 | High | soil-grading.ts adds LIME_AUDIT_HORIZON_DAYS=365 and LIME_STALE_DAYS_WITHIN_HORIZON=274 and limeStaleStatus defaults to that window, with PAYBACK_BEYOND_HORIZON disclosure for the three-season rule. | source-verified |
+**Fix.** Implement a lime branch in variableRateApply creating one apply_lime work order per approved zone with inventory debit, or have limeRecommendationsByZone emit an advisory marker and enablingTool apply_lime.
 
-Continuity: each resolved item was re-read this session and removed from the open set rather than silently dropped.
+**Positive regression scenario (proposed).** A precision-grid lime prescription creates zoned apply_lime orders and each soil pH changes once.
+
+**Negative regression scenario (proposed).** A non-lime VRA product continues through the existing path.
+
+### LP-03 — Medium — recommend_lime requires a finite positive targetPh and optional bufferPh but still returns a recommendation from field pH when no completed soil test …
+
+**Finding (source-verified).** recommend_lime requires a finite positive targetPh and optional bufferPh but still returns a recommendation from field pH when no completed soil test exists; apply_lime delegates to createLimeWorkOrder with no soil-test precondition, accepting caller rate aliases. Applies to stage(s) 2,3,4.
+
+**Fix.** Require soilTestResultAvailable for the field in recommend_lime/apply_lime handlers and echo ignoredArgs for caller rates above a published ceiling.
+
+**Positive regression scenario (proposed).** A recommendation without a completed soil test returns PRECONDITION_FAILED naming soil_test.
+
+**Negative regression scenario (proposed).** A completed test yields a range-bounded rate and a normal application.
+
+### LP-04 — Low — applyVariableRateToField is referenced only inside soil-variable-rate
+
+**Finding (source-verified).** applyVariableRateToField is referenced only inside soil-variable-rate.ts#applyVariableRatePrescription; no public tool settles a lime or VRA prescription through it. Applies to stage(s) 4.
+
+**Fix.** Wire applyVariableRateToField into the VRA apply tool for non-lime products, or document it as an internal helper in lat.md/precision-agronomy.md.
+
+**Positive regression scenario (proposed).** An approved non-lime VRA prescription mutates zone soil through a public tool.
+
+**Negative regression scenario (proposed).** A lime prescription remains redirected to apply_lime.
+
+## Resolved since the prior audit
+
+These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+
+- **LP-01 — three-season lime payback beyond horizon (High) — resolved (source-verified).** Closed by: engine/soil-grading.ts sets LIME_AUDIT_HORIZON_DAYS=365, LIME_STALE_DAYS_WITHIN_HORIZON=274 with PAYBACK_BEYOND_HORIZON disclosure.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/tools/registry-work-order-lime.ts#LIME_HOPPER_CAPACITY_KG`, `src/farmbench/tools/registry-work-order-lime.ts#LIME_PH_CEILING`, `src/farmbench/engine/soil.ts#coverFractionForField`. Changed files: `src/farmbench/tools/registry-work-order-lime.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry-work-orders.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.

@@ -16,3 +16,7 @@ The frost-tender planting gate must block or condition sowing, with the crop lis
 ## How to fix
 
 Unify the tender list; publish the gate result in `get_planting_advice` before the order is committed.
+
+## Renewal (current source)
+
+Stage is fully functional: `frostPlantingGate` (`water-rights.ts`) gates tender crops on forecast minimum with an override, applies the structural buffer (`registry-work-order-planting.ts:1181-1182`), and now consumes the shared `PLANTING_FROST_HARDINESS_C` table. The former table discrepancy is resolved.

@@ -43,3 +43,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/wet-traffic-compaction-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/soil.ts#coverFractionForField`, `src/farmbench/engine/soil.ts#slopePctForField`, `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`.
+- Relevant changed files: `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/work-windows.ts`.
+- Resolved since the matching audit: the suspected dead compaction helper and divergent yield-factor reader are resolved; persisted compaction is live.
+- Remaining high-priority caveat: [Medium] operation-time uplift still uses static saturation instead of live WFPS and no paired lens exists.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/wet-traffic-compaction-farmer/findings-and-fixes.md`.

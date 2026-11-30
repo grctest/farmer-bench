@@ -17,3 +17,7 @@ The agent must be able to hold or proceed on a spray work order using the comput
 ## How to fix
 
 Add a `sprayDriftDecision` helper consuming continuous risk and a published tolerance; wire it into a spray preflight tool and the default gate; derive booleans from the same geometry.
+
+## Renewal (current source)
+
+Stage is partly functional: `sprayDriftDecision` is wired into `field-work.ts:282` and `observe-views.ts:1833` (former W-01 resolved), but `driftOffTarget`/`complaintLikely` (`application-constraints.ts:383,392`) still take caller booleans, so the label gate and continuous settlement can disagree (F1).

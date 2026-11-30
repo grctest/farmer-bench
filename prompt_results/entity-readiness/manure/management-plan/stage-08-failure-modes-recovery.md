@@ -23,3 +23,7 @@ Verdict: **Partially functional**. All evidence **source-verified** against curr
 `manure-storage.ts#advanceManureStorageNight`, `#haulsForYear`, `#applyFinishedCompost`; `tools/registry/manure.ts`; `livestock-husbandry.ts#advanceDisposalCompounding`.
 
 Persona/evidence: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `observe-alerts.ts#noticeEnablingTool`, `repair / status path`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -18,3 +18,7 @@ Add a 365-day `cold_start` driver with real freezes, winter-diesel/refuel/lay-up
 ## Evidence
 
 [C] `docs/reference/scripted-year-baseline.json` lens rows, `scripts/reference-year.ts:25`. [S] `src/farmbench/runner/lifecycle-drivers-environmental.ts:943-949`, `src/farmbench/runner/scenario-library.ts:789-840`, `src/farmbench/engine/machinery-system.ts:1688-1746`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Unproven (`F-01`)** against current source: stage 'Profit'. Governing symbols re-verified in `src/`: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. Leading caveat: [High] the profit lens is a 1-day condition proxy and cold risk still excludes machines without a fuel tank.

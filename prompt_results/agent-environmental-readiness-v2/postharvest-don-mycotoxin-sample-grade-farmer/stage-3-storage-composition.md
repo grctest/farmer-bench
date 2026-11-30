@@ -30,3 +30,7 @@ Route them through `effectiveGradeForLot` (H1/M2).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: mycotoxinRiskIndex composes moisture, temperature and hours into a bounded index.

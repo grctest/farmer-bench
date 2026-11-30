@@ -21,3 +21,7 @@ Verified current: mortality removes stock, disposal is a priced work path, and t
 ## Findings / now-fixed
 
 - No current finding. SW-01's durable standstill failure is now source-verified (resolved).
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 11 — Death, disposal and disease failure (swine, rerun3)** is **fully functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `canonicalSpeciesId`, `buyLivestock`, `SPECIES_RATIONS`, `BREEDING_WINDOWS`, `livestock-reportable.ts#orderStandstill`, `livestock-sale-gate.ts#livestockSaleGate`, `cullClassForHerd`, `buildObservation`, `runTick`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

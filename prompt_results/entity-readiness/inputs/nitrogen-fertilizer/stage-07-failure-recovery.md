@@ -23,3 +23,7 @@
 ## Fix / next step
 
 Remove caller-controlled expiry override.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `EXPIRED_PRODUCT`. Open finding(s) carried here: `F-I1`. No runtime provider or full suite was run.

@@ -19,3 +19,7 @@ Generic fatigue and safety have real callers; but because no per-cut hours are b
 ## How to fix
 
 Once F-01 books per-cut hours, verify four-window fatigue accumulation and Night recovery through `dailyLaborCycle`/`fatigueGainForHours`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `F-01`. No runtime provider or full suite was run.

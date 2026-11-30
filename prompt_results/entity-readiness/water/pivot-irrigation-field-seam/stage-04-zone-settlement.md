@@ -13,3 +13,7 @@
 | Repeatable | PASS | deterministic zone math |
 
 `setVariableIrrigation` caps zone count and multiplier bounds; no caller-supplied economics label can change the bill. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -29,3 +29,7 @@ None required.
 ## Evidence
 
 `[source-verified]` + `[runtime-probed]`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: `coldStressIndex` uses NWS wind chill with a calm-wind floor and live threshold. Governing symbols re-verified in `src/`: `thiConceptionPenalty`, `WELFARE_MINIMUM_STANDARD`, `normalizeCalibratedSpeciesId`. Leading caveat: [Medium] danger booleans carry no enabling tool and delivery remains observation-only.

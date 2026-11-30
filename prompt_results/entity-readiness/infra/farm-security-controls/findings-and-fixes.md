@@ -1,6 +1,9 @@
-# Findings and fixes — farm security controls
+# Findings and fixes — farm security controls (renewed analysis, 2026-11-30 current-source trace)
 
-All active findings **source-verified** against current `src/` (2026-11-28); none runtime-probed. 0 Critical, 0 High, 2 Medium, 0 Low active. Prior packs are **historical/committed-artifact**.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 2 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
+
+## Open findings (still present in current source)
+
 ## F-S1 [Medium] duplicate control install is not refused and stacks coverage
 
 **Evidence (source-verified).** `installSecurityControl` (`farm-security.ts` 196-258) generates its id with `uniqueNoticeId('SEC-...', controls)` (214), so installing the same `(siteId, controlId)` twice produces two distinct records, debits the full price twice and multiplies coverage twice. The tool (`tools/registry/farm-security.ts` 28-43) only checks `isSecurityControlId` and forwards to the engine. The factor floor (0.05) bounds the effect, but the duplicate is not a specific, non-destructive rejection as the stage gate requires.
@@ -17,8 +20,8 @@ All active findings **source-verified** against current `src/` (2026-11-28); non
 
 **Regression.** + realized loss falls by the published factor and margin reconciles to ledger; − omitting controls yields the higher documented loss.
 
-## Re-verification / now-fixed items
+## Resolved since the prior audit
 
+- **Resolved status.** No prior finding was resolved for this audit: F-S1 and F-S2 both reproduced on current source and were not silently closed.
 
-- **Still present:** F-S1, F-S2.
-- No source, test, config, catalog or `lat.md/` file was modified during this audit.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

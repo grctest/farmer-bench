@@ -35,3 +35,7 @@ Source-first re-audit of the single `paid_weather_service` provider. Design inte
 ## Runtime and economics
 
 No dispatcher probe was authorized or run. Fee magnitudes are state-derived; a fixed-seed season A/B comparing avoided weather loss across all three sources is required to establish economic viability, which remains **Not verifiable**.
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/weather.ts#dailyWeather`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`. The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Partially functional** — Storm/heat topics remain ungated (PW-01 residual); weather reads still create no delivered signal (PW-02).

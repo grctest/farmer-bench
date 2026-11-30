@@ -19,3 +19,7 @@ Technical support for a crops-only year is strong; a fixed-seed persona margin i
 ## How to fix
 
 Add a seed-1 crops-only driver with positive NAV assertion and terminal-state check.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — CRO-01 remains open in current source. Current relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`. Historical stage analysis above is retained; no runtime probe was run.

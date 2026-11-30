@@ -24,3 +24,7 @@ Verified current: the predation effect is real and state-derived (`assignGuardia
 - GD-01 (High): advertised `installPredatorControl` registration is dead; live seam is `assignGuardian`.
 - GD-05 (Low): two silent sources of truth in the walk handler.
 - Now-fixed: no money-mint; dead/unworked dog weakens effect at source.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 12 — Profit, invariants and the predation seam (guardian dog, rerun3)** is **fully functional** against current source. Live symbols for this path include `buyLivestock`, `assignGuardian`, `assignedGuardianReduction`, `guardianWalkReduction`, `predationRisk`, `species-husbandry.ts#SPECIES_CHORES`, `perform_species_chore`, `herdWelfare`, `livestockSaleGate`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

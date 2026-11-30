@@ -1,6 +1,6 @@
 # Solo do-it-yourself farmer (no employees) — agent-readiness re-audit (current source)
 
-**Overall verdict: Partially functional. Technical support: strong for owner-only operation, phase clock and capacity. Economic viability: not verifiable.** Evidence class: **source-verified** for all findings; **committed-artifact** for the dated scripted artifact; **runtime-probed: none**; **historical** only where a prior audit is named.
+**Overall verdict: Partially functional. Technical support: strong for owner-only operation, phase clock and capacity. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
 
 Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Recorded persona parameters: **seed 1–3 (reference only), ruleset `standard`, opening scenario scripted crop-and-layer, horizon 365 days**; no no-hire driver exists, so no persona profitability is claimed. The persona deliberately ignores `hire_worker`/`assign_task`/delegation.
 
@@ -18,7 +18,7 @@ Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Re
 
 ## Finding summary
 
-**2 open findings** — SOLO-01 High; SOLO-05 Low. Full fixes and regression scenarios in `findings-and-fixes.md`.
+**2 open findings — SOLO-01 High; SOLO-05 Low** Full fixes and regression scenarios in `findings-and-fixes.md`.
 
 ## Now-fixed / no-longer-reproducing items
 
@@ -31,3 +31,9 @@ Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Re
 ## Evidence limits
 
 No runtime probe, no `bun test`, no full check chain. The shipped scripted year is a dated artifact, not proof of a profitable no-hire persona.
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 2 open findings — SOLO-01 High; SOLO-05 Low. SOLO-02/03/04 resolved; no fixed-seed no-hire margin.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

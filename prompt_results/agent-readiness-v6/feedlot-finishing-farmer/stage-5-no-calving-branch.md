@@ -21,3 +21,7 @@
 - **Settled/durable:** calves persist and carry value into NAV; invariants do not forbid feedlot calves.
 - **Repeatable/economical:** a second batch can repeat the exploit; this is the top finding for the persona.
 - **Finding link:** F103-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F103-01 open — `breedable('feedlot') === 'cow'`. Current symbols: `breedable`, `breedingSpeciesForHerd`, `rationSwitchPenalty`, `herdDiscipline`, `cattlePhaseGainFactor`. Historical stage analysis above is retained.

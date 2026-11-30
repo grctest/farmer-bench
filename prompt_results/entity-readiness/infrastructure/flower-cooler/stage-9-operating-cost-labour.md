@@ -24,3 +24,7 @@
 ## Fix / next step
 
 Post energy/handling cost from persisted setpoints on live ticks with a unique memo.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Not functional — F-C4 no recurring energy/handling cost poster**. Current authority/authorities: `flower-enterprise.ts#coolerCostCents (no recurring poster)`. No dispatcher probe, live provider, `bun test` or full suite was run.

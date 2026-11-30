@@ -18,3 +18,7 @@ The agent must see frost-tender crops, the stand stage and forecast night lows b
 ## How to fix
 
 Export one tender/hardiness table consumed by gating, harvest and kill; publish forecast night lows and add `get_climate` to fallback JSON.
+
+## Renewal (current source)
+
+Stage is functionally complete: `FROST_CROP_HARDINESS_C` (`water-rights.ts:865`) is exported and `PLANTING_FROST_HARDINESS_C` aliases it, resolving C-05. `get_extreme_outlook`/`arm_disaster_campaign` provide event perception; `get_climate` is still absent from the fallback JSON.

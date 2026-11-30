@@ -28,3 +28,7 @@ Verdict: **Not supported**. `request_emergency_micro` checks only that the reque
 
 ## Findings raised here
 EM-01 (High, source-verified, open): add a published distress gate (e.g. cash below a state-derived threshold) and return a specific `NOT_ELIGIBLE` code with no posting otherwise.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **fully functional** in current source. EM-04 same-day id reuse after repayment; `annualInterestBps` still reads 0 despite derived fields. Post-remediation context: EM-01 — draw handler calls `credit.ts#emergencyMicroDistressReason` and returns `NOT_ELIGIBLE` with `enablingTool:'get_insolvency_status'`. Current authoritative symbols: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

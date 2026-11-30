@@ -13,3 +13,7 @@
 | Repeatable | PASS | pure helpers; deterministic |
 
 Controlled outlet retention is shared via `controlledDrainageRetention` between the Night retention factor and blowout probability. **Trace:** `irrigate_field` settlement adds mm → `updateSoilWithFlux` → next quarter-day `tileDrainageForSoilWater` removes mm capped by the degraded coefficient. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

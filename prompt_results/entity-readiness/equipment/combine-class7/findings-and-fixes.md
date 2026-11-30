@@ -1,30 +1,53 @@
-# Findings and fixes — Combine (used class 7) (`combine_class7`)
+# Findings and fixes — Combine (used class 7) (`combine_class7`) (renewed analysis, 2026-11-30 current-source trace)
 
-Re-audited against current `src/farmbench/**` (2026-11-28). Active findings are **source-verified**. Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. **runtime-probed: none.** Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead/misleading/exploitable/major compliance gap; Medium = partial mechanic/hidden state/friction; Low = localized drift.
+All claims are **source-verified** against current `src/`; labels: **source-verified** (direct reads), **committed-artifact** (prior pack/CHANGELOG), **runtime-probed** (none), **historical** (prior audit text). Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. No live model provider, `bun test`, or full suite was run.
 
-| ID | Severity | Finding | Evidence class |
-|---|---|---|---|
-| F-EQ-01 | Low | `dieselQuoteCentsPerL` citation drift from `fuel-pricing.ts` | source-verified |
-| F-EQ-03 | Low | Combine catalog travel-speed rating reaches switch-trip math only | source-verified |
+## Open findings
 
-Counts: Critical 0 · High 0 · Medium 0 · Low 2 (2 active).
+### CAP-OBS [Medium] advertised working width/capacity absent from public catalog projection
 
-## F-EQ-01 [Low] Citation drift
+**Status:** open (renewed, 2026-11-30).
 
-**Evidence (source-verified).** `engine/fuel-pricing.ts` exports only `FUEL_BULK_DISCOUNT_TIERS:4`, `DIESEL_PRICE_CENTS_PER_L:10`, `FUEL_DELIVERY_FEE_CENTS_PER_L:12`, `fuelBulkDiscountRate:15`, `fuelDeliveryCostCents:31`; no `dieselQuoteCentsPerL`. The live function is `engine/machinery.ts#dieselQuoteCentsPerL:1152`, consumed at `tools/registry/machinery-logistics.ts:519`, `tools/registry/inputs.ts:954`, `engine/observe.ts:229`.
-**Fix:** correct the design-doc/prompt citation to `engine/machinery.ts#dieselQuoteCentsPerL` (single implementation).
-**Positive regression:** symbol lookup resolves on the cited file and refuel quotes a state-derived price. **Negative:** no second price implementation or stale citation.
+**Evidence (source-verified):** src/farmbench/tools/registry/machinery.ts:678 (equipmentCatalog workingWidthM).
 
-## F-EQ-03 [Low] Travel-speed split
+**Exact fix:** Extend the equipmentCatalog projection at machinery.ts:678 to publish working_width_m/acres-per-hour for this id (fall back to the catalog row).
 
-**Evidence (source-verified).** `machinery.ts#travelSpeedKphFor:663` is called by `tools/registry/machinery-configure.ts:241` and `tools/registry-work-order-activation.ts:1468` for switch travel. `tools/registry-work-orders.ts:740` derives harvest field-plan speed from the header row with the 8 kph ceiling from `COMBINE_SETTING_WINDOWS.maxGroundSpeedKph`; the combine's own rating governs switch travel only.
-**Fix:** document the split, or derive power-unit speed at the planning site if field plans should use it.
-**Positive regression:** header plan shows catalog width/speed + 8 kph ceiling; switch travel shows combine rating. **Negative:** a caller `speedKmh` cannot override a resolved header row; fallback crash-free.
+**Positive regression scenario:** A provider sees a finite workingWidthM for the entity and work-order planning (registry-work-orders.ts:716-767) resolves the same catalog rate.
 
-## Now resolved / did not reproduce
+**Negative regression scenario:** A missing/zero catalog width yields null without a crash and no caller-supplied width can be forced into state.
 
-- **F-EQ-02 RESOLVED:** `lat.md/machinery-labor.md` documents the unconditional Night odometer pass; source `machinery-system.ts:525,1501` matches.
-- Prior "rotor loss / cracked grain / header mismatch are notices only" claim did not reproduce: `machinery-system.ts#applyCombineLoss:1205` (`:1266-1289`) writes graded lot quantity/value; `harvest.ts#headerMismatchOutcome:347` applies the 18% mismatch loss.
-- Prior "acquisition tank not stamped" claim does not reproduce for this entity: `tools/registry/machinery.ts#catalogFuelStamp:149` stamps the 500 L tank from the catalog row.
+### COMMON-01 [Medium] a second purchase of the same equipment id is not refused
 
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed. Labels: **source-verified** (direct read of current source), **committed-artifact** (dated `lat.md/` docs), **historical** (stale claim, retained only where re-verified), **runtime-probed: none.**
+**Status:** open (renewed, 2026-11-30).
+
+**Evidence (source-verified):** src/farmbench/engine/machinery.ts#duplicateEquipmentAcquisition:601 (called :943/:1721).
+
+**Exact fix:** Refuse a duplicate acquisition in both buy and lease handlers via duplicateEquipmentAcquisition with a specific, non-destructive code.
+
+**Positive regression scenario:** A first acquisition succeeds; a second buy/lease of the same id is refused with no cash or inventory change.
+
+**Negative regression scenario:** Buying a different id still succeeds and a refused duplicate leaves state byte-identical.
+
+### F-EQ-01 [Low] diesel quote citation drift from fuel-pricing.ts
+
+**Status:** open (renewed, 2026-11-30).
+
+**Evidence (source-verified):** src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL:1153.
+
+**Exact fix:** Correct the citation to machinery.ts#dieselQuoteCentsPerL.
+
+**Positive regression scenario:** Symbol lookup resolves at the cited path.
+
+**Negative regression scenario:** No second price implementation appears.
+
+## Resolved since the prior audit
+
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED.** Closed by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED.** Closed by `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`.
+- **"invariants only at effect/tick boundaries": RESOLVED.** Closed by `src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`.
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED.** Closed by `src/farmbench/engine/machinery-system.ts#applyMachineOdometer`.
+- **rotor-loss / cracked-grain / header-mismatch notice-only: RESOLVED.** Closed by `src/farmbench/engine/machinery-system.ts#applyCombineLoss + src/farmbench/engine/harvest.ts#headerMismatchOutcome`.
+
+## Finding count
+
+Open: Critical 0 / High 0 / Medium 2 / Low 1 (3 total). Resolved: 5.

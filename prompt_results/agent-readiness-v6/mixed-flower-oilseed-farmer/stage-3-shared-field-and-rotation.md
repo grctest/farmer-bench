@@ -14,3 +14,7 @@ Both blocks write the shared field history; tight sunflower sequences are visibl
 **Trace:** `record_crop_plan` → history append → rotation acceptance on later planting → observation of recency. Both enterprises write to the same field record without double-applying a penalty. Flower heat stress on the shared field is only generically weighted (AUD-02).
 
 **Verdict: supported, with AUD-02 carried.** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `varietiesForCrop`, `FL-${order.id}` lot prefix, `L-${order.id}`, `flower_cull`, `oil_crush`, `isFlowerLot`. Historical stage analysis above is retained.

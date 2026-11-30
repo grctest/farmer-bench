@@ -26,3 +26,7 @@
 - **Ledger / NAV:** `cash` debit / `capital_gains` credit for payout > 0, posted once on forced basis.
 - **Source symbols:** `fsa.ts#insolvencyRecovery:222`; `scoring.ts#terminalSettlementPayout:1336`, `:1353`; `season/attempt.ts#terminalSettlementPosting:158`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `insolvencyRecovery`, `liquidationPriority`, `debtDischarge`, `terminalSettlementPayout`, `get_insolvency_status`, `terminalSettlementPosting`. Historical stage analysis above is retained.

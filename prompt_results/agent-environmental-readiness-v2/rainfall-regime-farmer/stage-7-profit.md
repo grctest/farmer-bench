@@ -13,3 +13,7 @@ Hold soil constant and vary only regime/anchor gap; publish a profitable seed an
 
 ## Evidence
 [A] committed-artifact, [S] source-verified.
+
+## Renewal (current source)
+
+Stage is only partially functional: `lifecycle-drivers-environmental.ts:699-704` still defines the lens as `soilLens(FERTILE, DEPLETED, ['wet-regime','dry-regime'])`, so the published delta is a soil proxy rather than a regime contrast (finding F3), and no profitable reference seed is published.

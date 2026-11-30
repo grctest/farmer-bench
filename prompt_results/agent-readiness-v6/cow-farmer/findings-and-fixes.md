@@ -1,37 +1,31 @@
-# Findings and fixes — cow farmer (current source)
+# Findings and fixes — cow farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity: Critical / High / Medium / Low as defined in the prompt. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical** (prior audit only). Each open finding was re-derived from current source.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-## COW-01 — High — cattle-only economics unproven (STILL OPEN)
+## Still open in current source
 
-**Finding (source-verified + committed-artifact).** No fixed-seed dairy-only or beef-only margin is published. `README.md:3` and `docs/reference/scripted-year-baseline.json` cover a mixed crop-and-layer script unprofitable on seeds 1–3. No dispatcher probe was run, so runtime settlement success is not claimed.
+### COW-01 — High — cattle-only economics unproven
+
+**Finding (source-verified).** No fixed-seed dairy-only or beef-only margin is published. `README.md:3` and `docs/reference/scripted-year-baseline.json` cover a mixed crop-and-layer script unprofitable on seeds 1–3. No dispatcher probe was run, so runtime settlement success is not claimed.
 
 **Fix.** Add seed-1 dairy-only and beef-only driver assertions with positive NAV deltas, or publish catalog-derived margin bands in `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries`.
 
-**Regression scenarios.** Positive: dairy-only season ends with a balanced ledger and positive NAV. Negative: no-cooler run shows tank dump share and no premium cash.
+**Positive regression scenario (proposed).** dairy-only season ends with a balanced ledger and positive NAV.
 
-## COW-04 — Medium — synthetic NMP threshold enforcement remains disabled (STILL OPEN, reframed)
+**Negative regression scenario (proposed).** no-cooler run shows tank dump share and no premium cash.
 
-**Finding (source-verified).** `engine/manure-management.ts#SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT = 'disabled'` (`:81`). A plan can be filed without enforcing nutrient limits. The status payload does disclose this (`manureManagementStatus:213`, `syntheticNmpThresholdEnforcementStatus():355`), which closes the stale disclosure gap, but the underlying compliance mechanic remains advisory: an agent could over-trust a filed plan.
+## Resolved since the prior audit
 
-**Fix.** Either enable enforcement against catalog nutrient limits, or keep `syntheticNThresholdEnforcement: 'disabled'` in `get_mmp_status` and add a matching critical compliance alert so the advisory nature is unmissable.
+- **COW-03 resolved** — `engine/observe.ts#manureReadinessObservation` merges MMP, storage and application records with enabling tools.
 
-**Regression scenarios.** Positive: status explicitly reports `disabled` and an over-application is not described as compliant. Negative: an enabled enforcement build rejects an over-limit plan with a specific code.
+- **COW-02 resolved** — dairy status discovery named as canonical live reads (`dairy-operations.ts#headWeightedTankTempC`).
+
+- **COW-04 disclosure half resolved** — `manure-management.ts#syntheticNmpThresholdEnforcementStatus` publishes the advisory enforcement state; the disabled-enforcement mechanic remains open.
 
 ## Verified working (no finding; source-verified)
 
-- Wood curve, daily milk, SCC/components and tank tick have live callers (`dairy-operations.ts:62,343,727`; `calibrated-livestock.ts:156`; `livestock-tick.ts`).
-- Dry-off rule at 305 days is live (`dairy-operations.ts#shouldDryOff:539`, `calibrated-livestock.ts#dairyDryOffDue:244`).
-- Gestation/sync/embryo have a Night caller (`advanced-reproduction.ts`, `labor-system.ts`).
-- Ration/forage/resource/mortality helpers consume persisted state (`livestock-ration.ts:194`, `livestock-growth.ts:153`, `livestock-reserves.ts`).
-- Four manure paths with engine-derived nutrients and invariant checks (`manure-application.ts`, `state/manure-invariants.ts`).
-- One sale gate and one head/value write-down (`livestock-sale-gate.ts`, `livestock-value.ts`).
-- Unified `manureReadiness` observation (COW-03 fix, see above).
-
-## Now-fixed / resolved since prior audit
-
-**COW-03 resolved** — `observe.ts#manureReadinessObservation:2612` merges MMP, storage and application records with enabling tools and publishes at `:2875`. **COW-02 resolved** (prior wave) — dairy status discovery named as canonical live reads. COW-04's disclosure half is fixed (reframed finding retains the advisory-enforcement half).
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC`, `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`. Changed files: `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/registry/manure.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
 
 ## Evidence limits
 
-All findings source-verified; runtime not re-probed. No `bun test`, full check chain or live model run. Persona profitability not established.
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

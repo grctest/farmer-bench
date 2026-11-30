@@ -24,3 +24,8 @@
 - **Repeatability:** one-time completion; a mid-season protocol resolves on its published day.
 
 **AR-03 (Medium):** wire the selected sire SKU into the Night draw through `syncProtocolConception`, or label the helpers explicitly advisory. Positive: a booked heat-tolerant sire changes protocol conception probability. Negative: omitting a sire keeps the `standard` baseline unchanged.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) AR-02, AR-03 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
+Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`, `src/farmbench/engine/livestock-cohorts.ts`. Historical stage analysis above is retained; no runtime probe was run.

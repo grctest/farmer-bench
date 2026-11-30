@@ -13,3 +13,7 @@ No open finding specific to settlement scaling. The heat response at settlement 
 ## How to fix
 
 After F34-05 lands, reuse `forageIndexForState` in both the contract preview and settlement; optionally feed the crop-specific flowering heat factor into `feeFactor` for fields whose stand is in anthesis.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Heat-scaled forage docks settlement via `forageScale`. Works. Governing symbols re-verified in `src/`: `HEAT_DOME_REQUIRED_HOT_DAYS`, `DROUGHT_DEARTH_SEVERITY`, `WET_REGIME_PROBABILITY_MULTIPLIER`. Leading caveat: [High] the 35 C corn flowering-heat threshold is still above the audit seeds' peak tMax and drought desiccation floors at 0.30/0.44.

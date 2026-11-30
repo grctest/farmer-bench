@@ -14,3 +14,7 @@ A second cut per zone is supported by the per-zone cut counter and bounded cut c
 **Trace:** schedule second cut → zone fanout → completion increments `cutsThisYear` and mints a new `FL-` lot → zone alert cut count rises → parity readable from zone observations. No first-cut-only implementation remains in source; a runtime parity comparison was not performed.
 
 **Verdict: supported (ZO-05 resolved; ZO-04 qualifier).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `zoneStandPlanterParity` (0 callers), `zone-observability.ts#cutCount/flowerGrade`, `buildZoneAlerts`, `get_zone_detail`. Historical stage analysis above is retained.

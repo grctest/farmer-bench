@@ -26,3 +26,8 @@ Seed `--seed 1`; rulesets `standard` and `realism_v1` tested separately (compoun
 ## Limits
 
 No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/livestock-husbandry.ts#advanceDisposalCompounding (1574-1577 gate); tools/registry/animal-care.ts (609 renderer→render). New/relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/waste-system.ts#pollutionRiderPremiumCents`.
+Changed files: `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/waste-system.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/tools/registry/animal-care.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

@@ -1,6 +1,6 @@
-# Spray hand — agentic readiness audit (index)
+# Spray hand — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.**
+**Overall verdict: Partially functional.** Core gap now: Low — Low — `src/farmbench/engine/labor-management.ts` (American spelling) absent; British `labour-management.ts` is the single live hiring authority..
 
 - **Technical support:** Partially functional/strong — specialty, two certifications, exam economics, PHI/REI/buffer hard gates and drift consequences are live; cert-equivalence, advisory standard-mode conditions and cleanout persistence remain.
 - **Economic result:** Not established — source-only; no fixed-seed 365-day run.
@@ -41,3 +41,24 @@ All material claims are **source-verified** against current `src/` unless the ro
 - Prior missing `SPRAY_REQUIRED_CERTIFICATION`/`WPS_REQUIRED_CERTIFICATION` concern — resolved (`scheduler/index.ts:179,185,373-377`). _[source-verified]_
 - Prior 'wind/rain hard-gate always' wording — refined: strict mode now hard-blocks (`field-work.ts:218`). _[source-verified]_
 - Prior blanket Night-recovery blocker — fixed for ordinary hands. _[source-verified]_
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — `src/farmbench/engine/labor-management.ts` (American spelling) absent; British `labour-management.ts` is the single live hiring authority..
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `SH-01` — Low — Low — `src/farmbench/engine/labor-management.ts` (American spelling) absent; British `labour-management.ts` is the single live hiring authority.
+- `SH-02` — Medium — Medium — Both earned certs satisfy the `spray_hand` mapping without a seam specialty (the `effectiveSpecialty` cert-equivalence), so the tool descripti
+- `SH-03` — Medium — Medium — Wind/hive/neighbour conditions are partly advisory: standard mode prices bad-condition exposure while booking; strict mode hard-blocks.
+- `SH-04` — Medium — Medium — Night −12 recovery now applies to ordinary day hands; skipped for overtime, injured, night-exposed.
+- `SH-05` — Medium — Medium — Night accrues wages only; penalty/premium quoted, injury comp claims posted.
+- `SH-06` — High — High — No authorized fixed-seed 365-day run; role profitability not runtime-probed.
+
+Resolved since the prior audit:
+
+- Cert gates and typed drift decision — **Re-verified fixed:** `SPRAY_REQUIRED_CERTIFICATION`/`WPS_REQUIRED_CERTIFICATION` gate assignment; strict mode hard-blocks wind/rain; `sprayDriftDecision`, `windMphFromMs`, `windTowardSensitiveFromBearing`, `applicationConditionsFromGeometry` (`application-constraints.ts`) with `DRIFT_MIN_WIND_MS`/`MPH_PER_MS`
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

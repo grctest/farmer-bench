@@ -15,3 +15,7 @@ Flowers and oilseed sunflower have distinct crop ids, named varieties, and disjo
 **Trace:** planting/harvest handlers stamp crop id, variety record, and lot prefix into the persisted lot; observation/provenance reads resolve them. Cross-lot confusion is rejected by unit/grade gates at sale (stage 6).
 
 **Verdict: supported (MX-04/05 resolved; no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `varietiesForCrop`, `FL-${order.id}` lot prefix, `L-${order.id}`, `flower_cull`, `oil_crush`, `isFlowerLot`. Historical stage analysis above is retained.

@@ -18,3 +18,7 @@ A fixed-seed 365-day year should reward wetness-aware disease control and punish
 ## How to fix
 
 - Derive careful and control yields from a paired run that toggles only fungicide/scouting timing under the same seed, and assert a positive net benefit for the careful arm at seed 1.
+
+## Renewal (current source)
+
+Stage is only partially functional: `lifecycle-drivers-environmental.ts:781-786` still uses `cropLens(..., 160, 65, ['dry-canopy','disease'])`, an injected yield pair rather than a real treated-vs-neglected comparison (F1), and no seed-specific profitability floor is asserted.

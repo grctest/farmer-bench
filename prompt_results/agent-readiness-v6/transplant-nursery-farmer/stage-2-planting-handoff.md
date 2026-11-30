@@ -19,3 +19,7 @@
 - **Settled/durable / repeatable:** batch removal and field stamp persist; second batch works.
 - **Economic limitation:** weather bonus only (F102-01).
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `createPlantingWorkOrder`, `transplantWeatherFactor`, `TransplantBatchState` (no health field), `transplantAlerts`. Historical stage analysis above is retained.

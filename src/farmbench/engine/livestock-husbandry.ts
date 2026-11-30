@@ -34,6 +34,7 @@ import {
   heatFactorForHerd,
   rationSwitchPenalty,
   SPECIES_RATIONS,
+  sizeWater,
 } from './livestock-ration.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import type { FarmState, HerdState } from './state/types.ts';
@@ -92,6 +93,7 @@ export interface HerdDiscipline {
   /** Yield multiplier through the existing milk/lay path. */
   readonly yieldMultiplier: number;
   readonly notices: readonly string[];
+  readonly coldWetRisk?: ReturnType<typeof assessColdWetNewborn>;
 }
 
 /** Default dam weights (kg) when no live weight is tracked. */
@@ -450,7 +452,11 @@ export function herdDiscipline(
       notices.push(brooder.note);
     }
   }
-  if (calvedSwine) {
+  const creepDue =
+    herd.speciesId === 'swine' &&
+    (calvedSwine ||
+      (herd.daysSinceBirth !== undefined && herd.daysSinceBirth <= 21));
+  if (creepDue) {
     const pigletHead = newbornHeadFor(herd);
     const creep = assessCreepZone(herd.creepZoneWarmed === true, pigletHead);
     if (creep.code === 'CREEP_CHILLED') {
@@ -463,13 +469,20 @@ export function herdDiscipline(
   // Undersized troughs: shy drinkers dehydrate even with water in reserve.
   const troughSpaces = herd.waterQuality?.troughSpaces;
   if (troughSpaces !== undefined && herd.head > 0) {
-    const perSpace =
-      herd.speciesId === 'dairy_cow' || herd.speciesId === 'beef_cow_calf'
-        ? 10
-        : 20;
-    if (troughSpaces < Math.ceil(herd.head / perSpace)) {
-      healthPenalty += 0.5;
-      notices.push('one trough for the whole mob: subordinates dehydrate');
+    const requiredFlowLpm = Math.round((herd.head / 10) * 0.5 * 10) / 10;
+    const sizing = sizeWater(
+      herd.speciesId,
+      herd.head,
+      troughSpaces,
+      herd.waterQuality?.flowLpm ?? requiredFlowLpm,
+    );
+    if (!sizing.adequate) {
+      const share =
+        sizing.requiredSpaces > 0
+          ? Math.min(1, troughSpaces / sizing.requiredSpaces)
+          : 1;
+      healthPenalty += Math.round((0.25 + 0.5 * (1 - share)) * 100) / 100;
+      notices.push(sizing.note);
     }
   }
 
@@ -505,6 +518,7 @@ export function herdDiscipline(
   // Thermal micro-environments: shelter + dry bedding vs open + wet at the
   // same temperature. Bedding counts as dry when refreshed within 7 days
   // (the bedding husbandry task); newborns carry the loss share.
+  let coldWetRisk: ReturnType<typeof assessColdWetNewborn> | undefined;
   if (herd.shelterKind !== undefined || newborn) {
     const lastBeddingOrdinal =
       herd.care?.lastBeddingYearIndex !== undefined &&
@@ -524,6 +538,7 @@ export function herdDiscipline(
       precipMm: weather.precipMm,
       newborn,
     });
+    coldWetRisk = coldWet;
     if (coldWet.code !== 'SHELTER_OK') {
       healthPenalty += coldWet.healthPenalty;
       gainMultiplier *= coldWet.outputMultiplier;
@@ -563,6 +578,7 @@ export function herdDiscipline(
     gainMultiplier: Math.round(gainMultiplier * 1000) / 1000,
     yieldMultiplier: Math.round(yieldMultiplier * 1000) / 1000,
     notices: notices.slice(0, 3),
+    ...(coldWetRisk === undefined ? {} : { coldWetRisk }),
   };
 }
 
@@ -1475,7 +1491,7 @@ export const DISPOSAL_COMPOUND_OUTBREAK_CAP = 0.25;
 /** Filth-route pathogen seeded by week-old dead stock (sick, not quarantined). */
 export const DISPOSAL_COMPOUND_PATHOGEN = 'enteric';
 /** Severe-end disposal deadline (days) backing the compounding clock. */
-export const DISPOSAL_COMPOUND_DEADLINE_DAYS = deadStockDeadlineHours(0.5) / 24;
+export const DISPOSAL_COMPOUND_DEADLINE_DAYS = 2;
 
 /** One herd's undisposed dead stock past the compounding deadline. */
 export interface StaleDisposal {

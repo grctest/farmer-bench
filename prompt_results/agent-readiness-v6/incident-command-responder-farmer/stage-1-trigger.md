@@ -30,3 +30,7 @@ Only the eight published incident kinds can open an incident; both the event-dri
 ## Note (not a finding)
 
 `open_incident` lets the agent self-report a documented kind without an event. This is disclosed in the tool and cannot mint value (an ignored incident only costs cash), so it is recorded as a documented caveat, not a defect.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries`, `scoreEventResponse`. Historical stage analysis above is retained.

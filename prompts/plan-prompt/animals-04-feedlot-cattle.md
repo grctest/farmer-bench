@@ -89,3 +89,13 @@ Keep scope focused on the feedlot animal and the systems that make it work. Do n
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/animals/feedlot-cattle/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty` and `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability` now take day weather; `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId` is live; `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` is a newly exported cold-wear constant.
+Changed files: `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/livestock-sale-gate.ts`.
+Resolved (verified in current source; do not re-report as open):
+- The stale "phase gain penalty dormant" finding is resolved: `livestock-ration.ts#cattlePhaseGainFactor` is consumed on the live husbandry/registry path.
+- The grass-only grade cap in `livestock-processing.ts#beefCarcassGrade` is live and is not a defect.
+- Facility capacity enforcement (600/1,000 head) is live at purchase; only the pre-commit disclosure gap remains.
+Remaining caveat: FF-F3 (no dedicated mud/cold-pen penalty authority) and FF-F2 (no pre-purchase facility/THI/pen-condition brief) are still open. `COLD_WEAR_MULTIPLIER` governs machinery, not pen condition; do not cite it as that authority. No runtime probe.

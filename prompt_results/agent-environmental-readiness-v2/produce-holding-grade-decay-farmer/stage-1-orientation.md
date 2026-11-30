@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add a produce branch to `observe-views-slices.ts` publishing `holdingHours`, `holdingTempC`, `holdingRhPct`, `profileSafeRange` and a `produceHoldingLoss`-derived projected grade with `enablingTool: 'hold_produce'` (R-01).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Lot readout exists but the consolidated observation lacks a produce row/projected grade (Medium). Open lens-level caveats: Medium Consolidated observation has no produce row/projected grade (see findings-and-fixes.md).

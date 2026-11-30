@@ -17,3 +17,7 @@
 ## How to fix
 
 - Call `shelterThermalRelief(herd.shelterKind).coldFactor` in `thermalReserveForHerd` instead of the inline switch.
+
+## Renewal (current source)
+
+Stage is functionally live: `coldStressIndex`/`stressIsDangerous` (`livestock-depth.ts`) and the tick's thermal penalty/mortality (`livestock-tick.ts:203-220`) settle wind-chill danger. The shelter cold-cut factors remain inline literals duplicating `shelterThermalRelief` (F4).

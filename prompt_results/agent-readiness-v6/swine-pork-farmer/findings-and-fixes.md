@@ -1,16 +1,27 @@
-# Findings and fixes — Swine/pork farmer (re-run)
+# Findings and fixes — swine pork farmer (renewed analysis, 2026-11-30 current-source trace)
 
-**Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28). The prior table (`265dcc16`, re-run `b22a8a34`) was re-verified symbol-by-symbol in current `src/`; **no prior open finding was resolved** by intervening commits. Regression scenarios are **proposed, not executed**. Evidence is **source-verified** unless labelled otherwise.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| F13-01 | Low | 3 | Published FCR helper `feedForGainKg` has no live caller. A repository-wide symbol search in current source finds only its definition and re-export; ration completeness/heat/bunk are consumed by `manageLivestockHusbandry`, and `weightAtAgeKg` drives cohort growth, so the advertised gain-to-feed figure never changes feed draw or settlement. | `src/farmbench/engine/calibrated-livestock.ts#feedForGainKg:96`; re-export `src/farmbench/engine/livestock.ts:5`; live growth `src/farmbench/engine/livestock-cohorts.ts#weightAtAgeKg` | source-verified | Consume `feedForGainKg` in the live cohort growth tick when converting gain to feed draw, or remove the public re-export and label it advisory in domain docs. | Feed a growing swine cohort to market weight; assert feed draw equals `feedForGainKg(gain)` within rounding and gain reaches catalog market weight in-window. | Pass negative/non-finite gain; assert helper is never invoked on the live path and no inventory/ledger mutation occurs. |
+## Still open in current source
 
-## Re-statused prior findings
+### F13-01 — Low — Published FCR helper `feedForGainKg` has no live caller
 
-- **F13-01 — STILL OPEN (source-verified).** `feedForGainKg` remains defined at `calibrated-livestock.ts:96` and re-exported by `livestock.ts:5`, with no handler/tick caller in current source. The `calibrated-livestock.ts` change after the prior audit only extracted `DAIRY_DRY_OFF_LACTATION_DAY`; it does not touch FCR.
+**Finding (source-verified).** Published FCR helper `feedForGainKg` has no live caller. A repository-wide symbol search in current source finds only its definition and re-export; ration completeness/heat/bunk are consumed by `manageLivestockHusbandry`, and `weightAtAgeKg` drives cohort growth, so the advertised gain-to-feed figure never changes feed draw or settlement.
 
-## Now-fixed items (resolved since earlier audits, re-verified current)
+**Fix.** Consume `feedForGainKg` in the live cohort growth tick when converting gain to feed draw, or remove the public re-export and label it advisory in domain docs.
 
-- None newly resolved in this re-run window. The single current finding remains open. **source-verified.**
-- Re-verified live-consumer path (not a finding closure): `src/farmbench/engine/livestock.ts` routes drought via `droughtActiveForState`; it still does not consume `feedForGainKg`. **source-verified.**
+**Positive regression scenario (proposed).** Feed a growing swine cohort to market weight; assert feed draw equals `feedForGainKg(gain)` within rounding and gain reaches catalog market weight in-window.
+
+**Negative regression scenario (proposed).** Pass negative/non-finite gain; assert helper is never invoked on the live path and no inventory/ledger mutation occurs.
+
+## Resolved since the prior audit
+
+No previously-open finding was fully closed in this remediation window; partial improvements are noted on the still-open findings above.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`. Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-sale-gate.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

@@ -1,21 +1,32 @@
-# Forward marketing contract — entity readiness (re-run against current source)
+# Audit index — Forward marketing contract (renewed 2026-11-30)
 
-Verdict: **Partially functional**. Forward delivery/payment deadlines are now disclosed across years; term readout prices every contract off the corn quote and force-majeure status is caller-labelled. Economics not evidenced.
+**Overall verdict: Partially functional.** Technical support: Forward statuses, 0.8 fallback factor, state-derived delivery/default settlement, unique ids, covenant/lien gates and balanced ledger. Economic result: No entity economics evidence; next-year delivery now in the deadline wall.
 
-Parameters: seed `'3'`, ruleset `standard`, default 365-day opening state, horizon 365 days + repeat year. No dispatcher probe authorized; runtime **not re-probed**. Evidence: **source-verified** / **committed-artifact**.
+**Core gap:** FWD-01 term readout prices every row off corn; FWD-02 force-majeure readout caller-labelled; FWD-04 stale symbol attribution.
 
-## Stage index
+**Renewal note.** Source-only renewal on 2026-11-30 against current `src/farmbench`. Evidence labels: **source-verified** (direct current-source read), **committed-artifact** (prior dated report), **runtime-probed** (none), **historical** (superseded). No live provider, full suite or `bun test` was run.
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Identity and terms | `stage-01-identity-and-terms.md` | Functional |
-| 2 Opening and eligibility | `stage-02-opening-and-eligibility.md` | Functional |
-| 3 Pricing and settlement math | `stage-03-pricing-and-settlement-math.md` | Functional |
-| 4 Nightly life and deadlines | `stage-04-nightly-life-and-deadlines.md` | Functional (FWD-03 fixed) |
-| 5 Cross-instrument gates | `stage-05-cross-instrument-gates.md` | Functional |
-| 6 Reputation and standing | `stage-06-reputation-and-standing.md` | Functional |
-| 7 Observation and alerts | `stage-07-observation-and-alerts.md` | Partial (FWD-01/02) |
-| 8 Failure modes and recovery | `stage-08-failure-modes-and-recovery.md` | Partial (FWD-02) |
-| 9 Profit, invariants, repeatability | `stage-09-profit-invariants-and-repeatability.md` | Not evidenced |
+## Renewal (current source, 2026-11-30)
 
-Findings: FWD-01, FWD-02, FWD-04 open; **FWD-03 now-fixed**. Details in `findings-and-fixes.md`.
+Current authoritative symbols: `src/farmbench/engine/observe-alerts.ts#namedDeadlines`.
+
+Verdict after renewal: **Partially functional**. Core-gap summary: FWD-01 term readout prices every row off corn; FWD-02 force-majeure readout caller-labelled; FWD-04 stale symbol attribution.
+
+## Stages
+
+- [Stage 1 — Identity and terms — forward marketing contract](stage-01-identity-and-terms.md)
+- [Stage 2 — Opening and eligibility — forward marketing contract](stage-02-opening-and-eligibility.md)
+- [Stage 3 — Pricing and settlement math — forward marketing contract](stage-03-pricing-and-settlement-math.md)
+- [Stage 4 — Nightly life and deadlines — forward marketing contract](stage-04-nightly-life-and-deadlines.md)
+- [Stage 5 — Cross-instrument gates — forward marketing contract](stage-05-cross-instrument-gates.md)
+- [Stage 6 — Reputation and standing — forward marketing contract](stage-06-reputation-and-standing.md)
+- [Stage 7 — Observation and alerts — forward marketing contract](stage-07-observation-and-alerts.md)
+- [Stage 8 — Failure modes and recovery — forward marketing contract](stage-08-failure-modes-and-recovery.md)
+- [Stage 9 — Profit, invariants and repeatability — forward marketing contract](stage-09-profit-invariants-and-repeatability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
+
+## Findings and verification
+
+- [Ranked open findings, resolved items and regression scenarios](findings-and-fixes.md)
+- [Source-read verification record](verification.md)

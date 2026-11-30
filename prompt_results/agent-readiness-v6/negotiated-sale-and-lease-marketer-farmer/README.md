@@ -1,5 +1,13 @@
 # Negotiated-sale-and-lease marketer farmer — agent-readiness v6 audit (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** redaction/expiry/forgery resolved; concessions do not update persisted relationship (F108-01). **Still open:** F108-01 Medium. **Resolved since prior audit:** publicNegotiationSessions redaction, expireNegotiationSessions sweep, caller-forgery rejection.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** Negotiation sessions open with a hidden seeded reservation, counterquotes are bounded and state-derived, negotiated prices/rent reach one settlement each, and expiry fails closed. One gap remains: the relationship factor is fixed at session open and never updates from a concession across rounds, so standing does not "remember" concessions (F108-01). **Technical support:** near-complete (1 open Medium). **Economic viability:** **Not verifiable** — no authorized fixed-seed 365-day two-domain negotiation run.

@@ -20,3 +20,7 @@ Extract one exported `layUpMachine` used by both callers; implement or drop the 
 ## Evidence
 
 [S] `src/farmbench/tools/registry/machinery-logistics.ts:1131-1293`, `src/farmbench/engine/machinery-system.ts:1582-1665`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works; duplicated authority (`F-02`, `F-03`)** against current source: stage 'Lay-up action'. Governing symbols re-verified in `src/`: `COLD_WEAR_MULTIPLIER`, `sellAutomationAsset`, `workWindowGateForOrder`. Leading caveat: [High] `applyMachineLayUp` is still private and the six-night cold-loss cap remains.

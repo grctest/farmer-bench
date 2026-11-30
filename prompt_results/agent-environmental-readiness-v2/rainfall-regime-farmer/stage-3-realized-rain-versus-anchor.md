@@ -13,3 +13,7 @@ Expose the three values plus solar gap through `get_weather_regime_status`.
 
 ## Evidence
 [S] source-verified, [R] runtime-probed; former one-day/cumulative conflation is resolved (see `findings-and-fixes.md`).
+
+## Renewal (current source)
+
+Stage is functionally complete in observation: `amesPrecipitationAnchorGapForSeason` and `amesSolarAnchorGapMm` are called in `observe-views.ts:1233-1241,1611-1619` and `weather.ts`, with `dailyAnchorGapMm` separated from `seasonAnchorGapMm`. Only the dedicated read tool (F1) is missing.

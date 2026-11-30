@@ -24,3 +24,7 @@
 ## Fix / next step
 
 No fix required.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `EXPIRED_PRODUCT`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

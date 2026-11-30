@@ -28,3 +28,7 @@ Verdict: **Fully functional**. Evidence: **source-verified** (no runtime probe).
 ## Finding
 
 None at this stage. The due-day clock advances across a year boundary because `infrastructureOverdueDays` uses `(yearIndex − origin) × 365 + day − dueDay`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `infrastructureDueDay`, `advanceInfrastructureNight`, `lastDueNoticeYearIndex`. No dispatcher probe, live provider, `bun test` or full suite was run.

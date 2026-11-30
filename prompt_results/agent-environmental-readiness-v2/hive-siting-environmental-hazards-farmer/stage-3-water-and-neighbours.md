@@ -20,3 +20,7 @@ Weight stock/water factors by the same `proximity` term and publish the neighbou
 ## Evidence
 
 [S] `src/farmbench/engine/apiary-quality.ts:679-714`, `src/farmbench/engine/bees.ts:984-992`, `src/farmbench/engine/community.ts:612`, `lat.md/community-welfare.md#Community standing`. [R] stock factor unchanged 0.25 → 0.25 between 0.5 km and 5 km.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Partial (`F41-03`)** against current source: stage 'Water and neighbours'. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `MAX_FIELD_SETBACK_M`, `fieldSetbackDistancesFromFeatures`, `WATER_SETBACK_MIN_DISTANCE_M`, `waterSetbackGate`. Leading caveat: [High] no 365-day siting profit lens exists and `manage_bees place` still leaves a stale `siteKind`.

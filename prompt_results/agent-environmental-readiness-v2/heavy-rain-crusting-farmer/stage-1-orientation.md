@@ -13,3 +13,7 @@ Publish a derived `crustRain48hMm` on `FieldObservation` computed by the same wi
 
 ## Evidence
 [SRC] source-verified; [RT] runtime-probed (seed-1 weather series). No provider invoked, no source or lat.md modified.
+
+## Renewal (current source)
+
+Stage is functional for the crust decision: `buildObservation` (`src/farmbench/engine/observe-views.ts`) publishes rain, texture and trafficability, and `dailyWeather` (`weather.ts`) supplies crusting-intensity events. The former orientation gap is closed for the agent's crust read because `get_replant_advice` now derives loss from `stand.crustRain48hMm` (`tools/registry/observability.ts:2585`) rather than the night-only `field.rainMmLast48h`.

@@ -26,3 +26,7 @@
 - **Ledger / NAV:** herd value and mortality affect NAV via calibrated baselines.
 - **Source symbols:** `engine/grazing.ts#checkRotation/#grazePaddock/#PADDOCK_REST_DAYS_REQUIRED/#RESIDUAL_MIN_CM`; `engine/housing-grazing.ts#stockingDensityAuHa/#overstockingMortalityUplift`; `engine/predation.ts#advancePredationNight`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

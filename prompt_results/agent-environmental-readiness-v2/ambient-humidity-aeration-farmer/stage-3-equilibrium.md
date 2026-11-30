@@ -17,3 +17,7 @@ Question: does weather move grain moisture toward equilibrium?
 ## How to fix
 
 Attest air source in the helper and expose `hoursToTarget` in `aerateStorage` result data.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Equilibrium math is live (:644/:662); caller-supplied air (Medium) and the 24 h planning cap (Low) remain open.

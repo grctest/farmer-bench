@@ -22,3 +22,7 @@
 - **Settled/durable:** request record persists with expiry.
 - **Repeatable/economical:** caps prevent free omniscience; second season re-books.
 - **Finding link:** F111-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F111-02 open — `request_consultation` alias not provider-visible. Current symbols: `resolveSecondOpinion`, `CONSULTATION_TOOL_ALIASES`, `exportToolSchemas`, `contractReviewBlock`. Historical stage analysis above is retained.

@@ -27,3 +27,7 @@ No fixed-seed public-dispatcher probe was executed (no operator authorization), 
 ## Source drift since the prior deliverable
 
 Re-read 2026-11-29. Changed since prior deliverable: tools/registry/labor.ts (15:18), engine/labor-system.ts (15:41), engine/observe.ts (17:21), engine/observe-alerts.ts (17:09), engine/scheduler/index.ts (17:44), engine/scheduler/capacity.ts (18:52), engine/state/invariants.ts (15:20). None removed CW-01/02/04; CW-03 remains resolved.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`; changed files `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/scheduler/index.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

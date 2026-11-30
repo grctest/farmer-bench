@@ -13,3 +13,7 @@ Standing: `beekeeperFallout` returns `standingHit:12`/`feeDockShare:0.25` for ad
 ## How to fix
 
 Pass `effectiveHives` (count/health/placement-weighted) into `beeHazardYieldFactor` and return a graded factor (e.g. interpolate 1 → 0.88 by foraging-colony dose), so strong coordination and weak colonies change the yield outcome.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Standing docked; bee-hazard factor passes live colonies but as a boolean. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `certificationLowDriftTicketRecorded`, `PESTICIDE_STORAGE_CENTS_PER_L`. Leading caveat: [Medium] the bee-hazard yield factor is still a flat boolean and notice protection is field-wide.

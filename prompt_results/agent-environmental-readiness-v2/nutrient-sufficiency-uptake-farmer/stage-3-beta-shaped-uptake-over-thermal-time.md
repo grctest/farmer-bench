@@ -18,3 +18,7 @@ Demand curves must draw from real pools on a beta shape over GDD so the agent ca
 ## How to fix
 
 Route mineralized N through `applyNutrientFlux` as an explicit `applied.nitrogenKgHa` entry (or subtract it from `potential` only after the pool credit is posted), and add a mass-balance band test with OM > 3%.
+
+## Renewal (current source)
+
+Stage is fully functional: `cropUptakeShapes`/`cumulativeBetaUptake` (`nutrient-demand.ts`) feed `applyCropNutrientUptake` (`crop-nutrients.ts:187-280`) each agronomy tick, with pool debits via `applyNutrientFlux`. The former unaccounted OM mineralization credit is no longer present, so the staged uptake mass balance closes.

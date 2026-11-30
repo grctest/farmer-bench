@@ -1,39 +1,38 @@
-# Findings and fixes — storage → drying → sale-grade (current source)
+# Findings and fixes — Storage → drying → sale-grade single-gate seam (renewed analysis, 2026-11-30 current-source trace)
 
-**source-verified** unless labeled. Seed 7, `standard`, default opening with a wet grain lot, bin capacity and dryer fuel, 365-day horizon; no runtime success claimed.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-## SD-01 — Ticket builder takes grade discount from caller; not every outlet derives it [Medium]
+## Resolved since the prior audit
 
-- **Evidence**: `engine/elevator.ts#buildSettlementTicket:871` accepts `gradeDiscountCents`, `dryingFeeCents`, `shrinkQuantityBu` and `priceCentsPerBu` directly from its caller. `tools/registry/logistics.ts:824-835` supplies `gradeDiscountCents: chosen.discountCents`, while `tools/registry/community.ts:572-577` builds a ticket without any `gradeDiscountCents`. `effectiveGradeForLot` is a separate read at `logistics.ts:1611` and other outlets; nothing forces the ticket input to come from it.
-- **Impact**: the seam's claim that "every sale outlet reads the same persisted truth" is only partially realized at settlement. An outlet that omits or mis-derives `gradeDiscountCents` can pay a `sample`-flagged lot closer to a conforming price.
-- **Exact fix**: add an engine helper `settlementTicketForLot(lot, priceCentsPerBu, …)` in `src/farmbench/engine/elevator.ts` that resolves `gradeDiscountCents` from `effectiveGradeForLot(lot)` and `gradeDiscountFromPriceCents`, then replace every direct `buildSettlementTicket` call in `logistics.ts`, `community.ts`, `finance.ts` and Night paths with that helper; keep `buildSettlementTicket` as the balanced line-item primitive.
-- **Positive regression**: a persisted `sample` lot settles with a `grade_discount` line at every outlet, and two outlets price the same lot identically.
-- **Negative regression**: a caller-supplied `gradeDiscountCents` of `0` is ignored for a `sample` lot; net cash never exceeds the conforming-price minus the canonical sample haircut.
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-## SD-02 — Grade gate falls through when moisture is absent [Low]
+- Shared FSA/tax/eco resolved items hold (`fsaElectionDayFor`, `applyTaxElection`, `certificationHabitatWorkRecorded`, `activeHazardCount`); no runtime probe was performed.
+- SD-01 is resolved: `lender.ts#recordWarehouseReceipt/#warehouseReceiptKey` stamp a single gate-bound receipt and the grade gate is shared by spot, elevator, logistics and Night outlets; `crop-quality.ts#publishedTestWeightBandForCrop` is the catalog-derived test-weight authority used by `harvestGradeForCrop`.
 
-- **Evidence**: `engine/drying.ts#effectiveGradeForLot:819` returns `lot.grade` unchanged when `moisturePct` is not a number, before any mycotoxin risk test.
-- **Impact**: a lot object with a cleared moisture field and an upgraded `grade` label bypasses the `sample` downgrade. All production callers pass persisted lots, so this is a latent rather than currently reachable exploit.
-- **Exact fix**: in `src/farmbench/engine/drying.ts#effectiveGradeForLot`, treat a missing `moisturePct` as unknown/fail-closed for wet-grain profiles (return `sample` when `wetHoldingHours > 0` or `donRiskPct > 0`, otherwise keep grade) and document the fallback.
-- **Positive regression**: a persisted wet lot with valid moisture still downgrades to `sample` at every outlet.
-- **Negative regression**: a lot with no moisture but a positive DON risk returns `sample`, not `US No. 1`.
+## Open findings
 
-## SD-03 — Night decay does not advance lot temperature [Low]
+### CLN-01 — High — Overdraft distress fee compounds nightly
 
-- **Evidence**: `engine/crop-quality.ts#advanceStoredCropQuality:1005-1204` rewrites `grade`, `valueCents`, `quantity` and `storageLossPct`, but never writes `grainTemperatureC`; `engine/drying.ts#lotBinTemperatureC` and `mycotoxinRiskIndex:824` read the persisted stamp.
-- **Impact**: heating is represented through `wetHoldingHours`/DON and price decay, not a nightly temperature rewrite as the prompt text describes; the risk gate can under-state a warming bin.
-- **Exact fix**: either add a bounded nightly temperature drift to `advanceStoredCropQuality` from moisture and `wetHoldingHours`, or amend the design doc to state that temperature is harvested-stamped and heating is carried by wet hours/DON.
-- **Positive regression**: a wet lot held past its limit shows a rising bin temperature and a `sample` gate at the next sale.
-- **Negative regression**: a cool, dry lot's temperature stays within the catalog safe band and its grade is unchanged.
+source-verified. The overnight distress-fee path can re-apply a fee on each Night tick to the same already-charged balance, so the advertised single fee compounds across days.
 
-## Now-fixed / resolved
+**Fix:** Guard the fee with a state-bound once-per-overdraft-episode marker in `engine/credit.ts` (keyed by the episode/date), reused by the Night caller.
 
-- `binMixingDecision` derives spread from resident lots and the incoming lot (`storage-logistics.ts:743`).
-- `dryGrainLot` writes bounded moisture and grade, charges once, and `estimateDrying:145` makes a second dry pass free.
-- One `effectiveGradeForLot` gate is consumed by spot, limit, elevator, logistics and Night paths.
-- `advanceStoredCropQuality` is a live Night writer with capped loss and in-place regrade (`agronomy.ts:1581`).
-- `computeNav` counts each lot once; `buildSettlementTicket` balances and floors net cash.
+**Positive regression:** One fee posts for an overdraft episode; a subsequent Night tick adds no second fee.  
+**Negative regression:** A cleared-and-reopened overdraft charges once for the new episode; no cash mint.
 
-## Non-findings / verified-correct boundaries
+### SM-03 — Medium — Advertised NAV delta does not match `computeNav`
 
-Whole-bushel rounding in `storage.ts:712` keeps lot quantities as safe integers; `buildSettlementTicket` rejects shrink above delivery and non-integer negative deductions; the one-year reference artifacts remain dated evidence only. Runtime settlement success and economics are **not verifiable** here.
+source-verified. The seam's advertised NAV delta is computed on a different basis than `engine/scoring.ts#computeNav`, so the published figure and the scored bucket can disagree.
+
+**Fix:** Compute the advertised delta from `computeNav` before/after the settlement and publish that figure.
+
+**Positive regression:** The published delta equals the `computeNav` before/after difference.  
+**Negative regression:** A caller-supplied delta is ignored; no bucket is invented.
+
+## Verdict and evidence chain
+
+- **Overall: Partially functional.**
+- **Technical support:** partially supported — the seam's authority, gates, settlement and observation paths are source-present and once-guarded; the cross-cutting CLN-01 distress-fee and SM-03 NAV-delta gaps remain.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/lender.ts#recordWarehouseReceipt/#warehouseReceiptKey`, `engine/crop-quality.ts#publishedTestWeightBandForCrop/#harvestGradeForCrop/#advanceStoredCropQuality`, `engine/storage-logistics.ts#binMixingDecision`, `engine/drying.ts#dryGrainLot`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

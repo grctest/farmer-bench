@@ -30,3 +30,7 @@ See H1.
 ## Evidence
 
 `[source-verified]` + `[runtime-probed]`.
+
+## Renewal (current source)
+
+Stage remains broken at the tool boundary: `housing.ts:492-496,571,611` still defaults `tMinC` to 10, so `checkRotation`'s live freeze gate (`grazing.ts:361-398`) never fires for native callers (F1).

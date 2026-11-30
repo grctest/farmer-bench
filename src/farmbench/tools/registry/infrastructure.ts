@@ -25,6 +25,11 @@ import {
   SANDBAGGING_COST_CENTS,
 } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  GENERATOR_REGISTRATION_FUEL_L,
+  GENERATOR_REGISTRATION_KW,
+  installGenerator,
+} from '../../engine/power-system.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { storageAirForDay } from '../../engine/storage-logistics.ts';
 import {
@@ -33,6 +38,7 @@ import {
   stormTileBlowoutProbability,
   tileBlowoutRepairCostCents,
 } from '../../engine/tile-drainage.ts';
+import { controlledDrainageRetention } from '../../engine/water-operations.ts';
 import {
   BURST_PIPE_REPAIR_COST_CENTS,
   burstActive,
@@ -155,14 +161,22 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
           };
-          const next = addInfrastructureAsset(funded, {
+          const registered = addInfrastructureAsset(funded, {
             id,
             kind: assetKind,
             ...(fieldId.length > 0 ? { fieldId } : {}),
-            conditionPct: 80,
+            conditionPct: 100,
             dueDay: infrastructureDueDay(assetKind),
             repairCostCents: Math.max(1, Math.round(costCents * 0.15)),
           });
+          const next =
+            assetKind === 'generator'
+              ? installGenerator(
+                  registered,
+                  GENERATOR_REGISTRATION_KW,
+                  GENERATOR_REGISTRATION_FUEL_L,
+                )
+              : registered;
           const asset = next.extendedSystems?.infrastructure?.assets.at(-1);
           const ignoredArgs = [
             'conditionPct',
@@ -876,6 +890,12 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                   effectiveDrainageMmPerDay:
                     effectiveDrainageCoefficientMmPerDay(drainage),
                   infrastructureServiceFactor: drainage.assetServiceFactor ?? 1,
+                  outletControl: drainage.outletControl ?? null,
+                  outletBlocked: drainage.outletBlocked === true,
+                  outletSetDay: drainage.outletSetDay ?? null,
+                  retentionPct:
+                    controlledDrainageRetention(drainage, state.clock.day) *
+                    100,
                   waterwayConditionPct: drainage.waterwayCondition ?? null,
                   blowoutProbability: stormTileBlowoutProbability({
                     rainMm,
@@ -935,10 +955,36 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           ...field,
           drainage: repairTileBlowout(field.drainage),
         };
+        const boundOrder = state.workOrders.find(
+          (order) =>
+            order.fieldId === fieldId &&
+            order.effectData?.kind === 'repair_tile' &&
+            !['complete', 'cancelled', 'failed'].includes(order.status),
+        );
+        const workOrders =
+          boundOrder === undefined
+            ? state.workOrders
+            : state.workOrders.map((order) =>
+                order.id === boundOrder.id
+                  ? {
+                      ...order,
+                      status: 'complete' as const,
+                      effectData: {
+                        ...(order.effectData as {
+                          readonly kind: 'repair_tile';
+                        }),
+                        repairCostCents: 0,
+                      },
+                      machineId: null,
+                      operatorId: null,
+                    }
+                  : order,
+              );
         return {
           state: {
             ...state,
             fields,
+            workOrders,
             ledger,
             finance: {
               ...state.finance,
@@ -948,6 +994,9 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             fieldId,
+            ...(boundOrder === undefined
+              ? {}
+              : { boundWorkOrderId: boundOrder.id }),
             repairCostCents: costCents,
             restoredDrainageMmPerDay: effectiveDrainageCoefficientMmPerDay(
               fields[index]?.drainage ?? field.drainage,

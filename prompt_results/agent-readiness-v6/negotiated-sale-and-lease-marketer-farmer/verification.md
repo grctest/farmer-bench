@@ -26,3 +26,7 @@ Seed `7`, ruleset `standard`, opening `default crop farm with sale lots and a le
 ## Limits
 
 Source reasoning establishes the static relationship and the live session/settlement/expiry wiring; it cannot prove a two-domain negotiation run succeeds at runtime or that negotiated terms pay better than posted bids. Economic verdict: **Not verifiable**.
+
+## Renewal verification
+
+Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `negotiationRelationshipFactor`, `createNegotiationSession`, `submitNegotiationOffer`, `counterQuoteForRound`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.

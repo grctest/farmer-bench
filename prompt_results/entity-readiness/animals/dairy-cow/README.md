@@ -1,6 +1,6 @@
 # Dairy cow — agentic readiness (source-first re-audit, rerun3 2026-11-28)
 
-**Overall verdict: Partially functional.** Identity, 200000¢/head acquisition, lactation, TMR, breeding, mastitis/HPAI, component/SCC settlement, culling, manure and invariants are live at source. Six consistency gaps remain (three Medium authority drift, three Low doc/coverage). Economic viability **not verifiable** (no dispatcher probe authorized).
+**Overall verdict: Partially functional.** Dry-off, SCC settlement, a dedicated dairy cull branch, heat-stress conception and welfare pricing are now unified at source; remaining gaps are a pre-purchase tank/stall brief, EPD/doc drift, and an advisory tank-temperature helper. Economic viability is not verifiable.
 
 - **Technical support:** supported with the listed gaps (see `verification.md`).
 - **Economic viability:** not verifiable from source alone; no fixed-seed 365-day run was executed.
@@ -11,6 +11,10 @@
 - **Ruleset:** shipped catalog (`animals.json`, `genetics.json`, `provisional.ts`, calibration registry); no live model provider.
 - **Opening scenario:** empty farm; herd via `buy_livestock`; 4 phases/day, 365-day horizon.
 - **Evidence classes:** **source-verified** by direct reads; **committed-artifact** only for dated prior output; **historical** for stale claims; no **runtime-probed** claims. No `bun test`/full check chain/live provider.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Partially functional**. 4 finding(s) remain open; 5 previously reported finding(s) are resolved. See `findings-and-fixes.md` for exact closing symbols.
 
 ## Stage index
 
@@ -29,9 +33,12 @@
 | 11 Death/disposal | `stage-11-death-disposal.md` | Mostly functional |
 | 12 Profit/invariants/repeat | `stage-12-profit-invariants-repeatability.md` | Partially functional (DC-01/02) |
 
-## Current findings (6)
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
 
-DC-01 (Medium) two dry-off authorities (245 vs 305); DC-02 (Medium) two SCC discount tables; DC-03 (Medium) no dairy-specific cull class; DC-04 (Low) `sire-dairy-001` EPD `_lb` naming drift; DC-05 (Medium) no pre-purchase bulk-tank/stall brief; DC-06 (Low) 42¢/lb and 25 units/day are catalog figures, not settlement literals.
+
+## Current finding status (renewed)
+
+4 finding(s) remain open in current source: DC-04 (LOW), DC-05 (MEDIUM), DC-06 (LOW), DC-07 (LOW). 5 previously reported finding(s) are resolved. Exact closing symbols are in `findings-and-fixes.md`; source reads are in `verification.md`.
 
 ## Verified current (no finding)
 

@@ -17,3 +17,7 @@ Question: does standing dock translate into economics?
 ## How to fix
 
 Apply `communityTermsMultiplier(averageCommunityStanding(state))` in the generic spot/elevator outlet and widen the multiplier band if standing is meant to be global reputation.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: adjustNeighbourStanding (:494) and communityStandingMultiplier (:136) feed economics.

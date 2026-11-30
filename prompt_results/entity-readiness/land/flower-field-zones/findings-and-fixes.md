@@ -1,8 +1,8 @@
-# Findings and fixes — flower field zones
+# Findings and fixes — flower field zones (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: Critical 0, High 1, Medium 2, Low 0. Every finding is **source-verified** against current `src/`; none is runtime-probed. No source, test, catalog, config or `lat.md/` file was modified.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 3 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-## Open findings
+## Open findings (still present in current source)
 
 ### F-07 — Cut lot IDs omit the cut ordinal; non-final cuts skip history and four-cut parity is unenforced [High]
 
@@ -28,13 +28,13 @@ Ranking: Critical 0, High 1, Medium 2, Low 0. Every finding is **source-verified
 - **Positive regression scenario:** Each flower crop reaches `flowering` at its published Celsius GDD and each zone can complete four cuts before frost.
 - **Negative regression scenario:** A flower zone at 1200 GDD but below its published target is refused `ZONE_NOT_MATURE`; a missing target is a specific validation error, not a silent 1200 default.
 
-## Now-fixed items (dated Critical findings resolved by current source)
+## Resolved since the prior audit
 
-- **FIXED — Flower crops resolve.** `schemas.ts#CROP_IDS:43-59` includes both ids; `FLOWER_CROP_IDS:68`; catalog JSON `crops/cut_flowers.json`, `crops/sunflower_flowers.json`, plus seed/variety/market/equipment entries (**source-verified**).
-- **FIXED — Per-zone cut counter and increment on cut.** `flowerCutting` from `flower-contract.ts#createFlowerCuttingState` is persisted in `crop-zones.ts#plantZone` (`:489-512`) and incremented at `:1069-1072` (**source-verified**).
-- **FIXED — Bunch/stem units with no bushel fallback.** `harvestZone` uses `FLOWER_SALE_UNIT` and null test weight (`:1001-1006`); `crop-zone-commit.ts:398-405` uses `flowerBunchesToPounds` rather than a ton/bushel fallback (**source-verified**).
-- **FIXED — Grade and handling overlay are state-derived.** `crop-zone-commit.ts:352-386` builds `flowerQuality`/grade from the harvest quality overlay, not work-order arguments (**source-verified**).
-- **FIXED — Zoned stands reach NAV and observation.** `scoring.ts:1103` → `zone-nav.ts#zoneCropValues`; `zoneBriefingAlerts` live at `observe-views.ts:2655` (**source-verified**).
-- **FIXED — Land/lease helpers and status reads cited in the older pack are live** (`observability.ts:552-560`, `leases.ts:1383,1598,1612`, `land-auctions.ts:582`) (**source-verified**).
+- **Documented-but-dead land helpers now have callers.** Closed by `parcel-transfers.ts#drainageAssessmentCents/#seedProductionContractCents/#practicePremiumCentsPerAcre, leases.ts#cropShareSettlementCents/#leaseEarlyTerminationCents/#leaseImprovementCompensationCents`; formerly dead helpers are live in observability and lease registries.
+- **Lease notice / renewal / renegotiation chain live.** Closed by `lease-engine.ts#LEASE_NOTICE_DAY/#LEASE_INSTALLMENT_DAYS, land-auctions.ts#request_rent_renegotiation, financial-lifecycle.ts#expireRentRenegotiations`; notice, renewal and renegotiation reach production callers.
+- **Field status and auction reads expose soil class and parcel features.** Closed by `tools/registry/observability.ts#get_field_status + tools/registry/land-auctions.ts#get_land_auctions`; soilClass and parcelFeatures are published on live reads.
+- **Capital gain is a bounded state-derived revaluation.** Closed by `parcel-transfers.ts#revaluedLandQuoteCents live in buy_land / sell_land`; the unbounded year>=1 jump is gone.
+- **Financed purchase enforces an LTV minimum down payment.** Closed by `parcel-transfers.ts#PARCEL_MAX_LTV_PCT / #parcelMinimumDownPaymentCents live in registry/leases.ts#buy_land`; a below-floor down payment is clamped and echoed in ignoredArgs.
+- **Per-zone stands and zone yield roll-up reach NAV and quality.** Closed by `scoring.ts#computeNav -> realism/zone-nav.ts#zoneCropValues; agronomy.ts#zonedRotationPenaltyFactor; field-zones.ts#withFieldZoneHistories`; zoned stands are priced and rotation penalties are live.
 
-No runtime path was probed; classifications are **source-verified** unless noted **historical**.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

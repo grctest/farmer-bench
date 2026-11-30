@@ -1,6 +1,6 @@
-# Weather-damage-to-panels farmer — agent readiness (re-run vs current source)
+# Weather-damage-to-panels farmer — agent readiness (renewed analysis, 2026-11-30 current-source trace)
 
-Verdict: **PARTIAL — storms, hail and fire change structure condition and NAV, but field-local swath intensity never reaches panels and repair economics are unproven.** 5 open findings (1 High, 1 Medium-High, 2 Medium, 1 Low). All claims re-verified against current source.
+Verdict: **storm/flood structure writes and NAV write-downs remain canonical and extremes are default-enabled. 5 findings remain (1 High, 1 Medium-High, 2 Medium, 1 Low): 1-day proxy, hail swath missing panels, fire bypassing canonical write, no calibrated structure band, no effective-capacity readout.**
 
 Scope: survival of hail, derecho and blizzard without losing panel/building value. The agent tracks calibrated extremes, assesses swaths and structure damage, and protects or repairs assets; crop agronomy, livestock and energy pricing are out of scope except where a structure decision changes them. Fixed seed, public tools, no live provider.
 

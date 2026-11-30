@@ -92,6 +92,26 @@ export const SPECIES_LIFECYCLE_BASELINES: Readonly<
   },
 };
 
+const ENGINE_SPECIES_TO_CALIBRATED: Readonly<
+  Record<string, CalibratedSpeciesId>
+> = {
+  layer: 'layer',
+  broiler: 'broiler',
+  sheep: 'sheep',
+  swine: 'swine_finish',
+  feedlot: 'beef_feedlot',
+  beef_cow_calf: 'beef_cow_calf',
+  dog: 'guardian_dog',
+  guardian_dog: 'guardian_dog',
+};
+
+/** Normalizes an engine herd species id to a calibrated baseline id. */
+export function normalizeCalibratedSpeciesId(
+  speciesId: string,
+): CalibratedSpeciesId | undefined {
+  return ENGINE_SPECIES_TO_CALIBRATED[speciesId];
+}
+
 /** Feed required in kg for a target gain in kg at the calibrated FCR. */
 export function feedForGainKg(
   species: CalibratedSpeciesId,

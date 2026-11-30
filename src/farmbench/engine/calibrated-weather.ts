@@ -148,16 +148,29 @@ export const WET_DRY_MARKOV: Readonly<
   DJF: { wetAfterWet: 0.15, wetAfterDry: 0.35 },
 };
 
+export const WET_REGIME_PROBABILITY_MULTIPLIER: Readonly<
+  Record<WeatherRegime, number>
+> = {
+  dry: 0.65,
+  normal: 1,
+  wet: 1.35,
+};
+
 /** Probability of a wet day given the previous day's wet/dry state. */
 export function wetProbability(
   season: MeteorologicalSeason,
   previousDayWet: boolean,
+  regime: WeatherRegime = 'normal',
 ): number {
   const transition = WET_DRY_MARKOV[season];
   if (transition === undefined) {
     throw new RangeError(`unknown meteorological season: ${String(season)}`);
   }
-  return previousDayWet ? transition.wetAfterWet : transition.wetAfterDry;
+  const base = previousDayWet ? transition.wetAfterWet : transition.wetAfterDry;
+  return Math.max(
+    0,
+    Math.min(1, base * (WET_REGIME_PROBABILITY_MULTIPLIER[regime] ?? 1)),
+  );
 }
 
 /**
@@ -260,6 +273,20 @@ export function spatialCorrelationPasses(
       SPATIAL_WEATHER_CORRELATION.minimumTemperatureCorrelation &&
     solarCorrelation >= SPATIAL_WEATHER_CORRELATION.minimumSolarCorrelation
   );
+}
+
+export function assertSpatialWeatherCorrelationFloors(): void {
+  const floors = SPATIAL_WEATHER_CORRELATION;
+  const samePoint = convectiveRainCorrelation(0);
+  if (
+    floors.minimumTemperatureCorrelation < 0.98 ||
+    floors.minimumSolarCorrelation < 0.98 ||
+    !spatialCorrelationPasses(samePoint, samePoint)
+  ) {
+    throw new RangeError(
+      'countywide temperature/solar correlation floors drifted',
+    );
+  }
 }
 
 // --- Extremes and return intervals --------------------------------------
@@ -392,6 +419,17 @@ export function extremeSeverityMidpoint(
     );
   }
   return (band[0] + band[1]) / 2;
+}
+
+export function majorFloodTrafficabilityDays(): number {
+  return extremeSeverityMidpoint('major_flood', 'zeroTrafficabilityDays');
+}
+
+export function majorFloodDurationTicks(ticksPerDay = 4): number {
+  if (!Number.isFinite(ticksPerDay) || ticksPerDay <= 0) {
+    throw new RangeError('ticks per day must be finite and positive');
+  }
+  return Math.round(majorFloodTrafficabilityDays() * ticksPerDay);
 }
 
 // --- Harvest moisture and drydown ---------------------------------------

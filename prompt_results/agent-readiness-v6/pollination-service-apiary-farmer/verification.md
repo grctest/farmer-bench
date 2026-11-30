@@ -37,3 +37,7 @@ Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (ye
 ## Limits
 
 No runtime success is asserted. Source reasoning establishes the revenue-direction fix and the router/description gaps; it cannot prove an accept/settle path succeeds at runtime, that a fee is collected, or that the strategy is profitable. **Economic verdict: Not verifiable.**
+
+## Renewal verification
+
+Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `bees.ts` rent-out branch, `rentedHivesForField`, `cancel_contract`, `invokeApiaryTool`, `apiarySeams`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.

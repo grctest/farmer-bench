@@ -1,6 +1,6 @@
 # Swine herd — agentic readiness (source-first re-audit, rerun3 2026-11-28)
 
-**Overall verdict: Partially functional.** Catalog, housing, four-part ration, thermal, growth, reproduction, chores, grading, sale gates, manure and settlement are live at source. The formerly-High reportable-disease gap (SW-01) is **resolved**. Six lower-severity gaps remain. Economic viability **not verifiable** (no dispatcher probe authorized).
+**Overall verdict: Partially functional.** ASF/PRRS standstill, four-part ration, 114-day gestation, aged-sow cull and procedure-adjusted pricing are live; remaining gaps are a dedicated bought-in quarantine tool, siting disclosure, and alias/terminology drift. Economic viability is not verifiable.
 
 - **Technical support:** supported with the listed Medium/Low gaps (see `verification.md`).
 - **Economic viability:** not verifiable from source alone; no fixed-seed 365-day run was executed.
@@ -11,6 +11,10 @@
 - **Ruleset:** shipped catalog (`animals.json`, `provisional.ts`, calibration registry); no live model provider.
 - **Opening scenario:** empty farm; herd acquired via `buy_livestock`; 4 phases/day, 365-day horizon (yearIndex 0 → 1).
 - **Evidence classes:** **source-verified** by direct reads of current `src/` and `lat.md`; **committed-artifact** only for dated prior audit output used in now-fixed comparisons; **historical** for stale prior claims; no **runtime-probed** claims. No `bun test`, full check chain, or live provider was run.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Partially functional**. 4 finding(s) remain open; 5 previously reported finding(s) are resolved. See `findings-and-fixes.md` for exact closing symbols.
 
 ## Stage index
 
@@ -29,15 +33,10 @@
 | 11 Death/disposal | `stage-11-death-disposal.md` | Mostly functional |
 | 12 Profit/invariants/repeat | `stage-12-profit-invariants-repeatability.md` | Partially functional |
 
-## Current findings (6)
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
 
-SW-02 (Medium) `swine_finish` alias collapses nursery/sow roles; SW-03 (Low) brief's 115-day gestation is stale (engine/catalog 114); SW-04 (Medium) no pre-purchase manure-setback siting brief; SW-05 (Medium) 7 kg wean figure is a curve weight, minimum gate is 2.45 kg; SW-06 (Medium) no dedicated bought-in quarantine tool with a deadline; SW-07 (Low) ventilation chore and price literals are doc drift.
 
-## Now-fixed / resolved since prior audit
+## Current finding status (renewed)
 
-- **SW-01 (formerly High) — RESOLVED.** ASF/PRRS reportable standstill and 30-day trace-back are now live: `src/farmbench/engine/livestock-reportable.ts` defines `SWINE_REPORTABLE_PATHOGENS=['asf','prrs']`, `REPORTABLE_STANDSTILL_DAYS=30`, `standstillRadiusMiles`, and `orderStandstill`; `calibrated-livestock.ts#asfSwine` publishes `standstillMiles:3`, `traceBackLockDays:30`; `tools/livestock/registry-livestock-followups.ts#reportDiseaseFollowup` exposes `manage_livestock action:report_disease` (alias `reportable_disease`) gated to a seeded outbreak/evidence; `livestock-sale-gate.ts#livestockSaleGate` returns `STANDSTILL_BLOCK` from persisted state. Prior "no reportable path" claim is **historical/committed-artifact**. Evidence: **source-verified**.
-- Catalog and engine both use **114-day** gestation; the "115-day drift" was a stale brief claim, not an engine defect.
-- `advanceReproduction` (`livestock-growth.ts`) has **no live callers**; the live Night authority is `advanced-reproduction.ts#advanceReproductionNight`. Attribution corrected.
-- `cullClassForHerd` (`livestock-cohorts.ts#cullClassForHerd`) includes an aged-sow branch from persisted age and the 900-day lifespan.
+4 finding(s) remain open in current source: SW-02 (LOW), SW-04 (MEDIUM), SW-05 (LOW), SW-06 (MEDIUM). 5 previously reported finding(s) are resolved. Exact closing symbols are in `findings-and-fixes.md`; source reads are in `verification.md`.
 
-See `findings-and-fixes.md` and `verification.md`. No claim is `runtime-probed`.

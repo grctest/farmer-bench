@@ -21,3 +21,7 @@
 - **Settled/durable:** each table's state persists in its own structure.
 - **Repeatable/economical:** both deterministic, but not identical.
 - **Finding link:** F109-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F109-02 open — engine 2/3/5 vs runner 1/2/4 return tables. Current symbols: `shareArenaCapacity` (live caller at `advanced-systems.ts:2053`), `DAILY_RETURN_BPS` (two tables), `competitorQueueBuForDay`. Historical stage analysis above is retained.

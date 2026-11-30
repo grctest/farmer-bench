@@ -17,3 +17,7 @@ Each field must receive its own intensity from swath position and its exposure m
 ## How to fix
 
 Gate the background branch on real severity, reduce/zero it, and add a clean-field band test.
+
+## Renewal (current source)
+
+Stage is functional but mutes clean fields: `hailDamageForField` (`weather.ts:1332-1341`) has no regional floor (resolving the stale gap), but `agronomy.ts:1208-1212` still applies a 0.3 background intensity share to out-of-swath fields (F1).

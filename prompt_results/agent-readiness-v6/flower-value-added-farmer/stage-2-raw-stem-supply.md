@@ -15,3 +15,7 @@ Cut stems form the raw lot supply; grading and one-time consumption are live.
 **Trace:** cut → graded `bunch` lot → `consumeInventoryQuantity` at batch start → finished lot minted. No flower raw-input product catalog row is needed because the line accepts the bunch lot directly.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `getLotProvenance`, `processValueAddedBatch` (`packaged` arg now passed), `PROCESSING_LINES`, `finishedGoodPriceCentsPerKg`. Historical stage analysis above is retained.

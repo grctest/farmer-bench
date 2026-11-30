@@ -31,3 +31,7 @@ Use `effectiveGradeForLot` for pricing (H1) and add the lens (L3).
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Settlement via buildSettlementTicket (:874) is live; profile-free spot pricing (High) and no lens (Low) remain open.

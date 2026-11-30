@@ -14,3 +14,7 @@ Verdict: **Partially functional**. All evidence **source-verified** against curr
 Findings: **M-09** (High), **M-10** (Medium). Anchors: `waste-system.ts#advanceWasteNightTick`, `#wasteInspectionOutcome`; `automation.ts:320-327`; `finance/lending-night.ts:166`.
 
 Persona: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `waste-system.ts#manureStorageSafe`, `manure-storage.ts#manureReconciliation (both live)`. No dispatcher probe, live provider, `bun test` or full suite was run.

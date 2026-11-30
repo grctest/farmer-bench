@@ -46,3 +46,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/humidity-leaf-wetness-disease-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/pests.ts#pestAdvisoryPressure`, `src/farmbench/engine/pests.ts#pestForecastAlerts`, `src/farmbench/engine/pests.ts#pestObservationAlerts`.
+- Relevant changed files: `src/farmbench/engine/pests.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/tools/registry/field-work-advisory.ts`, `src/farmbench/engine/observe-views.ts`.
+- Resolved since the matching audit: Y-01 is narrowed: `economicThreshold` is now published by `scout_field`; Y-03 severity factor is live and observation weather is regime-aware.
+- Remaining high-priority caveat: [High] pressure is still derived post-settlement and the profit lens is a fixed proxy.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/humidity-leaf-wetness-disease-farmer/findings-and-fixes.md`.

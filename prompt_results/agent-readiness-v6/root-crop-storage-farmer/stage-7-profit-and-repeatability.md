@@ -32,3 +32,7 @@ Partially functional: loop wired, but free protection setting (F24-01) distorts 
 ## Findings touching this stage
 
 - **F24-01 (High)** distorts realized spoilage and margin.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays`. Historical stage analysis above is retained; no runtime probe was run.

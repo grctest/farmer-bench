@@ -1,5 +1,13 @@
 # Specialist-consultant second-opinion farmer — agent-readiness v6 audit (re-run)
 
+## Renewal verdict (2026-11-30 current-source trace)
+
+**Current verdict: Partially functional.** **Core gap:** sale/payroll gates resolved; second opinion is single-source (F111-01) and alias hidden (F111-02). **Still open:** F111-01 Medium; F111-02 Low. **Resolved since prior audit:** single registry entry, contractReviewBlock/unionRepLabourBlock, forgery rejection, caps.
+
+This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+
+
+
 ## Verdict
 
 **Partially functional.** Consultation booking, graded replies, paid-fee ledger posting, per-specialist caps and the contract-review/payroll sale-and-wage gates are live. Two gaps remain: `resolveSecondOpinion` clears a single agronomy conflict from one bulletin draw rather than reconciling two paid replies (F111-01), and the documented `request_consultation` name is a `findTool` alias absent from exported provider schemas (F111-02). **Technical support:** partial (1 Medium, 1 Low). **Economic viability:** **Not verifiable** — no authorized fixed-seed 365-day advice-driven run.

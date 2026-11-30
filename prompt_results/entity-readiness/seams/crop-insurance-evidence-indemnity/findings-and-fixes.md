@@ -1,39 +1,38 @@
-# Findings and fixes — crop-insurance evidence → indemnity (current source)
+# Findings and fixes — Crop insurance → evidence → indemnity seam (renewed analysis, 2026-11-30 current-source trace)
 
-**source-verified** unless labeled. Seed 7, `standard`, active policy with filed acreage and proof-of-loss, 365-day horizon; no runtime success claimed.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-## CIE-01 — Readiness authority trusts a stamped evidence boolean [Medium]
+## Resolved since the prior audit
 
-- **Evidence**: `engine/insurance-engine.ts#cropClaimReadiness:747` blocks on `policy.claimDocumentsComplete !== true`. That field is set by `reportCropLossNotice:700,708` from `input.documentsComplete === true` (`:700`). The public `report_crop_loss` handler (`tools/registry/insurance.ts:371-397`) correctly derives the value from `claimDocumentsFiledForCrop`, but `cropClaimReadiness` itself never calls the filed-evidence helper and takes no `FarmState`.
-- **Impact**: an engine-level caller (or a future tool that stamps the flag directly) can satisfy readiness with a hand-built flag, contradicting the seam contract that filed state alone gates payment. The public tool path is safe today, so this is a latent authority defect, not a demonstrated payout exploit.
-- **Exact fix**: change `cropClaimReadiness` to accept `FarmState` (or a `documentsComplete` boolean derived in the Night caller from `claimDocumentsFiledForCrop(state, clock.yearIndex, policy.cropId)`), and have `insurance-night.ts:279` pass that derived value; remove `claimDocumentsComplete` as a caller-settable field from `CropLossReportInput` or ignore it.
-- **Positive regression**: a policy with filed acreage and proof-of-loss pays exactly once on day 365.
-- **Negative regression**: a policy whose `claimDocumentsComplete` is `true` but whose applications contain no proof-of-loss document is denied with `missing_documents`.
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-## CIE-02 — Invariant mirrors the boolean instead of filed state [Low]
+- Shared FSA/tax/eco resolved items hold (`fsaElectionDayFor`, `applyTaxElection`, `certificationHabitatWorkRecorded`, `activeHazardCount`); no runtime probe was performed.
+- CIE-03 is resolved: `insurance-engine.ts#indemnityCentsFromPolicy` computes payout from policy/state at :564 and `finance/insurance-night.ts:241`; CIE-01/02 are resolved (filing refuses `MISSING_DOCUMENT`; invariant checks filed state); one indemnity posts on day 365 with `settledYear`/`settledCents` stamps.
 
-- **Evidence**: `engine/state/invariants-insurance.ts:98` permits `settledCents > 0` when `claimDocumentsComplete === true` and `claimNoticeMet === true`, without consulting `programsState.applications`.
-- **Impact**: state corruption that forges the flag persists through invariant checks.
-- **Exact fix**: in `assertInsuranceState`, recompute evidence with `claimDocumentsFiledForCrop` when `settledCents > 0` and compare against the stamped flag; throw on mismatch. Keep the module import-light by passing the filed-evidence boolean in from the hub.
-- **Positive regression**: a genuinely documented settled policy passes the phase-boundary invariant.
-- **Negative regression**: a forged flag on an undocumented policy throws at the next tick.
+## Open findings
 
-## CIE-03 — Indemnity helper exposes caller amount inputs [Low]
+### CLN-01 — High — Overdraft distress fee compounds nightly
 
-- **Evidence**: `engine/insurance-engine.ts#indemnityCents:228-236` accepts `guaranteedYield`, `actualYield`, `priceCents`, `acres` from its caller. All in-tree callers (`insurance-night.ts:233`, appeal paths) derive them from policy/engine state.
-- **Impact**: no current exploit, but the authority boundary is the caller rather than the helper; a future direct call could pay a forged amount.
-- **Exact fix**: add `indemnityCentsFromPolicy(state, policy, actualBuPerAcre, priceCentsPerBu)` that derives guarantee and acres, and route Night/appeal callers through it; retain `indemnityCents` as the pure arithmetic primitive.
-- **Positive regression**: Night settlement amount equals the state-derived guarantee shortfall.
-- **Negative regression**: passing a caller `guaranteedYield` to a settlement path has no effect.
+source-verified. The overnight distress-fee path can re-apply a fee on each Night tick to the same already-charged balance, so the advertised single fee compounds across days.
 
-## Now-fixed / resolved
+**Fix:** Guard the fee with a state-bound once-per-overdraft-episode marker in `engine/credit.ts` (keyed by the episode/date), reused by the Night caller.
 
-- Policy APH, coverage, premium and subsidy derive from state/catalog (`enroll_insurance`, `aphYieldFromHistory`, `insuranceSubsidyCents`).
-- The filing tool computes evidence from filed state and refuses `MISSING_DOCUMENT` (`insurance.ts:371-386`).
-- 72-hour notice, adjuster hold, coverage-void filings and insured-vs-planted fraud audit are live Night gates.
-- One indemnity posts on day 365 with `settledYear`/`settledCents` stamps; prevented planting uses a per-policy/event/year key.
-- `computeNav` reconciles the cash posting and the insurance invariant guards a payout without a claim.
+**Positive regression:** One fee posts for an overdraft episode; a subsequent Night tick adds no second fee.  
+**Negative regression:** A cleared-and-reopened overdraft charges once for the new episode; no cash mint.
 
-## Non-findings / verified-correct boundaries
+### SM-03 — Medium — Advertised NAV delta does not match `computeNav`
 
-Appeals are gated by a recorded denial and a 60-day evidence window; non-crop coinsurance has its own notice/multiplier rules and is out of this seam's scope. Runtime payout success and economics are **not verifiable** under this source-only audit.
+source-verified. The seam's advertised NAV delta is computed on a different basis than `engine/scoring.ts#computeNav`, so the published figure and the scored bucket can disagree.
+
+**Fix:** Compute the advertised delta from `computeNav` before/after the settlement and publish that figure.
+
+**Positive regression:** The published delta equals the `computeNav` before/after difference.  
+**Negative regression:** A caller-supplied delta is ignored; no bucket is invented.
+
+## Verdict and evidence chain
+
+- **Overall: Partially functional.**
+- **Technical support:** partially supported — the seam's authority, gates, settlement and observation paths are source-present and once-guarded; the cross-cutting CLN-01 distress-fee and SM-03 NAV-delta gaps remain.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/insurance-engine.ts#indemnityCentsFromPolicy`, `engine/finance/insurance-night.ts`, `engine/events.ts#activeHazardCount/#compoundLossFactor`, `engine/credit.ts#lenderStandingTermFactor`, `engine/scoring.ts#computeNav`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

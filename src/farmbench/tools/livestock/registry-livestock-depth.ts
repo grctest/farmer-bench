@@ -150,10 +150,16 @@ function auctionBookValueCentsPerHead(
     context?.catalog?.genetics,
     herd.speciesId,
   );
+  const condition = Number.isFinite(herd.conditionScore)
+    ? Math.max(1, Math.min(5, herd.conditionScore as number))
+    : 3;
+  const conditionFactor = 0.85 + ((condition - 1) / 4) * 0.3;
   return Math.max(
     1,
     Math.round(
-      base * (1 + adjustment.premiumPct / 100 - adjustment.discountPct / 100),
+      base *
+        conditionFactor *
+        (1 + adjustment.premiumPct / 100 - adjustment.discountPct / 100),
     ),
   );
 }

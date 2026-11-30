@@ -26,3 +26,7 @@
 - **Ledger / NAV:** order posts one expense; caller quantity/price cannot inflate.
 - **Source symbols:** `supply-shocks.ts#supplyShockPriceMultiplier:109`, `#rationedSupplyQuantity:180`, `#advanceSupplyShocks:257`; `market-input-quote.ts#inputMarketQuote:54`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `inputMarketQuote`, `placeInputOrder`, `inputAvailability`, `getInputSupplierReputationScore`, `shockFrequencyMultiplier`. Historical stage analysis above is retained.

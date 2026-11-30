@@ -17,3 +17,7 @@
 ## Complete trace
 
 Demand shapes live in `engine/nutrient-demand.ts#cropUptakeShapes/#cumulativeBetaUptake/#betaUptakePeak` and are consumed through agronomy/completion. `applyCropNutrientUptake` debits pools with legume fixation and losses reconciled; `settleCropNutrientsAtHarvest` caps harvest export at available pools and writes one nutrient ledger. Grade/protein reads use the persisted lot, not caller labels. No source-verified finding at this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/soil.ts#runoffForField`. Historical stage analysis above is retained; no runtime probe was run.

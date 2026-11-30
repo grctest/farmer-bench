@@ -19,3 +19,7 @@ Parts, service, repair, fuel, labour, downtime, avoided breakdown loss, resale b
 - **MSH-10 — RESOLVED** (named proxy lane now exists; economics still not priceable from source).
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Not verifiable — MSH-12, MSH-06 remain open in current source. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`. Historical stage analysis above is retained; no runtime probe was run.

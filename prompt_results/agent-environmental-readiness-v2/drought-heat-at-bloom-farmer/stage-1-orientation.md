@@ -16,3 +16,7 @@
 
 - Add `droughtSeverity`, `smokeTaintPct`, `sitingHazardFactor` and `varroaSeasonFactor` to the `apiaryQuality` row in `foundation.ts:634-662`, drawn from state and the same helpers used by `projectApiaryBlocks`.
 - In `observe.ts:558-572`, read `colony.honeyMoisturePct`, `colony.honeyFloralPurityPct` and `colony.smokeTaintPct` directly instead of the cast aliases.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Regime/drought/heat risks surface in observation and alerts; quality tool omits them. Governing symbols re-verified in `src/`: `HEAT_DOME_REQUIRED_HOT_DAYS`, `DROUGHT_DEARTH_SEVERITY`, `WET_REGIME_PROBABILITY_MULTIPLIER`. Leading caveat: [High] the 35 C corn flowering-heat threshold is still above the audit seeds' peak tMax and drought desiccation floors at 0.30/0.44.

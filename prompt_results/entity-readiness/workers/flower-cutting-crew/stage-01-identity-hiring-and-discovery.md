@@ -19,3 +19,7 @@ A hired hand is real working capacity with persisted state, but no specialty qua
 ## How to fix
 
 Add `flower_cutter` to `WORKER_SPECIALTIES` with a `minSkill` and a published qualification path.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `F-02`. No runtime provider or full suite was run.

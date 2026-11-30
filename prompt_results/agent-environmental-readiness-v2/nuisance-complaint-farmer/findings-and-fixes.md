@@ -1,30 +1,44 @@
-# Findings and fixes — nuisance-complaint farmer (current-source re-run)
+# Findings and fixes — nuisance-complaint-farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked, source-first; prior-folder claims not reused. Evidence: **[source-verified]**, **runtime-probed**, **committed-artifact**.
+Renewed against current `src/` on 2026-11-30; the existing result folder was read for historical leads only. Evidence labels: **source-verified** (direct current-source reads), **committed-artifact** (checked-in runner/lens/baseline config). No live model provider, no full test suite and no `bun test` were run this pass; source-verified and committed-artifact claims only. Prior runtime probes were not repeated.
 
-## Low — standing price lever only on neighbour-gated spot sales [source-verified] [runtime-probed]
+## Still open (3)
 
-`tools/registry/community.ts:854-860` applies `communityStandingMultiplier(neighbour.standing)` only when a neighbour is selected for a bushel spot sale; other outlets ignore standing, and `engine/markets.ts` contains no community-standing multiplier. The multiplier itself is mild (0.95–1.05).
-**Fix:** apply `communityTermsMultiplier(averageCommunityStanding(state))` in the generic spot/elevator outlet (`engine/markets.ts`) so standing is farm-wide. Raise to Medium if community standing is intended as global reputation.
+### Low — Standing price lever is neighbour-gated only [source-verified]
+communityStandingMultiplier (:136) is consulted through work-order-planning.ts#neighbour-gated spot paths, so poor standing does not change every contract or market outlet, only those tied to a specific neighbour gate.
 
-## Low — odour/noise/trespass target the first neighbour [source-verified]
+**Fix:** Apply communityStandingMultiplier to the general spot/quote path in market-system.ts as well, not only neighbour-gated sales.
 
-`community.ts#applyCommunityComplaintEvents ~1110` uses `nearestSensitiveNeighbour` only for `drift`/`runoff`; other kinds target `(neighbours ?? [])[0]`, which is spatially implausible (a noise complaint filed by an unrelated first neighbour).
-**Fix:** use `nearestSensitiveNeighbour` for all six kinds, falling back to the first neighbour only when none is sensitive.
+**Positive regression:** A low-standing farm receives worse terms on a normal spot sale, not just a neighbour-gated one.
 
-## Low — 7-day causal dedup collapses repeat nuisances [source-verified]
+**Negative regression:** High standing never lowers grade-based price floors; the multiplier is applied once per sale.
 
-`community.ts ~1141-1147` suppresses a repeat `COMPLAINT_<KIND>` notice within 7 days, so multiple nuisances in a week produce one −12 standing hit regardless of frequency.
-**Fix:** derive the dedup window from the catalog event band per kind instead of a fixed 7 days.
+### Low — Odour/noise/trespass target the first neighbour [source-verified]
+For non-drift kinds, nearestSensitiveNeighbour (:725) / the complaint event mapping resolves to the first sensitive neighbour rather than the nearest by DRIFT_KIND_MAX_DISTANCE_KM (:576), so spatial plausibility is weaker for the full taxonomy.
 
-## Non-findings (verified working)
+**Fix:** Use a per-kind distance lookup keyed by DRIFT_KIND_MAX_DISTANCE_KM and choose the nearest qualifying neighbour for every complaint kind.
 
-Full six-kind taxonomy (`COMMUNITY_COMPLAINT_KINDS:109`), tool-boundary validation (`tools/registry/community.ts:1388-1393`), real complaint recording with bounded standing mutation (`recordNeighbourComplaint`, `adjustNeighbourStanding`), Night-event and causal-signal wiring (`applyCommunityComplaintEvents` via `finance/lifecycle-night.ts`), wildlife alerts (`wildlife.ts#wildlifeAlerts:749`), real spot-price multiplier and NAV book adjustment (`communityStandingNavHint:1223`), per-neighbour observation (`observe-views.ts:1125-1135`), and a standing-priced counterfactual lens (`lifecycle-drivers-environmental.ts:1025-1027`) are all live. **[source-verified]**
+**Positive regression:** A trespass complaint names the actually closest sensitive neighbour.
 
-## Previously reported, now resolved (still resolved this pass)
+**Negative regression:** No complaint fires when no neighbour is within the kind's distance; a forged neighbour id is ignored.
 
-- **No per-neighbour history in observation — RESOLVED.** `observe-views.ts:1125-1135` composes a neighbours array with per-neighbour `standing`, `lastInteractionDay` and a complaint chain carrying `neighbourId`, `kind`, `source` and `standingDelta`. **[source-verified]**
+### Low — Fixed 7-day dedup collapses repeat nuisances [source-verified]
+applyCommunityComplaintEvents (:1196) dedups repeats over a fixed 7-day window, so chronic odour/runoff nuisances inside a week register as a single complaint instead of accumulating standing damage.
 
-## Fix order
+**Fix:** Make the dedup window kind-specific and degrade (not zero) repeat standing damage within the window.
 
-Farm-wide standing lever → proximity targeting → dedup window.
+**Positive regression:** Three odour events in five days cost more standing than one.
+
+**Negative regression:** A legitimate repeat after the window still books a fresh complaint; no double-charge within a window.
+
+## Resolved since the prior audit
+
+- **Per-neighbour observation history — RESOLVED.** reputation.ts#regulatorStandingView (:434) and observe-views.ts:3504 publish standing per neighbour; the readout is live. **[source-verified]**
+
+## Evidence chain / working mechanics (not findings)
+
+- community.ts#COMMUNITY_COMPLAINT_KINDS (:116), #applyCommunityComplaintEvents (:1196), #recordNeighbourComplaint (:549), #adjustNeighbourStanding (:494), #communityStandingMultiplier (:136), #nearestSensitiveNeighbour (:725) **[source-verified]**
+- community.ts#DRIFT_KIND_MAX_DISTANCE_KM (:576), #WATER_SETBACK_MIN_DISTANCE_M (:626), #WATER_SETBACK_NEIGHBOUR_ID (:625) **[source-verified]**
+- reputation.ts#regulatorStandingView (:434); wildlife.ts#wildlifeAlerts (:749) **[source-verified]**
+- works with finance/lifecycle-night.ts:24 (complaints applied at Night) **[source-verified]**
+

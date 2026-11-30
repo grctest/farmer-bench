@@ -1,39 +1,65 @@
-# Findings and fixes — `fuel_tank` / `water_system` (current-source re-run, 2026-11-28)
+# Findings and fixes — `fuel_tank` / `water_system` (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead or exploitable; **Medium** = partial mechanic, hidden state, friction; **Low** = localized drift.
+All claims are **source-verified** against current `src/`; labels: **source-verified** (direct reads), **committed-artifact** (prior pack/CHANGELOG), **runtime-probed** (none), **historical** (prior audit text). Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. No live model provider, `bun test`, or full suite was run.
 
-All statuses re-derived from current `src/` (no runtime probe). Open counts: Critical 0 · High 0 · Medium 3 · Low 1.
+## Open findings
 
-## Resolved before this re-run (do not re-report as open)
-- `scheduleFuelDelivery` exists — `tools/registry/machinery-logistics.ts:888` with callers `:762,1019`; dated next-morning fill via `nextMorning:833`. The stale "symbol absent" claim is false.
-- `dieselQuoteCentsPerL` live — `engine/machinery.ts:1152` with callers (`observe.ts:229`). The stale "absent" claim is false.
-- `FUEL_TANK_RESERVE_L = 5` at `machinery.ts:1121` with scheduler gating (`machine-capability.ts:254,263,278`). The stale "absent" claim is false.
+### FW-02 [Medium] water status live in livestock paths but not a dedicated farmstead-water seam
 
----
+**Status:** open (renewed, 2026-11-30).
 
-## FW-02 (Medium) — Water status live in livestock paths but not a dedicated farmstead-water seam
-- **Current:** `water-operations.ts#waterSystemStatus:201` has live callers at `livestock-tick.ts:373` and `registry/livestock.ts`; `registry/water.ts` exposes `get_water_status` and `registry/water-operations.ts:33` exposes `manage_water_ops`, whose `trough` action (`:83-93`) calls `checkStockWater` (`water-operations.ts:432`) which uses `waterFreezeFraction` directly rather than the full `waterSystemStatus` supply/failure value. **source-verified.**
-- **Fix (exact symbols):** Have `registry/water-operations.ts#manage_water_ops` expose a `status` action returning `waterSystemStatus`, or document `get_water_status` as the provider-visible readout of that seam so freeze/supply/failed-pump state is observable before winter.
-- **Positive regression:** `manage_water_ops action=status` returns the same freeze fraction and supply that drives livestock refusal.
-- **Negative regression:** No agent reads a water label that disagrees with the livestock tick.
+**Evidence (source-verified):** src/farmbench/engine/observe.ts#buildObservation.
 
-## FW-03 (Medium) — Freeze-refusal authority lives in `livestock-reserves.ts`, not `water-operations.ts`
-- **Current:** `waterFreezeFraction` is defined at `engine/livestock-reserves.ts:100` and consumed by `grazing.ts:382,408,471`, `livestock-husbandry.ts:493`, `livestock-tick.ts:287`, `livestock-tick-helpers.ts:212` and `water-operations.ts:11,217`. The prompt cites it as a water-operations helper. **source-verified.**
-- **Fix (exact symbols):** Document `livestock-reserves.ts#waterFreezeFraction` as the authority and keep `water-operations.ts` a caller; do not duplicate the curve.
-- **Positive regression:** Heated troughs reduce the persisted freeze fraction and livestock do not refuse water.
-- **Negative regression:** Unheated troughs in a freeze raise the fraction and a specific refusal code.
+**Exact fix:** Publish a dedicated farmstead-water observation in buildObservation.
 
-## FW-05 (Medium) — Published resale anchor is not the cash realisation
-- **Current:** 300000¢ / 500000¢ are persisted book anchors (`scenario.ts:111,119`); live quotes use `machinery.ts#realisticResaleValueCents:477` with `USED_MACHINE_SALE_HAIRCUT_PCT = 0.25` (`:1503`) and hours/age via `transaction-friction.ts#appraisalResaleCents`. **source-verified.**
-- **Fix (exact symbols):** Publish book and cash bases separately in `buildObservation`/`get_machinery_status`; keep sale handlers on the engine value.
-- **Positive regression:** A sale quote equals the haircut-adjusted engine value and NAV uses book once.
-- **Negative regression:** No anchor-only pricing or double haircut.
+**Positive regression scenario:** The water tool exposes persisted farmstead litres/status.
 
-## FW-04 (Low) — `repairStructureToolEntries` is a filter alias, not a separate registration
-- **Current:** `machinery-repair.ts#repairStructureToolEntries:572` is `repairToolEntries.filter(name === 'repair_structure')`; registration uses `repairToolEntries` (`registry/machinery.ts:1547`). The structure branch mutates `state.structures`. **source-verified.**
-- **Fix (exact symbols):** Cite `machinery-repair.ts#repairToolEntries` → `repair_structure` in the tool map; label the slice documentation-only.
-- **Positive regression:** One provider-visible repair tool restores the tank/water system.
-- **Negative regression:** No agent expects a second registered repair tool or double-charges a repair.
+**Negative regression scenario:** A caller label cannot fabricate water state.
 
-## Verified present (no finding)
-Identity/capacity/condition (`scenario.ts:111,119`, `storage-state.ts#StructureState`), quote tiers (`fuel-pricing.ts`), dated delivery and reserve (`machinery-logistics.ts:888`, `machinery.ts:1121`), burn from tank (`machinery.ts#machineFuelBurnL:1280`), storm/flood (`infrastructure-assets.ts#applyStructureWeatherDamage:1001`, `#protectAssetsFromFlood:1320`), resale/auction (`machinery.ts:400,1560`), ledger/NAV/invariants/observation — all **source-verified**.
+### FW-03 [Medium] freeze-refusal authority lives in livestock-reserves.ts, not water-operations.ts
+
+**Status:** open (renewed, 2026-11-30).
+
+**Evidence (source-verified):** src/farmbench/engine/water-operations.ts#frostHarvestGateForField.
+
+**Exact fix:** Cite or re-export the freeze-refusal authority from water-operations.ts.
+
+**Positive regression scenario:** A freeze refusal resolves at the cited path.
+
+**Negative regression scenario:** No duplicate freeze rule appears.
+
+### FW-05 [Medium] published resale anchor is not the cash realisation
+
+**Status:** open (renewed, 2026-11-30).
+
+**Evidence (source-verified):** src/farmbench/engine/machinery.ts#resaleValueAtCondition / #auctionSettlement.
+
+**Exact fix:** Reconcile published anchor with engine-derived cash realisation.
+
+**Positive regression scenario:** Realised cash matches settled NAV once.
+
+**Negative regression scenario:** No buyer price changes the realisation.
+
+### FW-04 [Low] repairStructureToolEntries is a filter alias, not a separate registration
+
+**Status:** open (renewed, 2026-11-30).
+
+**Evidence (source-verified):** src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntry.
+
+**Exact fix:** Document the alias or register a dedicated tool.
+
+**Positive regression scenario:** Structure repair is provider-visible once.
+
+**Negative regression scenario:** No duplicate/shadow registration.
+
+## Resolved since the prior audit
+
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED.** Closed by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED.** Closed by `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`.
+- **"invariants only at effect/tick boundaries": RESOLVED.** Closed by `src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`.
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED.** Closed by `src/farmbench/engine/machinery-system.ts#applyMachineOdometer`.
+- **absent-symbol claims: RESOLVED.** Closed by `src/farmbench/engine/machinery.ts#scheduleFuelDelivery / #dieselQuoteCentsPerL / #FUEL_TANK_RESERVE_L = 5 all have live callers`.
+
+## Finding count
+
+Open: Critical 0 / High 0 / Medium 3 / Low 1 (4 total). Resolved: 5.

@@ -22,3 +22,8 @@
 - **Repeatability:** recomputed per verification.
 
 **MV-02 (Medium):** add a verification check kind that samples `herd.movements` against `chainAuditReport` evidence and feeds conduct scoring. Positive: a forged/mismatched audit flag fails verification. Negative: correct movement evidence passes verification.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) MV-02 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`.
+Changed files: `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Historical stage analysis above is retained; no runtime probe was run.

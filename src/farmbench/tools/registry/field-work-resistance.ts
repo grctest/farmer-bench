@@ -39,7 +39,8 @@ export function withRecordedSprayMode(
   const order = result.data as WorkOrderState | undefined;
   const effect = order?.effectData;
   if (order === undefined || effect?.kind !== 'spray_field') return result;
-  const modeOfAction = productMode(effect.productId) ?? effect.productId;
+  const modeOfAction = productMode(effect.productId);
+  if (modeOfAction === undefined) return result;
   return {
     ...result,
     state: {

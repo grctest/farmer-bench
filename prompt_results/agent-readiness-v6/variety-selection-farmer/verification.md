@@ -28,3 +28,7 @@ No fixed-seed public-dispatcher probe was executed (no operator authorization), 
 ## Source drift since the prior deliverable
 
 Re-read 2026-11-29. Changed since prior deliverable: engine/varieties.ts (15:41), engine/input-market.ts (18:23), tools/registry/inputs.ts (15:42), tools/registry-work-order-planting.ts (18:58), engine/crop-completion.ts (17:54), tools/registry/observe.ts (15:19), catalog/data/varieties/varieties.json (15:39). The refuge gate was hardened (void attested) but no planted-stand evidence added, so VS-04 remains open reframed; VS-01/02/03 still reproduce.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: none map directly to variety ranking; re-verified canonical symbols are `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` and `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`; changed files `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/tools/registry-work-order-planting.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

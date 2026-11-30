@@ -1,4 +1,6 @@
 # Elevator-matrix farmer — agent readiness v6 (source-only re-run)
+**Overall verdict: Partially functional. Reputation-priced elevator settlement is live; no public ranking tool exists. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 **Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` by direct reads. Prior v6 text (`b22a8a34`) is **historical** only; all claims re-derived from current source.
 
@@ -43,3 +45,9 @@ Seven stages of prompt 30 §3. Forward contracting, hedging, processing and dire
 - **V30-01 — FIXED (re-verified).** Prior "reputation-priced settlement helper is dead" no longer holds: `applyReputationTermsToSettlement` is called in the live settlement path at `logistics.ts:1662` before dockage and cash posting. The wrapper `elevatorSettlementWithReputation` (`elevator.ts:1198`) remains unused but is naming drift, not a dead capability. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 1 open finding — V30-02 Low (verified absence). V30-01 resolved; `rankHaulDestinations` remains internal with live callers.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

@@ -43,3 +43,7 @@ Persona/frame (analytical only, no runtime result): fixed seed **1001**, ruleset
 ## Entity note
 
 Small-grain disease: dedicated fungicide-timing, DON rejection and mycotoxin grading are live.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **identity profile**, the current source is fully functional at the source-wiring level: `engine/pests.ts#PEST_PROFILES/#profileForCropState/#pestAdvisoryPressure/#pestCropValueCentsPerAcre/#pestSettledValueFactor/#pestSettlementEconomics/#pestObservationAlerts`, `engine/crop-completion-harvest.ts:1078-1115`, `engine/agronomy.ts#fieldMoaResistance/#pestPressureComponents`, `engine/application-constraints.ts#sprayDriftDecision`, `engine/beneficials.ts#MIN_SUPPRESSION`. The entity-level caveat (V-03/F03 (Degree-day band is advisory-only in the live settlement path)) is covered in `findings-and-fixes.md` and does not change this stage's wiring. No runtime provider or full test suite was run.

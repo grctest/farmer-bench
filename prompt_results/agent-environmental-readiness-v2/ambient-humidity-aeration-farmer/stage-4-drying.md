@@ -17,3 +17,7 @@ Question: does the agent burn fuel to hit target moisture?
 ## How to fix
 
 Return `NO_DRYER` with an enabling tool, or supply an engine-owned default dryer profile in `dryBatch`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Fuel accounting exists via dryerBatchFuelGallons (:400-452); free drying without a persisted dryer remains open (Low).

@@ -76,3 +76,14 @@ Keep scope focused on the flower enterprise's bottom line and the systems that p
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/finance/flower-enterprise-budget/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS` and `src/farmbench/engine/infrastructure-service.ts#FLOWER_COOLER_CAPITAL_CENTS` price the cooler basis.
+- Changed files: `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/infrastructure-service.ts`, `src/farmbench/engine/flower-quality.ts`, `src/farmbench/engine/scoring.ts#computeNav`.
+- Resolved since audit: FBE-05 — the cooler is a registered infrastructure asset counted once in `src/farmbench/engine/scoring.ts#computeNav` NAV; new flood constants are `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_DAMAGE_FACTOR` and `#COLD_STORE_FLOOD_PROTECTION_FACTOR`.
+- Resolved in audit: dated "no flower enterprise/no crop" premise is stale — bunch crops, grades and florist channels exist; do not re-report as a code defect.
+- Verified present: `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` and graded-lot settlement with a single ledger posting.
+- Remaining high-priority caveat: FBE-02/FBE-04 helpers exist but have no live caller and the cost stack is incomplete; FBE-03 margin invisible to observation; FBE-06 no demand gate.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

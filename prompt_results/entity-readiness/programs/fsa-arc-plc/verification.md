@@ -17,3 +17,12 @@ AGI ceiling 90,000,000¢; payment limit 12,500,000¢; base-acre factor 85%; ARC 
 
 ## Not verified without runtime authorization
 Dispatcher validation/normalization, fixed-seed 365-day net benefit, once-only settlement across a real tick/year boundary and second-season persistence. No claim above is `runtime-probed`.
+
+## Renewal verification
+
+Renewed 2026-11-30. Evidence used (source reads only):
+
+- `engine/programs.ts#fsaElectionDayFor/#postFsaArcPlc`, `engine/fsa.ts`, `engine/tax.ts#applyTaxElection/#recordedTaxElectionAssetClass`, `engine/finance/lending-night.ts:130`
+- direct reads of the current named symbols in `src/farmbench` (files listed below); caller searches confirming each named authority has a live production caller; checks of the exported tool schema / `fallbackArgKeysFor` where an argument-exposure gap is claimed.
+- Result: 3 resolved finding group(s), 2 still open (EQ-01/EQ-02, EB-01/EW-01).
+- No runtime provider, `bun test`, full check chain or fixed-seed dispatcher was run; no PASS is an observed runtime outcome.

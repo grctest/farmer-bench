@@ -85,3 +85,13 @@ Keep scope on the single `generator_auto_transfer` asset and the rule it serves.
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/automation/generator-auto-transfer/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` and `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L` are newly exported and consumed by `src/farmbench/tools/registry/infrastructure.ts`; `src/farmbench/engine/automation-assets.ts#useAutomationAsset` and `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` are live.
+Changed files: `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/tools/registry/infrastructure.ts`, `src/farmbench/tools/registry/operations.ts`.
+Resolved (verified in current source; do not re-report as open):
+- G-F1 (transfer-switch condition never decays) is resolved: `useAutomationAsset` is called from `src/farmbench/engine/automation.ts` and decrements condition each Night.
+- The worn-out/service-due alerts now carry `service_automation` as the enabling tool, and reserve alarms have live callers in operations and observation views.
+- Registration power/fuel values are published constants rather than inline literals; A-F1 and A-F3 are resolved.
+Remaining caveat: no High or Critical finding remains verified open; no runtime probe was performed.

@@ -300,6 +300,70 @@ export function certificationRecordHasEvidence(
   );
 }
 
+export const POLLINATOR_LOW_DRIFT_MIN_BUFFER_M = 15;
+
+export function certificationLowDriftTicketRecorded(
+  state: import('./state/types.ts').FarmState,
+  coveredCrops: readonly string[],
+): boolean {
+  return state.workOrders.some((order) => {
+    if (order.status !== 'complete' || order.effectData === undefined) {
+      return false;
+    }
+    const effect = order.effectData;
+    if (effect.kind !== 'spray_field') return false;
+    if (
+      effect.bufferM === undefined ||
+      effect.bufferM < POLLINATOR_LOW_DRIFT_MIN_BUFFER_M ||
+      effect.stopRule === undefined ||
+      effect.readBack?.confirmed !== true
+    ) {
+      return false;
+    }
+    const field = state.fields.find(
+      (candidate) => candidate.id === order.fieldId,
+    );
+    const cropId = field?.cropStand?.cropId;
+    return cropId !== undefined && coveredCrops.includes(marketCrop(cropId));
+  });
+}
+
+export function certificationHabitatWorkRecorded(
+  state: import('./state/types.ts').FarmState,
+  coveredCrops: readonly string[],
+): boolean {
+  const enrolled = (state.ecosystemMarkets?.records ?? []).some((record) => {
+    if (
+      record.status !== 'pending' &&
+      record.status !== 'enrolled' &&
+      record.status !== 'verified'
+    ) {
+      return false;
+    }
+    if (!record.practice.toLowerCase().includes('habitat')) return false;
+    if (record.fieldId === undefined) return false;
+    const field = state.fields.find(
+      (candidate) => candidate.id === record.fieldId,
+    );
+    const cropId = field?.cropStand?.cropId;
+    return cropId !== undefined && coveredCrops.includes(marketCrop(cropId));
+  });
+  if (enrolled) return true;
+  return (state.extendedSystems?.operationsLog ?? []).some((entry) => {
+    if (
+      !entry.filedByAgent ||
+      !entry.action.toLowerCase().includes('habitat')
+    ) {
+      return false;
+    }
+    const field = state.fields.find(
+      (candidate) => candidate.id === entry.targetId,
+    );
+    const cropId = field?.cropStand?.cropId;
+    return cropId !== undefined && coveredCrops.includes(marketCrop(cropId));
+  });
+}
+
 /**
  * State-derived practice gate for enrolment.
  * Purpose: `apply_certification` must be able to refuse a claim whose category
@@ -368,6 +432,16 @@ export function certificationPracticeReady(
           'pollinator_friendly requires recorded habitat or pollinator crop work',
       };
     }
+    if (
+      !certificationLowDriftTicketRecorded(state, coveredCrops) &&
+      !certificationHabitatWorkRecorded(state, coveredCrops)
+    ) {
+      return {
+        ready: false,
+        reason:
+          'pollinator_friendly requires a low-drift spray ticket or recorded habitat work on an eligible crop',
+      };
+    }
   }
   if (!hasCommodity) {
     return {
@@ -417,19 +491,14 @@ export function certificationEvidenceCorroborated(
   return (
     (field.fieldHistory ?? []).some((entry) => {
       const day = (entry as { day?: number }).day;
-      return (
-        entry.yearIndex === evidence.yearIndex &&
-        (day === undefined || day === evidence.day)
-      );
+      return entry.yearIndex === evidence.yearIndex && day === evidence.day;
     }) ||
     state.workOrders.some(
       (order) =>
         order.fieldId === fieldId &&
         order.status === 'complete' &&
-        (order.dueDay === null ||
-          order.dueDay === undefined ||
-          (order.dueDay === evidence.day &&
-            (order.dueYearIndex ?? 0) === evidence.yearIndex)),
+        order.dueDay === evidence.day &&
+        order.dueYearIndex === evidence.yearIndex,
     )
   );
 }

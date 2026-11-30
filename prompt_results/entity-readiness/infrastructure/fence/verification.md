@@ -17,3 +17,9 @@ Direct reads of current `src/farmbench/**` and permitted `lat.md/**` docs on 202
 | Single NAV pricer | Fail (low) | FEN-07 |
 
 **Resolved since prior packs**: structured scheduler block names the failed asset (prior F-03); fallback schema no longer over-advertises ignored keys (prior F-06 schema leg); prior "no live service consumer" premise does not reproduce (theft is live). Source arithmetic establishes defects but cannot prove dispatcher success; economics remain not verifiable.
+
+## Renewal verification
+
+Renewal date 2026-11-30. Verified by direct `grep`/read of current `src/farmbench/**` for the exact symbols cited in the prompt "Current implementation notes (post-remediation)" and in the stage renewal paragraphs; the `lat.md/` implementation map was used only for orientation. No live model provider, dispatcher probe, `bun test`, check chain or full test suite was run, so nothing here is runtime-probed. Prior artifacts remain labelled committed-artifact/historical.
+
+Exact source reads used (direct `src/farmbench/**` reads, this renewal): `theftExposureFactor`, `infrastructureDueDay`, `advanceInfrastructureNight`, `observe-alerts.ts#noticeEnablingTool`, `scheduler/index.ts#infrastructureFieldGate`, `infrastructure-service.ts#fieldInfrastructureServiceFactor`, `events.ts#createEventSystem (assetIds)`, `infrastructureAssetNavCents -> scoring-nav-helpers.ts#infrastructureAssetNavValueCents`, `computeNav`, `scoring.ts#computeNav`, `capped service factors`.

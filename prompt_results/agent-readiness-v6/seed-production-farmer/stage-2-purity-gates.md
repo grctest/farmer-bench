@@ -14,3 +14,7 @@ Isolation and refuge requirements gate a seed lot and downgrade/block a breach.
 **Trace:** sign/sample/settle → isolation/refuge evidence gates → state-derived premium/failed-lot price → ledger → observation of obligations. Breaches downgrade or block the lot through the same specialty path.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `isApprovedSeedSku`, `seedSkuGateMet`, `SAVED_TRAIT_SEED_FINE_CENTS`, `postStewardshipFine`, `plantingBlocked`. Historical stage analysis above is retained.

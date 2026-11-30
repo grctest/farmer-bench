@@ -42,6 +42,16 @@ import {
 } from './waste-system.ts';
 import { dailyWeather } from './weather.ts';
 
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly lastAutomationNight?: {
+      readonly yearIndex: number;
+      readonly day: number;
+      readonly executions: readonly AutomationExecution[];
+    };
+  }
+}
+
 /** One rule execution outcome, retained as a short notice. */
 export interface AutomationExecution {
   readonly ruleId: string;
@@ -53,8 +63,10 @@ export interface AutomationExecution {
 /** Effect notes that report a deliberate no-op rather than real work. */
 const NO_OP_EFFECT_CODES: ReadonlySet<string> = new Set([
   'AUTOMATION_NO_FEED',
+  'AUTOMATION_NO_HERD',
   'AUTOMATION_NO_PIVOT',
   'AUTOMATION_NO_CASH',
+  'AUTOMATION_NO_DRYER',
   'AUTOMATION_SECURITY_MONITORED',
   'AUTOMATION_GENERATOR_READY',
 ]);
@@ -66,6 +78,7 @@ function appendAutomationNotice(
   code: string,
   message: string,
   idPrefix: string,
+  enablingTool?: string,
 ): FarmState {
   return {
     ...state,
@@ -81,6 +94,7 @@ function appendAutomationNotice(
         phase: clock.phase,
         code,
         message,
+        ...(enablingTool === undefined ? {} : { enablingTool }),
       },
     ],
   };
@@ -104,6 +118,7 @@ function applyAssetEffect(
       note.code,
       note.message,
       `NOTICE-AUTO-EFFECT-${assetId}-${note.code}`,
+      note.enablingTool,
     );
   }
   return next;
@@ -123,6 +138,7 @@ function executeAutomationAsset(
 ): {
   readonly state: FarmState;
   readonly notes: readonly AutomationEffectNote[];
+  readonly didWork: boolean;
 } {
   const effect = applyAutomationEffect(
     state,
@@ -131,14 +147,24 @@ function executeAutomationAsset(
     asset.linkedId,
   );
   let next = applyAssetEffect(effect.state, effect, clock, asset.id);
+  const carriedOutage =
+    asset.kind === 'generator_auto_transfer' &&
+    state.extendedSystems?.power?.gridUp === false;
+  const monitoredCamera =
+    asset.kind === 'security_camera' && powerAvailable(state);
   const didWork =
     effect.state !== state ||
-    effect.notes.some((note) => !NO_OP_EFFECT_CODES.has(note.code));
+    effect.notes.some(
+      (note) =>
+        !NO_OP_EFFECT_CODES.has(note.code) ||
+        (note.code === 'AUTOMATION_GENERATOR_READY' && carriedOutage) ||
+        (note.code === 'AUTOMATION_SECURITY_MONITORED' && monitoredCamera),
+    );
   if (didWork) {
     const worn = useAutomationAsset(next, asset.id);
     if (worn !== undefined) next = worn.state;
   }
-  return { state: next, notes: effect.notes };
+  return { state: next, notes: effect.notes, didWork };
 }
 
 /**
@@ -395,6 +421,25 @@ export function runNightAutomations(
   for (const rule of rules) {
     if (!rule.enabled) continue;
     if (rule.kind === 'irrigation_timer') {
+      const controller = assetForRule(
+        next,
+        rule.kind,
+        rule.fieldId,
+        rule.assetId,
+      );
+      if (controller !== undefined && !wornAssets.has(controller.id)) {
+        if (powerAvailable(next) && automationLoadWithinBackup(next)) {
+          const tuned = executeAutomationAsset(next, controller, clock);
+          next = tuned.state;
+          wornAssets.add(controller.id);
+          executions.push({
+            ruleId: `asset:${controller.id}`,
+            kind: controller.kind,
+            applied: tuned.didWork,
+            reason: `asset_executed:${controller.kind}`,
+          });
+        }
+      }
       const field = next.fields.find(
         (candidate) => candidate.id === rule.fieldId,
       );
@@ -576,7 +621,7 @@ export function runNightAutomations(
     executions.push({
       ruleId: rule.id,
       kind: rule.kind,
-      applied: outcome.notes.length > 0,
+      applied: outcome.didWork,
       reason: `asset_executed:${asset.kind}:${profile?.labourHoursStillRequiredPerDay ?? 0}h_hands_required`,
     });
   }
@@ -620,7 +665,7 @@ export function runNightAutomations(
     executions.push({
       ruleId: `asset:${asset.id}`,
       kind: asset.kind,
-      applied: outcome.notes.length > 0,
+      applied: outcome.didWork,
       reason: `asset_executed:${asset.kind}`,
     });
   }
@@ -638,5 +683,18 @@ export function runNightAutomations(
   // The outage advances after rule evaluation so every reported night is seen
   // as down by consumers; fuel is charged for the night actually carried.
   next = advancePowerNight(next);
+  if (executions.length > 0 && next.extendedSystems?.power !== undefined) {
+    next = {
+      ...next,
+      extendedSystems: {
+        ...next.extendedSystems,
+        lastAutomationNight: {
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+          executions,
+        },
+      },
+    };
+  }
   return { state: next, executions };
 }

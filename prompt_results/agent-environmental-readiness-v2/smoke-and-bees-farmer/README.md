@@ -1,8 +1,8 @@
-# Smoke-and-bees farmer — audit index (current-source re-run)
+# Smoke-and-bees farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 ## Scope and evidence basis
 
-Re-run of prompt 40 against current source at HEAD `b170effb`. Narrow lens: smoke days and wildfire should restrict forage and taint honey; does any smoke/work-window flag reach apiary health, honey grade or pollination through the public tool surface over a fixed-seed 365-day season (`--seed 1`)? General crop smoke damage, cattle, poultry and greenhouses are out of scope.
+Renewed 2026-11-30 by current-source trace for prompt 40. Narrow lens and scope are unchanged from the prompt. No live model provider invoked; fixed seed `--seed 1` is the persona's planning seed.
 
 **Evidence labels**
 
@@ -12,7 +12,7 @@ Re-run of prompt 40 against current source at HEAD `b170effb`. Narrow lens: smok
 
 ## Verdict
 
-**WORKS WITH OBSERVABILITY GAPS.** The original "dead link" framing no longer reproduces: smoke curtails bee flight (`forageIndex`), taints honey and debits colony health (`settleApiaryWinterAndStorage` → `honeyGrade`), restricts work (`work-windows.ts`), and wildfire events raise the smoke index (`events.ts`). Remaining findings are perception/terminology issues: smoke taint missing from `get_apiary_quality`, stale moisture/purity fields in the food-safety grade read, and `smoke_damaged` being a grain-bin grade with no honey equivalent (documentation only).
+**Renewed 2026-11-30: profitable smoke lens, smoke→forage→taint chain and climate-enabled work windows are resolved. 3 findings remain (2 Medium, 1 Low): taint missing from quality tool, stale moisture/purity names, grain-only `smoke_damaged` terminology.**
 
 **Current open finding count: 3** (2 MEDIUM, 1 LOW). Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
 

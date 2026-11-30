@@ -19,3 +19,7 @@ Replace the fire spread with `applyStructureConditionWrite` and add an invariant
 ## Evidence
 
 [S] `src/farmbench/engine/events.ts:660-669,711-715,818-825`, `src/farmbench/engine/infrastructure-assets.ts:1042-1055,1436-1463`, `src/farmbench/engine/machinery.ts:433-445`, `src/farmbench/engine/scoring.ts:285-298`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Partial (`F-03`)** against current source: stage 'Event registration'. Governing symbols re-verified in `src/`: `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `fieldInfrastructureServiceFactor`. Leading caveat: [High] the hail swath reaches crops but not panels, and fire damage still bypasses the canonical resale write.

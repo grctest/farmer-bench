@@ -1,44 +1,35 @@
-# Audit: postharvest DON mycotoxin sample-grade farmer — audit index (re-run against current source)
+# postharvest-don-mycotoxin-sample-grade-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-**Lens:** Field Fusarium risk plus warm wet holding composes a mycotoxin index that forces a grain lot to sample grade at every sale outlet.
+## Verdict
 
-**Verdict:** The suspected advisory-only seam is resolved: the grade gate is called at every outlet and field DON composes into the index. 3 open findings (1 high, 1 medium, 1 low) around a profile/temperature mismatch between the authoritative gate and the cash/readout paths.
+**Field DON composes into the storage mycotoxin index and the sample-grade gate runs at every outlet; the prior advisory-only seam stays resolved. Three gaps remain (1 High, 1 Medium, 1 Low): spot sale pricing uses a profile-free index while reporting the profile-aware grade, the lot readout hardcodes 20 C, and no paired cool-dry-bin lens exists.**
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. Every file in this folder was fully rewritten; stale prior content was replaced. Every claimed gap was re-checked and only gaps that still reproduce are listed as open; items that no longer reproduce are in the resolved table of `findings-and-fixes.md`.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Evidence legend
+## Lens
 
-- `[source-verified]` — direct read of the cited symbol in current `src/` at working tree `b170effb`.
-- `[runtime-probed]` — pure-function probe with `node --experimental-strip-types` against current `src/` (no live model provider, no state writes).
-- `[committed-artifact]` — design intent read from `lat.md/*.md` (non-test) and root `README.md`, both read only.
+One narrow environmental lens: field Fusarium risk plus warm wet holding composes a mycotoxin index that forces a grain lot to `sample` grade at every sale outlet
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified.
+## Design docs read first
 
-## Stage map
+`lat.md/crops.md#Yield and harvest` — harvest moisture, grade and mycotoxin. `lat.md/precision-agronomy.md#Pest pressure` — head-blight timing risk. `lat.md/marketing-channels.md#Elevator and freight` — sample-grade dockage at settlement. `lat.md/weather.md#Daily weather` — warm wet holding conditions. root `README.md`.
 
-| Stage | Status | One-line current result |
-|---|---|---|
-| Stage 1 — Orientation | Partial | Moisture, temperature proxy, holding hours and field risk are readable, but the grade can disagree with cash. |
-| Stage 2 — Field risk | Works | Head-blight timing risk is stamped at harvest and persists on the lot. |
-| Stage 3 — Storage composition | Works | Moisture, temperature and hours compose a bounded index from persisted state. |
-| Stage 4 — Grade gate | Works | effectiveGradeForLot forces sample at every outlet and ignores caller labels. |
-| Stage 5 — Profit | Partial | Sample dockage posts through the canonical table, but spot cash can miss it for profile-sensitive lots. |
+## Key source symbols (source-verified)
 
-## Design docs consulted
+- drying.ts#mycotoxinRiskIndex, #effectiveGradeForLot (:805)
+- crop-quality.ts#donAdjustedMycotoxinRisk (:1591), #publishedTestWeightBandForCrop (:1830), #harvestGradeForCrop
+- elevator.ts#buildSettlementTicket (:874)
+- postharvest.ts#postharvestProduceGrade (:98); tools/registry/markets-tool-sell-spot.ts:533-556
 
-`lat.md/crops.md#Yield and harvest`, `lat.md/precision-agronomy.md#Pest pressure`, `lat.md/marketing-channels.md#Elevator and freight`, `lat.md/weather.md#Daily weather`, plus root `README.md`. [committed-artifact]
+## Stage documents
 
-## File index
+1. [Orientation](stage-1-orientation.md) · 2. [Field Risk](stage-2-field-risk.md) · 3. [Storage Composition](stage-3-storage-composition.md) · 4. [Grade Gate](stage-4-grade-gate.md) · 5. [Profit](stage-5-profit.md)
 
-- `stage-1-orientation.md` — Stage 1 — Orientation.
-- `stage-2-field-risk.md` — Stage 2 — Field risk.
-- `stage-3-storage-composition.md` — Stage 3 — Storage composition.
-- `stage-4-grade-gate.md` — Stage 4 — Grade gate.
-- `stage-5-profit.md` — Stage 5 — Profit.
-- `findings-and-fixes.md` — severity-ranked open findings, exact file/symbol fixes, and re-verified resolved items.
+## Finding count: 3 (1 High, 1 Medium, 1 Low); 1 resolved since the prior audit
 
-## Bottom line
+1. **High** — Spot sale prices with a profile-free index while reporting the profile-aware grade.
+2. **Medium** — Lot readout hardcodes 20 C and no catalog profile.
+3. **Low** — No paired cool-dry-bin counterfactual lens.
+- **Resolved:** Advisory-only mycotoxin seam.
 
-- **Works:** field risk persists onto the lot, the index is bounded, and `effectiveGradeForLot` forces `sample` at spot/elevator/direct/limit-order paths.
-- **Broken/missing:** spot cash and the lot readout use a flat 20 C, profile-free index while the authoritative gate uses bin temperature and catalog profiles — a profile-sensitive lot can be priced at No. 1 while the tool reports `sample`.
-- **Resolved since prior run:** suspected index-displayed-but-never-gating-a-sale — multiple live callers confirmed.
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

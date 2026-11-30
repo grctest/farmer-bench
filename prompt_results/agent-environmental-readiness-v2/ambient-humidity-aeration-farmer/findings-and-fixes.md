@@ -1,35 +1,53 @@
-# Findings and fixes — ambient-humidity aeration farmer (current-source re-run)
+# Findings and fixes — ambient-humidity-aeration-farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked, source-first. All claims re-verified against current source. Evidence: **[source-verified]**, **[committed-artifact]**.
+Renewed against current `src/` on 2026-11-30; the existing result folder was read for historical leads only. Evidence labels: **source-verified** (direct current-source reads), **committed-artifact** (checked-in runner/lens/baseline config). No live model provider, no full test suite and no `bun test` were run this pass; source-verified and committed-artifact claims only. Prior runtime probes were not repeated.
 
-## Medium — engine helper still accepts caller-supplied air [source-verified]
+## Still open (4)
 
-`drying.ts#aerateGrainLot:1228-1280` takes `airTemperatureC` (`:1221`) and `relativeHumidityPct` (`:1225`) directly from input with no source attestation. Only the registry layer (`tools/registry/storage.ts#aerateStorage:988-995` → `storage-logistics.ts#storageAirForDay`) enforces weather truth and echoes `ignoredArgs` (`:1015-1023`). Any direct engine caller can declare favourable air.
-**Fix:** add a weather-attestation/source field to `AerateGrainInput` and reject `source: 'caller'` in `aerateGrainLot`, keeping pure tests explicitly attested.
+### Medium — aerateGrainLot still accepts caller-supplied air [source-verified]
+drying.ts#aerateGrainLot (:1234) lets the caller pass air temperature/RH that drive aerationEquilibriumMoisturePct (:644) and aeratedMoisturePct (:662), so the weather-linked equilibrium can be overridden by a favourable declaration.
 
-## Medium — no full-season aeration profitability evidence [source-verified] [committed-artifact]
+**Fix:** Resolve air conditions inside aerateGrainLot from weather.ts#dailyWeather/relativeHumidityForDay for the current day and list any caller air fields under ignoredArgs.
 
-`runner/lifecycle-drivers-environmental.ts:1028-1034` prices a lot-value/grade delta (`US No. 1` vs `sample`) as a state-transform proxy; the shipped `scripted_farm_year` driver never aerates, and `docs/reference/scripted-year-baseline.json` shows all seeds unprofitable.
-**Fix:** add a driver that aerates wet lots using `storageAirForDay` and compares NAV/cash to a humid control, published as separate evidence.
+**Positive regression:** A humid day moves grain moisture toward a humid equilibrium regardless of the caller's declared air.
 
-## Low — free drying when no persisted dryer exists [source-verified]
+**Negative regression:** A dry day moves moisture down; omitting or forging air arguments cannot produce a free drydown.
 
-`tools/registry/storage.ts:760-761` (and `:863`) sets `fuelCostCents = 0` when `persistedDryer === undefined`, so a farm with no dryer state dries at zero fuel cost and has no effective air temperature for heat damage (`drying.ts:659`).
-**Fix:** return `NO_DRYER` with an enabling tool, or supply an engine-owned default dryer profile, in `dryBatch`.
+### Medium — No full-season aeration profitability evidence [source-verified]
+No ambient-humidity-aeration-farmer lens exists in the runner's environmental lifecycle drivers or the published baseline reference artifact, so the season-level reward for weather-aware aeration versus wasteful dryer fuel is unproven even though the mechanics are live.
 
-## Low — 24 h cap requires multi-call planning [source-verified]
+**Fix:** Add a paired cropLens on grade/NAV comparing careful aeration (dry-day fans, minimal fuel) against no-aeration and over-drying arms at the same seed.
 
-`drying.ts#AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24` (`:270`) bounds each call; reaching a low equilibrium from very wet grain needs repeated calls and fan cost, with no estimate exposed to the agent.
-**Fix:** publish `hoursToTarget` in `aerateStorage` data using inverted `aeratedMoisturePct`.
+**Positive regression:** The careful arm shows higher NAV with less fuel and no heat-damage dockage than the over-dry arm.
 
-## Non-findings (verified working)
+**Negative regression:** A no-aeration arm never gains the equilibrium benefit; the lens fails loudly on an unknown id rather than silently passing.
 
-Seeded humidity (`weather.ts#relativeHumidityForDay:416`), weather-derived equilibrium (`drying.ts#aerationEquilibriumMoisturePct:642`, `#aeratedMoisturePct:660`), fan-cost posting and moisture/quantity/grade mutation (`#aerateGrainLot`), fuel/capacity gates and ledger posting (`storage.ts#dryBatch:611-825`), heat damage with engine-owned ceiling and `heat_damaged` grade (`#heatDamageShare:1053`), and single grade/discount authority are all live. **[source-verified]**
+### Low — Drying is free without a persisted dryer [source-verified]
+Where no persisted dryer asset exists, estimateDrying/dryerBatchFuelGallons can move moisture without posting fuel cash, so a farm without a dryer still gets drydown for free.
 
-## Previously reported, now resolved (still resolved this pass)
+**Fix:** Require a persisted dryer asset (or post the fuel through automation-effects.ts#dryerBatchFuelGallons with an insufficient-funds gate) before estimateDrying mutates lot moisture.
 
-- **Moisture not in the evening prompt cheat-sheet — RESOLVED.** `providers/prompt.ts:456` adds a "Moisture/equilibrium: check manage_storage status…" hint to the core-tool argument cheat-sheet. **[source-verified]**
+**Positive regression:** A farm with no dryer cannot dry a lot until it acquires one; fuel cash is debited exactly once per batch.
 
-## Fix order
+**Negative regression:** A forged dryer flag cannot skirt the gate; a failed charge leaves moisture unchanged.
 
-Caller-air attestation → season aeration lens → dryBatch NO_DRYER → hoursToTarget estimate.
+### Low — 24 h fan cap requires multi-call planning [source-verified]
+aerateGrainLot bounds exposure at 24 h per call, so a full cure needs several calls; this is a planning/friction gap rather than a dead mechanic.
+
+**Fix:** Document the per-call cap in the tool description and expose remaining hours-to-target in status so the agent can plan repeated calls.
+
+**Positive regression:** Status reports remaining aeration hours; repeated calls converge to the daily equilibrium.
+
+**Negative regression:** A single call never exceeds the cap; a repeated call on an already-equilibrated lot is a no-op with no extra fan cost.
+
+## Resolved since the prior audit
+
+- **Evening moisture hint — RESOLVED.** drying.ts#aeratedMoisturePct (:662) and weather.ts#relativeHumidityForDay (:429) now derive moisture from daily weather; the old hint-only path is gone. **[source-verified]**
+
+## Evidence chain / working mechanics (not findings)
+
+- drying.ts#aerationEquilibriumMoisturePct (:644), #aeratedMoisturePct (:662), #estimateDrying (:132), #aerateGrainLot (:1234), #heatDamageShare (:1059) **[source-verified]**
+- weather.ts#relativeHumidityForDay (:429), #dailyWeather; drying.ts#MAX_DRYING_AIR_TEMP_C=60 (:1036) **[source-verified]**
+- automation-effects.ts#dryerBatchFuelGallons (:400-452) **[source-verified]**
+- storage-logistics.ts and observe-alerts.ts (weather-linked moisture/alerts) **[source-verified]**
+

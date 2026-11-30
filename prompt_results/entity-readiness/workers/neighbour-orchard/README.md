@@ -1,6 +1,6 @@
-# Neighbour orchard (Orchard Ridge) — agentic readiness (source-first re-audit)
+# Neighbour orchard (Orchard Ridge) — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** Technical support: partial (identity, reputation and price/term math are live; spatial gating is advisory only). Economic viability: not verifiable from source alone.
+**Overall verdict: Partially functional.** Core gap now: Low — Low — (Low) — NAV prices neighbour standing but donated points are neutralised without disclosure.
 
 ## Recorded context
 
@@ -35,3 +35,21 @@
 ## Now-fixed items
 
 None. All four still reproduce against current source. See `findings-and-fixes.md` and `verification.md`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — (Low) — NAV prices neighbour standing but donated points are neutralised without disclosure.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `NB-03` — Low — Low — (Low) — NAV prices neighbour standing but donated points are neutralised without disclosure
+
+Resolved since the prior audit:
+
+- `NB-01` — **Resolved:** `TRADE_COUNTERPARTY_KINDS = ['farm','beekeeper']` (`community.ts:93-96`) enforced at `tools/registry/community.ts:803-810`, returning `INVALID_COUNTERPARTY` with `validKinds`
+- `NB-02` — **Resolved:** drift exposure is now kind/bounded by `neighbourWithinDriftDistance` and `DRIFT_KIND_MAX_DISTANCE_KM` (`community.ts:576-611`), with `driftExposureForPlacement` (`apiary-quality.ts:740`) and `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` (`certifications.ts:303`)
+- `OR-01` — **Resolved:** `neighboursForCrop` is called by the public spray-condition tool at `tools/registry/community.ts:1765`
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

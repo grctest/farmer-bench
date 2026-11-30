@@ -21,3 +21,7 @@
 - **Settled/durable:** settlement records the fee effect once.
 - **Repeatable/economical:** second season needs a fresh contract; no free omissions.
 - **Finding link:** F106-02.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F106-02 open — `settledValueFactor` has no spray term. Current symbols: `contractBloomSpray`, `rentedHivesForField`, `harvestBlock`, `settledValueFactor`, `computeNav`. Historical stage analysis above is retained.

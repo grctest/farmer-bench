@@ -13,3 +13,7 @@ Either add a thin `report_runoff_complaint` alias or document the generic path i
 
 ## Evidence
 [S] source-verified; tool names confirmed from the canonical registry. No state mutation performed in this audit.
+
+## Renewal (current source)
+
+Stage is fully functional: `COMMUNITY_COMPLAINT_KINDS` includes `'runoff'` and causal erosion thresholds feed `recordNeighbourComplaint` (`community.ts`), with standing affected via `file_complaint`/`respond_to_complaint`/`get_standing`. No current-source finding remains in this stage.

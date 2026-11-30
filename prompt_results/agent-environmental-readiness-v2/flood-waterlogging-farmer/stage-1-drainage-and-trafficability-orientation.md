@@ -13,3 +13,7 @@ Persist the ponded flux on every field and read it in both paths (`findings-and-
 
 ## Evidence
 [S] source-verified; design basis `lat.md/land-water#Drainage`.
+
+## Renewal (current source)
+
+Stage is mostly functional: tiled fields read persisted pond depth (`observe-views.ts:1522`) and settlement computes `waterFlux.pondedMm` (`agronomy-field-weather.ts:318-320`). Undrained fields still fall back to the WFPS proxy (F1).

@@ -16,3 +16,7 @@ GDD-driven stages must actually reach anthesis so a heat event can be tied to th
 ## How to fix
 
 Delete the dead helper or route the production heat kill through it so there is one curve.
+
+## Renewal (current source)
+
+Stage is functionally complete: `floweringHeatGroup` (`crop-zones.ts:1346-1374`) maps machine flowering to the calibrated rule stage and agronomy detects anthesis (`agronomy.ts:1411`). The former stage mismatch is resolved; `floweringHeatFactor` is now only a dead alias (F5).

@@ -1,6 +1,6 @@
-# Rabbit pressure — individual-entity audit index (re-run 2026-11-28)
+# Rabbit pressure — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** The `rabbit` pressure loop is source-verified end to end: seeded seasonal draw → opt-in seam → persisted crop quality → bounded scout/control/status tools. All five prior engine/tool defects are fixed in current source. Two prompt-vs-source spec drifts remain (formula, damage cap); entity profitability is not runtime-probed.
+**Overall verdict: Partially functional.** Core gap now: Medium — Medium — Medium — OPEN — prompt damage cap is stale.
 
 - **Technical support:** source-verified present; all seven gates pass at source level.
 - **Economic result:** not established. Source arithmetic is possible; no fixed-seed dispatcher run was authorized or performed.
@@ -39,3 +39,24 @@ Fixed analysis seed `farmbench-audit-049-rabbit`; ruleset `standard`; opening sc
 - `WLD-rabbit-08` — **resolved**: `recordWildlifeObservation` skips seam creation for all-zero observations.
 
 See `findings-and-fixes.md` and `verification.md`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Medium — Medium — Medium — OPEN — prompt damage cap is stale.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `WLD-rabbit-01` — Medium — Medium — Medium — OPEN — prompt damage cap is stale
+- `WLD-rabbit-02` — High — High — High — OPEN — seasonal-pressure formula is stale in the prompt
+- `WLD-rabbit-06` — Low — Low — Low — observation caps are module constants, not state-derived
+- `WLD-rabbit-10` — Low — Low — Low — profile display name is plural
+
+Resolved since the prior audit:
+
+- WLD-*-09 / WLD-*-05 (schema / payback enforcement) — **Re-verified fixed:** `install_wildlife_control` declares `advisoryOnly` (`tools/registry/wildlife.ts:111-117`) and passes `requireEconomicPayback: input["advisoryOnly"] !== true` (`:130`), so payback is enforced by default
+- WLD-*-03 / WLD-*-04 (threshold / acre scaling) — **Re-verified fixed:** `economicThresholdForSpecies` (`wildlife.ts:310`) is the single authority; `wildlifeTreatmentDecision` (`:333`) reports acre-scaled `preventableLossCents`/`netBenefitCents`
+- WLD-*-08 (all-zero scout) — **Re-verified fixed:** `recordWildlifeObservation` (`wildlife.ts:701`) returns unchanged state for an unseamed field with all-zero values
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

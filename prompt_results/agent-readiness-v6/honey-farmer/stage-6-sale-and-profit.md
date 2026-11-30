@@ -20,3 +20,7 @@ All apiary sale outlets share withdrawal/residue gates and engine prices with on
 ## How to fix
 
 Add a seed-1 apiary-only driver with two harvest/sale cycles and positive NAV assertion.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — HNY-01 remains open in current source. Current relevant symbols: `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`, `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`, `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L`. Historical stage analysis above is retained; no runtime probe was run.

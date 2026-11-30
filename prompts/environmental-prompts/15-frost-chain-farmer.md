@@ -46,3 +46,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/frost-chain-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/water-operations.ts#MAX_FROST_ARMS_PER_NIGHT`, `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`, `src/farmbench/engine/water-rights.ts#PLANTING_FROST_HARDINESS_C`, `src/farmbench/engine/water-rights.ts#MAX_FIELD_SETBACK_M`.
+- Relevant changed files: `src/farmbench/engine/water-operations.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry-work-order-harvest.ts`.
+- Resolved since the matching audit: C-04 is resolved by a per-night arm cap; C-05 is partly resolved by an exported shared hardiness table; survival, override pricing and structure buffers remain.
+- Remaining high-priority caveat: [Critical] `frostHarvestGateForField` packages the field buffer but both harvest tool call sites still call `frostHarvestGate` without it.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/frost-chain-farmer/findings-and-fixes.md`.

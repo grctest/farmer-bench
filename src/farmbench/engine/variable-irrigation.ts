@@ -92,9 +92,10 @@ export function variableIrrigationFactor(field: FieldState): number {
 }
 
 /**
- * Settles one irrigation pass across the field's zones. Each zone gets an
- * acreage-proportional share of the pumped mm multiplied by its own VRI
- * factor; zones without a factor receive the neutral multiplier of 1.
+ * Settles one irrigation pass across the field's zones. The pass applies its
+ * full depth to every zone; a zone's VRI factor changes only the effective mm
+ * that reaches the root zone, so a neutral zone is never under-watered while
+ * the whole pass is still charged. Zones without a factor read as neutral 1.
  */
 export function settleVariableIrrigation(
   field: FieldState,
@@ -109,17 +110,14 @@ export function settleVariableIrrigation(
   const factors = variableIrrigationZoneFactors(field);
   const ids = Object.keys(zones);
   if (ids.length === 0) return [];
-  const totalAcres = ids.reduce((sum, id) => sum + (zones[id] ?? 0), 0);
   return ids.map((zoneId) => {
     const zoneAcres = zones[zoneId] ?? 0;
     const factor = factors[zoneId] ?? 1;
-    const zoneMm =
-      totalAcres > 0 ? (appliedMm * zoneAcres) / totalAcres : appliedMm;
     return {
       zoneId,
       factor,
-      appliedMm: Math.round(zoneMm * 1000) / 1000,
-      effectiveMm: Math.round(zoneMm * factor * 1000) / 1000,
+      appliedMm: Math.round(appliedMm * 1000) / 1000,
+      effectiveMm: Math.round(appliedMm * factor * 1000) / 1000,
       acres: zoneAcres,
     };
   });

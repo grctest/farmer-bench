@@ -1,41 +1,41 @@
-# Findings and fixes — contract and derivatives marketer
+# Findings and fixes — contract and derivatives marketer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked findings re-derived from current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e`. Each fix names the owning symbol and carries a proposed positive and negative regression.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-**Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days (1460 ticks). All evidence **source-verified**; no runtime probe.
+**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
 
-| ID | Severity | Status | Title | Primary evidence |
-|---|---|---|---|---|
-| V35-01 | Critical → resolved | FIXED | Repeated `settle_option` no longer re-releases margin or posts cash | `advanced-systems.ts#settleOptionTool:879-885,898-901`; `options.ts#optionSettlementCashFlowCents:477-483`, `#settleOptionPosition:424,438` |
-| V35-02 | Medium | STILL OPEN | Physical-grain hedge constraint is persona intent, not an enforced gate | `advanced-systems.ts#openOptionTool:688-757`; `engine/options.ts#openOptionPosition:202` |
-| V35-03 | Low | STILL OPEN | Market read tools cited under stale registry owners | `observe.ts:856`; `market-channels.ts:311`; `advanced-systems.ts:170` |
+## Still open in current source
 
-## V35-01 — Repeated settlement money-mint (FIXED)
+### V35-02 — Medium — Hedge constraint not enforced
 
-**Evidence class:** source-verified.
+**Finding (source-verified).** `open_option` (`advanced-systems.ts:688-757`) validates catalog contract id, side, quantity, strike and optional floor, then calls `openOptionPosition` (`options.ts:202`). No inventory, forward-contract or physical-position check exists; the tool description advertises only premium/margin mechanics (`:683-684`). The persona's "options only to hedge physical grain" is intent, not an enforced gate.
 
-The prior Critical finding no longer reproduces anywhere in the live path. (1) The `settle_option` handler (`tools/registry/advanced-systems.ts:869-885`) looks up `positionId` and immediately returns `UNKNOWN_POSITION` or `ALREADY_SETTLED` for a non-open position before touching the ledger. (2) `optionSettlementCashFlowCents` (`engine/options.ts:473-498`) begins with `if (position.status !== 'open' || settlement.cashCents === 0)` returning `{0,0,0}`, so even a defensive call cannot release margin twice. (3) `settleOptionPosition` (`:392-444`) sets `marginCents: 0` on both exercised and expired records. (4) Caller `underlyingPriceCents`/`exercise` are collected into `ignoredArgs` (`:898-901`) and the mark is taken from `marketPrice(market, position.underlyingCropId)` (`:892-896`). No source-derived double-post remains.
+**Fix.** Add a `hedgeExposure` field tying each position to a lot, inventory quantity or signed forward contract; require it in `open_option` (or return `NO_PHYSICAL_EXPOSURE`) and expose it in `get_options`.
 
-**Fix (residual):** None required; optionally add an invariant that a settled position has `marginCents === 0`.
+**Positive regression scenario (proposed).** An option opened against an existing lot/forward contract is accepted and marked as a hedge.
 
-**Positive regression:** A short position settled once releases margin exactly once and cannot be settled again. **Negative regression:** A second `settle_option` returns `ALREADY_SETTLED` with zero cash delta and an unchanged ledger posting count.
+**Negative regression scenario (proposed).** `open_option` with no physical exposure is rejected with `NO_PHYSICAL_EXPOSURE` and posts no premium.
 
-## V35-02 — Hedge constraint not enforced (Medium, STILL OPEN)
+### V35-03 — Low — Stale owner citations
 
-**Evidence class:** source-verified.
+**Finding (source-verified).** The prompt maps `get_market_prices` to `markets.ts#marketsToolEntries` and `get_market_standing` to `markets.ts`, but direct reads resolve `get_market_prices` at `tools/registry/observe.ts:856`, `get_market_standing` at `tools/registry/market-channels.ts:311`, and `get_options` at `tools/registry/advanced-systems.ts:170`. Names and phases are correct; only ownership citations are stale.
 
-`open_option` (`advanced-systems.ts:688-757`) validates catalog contract id, side, quantity, strike and optional floor, then calls `openOptionPosition` (`options.ts:202`). No inventory, forward-contract or physical-position check exists; the tool description advertises only premium/margin mechanics (`:683-684`). The persona's "options only to hedge physical grain" is intent, not an enforced gate.
+**Fix.** Update the prompt/doc map to the current owners with narrow symbol links.
 
-**Fix:** Add a `hedgeExposure` field tying each position to a lot, inventory quantity or signed forward contract; require it in `open_option` (or return `NO_PHYSICAL_EXPOSURE`) and expose it in `get_options`.
+**Positive regression scenario (proposed).** A lookup of `get_market_standing` resolves to `market-channels.ts#marketChannelsToolEntries`.
 
-**Positive regression:** An option opened against an existing lot/forward contract is accepted and marked as a hedge. **Negative regression:** `open_option` with no physical exposure is rejected with `NO_PHYSICAL_EXPOSURE` and posts no premium.
+**Negative regression scenario (proposed).** A lookup under `markets.ts#marketsToolEntries` for `get_market_standing` reports a stale citation.
 
-## V35-03 — Stale owner citations (Low, STILL OPEN)
+## Resolved since the prior audit
 
-**Evidence class:** source-verified.
+These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
 
-The prompt maps `get_market_prices` to `markets.ts#marketsToolEntries` and `get_market_standing` to `markets.ts`, but direct reads resolve `get_market_prices` at `tools/registry/observe.ts:856`, `get_market_standing` at `tools/registry/market-channels.ts:311`, and `get_options` at `tools/registry/advanced-systems.ts:170`. Names and phases are correct; only ownership citations are stale.
+- **V35-01 — repeated-settlement money-mint (Critical) — resolved (source-verified).** Closed by: tools/registry/advanced-systems.ts#settleOptionTool (ALREADY_SETTLED / UNKNOWN_POSITION before ledger) + engine/options.ts#optionSettlementCashFlowCents (zero flow for non-open positions).
 
-**Fix:** Update the prompt/doc map to the current owners with narrow symbol links.
+## Verified working (no finding; source-verified)
 
-**Positive regression:** A lookup of `get_market_standing` resolves to `market-channels.ts#marketChannelsToolEntries`. **Negative regression:** A lookup under `markets.ts#marketsToolEntries` for `get_market_standing` reports a stale citation.
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_ENABLING_TOOL`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS`. Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/options.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/tools/registry/markets.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.

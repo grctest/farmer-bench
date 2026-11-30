@@ -15,3 +15,7 @@
 **Trace:** zone commit → `assertFieldZones` → `describeFieldZones` reader cross-check → `field.zones/zoneHistories/zoneSoils` → `agronomy.ts` per-zone stand update → `zoneCropValues` → `computeNav`; alerts via `zoneBriefingAlerts`. Standard ruleset keeps zone-less fields bit-identical.
 
 **Findings:** [F-04](../findings-and-fixes.md), [F-06](../findings-and-fixes.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `crop-zones.ts#zoneStandPlanterParity / #harvestZone`, `realism/zone-nav.ts#zoneCropValues`. No dispatcher probe, live provider, `bun test` or full suite was run.

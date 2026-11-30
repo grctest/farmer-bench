@@ -1011,6 +1011,8 @@ const STRING_TOOL_ARGS: ReadonlySet<string> = new Set([
   'verb',
   'growthStage',
   'growth_stage',
+  'previous_crop',
+  'feedSafetyAction',
 ]);
 
 /** Documented numeric arguments whose names lack a recognised numeric suffix. */
@@ -1309,6 +1311,20 @@ const TYPED_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
   planterDepthIn: { type: 'number', minimum: 0 },
   depthIn: { type: 'number', minimum: 0 },
   depth_in: { type: 'number', minimum: 0 },
+  generatedKwh: { type: 'number', minimum: 0 },
+  targetMoisturePct: { type: 'number', minimum: 0, maximum: 100 },
+  maxMoisturePct: { type: 'number', minimum: 0, maximum: 100 },
+  availableHours: { type: 'number', minimum: 0 },
+  cylinderConcaveMm: { type: 'number', minimum: 0 },
+  cylinder_concave_mm: { type: 'number', minimum: 0 },
+  fanRpm: { type: 'number', minimum: 0 },
+  fan_rpm: { type: 'number', minimum: 0 },
+  groundSpeedKph: { type: 'number', minimum: 0 },
+  ground_speed_kph: { type: 'number', minimum: 0 },
+  rotorSpeedRpm: { type: 'number', minimum: 0 },
+  rotor_speed_rpm: { type: 'number', minimum: 0 },
+  sieveOpeningMm: { type: 'number', minimum: 0 },
+  sieve_opening_mm: { type: 'number', minimum: 0 },
 };
 
 const UNTYPED_TOOL_ARG_SCHEMA: Record<string, unknown> = {

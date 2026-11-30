@@ -1,59 +1,30 @@
-# Findings and fixes — hail-swath farmer (current re-run)
+# Findings and fixes — hail-swath farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-audit against current `src/`, `lat.md/` and the committed reference artifact. Evidence: **[S] source-verified**, **[R] runtime-probed** (Node 26 type-stripping), **[A] committed-artifact**. No live provider; no source/`lat.md/`/golden/reference changes.
+Severity-ranked against current `src/`. Evidence: **[S]** source-verified, **[A]** committed-artifact. No live provider, full suite or `bun test` run; no source/test/lat.md edits. Scope: wind-driven per-field hail swaths only.
 
-## Verdict
+## Current findings
 
-Seven stale findings re-verified: two partial (H-01 arming path now public, H-04 alert added) and five OPEN. Swath geometry is genuinely per-field and the no-floor bug stays fixed; the remaining gaps are reachability on the default seed, a 0.3 background floor, free repositioning, damage-blind response and a proxy profit lens. Critical downgraded to High/partial because arming is now public.
+### F1 — High [S] A 0.3 background intensity floor mutes clean fields
+`agronomy.ts:1208-1212` applies `min(1, regional × HAIL_BACKGROUND_INTENSITY_SHARE = 0.3)` (`agronomy.ts:227`) to fields the swath misses entirely, so an "unhit" field is never clean and the inside-vs-outside NAV spread is compressed. **Fix:** gate the background branch on real event severity or zero the share; add a clean-field band test. **Positive regression:** with an armed hail day, an out-of-swath field has `hailDamagePct = 0`. **Negative regression:** a field inside the swath still receives the full swath-scaled damage.
 
-## Summary table
+### F2 — High [S][A] Profit lens injects yield rather than pricing swath placement
+`lensCounterfactuals['hail-swath-farmer']` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:766-769`) is `cropLens(..., 160, 50, ['unhailed','hailed'])`, pricing an injected 160 vs 50 bu/ac; the published seeds in `docs/reference/scripted-year-baseline.json` are unprofitable. **Fix:** real inside-vs-outside swath driver using `arm_disaster_campaign(eventId:'hail')`, with a published NAV band and profitable seed. **Positive regression:** outside-swath arm NAV > inside-swath arm NAV at identical soil/planting. **Negative regression:** two arms with identical exposure return equal NAV.
 
-| ID | Severity | Finding | Status | Evidence |
-|---|---|---|---|---|
-| H-02 | High | 0.3 background floor on out-of-swath fields | OPEN | [S] |
-| H-03 | High | Proxy profit | OPEN | [A][S] |
-| H-01 | Critical→High | Hail dormant on audit seed; public arming now exists | PARTIAL | [R][S] |
-| H-04 | Medium-High→Medium | No hail outlook; alert added | PARTIAL | [S] |
-| H-05 | Medium | Free field repositioning despite "priced" description | OPEN | [S] |
-| H-06 | Medium | Response not damage-driven | OPEN | [S] |
-| H-07 | Medium | Kill cliff / attribution | OPEN | [S] |
+### F3 — Medium [S] Microclimate repositioning is free despite a "priced" description
+`set_field_microclimate` (`tools/registry/quotes.ts:949-1041`) writes the bounded centroid/multiplier profile with no charge or cooldown, though its description claims it is bounded and priced. An agent can reposition fields at will, trivializing exposure diversification. **Fix:** add a bounded charge and once-per-day cooldown, returning a clear code when exhausted. **Positive regression:** a second reposition in one day is rejected with a capacity/charge code. **Negative regression:** a single reposition still updates the profile.
 
-### H-02 — Background floor
-`agronomy.ts:1208-1212` applies `min(1, regional × 0.3)` to out-of-swath fields (`HAIL_BACKGROUND_INTENSITY_SHARE`, `:172`). [S]
-**Fix:** gate on real severity or zero the share; clean-field band test.
+### F4 — Medium [S] Response is not hail-damage-driven
+`report_crop_loss` has no hail-specific basis, and `cropWeatherStress` (`crop-zones.ts:1468-1477`) derives `replantRecommended` from emerged population/crusting only, not hail severity; no `get_hail_outlook` tool publishes predicted band/width/offset. **Fix:** accept `hailDamagePct` as a claim basis, add `hailReplantRecommended` from `deathCause === 'hail'`, and add an outlook tool with `enablingTool: 'get_field_microclimate'`. **Positive regression:** a hard-hit stand returns `hailReplantRecommended = true`. **Negative regression:** an undamaged stand returns false.
 
-### H-03 — Proxy profit
-`cropLens('hail-swath-farmer', …, 160, 50, …)` (`lifecycle-drivers-environmental.ts:766-769`); artifact delta 1,760,000; seeds `profitable:false`. [A][S]
-**Fix:** real inside-vs-outside counterfactual and profitable seed.
+### F5 — Low [S] Hail kill is a binary cliff with no harvest attribution
+`HAIL_KILL_THRESHOLD = 0.6` (`agronomy.ts:227`) kills a stand binary-style, and the harvest report (`crop-completion.ts`) omits a hail factor or `deathCause` breakdown. **Fix:** publish graded survival around the threshold and emit hail factor/death cause in the harvest report. **Positive regression:** intensity 0.59 vs 0.61 shows graded, ordered survival. **Negative regression:** no-hail fields show factor 1 and no death cause.
 
-### H-01 — Partial: dormant seed, arming resolved
-[R] 0 hail rolls on seed 1 (catalog p=0.20). RESOLVED [S]: `arm_disaster_campaign(eventId:'hail')` (`tools/registry/events.ts:228-262`) stages the event publicly; `isEventActive('hail')` activates swath math [S]. [R] Swath is per-field when active (day 3 f2 0.46 vs f1/f3 0).
-**Fix:** make the audit seed reach hail; assert two centroids with different damage.
+## Resolved since the prior audit
 
-### H-04 — Partial perception
-OPEN [S]: no `get_hail_outlook`; `FieldObservation` lacks band/width/offset; `get_climate` absent from fallback JSON. IMPROVED [S]: hail-damage alert with `enablingTool: get_field_microclimate` (`observe-alerts.ts:1029-1034`).
-**Fix:** add outlook tool with per-field predicted intensity/damage.
+- **Former H-01 — no public hail arming:** RESOLVED. `arm_disaster_campaign` with `eventId:'hail'` (`tools/registry/events.ts:228-262`) stages hail publicly and `isEventActive('hail')` activates swath math (`agronomy.ts:927-931`). Residual default-seed dormancy is covered by F2's driver recommendation. [S]
+- **Former H-04 — no hail damage alert:** RESOLVED. `observe-alerts.ts:1029-1034` emits a hail-damage alert with `enablingTool: 'get_field_microclimate'`; residual pre-event outlook is F4. [S]
+- **Former no-floor bug — `hailDamageForField` clamped out-of-swath fields up to regional:** RESOLVED. `weather.ts:1332-1341` multiplies regional × swath × multiplier with no floor. [S]
 
-### H-05 — Free repositioning
-`set_field_microclimate` (`quotes.ts:949-1041`) writes centroid/multiplier with no charge or cooldown, despite its description claiming pricing. [S]
-**Fix:** bounded charge and once-per-day limit.
+## Verified working (not findings)
 
-### H-06 — Response not damage-driven
-`report_crop_loss` has no hail basis; `cropWeatherStress` `replantRecommended` from population/crusting only (`crop-zones.ts:1468-1477`). [S]
-**Fix:** accept `hailDamagePct`; add `hailReplantRecommended` from `deathCause === 'hail'`.
-
-### H-07 — Kill cliff / attribution
-`HAIL_KILL_THRESHOLD = 0.6` binary kill (`agronomy.ts:170`); harvest report omits hail breakdown. [S]
-**Fix:** graded survival and report factor.
-
-## Previously reported — now resolved (verified)
-
-`hailDamageForField` has no `Math.max(..., regional)` floor (`weather.ts:1332-1341`) [S]; field centroid/multiplier settable [S]; stage-weighted damage settles (`yield.ts:416-435`) [S]; public arming tool [S].
-
-## Confirmed working (not findings)
-
-`hailSwathIntensity` wind-oriented seeded band (`weather.ts:1287-1329`) [S][R]; `hailSwathForDay` per-day geometry (`spatial/weather-field.ts:70-104`) [S]; per-field intensity variation [R]; hail damage alert [S].
-
-## Recommended fix order
-
-H-02 + H-03 → H-01 → H-04 → H-05/H-06/H-07.
+`hailSwathIntensity` (`weather.ts:1287-1329`) is a seeded wind-oriented band; `hailSwathForDay` (`spatial/weather-field.ts:70-104`) computes per-day geometry; `hailDamageFactor` (`yield.ts:416-435`) applies stage-weighted damage to settled yield; per-field intensity differences are real. No runtime probe or artifact regeneration.

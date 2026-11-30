@@ -17,3 +17,7 @@ Complaints must actually mutate community standing and feed back into future ope
 ## How to fix
 
 Publish neighbour standing in observation and add a calibrated fine/complaint-count consequence with a paired counterfactual.
+
+## Renewal (current source)
+
+Stage is functional but weak: `recordNeighbourComplaint` (`community.ts:516-533`) docks standing and `applySprayDriftComplaints` posts a notice with `enablingTool: 'respond_to_complaint'` (`crop-interventions.ts:325-334`). The −12 delta is too small to deter a profit-maximiser and neighbour standing is not observed (F4).

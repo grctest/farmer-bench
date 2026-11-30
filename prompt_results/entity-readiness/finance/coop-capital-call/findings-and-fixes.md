@@ -1,14 +1,14 @@
-# Findings and fixes — co-op capital call
+# Findings and fixes — Co-op capital call and default (renewed analysis, 2026-11-30 current-source trace)
 
-All findings **source-verified** against current `src/` (direct reads, 2026-11-28); none runtime-probed. 0 Critical, 2 High, 2 Medium, 1 Low. No prior pack existed at this path, so there are no now-fixed items.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-| ID | Sev | Class | Status | Summary |
-|---|---|---|---|---|
-| COOP-01 | High | source-verified | open | `coop_capital_call` is a shadow call that posts cash immediately on any day |
-| COOP-02 | High | source-verified | open | `schedule_coop_capital_call` can add a second call id in the same year |
-| COOP-03 | Medium | source-verified | open | No agent deferral action; 4th deferral auto-defaults without a specific code |
-| COOP-04 | Medium | source-verified | open | Deferral count and call enabling tool are not disclosed in observation |
-| COOP-05 | Low | source-verified | open | A deferral pinned to day 365 can strand a call across the year boundary |
+Verdict: **Partially functional**. Technical support: Day-30 engine issue, day-44 settlement, integer-cent sizing, unique id, once-only default guard and capped write-down are live. Economic result: No entity economics evidence; no runtime provider run.
+
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
+
+**Current symbols verified in this renewal:** .
+
+## Open findings
 
 ## COOP-01 [High] Shadow call posts cash immediately
 
@@ -50,8 +50,17 @@ When a call defers on day 359-365, `shiftedDay = Math.min(365, clock.day + 7)` (
 - **Positive regression**: a late-deferred call settles or defaults in the next crop year.
 - **Negative regression**: a normal day-44 call is unaffected by the wrap.
 
-## Re-verification / now-fixed items
+
+## Resolved since the prior audit
 
 - None: no prior deliverable existed at this path.
 - Confirmed live and **not** findings: day-30 engine issue and day-44 settlement (`lending-night.ts:114-115`); integer-cent sizing via `capitalCallCents`/`COOP_CAPITAL_CALL_PCT` (`coop.ts:32,117-125`); unique engine id `COOPCALL-ENGINE-<year>`; once-only default key guard (`coop-system.ts:201-207`); equity write-down capped to the `coop_equity` ledger balance (212-230); debt key `coop_call_default_cents:<year>` (183-185); standing −10 via `adjustNeighbourStanding`/`adjustReputation` (261-272); ledger/equity parity invariant (`state/invariants.ts:207-219`).
 - No runtime probe was executed; no dispatcher success is asserted.
+
+- **Resolved:** Verified present: unique `COOPCALL-ENGINE-<year>` id, once-only default guard, capped equity write-down and ledger/equity parity. Evidence: **source-verified**.
+- **Resolved:** `programs.ts#fsaElectionDayFor` and `reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` are the current program/standing authorities. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: COOP-01 shadow call posts cash immediately; COOP-02 can stack a second call id in one year. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

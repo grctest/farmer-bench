@@ -17,3 +17,7 @@ Question: does the agent see grain moisture, ambient temperature, relative humid
 ## How to fix
 
 Keep the status view; add a source attestation to `AerateGrainInput` so the engine path is as truthful as the tool path.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: moisture, ambient temp and RH are observable; status gap is the aeration-provenance note only.

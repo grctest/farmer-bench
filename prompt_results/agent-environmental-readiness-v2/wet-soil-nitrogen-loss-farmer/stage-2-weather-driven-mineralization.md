@@ -13,3 +13,7 @@ Route that credit through the soil flux (`findings-and-fixes.md#F4`).
 
 ## Evidence
 [S] source-verified, [R] runtime-probed.
+
+## Renewal (current source)
+
+Stage is fully functional: `dailyNitrogenMineralizationKgHa` (`soil.ts`) applies the Q10/water factors and `updateSoilWithFlux` debits the organic pool. The former unaccounted OM credit in `crop-nutrients.ts` is no longer present, so mineralization reconciles through the soil flux.

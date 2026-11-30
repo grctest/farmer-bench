@@ -18,3 +18,9 @@ Scope: source-only; `bun test`, check chain and live model providers not run; no
 | Fixed-seed 365-day terminal state / profitability | not re-probed | **Not verifiable** this session |
 
 Evidence: **source-verified** throughout; **committed-artifact** for README/CHANGELOG doc values; **runtime-probed = none**.
+
+## Renewal verification
+
+Renewal date 2026-11-30. Verified by direct `grep`/read of current `src/farmbench/**` for the exact symbols cited in the prompt "Current implementation notes (post-remediation)" and in the stage renewal paragraphs; the `lat.md/` implementation map was used only for orientation. No live model provider, dispatcher probe, `bun test`, check chain or full test suite was run, so nothing here is runtime-probed. Prior artifacts remain labelled committed-artifact/historical.
+
+Exact source reads used (direct `src/farmbench/**` reads, this renewal): `catalog/data/parcels.json`, `tools/registry/land-auctions.ts#get_land_auctions`, `land-enterprises.ts#LAND_ENTERPRISES.conservation_easement / #enrollLandEnterprise / #advanceLandEnterpriseNight`.

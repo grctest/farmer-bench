@@ -29,3 +29,7 @@ Verdict: **Functional with a same-day id-reuse edge**. Due-day repayment clears 
 
 ## Findings raised here
 EM-04 (Low, source-verified, open): make the loan id monotonic (dedupe against closed ids) so a second same-day draw after repayment is repeatable rather than a duplicate-id error.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **fully functional** in current source. EM-04 same-day id reuse after repayment; `annualInterestBps` still reads 0 despite derived fields. Post-remediation context: EM-01 — draw handler calls `credit.ts#emergencyMicroDistressReason` and returns `NOT_ELIGIBLE` with `enablingTool:'get_insolvency_status'`. Current authoritative symbols: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

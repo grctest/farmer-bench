@@ -1,36 +1,42 @@
-# Findings and fixes — Self-propelled sprayer (`sprayer_self_propelled`)
+# Findings and fixes — Self-propelled sprayer (`sprayer_self_propelled`) (renewed analysis, 2026-11-30 current-source trace)
 
-All findings are **source-verified** against current `src/`. Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical** (prior pack).
+All claims are **source-verified** against current `src/`; labels: **source-verified** (direct reads), **committed-artifact** (prior pack/CHANGELOG), **runtime-probed** (none), **historical** (prior audit text). Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. No live model provider, `bun test`, or full suite was run.
 
-## F-EQ-01 [Low] `dieselQuoteCentsPerL` citation drift from `fuel-pricing.ts`
+## Open findings
 
-**Status:** open
+### RTK-OVERLAP [Medium] overlap waste is charged unconditionally, ignoring RTK/guidance status
 
-**Evidence (source-verified):** Prompt/design map cites `src/farmbench/engine/fuel-pricing.ts#dieselQuoteCentsPerL`; that file exports only `FUEL_BULK_DISCOUNT_TIERS:4`, `DIESEL_PRICE_CENTS_PER_L:10`, `FUEL_DELIVERY_FEE_CENTS_PER_L:12`, `fuelBulkDiscountRate:15`, `fuelDeliveryCostCents:31`. Live function: `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL:1152`, used by `tools/registry/machinery-logistics.ts:519`, `tools/registry/inputs.ts:954`, `engine/observe.ts:229`. Documentation-only drift.
+**Status:** open (renewed, 2026-11-30).
 
-**Exact fix:** Correct the citation to `engine/machinery.ts#dieselQuoteCentsPerL` (or re-export with one implementation).
+**Evidence (source-verified):** src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences.
 
-**Positive regression scenario:** Symbol lookup resolves on the first cited file and `refuel` quotes a state-derived price.
+**Exact fix:** Gate overlapWastePct on a persisted RTK/guidance state so guided passes avoid the debit.
 
-**Negative regression scenario:** No second implementation and no stale citation.
+**Positive regression scenario:** An RTK-guided pass posts no overlap waste; an unguided pass posts the persisted waste.
 
-## F-EQ-03 [Low, partially resolved] Catalog travel-speed rating reaches switch-trip math only
+**Negative regression scenario:** A caller guidance label cannot suppress a real overlap debit.
 
-**Status:** open (partially resolved)
+### F-EQ-03 [Low] catalog travel rating governs switch travel only; field plans are implement-governed
 
-**Evidence (source-verified):** The sprayer catalog row (`catalog/data/equipment.json:169`) has no `working_speed_kph` (null at :177); `engine/machinery.ts#travelSpeedKphFor:663` is called from `tools/registry/machinery-configure.ts:241` and `registry-work-order-activation.ts:1468` for switch travel. Current `tools/registry-work-orders.ts:734-747` derives field-plan speed from implement/header catalog rows with a 6 kph fallback (`:277`); the power-unit rating governs switch travel only.
+**Status:** open (renewed, 2026-11-30).
 
-**Exact fix:** Document the power-unit-speed vs implement-speed split, or derive power-unit speed at the planning site if field plans should use it.
+**Evidence (source-verified):** src/farmbench/engine/machinery.ts#travelSpeedKphFor:664.
 
-**Positive regression scenario:** A catalog implement plan shows its catalog speed; switch travel shows the sprayer's rating.
+**Exact fix:** Document the power-unit vs implement speed split.
 
-**Negative regression scenario:** A caller `speedKmh` cannot override a resolved catalog row; fallback is crash-free.
+**Positive regression scenario:** Switch travel uses the catalog rating; field work uses the implement rate.
 
-## Resolved since the prior pack (no longer a finding)
+**Negative regression scenario:** A caller speedKmh cannot override the catalog row.
 
-- **F-EQ-02 RESOLVED (source-verified):** `lat.md/machinery-labor.md:61` now states `applyMachineOdometer` runs in the unconditional night pass in every ruleset and `recordMachineDistanceKm` is realism-only; matches `engine/machinery-system.ts:525,1501`.
-- **Prior claims that sprayer over-application/overlap were a dead notice: RESOLVED.** `engine/machinery-system.ts#applyCalibrationConsequences:972` posts crop_protection waste and the `SPRAYER_UNCALIBRATED` notice (`:1058`) from calibration-overdue state (`calibration.ts:302,338,357`). Caller-price, double-NAV and unwired-lay-up claims re-checked and absent. `CHANGELOG.md:3-13` is committed-artifact only.
+## Resolved since the prior audit
+
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED.** Closed by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED.** Closed by `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`.
+- **"invariants only at effect/tick boundaries": RESOLVED.** Closed by `src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`.
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED.** Closed by `src/farmbench/engine/machinery-system.ts#applyMachineOdometer`.
+- **over-application/overlap notice-only: RESOLVED.** Closed by `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`.
+- **F-EQ-01 citation drift: RESOLVED.** Closed by `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL:1153`.
 
 ## Finding count
 
-Open: **2** (both Low). Resolved/now-fixed: **5**. No Critical/High/Medium finding reproduces on current source.
+Open: Critical 0 / High 0 / Medium 1 / Low 1 (2 total). Resolved: 6.

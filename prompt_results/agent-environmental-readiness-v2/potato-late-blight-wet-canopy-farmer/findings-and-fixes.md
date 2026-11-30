@@ -1,43 +1,53 @@
-# Findings and fixes — potato late-blight wet-canopy farmer
+# Findings and fixes — potato-late-blight-wet-canopy-farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Source-first v2 re-audit against the **current** tree. Labels: **[source-verified]** = direct current-source read; **[runtime-probed]** = Node 26 type-stripping probe on current source; **[committed-artifact]** = checked-in reference/runner config. No live provider; no source, `lat.md/`, prompt or golden changes. Every suspected gap was re-checked; items that no longer reproduce are in "Now resolved".
+Renewed against current `src/` on 2026-11-30; the existing result folder was read for historical leads only. Evidence labels: **source-verified** (direct current-source reads), **committed-artifact** (checked-in runner/lens/baseline config). No live model provider, no full test suite and no `bun test` were run this pass; source-verified and committed-artifact claims only. Prior runtime probes were not repeated.
 
-## Summary table
+## Still open (4)
 
-| ID | Severity | Finding | Status | Stages |
-|---|---|---|---|---|
-| P-01 | Medium-High | Spray/variety does not change persisted blight pressure; only the harvest timing factor | OPEN (narrowed) | 1,3,4 |
-| P-02 | Medium | No published fixed-seed counterfactual for this lens | OPEN | 5 |
-| P-03 | Medium | Wetness/rotation pressure is single-day and saturates early | OPEN | 1,2 |
-| P-04 | Low | Cure grade and timing grade can disagree on one lot | OPEN | 4 |
+### High — Spray/variety never changes persisted blight pressure [source-verified]
+potatoBlightPressure takes only weather/stage/prior-potato-season inputs; potatoBlightQuality reads that pressure alone, and spray effects are consulted only at harvest timing, so a timely spray or resistant variety cannot lower the persisted pressure the agent sees.
 
-## P-01 — Medium-High — Intervention does not move pressure (OPEN, narrowed)
+**Fix:** Persist a protected-pressure adjustment on field.cropQuality at spray/variety completion and have potatoBlightQuality prefer it; expose the pressure in scout_field/get_field_status.
 
-- **Evidence [source-verified]:** `potatoBlightPressure` inputs are `tMinC/tMaxC/precipMm/stage/priorPotatoSeasons` only (`crop-quality.ts:50-56`); `potatoBlightQuality` reads pressure alone (`:93-96`). Spray effects are read only at harvest (`crop-completion-harvest.ts:886-921`).
-- **Narrowed:** the old suspicion "pressure helper has no quality/settlement caller" is **resolved** — `agronomy.ts:1019-1048,1166-1168` and `crop-completion-harvest.ts:911-921` call it. What remains is that intervention never feeds back into the pressure number.
-- **Fix:** persist a protected pressure on `field.cropQuality` at spray completion and have `potatoBlightQuality` prefer it; expose the pressure window in `scout_field`/`get_field_status`.
+**Positive regression:** A treated field shows lower persisted pressure and a better harvest grade than an untreated field at the same seed.
 
-## P-02 — Medium — No counterfactual (OPEN)
+**Negative regression:** An untreated field keeps full pressure; a forged spray label cannot reduce pressure without a real work order.
 
-- **Evidence [source-verified]/[committed-artifact]:** 134 lens ids in `lifecycle-drivers-environmental.ts`, none matching this prompt; `lensCounterfactualSpec` throws on unknown ids (`:1750-1757`).
-- **Fix:** add a `cropLens` spec plus paired seed-1 NAV assertion.
+### Medium — No paired counterfactual for this lens [source-verified]
+No potato-late-blight-wet-canopy-farmer lens exists in the runner environmental drivers/baseline artifact, so the cash advantage of timely treatment/resistant variety is unproven at season level.
 
-## P-03 — Medium — Single-day pressure (OPEN)
+**Fix:** Add a paired cropLens comparing protected vs unprotected potato fields at the same seed, asserting grade and NAV delta.
 
-- **Evidence [source-verified]/[runtime-probed]:** `crop-quality.ts:70` saturates moisture at 4 mm; `agronomy.ts:1026-1029` counts all prior potato seasons into a term capped at 0.25 (`crop-quality.ts:80-83`). Probe: wet flowering + 3 rotations = 0.99 vs dry/no rotation = 0.
-- **Fix:** bounded consecutive-wet-day integral and forecast band.
+**Positive regression:** The protected arm nets more after the blight year.
 
-## P-04 — Low — Grade authority disagreement (OPEN)
+**Negative regression:** The unprotected arm takes the grade hit once; lens id drift fails loudly.
 
-- **Evidence [source-verified]:** `crop-quality.ts:167-180` (cure grade) and `:1690-1702` (timing grade) run in different call sites (`crop-quality.ts:805-820` vs `crop-completion-harvest.ts:911-921`).
-- **Fix:** one authoritative grade cap at harvest.
+### Medium — Single-day pressure saturates early [source-verified]
+potatoBlightPressure saturates moisture contribution at a single-day threshold and caps the rotation term early, so a long mild-wet spell and a one-day shower can produce nearly the same pressure.
 
-## Now resolved (verified in current source)
+**Fix:** Use a bounded consecutive-wet-day integral plus a forecast band, keeping the published ceiling.
 
-- **Dead/seam suspicion in the prompt:** `potatoBlightPressure` + `potatoBlightQuality` are live in `agronomy.ts`; `potatoBlightTimingAdjustment` and `potatoCureOutcome` are live at harvest and in the marketing/NAV path. Not a finding.
-- **No forecast:** `potatoFieldCureForecast` exists (`crop-quality.ts:205-232`) and is published in `observe-views.ts:1495-1509`; resolved.
-- **No blight observation:** `blightPressure` is published by `get_field_status` (`observability.ts:766-779`) and `scout_field` (`field-work.ts:657-658`); resolved.
+**Positive regression:** A week of mild wet days raises pressure more than a single wet day.
 
-## Recommended fix order
+**Negative regression:** Pressure stays within its bound; no rain means zero moisture contribution.
 
-1. P-01 (close the intervention→pressure loop), 2. P-02 (real counterfactual), 3. P-03, 4. P-04.
+### Low — Cure grade and timing grade can disagree on one lot [source-verified]
+potatoCureOutcome and potatoBlightTimingAdjustment are evaluated at different call sites, so one lot can carry a cure grade and a timing grade that disagree at sale.
+
+**Fix:** Introduce one authoritative harvest-grade cap that reconciles both helpers before the market-system settlement read.
+
+**Positive regression:** The sold lot has a single grade consistent with its cure and blight timing.
+
+**Negative regression:** A lot with no blight timing adjustment keeps its cure grade; no double dockage.
+
+## Resolved since the prior audit
+
+- **Dead pressure/quality seam, no forecast, no blight observation — RESOLVED.** agronomy.ts:1094/:1278 call crop-quality.ts#potatoBlightPressure/#potatoBlightQuality; potatoFieldCureForecast is published and pestForecastAlerts (:1433)/pestObservationAlerts (:2863) surface blight pressure. **[source-verified]**
+
+## Evidence chain / working mechanics (not findings)
+
+- crop-quality.ts#potatoBlightPressure, #potatoBlightQuality, #potatoBlightTimingAdjustment, #potatoCureOutcome (:125), #harvestGradeForCrop **[source-verified]**
+- agronomy.ts:1094-1098 (pressure), :1278 (quality); crop-completion-harvest.ts:928 (timing), :1154 (grade) **[source-verified]**
+- pests.ts#pestForecastAlerts (observe-alerts.ts:1433), #pestObservationAlerts (observe-views.ts:2863) **[source-verified]**
+- market-system.ts settlement path **[source-verified]**
+

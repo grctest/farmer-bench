@@ -30,3 +30,12 @@ Seed **7**, ruleset `standard`, opening: default farm with irrigable fields and 
 ## What source reads can and cannot prove
 
 Source reads prove catalog authority, gate structure, the presence/absence of callers and single-posting structure. They cannot prove a dispatcher path succeeds at runtime, that a 365-day season reaches terminal state, or that the entity is profitable; those remain **not re-probed**.
+
+## Renewal verification
+
+Renewed 2026-11-30. Evidence used (source reads only):
+
+- `engine/info-sensors.ts#publishedSensorNoiseMultiplier/#duplicateActiveSensor/#sensorResidualCents/#marketSensorMultiplier`, `engine/info-subscriptions.ts#pruneExpiredSubscriptions/#hasActiveSubscription`, `engine/automation-assets.ts#sellAutomationAsset`, `engine/sensor-irrigation.ts:58`, `engine/scoring.ts#computeNav`, `engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS`
+- direct reads of the current named symbols in `src/farmbench` (files listed below); caller searches confirming each named authority has a live production caller; checks of the exported tool schema / `fallbackArgKeysFor` where an argument-exposure gap is claimed.
+- Result: 1 resolved finding group(s), 1 still open (MD-01/YM-02).
+- No runtime provider, `bun test`, full check chain or fixed-seed dispatcher was run; no PASS is an observed runtime outcome.

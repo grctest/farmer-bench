@@ -1,2 +1,2 @@
-v6:462fd5360623d82e7b941594fd8aeb0b4f16c88f
-{"path":"src/farmbench/tools/registry/intercropping.ts","symbols":[{"name":"intercroppingToolEntries","kind":"const","startLine":22,"endLine":184,"signature":"const intercroppingToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.478461000002426,"hashMs":0.029551999999966938,"cacheReadMs":2.4662499999976717,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0349129999995057}}
+v6:88f5982bb36a680d47167469b739b661d59c2e2d
+{"path":"src/farmbench/tools/registry/intercropping.ts","symbols":[{"name":"intercroppingToolEntries","kind":"const","startLine":22,"endLine":193,"signature":"const intercroppingToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.9696939999994356,"hashMs":0.011050000000977889,"cacheReadMs":1.9634950000036042,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0526260000042384}}

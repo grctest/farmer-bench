@@ -1,19 +1,34 @@
-# The graze-rest parasite-load farmer — audit index
+# graze-rest-parasite-load-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-**Verdict: Partially functional.** Paddock parasite load is accumulated by graze days, decayed by rest days, validated, persisted and exposed in readouts; drench/FEC/withdrawal is a live herd programme. The central suspected seam **reproduces**: the persisted paddock `parasiteLoad` has **no live consumer** in the herd tick, health, intake or NAV. Heavy grazing therefore carries no herd-health cost and a profitable rest-plus-drench counterfactual cannot be expressed.
+## Verdict
 
-**Technical support:** partial (stages 1–3 work; stage 4 broken). **Economic viability:** not established — no dispatcher probe was authorized, and the missing health path means no priced cost can be demonstrated from source.
+**Graze gain, rest decay, paddock validation/readouts and the FEC→drench→withdrawal programme are live in current source; none of the prior findings was resolved. Three gaps remain (1 High, 1 Medium, 1 Low): the persisted paddock parasite load still has no priced consequence in the herd tick, the FEC/drench enabling path is disconnected from grazing history, and the decay floor/days-to-clean are unpublished.**
 
-Evidence labels: **source-verified** for every finding (direct reads of current `src/`, `lat.md/` and catalogs). Runtime dispatcher behavior **not re-probed**. No `runtime-probed` claims; no committed artifact is used as current proof.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Stage map (prompt §3)
+## Lens
 
-| # | Stage | Doc | State |
-|---|---|---|---|
-| 1 | Orientation — parasite load, graze/rest days exposed | `stage-1-orientation.md` | works |
-| 2 | Accumulation — gain from real graze days | `stage-2-accumulation.md` | works |
-| 3 | Decay — rest decay and floor | `stage-3-decay.md` | works (floor nuance) |
-| 4 | Health reach — load → intake/condition/health | `stage-4-health-reach.md` | **broken** |
-| 5 | Profit — heavy graze vs rest+drench, withdrawal at sale | `stage-5-profit.md` | not established |
+One narrow environmental lens: graze days build paddock parasite load and rest days decay it, but the tracked load must reach herd health to be a real force
 
-Findings and exact fixes: `findings-and-fixes.md`. Now-fixed items: none — the suspected dead/advisory seam reproduces on current source (drench/FEC programme and paddock readouts are live, but they are not driven by paddock load).
+## Design docs read first
+
+`lat.md/livestock-systems.md#Housing and grazing` — paddocks and rest. `lat.md/livestock-systems.md#Welfare and husbandry` — parasite and drench. `lat.md/weather.md#Daily weather` — season length for pasture growth. `lat.md/environmental-systems.md` — environmental accumulation. root `README.md`.
+
+## Key source symbols (source-verified)
+
+- grazing.ts#PARASITE_GAIN_PER_GRAZE_DAY=0.05 (:90), #PARASITE_DECAY_PER_REST_DAY=0.95 (:92), #grazePaddock (:221), #restPaddockGrowth (:298)
+- livestock-husbandry.ts#drenchEfficacy; herd-work.ts:342; tools/livestock/registry-livestock-parasites.ts
+- livestock-cohorts.ts#MOVEMENT_RECORD_CAP (:73); livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS (:1494); livestock-constants.ts#WELFARE_MINIMUM_STANDARD (:7)
+- scoring.ts#computeNav; observe-alerts.ts paddock rows
+
+## Stage documents
+
+1. [Orientation](stage-1-orientation.md) · 2. [Accumulation](stage-2-accumulation.md) · 3. [Decay](stage-3-decay.md) · 4. [Health Reach](stage-4-health-reach.md) · 5. [Profit](stage-5-profit.md)
+
+## Finding count: 3 (1 High, 1 Medium, 1 Low); 0 resolved since the prior audit
+
+1. **High** — Persisted paddock parasite load has no priced consequence in the herd tick.
+2. **Medium** — FEC/drench enabling path disconnected from grazing history.
+3. **Low** — Decay floor and days-to-clean unpublished.
+
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

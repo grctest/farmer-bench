@@ -12,3 +12,7 @@
 **Trace:** `applyFinishedCompost` → shared setback/winter gates → `applySoilAmendment` → soil nutrient state → ledger. A caller-supplied variance boolean is ignored.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `manure-application.ts gates`, `agronomy.ts winter gate`. No dispatcher probe, live provider, `bun test` or full suite was run.

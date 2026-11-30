@@ -61,3 +61,13 @@ Keep scope focused on this seam and the systems that make it work. Do not audit 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/seams/soil-test-nitrate-credit-recommendation/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/strip-trials.ts#stripTrialAlerts`, `src/farmbench/engine/strip-trials.ts#stripTrialYearReady`, `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity`.
+Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/credit.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/strip-trials.ts`, `src/farmbench/engine/crop-zones.ts`.
+Resolved in current source (do not re-report as open):
+- Audit resolved items hold: `createSoilTestRecord` derives composites from `field.soil` with no caller nitrate input and freshness weighting is live.
+- STN-03 drift is resolved: `stripTrialAlerts` publishes the Night-coupled cadence at `observe-alerts.ts:1878`.
+- `zoneStandPlanterParity` is the live zone-vs-stand recommendation authority.
+Remaining caveat: CLN-01 (overnight distress-fee compounding) and the SM-03 NAV-delta mismatch were still open in the matching audits; re-verify. No runtime probe was performed.

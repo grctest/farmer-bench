@@ -17,3 +17,7 @@
 ## Complete trace
 
 `apply_manure` traces species/profile units into `calculateManureNutrients`, with incorporation/volatilization, setbacks and winter flags; compliance records and soil pools are persisted. The MRTN read tool reports manure only as `manurePoolLbNPerAcre` with `appliedToBand:false` (`observe.ts:834-845`), so no double-count is posted through that path. Whether the recorded opening exposes manure/livestock prerequisites was not runtime-probed; no livestock enterprise was added. No new finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional in current source (no open finding maps to this stage). Current relevant symbols: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/soil.ts#runoffForField`. Historical stage analysis above is retained; no runtime probe was run.

@@ -26,3 +26,7 @@
 - **Ledger / NAV:** one terminal `cash`/`capital_gains` posting; no mint.
 - **Source symbols:** `fsa.ts#debtDischarge:192`; `scoring.ts#terminalSettlementPayout:1336`; `season/attempt.ts:158`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `insolvencyRecovery`, `liquidationPriority`, `debtDischarge`, `terminalSettlementPayout`, `get_insolvency_status`, `terminalSettlementPosting`. Historical stage analysis above is retained.

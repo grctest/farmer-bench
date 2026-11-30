@@ -40,3 +40,7 @@ OWN-03 (Medium), OWN-04 (Low), generic-reference caveat. See `findings-and-fixes
 - Positive (authorized operator): fixed-seed 365-day owner-only run posts zero owner wages, one draw line per night, stable NAV across the year boundary.
 - Negative: injured owner's income is 0; retired owner's work orders stay queued with no cash mint.
 - Probe status: **not run**; economic viability **not established**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `OWN-03`, `OWN-04`. No runtime provider or full suite was run.

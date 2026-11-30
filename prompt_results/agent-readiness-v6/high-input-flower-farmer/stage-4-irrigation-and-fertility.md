@@ -16,3 +16,7 @@ Irrigation/fertigation work orders charge water/fert and change live quality/yie
 **Trace:** `schedule_irrigation`/`schedule_fertigation` → work order → activation → scheduler → completion → nutrient/soil/water mutation → quality factor → ledger charge → observation. Guard paths (missing label, REI, bad weather window) reject before mutation.
 
 **Verdict: supported, with AUD-02 carried.** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `CROP_POLLINATION`, `requiredHivesPerAcre`, `canonicalPollinationFactor`, `bloomSprayHiveRisk`, `contractBloomSpray`. Historical stage analysis above is retained.

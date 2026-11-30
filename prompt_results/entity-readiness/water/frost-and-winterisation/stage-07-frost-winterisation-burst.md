@@ -27,3 +27,7 @@ Matrix cells reference numbered facts in the complete trace below; every materia
 ## Verdict for this stage
 
 PASS. Evidence: source-verified for all mechanics cited above; runtime behavior not re-probed and economic viability not established here.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional — WF-08 drift corrected by FROST_CROP_HARDINESS_C / frostPlantingGate**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

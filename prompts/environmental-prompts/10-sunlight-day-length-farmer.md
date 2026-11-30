@@ -47,3 +47,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/sunlight-day-length-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/phenology.ts#solarGddModifier`, `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/phenology.ts#stageForStandGdd`.
+- Relevant changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/weather.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/observe-views.ts`.
+- Resolved since the matching audit: S-01 is partly resolved: `solarGddModifier` is now called in the live degree-day path; cumulative chill and field-status vernalization fields remain live.
+- Remaining high-priority caveat: [Critical] a light-sensitive crop still cannot mature in-year on seed 1 and no light-driven counterfactual exists.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/sunlight-day-length-farmer/findings-and-fixes.md`.

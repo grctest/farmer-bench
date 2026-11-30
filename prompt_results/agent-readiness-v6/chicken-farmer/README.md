@@ -1,6 +1,6 @@
 # Chicken farmer (layers / broilers) — agent-readiness re-audit (current source)
 
-**Overall verdict: Partially functional. Technical support: strong for the core poultry loop, partial for discovery. Economic viability: not verifiable.** Evidence class: **source-verified** for all findings; **committed-artifact** for the dated reference; **runtime-probed: none**; **historical** only where a prior audit is named.
+**Overall verdict: Partially functional. Technical support: strong for the core poultry loop, partial for discovery and withdrawal readout. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
 
 Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Recorded persona parameters: **seed 1–3 (reference only), ruleset `standard`, opening scenario scripted crop-and-layer, horizon 365 days**; no layer-only or broiler-only fixed-seed driver exists, so no persona profitability is claimed.
 
@@ -19,7 +19,7 @@ Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Re
 
 ## Finding summary
 
-**4 open findings** — CHK-01 High; CHK-03/CHK-04 Medium; CHK-05 Low. Full fixes and regression scenarios in `findings-and-fixes.md`.
+**4 open findings — CHK-01 High; CHK-03/CHK-04 Medium; CHK-05 Low** Full fixes and regression scenarios in `findings-and-fixes.md`.
 
 ## Now-fixed / no-longer-reproducing items
 
@@ -30,3 +30,9 @@ Also re-confirmed still fixed from earlier waves: caller-forged husbandry `skill
 ## Evidence limits
 
 No runtime probe, no `bun test`, no full check chain. Source-derived timing fit (21 + 126 days; 63-day broiler growout) is proven; dispatcher success and persona profitability are not.
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 4 open findings — CHK-01 High; CHK-03/CHK-04 Medium; CHK-05 Low. CHK-02 resolved; no fixed-seed layer/broiler margin and no runtime probe.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

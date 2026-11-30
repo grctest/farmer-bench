@@ -1,19 +1,14 @@
-# Findings and fixes — Accountant (paid specialist) (re-run 2026-11-28)
+# Findings and fixes — Accountant (paid specialist) (renewed analysis, 2026-11-30 current-source trace)
 
-**Verdict: Partially functional.** The fee, lag, reply resolution and lender-artifact settlement are live; discovery naming, ready-reply alerts and the unproduced tax/election artifact keep it short of fully functional.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+Verdict: **Partially functional**. Technical support: Fee, lag, reply resolution and lender-artifact settlement are live; `tax.ts#applyTaxElection` is the exported election authority. Economic result: No profitability claim; advisory readiness remains partial.
 
-Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-| ID | Severity | Status | Finding |
-|---|---|---|---|
-| ACC-01 | High | OPEN | No filed tax return or §179/bonus/MACRS election artifact; only a cash-flow projection key is produced |
-| S-01 | Medium | OPEN | `request_consultation` is an alias, not a provider-visible schema entry |
-| S-03 | Medium | OPEN | Ready accountant reply emits a notice but no advisory alert naming the next tool |
-| ACC-05 | Low | OPEN | Prompt standing-band vocabulary is not the consultation vocabulary |
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/tax.ts#applyTaxElection`, `src/farmbench/engine/tax.ts#TAX_ELECTION_PREFIX`.
 
-## Findings in detail
+## Open findings
 
 ### ACC-01 — No filed tax return or §179/bonus/MACRS election artifact; only a cash-flow projection key is produced (High, OPEN)
 
@@ -55,10 +50,19 @@ Severity: **Critical** (core-loop blocker, state corruption, harness crash or mo
 
 **Negative regression scenario.** An agent expects a STRONG/STABLE/WATCH/RESTRICTED field that never appears on a consult.
 
-## Now-fixed items (claimed gaps that no longer reproduce)
+
+## Resolved since the prior audit
 
 ### S-02 — Booking standing granted at request is now reversed on cancellation — NOW-FIXED
 
 **Evidence (source-verified).** Commit `54238115` added `adjustReputation(..., -1, ...)` in `consultation.ts#cancelConsultation:1350-1384` for vet/agronomist+cropConsultant/nutritionist, mirroring the `+1` grants at `:466-498`. The prior "ratchet on book+cancel" gap no longer reproduces.
 
 This stale finding is no longer counted as an open gap; it is retained, separately labeled, so the re-run is auditable.
+
+- **Resolved:** S-02 — `consultation.ts#cancelConsultation` reverses booking standing on cancellation. Evidence: **source-verified**.
+- **Resolved:** Fee, lag, reply resolution and lender-artifact settlement live; `tax.ts#applyTaxElection` / `TAX_ELECTION_PREFIX`. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: Discovery naming and ready-reply alerts remain open. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

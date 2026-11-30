@@ -2,6 +2,9 @@ import { clockAtTick } from '../../engine/clock.ts';
 import {
   leafWetnessHours,
   type PEST_PROFILES,
+  pestAdvisoryPressure,
+  pestCropValueCentsPerAcre,
+  pestDegreeDayPressure,
   pestDegreeDaysForDay,
   pestTreatmentDecision,
   profileForCropState,
@@ -13,7 +16,12 @@ import {
   prescriptionRatesByZone,
 } from '../../engine/soil-variable-rate.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import { fieldWeather, weatherForRunDay } from '../../engine/weather.ts';
+import {
+  type FieldWeatherProfile,
+  fieldWeather,
+  forecastWeatherWithConfidence,
+  weatherForRunDay,
+} from '../../engine/weather.ts';
 
 /** Caps a zone's yield-potential index at 100 so downstream zone math stays coherent. */
 function capZoneYieldPotential<
@@ -115,6 +123,10 @@ export function pestEpidemiologyAdvice(input: {
   };
   readonly weather: ReturnType<typeof fieldWeather>;
   readonly quality: number;
+  readonly seed?: string;
+  readonly state?: FarmState;
+  readonly field?: FarmState['fields'][number];
+  readonly forecastHorizonDays?: number;
   readonly catalog?: {
     crops: {
       crops: readonly {
@@ -128,12 +140,7 @@ export function pestEpidemiologyAdvice(input: {
   const crop = input.catalog?.crops.crops.find(
     (candidate) => candidate.id === input.cropId,
   );
-  const cropValueCentsPerAcre =
-    crop === undefined ||
-    crop.yield_ceiling === null ||
-    crop.base_price === null
-      ? 0
-      : crop.yield_ceiling.quantity * crop.base_price.amount_cents;
+  const cropValueCentsPerAcre = pestCropValueCentsPerAcre(crop) ?? 0;
   const leafWetness = leafWetnessHours({
     precipMm: input.weather.precipMm,
     tMinC: input.weather.tMinC,
@@ -148,13 +155,18 @@ export function pestEpidemiologyAdvice(input: {
     input.weather.tMinC,
     input.weather.tMaxC,
   );
-  // Persisted weather-driven infection pressure supersedes the old 1-quality
-  // proxy when the night tick has written it for this stand.
+  const observedPressure = Math.max(0, 1 - input.quality);
   const pressure = Math.max(
     0,
     Math.min(
       1,
-      input.stand.infectionPressure ?? Math.max(0, 1 - input.quality),
+      input.stand.infectionPressure ??
+        pestAdvisoryPressure({
+          profile: input.profile,
+          degreeDays,
+          observedPressure,
+          leafWetnessHours: leafWetness,
+        }),
     ),
   );
   const stageSusceptible =
@@ -166,6 +178,81 @@ export function pestEpidemiologyAdvice(input: {
     cropValueCentsPerAcre,
     stageSusceptible,
   });
+  const horizonDays = Math.max(1, Math.min(7, input.forecastHorizonDays ?? 1));
+  let forecast:
+    | {
+        readonly day: number;
+        readonly horizonDays: number;
+        readonly pressure: number;
+        readonly confidence: number;
+      }
+    | undefined;
+  if (
+    input.seed !== undefined &&
+    input.seed.length > 0 &&
+    input.state !== undefined &&
+    input.state.clock.day + horizonDays <= 365
+  ) {
+    const targetDay = input.state.clock.day + horizonDays;
+    const forecastWeather = forecastWeatherWithConfidence(
+      input.seed,
+      targetDay,
+      horizonDays,
+      input.state.clock.day,
+      {
+        fieldId: input.fieldId,
+        climate: input.state.climate,
+        yearIndex: input.state.clock.yearIndex,
+        ...(input.field === undefined
+          ? {}
+          : {
+              profile: (
+                input.field as typeof input.field & {
+                  readonly microclimate?: FieldWeatherProfile;
+                }
+              ).microclimate,
+            }),
+      },
+    );
+    const forecastWetness = leafWetnessHours({
+      precipMm: forecastWeather.point.precipMm,
+      tMinC: forecastWeather.point.tMinC,
+      tMaxC: forecastWeather.point.tMaxC,
+      ...(forecastWeather.point.relativeHumidityPct === undefined
+        ? {}
+        : { humidityPct: forecastWeather.point.relativeHumidityPct }),
+    });
+    const forecastDegreeDays = pestDegreeDaysForDay(
+      input.profile.baseTempC,
+      input.profile.upperTempC,
+      forecastWeather.point.tMinC,
+      forecastWeather.point.tMaxC,
+    );
+    const forecastPressure = pestDegreeDayPressure({
+      profile: input.profile,
+      degreeDays: forecastDegreeDays,
+      rotationPressure: pressure,
+      leafWetnessHours: forecastWetness,
+    });
+    forecast = {
+      day: targetDay,
+      horizonDays,
+      pressure: Math.round(forecastPressure * 1000) / 1000,
+      confidence:
+        Math.round(
+          Math.max(
+            0,
+            Math.min(
+              1,
+              1 -
+                (forecastWeather.confidence.tMaxC.p90 -
+                  forecastWeather.confidence.tMaxC.p10) /
+                  20,
+            ),
+          ) * 1000,
+        ) / 1000,
+    };
+  }
   return {
     profileId: input.profile.id,
     profileName: input.profile.name,
@@ -175,6 +262,11 @@ export function pestEpidemiologyAdvice(input: {
     leafWetnessHours: Math.round(leafWetness * 10) / 10,
     actionThreshold: input.profile.actionThreshold,
     economicThreshold: treatment.economicThreshold,
+    pressureSource:
+      input.stand.infectionPressure === undefined
+        ? 'degree_day'
+        : 'persisted_infection',
+    ...(forecast === undefined ? {} : { forecast }),
     treatment,
   };
 }

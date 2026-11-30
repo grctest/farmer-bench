@@ -15,3 +15,7 @@ A no-line grading path exists: the cut completion grades and mints a positive-qu
 **Trace:** completion → `flowerHarvestGrade` → `GRADE_DISCOUNTS` value factor → `harvestToInventory` positive lot → observation → NAV inventory bucket. No caller-controlled grade/price alias is honored; value derives from persisted quality. No cull-grade sale blocker at this stage (see stage 7).
 
 **Verdict: supported, with AUD-02 carried from stage 3.** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `applyFlowerHarvestCompletion`, `NO_COOLER_TEMPERATURE_C`, `advanceFlowerQuality`, `flower_cull`, `buyerStandingBlock`. Historical stage analysis above is retained.

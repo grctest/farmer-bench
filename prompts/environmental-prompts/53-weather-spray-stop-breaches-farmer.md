@@ -46,3 +46,13 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Create a new folder named `prompt_results/agent-environmental-readiness-v2/weather-spray-stop-breaches-farmer/` under `prompt_results/` (keep it separate from the existing generic `agent-readiness/` docs so runs do not clobber each other). Within it create multiple markdown documents mapping each stage of this agent's operational loop and system capabilities, citing the relevant `lat.md` docs and source files, and detailing **what works, what is broken or missing for an AI agent, and how to fix it**. Include a `README.md` index, one document per stage in section 3, and a `findings-and-fixes.md` with severity-ranked findings and exact file/symbol-level fixes.
+
+## Current implementation notes (post-remediation)
+
+Symbols below were verified in current `src/`; changed files follow the remediation inventory.
+
+- New or renamed symbols: `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/application-constraints.ts#applicationConditionsFromGeometry`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`, `src/farmbench/engine/community.ts#waterSetbackGate`.
+- Relevant changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/work-windows.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/tools/registry/observability.ts`.
+- Resolved since the matching audit: the stopRule/breach preview gap is resolved; real cutoff comparison, complaint and cash penalty remain live.
+- Remaining high-priority caveat: [Medium] no live mid-job pause action, no post-spray washoff and a binary breach penalty remain.
+- Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/weather-spray-stop-breaches-farmer/findings-and-fixes.md`.

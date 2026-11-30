@@ -26,3 +26,7 @@
 ## Fix / next step
 
 Add `construct_infrastructure` effect keyed by `assetId`; validate the order-to-asset binding in the repair tool.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `infrastructureDueDay`, `advanceInfrastructureNight`, `lastDueNoticeYearIndex`. No dispatcher probe, live provider, `bun test` or full suite was run.

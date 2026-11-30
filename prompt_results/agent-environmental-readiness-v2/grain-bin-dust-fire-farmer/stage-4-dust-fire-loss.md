@@ -17,3 +17,7 @@ Question: does a fire truly destroy or smoke-damage grain?
 ## How to fix
 
 Add a seeded Night dust-fire draw for lots with `risk > 60`, with a dedicated RNG stream and bounded loss share, wired into the Night passes in `labor-system.ts`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Loss/settlement on bin_entry is live (:270-358); no Night dust-fire draw remains open (Medium).

@@ -14,3 +14,7 @@ Withholding spray/fertilizer reaches generic quality state, but flower bloom hea
 **Trace:** `createAgronomySystem` → per-tick quality accumulator → `dailyQualityProduct` → `flowerHarvestGrade` at cut. `floweringHeatGroup` returns `undefined` for `cut_flowers`/`sunflower_flowers`, so no flower heat-loss curve applies; withheld-input and weather stress reach grade only through generic quality weights. Observation still reports stand state and enabling tools.
 
 **Verdict: partial — AUD-02 (Medium).** Fix and regression scenarios in `findings-and-fixes.md`. Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: AUD-02 open — generic heat weighting only. Current symbols: `applyFlowerHarvestCompletion`, `NO_COOLER_TEMPERATURE_C`, `advanceFlowerQuality`, `flower_cull`, `buyerStandingBlock`. Historical stage analysis above is retained.

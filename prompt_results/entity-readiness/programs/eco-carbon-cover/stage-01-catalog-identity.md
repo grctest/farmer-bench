@@ -15,3 +15,7 @@
 **Catalog values (source-verified).** 350¢/acre fee, 5-year catalog contract, 10-year permanence, 1,800¢/credit, `tCO2e`, `model`/`third_party`, `provenance: estimate/low`. A caller label cannot substitute for the row because enrollment resolves `program` from `context.catalog.ecosystemMarkets.programs` by id.
 
 Runtime **not re-probed**; the `estimate/low` provenance means the credit price is a published estimate, not calibrated local data.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/farmbench`; the historical stage analysis above is retained. For **catalog identity**, the current source is fully functional at the source-wiring level: `engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState/#ecosystemEvidenceValid/#ecosystemCreditsNavCents`, `engine/certifications.ts#certificationHabitatWorkRecorded`, `tools/registry/advanced-systems.ts`, `engine/scoring.ts#computeNav`. The entity-level caveat (EC-01 (No one-enrollment-per-field/season dedupe) EC-02 (No cross-program acre-year stacking gate) EC-03 (Short-term term keeps catalog 10-year permanence)) is covered in `findings-and-fixes.md` and does not change this stage's wiring. No runtime provider or full test suite was run.

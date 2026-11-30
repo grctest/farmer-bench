@@ -1,60 +1,58 @@
-# Findings and fixes — Potatoes (`potato`)
+# Findings and fixes — Potatoes (`potato`) (renewed analysis, 2026-11-30 current-source trace)
 
-Severity rubric: **Critical**, **High**, **Medium**, **Low** as defined by the prompt. All current findings are **source-verified** against the current tree; the prior folder text is a `committed-artifact` used only to preserve IDs.
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated repository file, not runtime proof; **historical** = prior-audit pointer only; **runtime-probed** = fixed-seed dispatcher probe (none were run). No runtime success is claimed.
 
-## F-POT-01 — CONTRACT_GATED_CROPS is a price fallback, not a hard prerequisite
+## Remaining findings (current source)
 
-**Severity:** High. **Evidence class:** source-verified.
+### F-POT-01 — `CONTRACT_GATED_CROPS` is a price fallback, not a hard prerequisite (High)
 
-**Evidence:** `CONTRACT_GATED_CROPS` is a backward alias of `CONTRACT_DISCOUNTED_CROPS` (timing-curves.ts:991,1016) and `contractSettlementMode` explicitly returns `spot_fallback` with the comment 'no hard no-sale gate' (:1027-1036). Potato is a member. The catalog also lists potato in `spot_elevator`, `direct_local`, `direct_csa` and `food_hub` (markets.json:3-88), so it is not contract/specialty-only as the prompt assumes.
+**Evidence (source-verified).** `timing-curves.ts#CONTRACT_GATED_CROPS:1037` aliases `CONTRACT_DISCOUNTED_CROPS:1012` which includes potato, and `contractSettlementMode:1048` returns `spot_fallback` with the explicit 'no hard no-sale gate' comment (:1041).
 
-**Exact fix:** If a hard prerequisite is intended, add a fail-closed sale gate keyed to signed-buyer state; otherwise correct the prompt and `lat.md/plan-prompts.md` to priced-fallback semantics.
+**Exact fix.** Add a fail-closed sale gate keyed to signed-buyer state, or correct the prompt to priced-fallback semantics.
 
-**Regression scenarios:**
+**Positive regression scenario.** A contracted US No. 1 lot earns the full contract band.
 
-- Positive: A contracted US No. 1 lot earns the full contract band.
-- Negative: An uncontracted lot takes the 0.8× fallback and never earns the contract premium.
+**Negative regression scenario.** An uncontracted lot takes the 0.8x fallback and never earns the premium.
 
-## F-POT-02 — Cure temperature bands disagree across catalog, prompt and code
+### F-POT-02 — Cure temperature bands disagree across catalog, prompt and code (Medium)
 
-**Severity:** Medium. **Evidence class:** source-verified.
+**Evidence (source-verified).** Catalog handling notes say 10-15 C at 95% RH for 10-14 days, the prompt says 13-16 C, and `crop-quality.ts#potatoCureOutcome:125` derives 5/8/14/21 curing days from soil-temperature bands.
 
-**Evidence:** Cure bands disagree: catalog handling notes say 10–15 °C at 95% RH for 10–14 days (grain-handling.json, potato handling_notes), the prompt says 13–16 °C, and `potatoCureOutcome` derives 5/8/14/21 curing days from soil-temperature bands >25/>20/≥7 °C (crop-quality.ts:135-142).
+**Exact fix.** Publish one cure band and drive `potatoCureOutcome.curingDays` from it.
 
-**Exact fix:** Publish one cure band and drive `potatoCureOutcome.curingDays` from it.
+**Positive regression scenario.** A 12-day cure at 14 C reaches US No. 1 with 0.45-0.95 storability.
 
-**Regression scenarios:**
+**Negative regression scenario.** A lot cured outside the published band is graded down.
 
-- Positive: A 12-day cure at 14 °C reaches US No. 1 with 0.45–0.95 storability.
-- Negative: A lot cured outside the published band is graded down.
+### F-POT-03 — `fs25_boosted` pollination is a hidden multiplier for a tuber crop (Medium)
 
-## F-POT-03 — fs25_boosted pollination is a hidden multiplier for a tuber crop
+**Evidence (source-verified).** `potato.json:71#pollination_effect = 'fs25_boosted'` and `bees.ts:518` maps it; `canonicalPollinationFactor` is live at harvest (`crop-completion-harvest.ts`), but no potato hive-placement decision is surfaced.
 
-**Severity:** Medium. **Evidence class:** source-verified.
+**Exact fix.** Gate the boost out for root/tuber crops or surface a genuine hive decision; otherwise mark the flag deprecated for potato.
 
-**Evidence:** `potato.json#pollination_effect = 'fs25_boosted'` and `bees.ts:518` maps potato to the boost; `canonicalPollinationFactor` is live at harvest (crop-completion-harvest.ts:1004,1047). But no potato hive-placement decision is surfaced — the boost is a hidden multiplier for a tuber crop, not an agent-facing capacity choice.
+**Positive regression scenario.** An arranged hive near a potato field is visible and changes a decision the agent can make.
 
-**Exact fix:** Gate the boost out for root/tuber crops or surface a genuine hive decision; otherwise mark the flag deprecated for potato.
+**Negative regression scenario.** Removing the hive seam leaves tuber yield and grade unchanged.
 
-**Regression scenarios:**
+### F-POT-04 — Scoped-machine and mandatory-plow gates not runtime-probed (Low)
 
-- Positive: An arranged hive near a potato field is visible and changes a decision the agent can make.
-- Negative: Removing the hive seam leaves tuber yield and grade unchanged and the flag is documented as vestigial.
+**Evidence (source-verified).** Crop-scoped `potato_planter_4row`/`potato_harvester_2row` and the next-season plow are live (`machine-capability.ts#headerCoversCrop`, `crop-completion.ts#PLOW_REQUIRED_AFTER_CROPS:199-202`); no dispatcher probe was run.
 
-## F-POT-04 — Scoped-machine and mandatory-plow gates not runtime-probed
+**Exact fix.** Run an authorised fixed-seed playthrough asserting generic-planter refusal and the plow requirement.
 
-**Severity:** Low. **Evidence class:** source-verified.
+**Positive regression scenario.** `potato_planter_4row` is accepted and a generic planter is refused at activation.
 
-**Evidence:** Crop-scoped `potato_planter_4row`/`potato_harvester_2row` and the next-season plow are live (`scheduler/machine-capability.ts#headerCoversCrop`, `equipment.json:829,856`; `PLOW_REQUIRED_AFTER_CROPS` in crop-completion.ts:199-202), but no dispatcher probe of a generic-planer refusal or plow requirement was run.
+**Negative regression scenario.** A season after potato cannot plant until the plow order completes.
 
-**Exact fix:** Run an authorised fixed-seed playthrough asserting generic planter refusal and the required next-season plow order.
+## Resolved since the prior audit
 
-**Regression scenarios:**
+- **Advisory legacy stress helper — Legacy helper assumed authoritative** — closed by `engine/agronomy.ts#waterStressKyDiagnostics:166`. Live in observation/view/tool paths.
 
-- Positive: `potato_planter_4row` is accepted; a generic planter is refused at activation.
-- Negative: A season after potato cannot plant until the plow order completes.
-## Now-fixed items (removed from the current finding count)
+## Re-verified as functional (no open finding)
 
-- Crop-scoped `potato_planter_4row`/`potato_harvester_2row` and mandatory plow are live (`machine-capability.ts#headerCoversCrop`, `crop-completion.ts:199-202`).
-- `potatoBlightPressure`, `potatoCureOutcome`, `advanceStoredCropQuality` persist storability 0.45–0.95 with 1–12%/30 d loss into graded lots.
-- `ware_potato` specialty programme and root-profile no-test-weight path are live.
+- Caller-controlled sale pricing stays fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (sell-spot:563, market-channels:944, markets-specialty:1300, logistics:1629, markets:632, engine/markets:767). **source-verified**.
+- Proposed work orders bind or queue before seed consumption (`registry-work-order-activation.ts`, `isBoundWorkOrder`). **source-verified**.
+- `timing-curves.ts#MULCH_BONUS_CROPS` (1087-1095) is consumed at harvest (`crop-completion.ts`). **source-verified**.
+- `tick.ts#runTick` → `state/invariants.ts#assertStateInvariants` and `scoreFarmRun` persist lots/receivables/NAV across ticks and the year boundary. **source-verified**.
+
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

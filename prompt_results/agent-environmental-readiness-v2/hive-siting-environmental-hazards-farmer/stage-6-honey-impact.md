@@ -20,3 +20,7 @@ Publish the factor in `get_apiary_quality` and guarantee `siteKind` is stamped a
 ## Evidence
 
 [S] `src/farmbench/engine/bees.ts:790-794,1058-1060,1328`, `src/farmbench/engine/observe-views.ts:2035-2040`, `src/farmbench/tools/registry/foundation.ts:609-663`, `lat.md/enterprise-economics.md#Apiary quality`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Honey impact'. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `MAX_FIELD_SETBACK_M`, `fieldSetbackDistancesFromFeatures`, `WATER_SETBACK_MIN_DISTANCE_M`, `waterSetbackGate`. Leading caveat: [High] no 365-day siting profit lens exists and `manage_bees place` still leaves a stale `siteKind`.

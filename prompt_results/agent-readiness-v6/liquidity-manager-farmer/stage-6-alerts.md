@@ -17,3 +17,7 @@
 ## Complete trace
 
 Payable/deadline alerts, finance notices, credit denials and overdraft warnings are emitted with enabling tools; rejection is non-destructive and highest-severity cash warnings survive truncation. No source-verified finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/lender.ts#warehouseReceiptKey`. Historical stage analysis above is retained; no runtime probe was run.

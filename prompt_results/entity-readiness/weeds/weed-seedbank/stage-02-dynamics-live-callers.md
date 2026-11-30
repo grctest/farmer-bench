@@ -13,3 +13,7 @@
 | Repeatable | PASS | deterministic |
 
 **Trace:** `runTick` → `agronomy.ts` Night pass → `advanceWeedSeedbank` → `field.weedSeedbank` → `yield`/`fieldPestQuality`. The prior 'is it wired?' question is resolved — live writer confirmed. **Evidence class:** `source-verified`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **fully functional at source level** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `beneficials.ts`, `community.ts`, `observe.ts`, `pests.ts`. No open finding is carried by this stage in current source. No runtime provider or full suite was run.

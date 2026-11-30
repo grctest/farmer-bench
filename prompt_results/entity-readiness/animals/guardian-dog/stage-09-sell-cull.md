@@ -19,3 +19,7 @@ Verified current: no sale price exists; a sale attempt is refused non-destructiv
 ## Findings / now-fixed
 
 - No money-mint finding at this stage.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 9 — When to sell/cull/price: not applicable (guardian dog, rerun3)** is **mostly functional** against current source. Live symbols for this path include `buyLivestock`, `assignGuardian`, `assignedGuardianReduction`, `guardianWalkReduction`, `predationRisk`, `species-husbandry.ts#SPECIES_CHORES`, `perform_species_chore`, `herdWelfare`, `livestockSaleGate`, `assertStateInvariants`. Fully functional now: the buy→assign→walk→reduction chain closes the former GD-01 High gap. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

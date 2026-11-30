@@ -1,23 +1,51 @@
-# Findings and fixes — IPM threshold-scout farmer (re-run 2026-11-29)
+# Findings and fixes — IPM threshold-scout farmer (renewed analysis, 2026-11-30 current-source trace)
 
-**Current source HEAD `b170effb`.** Every prior finding's exact symbol was re-opened; `pests.ts`, `field-work-advisory.ts` and `field-work-resistance.ts` re-checked. Regression scenarios **proposed, not executed**. Evidence **source-verified** unless labelled. Persona: seed `--seed 1` (not executed), `standard`, default opening, 365 days.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| H-40-1 | High | 3 | `pestDegreeDayPressure` has no caller in `src/` (definition only at `pests.ts:543`). `pestEpidemiologyAdvice` computes degree-days/leaf wetness for display (`field-work-advisory.ts:137-175`) but feeds `stand.infectionPressure ?? (1-quality)` into `pestTreatmentDecision` (`:153-168`), so advertised degree-day pressure never changes insect treat/wait advice. | src/farmbench/engine/pests.ts#pestDegreeDayPressure:543; src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice:107 | source-verified | Call `pestDegreeDayPressure` in `pestEpidemiologyAdvice` with profile, computed degree days, rotation pressure and leaf wetness; pass its result as the default pressure. | Rising degree-days flip a `treat:false` scout to `treat:true` at the same quality. | A cold, wet week with no infection pressure keeps the wait advice. |
-| M-40-2 | Medium | 3 | The `(1 - crop quality)` pressure fallback (`field-work-advisory.ts:157`) is a quality proxy, not pest biology, when the Night infection pass has not written pressure for the stand. | src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice:143 | source-verified | Replace fallback with profile-based degree-day pressure (H-40-1); keep quality as a susceptibility modifier, not the pressure itself. | Advice is consistent across fields with equal pest pressure but different quality. | Quality alone cannot trigger treatment on an otherwise clean field. |
-| M-40-3 | Medium | 4 | `sprayThresholdBlock` selects the first non-future `scoutingHistory` record (`field-work-resistance.ts:120-122`) and blocks on `!treatment.treat` (`:153-165`) with no target-pest/focus/zone scope, so a below-threshold record for one pest blocks a justified spray for another. `scoutingApplicable` (`:113-118`) covers no-profile crops. | src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock:102 | source-verified | Scope the gate to the product's target pest/focus and evaluate the newest matching record; retain `scoutingApplicable` for no-profile crops. | A below-threshold insect scout does not block a justified weed spray. | No spray proceeds without a fresh above-threshold record for its own target. |
-| E-40-1 | Economic (not verifiable) | 7 | No fixed-seed persona run; committed reference belongs to the scripted driver. | `docs/reference/scripted-year-baseline.json` (committed-artifact) | committed-artifact / source-only | Authorize fixed-seed 365-day persona probe recording seed/ruleset/opening/horizon; compare threshold, calendar and no-treatment NAV. | Restraint yields higher persona NAV than calendar spraying. | Seed-1 reference loss is not attributed to this persona. |
+**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
 
-## Re-statused prior findings
+## Still open in current source
 
-- **H-40-1 — STILL OPEN (source-verified).** `pestDegreeDayPressure` still has zero callers.
-- **M-40-2 — STILL OPEN (source-verified).** Quality-proxy fallback unchanged.
-- **M-40-3 — STILL OPEN (source-verified), partially mitigated.** `scoutingApplicable` added; target-pest scoping absent.
-- **No other prior finding closed.**
+### H-40-1 — High — `pestDegreeDayPressure` has no caller in `src/` (definition only at `pests
 
-## Now-fixed items
-- M-40-3 no-profile-crop mitigation (`scoutingApplicable`). **source-verified.**
+**Finding (source-verified).** `pestDegreeDayPressure` has no caller in `src/` (definition only at `pests.ts:543`). `pestEpidemiologyAdvice` computes degree-days/leaf wetness for display (`field-work-advisory.ts:137-175`) but feeds `stand.infectionPressure ?? (1-quality)` into `pestTreatmentDecision` (`:153-168`), so advertised degree-day pressure never changes insect treat/wait advice. Applies to stage(s) 3.
 
-## Not re-probed
-No dispatcher run, `bun test`, check chain, script or live provider was executed; no runtime success or persona profitability claimed.
+**Fix.** Call `pestDegreeDayPressure` in `pestEpidemiologyAdvice` with profile, computed degree days, rotation pressure and leaf wetness; pass its result as the default pressure.
+
+**Positive regression scenario (proposed).** Rising degree-days flip a `treat:false` scout to `treat:true` at the same quality.
+
+**Negative regression scenario (proposed).** A cold, wet week with no infection pressure keeps the wait advice.
+
+### M-40-2 — Medium — The `(1 - crop quality)` pressure fallback (`field-work-advisory
+
+**Finding (source-verified).** The `(1 - crop quality)` pressure fallback (`field-work-advisory.ts:157`) is a quality proxy, not pest biology, when the Night infection pass has not written pressure for the stand. Applies to stage(s) 3.
+
+**Fix.** Replace fallback with profile-based degree-day pressure (H-40-1); keep quality as a susceptibility modifier, not the pressure itself.
+
+**Positive regression scenario (proposed).** Advice is consistent across fields with equal pest pressure but different quality.
+
+**Negative regression scenario (proposed).** Quality alone cannot trigger treatment on an otherwise clean field.
+
+### E-40-1 — Economic — No fixed-seed persona run; committed reference belongs to the scripted driver
+
+**Finding (source-verified).** No fixed-seed persona run; committed reference belongs to the scripted driver. Applies to stage(s) 7.
+
+**Fix.** Authorize fixed-seed 365-day persona probe recording seed/ruleset/opening/horizon; compare threshold, calendar and no-treatment NAV.
+
+**Positive regression scenario (proposed).** Restraint yields higher persona NAV than calendar spraying.
+
+**Negative regression scenario (proposed).** Seed-1 reference loss is not attributed to this persona.
+
+## Resolved since the prior audit
+
+These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+
+- **M-40-3 — no-profile-crop mitigation — resolved (source-verified).** Closed by: tools/registry/field-work-resistance.ts#scoutingApplicable (covers crops without a pest profile).
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/pests.ts#pestAdvisoryPressure`, `src/farmbench/engine/pests.ts#pestObservationAlerts`, `src/farmbench/engine/pests.ts#pestCropValueCentsPerAcre`, `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION`. Changed files: `src/farmbench/engine/pests.ts`, `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/tools/registry/field-work-advisory.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.

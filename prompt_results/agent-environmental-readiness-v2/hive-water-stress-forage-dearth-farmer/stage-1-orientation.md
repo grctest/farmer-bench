@@ -20,3 +20,7 @@
 ## How to fix
 
 - Populate `waterL`/`waterStressed` on each apiary observation row using `colonyWaterObservation`, and add `forageDearth` and `enablingTool: 'manage_bees'` (H-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Apiary readout exposes reserve/dearth floor/next action but not the stress flag (Medium). Open lens-level caveats: Medium Consolidated readout omits waterStressed flag (see findings-and-fixes.md).

@@ -36,8 +36,10 @@ import {
 } from './scheduler/work-orders.ts';
 import {
   applyNutrientFlux,
+  coverFractionForField,
   infiltrationCapacityMm,
-  phosphorusPotassiumRunoffKgHa,
+  runoffForField,
+  slopePctForField,
   updateSoilWithFlux,
 } from './soil.ts';
 import type { FarmState, NoticeState } from './state/types.ts';
@@ -46,6 +48,7 @@ import {
   applyTileBlowout,
   pondDepthMmForField,
   stormTileBlowoutProbability,
+  tileBlowoutProbability,
   tileDrainageForSoilWater,
 } from './tile-drainage.ts';
 import { tillagePolicySettlement } from './tillage-policy.ts';
@@ -62,6 +65,36 @@ import {
   weatherForField,
   type weatherForRunDay,
 } from './weather.ts';
+
+export function blowoutProbabilityForField(input: {
+  readonly field: FarmState['fields'][number];
+  readonly rainMm: number;
+  readonly windMs?: number;
+  readonly storm?: boolean;
+}): number {
+  const drainage = input.field.drainage;
+  if (drainage?.tileInstalled !== true) return 0;
+  const common = {
+    rainMm: input.rainMm,
+    slopePct: slopePctForField(input.field),
+    ...(drainage.tileCondition === undefined
+      ? {}
+      : { tileCondition: drainage.tileCondition }),
+    outletBlocked: drainage.outletBlocked === true,
+    ...(drainage.outletControl === undefined
+      ? {}
+      : { outletControl: drainage.outletControl }),
+    ...(drainage.outletSetDay === undefined
+      ? {}
+      : { outletSetDay: drainage.outletSetDay }),
+  };
+  return input.storm === true
+    ? stormTileBlowoutProbability({
+        ...common,
+        windMs: input.windMs ?? 0,
+      })
+    : tileBlowoutProbability(common);
+}
 
 /** Prefix of the agronomy per-field settlement that derives weather and soil state. */
 // @lat: [[weather#Field weather#Per-field weather and soil settlement]]
@@ -117,11 +150,7 @@ export function settleFieldWeatherAndSoil(input: {
     field.residueKgHa !== undefined ||
     field.erosionLossKgHa !== undefined;
   const settledTillage = tillagePolicySettlement(field);
-  const slopePct = field.soilClass.startsWith('C')
-    ? 6
-    : field.soilClass.startsWith('B')
-      ? 3
-      : 1;
+  const slopePct = slopePctForField(field);
   let drainage = field.drainage;
   if (
     drainage?.tileInstalled === true &&
@@ -136,12 +165,11 @@ export function settleFieldWeatherAndSoil(input: {
           !['complete', 'cancelled', 'failed'].includes(order.status),
       ) || repairOrders.some((order) => order.fieldId === field.id);
     if (!repairPending) {
-      const probability = stormTileBlowoutProbability({
+      const probability = blowoutProbabilityForField({
+        field,
         rainMm: drought ? 0 : localWeather.precipMm,
         windMs: localWeather.windMs,
-        slopePct,
-        tileCondition: drainage.tileCondition ?? 1,
-        outletBlocked: drainage.outletBlocked === true,
+        storm: true,
       });
       const roll = uniform(
         seed,
@@ -246,9 +274,10 @@ export function settleFieldWeatherAndSoil(input: {
       });
     }
   }
-  const coverPct =
-    (field.cropStand === undefined ? 0.1 : 0.6) +
-    Math.min(0.2, (settledTillage.residueKgHa ?? 0) / 20000);
+  const coverPct = coverFractionForField({
+    ...field,
+    residueKgHa: settledTillage.residueKgHa ?? 0,
+  });
   const precipitationMm = drought ? 0 : localWeather.precipMm / 4;
   const drainageRetentionFactor = controlledDrainageRetention(
     field.drainage,
@@ -267,6 +296,7 @@ export function settleFieldWeatherAndSoil(input: {
     precipMm: precipitationMm,
     et0Mm: (localWeather.et0Mm * (drought ? 1.5 : 1)) / 4,
     airTempC: fieldAirTemp,
+    hours: 6,
     drainageRetentionFactor,
     tileDrainageMm,
   });
@@ -299,12 +329,14 @@ export function settleFieldWeatherAndSoil(input: {
     soilWeatherFlux.waterFlux.runoffMm,
   );
   const runoff = managedField
-    ? phosphorusPotassiumRunoffKgHa({
+    ? runoffForField({
+        field,
+        precipMm: runoffDepthMm,
         phosphorusKgHa: soilAfterWeather.phosphorusKgHa,
         potassiumKgHa: soilAfterWeather.potassiumKgHa,
-        precipMm: runoffDepthMm,
-        slopePct,
-        coverPct,
+        ...(settledTillage.residueKgHa === undefined
+          ? {}
+          : { residueKgHa: settledTillage.residueKgHa }),
       })
     : { phosphorusKgHa: 0, potassiumKgHa: 0 };
   const soilAfterRunoff =

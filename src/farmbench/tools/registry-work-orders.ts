@@ -23,6 +23,7 @@ import {
   type SplitNStage,
   spreaderUniformityOutcome,
 } from '../engine/nutrient-timing.ts';
+import { frostBufferC } from '../engine/protected-cultivation.ts';
 import {
   capacityResourcesForState,
   DEFAULT_CAPACITY_RESOURCES,
@@ -380,13 +381,14 @@ export function createOperationWorkOrder(
   }
   // A pass below the crop's published stone ceiling has no stone to remove and
   // still tramples a young stand, so refuse it before an order is committed.
-  if (operation === 'stone_pick' && field.stoneLoad !== undefined) {
+  if (operation === 'stone_pick') {
     const ceiling = stoneCeilingByCrop(field.cropStand?.cropId);
-    if (field.stoneLoad <= ceiling) {
+    const stoneLoad = field.stoneLoad ?? 0;
+    if (stoneLoad <= ceiling) {
       return {
         state,
         code: 'BELOW_STONE_CEILING',
-        data: { fieldId, stoneLoad: field.stoneLoad, ceiling },
+        data: { fieldId, stoneLoad: field.stoneLoad ?? null, ceiling },
       };
     }
   }
@@ -481,6 +483,7 @@ export function createOperationWorkOrder(
         frostHarvestGate({
           cropId: field.cropStand?.cropId ?? '',
           forecastMinC: read.minTempC,
+          protectedBufferC: frostBufferC(field),
         }).gated,
     );
     if (frostRead !== undefined) {

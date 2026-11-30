@@ -18,3 +18,7 @@ The agent must be able to scout, replant or file insurance on damaged fields, wi
 ## How to fix
 
 Add a bounded reposition charge/cooldown; accept `hailDamagePct` as a claim basis and add `hailReplantRecommended` from `deathCause === 'hail'`.
+
+## Renewal (current source)
+
+Stage remains partial: `set_field_microclimate` (`quotes.ts:949-1041`) still writes centroid/multiplier with no charge or cooldown (F3), and scouting/replant decisions ignore hail severity (F4). The enabling hail-damage alert is live.

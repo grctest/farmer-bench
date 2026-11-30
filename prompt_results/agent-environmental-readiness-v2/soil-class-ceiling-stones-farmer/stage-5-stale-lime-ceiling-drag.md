@@ -13,3 +13,7 @@ Publish `limeStaleDueDay` and `limePaybackBeyondHorizon` on the field observatio
 
 ## Evidence
 [S] source-verified, [R] runtime-probed.
+
+## Renewal (current source)
+
+Stage is fully functional: `limeStaleStatus` (`soil-grading.ts:301-365`) now defaults within the horizon, `crop-completion-harvest.ts:630-640` passes lime state, and `limeStalenessYieldFactor` applies the drag. The former unreachable-lime finding is resolved.

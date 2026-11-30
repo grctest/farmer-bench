@@ -61,3 +61,13 @@ Keep scope focused on this seam and the credit instruments it serves. Do not aud
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/seams/collateral-lien-rating-solvency/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/reputation.ts#regulatorStandingView`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`.
+Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/credit.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/engine/strip-trials.ts`, `src/farmbench/engine/crop-zones.ts`.
+Resolved in current source (do not re-report as open):
+- Audit resolved items hold: pledge value is asset-derived, caller collateral values are ignored, and `lienSaleGuard` is called across all outlets.
+- `lenderStandingTermFactor` and `hasWarehouseReceipt` are the live standing/receipt authorities on credit and sale paths.
+- Distress fee postings are balanced; no cash mint at source level.
+Remaining caveat: CLN-01 (nightly distress-fee compounding) was still High/OPEN in the matching audit; re-verify.

@@ -124,10 +124,21 @@ export function cellDelta(
   const salt = cellRngIndex(grid, cellIndex, 10);
   const tempDeltaC =
     (uniform(seed, 'weather', day, `${chunkKey}/${phase}/t`, salt) - 0.5) * 1.0;
-  const precipFactor =
-    0.9 + 0.2 * uniform(seed, 'weather', day, `${chunkKey}/${phase}/p`, salt);
   const col = cellIndex % grid.cols;
+  const row = Math.floor(cellIndex / grid.cols);
   const columnFraction = grid.cols <= 1 ? 0.5 : col / (grid.cols - 1);
+  const centroid = fieldLocationFromId(grid.fieldId);
+  const cellX = centroid.xM + ((col + 0.5) / grid.cols - 0.5) * grid.widthM;
+  const cellY = centroid.yM + ((row + 0.5) / grid.rows - 0.5) * grid.heightM;
+  const storm = convectiveCellForDay(seed, day);
+  const distanceKm = Math.hypot(cellX - storm.xM, cellY - storm.yM) / 1000;
+  const correlation = convectiveRainCorrelation(distanceKm);
+  const residual =
+    0.9 + 0.2 * uniform(seed, 'weather', day, `${chunkKey}/${phase}/p`, salt);
+  const precipFactor = Math.max(
+    0.25,
+    Math.min(1.75, (0.3 + 1.4 * correlation) * residual),
+  );
   let hailSwath01 = 0;
   if (swath.active && swath.halfWidthU > 0) {
     const dist = Math.abs(columnFraction - swath.centreU) / swath.halfWidthU;
@@ -188,6 +199,7 @@ export interface StandardCellWeather {
   readonly tMinC: number;
   readonly tMaxC: number;
   readonly correlation: number;
+  readonly evidenceStatus?: 'provisional';
 }
 
 export function standardCellWeatherFor(
@@ -247,5 +259,6 @@ export function standardCellWeatherFor(
     tMinC: Math.round((input.weather.tMinC + tempDeltaC) * 10) / 10,
     tMaxC: Math.round((input.weather.tMaxC + tempDeltaC) * 10) / 10,
     correlation: Math.round(correlation * 1000) / 1000,
+    evidenceStatus: 'provisional',
   };
 }

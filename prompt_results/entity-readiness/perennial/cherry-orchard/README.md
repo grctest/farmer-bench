@@ -17,7 +17,7 @@ Persona (analytical): seed 1001, ruleset `standard`, canonical opening, 365-day 
 - **Technical support: partially functional** — identity, catalog exclusion, paid care, age gate, grading, catalog-independent sale, NAV and removal are wired once and caller-proof; open findings below remain.
 - **Economic viability: not verifiable (source-only)** — five-year bearing gate (`:92,476-477`) makes an in-horizon cherry sale impossible; a single run can only report a capital/NAV play.
 
-Findings: **6 open (1 High, 4 Medium, 1 Low); 3 resolved.**
+Findings (renewed 2026-11-30): 2 open — `PERENNIAL_PROFILES.cherry.bearingAgeYears = 5` blocks in-year fruit income; `computeNav` stand basis differs from `removeBlock` structure-resale credit. Economics are source-only.
 
 ## Documents
 
@@ -30,3 +30,11 @@ Stages 1–12 (`stage-01-identity-catalog-discovery.md` … `stage-12-profit-inv
 - **CH-F3:** block age/load/next-tool are live in field status (`perennial-blocks.ts#perennialBlockView:754-790`; `observe-views.ts:2666`) — **source-verified**.
 
 Source-first: non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md` read before findings were re-derived; prior packs preserved IDs only.
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** `PERENNIAL_PROFILES.cherry.bearingAgeYears = 5` blocks in-year fruit income; `computeNav` stand basis differs from `removeBlock` structure-resale credit. Economics are source-only.
+- **Resolved since prior audit:** 4 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 2 finding group(s): CH-01; CH-06.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

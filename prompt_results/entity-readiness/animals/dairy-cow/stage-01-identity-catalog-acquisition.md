@@ -23,3 +23,7 @@ Verified current: `dairy_cow` is a distinct 200000¢/head species (6–40 head),
 
 - DC-04 (Low): EPD fields are `_lb`-suffixed; brief wording is drift.
 - No resolved findings in this stage; genetics values are live.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 1 — Identity, catalog and acquisition (dairy cow, rerun3)** is **fully functional** against current source. Live symbols for this path include `buyLivestock`, `thiConceptionPenalty`, `gestationLossProbability`, `dairyDryOffDue`, `milkSettlementMultiplier`, `milkSccDiscountFactor`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

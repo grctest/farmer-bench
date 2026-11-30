@@ -19,3 +19,7 @@
 ## How to fix
 
 - Fix G-01 first, then assert the posted loss equals `openAirExposureLossBu(..., coverMultiplier, verminMultiplier)` in a nightly invariant (`G-01`).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: grainNightShrinkLoss (:376) posts once via market-system.ts:445; no change this pass.

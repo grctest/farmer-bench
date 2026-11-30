@@ -18,3 +18,7 @@ Question: does the cut start derive moisture from seeded weather rather than a c
 ## How to fix
 
 Source bands/sensitivity from `catalog/data/grain-handling.json`; widen tool validation to the compatible-stand set (or add crops to `FORAGE_CROPS`).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Cut moisture is weather-derived (dailyWeather); crop id coverage (Medium) and cover_mix band (Low) remain open.

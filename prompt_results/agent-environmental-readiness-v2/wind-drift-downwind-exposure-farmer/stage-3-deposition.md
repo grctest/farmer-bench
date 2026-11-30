@@ -17,3 +17,7 @@ A continuous deposition factor must decide how much product reaches the target v
 ## How to fix
 
 Use `fieldWeatherProfileForField(field).locationM` as the deposition source so drift and hail share the centroid.
+
+## Renewal (current source)
+
+Stage is functionally live but split: `driftDepositionFactor` (`weather.ts:1354-1384`) is continuous and applied at settlement (`crop-interventions.ts:294-321`), yet the deposition source at `:271` is `fieldLocationFromId` rather than the hail centroid (F3).

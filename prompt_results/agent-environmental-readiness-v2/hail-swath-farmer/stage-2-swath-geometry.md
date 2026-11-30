@@ -17,3 +17,7 @@ A hail day must produce a directional swath whose path depends on wind, not a un
 ## How to fix
 
 Make the audit seed reach hail via a scenario pack or published arming flow; assert an event with two centroids producing different damage.
+
+## Renewal (current source)
+
+Stage is functionally complete when active: `hailSwathIntensity` (`weather.ts:1287-1329`) and `hailSwathForDay` (`spatial/weather-field.ts:70-104`) produce a wind-oriented per-day band, and `arm_disaster_campaign(eventId:'hail')` is public (former H-01 resolved). Default-seed reachability remains a proof gap.

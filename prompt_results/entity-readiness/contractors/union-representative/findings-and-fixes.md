@@ -1,18 +1,14 @@
-# Findings and fixes — Union representative (paid specialist) (re-run 2026-11-28)
+# Findings and fixes — Union representative (paid specialist) (renewed analysis, 2026-11-30 current-source trace)
 
-**Verdict: Partially functional.** Both booking paths, fee, 1-day lag and payroll gate are live with idempotency fixed; advice never changes a wage/condition term, the letter routes around the registered tool, and legacy replies never expire.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+Verdict: **Partially functional**. Technical support: Closed schema, requestKey dedupe and standing reversal are live; `workforce.ts#MAX_SPEND_AUTHORITY_CENTS` is the bounded authority. Economic result: No profitability claim; advice never changes a wage or condition term.
 
-Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-| ID | Severity | Status | Finding |
-|---|---|---|---|
-| M-1 | Medium | OPEN | Advice gates payroll payment only; no wage or working-condition term changes |
-| M-2 | Medium | OPEN | Routed union_notice calls the engine directly, not the registered consult_union_rep tool |
-| L-1 | Low | OPEN | Legacy union-rep replies without expiry stamps stay fresh forever |
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`.
 
-## Findings in detail
+## Open findings
 
 ### M-1 — Advice gates payroll payment only; no wage or working-condition term changes (Medium, OPEN)
 
@@ -44,7 +40,8 @@ Severity: **Critical** (core-loop blocker, state corruption, harness crash or mo
 
 **Negative regression scenario.** A freshly resolved stamp-less reply stays fresh and allows payroll.
 
-## Now-fixed items (claimed gaps that no longer reproduce)
+
+## Resolved since the prior audit
 
 ### H-1 — `consult_union_rep` exported schema omitted every handler argument — FIXED — NOW-FIXED
 
@@ -57,3 +54,11 @@ This stale finding is no longer counted as an open gap; it is retained, separate
 **Evidence (source-verified).** `consultation.ts:345-355` dedups by requestKey and `:362-367` uses `>= 0`; the routed letter (`letters.ts:56-58`) and direct tool (`registry/consultation.ts:330,337`) both pass a requestKey, so one grievance books and charges once.
 
 This stale finding is no longer counted as an open gap; it is retained, separately labeled, so the re-run is auditable.
+
+- **Resolved:** H-1 — `consult_union_rep` exports a closed schema (brief/question/requestKey/letterId). Evidence: **source-verified**.
+- **Resolved:** H-2 — same-day duplicate booking deduped by `requestKey`. S-02 — `cancelConsultation` reverses standing. Evidence: **source-verified**.
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: Advice has no wage/condition effect and legacy replies never expire. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

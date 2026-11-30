@@ -14,3 +14,7 @@
 **Trace:** `TOOL_REGISTRY` → `bid_on_land_auction`/`request_rent_renegotiation` → `lease-engine.ts` → nightly `lending-night.ts` → ledger → `assertStateInvariants`. Missed notice is a real dated rollover with an actionable renegotiation tool, not a silent renewal.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `tools/registry/leases.ts#buy_land / #sell_land`, `parcel-transfers.ts#revaluedLandQuoteCents / #parcelMinimumDownPaymentCents`, `lease-engine.ts`. No dispatcher probe, live provider, `bun test` or full suite was run.

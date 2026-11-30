@@ -13,3 +13,7 @@
 ## How to fix
 
 Gate the alert on actual infestation/trend (e.g. `miteLevel > threshold` or `ApiaryObservation.miteDynamics.predictedThresholdDay` approaching) and use `varroaSeasonFactor` only to scale severity/wording, not as a standalone trigger.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Seasonal curve live, not a flat constant. Works. Governing symbols re-verified in `src/`: `normalizeCalibratedSpeciesId`, `DROUGHT_DEARTH_SEVERITY`. Leading caveat: [Medium] the mite alert still fires all summer at any load and the quality tool omits seasonality.

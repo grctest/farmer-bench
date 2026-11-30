@@ -1,6 +1,6 @@
-# Milltown Food Bank — agentic readiness (source-first re-audit)
+# Milltown Food Bank — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** Technical support: partial (donation loop is real and safety/replay-gated, but the cash/non-cash boundary is leaky). Economic viability: not verifiable from source alone (no dispatcher probe authorized).
+**Overall verdict: Partially functional.** Core gap now: Low — Low — (Low) — NAV prices neighbour standing but donated points are undisclosed.
 
 ## Recorded context
 
@@ -41,3 +41,22 @@
 ## Now-fixed items
 
 None of the prior food-bank findings was resolved by later source changes; all five above still reproduce. See `findings-and-fixes.md` and `verification.md` for exact symbols, evidence classes and regression scenarios.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — (Low) — NAV prices neighbour standing but donated points are undisclosed.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `NB-03` — Low — Low — (Low) — NAV prices neighbour standing but donated points are undisclosed
+
+Resolved since the prior audit:
+
+- `FB-01` — **Resolved:** `TRADE_COUNTERPARTY_KINDS` excludes `food_bank`/`coop` (`community.ts:93-96`); the allowlist is enforced at `tools/registry/community.ts:803-810`, so the food bank is donation-only
+- `FB-02` — **Resolved:** `FOOD_BANK_DAILY_INTAKE_CAP_UNITS` with `remainingUnits` at `tools/registry/community.ts:288-290,1431` and `FOOD_BANK_INTAKE_PHASES` at `:247`; cash intake is priced by `FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT` (`:105`)
+- `FB-03` — **Resolved:** explicit `actingAs` is required at `tools/registry/community.ts:234-244`, returning `NO_AUTHORITY` with `enablingTool: delegate_work_order`
+- `NB-01` — **Resolved:** `TRADE_COUNTERPARTY_KINDS = ['farm','beekeeper']` (`community.ts:93-96`) enforced at `tools/registry/community.ts:803-810`, returning `INVALID_COUNTERPARTY` with `validKinds`
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

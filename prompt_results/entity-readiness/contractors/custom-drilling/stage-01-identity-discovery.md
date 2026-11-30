@@ -43,3 +43,7 @@
 - `C-01` — get_machinery_status now publishes the full multi-week quote table.
 - `H-01` — hire_contractor now carries the externalLaborAllowed availability gate.
 - `C-04` — label and peak-week drift across engine, tool registry and design doc.
+
+## Renewal (current source, 2026-11-30)
+
+Renewed against current `src/farmbench` on 2026-11-30: this stage is **partially functional** in current source. Low documentation drift on the drill peak week; no High or Critical finding is open. Post-remediation context: Engine/tool labels resolved against `PEAK_WEEK` and `CONTRACTOR_SERVICES`. Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays`. Evidence class: **source-verified** (symbol existence and wiring read directly); no runtime provider or full suite was run. See `findings-and-fixes.md` for the ranked open/resolved set.

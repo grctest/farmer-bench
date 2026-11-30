@@ -26,3 +26,7 @@
 - **Ledger / NAV:** denied claim posts nothing.
 - **Source symbols:** `non-crop-insurance.ts#policyActive:156`, `#nonCropLapsedYear:188`, `#nonCropReEnrolledYear:207`; `registry/insurance.ts:786`, `:1102`.
 - **Evidence class:** source-verified.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `claimNoticeMet`, `noticedLossDay`, `underwriterInspection` (0 callers), `indemnityCentsFromPolicy`. Historical stage analysis above is retained.

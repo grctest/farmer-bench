@@ -25,3 +25,7 @@ Verified current: confinement cap (100 head) is enforced at purchase and by the 
 
 - SW-04 (Medium): no single pre-purchase manure-setback siting brief; setbacks live in environmental tools only.
 - Now-fixed: facilities resolvable and capped; welfare reads persisted state rather than a caller label.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 2 — Housing and siting (swine, rerun3)** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `canonicalSpeciesId`, `buyLivestock`, `SPECIES_RATIONS`, `BREEDING_WINDOWS`, `livestock-reportable.ts#orderStandstill`, `livestock-sale-gate.ts#livestockSaleGate`, `cullClassForHerd`, `buildObservation`, `runTick`, `assertStateInvariants`. Mostly functional: SW-02 documents alias collapse and SW-04 omits pre-purchase setback disclosure. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

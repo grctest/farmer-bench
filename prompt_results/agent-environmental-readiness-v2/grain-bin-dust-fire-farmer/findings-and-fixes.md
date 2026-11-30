@@ -1,35 +1,54 @@
-# Findings and fixes — grain-bin dust-fire farmer (current-source re-run)
+# Findings and fixes — grain-bin-dust-fire-farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Severity-ranked, source-first. Every mechanic was re-read from current source; nothing trusted from the prior folder. Evidence: **[source-verified]**, **[runtime-probed]** (fresh probe this pass), **[committed-artifact]**.
+Renewed against current `src/` on 2026-11-30; the existing result folder was read for historical leads only. Evidence labels: **source-verified** (direct current-source reads), **committed-artifact** (checked-in runner/lens/baseline config). No live model provider, no full test suite and no `bun test` were run this pass; source-verified and committed-artifact claims only. Prior runtime probes were not repeated.
 
-## Medium — no spontaneous Night dust-fire event [source-verified]
+## Still open (4)
 
-`bin-entry.ts#recordBinEntry` (`:270-358`) applies the 10% value / 2% bushel / `smoke_damaged` consequence only when a `bin_entry` is performed. A source-wide search finds `binDustFireRisk` only in bin entry, alerts and observation (`observe-alerts.ts:2280`, `observe-views.ts:1338`); no Night loop draws a dust-fire event. Hot humid grain alone raises scores and sale-grade risk but never burns at Night, so an agent that avoids entering a hot bin is never charged for the hazard.
-**Fix:** add a seeded Night dust-fire draw for lots with `risk > 60` using a dedicated stream and bounded loss share (mirror `forage.ts#advanceForageNight`), wired from the `labor-system.ts` Night passes.
+### Medium — No spontaneous Night dust-fire event [source-verified]
+recordBinEntry (bin-entry.ts:270-358) applies the 10% value / 2% bushel / smoke_damaged consequence only when the agent performs a bin_entry. binDustFireRisk (:143) appears in bin entry, alerts and observation only; no Night loop draws a dust-fire for hot humid grain. An agent that avoids entering a hot bin is never charged for the hazard.
 
-## Medium — mycotoxin onset doc/calibration mismatch [source-verified] [runtime-probed]
+**Fix:** Add a seeded Night dust-fire draw for lots with risk > BIN_DUST_FIRE_LOSS_THRESHOLD using a dedicated stream and a bounded loss share, wired from the shared labor-system.ts Night passes and mirroring forage.ts#advanceForageNight.
 
-`drying.ts:683` documents that a 20% moisture lot at 20 °C reaches the ≥50 sample-grade threshold within a 24–48 h window. Fresh probe: `mycotoxinRiskIndex(20,20,24)=28.8`, `(20,20,36)=43.2`, `(20,20,42)=50.4`, `(20,20,48)=57.6` with `MYCOTOXIN_RISK_COEFFICIENT = 0.02` (`:687`). Short hot spells spoil bushels without docking grade, contrary to the comment.
-**Fix:** correct the comment to the ~42 h crossing, or retune the coefficient with a matching golden/reference review.
+**Positive regression:** A hot humid lot left unentered overnight at seed 1 loses bushels/value at Night with a smoke_damaged mark; the agent sees the same risk score it was charged on.
 
-## Low — status view and settled entry can use different temperatures [source-verified]
+**Negative regression:** A cool dry lot never fires; a forged caller risk flag cannot trigger a loss; the ledger posts the loss exactly once per night.
 
-`binSafetyStatus` (`bin-entry.ts:220-266`) takes grain temperature/RH from caller arguments (`:222`, `:244`, `:252`), while `performBinEntry` (`:182-189`) prefers persisted `lot.grainTemperatureC`/`lot.grainHumidityPct` (`:187`). Displayed risk can differ from settled risk.
-**Fix:** share one persisted-lot air resolver between both functions.
+### Medium — Mycotoxin onset documentation/calibration mismatch [source-verified]
+drying.ts:683 documents that a 20% moisture lot at 20 C reaches the >=50 sample-grade threshold within 24-48 h, but the coefficient at :687 (MYCOTOXIN_RISK_COEFFICIENT=0.02) crosses 50 at roughly 42 h; short hot spells spoil bushels without docking grade.
 
-## Low — caller-controlled crusting flag [source-verified]
+**Fix:** Correct the comment to the ~42 h crossing, or retune MYCOTOXIN_RISK_COEFFICIENT with a matching golden/reference review.
 
-`resolveBinEntrySafety:91` reads `crustedGrain` from the caller. Oxygen, harness and observer are correctly state-derived with `ignoredArgs`, but crusting is a self-declaration that can suppress a safety denial.
-**Fix:** derive crusting from persisted wet-holding/storage state, or require a work-order confirmation.
+**Positive regression:** A 20/20 lot graded at the documented crossing matches the comment; a cool dry bin stays below threshold over the same window.
 
-## Non-findings (verified working)
+**Negative regression:** Lowering moisture or temperature delays the crossing monotonically; the grade gate still ignores any caller label.
 
-Risk score (`#binDustFireRisk`), hard entry gate with forged-argument rejection (`drying.ts#binEntryAllowed`, `bin-entry.ts#resolveBinEntrySafety`), recorded denials (`#performBinEntry`), real loss/settlement (`#recordBinEntry`), wet-bin spoilage and sample grading (`drying.ts#wetBinSpoilageBu`, `#effectiveGradeForLot` with live sale callers), and single discount authority (`grade-discounts.ts:43`) are all live. **[source-verified]**
+### Low — Status view and settled entry can use different temperatures [source-verified]
+binSafetyStatus (bin-entry.ts:220-266) takes grain temperature/RH from caller arguments, while performBinEntry (:182-189) prefers persisted lot.grainTemperatureC/grainHumidityPct. The displayed risk can differ from the settled risk; a prior runtime probe was not repeated this pass.
 
-## Previously reported, now resolved (still resolved this pass)
+**Fix:** Share one persisted-lot air resolver between binSafetyStatus and performBinEntry so display and settlement read identical state.
 
-- **Smoke damage grade can be overwritten — RESOLVED.** `crop-quality.ts#grainGradeAfterDrying:1837-1842` returns non-`high_moisture` grades unchanged; `aerateGrainLot` preserves the grade and `effectiveGradeForLot:803` reads `lot.grade` at sale. The ledger loss and the `smoke_damaged` mark persist together. **[source-verified]**
+**Positive regression:** Status risk equals the risk used at settlement for the same lot and day.
 
-## Fix order
+**Negative regression:** A forged caller temperature cannot lower a displayed or charged risk; a lot with no persisted air state uses one documented fallback in both paths.
 
-Night dust-fire event → mycotoxin calibration → temperature resolver → crusting flag.
+### Low — Caller-controlled crusting flag suppresses a denial [source-verified]
+resolveBinEntrySafety (bin-entry.ts:56, crustedGrain read at :91) accepts crusting from the caller while oxygen, harness and observer are state-derived with ignoredArgs. Crusting is a self-declaration that can suppress a hard safety denial.
+
+**Fix:** Derive crusting from persisted wet-holding/storage state in resolveBinEntrySafety, or require a work-order confirmation instead of a free-form argument.
+
+**Positive regression:** A wet, long-held lot is denied entry regardless of the caller's crusting argument.
+
+**Negative regression:** A dry, aerated lot is not spuriously denied; unknown/omitted crusting input defaults to the conservative state-derived value.
+
+## Resolved since the prior audit
+
+- **Smoke damage grade can be overwritten — RESOLVED.** crop-quality.ts#grainGradeAfterDrying (:1928) returns non-high_moisture grades unchanged; drying.ts#effectiveGradeForLot (:805) reads lot.grade at sale, so the smoke_damaged mark and the ledger loss persist together. **[source-verified]**
+
+## Evidence chain / working mechanics (not findings)
+
+- bin-entry.ts#binDustFireRisk (:143), #resolveBinEntrySafety (:56), #performBinEntry (:160-190), #recordBinEntry (:270-358, 10% value / 2% bushel / smoke_damaged) **[source-verified]**
+- BIN_DUST_FIRE_LOSS_THRESHOLD=60 (:128), BIN_DUST_FIRE_LOSS_SHARE=0.1 (:133) **[source-verified]**
+- drying.ts#mycotoxinRiskIndex (:751), #wetBinSpoilageBu (:202), #effectiveGradeForLot (:805), #binEntryAllowed (:1006), MAX_DRYING_AIR_TEMP_C=60 (:1036) **[source-verified]**
+- crop-quality.ts#grainGradeAfterDrying (:1928) and grade-discounts.ts:43 (smoke_damaged 0.35) **[source-verified]**
+- finance-system.ts#INVENTORY_CARRY_RATE_PER_DAY (:65); lender.ts#warehouseReceiptKey (:146) **[source-verified]**
+

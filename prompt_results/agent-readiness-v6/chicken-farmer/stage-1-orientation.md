@@ -19,3 +19,7 @@ The agent can discover the poultry seam, but no consolidated next-action list po
 ## How to fix
 
 Add `poultryNextActions[]` in `observe.ts#buildObservation` and a `get_poultry_health_status` withdrawal/standstill readout.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — CHK-03 remains open in current source. Current relevant symbols: `src/farmbench/engine/poultry.ts#poultryNextActions`, `src/farmbench/engine/poultry.ts#poultryFlockObservation`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Historical stage analysis above is retained; no runtime probe was run.

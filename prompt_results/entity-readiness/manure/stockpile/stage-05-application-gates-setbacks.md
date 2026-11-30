@@ -12,3 +12,7 @@
 **Trace:** spread → gates → soil nutrient state → ledger. Caller flags ignored in favour of state authority.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `manure-application.ts gates`, `agronomy.ts winter gate`. No dispatcher probe, live provider, `bun test` or full suite was run.

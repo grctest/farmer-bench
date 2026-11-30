@@ -1,6 +1,6 @@
-# Equipment operator (`operator`) — audit index (re-run 2026-11-28)
+# Equipment operator — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** Both prior engine-level operator defects remain fixed in current source (hire description, overtime on `assign_task`). The loop is source-verified present: default hireable role, machinery band resolution, validated hire terms, earned certs, spray/haul/specialty gates, daily hour cap with 1.5× overtime, fatigue exhaustion, injury/no-show/quit gates, Night settlement. Remaining findings are Low doc/citation drift; economics/durability were not runtime-probed.
+**Overall verdict: Partially functional.** Core gap now: Low — Low — Low — OPEN — stale wage-band numbers in prompt.
 
 - **Technical support:** source-verified present; no open engine defect.
 - **Economic result:** not established; wage/overtime/penalty paths source-traced, no fixed-seed run.
@@ -39,3 +39,21 @@ Seed `farmbench-audit-049-operator`; ruleset `standard`; farm hires operators as
 - `OPE-03` **(was Medium)** — `assign_task` passes `overtimeAllowed: workerHours > worker.shiftHours` and `OWNER_OPERATOR_BANDS.overtimeMultiplier` (`tools/registry/field-work.ts:826`), matching the Night path (`labor-system.ts:894-898`) and machinery-configure. **FIXED**; verified at source level only.
 
 See `findings-and-fixes.md` and `verification.md`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — Low — OPEN — stale wage-band numbers in prompt.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `OPE-01` — Low — Low — Low — OPEN — stale wage-band numbers in prompt
+- `OPE-04` — Low — Low — Low — OPEN — cold-start/calibration citation drift
+- `OPE-05` — Low — Low — Low — OPEN — private Night/injury helpers cited as public symbols
+
+Resolved since the prior audit:
+
+- OPE-02/OPE-03 (cert gate / overtime flag) — **Re-verified fixed:** `hire_worker` description requires earned certs and `assign_task` passes the real overtime flag/multiplier; cold-start/trafficability are shared pre-bind gates in `scheduler/machine-capability.ts`; `COLD_WEAR_MULTIPLIER`/`COLD_START_UPSET_PCT` (`machinery.ts`)
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

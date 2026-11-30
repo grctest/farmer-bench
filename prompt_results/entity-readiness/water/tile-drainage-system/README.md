@@ -1,4 +1,9 @@
 # Tile drainage system (`DEFAULT_TILE_SYSTEM`) — agentic-readiness audit
+## Renewal verdict (current source, 2026-11-30)
+
+**Overall: Partially functional.** Core gap: TD-03 — Medium: a missing or expired right at irrigation completion silently no-ops; TD-05 — Low: the projected advisory alias `yield.ts#waterStressFactor` and `timing-curves.ts#lodgi; TD-06 — Verdict-level: economic viability is not verifiable without an authorized fixed-seed dispa
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Verdicts
 

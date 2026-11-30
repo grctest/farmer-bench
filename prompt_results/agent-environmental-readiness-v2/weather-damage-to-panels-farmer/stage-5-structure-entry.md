@@ -19,3 +19,7 @@ Add `effectiveCapacityKw` and estimated kWh to the status row; resolve swath-loc
 ## Evidence
 
 [S] `src/farmbench/engine/diversified-enterprises.ts:559+,796-801`, `src/farmbench/tools/registry/diversification.ts:550-557`, `src/farmbench/engine/infrastructure-assets.ts:1043,1457`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works with gap (`F-05`)** against current source: stage 'Structure entry'. Governing symbols re-verified in `src/`: `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `fieldInfrastructureServiceFactor`. Leading caveat: [High] the hail swath reaches crops but not panels, and fire damage still bypasses the canonical resale write.

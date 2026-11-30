@@ -13,3 +13,7 @@ Run a tillage/residue-driven counterfactual at fixed slope, publish a profitable
 
 ## Evidence
 [A] committed-artifact, [S] source-verified. No provider invoked.
+
+## Renewal (current source)
+
+Stage is only partially functional: `lifecycle-drivers-environmental.ts:706-711` still defines the lens as `soilLens(FERTILE, DEPLETED, ['conserved','eroded'])`, so the published delta is a starting-soil proxy rather than a tillage/residue experiment (finding F1), and no profitable reference seed is published.

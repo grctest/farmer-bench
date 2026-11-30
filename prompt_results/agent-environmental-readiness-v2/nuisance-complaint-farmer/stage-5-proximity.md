@@ -17,3 +17,7 @@ Question: are complaints spatially and causally plausible?
 ## How to fix
 
 Use `nearestSensitiveNeighbour` for all six kinds, with the first neighbour as a fallback only when no neighbour is sensitive.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: nearestSensitiveNeighbour (:725) and wildlifeAlerts (:749) are live; first-neighbour targeting (Low) remains open.

@@ -17,3 +17,7 @@
 ## Complete trace
 
 Work-window suitability, trafficability, forecast frost, calibrated dry-down/shatter, moisture-coupled loss and operator skill are consumed at completion from persisted state. Overrides are explicit and priced; stale timing cannot silently complete. No source-verified finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`, `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`. Historical stage analysis above is retained; no runtime probe was run.

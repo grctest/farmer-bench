@@ -1,51 +1,28 @@
-# canola — Canola/rapeseed (spring type)
+# Canola (`canola`) — agentic readiness (renewed 2026-11-30)
 
-Individual-entity agentic-readiness audit, fully re-run against current `src/` and `lat.md/`.
+Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
 
-| Field | Value |
-|---|---|
-| Overall verdict | **Partially functional** |
-| Technical support | **Partially functional** |
-| Economic viability | **Not verifiable** |
-| Evidence | source-verified (direct reads); runtime not re-probed |
-| Current finding count | 4 |
-| Prompt | `prompts/plan-prompt/` (persona record below) |
+Renewed source-first analysis against the current `src/` tree (2026-11-30). Three prior canola findings are resolved in current source (correct optimal day, explicit Ky band, oilseed moisture bands). Only the runtime-proof Low item remains.
 
-## Stage documents
+## Verdict basis
 
-- [Stage 1 — Identity, catalog and discovery](stage-01-identity-catalog-discovery.md)
-- [Stage 2 — Site and soil: best and worst ground](stage-02-site-and-soil.md)
-- [Stage 3 — Nutrition: good and bad](stage-03-nutrition.md)
-- [Stage 4 — Weather and climate: good and bad](stage-04-weather-and-climate.md)
-- [Stage 5 — Management practices: best and worst](stage-05-management-practices.md)
-- [Stage 6 — Planting calendar: right, too early, too late](stage-06-planting-calendar.md)
-- [Stage 7 — Growth and monitoring](stage-07-growth-and-monitoring.md)
-- [Stage 8 — Harvest timing: right, too early, too late](stage-08-harvest-timing.md)
-- [Stage 9 — Harvest execution and quality grading](stage-09-harvest-execution-grading.md)
-- [Stage 10 — Sale economics by quality grade](stage-10-sale-economics.md)
-- [Stage 11 — Storage: ideal conditions, rot by condition, spoilage-to-price](stage-11-storage-spoilage-price.md)
-- [Stage 12 — Unsellable and failed output](stage-12-unsellable-failed-output.md)
-- [Stage 13 — Profit, invariants and repeatability](stage-13-profit-invariants-repeatability.md)
+| Dimension | Result | Basis |
+|---|---|---|
+| Technical support | Partially functional | Corrected slope, Ky band and oilseed grade handling are live; only runtime proof of hive ROI is absent. |
+| Economic viability | Not verifiable | No fixed-seed 365-day entity-season P&L was run; profitability cannot be inferred from a scripted reference or one seed. |
 
-## Consolidated results
+## Findings snapshot
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions, now-fixed items
-- [verification.md](verification.md) — seven gates, symbols opened, evidence-class ledger, what was not verified
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| F-CAN-04 | Low | Open (stage 10) | Pollination and pounds/bushel settlement not runtime-probed |
+| F-CAN-01 | — | **Resolved since prior audit** | Legacy optimal planting day preceded the catalog optimum — closed by `engine/timing-curves.ts#PLANTING_SLOPES.canola:84-90`. |
+| F-CAN-02 | — | **Resolved since prior audit** | No canola Ky drought overlay — closed by `engine/yield.ts#WATER_STRESS_KY.canola:197`. |
+| F-CAN-03 | — | **Resolved since prior audit** | Oilseed harvest moisture used the grain default — closed by `engine/crop-quality.ts#grainMoistureBandsForCrop:1812-1813,1840-1841`. |
+| Advisory legacy stress helper | — | **Resolved since prior audit** | Legacy helper assumed authoritative — closed by `engine/agronomy.ts#waterStressKyDiagnostics:166`. |
 
-## Top findings (current, source-verified)
+## Stage index
 
-- F-CAN-01 (High): optimalDay 67 (Mar 8) vs catalog Apr 1-15 midpoint
-- F-CAN-02 (Medium): legume exclusion live; no canola Ky overlay
-- F-CAN-03 (Medium): oilseed grade ceiling uses 15.5% grain default
+`stage-01-identity-catalog-discovery.md`, `stage-02-site-and-soil.md`, `stage-03-nutrition.md`, `stage-04-weather-and-climate.md`, `stage-05-management-practices.md`, `stage-06-planting-calendar.md`, `stage-07-growth-and-monitoring.md`, `stage-08-harvest-timing.md`, `stage-09-harvest-execution-grading.md`, `stage-10-sale-economics.md`, `stage-11-storage-spoilage-price.md`, `stage-12-unsellable-failed-output.md`, `stage-13-profit-invariants-repeatability.md`
 
-## Now-fixed items (previously reported, still resolved)
-
-- Earlier caller-controlled sale pricing is fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, markets.ts:612, logistics.ts:1627).
-- Proposed-order seed charging with no bound machine/operator is fixed: work orders bind or queue via `registry-work-order-activation.ts` and `isBoundWorkOrder` gates seed consumption.
-- The negative legume-credit claim is explicitly enforced (`crop-quality.ts:571-578`, `crop-nutrients.ts:104`), not a broad oilseed match.
-- The 0.65 stand fraction and 50 lb/bu oilseed profile are live (`crops/canola.json`, `grain-handling.json`).
-- `fs25_boosted` pollination has live callers (`bees.ts:500,516`, `crop-completion-harvest.ts:1004`).
-- `canola_oil` identity-preserved programme resolves to an approved SKU (`specialty-contracts.ts:851`).
-- `storage_sensitive` mirror now includes canola (`catalog/crops.ts:250-261`).
-
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+See `findings-and-fixes.md` and `verification.md` for the full source-verified trace.

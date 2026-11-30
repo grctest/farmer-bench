@@ -1,17 +1,36 @@
-# Agent environmental readiness — transplant-chill establishment farmer (v2 re-audit)
+# transplant-chill-establishment-farmer — agentic readiness audit (v2, renewed 2026-11-30)
 
-Persona: an agent running a fixed-seed (`--seed 1`) 365-day season whose only edge is nursery plugs moved outdoors into a chilly night, banking a reduced establishment bonus at hand-off. No live model provider was invoked; evidence comes from direct reads of current `src/`, `lat.md/`, `README.md` and a Node 26 type-stripping probe.
+## Verdict
 
-Evidence labels: **[source-verified]** = current-tree file/symbol read; **[runtime-probed]** = probe executed on current source; **[committed-artifact]** = checked-in reference/driver config. Items that no longer reproduce are removed from the open set and listed under "Now resolved" in `findings-and-fixes.md`.
+**Chill is priced at hand-off, the weather factor reaches the field stand, real hand-off tools exist and the establishment bonus reaches yield/NAV; the prior dead-seam suspicion stays resolved. Four gaps remain (1 High, 2 Medium, 1 Low): transplantWeatherFactor is regime-blind, observation exposes only counts, no paired counterfactual exists, and population is conflated with the bonus.**
 
-Overall verdict: **Mostly agent-ready.** The suspected dead seam is resolved: the chill factor is consumed at planting settlement and reaches yield/NAV. Remaining edges: the factor reads raw `dailyWeather` (regime-blind) while the rest of the season uses `weatherForRunDay`; the batch observation publishes only counts, not readiness dates/night temperature; and no fixed-seed counterfactual is registered for this lens.
+Evidence: **source-verified** (current `src/` / `lat.md` reads) and **committed-artifact** (checked-in runner/lens/baseline config). No live provider, no test suite and no runtime probe this pass; no files outside the assigned folder modified.
 
-## Stage index
+## Lens
 
-1. [Orientation](stage-1-orientation.md) — batch readiness, night temperature, planting window.
-2. [Weather factor](stage-2-weather-factor.md) — seeded night cold → establishment factor.
-3. [Hand-off](stage-3-hand-off.md) — one-batch consumption and persisted bonus.
-4. [Stage consequence](stage-4-stage-consequence.md) — bonus → stand quality → grade/yield.
-5. [Profit](stage-5-profit.md) — cold-night cash loss vs warm counterfactual.
+One narrow environmental lens: cold nights at transplanting cut the establishment bonus banked when a nursery plug is moved into the field
 
-[Findings and fixes](findings-and-fixes.md) — severity-ranked, with exact symbol-level fixes and resolved items.
+## Design docs read first
+
+`lat.md/crops.md#Tillage strategy and field plans` — transplanting and field plans. `lat.md/crops.md#Planting timing and weather losses` — cold checks and replant. `lat.md/weather.md#Daily weather` — night temperature. `lat.md/enterprise-economics.md#Ancillary income` — nursery batch value. root `README.md`.
+
+## Key source symbols (source-verified)
+
+- transplants.ts#transplantWeatherFactor (:206), #useTransplantBatch (:214), #TRANSPLANT_CROPS (:15)
+- crop-operations.ts#applyFieldOperationCompletion; crop-completion-harvest.ts yieldPotential path
+- water-operations.ts#frostHarvestGateForField (:681); phenology.ts#stageForStandGdd (:563); weather.ts#cropCoefficient
+- scoring.ts#computeNav
+
+## Stage documents
+
+1. [Orientation](stage-1-orientation.md) · 2. [Weather Factor](stage-2-weather-factor.md) · 3. [Hand Off](stage-3-hand-off.md) · 4. [Stage Consequence](stage-4-stage-consequence.md) · 5. [Profit](stage-5-profit.md)
+
+## Finding count: 4 (1 High, 2 Medium, 1 Low); 1 resolved since the prior audit
+
+1. **High** — transplantWeatherFactor is regime-blind.
+2. **Medium** — Observation exposes only counts.
+3. **Medium** — No paired counterfactual lens.
+4. **Low** — Population vs bonus conflated.
+- **Resolved:** Weather factor not applied to field stand / no hand-off tool / bonus not reaching yield.
+
+Full ranking, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).

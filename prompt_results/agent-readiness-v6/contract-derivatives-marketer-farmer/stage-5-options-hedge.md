@@ -17,3 +17,7 @@
 ## Complete trace
 
 Catalog contract/side/quantity/strike validation, premium and short margin are engine-derived; `settle_option` marks to `marketPrice` and ignores caller `underlyingPriceCents`/`exercise`. The prior money-mint path is fixed by three independent guards. The advertised physical-grain hedge constraint is still not enforced (`open_option` has no exposure check). Findings: **V35-01 FIXED**, **V35-02 (Medium)**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_ENABLING_TOOL`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS`. Historical stage analysis above is retained; no runtime probe was run.

@@ -79,3 +79,14 @@ Keep scope on the single `option position` instrument and its cash flows. Audit 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/finance/option-position/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/market-system.ts#futuresMaintenanceFloorCents` is the standing-aware margin authority shared with the option/market seam.
+- Changed files: `src/farmbench/engine/options.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/finance.ts`, `src/farmbench/engine/timing-curves.ts`, `src/farmbench/tools/registry/markets.ts`, `src/farmbench/tools/registry/quotes.ts`.
+- Resolved in audit: OP-02 — stored premium now includes the standing factor and agrees with the ledger at any standing; do not re-report it.
+- Verified present: catalog premium volatility/floor, engine-close-only settlement, caller mark/exercise ignored, Night auto-settlement and balanced ledger.
+- Remaining high-priority caveat: OP-01 `open_option` still accepts caller expiry/floor; OP-03 fractional quantity maps to a harness error.
+- Further caveats: OP-04 `floorPriceCentsPerUnit` dead on the position; OP-05 entity economics not evidenced.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

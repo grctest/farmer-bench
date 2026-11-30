@@ -1,6 +1,6 @@
 # Auto feeder — agentic readiness (source-first re-audit, rerun3 2026-11-28)
 
-**Overall verdict: Partially functional.** The asset is purchasable, scale-gated, powered and executes a real 2 kg/head inventory draw at Night; its `auto_feeder` rule is reachable. Four gaps remain: two doc/citation notes and two Medium execution gaps (`applied` over-reports no-ops, unbound feeder targets every herd). Economic viability **not verifiable** (no dispatcher probe authorized).
+**Overall verdict: Fully functional.** No finding remains in current source. The asset is scale-gated, rule-bound, powered, wears with real work and executes a 2 kg/head inventory draw; `applied` now tracks real work and an unbound feeder no longer targets every herd. Economic viability is not verifiable without a runtime probe.
 
 - **Technical support:** supported with the listed gaps (see `verification.md`).
 - **Economic viability:** not verifiable from source alone; no fixed-seed 365-day run was executed.
@@ -11,6 +11,10 @@
 - **Ruleset:** shipped catalog + automation profiles (`automation-profiles.ts`), calibration registry; no live model provider.
 - **Opening scenario:** empty farm → herd ≥40 head → buy/bind/service/power one feeder; 4 phases/day, 365-day horizon.
 - **Evidence classes:** **source-verified** by direct reads; **committed-artifact** only for dated prior output; **historical** for stale claims; no **runtime-probed** claims. No `bun test`/full check chain/live provider.
+
+## Renewal (current source, 2026-11-30)
+
+Verdict renewed against current source: **Fully functional**. No finding remains open; 6 previously reported finding(s) are resolved at source. See `findings-and-fixes.md` for the evidence chain.
 
 ## Stage index
 
@@ -29,14 +33,10 @@
 | 11 Failure modes and recovery | `stage-11-failure-modes-and-recovery.md` | Mostly functional |
 | 12 Profit, invariants, repeatability | `stage-12-profit-invariants-and-repeatability.md` | Partially functional |
 
-## Current findings (4)
+Stage verdicts in the table above are historical; the renewal section and each stage's `## Renewal (current source)` paragraph carry current status (2026-11-30).
 
-AF-01 (Low) profile symbols live in a leaf module (doc citation); AF-02 (Medium) "test-only callers" claim refuted (doc correction); AF-03 (Medium) `applied` flag counts no-op notes as applied; AF-04 (Medium) an unbound feeder targets every herd.
 
-## Now-fixed / recent source change
+## Current finding status (renewed)
 
-- `boundAssetIdsForRules` (`automation-assets.ts`) now gates the asset loop: an unbound asset records `no_enabled_rule` instead of executing. This **partially mitigates but does not resolve AF-04** — a feeder asset with no `linkedId` bound by a rule without a `herdId` still calls `scopedHerds(state, undefined)` and draws feed from every herd.
-- `NO_OP_EFFECT_CODES` (`automation.ts`) includes security/generator no-op codes; `executeAutomationAsset` computes correct `didWork`, but `applied` still uses `notes.length > 0` — AF-03 remains current.
-- `auto_feeder` is a member of `AUTOMATION_RULE_KINDS` (`state/advanced-systems-state.ts`), so `set_automation` can bind it (no gap).
+No finding remains open in current source. 6 previously reported finding(s) are resolved. Exact closing symbols are in `findings-and-fixes.md`; source reads are in `verification.md`.
 
-See `findings-and-fixes.md` and `verification.md`. No claim is `runtime-probed`.

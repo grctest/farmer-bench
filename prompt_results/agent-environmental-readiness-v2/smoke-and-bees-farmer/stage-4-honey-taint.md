@@ -13,3 +13,7 @@ No open finding on the mechanic itself. F40-02/F40-03 (stage 1) are perception g
 ## How to fix
 
 Apply the stage-1 read fixes; no taint-mechanic fix needed.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Taint accumulates and downgrades grade. Works. Governing symbols re-verified in `src/`: `driftExposureForPlacement`, `DROUGHT_DEARTH_SEVERITY`, `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`. Leading caveat: [Medium] `get_apiary_quality` still omits `smokeTaintPct` and honey uses a separate grade label from grain.

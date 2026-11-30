@@ -15,3 +15,7 @@ The blackout mechanic is real and shared: `bloomBonusForField` (`apiary-quality.
 ## How to fix
 
 Add `manage_field action=mow_bloom` that stamps `lastForageCutYearIndex`/`lastForageCutDay` for any field with a standing `BLOOM_CROPS` crop (and posts the nectar consequence notice), or have `terminate`/`mulch` work-order completion write the stamp. Pair with the F2 observation field so the agent can see the cut and its expiry day.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Blackout mechanic live, but not reachable for a blooming cash crop. Governing symbols re-verified in `src/`: `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`, `stageForStandGdd`. Leading caveat: [Medium] mowing a blooming cash crop cannot stamp the nectar blackout and the calendar uses flat 30-day months.

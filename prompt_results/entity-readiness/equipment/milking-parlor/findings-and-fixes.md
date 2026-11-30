@@ -1,24 +1,29 @@
-# Findings and fixes — Milking parlor (6-stall) (`milking_parlor`)
+# Findings and fixes — Milking parlor (6-stall) (`milking_parlor`) (renewed analysis, 2026-11-30 current-source trace)
 
-Re-audited against current `src/farmbench/**` (2026-11-28). Active findings are **source-verified**. Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. **runtime-probed: none.** Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead/misleading/exploitable/major compliance gap; Medium = partial mechanic/hidden state/friction; Low = localized drift.
+All claims are **source-verified** against current `src/`; labels: **source-verified** (direct reads), **committed-artifact** (prior pack/CHANGELOG), **runtime-probed** (none), **historical** (prior audit text). Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. No live model provider, `bun test`, or full suite was run.
 
-| ID | Severity | Finding | Evidence class |
-|---|---|---|---|
-| auction-fee | Low | 7,500¢ fee charged on failed settlement, not relisting | source-verified |
+## Open findings
 
-Counts: Critical 0 · High 0 · Medium 0 · Low 1 (1 active).
+### MK-02 [Medium] no consolidated parlour-crew observation
 
-## auction-fee — Low
+**Status:** open (renewed, 2026-11-30).
 
-**Evidence (source-verified).** Prompts say relist charges 7,500¢; `machinery-auction.ts:221-270` posts `AUCTION_RELIST_COST_CENTS` in `settle_machine_auction`'s `reserve_not_met` branch; `relist_machine_auction` posts nothing and returns `relistFeeCents:0`. Current `lat.md/machinery-labor.md` documents this. Economics unchanged; no money minted.
-**Fix:** prefer correcting prompt wording; if authoritative, move the posting into relist with a `feeAlreadyPaid` guard.
-**Positive regression:** failed auction debits 7,500¢ once; relist 0. **Negative:** successful auction posts no fee.
+**Evidence (source-verified):** src/farmbench/engine/observe.ts#buildObservation / src/farmbench/engine/dairy-operations.ts.
 
-## Resolved since prior audit
+**Exact fix:** Publish a consolidated parlour crew/liner/vacuum/tank observation in buildObservation.
 
-- **parlor-cow RESOLVED (was High):** `tools/livestock/registry-livestock.ts:952-969` sets `milkedCowIds = explicitIds ?? (cleanIds.length > 0 ? cleanIds : undefined)` where `cleanIds` filters by `checkAnimalSaleAllowed`; the prior "defaults to one cow and clears sale blocks on the whole herd" claim no longer reproduces. A per-cow withdrawal gate (`saleGateForHerd`, `:1323-1331`) blocks explicitly selected treated cows, and the success write (`saleBlocked:false`) applies only to IDs in `milkedCowIds` (`:1550-1567`), leaving other cows' holds intact.
-- **dairy-obs RESOLVED:** `tools/registry/machinery.ts:760-771` publishes `parlorStalls`, `parlorSessionCows`, `linerHours`, `vacuumKpa`, `milkCapacityL`, `milkUsedL` and `bulkTankUsedL`; prior hidden-state claim no longer reproduces at the status surface.
-- **No-calibration-seam claim RESOLVED:** `calibration.ts#CALIBRATION_KINDS:45` includes `milking_parlor` (180 d at `:93`); overdue vacuum/liner drift raises SCC by 120 (`registry-livestock.ts:1333`) with a `CALIBRATION_STATUS` notice.
-- **odom-drift RESOLVED:** `lat.md/machinery-labor.md` matches `machinery-system.ts:525,1501`.
+**Positive regression scenario:** The status tool discloses crew, liner, vacuum and tank together.
 
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: none.**
+**Negative regression scenario:** No caller label can fabricate a crew state.
+
+## Resolved since the prior audit
+
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED.** Closed by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED.** Closed by `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`.
+- **"invariants only at effect/tick boundaries": RESOLVED.** Closed by `src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`.
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED.** Closed by `src/farmbench/engine/machinery-system.ts#applyMachineOdometer`.
+- **parlor-cow, dairy-obs, no-calibration-seam, odom-drift: RESOLVED.** Closed by `src/farmbench/tools/registry/machinery.ts#checkAnimalSaleAllowed filter; dairy status map; CALIBRATION_KINDS; src/farmbench/engine/machinery-system.ts#applyMachineOdometer`.
+
+## Finding count
+
+Open: Critical 0 / High 0 / Medium 1 / Low 0 (1 total). Resolved: 5.

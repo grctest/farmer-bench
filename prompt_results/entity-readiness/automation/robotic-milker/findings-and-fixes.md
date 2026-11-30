@@ -1,37 +1,24 @@
-# Findings and fixes — robotic milker (rerun3 re-audit 2026-11-28)
+# Findings and fixes — robotic milker (`set_milking`) (renewed analysis, 2026-11-30 current-source trace)
 
-Every current finding is **source-verified** by direct read; no runtime probe. Severity per prompt §6. Now-fixed item at end.
+Every claim below is **source-verified** by direct reads of current `src/`; no runtime provider, dispatcher probe or full test suite was run. Severity per prompt §6; each remaining finding has an exact file/symbol fix and positive/negative regression scenarios.
 
-## RM-02 — Effect is stamp-only, not milk production (Medium)
+## Still open in current source
 
-`autoMilking` (`automation-effects.ts:215-247`) sets `missedMilkings:0`, `lastMilkDay`, `lastMilkYear` and emits `AUTOMATION_MILKING_DONE` stating it creates no milk lot; the gated collect path (`dairy-operations.ts#milkAndBlock`) remains the milk authority. The stamp is consumed by `advanceHerdForTick`, so it is consequential but indirect.
-- **Fix:** document the seam explicitly in the brief and status tool; do not claim the 18,000,000¢ asset produces saleable milk directly.
-- **Positive:** Night stamp clears missed sessions, collect yields graded milk. **Negative:** no collect → no milk lot or cash despite an executed rule.
+## RM-02 — MEDIUM — Effect is a stamp, not a milk-production change
 
-## RM-03 — `applied` flag counts no-op notes as applied (Medium)
+**Finding.** `automation-effects.ts#autoMilking:237-268` sets `missedMilkings:0`, `lastMilkDay`/`lastMilkYear` and emits `AUTOMATION_MILKING_DONE` stating it creates no milk lot; the gated `dairy-operations.ts#milkAndBlock` collect path remains the milk authority. The stamp is consumed by `advanceHerdForTick`, so it is consequential but indirect.
 
-`runNightAutomations` sets `applied: outcome.notes.length > 0` (`automation.ts:579`, `:623`); `executeAutomationAsset` already computes correct `didWork` (`:134-137`, `NO_OP_EFFECT_CODES` at `:54-60`).
-- **Fix:** propagate `didWork` into the execution log.
-- **Positive:** milker with a dairy herd → applied true and stamp changed. **Negative:** no dairy herd → applied false, no wear.
+**Fix.** Document the seam explicitly in the brief and status tool; do not claim the 18,000,000¢ asset produces saleable milk directly.
 
-## RM-04 — Profile symbol owner (Low)
+**Positive regression.** A Night stamp clears missed sessions and a later collect yields graded milk. **Negative regression.** No collect → no milk lot or cash despite an executed rule.
 
-`AUTOMATION_ASSET_KINDS`/`PROFILES` are defined in `engine/automation-profiles.ts` and re-exported by `automation-assets.ts`. All values match the brief (18,000,000¢ capital, 900,000¢/yr, 6 kW, 4 h saved, 1.5 h required, min scale 40, `ruleKind='set_milking'`, `targetSpeciesIds=['dairy_cow']`).
-- **Fix:** cite the leaf owner.
-- **Positive/negative:** editing leaf numbers changes purchase/load/status together; no stale mirror.
+## Resolved since the prior audit
 
-## RM-05 — "Test-only callers" claim refuted (Medium)
+- **RM-01 (formerly High, no `set_milking` rule authority) — RESOLVED:** `state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS` admits `set_milking`; `set_automation` validates it and `runNightAutomations:522-530` routes it to the robotic-milker asset.
+- **RM-03 (`applied` counts no-ops) — RESOLVED:** `automation.ts:624,668` now uses `applied: outcome.didWork`.
+- **RM-04 / RM-05 (doc citations) — RESOLVED:** `automation-profiles.ts` owns the profile; asset helpers have live callers in `operations.ts#get_automation_status` and `observe-views.ts`.
+- **A-F1/A-F2/A-F3 — RESOLVED:** `generatedKwh` schema entry, `service_automation` enabling tool and live `sellAutomationAsset` handler are all current.
 
-`automationServiceObservation`/`automationAssetConditionAlerts` have live callers in `tools/registry/operations.ts#get_automation_status` and `engine/observe-views.ts`; `lowGeneratorReserveAlert` in `get_power_status` and `observe-views.ts`. Doc correction only.
-- **Positive:** status tools show due-service alerts. **Negative:** no phantom test-only count.
+## Verified as current (not findings)
 
-## Now-fixed / resolved (not current defect)
-
-- **RM-01 (formerly High) — RESOLVED.** `AUTOMATION_RULE_KINDS` includes `'set_milking'` (`state/advanced-systems-state.ts:376`); `set_automation` validates against it (`operations.ts`); `runNightAutomations` routes `set_milking` to the robotic-milker asset (`automation.ts:522-530`, `:586-587`). The prior "advertised but unreachable" claim is **historical/committed-artifact**. Evidence: **source-verified** current read; no runtime probe.
-- `NO_OP_EFFECT_CODES` (`automation.ts:54-60`) gained security/generator no-op codes; `didWork` is correct but `applied` is unchanged, so RM-03 is still current.
-
-## Verified as current
-
-- Purchase gates, dairy-head scale filter, 6 kW power gate, condition wear/service and Night rule execution are live at source.
-- `assetForRule(state,'set_milking',herdId)` also serves as a dairy-parlor capacity lookup (`scheduler/capacity.ts`), as the brief notes.
-- `milkAndBlock` owns `blockReason`; there is no standalone `saleBlockedReason` helper.
+Purchase gates, dairy-head scale filter, 6 kW power gate, condition wear/service, Night rule execution and the dairy-parlor capacity use of `assetForRule` are live at source.

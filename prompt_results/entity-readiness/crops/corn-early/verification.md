@@ -37,3 +37,22 @@ Source-first re-audit of the single `corn_early` crop. Design intent from non-te
 ## Runtime and economics
 
 No dispatcher probe was authorized or run. All magnitudes are state-derived; a fixed-seed 365-day `corn_early` season compared against full-season corn (including frost-escape value and the −4% premium) is required to establish economic viability, which remains **Not verifiable**.
+
+## Renewal verification
+
+Renewed 2026-11-30 by source reads only. Exact source reads used:
+
+- `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics:166 / #etWaterQualityCounterfactual:179 (callers observe-alerts.ts:1087, observe-views.ts:1950, observability.ts:868)`
+- `src/farmbench/engine/weather.ts#dailyWeather:331 / #weatherYearFor:1478 / #CROP_COEFFICIENT_STAGE_BANDS:1499 / #cropCoefficient:1508`
+- `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS:134 / #stageForStandGdd:563 / #solarGddModifier:1061`
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:206-289`
+- `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES:37-163 / #FINAL_PLANTING_DAYS:952-961 / #MULCH_BONUS_CROPS:1087-1095 / #CONTRACT_DISCOUNTED_CROPS:1012-1037`
+- `src/farmbench/engine/yield.ts#waterStressFactor:89 / #WATER_STRESS_KY:190-214 / #waterStressCropIdFor:217 / #continuousCornYieldFactor:336`
+- `src/farmbench/engine/crop-quality.ts#grainMoistureBandsForCrop:1812-1813 (now admits oilseed) / #rotationQualityCreditEligibleSuccessor:607`
+- `src/farmbench/engine/agronomy.ts#fieldPestSuppression:509 / beneficials.ts#cropRelevantBeneficialSuppression:320 / #beneficialSuppression:345`
+- `src/farmbench/engine/observe-alerts.ts:1087,2224 / tools/registry/observability.ts:636-665,868 / tools/registry/field-work.ts:755-774,1440-1514`
+- `src/farmbench/catalog/data/crops/corn_early.json:1-104`
+- `src/farmbench/engine/timing-curves.ts:37-49,190-208,952-961`
+- `src/farmbench/engine/calibrated-finance.ts:134,148`
+
+No live model provider, full test suite, or `bun test` run was performed; runtime behaviour is **not re-probed**. Committed artifacts are dated evidence, not proof that today's source behaves identically.

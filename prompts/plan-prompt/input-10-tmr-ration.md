@@ -61,3 +61,14 @@ Keep scope focused on this one input product and the herd it feeds. Do not audit
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/input/tmr-ration/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId` is the current species-identity authority for ration paths.
+- Changed files: `src/farmbench/engine/livestock-ration.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-tick.ts`.
+- Resolved in audit: live component authority — `evaluateRation` is fed the persisted wagon-mix list; completeness scales gain/milk volume; 7-day switch penalty is stamp-based.
+- Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
+F-01 incomplete ration is priced rather than hard-refused; F-02 label-only TMR counts as complete; F-03 milk fat/protein advisory-only; F-04 economics not evidenced.
+- Remaining caveat: - Verified present: catalog price authority, unique feed lot id, at-most-once lot consumption, missing-component observation and invariant coverage.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

@@ -28,3 +28,7 @@ Verdict: **Partially functional**. All evidence **source-verified** against curr
 `manure-management.ts#manureManagementStatus`, `#MMP_RECORD_RETENTION_YEARS`; `manure-storage.ts#mmpCadenceView`; `compliance.ts#sweepMmpDeadlines`; `observe-alerts.ts#NOTICE_TOOL_BY_CODE`.
 
 Persona/evidence: seed `audit-batch-044`, ruleset `standard`, standard opening, 365-day horizon + replay (analytical). **runtime-probed: none**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Partially functional — M-11 hardcoded 5-year retention**. Current authority/authorities: `manure-management.ts#mmpCadenceStatus`, `manureManagementStatus`, `MMP_RECORD_RETENTION_YEARS`. No dispatcher probe, live provider, `bun test` or full suite was run.

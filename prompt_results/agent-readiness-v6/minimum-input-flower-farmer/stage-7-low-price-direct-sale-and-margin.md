@@ -16,3 +16,7 @@ Caller-price rejection, standing, capacity, and a cull outlet are all live at th
 **Trace:** `sell_direct` → standing + capacity + grade gates → `settledLotPriceCents` ignores caller price → `consumeInventoryQuantity` once → ledger cash/receivable → NAV. Negative paths (wrong unit, bad standing, cull into florist_direct) reject non-destructively with specific codes.
 
 **Verdict: supported (AUD-03 and MI-06 resolved; no open finding).** Margin comparison not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `applyFlowerHarvestCompletion`, `NO_COOLER_TEMPERATURE_C`, `advanceFlowerQuality`, `flower_cull`, `buyerStandingBlock`. Historical stage analysis above is retained.

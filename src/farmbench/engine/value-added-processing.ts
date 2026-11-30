@@ -30,6 +30,10 @@ import type {
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
 
+export type FinishedGoodSaleBlockWithSpoilage =
+  | FinishedGoodSaleBlock
+  | 'EXPIRED_PRODUCT';
+
 // @lat: [[crop-operations#Value-added processing]]
 /** Pounds per kilogram, used when a raw lot is booked for a kg-denominated line. */
 export const LB_PER_KG = 2.2046226218;
@@ -424,11 +428,12 @@ export function finishedGoodSaleGate(
   state: FarmState,
   lot: InventoryLotState,
   clock: SimClock,
-): FinishedGoodSaleBlock {
+): FinishedGoodSaleBlockWithSpoilage {
   if (!lot.productId.startsWith('processed_')) return null;
   const batch = state.extendedSystems?.valueAdded?.batches.find(
     (entry) => entry.outputLotId === lot.id,
   );
+  if (batch?.spoiled === true) return 'EXPIRED_PRODUCT';
   if (batch?.sourceLotId === undefined || !traceabilityComplete(lot)) {
     return 'TRACEABILITY_INCOMPLETE';
   }

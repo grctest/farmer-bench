@@ -12,3 +12,7 @@
 **Trace:** buyer id → canonical key → `bookedDeliveryBu` → `SLOT_FULL` gate → delivery work order `productId` (`:689`). Bookings cannot be split across aliases.
 
 **Findings:** none.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `tools/registry/logistics.ts#canonicalDeliveryDest`. No dispatcher probe, live provider, `bun test` or full suite was run.

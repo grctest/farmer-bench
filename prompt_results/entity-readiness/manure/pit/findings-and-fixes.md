@@ -1,8 +1,8 @@
-# Findings and fixes — manure pit (`pit`)
+# Findings and fixes — manure pit (`pit`) (renewed analysis, 2026-11-30 current-source trace)
 
-Ranking: Critical 0, High 0, Medium 1, Low 2. Source-only; every finding **source-verified**; none runtime-probed. No source, test, catalog, config or `lat.md/` file modified.
+Renewed against current `src/` only (2026-11-30). Open findings are **source-verified**; prior packs are **historical/committed-artifact**. No runtime provider, dispatcher probe, `bun test` or full suite was run. 3 finding(s) remain open; every previously-open finding now closed by current source is listed under **Resolved since the prior audit** with its exact closing symbol.
 
-## Open findings
+## Open findings (still present in current source)
 
 ### M-04 — No field-scout read of facility fill/days-to-full [Medium]
 
@@ -28,13 +28,14 @@ Ranking: Critical 0, High 0, Medium 1, Low 2. Source-only; every finding **sourc
 - **Positive regression scenario:** An agent queries `manage_manure action:status` for pit state rather than a nonexistent profile band.
 - **Negative regression scenario:** A caller-supplied nutrient value is ignored by `apply_manure`; state-derived soil nutrients only are used.
 
-## Now-fixed items (dated findings resolved by current source)
+## Resolved since the prior audit
 
-- **FIXED — Night path live, guardrail helpers live.** `advanceManureStorageNight` imported/called at `finance-system.ts:53,147`; `manureStorageSafe` live at `manure-storage.ts:1061` and `tools/registry/manure.ts:595`; `manureReconciliation` live at `manure-storage.ts:511,630,1076` (**source-verified**).
-- **FIXED — Single generation authority; dual-estimator claim resolved.** `advanceManureStorageNight` fills from `herdManureKg` delta (`:510-511,614-620`); status labels `dailyGenerationKg` as `calibrated_per_head` and `nightFillKg` as `herd_pool_delta` (`manure-storage.ts:76-84`), so the two figures cannot be mistaken (**source-verified**).
-- **FIXED — Facility condition decays.** `finance/household-night.ts:40-52` subtracts `MANURE_FACILITY_MONTHLY_WEAR_PCT` nightly from `manureStorage.facilities[].conditionPct` (**source-verified**).
-- **FIXED — MMP filing invariant.** `state/manure-invariants.ts#assertManureManagementPlanState` checks `animalUnitCapacity > 500` and that `facilityInstanceIds` is an array but no longer requires it to be non-empty (`:190-215`) (**source-verified**).
-- **FIXED — Construction-review notice enabling tool.** `observe-alerts.ts:2310-2311` maps both review codes to `file_report` (**source-verified**).
-- **FIXED — Setbacks and winter gates.** `manure-application.ts#manureSetbackCheck`/`#manureWinterSpreadAssessment` are live through `applyFinishedCompost` and `applySoilAmendment` (**source-verified**).
+- **Night generation path live.** Closed by `src/farmbench/engine/finance-system.ts`; manure generation posts at Night.
+- **Guardrail helpers live.** Closed by `waste-system.ts#manureStorageSafe + manure-storage.ts#manureReconciliation`; called by advanceManureStorageNight, daysToFull, manureAlerts, status and apply_manure.
+- **Single generation authority with labelled estimators.** Closed by `manure-management.ts generation writers`; one authority, labelled estimators.
+- **Facility condition decays.** Closed by `finance/household-night.ts MANURE_FACILITY_MONTHLY_WEAR_PCT + structuresWearNight`; conditionPct decays and NAV prices condition.
+- **MMP filing invariant relaxed.** Closed by `manure-invariants.ts Array.isArray check`; storage-driven filings no longer trip the invariant.
+- **Construction-review notice maps to file_report.** Closed by `observe-alerts.ts#noticeEnablingTool`; the enabling tool resolves for both review codes.
+- **Setbacks / winter gates live.** Closed by `manure-application.ts / agronomy.ts gates`; application setback and winter gates are consumed.
 
-No runtime path was probed; no dispatcher success is claimed.
+No source, test, catalog, config, prompt or `lat.md/` file was modified during this renewal.

@@ -76,3 +76,14 @@ Keep scope on the single `crop protection SKUs` input and the state it changes. 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/inputs/crop-protection/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays`/`#carryoverPlantBackMet` and `src/farmbench/engine/community.ts#SPRAY_DRIFT_RISK_TOLERANCE` are live certification/drift authorities.
+- Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/sprayer-hygiene.ts`, `src/farmbench/engine/certifications.ts`.
+- Resolved in audit: `applySpray` premise was stale — live handlers are `applySprayWorkOrder`, `createSprayWorkOrder` and `resistanceFactorAfterSpray` (single-sourced).
+- Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
+F-02 strict/label mode is opt-in — `standard` prices pollinator and high-wind exposure instead of hard-blocking; F-03 no SKU-attributable economics.
+- Remaining caveat: - Verified present: spray residues survive settlement; max-rate is hard-blocked in every mode via `LABEL_RATE_EXCEEDED`; real inventory debit and invariant coverage.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

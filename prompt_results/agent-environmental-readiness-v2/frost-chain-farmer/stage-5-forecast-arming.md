@@ -16,3 +16,7 @@ The agent must be able to arm protection ahead of a cold night, and the night ad
 ## How to fix
 
 Accept `targetDay`/`forecastMinC`, arm for the next night, and resolve against the target night's weather; publish `armedForDay` in observation.
+
+## Renewal (current source)
+
+Stage is fully functional: `armFrostProtection` accepts `targetDay`/`forecastMinC` (`water-operations.ts:286-320`) and `advanceWaterOpsNight` resolves due arms against the target night with bounded cost and guarded survival. Former C-02 (no forecast lead time) is resolved.

@@ -50,8 +50,8 @@ Walk every stage and decide whether the described reality is actually present, r
 
 Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool`, then trace handler to engine mutation to scheduler/Night to observation to ledger/scoring to invariants. Search for callers of every named helper. Specifically verify:
 
-- `src/farmbench/engine/specialty-contracts.ts#isApprovedSeedSku`, `src/farmbench/engine/specialty-contracts.ts#seedSkuGateMet`, `src/farmbench/engine/specialty-contracts.ts#IP_ISOLATION_REQUIRED_M`, `src/farmbench/engine/specialty-contracts.ts#REFUGE_REQUIRED_PCT` — that the SKU and purity gates are live.
-- `src/farmbench/engine/specialty-contracts.ts#SAVED_TRAIT_SEED_FINE_CENTS`, `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` — that the fine and relicensing action are reachable.
+- `src/farmbench/engine/agronomy.ts#isApprovedSeedSku`, `src/farmbench/engine/agronomy.ts#seedSkuGateMet`, `src/farmbench/engine/agronomy.ts#IP_ISOLATION_REQUIRED_M`, `src/farmbench/engine/agronomy.ts#REFUGE_REQUIRED_PCT` — that the SKU and purity gates are live.
+- `src/farmbench/engine/agronomy.ts#SAVED_TRAIT_SEED_FINE_CENTS`, `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` — that the fine and relicensing action are reachable.
 
 ## 5. Scope guardrails
 
@@ -60,3 +60,12 @@ Keep scope focused on agentic farming operations and system functionality — th
 ## 6. Deliverables
 
 Write results to `prompt_results/agent-readiness-v6/seed-production-farmer/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash, or money mint), High (advertised capability dead, materially misleading, economically exploitable, or major compliance gap), Medium (partial mechanic, hidden state, or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration, or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/relevant symbols: `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/specialty-contracts.ts#seedSkuGateMet`.
+Changed files: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry-work-order-activation.ts`.
+Resolved since audit: No prior finding is resolved (SP-01/02/03 all still reproduce); all prompt-cited symbols (`isApprovedSeedSku`, `seedSkuGateMet`, `IP_ISOLATION_REQUIRED_M`, `REFUGE_REQUIRED_PCT`, `SAVED_TRAIT_SEED_FINE_CENTS`, `plantingBlocked`, `relicense_seed`) resolve in current source.
+Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
+Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
+Still open: (Medium) SP-01 - activation trusts caller saved-seed flags and `postStewardshipFine` has no per-lot idempotency, so one lot can be fined twice; SP-03 `seedSkuGateMet` fails open with no programme id.

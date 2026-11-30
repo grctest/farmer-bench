@@ -10,3 +10,7 @@
 | Lamb 180¢ literal / "grade A" wording | **doc drift** | SH-07 (`CULL_PRODUCT_BY_SPECIES.sheep`, caller grade ignored `markets.ts:1284-1287`) |
 
 Higher-grade clip/lamb earns more in source. No runtime probe.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 8 — Products and quality grading** is **mostly functional** against current source. Live symbols for this path include `parseAnimalCatalog`, `buyLivestock`, `SPECIES_RATIONS`, `evaluateRation`, `observe-alerts.ts` copper domain alert, `BREEDING_WINDOWS`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `assertStateInvariants`. Mostly functional: SH-05/SH-06/SH-07 are documentation and terminology drift only. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

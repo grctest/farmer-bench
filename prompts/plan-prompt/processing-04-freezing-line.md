@@ -77,3 +77,13 @@ Keep scope on the single `freezing` line and its lots. Audit crops, labour, bins
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/processing/freezing-line/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`, `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS`.
+Changed files: `src/farmbench/engine/value-added-processing.ts`, `src/farmbench/engine/postharvest.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/drying.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/infrastructure-assets.ts`.
+Resolved in current source (do not re-report as open):
+- CF1-CF5 are resolved: repeat build refuses `ALREADY_INSTALLED`, the lien gate keys the resolved lot id, repeat source lineage is refused, status publishes profiles, and spoilage posts one cash-neutral ledger entry.
+- PH-02/PH-04 drift is resolved: `postharvestProduceGrade` and `harvestGradeForCrop` derive grade from lot/crop state rather than a caller price argument.
+- `VALUE_ADDED_PENDING_EXPIRY_DAYS` now drives the pending-spoilage alert in `observe-alerts.ts`.
+Remaining caveat: the `packaged` shelf-life bonus is still unreachable from its tool (VF4) and economics were not runtime-probed.

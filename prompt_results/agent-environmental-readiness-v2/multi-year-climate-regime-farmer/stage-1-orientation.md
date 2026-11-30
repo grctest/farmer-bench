@@ -18,3 +18,7 @@
 ## How to fix
 
 - Rewrite the description to "Reports the active catalog-backed regime, bounded history and catalog definition; year zero is already regime-labelled."
+
+## Renewal (current source)
+
+Stage is functional: `get_climate` reads `state.climate.regime` and the catalog definition, and `buildObservation` publishes `regimeId`. The only residual is the stale year-zero description (F4); `weatherYearFor` is now climate-aware but uncalled (F1).

@@ -36,3 +36,7 @@ Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (ye
 ## Limits
 
 Source reasoning establishes the horizon impossibility and the wiring of the fixed seams; it cannot prove a dispatcher path succeeds, a premium actually posts, or the persona is profitable. **Economic verdict: Not verifiable.**
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded`, `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`; changed files `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/engine/scheduler/index.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

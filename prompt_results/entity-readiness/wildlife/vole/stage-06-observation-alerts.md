@@ -40,3 +40,7 @@ WLD-vole-06 (Low). Resolved: WLD-vole-08. See `findings-and-fixes.md`.
 - Positive: fresh high vole observation → alert naming `install_wildlife_control`, and `file_complaint` at ≥0.55.
 - Negative: 31-day-old observation → `stale: true`, null pressure, no alert; 13th scout → `RECORD_CAP_EXCEEDED`.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `agronomy.ts`, `application-constraints.ts`, `community.ts`, `emergency-response.ts`, `events.ts`, `observe-alerts.ts`. Open finding(s) carried here: `WLD-vole-06`. No runtime provider or full suite was run.

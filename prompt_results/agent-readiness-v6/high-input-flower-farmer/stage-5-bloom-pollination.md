@@ -16,3 +16,7 @@ Flower crops now have explicit hive-density/sensitivity mappings, so rented bloo
 **Trace:** siting → hive placement → `canonicalPollinationFactor` (`agronomy-field-weather.ts:8`) at flowering tick and at harvest → `phenology.ts` quality accumulator → grade/yield → observation. A spray inside bloom sets `bloomSprayHiveRisk` true for sensitive flower crops; `contractBloomSpray` derives breach from persisted work orders, not caller labels.
 
 **Verdict: supported (HI-05 resolved; no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: HI-05 resolved — placed hives change flower yield/quality. Current symbols: `CROP_POLLINATION`, `requiredHivesPerAcre`, `canonicalPollinationFactor`, `bloomSprayHiveRisk`, `contractBloomSpray`. Historical stage analysis above is retained.

@@ -61,3 +61,14 @@ Keep scope focused on this one land enterprise and the systems that make it work
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/land/conservation-easement/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical, High, Medium or Low with an exact file/symbol fix and a proposed positive and negative regression scenario per finding. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/soil.ts#coverFractionForField` and `#nitrateLeachingKgHa` are current conservation-effect authorities.
+- Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/tools/registry/water.ts`, `src/farmbench/tools/registry/observability.ts`, `src/farmbench/tools/registry/leases.ts`.
+- Resolved in audit: formerly dead land-rights/crop-share/lease helpers now have production callers; lease notice/renewal/renegotiation is live; field and auction reads publish soil class and parcel features; capital gain is a bounded revaluation; financed purchase enforces the LTV minimum down payment; zoned stands reach NAV and quality.
+- Resolved/verified present: `LAND_ENTERPRISES.conservation_easement` pricing and duty day, duplicate/acre guards, unique id, one ledger posting, clawback, expiry freeing the field and NAV bucket in `src/farmbench/engine/scoring.ts#computeNav`.
+- Verified present: `src/farmbench/engine/events.ts` calls the land-enterprise night sweep; no receipt/NAV double count.
+- Remaining caveat: No High finding remained in this audit; confirm no fixed-seed parcel-attributable margin is claimed as entity economics.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

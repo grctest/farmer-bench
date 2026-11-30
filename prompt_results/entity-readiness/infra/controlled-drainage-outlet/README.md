@@ -1,4 +1,9 @@
 # Entity readiness audit — controlled drainage outlet
+## Renewal verdict (current source, 2026-11-30)
+
+**Overall: Partially functional.** Core gap: F-D2 — F-D2 [Medium] economic viability not established
+
+Renewed 2026-11-30 by direct `src/farmbench/` reads only; no runtime provider, dispatcher probe, `bun test` or full suite was run. The stage index below is unchanged.
 
 ## Overall verdict
 

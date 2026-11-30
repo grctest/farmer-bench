@@ -19,3 +19,7 @@ A fixed-seed 365-day year should cost yield or safety when work windows are igno
 ## How to fix
 
 - Gate outdoor orders, then derive the counterfactual from paired runs that differ only in window compliance and assert the cost.
+
+## Renewal (current source)
+
+Stage is only partially functional: `lifecycle-drivers-environmental.ts:788-793` still registers a `cropLens(..., 160, 70, ...)` fixed-yield pair rather than a gated-vs-ignored run, and outdoor/crew orders bypass the gate (F1), so an agent can ignore smoke for non-spray work with no penalty.

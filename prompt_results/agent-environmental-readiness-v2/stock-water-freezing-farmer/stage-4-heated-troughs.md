@@ -27,3 +27,7 @@ See M3.
 ## Evidence
 
 All `[source-verified]`.
+
+## Renewal (current source)
+
+Stage is partial: `installTroughHeater` (`water-operations.ts:397-429`) is a real paid mutation and `effectiveWaterHeated` (`livestock-husbandry.ts:685-695`) unifies readers, but the wrapper's second write and `foundation.ts:315`'s raw read can still drift (F3).

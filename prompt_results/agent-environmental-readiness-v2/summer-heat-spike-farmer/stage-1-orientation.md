@@ -11,3 +11,7 @@ The climate readout does not disclose the spike probability or uplift band befor
 ## Verdict
 
 **Partial.** The agent can see a regime and a skill-limited forecast, but the probabilistic spike is invisible to the plain public forecast and its parameters are unpublished. See H-F1.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Climate readout does not publish spike probability/band (Medium). Open lens-level caveats: Medium Spike probability/band unpublished; plain forecast cannot see the spike (see findings-and-fixes.md).

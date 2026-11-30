@@ -19,3 +19,7 @@
 - **Evidence:** source-verified; runtime not probed.
 
 See I-F1/I-F2 in `findings-and-fixes.md`.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 4 — Night execution and the advisory trap (`irrigation_controller`)** is **mostly functional** against current source. Live symbols for this path include `runNightAutomations`, `assetForRule`, `boundAssetIdsForRules`, `executeAutomationAsset`, `automation-effects.ts#autoIrrigationTuning`, `AUTO_IRRIGATION_UNIFORMITY_GAIN`, `sellAutomationAsset`, `get_power_status`, `assertStateInvariants`. Fully functional now: the timer branch executes the bound controller, closing I-F1/I-F2. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

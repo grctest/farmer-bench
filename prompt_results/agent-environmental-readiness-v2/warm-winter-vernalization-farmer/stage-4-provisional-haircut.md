@@ -31,3 +31,7 @@ None.
 ## Evidence
 
 [source-verified] + [runtime-probed].
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: CALIBRATED_PLANTING_WINDOWS (:326) haircut reaches yield via crop-completion.ts.

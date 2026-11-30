@@ -16,3 +16,7 @@
 Tending routes through live label/REI and field-weather gates; `stageForGdd` drives the stand to `flowering` and `dailyQualityProduct` folds stress into quality, while `yield.ts` applies flower-specific flowering water sensitivity to bunch yield. The dedicated flowering-heat gate is dead for flowers: `floweringHeatGroup` (`crop-zones.ts:1343-1377`) returns `undefined` for both flower ids, so hot bloom lowers grade/price only through generic sensitivity weights, not the calibrated flowering-heat rule (AUD-02, Medium).
 
 Finding link: [AUD-02](../findings-and-fixes.md#aud-02--medium--flowering-heat-rule-has-no-flower-branch).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: AUD-02 open — `floweringHeatGroup` has no flower branch. Current symbols: `FLOWER_CROP_IDS`, `applyFlowerHarvestCompletion`, `flowerCoolingGate`, `buyerStandingBlock`, `flower_cull`, `harvestGradeForCrop`. Historical stage analysis above is retained.

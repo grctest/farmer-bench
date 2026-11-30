@@ -1,71 +1,39 @@
-# Findings and fixes — Sorghum (millet) (`sorghum`)
+# Findings and fixes — Sorghum (`sorghum`) (renewed analysis, 2026-11-30 current-source trace)
 
-Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
+Evidence classes: **source-verified** = direct read of a current `src/` symbol; **source-derived** = arithmetic/control-flow consequence of source, not executed; **committed-artifact** = dated repository file, not runtime proof; **historical** = prior-audit pointer only; **runtime-probed** = fixed-seed dispatcher probe (none were run). No runtime success is claimed.
 
-Evidence classes: **source-verified** = direct read of a current `src/` symbol; **committed-artifact** = dated repository artifact; **runtime-probed** = fixed-seed dispatcher probe (none were run); **historical** = prior-audit claim. All claims below are **source-verified** unless otherwise labelled.
+## Remaining findings (current source)
 
-Current finding count: **3** (resolved findings are listed separately and are not counted).
+### F-SOR-02 — US No.1 grade unreachable at the 56 lb/bu sorghum band (Medium)
 
-## Ranked findings (current)
+**Evidence (source-verified).** `harvest.ts#harvestGrade:188` hardcodes US No.1 at `testWeight >= 58` while the sorghum grain profile is 56 lb/bu and `crop-quality.ts#grainTestWeightBand` returns that band.
 
-### F-SOR-02 — Medium: US No.1 grade unreachable at the 56 lb/bu sorghum band
+**Exact fix.** Give the low-test-weight band its own top-grade ladder or normalise the realised test weight.
 
-**Status**: Current. **Evidence class**: source-verified.
+**Positive regression scenario.** A high-quality sorghum lot at 56 lb/bu reaches its top published grade.
 
-**Evidence**: `harvest.ts#harvestGrade:188` hardcodes US No.1 at `testWeight >= 58`; the sorghum grain profile is 56-56 lb/bu and `crop-quality.ts#grainTestWeightBand:1782-1827` returns that band.
+**Negative regression scenario.** A light lot below the crop floor is still docked.
 
-**Fix**: Give the low-test-weight band its own top-grade ladder or normalise the realised test weight to the crop band in `crop-quality.ts#grainTestWeightBand` / `harvest.ts#harvestGrade`.
+### F-SOR-03 — Jul 5 planting to maturity before frost not runtime-probed (Low)
 
-**Positive regression scenario**: A high-quality sorghum lot at 56 lb/bu reaches its top published grade.
+**Evidence (source-verified).** `timing-curves.ts#FINAL_PLANTING_DAYS.sorghum:931` (170), 1,300 GDD and an Oct 31 harvest close are source-verified; no fixed-seed dispatcher probe was run.
 
-**Negative regression scenario**: A light lot below the crop floor is still docked.
+**Exact fix.** Run an authorised fixed-seed playthrough and assert the maturity/binding outcome.
 
-### F-SOR-03 — Low: Jul 5 planting to maturity before frost not runtime-probed
+**Positive regression scenario.** A Jul 5 planting reaches mature within the horizon.
 
-**Status**: Current. **Evidence class**: source-verified.
+**Negative regression scenario.** A post-day-170 planting voids coverage and misses maturity.
 
-**Evidence**: `FINAL_PLANTING_DAYS.sorghum=170` (`timing-curves.ts:910`), 1,300 GDD at a 10 C base (`sorghum.json`), harvest window closes Oct 31; no fixed-seed dispatcher probe was run.
+## Resolved since the prior audit
 
-**Fix**: Run an authorised fixed-seed playthrough and assert the stated unit/binding/regrade outcome.
+- **F-SOR-01 — Prompt premise 'no WATER_STRESS_KY entry' was stale** — closed by `engine/yield.ts#WATER_STRESS_KY.sorghum:202`. Explicit `{overall: 0.65}` band with `waterStressCropIdFor:217` mapping replaces the fallback.
+- **F-SOR-04 / advisory legacy stress helper — Legacy helper assumed authoritative** — closed by `engine/agronomy.ts#waterStressKyDiagnostics:166`. Live in observation/view/tool paths.
 
-**Positive regression scenario**: A Jul 5 planting reaches mature within the horizon.
+## Re-verified as functional (no open finding)
 
-**Negative regression scenario**: A post-day-170 planting voids coverage and misses maturity.
+- Caller-controlled sale pricing stays fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (sell-spot:563, market-channels:944, markets-specialty:1300, logistics:1629, markets:632, engine/markets:767). **source-verified**.
+- Proposed work orders bind or queue before seed consumption (`registry-work-order-activation.ts`, `isBoundWorkOrder`). **source-verified**.
+- `timing-curves.ts#MULCH_BONUS_CROPS` (1087-1095) is consumed at harvest (`crop-completion.ts`). **source-verified**.
+- `tick.ts#runTick` → `state/invariants.ts#assertStateInvariants` and `scoreFarmRun` persist lots/receivables/NAV across ticks and the year boundary. **source-verified**.
 
-### F-SOR-04 — Low: Advertised stress helpers are advisory without production callers
-
-**Status**: Current. **Evidence class**: source-verified.
-
-**Evidence**: `yield.ts#waterStressFactor:89` has no caller; `timing-curves.ts#lodgingLossFactor:694` is called only by `validity/metamorphic.ts:120`. The live ET-Ky path is `etDeficitYieldFactor` (`yield.ts:293-309`).
-
-**Fix**: Wire the named helper into the live path or mark it deprecated in the public schema/docs; do not count it as a settlement mechanic.
-
-**Positive regression scenario**: Response is identical whether the helper is called or not.
-
-**Negative regression scenario**: Removing the helper does not change settlement.
-
-## Now-fixed / resolved (no longer reproduce)
-
-### F-SOR-01 — High: Prompt premise 'no WATER_STRESS_KY entry / generic fallback' is stale
-
-**Status**: Resolved. **Evidence class**: source-verified.
-
-**Evidence**: `yield.ts#WATER_STRESS_KY.sorghum={overall:0.65}` (`:197-200`) with a comment explaining it replaces the emergent fallback; `waterStressCropIdFor('sorghum')->'sorghum'` (`:224`) and `waterStressStageFor` returns `overall` for every stage (`:263`). The hedge is shallower than corn's 1.3/1.5.
-
-**Fix**: None required; keep the explicit band.
-
-**Positive regression scenario**: A dry-site ET deficit cuts sorghum yield through Ky=0.65, less than corn's.
-
-**Negative regression scenario**: An unmapped crop still falls back safely without a harsh default.
-
-
-## Now-fixed items (verified against current source)
-
-- F-SOR-01 resolved: explicit shallow Ky (`yield.ts:197-200`) replaces the missing-entry premise.
-- Earlier caller-controlled sale pricing is fixed: every outlet calls `market-sale-paths.ts#settledLotPriceCents` (market-channels.ts:933, markets-tool-sell-spot.ts:522, markets-specialty.ts:1299, markets.ts:612, logistics.ts:1627).
-- Proposed-order seed charging with no bound machine/operator is fixed: work orders bind or queue via `registry-work-order-activation.ts` and `isBoundWorkOrder` gates seed consumption.
-- The prompt's `MULCH_BONUS_CROPS` caution is resolved: the set is in `timing-curves.ts:1066-1075` and consumed at `crop-completion.ts:834`.
-- Sorghum grain-handling profile (56 lb/bu, 13-14% ideal, 13-13.5% safe, 18% severe) is present and clamped in `grainTestWeightBand`.
-- `ip_sorghum` resolves to an approved SKU (`specialty-contracts.ts:757`).
-
-Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). Seeds 1-3 are referenced only via the committed baseline artifact and are not proof of entity profitability. No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.
+Persona record: ruleset `standard`; opening scenario `createRun` / `scripted_farm_year`; horizon 365 days / 1,460 ticks (winter wheat needs a 730-day horizon for its `year_offset=1` harvest). No fixed-seed dispatcher probe, `bun test`, check chain, or live model provider was run; runtime is **not re-probed**.

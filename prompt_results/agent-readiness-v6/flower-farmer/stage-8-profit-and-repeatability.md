@@ -16,3 +16,7 @@
 Seed/plug cost, per-cut hand labour, cooler cost, one-time spoilage and bunch revenue reconcile through the ledger and dual-basis NAV; `growingCropValueCents` multiplies repeat-cut stands by remaining cuts, and invariants protect lot/cut state across ticks and year boundaries. A second planting-to-sale cycle is structurally reachable. The only structural gap is FF-05 (Low): flower lots are valued in the generic `inventory` bucket with no separately reportable flower NAV line. No fixed-seed flower cycle was executed, so economic viability is **not verifiable**; `README.md:3` figures are whole-farm evidence, not a persona margin.
 
 Finding link: [FF-05](../findings-and-fixes.md#ff-05--low--no-separate-flower-nav-bucket).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: FF-05 open — flower lots valued in generic `inventory`, no separate NAV line. Current symbols: `FLOWER_CROP_IDS`, `applyFlowerHarvestCompletion`, `flowerCoolingGate`, `buyerStandingBlock`, `flower_cull`, `harvestGradeForCrop`. Historical stage analysis above is retained.

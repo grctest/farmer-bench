@@ -18,3 +18,7 @@ Question: does the agent see bin moisture, temperature, dust-fire score and spoi
 ## How to fix
 
 Resolve air conditions once from the persisted lot in both `binSafetyStatus` and `performBinEntry`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: binSafetyStatus (:220-266) publishes risk/grade/moisture, but the status/settled air split (Low) remains open.

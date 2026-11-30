@@ -19,3 +19,7 @@
 - **Settled/durable:** no health persisted; invariants cannot constrain it.
 - **Repeatable/economical:** second cycle repeats bonus-only effect; lost-batch risk unpriced (F102-01).
 - **Finding link:** F102-01.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: F102-01 open — no persisted health field; weather factor only scales a ≤2.5% bonus. Current symbols: `createPlantingWorkOrder`, `transplantWeatherFactor`, `TransplantBatchState` (no health field), `transplantAlerts`. Historical stage analysis above is retained.

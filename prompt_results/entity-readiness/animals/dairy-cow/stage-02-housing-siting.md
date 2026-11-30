@@ -23,3 +23,7 @@ Verified current: 40-head cap enforced at purchase and tick; tank temperature/st
 
 - DC-05 (Medium): no single pre-purchase bulk-tank/stall brief.
 - Now-fixed: full tank dump is a real loss event, not a cosmetic notice.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 2 — Housing and siting (dairy cow, rerun3)** is **mostly functional** against current source. Live symbols for this path include `buyLivestock`, `thiConceptionPenalty`, `gestationLossProbability`, `dairyDryOffDue`, `milkSettlementMultiplier`, `milkSccDiscountFactor`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. Mostly functional: DC-05 leaves no pre-purchase bulk-tank/stall brief. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

@@ -1,27 +1,31 @@
-# Extension bulletin advice — agentic readiness (re-run 3)
+# Audit index — Extension bulletin advice (renewed 2026-11-30)
 
-Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
+**Overall verdict: Partially functional.** Technical support: adviceRequestKeys, advanceAdviceNight and deliveredSignals are live with a 0.15 band floor. Economic result: No profitability claim; the free read moves price only inside the 100 bps cap.
 
-Source-first re-audit of the single `extension_bulletin` free advice source against current `src/` and `lat.md/`. All claimed gaps were re-derived; none were resolved by later source changes. No fixed-seed dispatcher probe was run and no runtime success is claimed.
+**Core gap:** EB-01/EB-02/EB-03 (100 bps price-signal cap, owner-hour charge, unverifiable economics) remain Medium.
 
-## Verdict basis
+**Renewal note.** Source-only renewal on 2026-11-30 against current `src/farmbench`. Evidence labels: **source-verified** (direct current-source read), **committed-artifact** (prior dated report), **runtime-probed** (none), **historical** (superseded). No live provider, full suite or `bun test` was run.
 
-| Dimension | Result | Basis |
-|---|---|---|
-| Technical support | Partially functional | Zero-fee access, 0.25 owner-hours, 3-day lag, seeded bounded noisy advice, persistence and observation are live; but the only decision-usable effect is a price signal capped at 100 bps and delayed three days. |
-| Economic viability | Not verifiable | No fixed-seed NAV A/B net of owner-hours and lag was run. |
+## Renewal (current source, 2026-11-30)
 
-## Findings snapshot
+Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`.
 
-| ID | Severity | Status | Summary |
-|---|---|---|---|
-| EB-01 | Medium | Open (stages 2, 4) | Free `price` advice can move a spot quote only inside the 100 bps cap. |
-| EB-02 | Medium | Open (stage 2) | Zero cash fee is real but 0.25 owner-hours and the 3-day lag are charged. |
-| EB-03 | Medium | Open (stage 8) | Economic value of a noisy free read is not verifiable from source. |
-| EB-04 | Low | Open (stage 3) | Accuracy/bias and 0.15 band floor come from a fixed table, not caller input. |
+Verdict after renewal: **Partially functional**. Core-gap summary: EB-01/EB-02/EB-03 (100 bps price-signal cap, owner-hour charge, unverifiable economics) remain Medium.
 
-## Stage index
+## Stages
 
-`stage-01-identity-profile.md`, `stage-02-zero-fee-real-cost.md`, `stage-03-advice-error-band.md`, `stage-04-lag-decision-value.md`, `stage-05-conflict-disclosure.md`, `stage-06-observation-persistence.md`, `stage-07-failure-recovery.md`, `stage-08-profit-invariants-repeatability.md`.
+- [Stage 1: Identity and published profile](stage-01-identity-profile.md)
+- [Stage 2: Zero-fee access and real cost](stage-02-zero-fee-real-cost.md)
+- [Stage 3: Advice generation and error band](stage-03-advice-error-band.md)
+- [Stage 4: Lag and decision value](stage-04-lag-decision-value.md)
+- [Stage 5: Conflict and disclosure](stage-05-conflict-disclosure.md)
+- [Stage 6: Observation and persistence](stage-06-observation-persistence.md)
+- [Stage 7: Failure modes and recovery](stage-07-failure-recovery.md)
+- [Stage 8: Profit, invariants and repeatability](stage-08-profit-invariants-repeatability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-See `findings-and-fixes.md` and `verification.md` for full evidence.
+## Findings and verification
+
+- [Ranked open findings, resolved items and regression scenarios](findings-and-fixes.md)
+- [Source-read verification record](verification.md)

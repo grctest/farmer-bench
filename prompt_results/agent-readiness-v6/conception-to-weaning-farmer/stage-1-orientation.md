@@ -15,3 +15,8 @@
 `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → the livestock reads unlock only after ownership and disclose species, age, condition, health, feed/water cover, breeding status, gestation day, calving risk and neonatal state. Cohort/individual paging under `realism_v1` does not hide sale or withdrawal blocks because `buildObservation` and `noticeEnablingTool` carry them. No state mutation at this stage.
 
 Finding link: none (stage 1 has no open finding).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Fully functional by source** — no still-open finding in `findings-and-fixes.md` maps to this stage. Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
+Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/observe-views.ts`. Historical stage analysis above is retained; no runtime probe was run.

@@ -1,19 +1,31 @@
-# Findings and fixes — Adaptive strategy-switching farmer (re-run)
+# Findings and fixes — adaptive strategy switching farmer (renewed analysis, 2026-11-30 current-source trace)
 
-**Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28). The prior table (`265dcc16`, re-run `b22a8a34`) was re-verified symbol-by-symbol; **the open gap still reproduces**. Regression scenarios are **proposed, not executed**. Evidence **source-verified** unless labelled otherwise.
+Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
 
-| ID | Severity | Stage | Grounded finding (current source) | Exact current source path / symbol | Evidence | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|---|
-| F15-02 | Medium | 5 | `retire_enterprise target=livestock` returns OK after `state.livestock = []` (`diversification.ts:641-653`) without settling herd-linked inventory lots, work orders, contracts or cash. The apiary branch (654-674) marks contracts `settled` with `fulfilledColonies: 0` and posts no booking-fee settlement, unlike the live no-delivery settlement path in `bees.ts`. | `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries:621-674`; comparable settlement `src/farmbench/engine/bees.ts` (`settlementKind`) | source-verified | Route livestock retirement through liquidation of remaining `productUnits`/inventory lots and cancellation of herd work orders/contracts with ledger postings; settle apiary contracts through the existing booking-fee `settlementKind` instead of a bare status write. | Retire a flock holding a wool lot and active herd-work session; assert inventory, work orders, contracts and cash settle once with no orphaned seam. | Retire the same enterprise twice; assert `NOT_FOUND` on the second call with no duplicate posting or residual NAV. |
+## Still open in current source
 
-## Re-statused prior findings
+### F15-02 — Medium — `retire_enterprise target=livestock` returns OK after `state
 
-- **F15-01 — FIXED (re-verified).** `advanceSpeciesChoresNight` is imported and called from `src/farmbench/engine/labor-system.ts:76,701`, so a mid-season livestock/poultry pivot gets its missed-chore Night pass.
-- **F15-03 — FIXED (re-verified).** Active events are filtered by tick in observations and emitted as alerts with `expiresAtTick`.
-- **F15-02 — STILL OPEN (source-verified).** `diversification.ts:641-674` still clears records without settlement; `diversification.ts` changed only cosmetically since the prior audit.
+**Finding (source-verified).** `retire_enterprise target=livestock` returns OK after `state.livestock = []` (`diversification.ts:641-653`) without settling herd-linked inventory lots, work orders, contracts or cash. The apiary branch (654-674) marks contracts `settled` with `fulfilledColonies: 0` and posts no booking-fee settlement, unlike the live no-delivery settlement path in `bees.ts`.
 
-## Now-fixed items (resolved since earlier audits, re-verified current)
+**Fix.** Route livestock retirement through liquidation of remaining `productUnits`/inventory lots and cancellation of herd work orders/contracts with ledger postings; settle apiary contracts through the existing booking-fee `settlementKind` instead of a bare status write.
 
-- F15-01, F15-03 — fixed and re-verified. **source-verified.**
-- Opportunity-slice rotation (`selectObservedOpportunities` persona-critical slot + relevance) — re-verified current. **source-verified.**
-- No previously-open finding was resolved by commits after the prior audit. **source-verified.**
+**Positive regression scenario (proposed).** Retire a flock holding a wool lot and active herd-work session; assert inventory, work orders, contracts and cash settle once with no orphaned seam.
+
+**Negative regression scenario (proposed).** Retire the same enterprise twice; assert `NOT_FOUND` on the second call with no duplicate posting or residual NAV.
+
+## Resolved since the prior audit
+
+- **F15-01 resolved** — `advanceSpeciesChoresNight` is called from `engine/labor-system.ts`, so a mid-season pivot gets its Night pass.
+
+- **F15-03 resolved** — active events are filtered by tick and emitted as alerts with `expiresAtTick`.
+
+- **Opportunity-slice persona-critical slot and relevance re-verified** in current source.
+
+## Verified working (no finding; source-verified)
+
+Current relevant symbols re-opened in `src/`: `src/farmbench/engine/systems.ts#createStandardSystems`, `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions`, `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`. Changed files: `src/farmbench/engine/systems.ts`, `src/farmbench/engine/scheduler/carry-over.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/engine/observe.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+
+## Evidence limits
+
+All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.

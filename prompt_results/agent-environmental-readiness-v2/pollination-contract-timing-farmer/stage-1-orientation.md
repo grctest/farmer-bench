@@ -13,3 +13,7 @@
 ## How to fix
 
 Add `bloomOverlapDays` and `deliveryBasis` to the `apiaryQuality` row from the matching `ApiaryPollinationContract` (the same lookup used in `projectApiaryBlocks`).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Offers/contracts/field bloom visible; settlement basis absent from quality tool. Governing symbols re-verified in `src/`: `stageForStandGdd`, `normalizeCalibratedSpeciesId`, `driftExposureForPlacement`. Leading caveat: [Medium] contract acceptance relocates hives for free and offer IDs embed mutable GDD-derived days.

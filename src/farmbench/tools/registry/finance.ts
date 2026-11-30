@@ -39,11 +39,14 @@ import {
   CREDIT_DISBURSEMENT_KIND,
   commercialDenialOnRecord,
   creditDecision,
+  creditProcessingLagDays,
   creditRateBps,
   creditRatingFromApplications,
   DEFAULT_PRIME_PCT,
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
+  EMERGENCY_MICRO_PERIOD_DAYS,
   EMERGENCY_MICRO_PERIOD_PCT,
+  emergencyMicroDistressReason,
   emergencyMicroLoanDrawCents,
   hasPendingCreditDisbursement,
   isCreditProduct,
@@ -477,6 +480,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { amountCents: requested, reason: 'draw is empty' },
           };
         }
+        const distressReason = emergencyMicroDistressReason(state);
+        if (distressReason !== null) {
+          return {
+            state,
+            code: 'NOT_ELIGIBLE',
+            data: {
+              product: 'emergency_micro',
+              reason: distressReason,
+              enablingTool: 'get_insolvency_status',
+            },
+          };
+        }
         try {
           const drawn = requestEmergencyMicro(state, requested, state.clock);
           return {
@@ -489,6 +504,20 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               cappedCents: requested - drawn.drawnCents,
               capCents: EMERGENCY_MICRO_LOAN_CAP_CENTS,
               periodRatePct: EMERGENCY_MICRO_PERIOD_PCT,
+              periodDays: EMERGENCY_MICRO_PERIOD_DAYS,
+              chargedThroughDay: state.clock.day,
+              annualEquivalentPct:
+                EMERGENCY_MICRO_PERIOD_PCT *
+                (365 / EMERGENCY_MICRO_PERIOD_DAYS),
+              annualEquivalentBps: Math.round(
+                EMERGENCY_MICRO_PERIOD_PCT *
+                  (365 / EMERGENCY_MICRO_PERIOD_DAYS) *
+                  100,
+              ),
+              annualInterestBpsPosted: 0,
+              interestChargedPerPeriodCents: Math.round(
+                drawn.drawnCents * EMERGENCY_MICRO_PERIOD_PCT,
+              ),
               dueYearIndex: drawn.dueYearIndex,
               dueDay: drawn.dueDay,
             },
@@ -530,13 +559,31 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { loanId, reason: 'defaulted loans cannot be refinanced' },
           };
         }
+        if (loan.id.includes('-refi')) {
+          return {
+            state,
+            code: 'ALREADY_REFINANCED',
+            data: {
+              loanId,
+              reason: 'a refinanced loan cannot be refinanced again',
+            },
+          };
+        }
         const feeCents = Math.max(
           1,
           Math.round(loan.balanceCents * REFINANCE_FEE_PCT),
         );
         const dueDay = loan.dueDay;
         const dueYearIndex = loan.dueYearIndex + 1;
-        const replacementId = `${loan.id}-refi`;
+        const funds = state.programsState?.funds ?? {};
+        const priorSequence = funds['refinance_seq'];
+        const sequence =
+          typeof priorSequence === 'number' &&
+          Number.isSafeInteger(priorSequence) &&
+          priorSequence >= 0
+            ? priorSequence + 1
+            : 1;
+        const replacementId = `${loan.id}-refi-${sequence}`;
         // The fee is capitalized into the replacement balance; no cash moves.
         // (issueTermLoan is not used here because it posts new-borrowing cash.)
         const replacement = {
@@ -594,6 +641,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             finance: {
               ...next.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+            programsState: {
+              applications: state.programsState?.applications ?? [],
+              funds: { ...funds, refinance_seq: sequence },
             },
           },
           code: 'OK',
@@ -1109,6 +1160,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             borrowingBaseCents: borrowingBaseFromState(state),
             nextDue: upcomingObligationItems(state, 30).items[0] ?? null,
             enablingTool: 'request_credit',
+            ...(() => {
+              const lagDays = isCreditProduct(product)
+                ? creditProcessingLagDays(product, rating)
+                : null;
+              return lagDays === null
+                ? { nextApplicationDay: null, processingLagDays: null }
+                : {
+                    nextApplicationDay:
+                      ((state.clock.day + lagDays - 1) % 365) + 1,
+                    processingLagDays: lagDays,
+                  };
+            })(),
             ignoredArgs,
           },
         };
@@ -1127,6 +1190,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const whatIf = input['whatIf'] === true;
         const applications = state.programsState?.applications ?? [];
+        const persistedRating = creditRatingFromApplications(applications);
         let navCents = 0;
         try {
           navCents = Math.max(0, computeNav(state).total);
@@ -1263,6 +1327,36 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             standingBand: extras.standingBand,
             rating: extras.rating,
             whatIf,
+            basis: whatIf ? 'hypothetical' : 'recorded',
+            recorded: {
+              borrowingBaseCents: base,
+              covenantBreached: breached,
+              package: lenderPackageStatus(filed),
+              filedDocuments: filed,
+              standingBand: lenderStandingBand({
+                openBreaches,
+                packageComplete: lenderPackageStatus(filed).complete,
+                rating: persistedRating,
+              }),
+              rating: persistedRating,
+              rateBps: creditRateBps(
+                'operating_line',
+                persistedRating === 'D' ? 'C' : persistedRating,
+                DEFAULT_PRIME_PCT,
+              ),
+            },
+            ...(whatIf
+              ? {
+                  hypothetical: {
+                    borrowingBaseCents: effectiveBase,
+                    covenantBreached: effectiveBreached,
+                    package: effectivePackage,
+                    filedDocuments: effectiveFiled,
+                    standingBand: extras.standingBand,
+                    rating,
+                  },
+                }
+              : {}),
             ...(extras.guarantee === undefined
               ? {}
               : { guarantee: extras.guarantee }),
@@ -1277,7 +1371,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             primePct: DEFAULT_PRIME_PCT,
             rateBps: creditRateBps(
               'operating_line',
-              rating === 'D' ? 'C' : rating,
+              persistedRating === 'D' ? 'C' : persistedRating,
               DEFAULT_PRIME_PCT,
             ),
             nextDue: upcomingObligationItems(state, 30).items[0] ?? null,
@@ -1661,7 +1755,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'coop_capital_call',
       phase: 'M/A/E',
       description:
-        'Post the engine-derived co-op capital call as cash into co-op equity. Caller callPct and date arguments are ignored and reported in ignoredArgs.',
+        'Settle an outstanding co-op capital call as cash into co-op equity. A scheduled call item must already exist (engine issue or schedule_coop_capital_call); caller callPct and date arguments are ignored and reported in ignoredArgs.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const ignoredArgs = [
@@ -1678,26 +1772,35 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'farm holds no co-op membership' },
           };
         }
-        const terms = coopCapitalCallTerms(state);
-        const callCents = terms.amountCents;
-        if (callCents <= 0) {
+        const item = state.scheduled.find(
+          (candidate) =>
+            candidate.kind === COOP_CAPITAL_CALL_KIND &&
+            (candidate.dueYearIndex ?? state.clock.yearIndex) <=
+              state.clock.yearIndex &&
+            (candidate.amountCents ?? 0) > 0,
+        );
+        if (item === undefined) {
           return {
             state,
-            code: 'VALIDATION_ERROR',
-            data: { callPct: terms.callPct, reason: 'capital call is empty' },
+            code: 'NO_OUTSTANDING_CALL',
+            data: {
+              reason: 'no outstanding co-op capital call to settle',
+              enablingTool: 'schedule_coop_capital_call',
+            },
           };
         }
+        const callCents = item.amountCents ?? 0;
         if (state.finance.cashCents < callCents) {
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: callCents },
+            data: { requiredCents: callCents, callId: item.id },
           };
         }
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
-          'Co-op capital call',
+          `Co-op capital call ${item.id}`,
           [
             {
               accountId: 'coop_equity',
@@ -1715,6 +1818,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               ...state.finance,
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
+            scheduled: state.scheduled.filter(
+              (candidate) => candidate.id !== item.id,
+            ),
             extendedSystems: {
               ...state.extendedSystems,
               coop: {
@@ -1726,10 +1832,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           },
           code: 'OK',
           data: {
+            callId: item.id,
             callCents,
-            callPct: terms.callPct,
-            dueDay: terms.dueDay,
-            dueYearIndex: terms.dueYearIndex,
+            dueDay: item.dueDay,
+            dueYearIndex: item.dueYearIndex ?? state.clock.yearIndex,
             capitalCallCents: (coop.capitalCallCents ?? 0) + callCents,
             ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
@@ -1795,25 +1901,25 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { callPct: terms.callPct, reason: 'capital call is empty' },
           };
         }
-        if (state.finance.cashCents < callCents) {
-          return {
-            state,
-            code: 'INSUFFICIENT_FUNDS',
-            data: { requiredCents: callCents },
-          };
-        }
         const dueDay = terms.dueDay;
         const dueYearIndex = terms.dueYearIndex;
-        const idPrefix = `COOPCALL-${state.clock.yearIndex}-${state.clock.day}-`;
-        let sequence = 1;
-        for (const item of state.scheduled) {
-          if (!item.id.startsWith(idPrefix)) continue;
-          const suffix = Number(item.id.slice(idPrefix.length));
-          if (Number.isSafeInteger(suffix)) {
-            sequence = Math.max(sequence, suffix + 1);
-          }
+        const existing = state.scheduled.find(
+          (item) =>
+            item.kind === COOP_CAPITAL_CALL_KIND &&
+            (item.dueYearIndex ?? state.clock.yearIndex) === dueYearIndex,
+        );
+        if (existing !== undefined) {
+          return {
+            state,
+            code: 'CALL_ALREADY_SCHEDULED',
+            data: {
+              existingId: existing.id,
+              dueYearIndex,
+              dueDay: existing.dueDay,
+            },
+          };
         }
-        const id = `${idPrefix}${sequence}`;
+        const id = `COOPCALL-${dueYearIndex}`;
         return {
           state: {
             ...state,

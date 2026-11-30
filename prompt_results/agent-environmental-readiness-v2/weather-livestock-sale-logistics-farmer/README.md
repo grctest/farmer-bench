@@ -1,10 +1,10 @@
-# weather-livestock-sale-logistics farmer — audit index (re-run)
+# weather-livestock-sale-logistics farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 **Lens:** Heavy rain and extreme heat cause missed processor pickups, delaying and discounting animal sales.
 
-**Verdict:** Weather-driven misses, discounts, forced rescheduling and sale settlement are live; forward pickup risk is now published. 3 low/medium findings remain, all in read-tool consistency and actionability; two prior high/medium items resolved.
+**Verdict:** Renewed 2026-11-30: forward pickup risk is published, its historical mislabel is gone and the sale counterfactual is present. **3 findings remain (1 Medium, 2 Low)**: divergent observation projections, no pre-emptive reschedule, hidden validation field paths.
 
-Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliverables in this folder were fully rewritten; stale prior content was replaced. Findings were re-checked against current source and only those still reproducing are listed as open.
+Renewed 2026-11-30 by current-source trace. Findings were re-checked against current `src/` and only those still reproducing are listed as open; closed items are recorded in `findings-and-fixes.md`.
 
 ## Evidence legend
 
@@ -12,7 +12,7 @@ Re-run against current `src/` and `lat.md` at working tree `b170effb`. All deliv
 - `[runtime-probed]` — pure-function probe run with `node --experimental-strip-types` against current `src/` (no live model provider, no state/artifact writes).
 - `[committed-artifact]` — declared lens present in `docs/reference/scripted-year-baseline.json` (read only; not modified).
 
-No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this re-run.
+No live model provider was invoked. No source, test, config, `lat.md`, prompt, or golden/reference artifact was modified during this renewal.
 
 ## Stage map
 

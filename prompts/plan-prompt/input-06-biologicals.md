@@ -76,3 +76,13 @@ Keep scope on the single `mycorrhizal_inoculant / seed_treatment` input and the 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/inputs/biologicals/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/phenology.ts#stageForStandGdd` and `src/farmbench/engine/soil.ts#coverFractionForField` are current stand/soil-effect authorities.
+- Changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/soil.ts`.
+- Resolved in audit: treated-seed double charge no longer reproduces — `recordPrepaidAmendment` is called from planting completion with no second ledger entry; stacking is bounded.
+- Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
+- Remaining caveat: F-01 duplicated price authority; F-02 no inventory-consuming paid application; F-03 no window gate; F-04 alert name drift; F-05 latent duplicate N-credit helper.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

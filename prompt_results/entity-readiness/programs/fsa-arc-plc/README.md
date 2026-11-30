@@ -46,3 +46,11 @@ All findings are `source-verified`; none is `runtime-probed`.
 | 8 | `stage-08-profit-invariants-repeatability.md` | PARTIAL (FA-02) |
 
 Supporting: `findings-and-fixes.md`, `verification.md`. No source, test, catalog, config, `lat.md/`, prompt or golden artifact was modified; only this folder was rewritten.
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** FA-01/FA-03 resolved; EQIP rate/cost (EQ-01/EQ-02) and acre-year stacking (EB-01/EW-01) still open in the matching audits. No runtime probe.
+- **Resolved since prior audit:** 3 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 2 finding group(s): EQ-01/EQ-02; EB-01/EW-01.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

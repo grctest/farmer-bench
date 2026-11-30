@@ -23,3 +23,7 @@
 ## Fix / next step
 
 After exposure fixes, run an authorized fixed-seed season and reconcile budget to ledger.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Not verifiable — F-C6 no fixed-seed cooler margin**. Current authority/authorities: `computeNav`, `no fixed-seed cooler margin (F-C6)`. No dispatcher probe, live provider, `bun test` or full suite was run.

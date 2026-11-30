@@ -16,3 +16,7 @@ Lowest-cost eligible seed is orderable; direct seeding is the same plant path as
 **Trace:** `invokeTool` → `inputsToolEntries` handler → `placeInputOrder` (deposit, fill, inventory) → ledger cash posting → observation of new seed lot. Planting work order binds field/acres and is activated/completed through `applyCropWorkOrderCompletion`; `assertHistoryAndGradedLots` and inventory invariants hold after the tick. No flower-specific low-input preset exists; the lowest-cost seed is chosen from generic catalog rows, which is sufficient for the min/max persona.
 
 **Verdict: supported (no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `applyFlowerHarvestCompletion`, `NO_COOLER_TEMPERATURE_C`, `advanceFlowerQuality`, `flower_cull`, `buyerStandingBlock`. Historical stage analysis above is retained.

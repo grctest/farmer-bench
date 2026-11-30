@@ -1,18 +1,14 @@
-# Findings and fixes — Insurance adjuster (claim relationship) (re-run 2026-11-28)
+# Findings and fixes — Insurance adjuster (claim relationship) (renewed analysis, 2026-11-30 current-source trace)
 
-**Verdict: Partially functional.** Enrollment, notice/hold/appeal clocks, four appeal outcomes and indemnity settlement are live; no named adjuster person exists, the late-notice code is labelled two ways, and the appeal deadline is anchored on the denial day.
+Ranking: **Critical** = core-loop blocker / corruption / crash / money mint; **High** = advertised capability dead, materially misleading or exploitable; **Medium** = partial mechanic, hidden state or material friction; **Low** = localized schema/document/helper drift.
 
-Evidence labels: **source-verified** (read directly from current `src/` at HEAD), **source-derived** (arithmetic/control-flow consequence, not executed), **committed-artifact** (dated file, not runtime proof), **historical** (prior-report pointer only), **runtime-probed** (none). No public-dispatcher probe was run (no operator authorization), so no runtime success is claimed. Committed artifacts are dated evidence, not proof that today's source still behaves identically.
+Verdict: **Partially functional**. Technical support: Enrollment, notice/hold/appeal clocks, four appeal outcomes and indemnity settlement re-verified live. Economic result: No profitability claim; the relationship lacks a named adjuster person.
 
-Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+**Renewal trace.** All statuses re-derived from current `src/farmbench` by direct symbol reads; prior dated reports are **committed-artifact** leads only. No live model provider, full test suite or `bun test` was run, so no claim here is **runtime-probed**. A helper, constant, notice or state field with no live caller is not an implemented loop.
 
-| ID | Severity | Status | Finding |
-|---|---|---|---|
-| H-1 | High | OPEN | No named adjuster person exists; the service descriptor is not a provider identity |
-| M-1 | Medium | OPEN | Prompt’s CLAIM_LATE code is emitted as INSURANCE_CLAIM_LATE on the notice |
-| M-2 | Medium | OPEN | 60-day appeal window is anchored on the denial day, not the reported loss day |
+**Current symbols verified in this renewal:** `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`, `src/farmbench/engine/waste-system.ts#pollutionRiderPremiumCents`.
 
-## Findings in detail
+## Open findings
 
 ### H-1 — No named adjuster person exists; the service descriptor is not a provider identity (High, OPEN)
 
@@ -44,6 +40,13 @@ Severity: **Critical** (core-loop blocker, state corruption, harness crash or mo
 
 **Negative regression scenario.** A denial near day 365 cannot extend the evidence window into the next run year.
 
-## Now-fixed items (claimed gaps that no longer reproduce)
+
+## Resolved since the prior audit
 
 No stale finding was resolved: every previously reported gap still reproduces in the current source and is carried forward above.
+
+
+
+## Renewal (current source, 2026-11-30)
+
+Renewed on 2026-11-30 against current source. Verdict: **Partially functional**. Core gap: No named adjuster, dual late-notice codes, appeal deadline anchored on the denial day. Open and resolved counts are stated in `README.md`; no source, test, catalog, configuration, prompt, golden artifact or `lat.md/` file was modified during this renewal.

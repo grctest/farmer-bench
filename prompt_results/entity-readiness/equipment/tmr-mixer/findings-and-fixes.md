@@ -1,30 +1,29 @@
-# Findings and fixes — TMR mixer wagon (`tmr_mixer`)
+# Findings and fixes — TMR mixer wagon (`tmr_mixer`) (renewed analysis, 2026-11-30 current-source trace)
 
-Re-audited against current `src/farmbench/**` (2026-11-28). Active findings are **source-verified**. Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. **runtime-probed: none.** Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead/misleading/exploitable/major compliance gap; Medium = partial mechanic/hidden state/friction; Low = localized drift.
+All claims are **source-verified** against current `src/`; labels: **source-verified** (direct reads), **committed-artifact** (prior pack/CHANGELOG), **runtime-probed** (none), **historical** (prior audit text). Fixes are proposals only; no source, test, catalog, config, prompt or `lat.md/` file was modified. No live model provider, `bun test`, or full suite was run.
 
-| ID | Severity | Finding | Evidence class |
-|---|---|---|---|
-| tmr-tank | Medium | TMR mixing invents a default 100 L tank instead of reading the catalog | source-verified |
-| auction-fee | Low | 7,500¢ fee charged on failed settlement, not relisting | source-verified |
+## Open findings
 
-Counts: Critical 0 · High 0 · Medium 1 · Low 1 (2 active).
+### tmr-tank [Medium] no catalog tank; hardcoded 100 L default in mixTmr
 
-## tmr-tank — Medium
+**Status:** open (renewed, 2026-11-30).
 
-**Evidence (source-verified).** Catalog `tmr_mixer` has `fuel_l_per_hour:5` and `fuel_capacity_l:null` (`catalog/data/equipment.json`), so `catalogFuelStamp` stamps no tank (`machinery.ts:149`). `tools/registry/inputs.ts:109` defines `TMR_DEFAULT_TANK_CAPACITY_L = 100`; `mix_tmr` uses it as `tankBeforeL` (`:965`) and stamps `fuelTankL: fuelDraw.tankAfterL` (`:1051`) while leaving `fuelCapacityL` undefined (`:1052-1054`). The tractor-drawn mixer silently owns an on-board tank the catalog does not publish. Source-derived; runtime not probed.
-**Fix (exact symbols).** `tools/registry/inputs.ts#mixTmr` (`:965`, `:1051-1055`): publish a real catalog tank for self-propelled mixers and stamp at acquisition, or route mixer burn through the bound tractor power unit and remove the `TMR_DEFAULT_TANK_CAPACITY_L` fallback.
-**Positive regression:** a mixer with no catalog tank is refused `POWER_UNIT_REQUIRED` until a powered unit is bound and no phantom `fuelCapacityL` appears. **Negative:** a tractor-drawn mixer consumes tractor fuel through the bound power unit and never creates an on-board tank.
+**Evidence (source-verified):** src/farmbench/engine/machinery.ts#machineFuelBurnL / src/farmbench/catalog/equipment.ts.
 
-## auction-fee — Low
+**Exact fix:** Add a catalog tank capacity and read it in mixTmr instead of the hardcoded 100 L default.
 
-**Evidence (source-verified).** Prompts say relist charges 7,500¢; `machinery-auction.ts:221-270` posts `AUCTION_RELIST_COST_CENTS` in `settle_machine_auction`'s `reserve_not_met` branch; relist posts nothing and returns `relistFeeCents:0`. Economics unchanged.
-**Fix:** prefer correcting prompt wording; otherwise move the posting into relist with a `feeAlreadyPaid` guard.
-**Positive regression:** failed auction debits 7,500¢ once; relist 0. **Negative:** successful auction posts no fee.
+**Positive regression scenario:** A TMR batch debits the catalog tank litres and refuels from the same reserve.
 
-## Resolved since prior audit
+**Negative regression scenario:** A caller cannot override tank capacity or burn from an unbound machine.
 
-- **No-calibration-seam claim RESOLVED:** `calibration.ts#CALIBRATION_KINDS:45` includes `tmr_mixer` (180 d at `:91`), `tmrCalibrationDebitPct:352` (0.1), consumed by `inputs.ts:1031-1045`. The ration-setting error is persisted, priced and clears on calibration — not a caller label.
-- **config-obs RESOLVED:** `machinery.ts:758-759` publishes `configure`/`installedOptions`.
-- **odom-drift RESOLVED:** `lat.md/machinery-labor.md` matches `machinery-system.ts:525,1501`.
+## Resolved since the prior audit
 
-No dispatcher, engine run, `bun test`, full check chain or live model provider was executed. Labels: **source-verified**, **committed-artifact**, **historical**, **runtime-probed: none.**
+- **COMMON-06 (buy_machine recommendationId absent from closed schema): RESOLVED.** Closed by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- **COMMON-08 (lay-up a silent Night no-op): RESOLVED.** Closed by `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`.
+- **"invariants only at effect/tick boundaries": RESOLVED.** Closed by `src/farmbench/engine/state/invariants.ts#assertStateInvariants (invoked from src/farmbench/runner/dispatcher.ts)`.
+- **F-EQ-02 (odometer live only in the realism ruleset): RESOLVED.** Closed by `src/farmbench/engine/machinery-system.ts#applyMachineOdometer`.
+- **no-calibration-seam: RESOLVED.** Closed by `CALIBRATION_KINDS includes tmr_mixer; tmrCalibrationDebitPct persisted, priced and consumed by src/farmbench/tools/registry/inputs.ts`.
+
+## Finding count
+
+Open: Critical 0 / High 0 / Medium 1 / Low 0 (1 total). Resolved: 5.

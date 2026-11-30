@@ -1,26 +1,27 @@
-# Corn (field) — agentic readiness (re-run 3)
+# Corn (field) (`corn`) — agentic readiness (renewed 2026-11-30)
 
-Overall verdict: **Partially functional**. Technical support: **Partially functional** (core crop loop complete; two Low disclosure/advisory items remain). Economic viability: **Not verifiable**.
+Overall verdict: **Partially functional**. Technical support: **Partially functional**. Economic viability: **Not verifiable**.
 
-Source-first re-audit of the single `corn` crop against current `src/` and `lat.md/`. Every claimed gap was re-derived. This re-run found that the High storage-sensitivity finding is **resolved**: the engine mirror now includes corn and catalog loading enforces the flag. The remaining findings are Low. No fixed-seed dispatcher probe was run and no runtime success is claimed.
+Renewed source-first analysis against the current `src/` tree (2026-11-30). The corn loop is source-live end to end. The advisory-only legacy stress-helper gap is resolved by the new diagnostics path; only the Low `confidence: low` provenance disclosure remains.
 
 ## Verdict basis
 
 | Dimension | Result | Basis |
 |---|---|---|
-| Technical support | Partially functional | Catalog, soil/water/nutrient/weather math, work orders, harvest grading, storage rot and settled sale are all live and wired; two Low items remain (advisory-only legacy helpers, low-confidence provenance). |
-| Economic viability | Not verifiable | No fixed-seed 365-day corn-season P&L was run; profitability cannot be inferred from a scripted reference or one seed. |
+| Technical support | Partially functional | Catalog/soil/water/nutrient/weather/work-order/harvest/grading/storage/settlement paths are live; published magnitudes carry provisional provenance. |
+| Economic viability | Not verifiable | No fixed-seed 365-day entity-season P&L was run; profitability cannot be inferred from a scripted reference or one seed. |
 
 ## Findings snapshot
 
 | ID | Severity | Status | Summary |
 |---|---|---|---|
-| CR-03 | Low | Open (stages 4, 8) | Legacy `waterStressFactor` and `lodgingLossFactor` are advisory-only with no live settlement caller. |
-| CR-08 | Low | Open (stage 1) | Published magnitudes carry `confidence: low` provenance. |
-| CR-01 | High | **Now-fixed** (stage 11) | `storage_sensitive` flag now mirrored for corn and enforced by catalog validation. |
+| CR-08 | Low | Open (stage 1) | Published magnitudes carry `confidence: low` provenance |
+| CR-01 | — | **Resolved since prior audit** | `storage_sensitive` flag ignored by engine mirror — closed by `catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS:250-261`. |
+| CR-03 | — | **Resolved since prior audit** | Legacy stress helpers advisory-only — closed by `engine/agronomy.ts#waterStressKyDiagnostics:166`. |
+| Caller-controlled pricing / seed charging / mulch / grain profile | — | **Resolved since prior audit** | Shared remediation items — closed by `engine/market-sale-paths.ts#settledLotPriceCents:206`. |
 
 ## Stage index
 
-`stage-01-identity-catalog-discovery.md`, `stage-02-site-soil.md`, `stage-03-nutrition.md`, `stage-04-weather-climate.md`, `stage-05-management-practices.md`, `stage-06-planting-calendar.md`, `stage-07-growth-monitoring.md`, `stage-08-harvest-timing.md`, `stage-09-harvest-execution-quality.md`, `stage-10-sale-economics-grades.md`, `stage-11-storage-spoilage-price.md`, `stage-12-unsellable-failed-output.md`, `stage-13-profit-invariants-repeatability.md`.
+`stage-01-identity-catalog-discovery.md`, `stage-02-site-soil.md`, `stage-03-nutrition.md`, `stage-04-weather-climate.md`, `stage-05-management-practices.md`, `stage-06-planting-calendar.md`, `stage-07-growth-monitoring.md`, `stage-08-harvest-timing.md`, `stage-09-harvest-execution-quality.md`, `stage-10-sale-economics-grades.md`, `stage-11-storage-spoilage-price.md`, `stage-12-unsellable-failed-output.md`, `stage-13-profit-invariants-repeatability.md`
 
-See `findings-and-fixes.md` and `verification.md` for full evidence.
+See `findings-and-fixes.md` and `verification.md` for the full source-verified trace.

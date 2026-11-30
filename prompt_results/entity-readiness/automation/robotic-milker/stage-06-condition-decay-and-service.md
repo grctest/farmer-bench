@@ -20,3 +20,7 @@ Verified current: `useAutomationAsset` wears condition by 1 per executed night; 
 ## Findings / now-fixed
 
 - No current finding at this stage.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 6 — Condition decay and service (robotic milker, rerun3)** is **fully functional** against current source. Live symbols for this path include `AUTOMATION_RULE_KINDS`, `set_automation`, `runNightAutomations`, `assetForRule`, `useAutomationAsset`, `automation-effects.ts#autoMilking`, `dairy-operations.ts#milkAndBlock`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

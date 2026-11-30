@@ -34,3 +34,7 @@ OWN-02 (Medium): `buildObservation` is the broader surface; dedicated status too
 - Positive: retired owner observation reports `status:'retired'`, `laborFactor:0`, coverage hint.
 - Negative: healthy owner with no hands reports `laborFactor:1`, no coverage hint.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `OWN-02`. No runtime provider or full suite was run.

@@ -13,3 +13,7 @@ Add the cell geometry fields described in `findings-and-fixes.md#F3` to the fiel
 
 ## Evidence
 [S] source-verified; field-id lookup confirmed in `weather.ts:1267`. No provider invoked.
+
+## Renewal (current source)
+
+Stage is functional for location: `fieldLocationFromId` (`weather.ts`) still hashes stable centroids and `locationM` is published. The residual is observability of the convective cell geometry (F2), not the location mapping itself.

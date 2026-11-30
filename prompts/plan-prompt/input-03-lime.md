@@ -76,3 +76,14 @@ Keep scope on the single `lime` input and the state it changes. Audit crops, soi
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/inputs/lime/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/tools/registry-work-order-lime.ts#LIME_HOPPER_CAPACITY_KG` and `#LIME_PH_CEILING` bound rate and agronomic window.
+- Changed files: `src/farmbench/tools/registry-work-order-lime.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/tools/registry-work-orders.ts`.
+- Resolved in audit: F-I1/F-I2 were removed as inapplicable — lime is a soil amendment with its own rate and spreader checks, not a fertilizer expiry path.
+- Verified present: catalog price authority, closed schemas, at-most-once posting, non-destructive rejections, observation and invariant coverage.
+F-L0 'only soil amendment' premise stale and the catalog ton conversion unresolved; F-I4 schema over-advertisement; F-I5 economics not evidenced.
+- Remaining caveat: - Verified present: spreader `lime_spreader_kit` gate, ton inventory consumption and one balanced posting.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

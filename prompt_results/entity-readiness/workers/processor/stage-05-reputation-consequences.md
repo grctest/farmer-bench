@@ -33,3 +33,7 @@ Positive: two sequential sales move the processor score and the second payout re
 ## Audit frame
 
 Seed `b041-reaudit`, standard ruleset, day-1 morning opening, 365-day horizon. Evidence source-verified; runtime not re-probed.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `VALUE_ADDED_PENDING_EXPIRY_DAYS`. Open finding(s) carried here: `P-02`, `P-04`. No runtime provider or full suite was run.

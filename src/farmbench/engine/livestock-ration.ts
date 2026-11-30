@@ -77,8 +77,8 @@ export const SPECIES_RATIONS: Readonly<Record<string, SpeciesRation>> = {
   },
   sheep: {
     speciesId: 'sheep',
-    required: ['hay'],
-    substitutes: ['silage', 'sheep-mineral'],
+    required: ['hay', 'sheep-mineral'],
+    substitutes: ['silage'],
     forbidden: ['mineral-mix'],
   },
   swine: {
@@ -1283,6 +1283,7 @@ export function orphanBudget(
 /** Named cull class variant used across livestock ration. */
 export type CullClass =
   | 'aged_sow'
+  | 'dairy_cow'
   | 'open_cow'
   | 'spent_hen'
   | 'lame_ewe'
@@ -1305,6 +1306,7 @@ export function cullPriceCurve(input: {
 } {
   const cls: CullClass =
     input.cullClass === 'aged_sow' ||
+    input.cullClass === 'dairy_cow' ||
     input.cullClass === 'open_cow' ||
     input.cullClass === 'spent_hen' ||
     input.cullClass === 'lame_ewe'
@@ -1312,6 +1314,7 @@ export function cullPriceCurve(input: {
       : 'prime';
   const baseCurve: Record<CullClass, number> = {
     aged_sow: 0.4,
+    dairy_cow: 0.6,
     prime: 1,
     open_cow: 0.72,
     spent_hen: 0.25,

@@ -17,3 +17,7 @@ Question: does deposition physically cause violations?
 ## How to fix
 
 Publish `driftSetbackM`, `windMs` and `downwindTarget` in the spray-stop status data.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: applySprayTicketDriftTerm (:167) and driftDepositionFactor are live; geometry not published (Low). Open lens-level caveats: Low Drift geometry not exposed to the agent (see findings-and-fixes.md).

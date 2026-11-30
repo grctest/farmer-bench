@@ -23,3 +23,8 @@
 - **Repeatability:** repeated cooling cycles.
 
 **MC-01 (High):** pass head-weighted `milkTankTempC` unclamped to `milkAndBlock` at sale, then apply `tankDumpShare` once on the same value (as collection does). Positive: a 9 °C tank is rejected with `TEMPERATURE` at both collect and sale. Negative: a 3 °C tank passes both with no dump share.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) MC-01 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC`, `src/farmbench/engine/dairy-operations.ts#milkSccDiscountFactor`.
+Changed files: `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/herd-health-programme.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Historical stage analysis above is retained; no runtime probe was run.

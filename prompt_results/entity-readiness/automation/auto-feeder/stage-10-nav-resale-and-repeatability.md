@@ -21,3 +21,7 @@ Verified current: capital and service post once to equipment/cash and appear in 
 
 - No new finding; no resale/liquidation tool (shared automation gap, see auto-scraper A-F3).
 - Now-fixed: no double counting with structures/power buckets.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 10 — NAV, resale and repeatability (auto feeder, rerun3)** is **fully functional** against current source. Live symbols for this path include `automation-profiles.ts#PROFILES`, `buyAutomationAsset`, `assetForRule`, `boundAssetIdsForRules`, `useAutomationAsset`, `serviceAutomationAsset`, `sellAutomationAsset`, `runNightAutomations`, `automation.ts#executeAutomationAsset`, `automation-effects.ts#autoFeed`, `buildObservation`, `postLedgerEntry`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

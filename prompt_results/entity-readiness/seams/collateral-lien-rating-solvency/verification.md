@@ -28,3 +28,12 @@ Seed **7**, ruleset `standard`, opening with a real asset, operating line and co
 | Solvency | distress fee repeats nightly | **open CLN-01** |
 
 No source, test, config, `lat.md`, prompt, golden or reference artifact was modified.
+
+## Renewal verification
+
+Renewed 2026-11-30. Evidence used (source reads only):
+
+- `engine/credit.ts#lenderStandingTermFactor/#emergencyMicroDistressReason`, `engine/lender.ts#lienSaleGuard/#hasWarehouseReceipt`, `engine/reputation.ts#regulatorStandingView`, `engine/scoring.ts#computeNav`
+- direct reads of the current named symbols in `src/farmbench` (files listed below); caller searches confirming each named authority has a live production caller; checks of the exported tool schema / `fallbackArgKeysFor` where an argument-exposure gap is claimed.
+- Result: 2 resolved finding group(s), 1 still open (CLN-01).
+- No runtime provider, `bun test`, full check chain or fixed-seed dispatcher was run; no PASS is an observed runtime outcome.

@@ -11,3 +11,7 @@ The paddock readout exposes parasite load plus graze/rest days **before** alloca
 ## Verdict
 
 **Works.** The agent can read load, days grazed/rested and fence/water prerequisites before choosing a paddock. What is *not* disclosed is the health consequence of the load (see stage 4) — the number is visible but economically inert.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: paddock load, graze/rest days and validation are exposed in readouts.

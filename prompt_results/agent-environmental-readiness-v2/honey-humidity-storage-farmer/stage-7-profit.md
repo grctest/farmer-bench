@@ -13,3 +13,7 @@ No new profit finding. The lens is a priced proxy over a honey lot seam; it does
 ## How to fix
 
 After F35-02 lands, drive the counterfactual through `manage_bees action=storage` with per-colony humid vs dry/cool conditions and publish the NAV/grade delta from the actual grade settlement.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: Committed `dry-store` vs `humid-store` lens exists (priced proxy). Governing symbols re-verified in `src/`: `colonyWaterHaulCostCents`, `DROUGHT_DEARTH_SEVERITY`, `driftExposureForPlacement`. Leading caveat: [Medium] the food-safety read still uses stale moisture/purity field names and storage broadcasts one climate to all colonies.

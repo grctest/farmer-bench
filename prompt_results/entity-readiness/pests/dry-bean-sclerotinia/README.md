@@ -61,3 +61,11 @@ Full evidence, exact fixes and positive/negative regression scenarios are in `fi
 - **historical** — predecessor pack material; finding ids only.
 
 _entity note:_ Dry-bean disease: dedicated sclerotinia settlement is live; the sunflower host is advertised but unhandled.
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** Degree-day band remains advisory-only (V-03); economic viability is not verifiable from source alone.
+- **Resolved since prior audit:** 4 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 1 finding group(s): V-03/F03.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

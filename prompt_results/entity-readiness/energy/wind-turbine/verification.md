@@ -32,3 +32,7 @@ Persona parameters recorded: ruleset `standard`/current working tree, horizon 36
 ## Scope guardrails
 
 Solar, fields, storms, lenders and the grid were examined only where a wind energy action depends on them. The optional `extendedSystems.power.availabilityFactor` NAV bucket is treated as neutral (no producer). No file outside the eight assigned `prompt_results/entity-readiness/...` folders was modified.
+
+## Renewal verification
+
+Renewal on 2026-11-30 used direct reads of current `src/farmbench` for every cited symbol: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`, `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`, `src/farmbench/engine/weather.ts#dailyWeather`. The post-remediation notes in the prompt were used as leads; each cited symbol was confirmed present in the named source file. No live model provider, fixed-seed public dispatcher probe, `bun test` run or full check chain was executed; all claims are **source-verified** or **committed-artifact** only. Verdict after renewal: **Partially functional** — WI-02 remains Medium; applied multiplier absent from status.

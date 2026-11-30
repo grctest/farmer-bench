@@ -7,3 +7,7 @@
 **Complete trace**: no public tool (Night-only) → engine draws seed `machinery`/`infrastructure-night:<year>:<id>` for uninspected overdue assets, stamps failure and reduces condition by 15 → `assertInfrastructureState` validates failure dates → notices via `uniqueNoticeId` carry `failedAssetIds`/`enablingTool` in state, but `buildObservation` resolves only `NOTICE_TOOL_BY_CODE` (`observe-views.ts:2760`), missing `INFRASTRUCTURE_INSPECTION_DUE` and `INFRASTRUCTURE_FAILED_FIELD_ENTRANCE` → due notice repeats nightly from day 180 → no cash posting; NAV reduced once via the live pricer. Exact symbols: `advanceInfrastructureNight`, `infrastructureFailureCode`, `uniqueNoticeId`, `noticeEnablingTool`.
 
 **Findings**: FENT-04, FENT-05 (Medium each).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `advanceInfrastructureNight`, `observe-alerts.ts#noticeEnablingTool`, `lastDueNoticeYearIndex`. No dispatcher probe, live provider, `bun test` or full suite was run.

@@ -88,3 +88,11 @@ Keep scope focused on the pollination contract and the apiary/field systems that
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/contractors/beekeeper-pollination-contract/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` is newly exported and drives the persisted trusted-standing band used by contractor counterparties. `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents` and `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY` are exported colony-cost and drought-risk authorities.
+Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consultation.ts`, `src/farmbench/tools/registry/machinery/hire-contractor.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/bees.ts`
+Resolved (verified in current source; do not re-report as open):
+- No stale finding was resolved in this audit: offers, acceptance, colony seams and Night settlement were re-verified live, and every prior gap still reproduces.
+Remaining caveat: No fee posts at acceptance, risk strings do not price the fee, and the offer generator lives in the tool layer rather than bees.ts; no runtime probe was performed.

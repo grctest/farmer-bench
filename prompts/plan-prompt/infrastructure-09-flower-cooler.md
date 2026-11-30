@@ -79,3 +79,15 @@ Keep scope focused on the flower cooler and the state/systems that make it work.
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/infrastructure/flower-cooler/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+- Re-derived from current source; dated audit IDs are cross-checked against today's `src/` and not re-reported as open.
+- New: `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS`, `#COLD_STORE_FLOOD_DAMAGE_FACTOR` and `#COLD_STORE_FLOOD_PROTECTION_FACTOR` price and protect the cooler.
+- Changed files: `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/infrastructure-service.ts`, `src/farmbench/engine/flower-quality.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/tools/registry/infrastructure.ts`.
+- Resolved since audit: F-C2 — `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` is live through `holdFlowers` and returns `COOLER_FULL` with capacity detail.
+- Resolved since audit: registration records `conditionPct:100` and `src/farmbench/engine/scheduler/index.ts` discloses failed-asset field blocks; `failedStorageSpoilageFactor` includes `flower_cooler`.
+- Verified present: `src/farmbench/engine/infrastructure-service.ts#infrastructureDueDay`, kind registration, condition-scaled NAV and graded bunch settlement.
+- Resolved since audit: the failed-asset field block discloses ids/kinds with `repair_infrastructure_asset` in `src/farmbench/engine/scheduler/index.ts`; `failedStorageSpoilageFactor` includes `flower_cooler`.
+- Remaining caveat: F-C1 no build tool reaches `buildFlowerCoolerStructure`; F-C3 sale/grading ignores cooler state; F-C4 no energy cost; F-C5 decay ignores live cooler condition; F-C6 economics unevidenced.
+- Preserve the stages and deliverables above unchanged; use these citations when re-auditing current behavior.

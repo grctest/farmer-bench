@@ -13,3 +13,7 @@ No open finding. **OPEN F38-03 (MEDIUM)** is about offer identity rather than th
 ## How to fix
 
 Make `offerId` a stable field-year key (e.g. `POLL-<year>-<fieldId>`) and keep the mutable `startDay`/`endDay` in the payload; use `pollinationOfferKey` for stale detection as already scaffolded at `:46-64`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **fully functional** against current source: `POLLINATION_BOOKING_FEE_SHARE=0.25` applied. Works. Governing symbols re-verified in `src/`: `stageForStandGdd`, `normalizeCalibratedSpeciesId`, `driftExposureForPlacement`. Leading caveat: [Medium] contract acceptance relocates hives for free and offer IDs embed mutable GDD-derived days.

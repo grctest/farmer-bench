@@ -2,7 +2,7 @@
 
 ## Verdict
 
-**Partially functional.** Credit, land auction/purchase, leases, water/infrastructure, machinery and fixed Night settlement are all exposed and wired with engine-owned prices at current HEAD. One alias-drift finding remains: rent renegotiation is exposed under two public names writing the same pending-request array (F11-01). **Technical support:** near-complete (1 open Low). **Economic viability:** **Not verifiable** — no authorized fixed-seed run; payback and covenant/bankruptcy recovery not re-probed.
+**Overall verdict: Partially functional. Lease, land, capital and settlement mechanics are live; only the rent-renegotiation alias remains. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
 
 ## Audit basis (recorded persona parameters)
 
@@ -34,3 +34,9 @@
 - Land-enterprise NAV double count removed (`scoring.ts#navCore`, `total` excludes `landEnterprise`/`leaseRent`; committed-artifact + source-verified).
 
 Full traces: `stage-1-orientation.md` … `stage-7-settlement-and-profit.md`, `findings-and-fixes.md`, `verification.md`.
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 1 open finding — F11-01 Low. All lease/finance/NAV items resolved; rent renegotiation registered twice.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

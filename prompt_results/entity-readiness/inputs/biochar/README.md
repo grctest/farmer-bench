@@ -1,4 +1,6 @@
-# FarmBench individual-entity audit — `biochar` (Biochar, 9,800¢/acre)
+# Biochar — individual-entity audit index (renewed 2026-11-30)
+
+**Overall verdict: Partially functional.** Core gap now: Medium — Medium — Duplicated price authority (Medium).
 
 **Entity under audit.** One long-duration amendment and the state it changes; crops/soil/weather/labour are in scope only where an application directly depends on them.
 
@@ -28,3 +30,22 @@ Fixed seed **1001** (analytical frame), ruleset `standard`, canonical opening, h
 | 8 Profit and repeatability | [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md) | cross-year record; economics unverified |
 
 - [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Medium — Medium — Duplicated price authority (Medium).
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `F-01` — Medium — Medium — Duplicated price authority (Medium)
+- `F-02` — Medium — Medium — Catalog SKU has no inventory-consuming application path (Medium)
+- `F-03` — Medium — Medium — No application-window/timing gate (Medium)
+- `F-04` — Low — Low — Alert enabling-tool name drift (Low)
+
+Resolved since the prior audit:
+
+- `F-05` — **Resolved:** `amendmentEndOrdinal`/`amendmentDurationDays` (`soil-amendments.ts`) preserve the 730-day record; `coverFractionForField`/`nitrateLeachingKgHa` (`soil.ts`) are the live soil-effect authorities
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

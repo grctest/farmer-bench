@@ -13,3 +13,7 @@
 ## How to fix
 
 Either make the calibrated expectation authoritative in the removal loop (e.g. scale `winterLossFraction` so the realised draw matches the band midpoint) or rename/document `apiaryWinterSurvivors` explicitly as advisory-only and link the observation field to the settlement authority used.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Calibrated band live but advisory, not removal authority. Governing symbols re-verified in `src/`: `normalizeCalibratedSpeciesId`, `DROUGHT_DEARTH_SEVERITY`. Leading caveat: [Medium] the calibrated survivor curve is still advisory and the day-1 queen checkpoint preempts orientation.

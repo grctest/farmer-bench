@@ -20,3 +20,8 @@
 - **Repeatability:** not runtime-probed.
 
 **MN-03 (Low):** publish a fixed-seed mineral-lens counterfactual with a reviewed floor. Positive: balanced dosing shows a positive health/NAV delta. Negative: copper overdose shows vet bills, head loss and withdrawal losses. Economic viability remains **Not verifiable**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) MN-03 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk`.
+Changed files: `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Historical stage analysis above is retained; no runtime probe was run.

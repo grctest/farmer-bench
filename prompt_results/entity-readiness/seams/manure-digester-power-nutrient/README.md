@@ -49,3 +49,11 @@ Seed **7**, ruleset `standard`, default opening (herd ≥ 100 head, powered farm
 | 6 | [stage-06-recovery-year-boundary.md](stage-06-recovery-year-boundary.md) | NOT VERIFIABLE (SM-03) |
 
 Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+
+## Renewal — current status (2026-11-30, current-source trace)
+
+- **Verdict: Partially functional.**
+- **Core gap:** CLN-01 remains High/OPEN and SM-03 remains open; economics not runtime-probed.
+- **Resolved since prior audit:** 2 finding groups; current symbols listed in `findings-and-fixes.md`.
+- **Open:** 2 finding group(s): CLN-01; SM-03.
+- Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.

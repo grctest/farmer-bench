@@ -19,3 +19,7 @@
 ## How to fix
 
 - Add optional `stagedOutdoorSinceDay`, `stagedCover: 'covered'|'uncovered'|'vermin'` to `InventoryLotState`; stamp them at harvest completion and publish them with `enablingTool: 'cover_staged_lot'`; add that tool (G-02).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Harvest readout shows staged cover/moisture/hours only if a cover state exists; it does not (High). Open lens-level caveats: High No staged-lot cover state or covering tool (see findings-and-fixes.md).

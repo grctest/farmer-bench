@@ -13,3 +13,7 @@ Waterway conveyance and sediment helpers are live, but the conveyance share reac
 ## Verdict
 
 **Partial.** Sediment is priced and persisted, but the "single conveyance share carrying routed mass into the waterway" exists only in an observation number. See Y-F3.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: waterwayConveyanceShare (:361) and waterwaySedimentLossKgHa (:615) are consumed in live settlement; resolved.

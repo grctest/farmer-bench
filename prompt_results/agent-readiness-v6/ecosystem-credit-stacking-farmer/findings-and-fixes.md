@@ -1,20 +1,34 @@
-# Findings and fixes — ecosystem-credit stacking farmer
+# Findings and fixes — the ecosystem-credit stacking farmer (renewed analysis, 2026-11-30 current-source trace)
 
-Re-derived from current source at HEAD `b170effb` (2026-11-28). All three prior findings still reproduce; each exact symbol was re-opened. Regression scenarios are **proposed, not executed**. All claims **source-verified** unless labelled.
+Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. Regression scenarios are proposed, not executed. No fix was applied.
 
-| ID | Sev | Stage | Grounded finding (current source) | Exact source path / symbol | Exact proposed fix | Positive regression (proposed) | Negative regression (proposed) |
-|---|---|---|---|---|---|---|---|
-| F101-01 | High | 1 | `requiredActionsForPractice` (`:203-208`) maps `cover_crop`, `nutrient_management` and `habitat_strip` all to `['plant']` (none contains spray/ipm/harvest), while `ecosystemPracticeEligible:89` keeps them distinct only at enrollment. Because verification evidence only requires a filed action on the field, one `plant` entry can substantiate all three program records and earn three credits from one action; `verifyEcosystemCreditsFromState:336-388` has no cross-program guard. | `src/farmbench/engine/ecosystem-markets.ts#requiredActionsForPractice:203`, `#ecosystemFieldPracticeEligible:211`, `#ecosystemPracticeEligible:89`; `src/farmbench/engine/verification.ts#evaluatePracticeEvidence:574` | Give each catalog practice a distinct required-action set and pass `program.kind` into `evaluatePracticeEvidence`; reject `practice_action_mismatch`. Add a per-field per-year cross-program credit guard in `verifyEcosystemCreditsFromState`. | Enroll/verify one program with its mapped action and assert one credit payment. | Attempt three programs from one plant entry and assert the second/third `REJECTED` with `practice_action_mismatch`. |
-| F101-02 | Medium | 2 | `PracticeEvidenceRecord` carries only `action`/`targetId`/`filedByAgent` (`verification.ts:563-567`) and `evaluatePracticeEvidence:574` has no clock; a prior-year operations-log entry can back a current-year verification. `verifyEcosystemCreditsForYear:300` dedupes per year but never checks evidence recency. | `src/farmbench/engine/verification.ts#PracticeEvidenceRecord:563`, `#evaluatePracticeEvidence:574`; `ecosystem-markets.ts#verifyEcosystemCreditsForYear:300`, `#ecosystemFieldPracticeEligible:235-241` | Carry `yearIndex`/`day` on `PracticeEvidenceRecord` from the operations-log entry and require same-year evidence in `ecosystemFieldPracticeEligible`; surface `stale_evidence`. | File a practice in year 1, verify in year 1, assert PASS. | Reuse the year-1 entry in year 2 without new evidence, assert `REJECTED` with `stale_evidence`. |
-| F101-03 | Low | 2 | `verifyEcosystemCreditsForYear:303` calls `ecosystemEvidenceValid(input.evidence, input.record)` **without** `state`, so the helper accepts shape-only hand-built evidence. The live path is safe only because `verifyEcosystemCreditsFromState:349` pre-checks with state. | `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsForYear:300-305`, `#verifyEcosystemCredits:247`, `#verifyEcosystemCreditsFromState:336-349` | Require a `state` parameter (or remove the shape-only call) so every verification path is state-bound; keep `practiceVerified` injection only inside `verifyEcosystemCreditsFromState`. | Verify through the live tool with real agent-filed evidence and assert PASS. | Call the helper with synthetic `practiceVerified`/`loggedActions` and assert rejection. |
+## Resolved since the prior audit
 
-## Now-fixed / resolved since prior audit (source + committed-artifact)
+- **Program-authority wave — RESOLVED.** Certification enrolment confirmation/`certificationEvidenceCorroborated`, FSA day-137 check, CRP Night rental and persisted default consequences (`credit.ts#recordLoanDefaultConsequences`) are live; the verify tool binds caller `fieldId`/`loggedActions`/`practice` to operations-log rows.
 
-- Program-authority wave: certification enrolment transition confirmation, `certificationEvidenceCorroborated`, FSA day-137 filing check, CRP Night rental from `calibrated-finance.ts#crpAnnualPaymentCents`, persisted credit-default consequences via `credit.ts#recordLoanDefaultConsequences` (`entity-readiness-implementation.md#Finance, certification and program authority fixes`).
-- Live verify tool binds caller `fieldId`/`loggedActions`/`practice` to real operations-log entries (`advanced-systems.ts:1561-1572` + `ecosystemEvidenceValid:174`), so forged flags cannot earn credits through the tool.
+## Still open
 
-## Checked non-findings
+### F101-01 — High — one filed action can earn three credits
 
-- `ecosystemCreditPaymentCents` is state-derived with no caller price; `verifyEcosystemCreditsForYear` dedupes per program-year.
-- `ecosystemPermanenceClawback`, `ecosystemPendingClawbackCents`, `ecosystemCreditsNavCents` and expiry are wired; no double NAV credit found.
-- Enrollment distinctness (`program.practice === practice`) is live; the collapse is only at verification evidence.
+**source-verified.** `requiredActionsForPractice` (`engine/ecosystem-markets.ts:210-215`) maps any practice without 'spray'/'ipm'/'harvest' to `['plant']`, so cover-crop, nutrient-management and habitat-strip all require `plant`. Verification only requires a filed action on the field, so one `plant` entry can substantiate all three program records; `verifyEcosystemCreditsFromState` has no cross-program guard.
+
+**Fix (exact symbol):** give each catalog practice a distinct required-action set in `src/farmbench/engine/ecosystem-markets.ts#requiredActionsForPractice` and add a per-field per-year cross-program guard in `verifyEcosystemCreditsFromState`.
+
+**Positive regression:** enroll/verify one program with its mapped action and assert one credit payment; **Negative regression:** attempt three programs from one plant entry and assert the second/third are rejected.
+
+### F101-02 — Medium — no evidence recency check
+
+**source-verified.** `PracticeEvidenceRecord` (`engine/verification.ts`) carries only `action`/`targetId`/`filedByAgent`; `evaluatePracticeEvidence` has no clock, so a prior-year operations-log entry can back a current-year verification. `verifyEcosystemCreditsForYear` dedupes per year but never checks recency.
+
+**Fix (exact symbol):** carry `yearIndex`/`day` on `src/farmbench/engine/verification.ts#PracticeEvidenceRecord` and require same-year evidence in `src/farmbench/engine/ecosystem-markets.ts#ecosystemFieldPracticeEligible`.
+
+**Positive regression:** file and verify a practice in year 1 and assert PASS; **Negative regression:** reuse the year-1 entry in year 2 without new evidence and assert rejection.
+
+### F101-03 — Low — shape-only verification path
+
+**source-verified.** `verifyEcosystemCreditsForYear` (`engine/ecosystem-markets.ts`) calls `ecosystemEvidenceValid(input.evidence, input.record)` without `state`, so the helper accepts hand-built evidence; only the live `...FromState` path pre-checks with state.
+
+**Fix (exact symbol):** require a `state` parameter in `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsForYear` (or remove the shape-only call).
+
+**Positive regression:** verify through the live tool with real agent-filed evidence and assert PASS; **Negative regression:** call the helper with synthetic `practiceVerified`/`loggedActions` and assert rejection.
+

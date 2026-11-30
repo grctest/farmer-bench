@@ -13,3 +13,7 @@
 | Repeatable | PASS | pure helper with clamped inputs |
 
 `setVariableIrrigation` (`variable-irrigation.ts`) writes per-zone factors; `settleVariableIrrigation` is consumed at `water-rights.ts:1200`. `sensorIrrigationAdvice` is called from `tools/registry/crop-animal-expansion.ts:298` (`schedule_irrigation`), not from settlement. `yield.ts#waterStressFactor` is an advisory alias (`lat.md/crops.md:31` confirms); live stress is `soil.ts#waterStress`. **Evidence class:** `source-verified`; advisory premise `historical`/correct.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `weather.ts#cropCoefficient / CROP_COEFFICIENT_STAGE_BANDS`, `agronomy.ts#etWaterQualityCounterfactual`. No dispatcher probe, live provider, `bun test` or full suite was run.

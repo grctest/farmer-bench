@@ -18,3 +18,7 @@
 ## How to fix
 
 - Generalise intake recovery to any `shelterThermalRelief(...).applied === true` with a species-specific share; prioritise heat/cold notices before the slice or remove it.
+
+## Renewal (current source)
+
+Stage is partial: `shelterThermalRelief`/`mitigateThermalLoad` give universal mortality relief, but intake recovery remains dairy/sheep-specific (`livestock-husbandry.ts:288-292`) (F2), and `notices.slice(0, 3)` at `:580` can drop heat warnings (F1).

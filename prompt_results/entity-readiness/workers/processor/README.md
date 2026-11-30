@@ -1,6 +1,6 @@
-# Processor counterparty — agentic readiness (source-first re-audit)
+# Processor counterparty — individual-entity audit index (renewed 2026-11-30)
 
-**Overall verdict: Partially functional.** Technical support: partial (admission, payout pricing and standing writes are live; term effect and observation fidelity are incomplete). Economic viability: not verifiable from source alone.
+**Overall verdict: Partially functional.** Core gap now: Low — Low — (Low) — Processor is a global key, not a per-processor catalog id.
 
 ## Recorded context
 
@@ -39,3 +39,21 @@
 Resolved items already present in the prior report remain source-verified: `recordProcessorStanding` live via ecosystem clawback (`tools/registry/programs.ts:990`), `reputationTermsMultiplier` has live callers generically (`buyer-standing.ts:115`, `elevator.ts:1193`, `consultation.ts:524`), and the dated `kind:'processing'` receivable is booked at `markets.ts:1396-1407`.
 
 See `findings-and-fixes.md` and `verification.md`.
+
+## Renewal status (2026-11-30)
+
+Overall verdict: **Partially functional**. Core gap: Low — Low — (Low) — Processor is a global key, not a per-processor catalog id.
+
+This renewal block supersedes the historical finding lists above; the stage index and persona sections are preserved.
+
+Open findings now:
+
+- `P-01` — Low — Low — (Low) — Processor is a global key, not a per-processor catalog id
+- `P-03` — Medium — Medium — (Medium) — Processor outlet ignores the term multiplier
+- `P-05` — Low — Low — (Low) — Observation does not disclose the exact applied processor multiplier
+
+Resolved since the prior audit:
+
+- P-02/P-04 (already resolved) — **Re-verified fixed:** `recordProcessorStanding` is the single-writer clawback authority (`reputation.ts`); `reputationTermsMultiplier` has live callers at `buyer-standing.ts:115`, `consultation.ts:533`, `credit.ts:728`, `elevator.ts:1255`; `send_to_processing` books a dated receivable; `VALUE_ADDED_PENDING_EXPIRY_DAYS` (`observe-alerts.ts`) exposes pending spoilage
+
+Evidence: source-verified direct reads only; no live provider, `bun test`, full suite, or fixed-seed dispatcher run was performed.

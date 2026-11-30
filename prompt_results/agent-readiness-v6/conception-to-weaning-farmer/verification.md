@@ -32,3 +32,8 @@ Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening 
 | C-04 scratch files | further partially closed (5 → 3) | source-verified |
 
 No `lat.md/` changes were made, so `lat check` was not run. No files outside the eight assigned folders were modified.
+
+## Renewal verification
+
+Renewed 2026-11-30. Exact source reads used: engine/livestock.ts#mortalityCheck (172) and engine/livestock-tick.ts:3 stub comment; live path engine/livestock-tick.ts#dailyMortality/#colostrumMortalityInputs. New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
+Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/observe-views.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.

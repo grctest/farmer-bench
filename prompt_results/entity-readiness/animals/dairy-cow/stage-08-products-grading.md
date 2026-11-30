@@ -23,3 +23,7 @@ Verified current: Wood-curve yield, Class III/component pricing and persistence 
 
 - DC-02 (Medium): divergent SCC tables. DC-06 (Low): stale price/unit literals in docs.
 - Now-fixed: grade and components are persisted truth; no buyer override.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 8 — Products and quality grading (dairy cow, rerun3)** is **mostly functional** against current source. Live symbols for this path include `buyLivestock`, `thiConceptionPenalty`, `gestationLossProbability`, `dairyDryOffDue`, `milkSettlementMultiplier`, `milkSccDiscountFactor`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. Mostly functional: DC-06/DC-07 are doc drift and an advisory tank-temperature helper, respectively. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

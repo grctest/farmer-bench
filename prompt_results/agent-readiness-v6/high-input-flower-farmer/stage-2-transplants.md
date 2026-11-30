@@ -16,3 +16,7 @@ Flower transplants are a compatible, one-time, work-order-driven establishment r
 **Trace:** `raise_transplants` → dated batch → `plant_transplants` work order → activation → one-time `useTransplantBatch` consumption → field stand → observation. Cell/capacity limits reject over-planting non-destructively; planted stand persists through the tick.
 
 **Verdict: supported (HI-04 resolved; no open finding).** Economics not verifiable from source.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `CROP_POLLINATION`, `requiredHivesPerAcre`, `canonicalPollinationFactor`, `bloomSprayHiveRisk`, `contractBloomSpray`. Historical stage analysis above is retained.

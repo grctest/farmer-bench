@@ -1,47 +1,35 @@
-# Nutritionist — FarmBench entity audit (re-run 2026-11-28)
+# Audit index — Nutritionist (renewed 2026-11-30)
 
-Entity: the single paid `nutritionist` specialist. Every claim was re-derived from current `src/` and `lat.md/`; this folder fully replaces the prior deliverables.
+**Overall verdict: Partially functional.** Technical support: Standing reversal live; copper gate live and enforced at ration application. Economic result: No profitability claim; advisory readiness remains partial.
 
-Verdict: **Partially functional** — technical support Partially functional, economic viability Not verifiable.
+**Core gap:** S-01, S-03, S-04 remain Medium; NUT-05 resolved in part by the live copper gate.
 
-Identity: `nutritionist` is a first-class `SPECIALISTS` entry routed from the `nutrition` topic.
+**Renewal note.** Source-only renewal on 2026-11-30 against current `src/farmbench`. Evidence labels: **source-verified** (direct current-source read), **committed-artifact** (prior dated report), **runtime-probed** (none), **historical** (superseded). No live provider, full suite or `bun test` was run.
 
-**Audit persona (recorded once, used for every stage).** Fixed seed `farmbench` (handler fallback; no dispatcher or model run was made); ruleset `standard`; shipped opening farm with the relevant herd/cash seam; horizon 365 days / 1,460 ticks / four phases. Evidence classes: **source-verified** (direct read of current `src/`), **committed-artifact** (dated prior report), **runtime-probed** (none — no probe was authorized), **historical** (superseded). No `bun test`, check chain or live provider was run.
+## Renewal (current source, 2026-11-30)
 
-Re-verification outcome: S-02 is NOW-FIXED. Cross-cutting S-01, S-03 and S-04 remain open.
+Current authoritative symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`.
 
-## Findings summary
+Verdict after renewal: **Partially functional**. Core-gap summary: S-01, S-03, S-04 remain Medium; NUT-05 resolved in part by the live copper gate.
 
-| Severity | Open | Now-fixed |
-|---|---|---|
-| Medium | 4 | 1 |
-| High | 0 | 0 |
+## Stages
 
-## Stage index (section 3)
+- [Stage 1: Identity, specialist ID and discovery — Nutritionist](stage-01-identity-discovery.md)
+- [Stage 2: What it actually does versus what it only records — Nutritionist](stage-02-real-vs-recorded.md)
+- [Stage 3: Best and worst time to hire: lag windows and production cycles — Nutritionist](stage-03-lag-windows.md)
+- [Stage 4: Booking, lead time and capacity — Nutritionist](stage-04-booking-capacity.md)
+- [Stage 5: Pricing, rate curves and reputation — Nutritionist](stage-05-pricing-reputation.md)
+- [Stage 6: Quality of service and enabling-tool gates — Nutritionist](stage-06-enabling-gates.md)
+- [Stage 7: Cancellation, penalties and failure modes — Nutritionist](stage-07-cancellation-failures.md)
+- [Stage 8: Interaction with fields, herds, machines and staff — Nutritionist](stage-08-cross-domain.md)
+- [Stage 9: Settlement and ledger/NAV — Nutritionist](stage-09-settlement-nav.md)
+- [Stage 10: Standing and reputation consequences — Nutritionist](stage-10-standing.md)
+- [Stage 11: Observation and the next enabling tool — Nutritionist](stage-11-observation.md)
+- [Stage 13: Profit, invariants and repeatability — Nutritionist](stage-13-profit-repeatability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Identity, specialist ID and discovery | [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | Partially functional |
-| 2 What it actually does versus what it only records | [stage-02-real-vs-recorded.md](stage-02-real-vs-recorded.md) | Partially functional |
-| 3 Best and worst time to hire: lag windows and production cycles | [stage-03-lag-windows.md](stage-03-lag-windows.md) | Partially functional |
-| 4 Booking, lead time and capacity | [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | Partially functional |
-| 5 Pricing, rate curves and reputation | [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | Partially functional |
-| 6 Quality of service and enabling-tool gates | [stage-06-enabling-gates.md](stage-06-enabling-gates.md) | Partially functional |
-| 7 Cancellation, penalties and failure modes | [stage-07-cancellation-failures.md](stage-07-cancellation-failures.md) | Partially functional |
-| 8 Interaction with fields, herds, machines and staff | [stage-08-cross-domain.md](stage-08-cross-domain.md) | Partially functional |
-| 9 Settlement and ledger/NAV | [stage-09-settlement-nav.md](stage-09-settlement-nav.md) | Partially functional |
-| 10 Standing and reputation consequences | [stage-10-standing.md](stage-10-standing.md) | Partially functional |
-| 11 Observation and the next enabling tool | [stage-11-observation.md](stage-11-observation.md) | Partially functional |
-| 12 Ration, FCR, phase-feed and copper-safety substance | [ration-substance.md](ration-substance.md) | Partially functional |
-| 13 Profit, invariants and repeatability | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) | Not verifiable (economic); source-only technical |
+## Findings and verification
 
-## Cross-cutting documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked, re-verified findings with exact fixes and regressions.
-- [verification.md](verification.md) — evidence labels, probe status and what remains unproved.
-
-## Headline source facts
-
-- `SPECIALISTS.nutritionist`: 12,000c consult; advice advisory — **source-verified**.
-- Fee is fixed in SPECIALISTS and posted once to professional_fees/cash (consultation.ts:441-464) — **source-verified**.
-- Advice is advisory; real state change requires a distinct action — **source-verified**.
+- [Ranked open findings, resolved items and regression scenarios](findings-and-fixes.md)
+- [Source-read verification record](verification.md)

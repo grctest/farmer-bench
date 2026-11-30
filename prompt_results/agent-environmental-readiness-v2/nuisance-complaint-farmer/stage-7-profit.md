@@ -17,3 +17,7 @@ Question: does a fixed-seed 365-day year reward good neighbourship and punish co
 ## How to fix
 
 Keep the standing lens; add a cash/NAV lens that routes complaints through the generic outlet once standing is applied farm-wide.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Complaints carry standing consequences; price-lever scope (Low) limits the profit edge.

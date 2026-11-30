@@ -1,47 +1,37 @@
-# Findings and fixes — `grazing_disaster` (current source, re-run)
+# Findings and fixes — Grazing disaster aid (`grazing`) (renewed analysis, 2026-11-30 current-source trace)
 
-**source-verified** unless labeled. Seed 7, `standard`, default opening, 365-day horizon; runtime not re-probed.
+Renewed against current `src/farmbench`. Prior findings are treated as leads only; every open finding below was re-derived from current source. Verdict: **Partially functional**. Evidence: **source-verified** = direct read of current `src/farmbench`; **committed-artifact** = dated design/prior-pack claim; **runtime-probed = none**. No live model provider, `bun test`, full check chain or fixed-seed dispatcher run was performed.
 
-## GD-01 — `apply_grant` is a second, ungated grazing-aid authority [High]
+## Resolved since the prior audit
 
-- **Evidence**: `apply_grant` (`tools/registry/programs.ts:291-428`) resolves `DISASTER_PROGRAMS.grazing_disaster` (`:81-93`) and calls `evaluateExtendedProgram` (`:320-342`) with caller `acres` (`:295`) and caller `filedDocuments` strings (`:311-316`). It never reads `FORAGE_DISASTER_EVENTS`, `aidFilingFor`, an active event, a loss day or the 30-day notice window. The parallel `claim_disaster_aid` path enforces all of them (`tools/registry/disaster-aid.ts:120-156`; `engine/disaster-aid.ts:157-194`).
-- **Impact**: an agent can book a grazing receivable on demand with no forage disaster, defeating the documented "pays once from its own pool only for a qualifying forage loss" contract.
-- **Exact fix**: make `apply_grant` return `UNSUPPORTED` with `enablingTool: 'claim_disaster_aid'` for `feed_disaster`/`grazing_disaster`, or route both through `claim_disaster_aid`'s shared `evaluateDisasterAid` call.
-- **Positive regression**: `apply_grant` for `grazing_disaster` with no active event returns a redirect/loss code and leaves ledger, `scheduled` and pool unchanged.
-- **Negative regression**: `claim_disaster_aid` with an active `forage_failure` event, a persisted filing, prerequisites and pool still pays once with a 45-day lag.
+The following previously-open findings no longer reproduce in current source. Each is closed by the named current symbol:
 
-## GD-02 — Grazing filing self-attests loss and acres [Medium]
+- Audit resolved items hold: grazing has distinct rate/pool/documents from feed aid and event-kind membership is enforced; dedupe by kind/event/field/year and once-only Night settlement are live; `emergency-response.ts#REPLANT_SEED_UNITS/#REPLANT_YIELD_FACTOR` and `water-operations.ts#applyReplantFieldCompletion` back the replant seam.
 
-- **Evidence**: `file_disaster_aid_documents` (`tools/registry/logistics.ts:2038-2061`) checks only id presence, day range, positive acres and allowed document strings; it does not verify the event/date window or cap acres with `farmAcreageForAid(state)`. `claim_disaster_aid` then takes `lossDay`/`acres`/`documents` from the persisted filing when present (`disaster-aid.ts tool:122-130`); when absent it uses the caller's values and fills required documents by default (`:122-135`), so caller `filedDocuments` are ignored (`:259`).
-- **Impact**: the "state-backed pasture evidence" is just an earlier caller assertion; `evaluateDisasterAid`'s `INVALID_LOSS`/`UNVERIFIED_DOCUMENT` checks (`:213-243`) only detect *inconsistency* with that filing, not fabrication of it.
-- **Exact fix**: in `file_disaster_aid_documents`, require an active qualifying event covering `lossDay` and cap `acres` at state pasture/farm acreage; in `claim_disaster_aid`, reject when no filing exists instead of paying from caller acres.
-- **Positive regression**: a grazing claim against an active event with a real filing pays; a claim with inflated acres returns `INVALID_LOSS`.
-- **Negative regression**: an unknown/inactive event or a forged document set is refused at filing with no state write.
+## Open findings
 
-## GD-03 — Status tool advertises the wrong events and a stale grazing pool [Medium]
+### GD-01 — High — `apply_grant` is a second, ungated grazing-aid authority
 
-- **Evidence**: `get_disaster_aid_status` filters `['flood','drought','tornado','wildfire','severe_storm']` (`tools/registry/quotes.ts:856-860`) while grazing eligibility uses `FORAGE_DISASTER_EVENTS` (`engine/disaster-aid.ts:12-19,174`), which includes `winter_storm`, `forage_failure`, `heat_wave`, `cold_snap` and excludes `tornado`, `wildfire`, `severe_storm`. `poolRemainingCents` is the static catalog pool (`quotes.ts:855,874`), not `state.programsState.funds['grazing_disaster']`.
-- **Impact**: the agent is steered to events that will be rejected and cannot see the remaining 1,500,000¢ pool after claims.
-- **Exact fix**: filter with `FORAGE_DISASTER_EVENTS` and read the persisted grazing fund balance.
-- **Positive regression**: status rows exactly match `evaluateDisasterAid` event ids; pool decreases after a paid claim.
-- **Negative regression**: a `tornado` event yields no claimable status row.
+source-verified. `engine/programs.ts#apply_grant` can pay grazing aid without the event-kind and prerequisite gates enforced by `claim_disaster_aid`.
 
-## GD-04 — No double-recovery cap against feed aid or insurance [Medium]
+**Fix:** Route grazing `apply_grant` through `evaluateExtendedProgram` and `disasterProgramPrerequisites`.
 
-- **Evidence**: `evaluateDisasterAid` (`engine/disaster-aid.ts:147-278`) checks a single `eventId` and never inspects other `aidFilings`, other program ids, or insurance policies/claims. `disasterAidDedupeKey` (`tools/registry/disaster-aid.ts:70-78`) keys by `kind`, so a feed claim and a grazing claim for the same event/field/year receive different keys (`:191-204`); both can pay. Insurance settlement is a separate Night path (`finance/insurance-night.ts#insuranceSettlementNight`) with no shared recovery ledger.
-- **Impact**: the prompt's "feed aid or insurance cannot double-recover the same loss" is not enforced; two pools and an indemnity can all pay for one event.
-- **Exact fix**: add a per-event/field/year recovery cap in `evaluateDisasterAid` that sums prior `aidFilings` and settled insurance indemnities before computing `paymentCents`, and reject or truncate the second claim with a specific code.
-- **Positive regression**: a grazing claim after a paid feed claim for the same event/field/year is refused or truncated; a grazing-only claim pays in full.
-- **Negative regression**: distinct events, or the same event on a different field, remain independently claimable.
+**Positive regression:** An eligible, deduped grazing claim posts once on the due day.  
+**Negative regression:** A second or ineligible grant is refused with a specific code and no cash.
 
-## Now-fixed / resolved
+### GD-04 — Medium — No double-recovery cap against feed aid or insurance
 
-- Distinct grazing rate/pool/documents from feed aid (`programs.ts:81-93`; `engine/disaster-aid.ts:22-45`; `disaster-aid.ts tool:25-29,131-135`).
-- Event-kind membership, active-event tick window, 30-day notice, document ids, acre cap and pool cap are live on the claim path.
-- Dedupe by kind/event/field/year and once-only Night settlement are live.
+source-verified. Grazing aid can be collected alongside feed aid/insurance for the same event without a shared cap.
 
-## Non-findings / verified-correct boundaries
+**Fix:** Add a per-event/field/year recovery cap shared across disaster aid and indemnity paths.
 
-The `apply_grant` disaster path does enforce a filed acreage report and active insurance through `evaluateExtendedProgram`'s `DISASTER_PREREQUISITE_MISSING` gate (`engine/programs.ts:423-431`) and `claim_disaster_aid` re-checks via `disasterProgramPrerequisites` (`disaster-aid.ts tool:43-68,178-190`). These prerequisites are real but do not substitute for an event-linked loss.
+**Positive regression:** Combined recoveries are capped; a second claim above the cap is refused.  
+**Negative regression:** Each payout is settled once; the cap is derived from filed state.
 
-Runtime **not re-probed**.
+## Verdict and evidence chain
+
+- **Overall: Partially functional.**
+- **Technical support:** partially supported — distinct grazing rate/pool/documents, event-kind membership, dedupe and once-only Night settlement are live; GD-01 (ungated `apply_grant`) and GD-04 (double-recovery cap) remain.
+- **Economic results:** source-only; no fixed-seed profitability claim is made.
+- **Current authorities traced:** `engine/programs.ts#evaluateExtendedProgram/#apply_grant`, `tools/registry/disaster-aid.ts#disasterAidDedupeKey`, `engine/emergency-response.ts#REPLANT_SEED_UNITS/#REPLANT_YIELD_FACTOR`, `engine/water-operations.ts#applyReplantFieldCompletion`, `engine/finance/transfers-night.ts#grantReceiptsNight`
+- **Runtime:** none re-probed; committed artifacts are dated evidence only.

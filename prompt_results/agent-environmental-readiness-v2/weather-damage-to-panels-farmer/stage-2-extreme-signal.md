@@ -18,3 +18,7 @@ Add per-extreme structure-loss bands to `CALIBRATED_EXTREMES` and publish them i
 ## Evidence
 
 [S] `src/farmbench/engine/calibrated-weather.ts:283-357,369-380`, `src/farmbench/engine/infrastructure-assets.ts:104`, `src/farmbench/engine/events.ts:667`, `lat.md/events-markets.md#Events`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works** against current source: stage 'Extreme signal'. Governing symbols re-verified in `src/`: `COLD_STORE_FLOOD_DAMAGE_FACTOR`, `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `fieldInfrastructureServiceFactor`. Leading caveat: [High] the hail swath reaches crops but not panels, and fire damage still bypasses the canonical resale write.

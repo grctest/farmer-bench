@@ -13,3 +13,7 @@ Label the index `legacyWaterQuality`/advisory in the observation and complete F1
 
 ## Evidence
 [S] source-verified; the former advisory-versus-live mismatch is resolved.
+
+## Renewal (current source)
+
+Stage is functional: `createSoil` seeds texture-derived field capacity/wilting point, `updateSoilWithFlux` (with `hours: 6`) sets live soil water, and `etDeficitYieldFactor`/`WATER_STRESS_KY` (`yield.ts`) is the settlement channel. `waterStressFactor` is documented advisory, so no live-path contradiction remains.

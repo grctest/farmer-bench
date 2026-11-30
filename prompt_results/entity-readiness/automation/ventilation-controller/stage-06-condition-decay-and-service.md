@@ -22,3 +22,7 @@
 - **Evidence:** source-verified; runtime not probed.
 
 No finding for this stage. The previously reported "worn-out alert names `buy_automation`" defect is **resolved** in current source.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 6 — Condition decay and service (`ventilation_controller`)** is **fully functional** against current source. Live symbols for this path include `buyAutomationAsset`, `assetForRule`, `useAutomationAsset`, `sellAutomationAsset`, `runNightAutomations`, `automation-effects.ts#autoVentilation`, `power-system.ts#GENERATOR_REGISTRATION_KW`, `get_power_status`, `assertStateInvariants`. No finding remains open for this stage. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

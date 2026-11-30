@@ -4,7 +4,7 @@ import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
 import { eventSeverityMagnitude, isEventActive } from './events.ts';
 import { postLedgerEntry } from './ledger.ts';
-import type { WorkOrderState } from './scheduler/work-orders.ts';
+import { failWorkOrder, type WorkOrderState } from './scheduler/work-orders.ts';
 import type { FieldState as FieldStateDecl } from './state/field-state.ts';
 import type {
   FarmState,
@@ -862,16 +862,20 @@ export function applyWinteriseCompletion(
   return { ...state, fields };
 }
 
+export const FROST_CROP_HARDINESS_C: Readonly<Record<string, number>> = {
+  pumpkin: 2,
+  dry_bean: 2,
+  potato: 2,
+  corn_early: 2,
+  sugar_beet: 2,
+  oats: -5,
+  barley: -5,
+};
+
 /** Frost-tender crops that must not be planted into forecast frost. */
-export const FROST_TENDER_CROPS: readonly string[] = [
-  'pumpkin',
-  'dry_bean',
-  'potato',
-  'corn_early',
-  'sugar_beet',
-  'oats',
-  'barley',
-];
+export const FROST_TENDER_CROPS: readonly string[] = Object.keys(
+  FROST_CROP_HARDINESS_C,
+);
 
 /**
  * Seedling hardiness used to gate planting-time frost for early spring grains.
@@ -880,10 +884,8 @@ export const FROST_TENDER_CROPS: readonly string[] = [
  * Owner: water rights; mirrors agronomy's post-emergence hardiness table.
  * Sync: keep in step with `hardinessThresholdC` for post-emergence kill.
  */
-export const PLANTING_FROST_HARDINESS_C: Readonly<Record<string, number>> = {
-  oats: -5,
-  barley: -5,
-};
+export const PLANTING_FROST_HARDINESS_C: Readonly<Record<string, number>> =
+  FROST_CROP_HARDINESS_C;
 
 /** Structured frost planting gate exchanged between water rights callers. */
 export interface FrostPlantingGate {
@@ -1070,8 +1072,72 @@ export function fieldWaterSetbackCheck(input: {
   return { breach, efficacyFactor: breach ? 0.7 : 1, warnings };
 }
 
+export const MAX_FIELD_SETBACK_M = 1_000;
+
+export function boundedFieldSetback(value: number): number {
+  if (!Number.isFinite(value)) {
+    throw new RangeError('setback distance must be finite');
+  }
+  return Math.max(0, Math.min(MAX_FIELD_SETBACK_M, value));
+}
+
+export function fieldSetbackDistancesFromFeatures(
+  features: readonly string[] | undefined,
+): {
+  readonly distanceToWaterM: number;
+  readonly distanceToWellM: number;
+  readonly distanceToHouseM: number;
+} {
+  const list = features ?? [];
+  return {
+    distanceToWaterM: list.includes('flood_risk') ? 8 : 60,
+    distanceToWellM: list.includes('home_yard') ? 45 : 60,
+    distanceToHouseM: list.includes('home_yard') ? 25 : 60,
+  };
+}
+
+export function withFieldSetbacks(
+  field: FieldState,
+  distances: {
+    readonly distanceToWaterM: number;
+    readonly distanceToWellM: number;
+    readonly distanceToHouseM: number;
+  },
+): FieldState {
+  return {
+    ...field,
+    distanceToWaterM: boundedFieldSetback(distances.distanceToWaterM),
+    distanceToWellM: boundedFieldSetback(distances.distanceToWellM),
+    distanceToHouseM: boundedFieldSetback(distances.distanceToHouseM),
+  };
+}
+
 export const WATER_RIGHT_EXPIRED_CODE = 'WATER_RIGHT_EXPIRED' as const;
 export const NO_WATER_RIGHT_CODE = 'NO_WATER_RIGHT' as const;
+
+function failIrrigationOrder(
+  state: FarmState,
+  order: WorkOrderState,
+  reason: string,
+): FarmState {
+  const workOrders = state.workOrders.map((candidate) => {
+    if (candidate.id !== order.id) return candidate;
+    if (candidate.status === 'complete') {
+      return candidate.settlementFailedReason === reason
+        ? candidate
+        : { ...candidate, settlementFailedReason: reason };
+    }
+    if (candidate.status === 'cancelled' || candidate.status === 'failed') {
+      return candidate;
+    }
+    return failWorkOrder(candidate, reason);
+  });
+  return workOrders.every(
+    (candidate, index) => candidate === state.workOrders[index],
+  )
+    ? state
+    : { ...state, workOrders };
+}
 
 /**
  * Applies an irrigation completion: enforce the permit and well, add only the
@@ -1137,9 +1203,13 @@ export function applyIrrigateCompletion(
         'acquire or renew a right with buy_water_right',
       enablingTool: 'buy_water_right',
     };
-    return state.notices.some((entry) => entry.id === notice.id)
-      ? state
-      : { ...state, notices: [...state.notices, notice] };
+    return failIrrigationOrder(
+      state.notices.some((entry) => entry.id === notice.id)
+        ? state
+        : { ...state, notices: [...state.notices, notice] },
+      order,
+      code,
+    );
   }
   const { right, well } = resolved;
   const remainingRightMl = Math.max(0, right.annualLimitMl - right.usedMl);

@@ -17,3 +17,7 @@
 ## Complete trace
 
 `combineLossFromSettings` prices loss at completion; `harvestToInventory` sets `combineLossApplied` so the machinery Night pass (`machinery-system.ts:1277`) skips already-priced lots. `combineRotorLossPct`/`crackedGrainDockPct` are the secondary calculators guarded by the flag (V32-02). Cracked grain and header/rock effects reach the saleable lot and cash. No new finding.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Fully functional — no still-open finding in `findings-and-fixes.md` maps to this stage. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`, `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`. Historical stage analysis above is retained; no runtime probe was run.

@@ -17,3 +17,7 @@ Question: does hot humid grain raise a real, actionable score?
 ## How to fix
 
 Add a Night event path for high-risk lots (finding 1) and derive `crustedGrain` from persisted storage state (finding 4).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: binDustFireRisk (:143) is seeded-real and observable; no change this pass.

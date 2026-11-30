@@ -19,3 +19,7 @@ Structure/climate capital, Night energy and frost/quality effects are live; the 
 ## How to fix
 
 Consolidate Night passes under `runNightDomainPasses` or update the docs to name `runNightAutomations`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — GRH-02 remains open in current source. Current relevant symbols: `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Historical stage analysis above is retained; no runtime probe was run.

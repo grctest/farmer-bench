@@ -36,3 +36,7 @@ LW-02 (Low). See `findings-and-fixes.md`.
 - Positive: specialty assignment writes the seam and a mapped care operation binds.
 - Negative: no `specialty` key written onto raw `WorkerState`.
 - Probe status: **not run**.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read. This stage is **partially functional** in current source; current symbol(s) verified: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`. Open finding(s) carried here: `LW-02`. No runtime provider or full suite was run.

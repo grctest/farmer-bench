@@ -13,3 +13,7 @@ Add a retained-vs-unretained driver at fixed weather, publish a profitable seed,
 
 ## Evidence
 [A] committed-artifact, [S] source-verified. No provider invoked; no artifact modified.
+
+## Renewal (current source)
+
+Stage is only partially functional: `lifecycle-drivers-environmental.ts:713-718` still varies starting N pools via `soilLens`, so the published delta is a starting-pool sensitivity rather than retained-vs-lost N proof (finding F2), and all reference seeds are unprofitable.

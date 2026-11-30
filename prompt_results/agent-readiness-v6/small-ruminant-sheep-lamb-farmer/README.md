@@ -1,4 +1,6 @@
 # Small-ruminant sheep/lamb farmer — agent readiness v6 (re-run)
+**Overall verdict: Partially functional. Species chores have a live Night caller; the shear relief and wool-lot seams remain open. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+
 
 **Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` (2026-11-28 21:23 UTC). Prior v6 deliverables were written at `b22a8a34`; nine later commits (`2d7e676d`…`b170effb`) were inspected for relevance. Every claimed gap was re-verified by direct reads of current `src/`; previous audit text is retained only as **historical** leads. No source, test, config, catalog, `lat.md/`, prompt, or golden artifact was modified.
 
@@ -45,3 +47,9 @@ Technical support: partially functional. Economic viability: **Not verifiable fr
 - **F12-01 — FIXED (re-verified this run).** `labor-system.ts:701` calls `advanceSpeciesChoresNight` (import at :76); missed-chore notices and litter/brooder decay have a live Night caller. **source-verified.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Core gaps:** 2 open findings — F12-02/F12-03 Medium. F12-01 resolved; no other sheep finding closed this wave.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.

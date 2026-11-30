@@ -17,3 +17,7 @@ Magnitude bands must map to real stress on development, flowering and yield rath
 ## How to fix
 
 Pass the dome severity midpoint into the flowering-heat multiplier inside an active dome window, with a single-writer guard against double-counting.
+
+## Renewal (current source)
+
+Stage is fully functional: `agronomy.ts:1178` reads `activeDome?.impactBandMidpoint` as `domeLossPerDay` and applies `floweringHeatFactor * (1 - domeLossPerDay)` at `:1427`, so the severity midpoint published by `get_extreme_outlook` now reaches crop stress. D-03 is resolved.

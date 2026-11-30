@@ -21,3 +21,7 @@
 - **Settled/durable:** asset state persists with expiry; staleness fails closed.
 - **Repeatable/economical:** re-purchase needed each season.
 - No open finding in this stage.
+
+## Renewal (current source)
+
+Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `record_marketing_plan` (coherence-only), `submit_forecast`, `publishedSensorNoiseMultiplier`, `settleStripTrialsNight`. Historical stage analysis above is retained.

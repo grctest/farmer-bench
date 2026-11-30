@@ -17,3 +17,7 @@
 ## Complete trace
 
 Incompatible residue detection, fixed cleanout cost, cash gate and residue clearing are live. `recordContamination` is called without `machineId` (`crop-operations.ts:989-994`), so `contaminationByMachine` is never written and a cleanout cannot clear its own machine debit (**M-36-3, Medium**). `mismatchOverride`-style acknowledgement is explicit.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — see the current-status gap in `findings-and-fixes.md`. Current relevant symbols: `src/farmbench/engine/sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L`, `src/farmbench/engine/sprayer-hygiene.ts#STORAGE_EFFICACY_HALF_LIFE_DAYS`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`. Historical stage analysis above is retained; no runtime probe was run.

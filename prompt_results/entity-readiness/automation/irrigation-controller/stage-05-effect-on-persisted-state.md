@@ -20,3 +20,7 @@
 - **Evidence:** source-verified; runtime not probed.
 
 See I-F1 in `findings-and-fixes.md`.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 5 — Effect on persisted state (`irrigation_controller`)** is **mostly functional** against current source. Live symbols for this path include `runNightAutomations`, `assetForRule`, `boundAssetIdsForRules`, `executeAutomationAsset`, `automation-effects.ts#autoIrrigationTuning`, `AUTO_IRRIGATION_UNIFORMITY_GAIN`, `sellAutomationAsset`, `get_power_status`, `assertStateInvariants`. Fully functional now: `autoIrrigationTuning` is reached through the Night `irrigation_controller` case. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

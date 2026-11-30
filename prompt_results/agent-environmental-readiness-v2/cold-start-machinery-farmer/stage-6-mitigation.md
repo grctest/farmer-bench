@@ -18,3 +18,7 @@ Gate on `winterDiesel !== true`, publish the countdown, and emit an enabling not
 ## Evidence
 
 [S] `src/farmbench/engine/machinery.ts:1312`, `src/farmbench/engine/machinery-system.ts:1529,317-320`, `src/farmbench/engine/scheduler/machine-capability.ts:233-243`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Partial (`F-05`)** against current source: stage 'Mitigation'. Governing symbols re-verified in `src/`: `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`. Leading caveat: [High] the profit lens is a 1-day condition proxy and cold risk still excludes machines without a fuel tank.

@@ -19,3 +19,7 @@ Parts/bay/skill/cash gates, quote basis, downtime, out-of-service state, conditi
 - **MSH-08 (Low) — `DEFAULT_SHOP_BAY_HOURS = 16` has no persisted field or upgrade seam.**
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. Partially functional — MSH-08 remains open in current source. Current relevant symbols: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`. Historical stage analysis above is retained; no runtime probe was run.

@@ -16,3 +16,7 @@
 FSA cash settles at payment (`postFsaArcPlc`) while extended-program receivables are valued by `fsaReceivableValuation` and swept by `grantReceiptsNight`/`settlementSweepsNight`, with sequestration from `fsaNetPaymentCents`. Haircuts apply to real pending balances, not just quotes, and receivables roll over by due year/day into NAV. The payment readout does not expose the haircut percentage or pending balance (A-04, Low), so an auditor must read the engine helper to distinguish immediate cash from haircut receivables.
 
 Finding link: [A-04](../findings-and-fixes.md#a-04--receivable-haircut-is-live-but-its-provenance-is-not-surfaced-in-the-payment-readout).
+
+## Renewal (current source)
+
+Renewed 2026-11-30: A-04 open — `engine/fsa.ts#fsaPaymentReadout` publishes no haircut/pending balance. Current symbols: `FSA_ENROLMENT_DEADLINE_DAY`, `fsaSignupOpen`, `fsaElectionDayFor`, `fsaPaymentReadout#acreageSpotCheck`, `programDocumentClosure`, `programStackingConflict`, `fsaReceivableValuation`. Historical stage analysis above is retained.

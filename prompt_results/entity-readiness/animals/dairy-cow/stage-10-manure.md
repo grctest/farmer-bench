@@ -21,3 +21,7 @@ Verified current: 25 kg/day manure persisted with nutrients and setback/credit r
 ## Findings / now-fixed
 
 - No current finding at this stage.
+
+## Renewal (current source, 2026-11-30)
+
+**Stage 10 — Byproducts and manure/calf (dairy cow, rerun3)** is **mostly functional** against current source. Live symbols for this path include `buyLivestock`, `thiConceptionPenalty`, `gestationLossProbability`, `dairyDryOffDue`, `milkSettlementMultiplier`, `milkSccDiscountFactor`, `cullClassForHerd`, `livestockSaleGate`, `buildObservation`, `runTick`, `postLedgerEntry`, `assertStateInvariants`. Mostly functional: DC-07 keeps `headWeightedTankTempC` advisory with no live caller. Evidence is **source-verified** by direct reads; no runtime provider, dispatcher probe or full test suite was run, so no `runtime-probed` claim is made.

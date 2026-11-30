@@ -53,3 +53,10 @@ Preventive care scheduling, diagnostics, vaccination routing, cold chain and cov
 - **Alternate vet route — source-verified.** `engine/livestock/call-vet.ts#callVetLivestock` is live; it does not stamp care, reinforcing PHH-11.
 
 See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Renewal (current source, 2026-11-30)
+
+**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
+**Core gaps:** Low 2 open finding(s). Resolved: PHH-12 — no herd-health lane (High); PHH-6 — due gating; PHH-4 — routineOperatorSkill replaces caller skill; PHH Night wiring — cold-chain. No runtime probe was run.
+
+Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.

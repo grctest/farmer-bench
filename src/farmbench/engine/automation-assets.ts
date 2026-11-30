@@ -147,6 +147,9 @@ export function buyAutomationAsset(
 ): AutomationResult {
   const profile = AUTOMATION_ASSET_PROFILES[kind];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  if (kind === 'auto_feeder' && (linkedId === undefined || linkedId === '')) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
   const assets = state.extendedSystems?.automationAssets?.assets ?? [];
   // A second unit of the same kind (or a second link to the same enterprise)
   // is refused before any cash or ledger posting; the generator install is
@@ -332,7 +335,6 @@ export function boundAssetIdsForRules(state: FarmState): ReadonlySet<string> {
   const bound = new Set<string>();
   for (const rule of state.automation?.rules ?? []) {
     if (!rule.enabled) continue;
-    if (rule.kind === 'irrigation_timer') continue;
     const asset = assetForRule(
       state,
       rule.kind,
@@ -492,6 +494,54 @@ export function serviceAutomationAsset(
         ...state.extendedSystems,
         automationAssets: { assets: serviced },
       },
+    },
+  };
+}
+
+export function sellAutomationAsset(
+  state: FarmState,
+  assetId: string,
+  clock: SimClock,
+): AutomationResult {
+  const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+  const asset = assets.find((candidate) => candidate.id === assetId);
+  if (asset === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  const profile = AUTOMATION_ASSET_PROFILES[asset.kind];
+  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  const condition = Math.max(0, Math.min(100, asset.conditionPct));
+  const proceedsCents = Math.round((profile.capitalCents * condition) / 100);
+  if (proceedsCents <= 0) return { ok: false, code: 'PRECONDITION_FAILED' };
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Automation sale: ${profile.label}`,
+    [
+      { accountId: 'cash', direction: 'debit', amountCents: proceedsCents },
+      {
+        accountId: 'equipment',
+        direction: 'credit',
+        amountCents: proceedsCents,
+      },
+    ],
+  );
+  const remaining = assets.filter((candidate) => candidate.id !== assetId);
+  const { automationAssets: _soldAssets, ...withoutAssets } = {
+    ...state.extendedSystems,
+  };
+  return {
+    ok: true,
+    costCents: proceedsCents,
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      extendedSystems:
+        remaining.length > 0
+          ? { ...withoutAssets, automationAssets: { assets: remaining } }
+          : withoutAssets,
     },
   };
 }

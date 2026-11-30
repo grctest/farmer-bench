@@ -89,3 +89,12 @@ Keep scope focused on the verification inspector and the check systems that make
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/contractors/field-verification-inspector/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` is newly exported and drives the persisted trusted-standing band used by contractor counterparties. `src/farmbench/engine/verification.ts#verificationFieldsFor` is the exported field-verification evidence authority.
+Changed files: `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/consultation.ts`, `src/farmbench/tools/registry/machinery/hire-contractor.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/machinery.ts`
+Resolved (verified in current source; do not re-report as open):
+- H-1 is resolved: verificationFieldsFor computes openIssue over the crop year and clears an ISSUE only when a later same-workOrderId record carries reworkComplete.
+- Eight check kinds, effect-data comparison, rework and the clean-audit credit are live and durable.
+Remaining caveat: verify_field bypasses capacity with a STANDALONE-AUDIT work order and the docs undercount check kinds; no runtime probe was performed.

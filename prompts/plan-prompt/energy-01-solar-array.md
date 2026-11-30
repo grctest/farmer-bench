@@ -81,3 +81,12 @@ Keep scope on the single `solar` site and its power/energy state. Audit fields, 
 Use one overall verdict: **Fully functional**, **Partially functional**, **Not functional**, or **Not verifiable**. Give separate technical-support and economic results. A source-only audit may establish a defect or an impossibility, but must not claim runtime success.
 
 Write results to `prompt_results/entity-readiness/energy/solar-array/` under `prompt_results/`, never to an earlier audit folder. Include a `README.md` index, one document per section-3 stage, `findings-and-fixes.md`, and `verification.md`. Each stage needs an evidence matrix and the complete trace above. Rank findings as Critical (core-loop blocker, state corruption, harness crash or money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), or Low (localized schema/document/helper drift). Every finding needs an exact file/symbol fix and a proposed positive and negative regression scenario. Do not modify source, tests, catalogs, configuration or `lat.md/` during the audit.
+
+## Current implementation notes (post-remediation)
+
+New/renamed symbols: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` and `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L` are newly exported power-registration constants. `src/farmbench/engine/weather.ts#dailyWeather` and `src/farmbench/engine/weather.ts#CROP_COEFFICIENT_STAGE_BANDS` are exported weather authorities for generation.
+Changed files: `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/diversified-enterprises.ts`, `src/farmbench/tools/registry/diversification.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/weather.ts`
+Resolved (verified in current source; do not re-report as open):
+- SO-01 is resolved: the decommission discharge seam releases the payable once and clears energyUse.
+- EN-R1/EN-R2 are source-verified: the energy catalog, meter profiles, site cap and the conversion/settlement/export tools are exposed once.
+Remaining caveat: SO-02 (NAV uses structureWriteDownCents, not energyCapacityFactor) and SO-03 (stale symbol paths) remain Low; no runtime probe was performed.

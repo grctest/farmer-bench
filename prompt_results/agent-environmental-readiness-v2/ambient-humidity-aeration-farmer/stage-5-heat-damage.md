@@ -17,3 +17,7 @@ Question: does over-drying dock grade at settlement?
 ## How to fix
 
 Fix the NO_DRYER case; keep the current engine-owned temperature ceiling.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`: Functional: heatDamageShare (:1059) docks grade at settlement.

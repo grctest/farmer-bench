@@ -13,3 +13,7 @@
 ## How to fix
 
 Route contract hive assignment through the place/briefing gate, or charge `repositionCost` + `hiveMoveStress` and require a stand plan before writing the seam. If free assignment is intentional for rent-out contracts, document it and publish the basis in the contract payload.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **functional with documented gaps** against current source: Contract tracked; hive assignment bypasses move cost/briefing. Governing symbols re-verified in `src/`: `stageForStandGdd`, `normalizeCalibratedSpeciesId`, `driftExposureForPlacement`. Leading caveat: [Medium] contract acceptance relocates hives for free and offer IDs embed mutable GDD-derived days.

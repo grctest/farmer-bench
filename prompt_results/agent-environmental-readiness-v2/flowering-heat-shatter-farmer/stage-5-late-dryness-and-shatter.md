@@ -18,3 +18,7 @@ Late-season dry weather must produce a shatter loss that reduces standing crop b
 ## How to fix
 
 Use the regime-aware authority for drydown; publish projected moisture and `shatterRiskPct` with `enablingTool: harvest_field`.
+
+## Renewal (current source)
+
+Stage is functionally live but not fully observable: `crop-completion.ts:522,563` now uses `weatherForRunDay` for drydown and `shatterLossFactor` is applied (`crop-completion-harvest.ts:537`), but `shatterRiskPct` is absent from `FieldObservation` (F4). The former regime-blind settlement gap is resolved.

@@ -1,8 +1,8 @@
-# Pollination-contract-timing farmer — audit index (current-source re-run)
+# Pollination-contract-timing farmer — audit index (renewed analysis, 2026-11-30 current-source trace)
 
 ## Scope and evidence basis
 
-Re-run of prompt 38 against current source at HEAD `b170effb`. Narrow lens: rental windows and actual crop flowering must align or settlement collapses to a booking fee; does it work end-to-end through the public tool surface over a fixed-seed 365-day season (`--seed 1`)? Crop/marketing trees are in scope only as pollination targets.
+Renewed 2026-11-30 by current-source trace for prompt 38. Narrow lens and scope are unchanged from the prompt. No live model provider invoked; fixed seed `--seed 1` is the persona's planning seed.
 
 **Evidence labels**
 
@@ -12,7 +12,7 @@ Re-run of prompt 38 against current source at HEAD `b170effb`. Narrow lens: rent
 
 ## Verdict
 
-**WORKS WITH BOOKING/ID GAPS.** The headline gap from the original audit — offers following a generic nectar window so a contract could settle at full fee without flowering — is **fixed**: `pollinationOffers` projects crop bloom from GDD, and settlement requires real flowering overlap via `stageForGdd` with a 25% booking-fee fallback. Remaining issues are that acceptance silently relocates hives without charging the move, offer IDs embed mutable GDD-derived days, and the settlement basis is missing from `get_apiary_quality`.
+**Renewed 2026-11-30: profitable timing lens, GDD-projected offers, flowering-gated settlement and booking-fee fallback are resolved. 3 findings remain (2 Medium, 1 Low): free hive relocation on acceptance, GDD-derived offer IDs going stale, settlement basis missing from quality.**
 
 **Current open finding count: 3** (2 MEDIUM, 1 LOW). Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
 

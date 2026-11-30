@@ -24,7 +24,12 @@ import {
   reputationTermsMultiplier,
 } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
-import { taxElectionState } from './tax.ts';
+import {
+  measuredTaxIncomeCents,
+  TAX_ELECTION_PREFIX,
+  TAX_FILED_PREFIX,
+  taxElectionState,
+} from './tax.ts';
 
 /** Published specialists with provisional fee/latency/accuracy bands. */
 export const SPECIALISTS = {
@@ -185,7 +190,10 @@ export const CONFIDENT_CONSULT_SUGGESTIONS = [
 ] as const satisfies readonly ConsultSuggestion[];
 
 /** Kind of state-derived artifact a resolved finance consult produces. */
-export type ConsultDeliverableKind = 'cash_flow_projection';
+export type ConsultDeliverableKind =
+  | 'cash_flow_projection'
+  | 'tax_election'
+  | 'tax_return_filing';
 
 /**
  * A state-derived artifact attached to a resolved consultation reply.
@@ -231,6 +239,7 @@ export interface ConsultationRecord {
   readonly adviceApplied?: boolean | undefined;
   readonly requestKey?: string | undefined;
   readonly deliverable?: ConsultationDeliverable | undefined;
+  readonly taxDeliverables?: readonly ConsultationDeliverable[] | undefined;
   /** First date on which this advice is stale; absent on legacy snapshots. */
   readonly expiresYearIndex?: number | undefined;
   /** Day-of-year counterpart of `expiresYearIndex`. */
@@ -563,6 +572,7 @@ export function advanceConsultationNight(
         ? 'seek_second_opinion'
         : (CONFIDENT_CONSULT_SUGGESTIONS[index] ?? 'investigate');
     let deliverable: ConsultationDeliverable | undefined;
+    let taxDeliverables: readonly ConsultationDeliverable[] | undefined;
     if (request.specialistId === 'accountant' && request.topic === 'finance') {
       const election = taxElectionState(state);
       const cashFlow = buildCashFlowReport(state.ledger);
@@ -581,6 +591,31 @@ export function advanceConsultationNight(
         documentKey: `${LENDER_FILED_DOC_PREFIX}cash_flow_projection:${request.id}`,
         quality,
       };
+      if (quality >= MIN_PROJECTION_QUALITY) {
+        const yearIndex = state.clock.yearIndex;
+        const incomeCents = measuredTaxIncomeCents(state);
+        const deductionsCents =
+          election.prepaidInputCapCents +
+          election.depreciationCents +
+          election.expensingDeductionCents;
+        const prepaidApplied = Math.min(incomeCents, deductionsCents);
+        taxDeliverables = [
+          {
+            kind: 'tax_election',
+            basisYearIndex: yearIndex,
+            basisDay: state.clock.day,
+            documentKey: `${TAX_ELECTION_PREFIX}${yearIndex}:${election.assetClass}`,
+            quality,
+          },
+          {
+            kind: 'tax_return_filing',
+            basisYearIndex: yearIndex,
+            basisDay: state.clock.day,
+            documentKey: `${TAX_FILED_PREFIX}${yearIndex}:${incomeCents}:${deductionsCents}:${prepaidApplied}`,
+            quality,
+          },
+        ];
+      }
       suggestion =
         quality < 0.6
           ? 'seek_second_opinion'
@@ -601,6 +636,7 @@ export function advanceConsultationNight(
       suggestion,
       ...(specialist.conflict ? { conflictNoted: true } : {}),
       ...(deliverable === undefined ? {} : { deliverable }),
+      ...(taxDeliverables === undefined ? {} : { taxDeliverables }),
       ...(request.topic === 'contract'
         ? { contractReview: contractReviewVerdict(confidence, suggestion) }
         : {}),
@@ -624,12 +660,20 @@ export function advanceConsultationNight(
   const addedProjectionKeys = projectionKeys.filter(
     (key) => !existingApplications.includes(key),
   );
+  const taxKeys = due.flatMap((request) =>
+    (request.taxDeliverables ?? []).map((item) => item.documentKey),
+  );
+  const addedTaxKeys = taxKeys.filter(
+    (key) =>
+      !existingApplications.includes(key) && !addedProjectionKeys.includes(key),
+  );
+  const addedDocumentKeys = [...addedProjectionKeys, ...addedTaxKeys];
   let settled: FarmState = {
     ...withConsultations(state, resolved),
-    ...(addedProjectionKeys.length > 0
+    ...(addedDocumentKeys.length > 0
       ? {
           programsState: {
-            applications: [...existingApplications, ...addedProjectionKeys],
+            applications: [...existingApplications, ...addedDocumentKeys],
             funds: state.programsState?.funds ?? {},
           },
         }
@@ -762,6 +806,20 @@ export function applyNutritionistAdvice(
       state,
       code: 'PRECONDITION_FAILED',
       data: { id: consultationId },
+    };
+  }
+  if (
+    record.conflictOfInterest === true &&
+    record.secondOpinion?.cleared !== true
+  ) {
+    return {
+      ok: false,
+      state,
+      code: 'SECOND_OPINION_REQUIRED',
+      data: {
+        id: consultationId,
+        enablingTool: 'manage_consultation action=resolve_second_opinion',
+      },
     };
   }
   const confidence = record.confidence ?? 0;
@@ -954,8 +1012,10 @@ export function resolveSecondOpinion(
     return { ok: false, state, code: 'NOT_FOUND', data: { id } };
   }
   if (
-    target.specialistId !== 'agronomist' ||
-    target.topic !== 'crop' ||
+    !(
+      (target.specialistId === 'agronomist' && target.topic === 'crop') ||
+      (target.specialistId === 'nutritionist' && target.topic === 'nutrition')
+    ) ||
     target.suggestion === undefined ||
     target.secondOpinion !== undefined
   ) {
@@ -1092,9 +1152,10 @@ export function unionRepLabourAdvice(state: FarmState):
     )[0];
   if (latest === undefined || latest.suggestion === undefined) return undefined;
   const now = state.clock.yearIndex * 365 + state.clock.day;
+  const arrival = latest.arrivalYearIndex * 365 + latest.arrivalDay;
   const expires =
     latest.expiresYearIndex === undefined || latest.expiresDay === undefined
-      ? Number.POSITIVE_INFINITY
+      ? arrival + STALE_ADVICE_DAYS
       : latest.expiresYearIndex * 365 + latest.expiresDay;
   return {
     id: latest.id,
@@ -1258,8 +1319,6 @@ export function consultationAlerts(
   const advice = requests
     .filter(
       (request) =>
-        request.specialistId === 'agronomist' &&
-        request.topic === 'crop' &&
         request.suggestion !== undefined &&
         consultationIsFresh(request, state.clock),
     )
@@ -1268,7 +1327,7 @@ export function consultationAlerts(
       return {
         id: `consult:${request.id}:advice`,
         kind: 'event',
-        message: `Crop consult ${request.id} advises ${request.suggestion}; enabling tool ${enablingTool}${request.conflictOfInterest ? ' (conflict disclosed)' : ''}`,
+        message: `${request.specialistId} consult ${request.id} advises ${request.suggestion}; enabling tool ${enablingTool}${request.conflictOfInterest ? ' (conflict disclosed)' : ''}`,
         severity: 'medium',
         enablingTool,
         suggestion: request.suggestion,

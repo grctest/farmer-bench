@@ -31,3 +31,7 @@ Audited against current `src/` for entity `river_bottom_80`. Evidence classes: S
 
 - **Positive:** a correctly formed action reaches the handler, mutates the expected state once and is observable in the next read/NAV.
 - **Negative:** a forged price, wrong crop, insufficient cash, invalid zone or blocked precondition is refused with a specific non-destructive code and a disclosed enabling tool.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by direct source read: **Fully functional on current source**. Current authority/authorities: `tools/registry/leases.ts#buy_land / #sell_land`, `parcel-transfers.ts#revaluedLandQuoteCents / #parcelMinimumDownPaymentCents`, `lease-engine.ts`. No dispatcher probe, live provider, `bun test` or full suite was run.

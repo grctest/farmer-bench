@@ -22,3 +22,8 @@
 - **Repeatability:** release after withdrawal expiry.
 
 **MN-01 (Medium):** document divergence in read tools and, if parity is intended, stamp group treatment in both detail tiers or return `attributionCapped` in the gate result. Positive: both detail levels report the same withdrawal scope for one dose. Negative: a capped flock in realism detail still shows mixed withdrawal when expected.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 against current `src/`. **Partially functional** — still-open finding(s) MN-01 map to this stage (see `findings-and-fixes.md`). Implementation context: New/relevant symbols: `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk`.
+Changed files: `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Historical stage analysis above is retained; no runtime probe was run.

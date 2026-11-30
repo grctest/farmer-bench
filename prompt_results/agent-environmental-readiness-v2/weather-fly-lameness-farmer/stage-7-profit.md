@@ -26,3 +26,7 @@ Close F1 first, then F2/F4.
 ## Evidence
 
 `[source-verified]` + `[committed-artifact]`.
+
+## Renewal (current source)
+
+Renewed 2026-11-30 by source trace only — no live provider, no full test suite. This stage is **Works-with-caveat** against current source: Husbandry is consequential, but F1 can invert the value of a footbath action. Governing symbols re-verified in `src/`: `MOVEMENT_RECORD_CAP`, `DISPOSAL_COMPOUND_DEADLINE_DAYS`, `WELFARE_MINIMUM_STANDARD`. Leading caveat: [High] `dip_footbath` still opts a herd into the full parasite programme and can increase penalties.
