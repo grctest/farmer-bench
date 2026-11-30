@@ -1,24 +1,20 @@
-# Gate 5 — Persistent
+# Gate 05 — Persistent (annual cut flowers (`cut_flowers`))
 
-Material cut-flower effects must survive the next tick, phase and crop-year boundary for their documented duration, without silent disappearance.
+Gate 5 passes only when cut counter, rotation history, failed stand, cull grade, demand settlements, and cooler stamps survive their documented ticks, phases, and year boundary.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `advance_one_day`/`end_day`, `plant_field`, `hold_flowers`, `settle_florist_demand`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry/clock.ts#clockToolEntries` |
-| Registration/availability predicate | Clock tools advance the run; Night domain passes run automatically at phase close. | `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/facade.ts#endPhase` |
-| Handler | `advanceStoredCropQuality` writes `lastFlowerDecayOrdinal`; `advanceFieldCrop` normalizes the cut cycle at day 365. | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/crop-completion.ts#advanceFieldCrop` |
-| Engine mutation | Grade/vase loss persists on the lot; cull relabel persists; settlement key persists. | `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality`, `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` |
-| Scheduler/Night caller | Night runs decay once per ordinal and cooler-energy memo; no full reset at Night close. | `src/farmbench/engine/crop-quality.ts:1080`, `src/farmbench/engine/infrastructure-assets.ts` |
-| Persisted state | `flowerCutting.cutsThisYear`, `storageQuality.flowerQuality`, `storageLossPct`, `flowerDemand.settlements`, `structures` cooler condition. | `src/farmbench/engine/flower-contract.ts#FlowerCuttingState`, `src/farmbench/engine/state/storage-state.ts` |
-| Observation/alert | `get_storage_status` reports grade and vase life; flower budget reports settled bunches by year. | `src/farmbench/tools/registry/observability.ts`, `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget` |
-| Recovery action | Only a new in-window cut or paid cooler work can change persisted state; decay cannot be undone by a caller label. | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`, `src/farmbench/tools/registry/storage.ts#holdFlowers` |
-| Buyer/disposal gate | `ALREADY_SETTLED` key `${yearIndex}:${cropId}:${day}` survives retries and replays. | `src/farmbench/engine/flower-enterprise.ts:225` |
-| Ledger/NAV settlement | Ledger postings and NAV value read persisted lot/structure state at snapshot time. | `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Public tool/action + schema | Year boundary and replay must preserve counters, grades, and settlements | src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear |
+| Registration/availability predicate | Persistence is engine-owned, not tool-gated | src/farmbench/engine/state/types.ts |
+| Handler | MISSING — no verified dedicated rollover handler for flower cut counters in the traced callers; persistence inferred from stand and demand state | MISSING — rollover caller for `flowerCutting.cutsThisYear` |
+| Engine mutation | Cut counter, rotation history, cull grade, demand settlements, cooler stamps | src/farmbench/engine/crop-zones.ts#createFlowerCuttingState; src/farmbench/engine/flower-enterprise.ts#settleFloristDemand |
+| Scheduler/Night caller | Nightly decay persists lot state across ticks | src/farmbench/engine/flower-quality.ts#advanceFlowerQuality |
+| Persisted state | Cut counter, failed stand, cull lots, demand settlement keys, cooler state | src/farmbench/engine/flower-quality.ts#flowerLotGrade |
+| Observation/alert | Post-rollover status must still show prior-year settlements and counters | src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation |
+| Recovery action | No rollover reset credit; recovery stays in the new season | src/farmbench/tools/registry/storage.ts#holdFlowers |
+| Buyer/disposal gate | One settlement per crop, year, and day blocks double sale across rollover | src/farmbench/engine/flower-enterprise.ts#settleFloristDemand |
+| Ledger/NAV settlement | Ledger and NAV survive snapshots and replay | src/farmbench/engine/scoring.ts#computeNav; src/farmbench/engine/scoring.ts#scoreFarmRun |
 
-At 365/730 days: `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` keeps `storageLossPct = max(targetLoss, previousLoss)` with a 0.05 cap, so a downgrade never heals; `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` stores settlement records with `yearIndex` and `day`, so repeat settlement is refused; cull relabeling in `:268` is a persisted `grade: 'cull'` stamp with `damagePct: 100`.
+Verdict: Partially functional
 
-**Partial — documented counter renewal:** `src/farmbench/engine/phenology.ts#flowerCutCycleForYear:304` zeroes `cutsThisYear` when `yearIndex > cycleStartYearIndex`, and `src/farmbench/engine/crop-completion.ts#advanceFieldCrop:1665` triggers it at day 365/night. This renews the annual allowance for a surviving stand; it does not reset grade, cull lots or demand history. It is a boundary reset of the counter itself, so a claim that "the cut counter is unchanged at rollover" is false. See F-CF-06.
-
-**MISSING — no persisted frost/rotation state:** with no frost hardiness key and no `cut_flowers` host-group membership, there is no persisted frost-injury or cross-host pathogen stamp to carry across years; see F-CF-04 and F-CF-05.
-
-Verdict: Partially functional. Evidence class: source-verified.
+Evidence class: source-verified

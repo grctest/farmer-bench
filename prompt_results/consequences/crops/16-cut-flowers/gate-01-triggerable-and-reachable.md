@@ -1,24 +1,20 @@
-# Gate 1 — Triggerable and reachable
+# Gate 01 — Triggerable and reachable (annual cut flowers (`cut_flowers`))
 
-A public plant, irrigate, cut, hold, sell or Night path must reach every `cut_flowers` omission, delay, mistimed cut and warm hold; configuration-only helpers do not count.
+Gate 1 passes only when a public plant, irrigate, cut, hold, sell, or Night path can reach every omission, delay, mistimed cut, warm hold, and bypass for the flower crop.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `plant_field`, `create_harvest_work_order`, `manage_storage action=hold_flowers`, `settle_florist_demand`, `advance_one_day`/`end_day` are registered; `cut_flowers` is a catalog crop id with `cutting.windows`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/catalog/schemas.ts#CROP_IDS`, `src/farmbench/catalog/data/crops/cut_flowers.json`, `src/farmbench/tools/registry/storage.ts#storageToolEntries` |
-| Registration/availability predicate | Phase/domain filters apply; `hold_flowers` is a `manage_storage` action, `settle_florist_demand` a markets action in `M/A/E`, and flower harvest work orders need the `flower_cutter` crew. | `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry.ts#providerVisibleTools`, `src/farmbench/engine/scheduler/index.ts` |
-| Handler | Plant and harvest work orders settle through the shared completion path; `holdFlowers` writes cooler setpoints onto the lot; the florist tool forwards to the engine settlement. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `src/farmbench/tools/registry/storage.ts#holdFlowers`, `src/farmbench/tools/registry/diversification.ts#settle_florist_demand` |
-| Engine mutation | A missed irrigation/N lowers stand quality; a cut before `flowering` or outside a window throws at completion; a warm hold decays vase life and grade. | `src/farmbench/engine/phenology.ts#flowerStandHarvestReady`, `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`, `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality` |
-| Scheduler/Night caller | The scheduler binds a qualified flower-cutter crew; Night advances stand GDD, stored-lot decay and cooler operating cost. | `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/infrastructure-assets.ts` |
-| Persisted state | `field.cropStand.flowerCutting`, `field.soil`, inventory `storageQuality.flowerQuality`, `extendedSystems.flowerDemand.settlements`, `structures` cooler. | `src/farmbench/engine/flower-contract.ts#FlowerCuttingState`, `src/farmbench/engine/flower-enterprise.ts#FlowerDemandState` |
-| Observation/alert | Field status publishes cut counter, grade, vase life and enabling tools; frost/water/irrigation notices reach the agent. | `src/farmbench/tools/registry/observability.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Re-irrigate, fertilize, place a hive, replant inside days 91–140, build/repair `flower_cooler`, re-hold lots, accept `cull`. | `src/farmbench/engine/infrastructure-assets.ts#buildFlowerCoolerStructure`, `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` |
-| Buyer/disposal gate | `settle_florist_demand` refuses above seeded demand cap and excludes `cull`; direct channels refuse non-ornamental lots and non-serviceable coolers. | `src/farmbench/engine/flower-enterprise.ts#flowerDemandHeadroom`, `src/farmbench/tools/registry/market-channels.ts` |
-| Ledger/NAV settlement | Cut labour, cooler build and energy post once; florist cash and receivable settle through the ledger and score into NAV. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget` |
+| Public tool/action + schema | Plant, irrigate, cut, `hold_flowers`, `settle_florist_demand` reach cut_flowers omissions and bypasses | src/farmbench/tools/registry/storage.ts#holdFlowers; src/farmbench/tools/registry/diversification.ts (`settle_florist_demand`) |
+| Registration/availability predicate | Registry entries gated by phase and farm state, not helpers alone | src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/tools/registry.ts#availableToolsForState |
+| Handler | Dispatcher validates args and commits replacement state | src/farmbench/runner/dispatcher.ts#invokeTool |
+| Engine mutation | Window gate and harvest completion stamp grade and cooler setpoints | src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows; src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion |
+| Scheduler/Night caller | Nightly quality advance and demand settlement sequencing | src/farmbench/engine/flower-quality.ts#advanceFlowerQuality; src/farmbench/engine/flower-enterprise.ts#settleFloristDemand |
+| Persisted state | Stand, `flowerCutting.cutsThisYear`, bunch lots, demand settlements for cut_flowers | src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear; src/farmbench/engine/crop-zones.ts#createFlowerCuttingState |
+| Observation/alert | Field status, flower budget, hold rejection codes | src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation; src/farmbench/engine/infrastructure-assets.ts#COOLER_FULL_CODE |
+| Recovery action | Re-irrigate, hive, reseed, re-cool, cooler build or repair | src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC |
+| Buyer/disposal gate | Florist demand cap and grade gate at settlement | src/farmbench/engine/flower-enterprise.ts#floristDemandCapBunches |
+| Ledger/NAV settlement | Ledger posting and dual-basis NAV scoring | src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav |
 
-Four cuts per year are reachable: `src/farmbench/engine/flower-contract.ts#flowerHarvestReady` requires `stage === 'flowering'`, `cutsThisYear < expectedCutsPerYear` (4) and a day inside a June–September 1–20 window; `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion:1248` re-checks the same gate at settlement, so a booking booked in-window cannot settle after it closes. A fifth cut is refused by the cut counter, not by a caller label.
+Verdict: Partially functional
 
-**MISSING — live frost-hardiness reachability:** `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C` has keys `pumpkin`, `dry_bean`, `potato`, `corn_early`, `sugar_beet`, `oats`, `barley` only; no `cut_flowers` entry and no persisted flower frost-injury state. A frost exposure cannot produce a state-derived damage stamp; see F-CF-05.
-
-**MISSING — cross-host pathogen reachability for `cut_flowers`:** `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` contains `sunflower`, `dry_bean` and `sunflower_flowers` under `sclerotinia` but not `cut_flowers`, so predecessor pathogen pressure stays same-crop-only; see F-CF-04.
-
-Verdict: Partially functional. Evidence class: source-verified.
+Evidence class: source-verified
