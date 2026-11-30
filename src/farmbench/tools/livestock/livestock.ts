@@ -14,6 +14,7 @@ import type {
   ToolInvocationResult,
 } from '../registry-types.ts';
 import { buyLivestock, manageLivestock } from './registry-livestock.ts';
+import { quarantineHerd } from './registry-livestock-sales.ts';
 
 /**
  * Provider-visible pre-purchase guide for the dairy cycle. Purpose: an agent
@@ -103,6 +104,21 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot or alias beef_feedlot/sheep/swine/dairy_cow) within housing caps; price from animal catalog. Optional housing: confined (default) or range (healthier, exposed to fox raids).',
       invoke: (state, args, context) => buyLivestock(state, args, context),
+    },
+  },
+
+  {
+    order: 81.12,
+    tool: {
+      name: 'quarantine_herd',
+      domain: 'livestock',
+      action: 'quarantine',
+      phase: 'M/A/E',
+      description:
+        'Place a bought-in herd in a bounded quarantine that blocks every sale outlet until the persisted quarantine day passes. Days are clamped by the published cap and an existing deadline is never shortened.',
+      available: (state) => state.livestock.length > 0,
+      prerequisite: 'livestock',
+      invoke: (state, args) => quarantineHerd(state, args),
     },
   },
 

@@ -10,8 +10,14 @@ import {
   MALTING_DON_REJECT_RISK_PCT,
 } from '../../src/farmbench/engine/crop-quality.ts';
 import {
+  advancePestPressureAccumulator,
+  createPestPressureAccumulator,
   PEST_PROFILES,
+  type PestUpdate,
+  pestAccumulatorPressure,
   pestObservationAlerts,
+  pestPressureIncidentView,
+  pestSettledValueFactor,
 } from '../../src/farmbench/engine/pests.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import { applyLime, createSoil } from '../../src/farmbench/engine/soil.ts';
@@ -103,6 +109,42 @@ describe('final pest: observation alert', () => {
       true,
     );
     expect(alerts[0]?.enablingTool).toBe('spray_field');
+  });
+});
+
+// @lat: [[unit-engine#Engine unit tests#pest pressure]]
+describe('final pest: bounded accumulated pressure posts graduated loss', () => {
+  test('consecutive wet days accrue a capped pressure and an incident loss', () => {
+    const update: PestUpdate = {
+      untreatedWeedGrowth: 0,
+      untreatedInsectGrowth: 0,
+      untreatedDiseaseGrowth: 1,
+      herbicideEfficacy: 0,
+      insecticideEfficacy: 0,
+      fungicideEfficacy: 0,
+    };
+    let accumulator = createPestPressureAccumulator();
+    for (let day = 1; day <= 8; day += 1) {
+      accumulator = advancePestPressureAccumulator(accumulator, update, {
+        day,
+      });
+    }
+    const view = pestPressureIncidentView(accumulator);
+    expect(view.lossPosted).toBe(true);
+    expect(view.lossCount).toBe(8);
+    expect(view.lastLossDay).toBe(8);
+    expect(pestAccumulatorPressure(accumulator).disease).toBe(1);
+
+    const profile = PEST_PROFILES['potato_late_blight'];
+    if (profile === undefined) throw new Error('missing profile');
+    const pressure = pestAccumulatorPressure(accumulator).disease;
+    const graduated = pestSettledValueFactor({
+      profile,
+      pressure,
+      consecutiveDays: accumulator.consecutiveDays,
+    });
+    const full = pestSettledValueFactor({ profile, pressure });
+    expect(graduated).toBeGreaterThan(full);
   });
 });
 

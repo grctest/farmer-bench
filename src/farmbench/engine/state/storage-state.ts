@@ -174,6 +174,8 @@ export interface InventoryLotState {
   readonly scc?: number;
   readonly netPriceMultiplier?: number;
   readonly expiryDay?: number;
+  // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
+  readonly productExpiryDay?: number;
 }
 
 /** Crop-specific handling and storage state for an inventory lot. */

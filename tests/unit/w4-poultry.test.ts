@@ -1,10 +1,12 @@
 /** W4 regressions for poultry registration, egg credits and species chores. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
+import { buildObservation } from '../../src/farmbench/engine/observe.ts';
 import {
   layerProductionFactor,
   placeChicks,
   poultryAlerts,
+  poultryNextActions,
   registerPoultryCycle,
 } from '../../src/farmbench/engine/poultry.ts';
 import {
@@ -252,5 +254,61 @@ describe('CF-11 residual: coop hint is reachable', () => {
         (alert) => alert.enablingTool === 'create_housing',
       ),
     ).toBe(true);
+  });
+});
+
+describe('ENV-024: poultry next actions reach observation', () => {
+  test('unregistered flocks yield a stable, idempotent register action', () => {
+    const first = poultryNextActions(base.state);
+    const second = poultryNextActions(base.state);
+    expect(first).toEqual(second);
+    expect(base.state.livestock[0]?.poultryCycle).toBeUndefined();
+    const register = first.find(
+      (action) => action.id === 'poultry:next:register:H-001',
+    );
+    expect(register).toBeDefined();
+    expect(register?.enablingTool).toBe('manage_poultry action=register');
+    expect(register?.severity).toBe('low');
+  });
+
+  test('a low-light laying batch yields a light action', () => {
+    const state = withHerd(base.state, 'H-001', {
+      poultryCycle: {
+        batches: [
+          {
+            id: 'W4-LAY',
+            kind: 'layers',
+            phase: 'laying',
+            eggsSet: 0,
+            hatched: 60,
+            birdCount: 60,
+            photoperiodHours: 10,
+            placementYearIndex: 0,
+            placementDay: 1,
+          },
+        ],
+        incubatorCapacityEggs: 500,
+        moltCount: 0,
+      },
+    });
+    const light = poultryNextActions(state).find(
+      (action) => action.id === 'poultry:next:light:W4-LAY',
+    );
+    expect(light).toBeDefined();
+    expect(light?.enablingTool).toBe('manage_poultry action=light');
+  });
+
+  test('buildObservation publishes next actions as alerts and a derived field', () => {
+    const observation = buildObservation(base.state);
+    expect(observation.poultryNextActions).toEqual(
+      poultryNextActions(base.state),
+    );
+    const ids = observation.alerts.map((item) => item.id);
+    expect(ids).toContain('poultry:next:register:H-001');
+    expect(new Set(ids).size).toBe(ids.length);
+    const alert = observation.alerts.find(
+      (item) => item.id === 'poultry:next:register:H-001',
+    );
+    expect(alert?.enablingTool).toBe('manage_poultry action=register');
   });
 });

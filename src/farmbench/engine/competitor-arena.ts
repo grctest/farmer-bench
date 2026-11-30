@@ -10,6 +10,7 @@ import type {
   CompetitorDefinition,
 } from '../catalog/schemas.ts';
 import { canonicalHash } from '../core/canonical.ts';
+import type { SimClock } from './clock.ts';
 import type {
   CompetitorArenaState,
   FarmState,
@@ -121,17 +122,18 @@ function elevatorSlots(
     ELEVATOR_DAILY_CAPACITY_UNITS,
     ownerBookedUnits.reduce((total, owner) => total + owner.bookedUnits, 0),
   );
-  const first = competitors[0]?.id;
   const absoluteDays = Array.from(
     { length: ELEVATOR_SLOT_DAYS },
     (_unused, index) => startDay + index,
   );
-  return absoluteDays.map((absolute) => {
+  return absoluteDays.map((absolute, index) => {
     const day = ((absolute - 1) % 365) + 1;
     const slotYear = yearIndex + Math.floor((absolute - 1) / 365);
     const id = `SLOT-${slotYear}-${String(day).padStart(3, '0')}`;
     const capacityUnits = ELEVATOR_DAILY_CAPACITY_UNITS;
     const prior = previous.find((slot) => slot.id === id);
+    const owner =
+      ownerBookedUnits[index % Math.max(1, ownerBookedUnits.length)];
     return {
       id,
       elevatorId: catalog.shared_market_id,
@@ -142,7 +144,7 @@ function elevatorSlots(
         0,
         Math.min(capacityUnits, prior?.farmBookedUnits ?? 0),
       ),
-      ...(first === undefined ? {} : { ownerId: first }),
+      ...(owner === undefined ? {} : { ownerId: owner.ownerId }),
     };
   });
 }
@@ -168,75 +170,10 @@ export function createCompetitorArenaState(
 
 /** Advances NPC NAV/cash once per simulation day and refreshes its timestamp. */
 export function createCompetitorSystem(catalog: CompetitorCatalog): TickSystem {
-  const definitions = new Map(
-    catalog.competitors.map((definition) => [definition.id, definition]),
-  );
   return {
     name: 'competitors',
-    run: (state, context) => {
-      const arena = state.competitors;
-      if (arena === undefined) return state;
-      const clock = context.completedClock;
-      if (
-        arena.lastUpdateYearIndex === clock.yearIndex &&
-        arena.lastUpdateDay === clock.day
-      ) {
-        return state;
-      }
-      const competitors = (arena.competitors ?? []).map((competitor) => {
-        const definition = definitions.get(competitor.id);
-        const behaviour = definition?.behaviour ?? 'balanced';
-        const daily = DAILY_RETURN_BPS[behaviour];
-        const capacityUnits =
-          definition === undefined ? 0 : competitorBookedUnits(definition);
-        const customWorkBps = Math.round(
-          (capacityUnits / ELEVATOR_DAILY_CAPACITY_UNITS) *
-            NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY,
-        );
-        const crew = definition?.labour_crew ?? competitor.labourCrew ?? 0;
-        const machines =
-          definition?.machine_count ?? competitor.machineCount ?? 0;
-        const crops =
-          definition?.crop_ids?.length ?? competitor.cropIds?.length ?? 0;
-        const capacityBps = Math.min(20, crew + machines + crops);
-        const phaseNoise =
-          competitorJitter(
-            `${arena.sharedMarketId ?? 'arena'}:${competitor.id}:${clock.yearIndex}:${clock.day}`,
-          ) * 2;
-        const returnBps = Math.round(
-          daily + customWorkBps + capacityBps + phaseNoise,
-        );
-        const navCents = Math.max(
-          0,
-          Math.round((competitor.navCents ?? 0) * (1 + returnBps / 10_000)),
-        );
-        return {
-          ...competitor,
-          navCents,
-          cashCents: Math.max(
-            0,
-            Math.round((competitor.cashCents ?? 0) * (1 + returnBps / 20_000)),
-          ),
-          lastActionYearIndex: clock.yearIndex,
-          lastActionDay: clock.day,
-        };
-      });
-      return {
-        ...state,
-        competitors: {
-          ...arena,
-          competitors,
-          elevatorSlots: elevatorSlots(
-            catalog,
-            clock.yearIndex,
-            clock.day,
-            arena.elevatorSlots,
-          ),
-          lastUpdateYearIndex: clock.yearIndex,
-          lastUpdateDay: clock.day,
-        },
-      };
-    },
+    run: (state, context) =>
+      advanceCompetitorArenaState(state, catalog, context.completedClock),
   };
 }
 
@@ -318,12 +255,73 @@ export function competitorArenaSummary(
   };
 }
 
-/** Advances an arena without a full farm state; used by validity checks. */
+/** Advances an arena from catalog state; the production tick and validity checks share this path. */
 export function advanceCompetitorArenaState(
   state: FarmState,
   catalog: CompetitorCatalog,
+  completedClock: SimClock = state.clock,
 ): FarmState {
-  return createCompetitorSystem(catalog).run(state, {
-    completedClock: state.clock,
+  const definitions = new Map(
+    catalog.competitors.map((definition) => [definition.id, definition]),
+  );
+  const arena = state.competitors;
+  if (arena === undefined) return state;
+  if (
+    arena.lastUpdateYearIndex === completedClock.yearIndex &&
+    arena.lastUpdateDay === completedClock.day
+  ) {
+    return state;
+  }
+  const competitors = (arena.competitors ?? []).map((competitor) => {
+    const definition = definitions.get(competitor.id);
+    const behaviour = definition?.behaviour ?? 'balanced';
+    const daily = DAILY_RETURN_BPS[behaviour];
+    const capacityUnits =
+      definition === undefined ? 0 : competitorBookedUnits(definition);
+    const customWorkBps = Math.round(
+      (capacityUnits / ELEVATOR_DAILY_CAPACITY_UNITS) *
+        NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY,
+    );
+    const crew = definition?.labour_crew ?? competitor.labourCrew ?? 0;
+    const machines = definition?.machine_count ?? competitor.machineCount ?? 0;
+    const crops =
+      definition?.crop_ids?.length ?? competitor.cropIds?.length ?? 0;
+    const capacityBps = Math.min(20, crew + machines + crops);
+    const phaseNoise =
+      competitorJitter(
+        `${arena.sharedMarketId ?? 'arena'}:${competitor.id}:${completedClock.yearIndex}:${completedClock.day}`,
+      ) * 2;
+    const returnBps = Math.round(
+      daily + customWorkBps + capacityBps + phaseNoise,
+    );
+    const navCents = Math.max(
+      0,
+      Math.round((competitor.navCents ?? 0) * (1 + returnBps / 10_000)),
+    );
+    return {
+      ...competitor,
+      navCents,
+      cashCents: Math.max(
+        0,
+        Math.round((competitor.cashCents ?? 0) * (1 + returnBps / 20_000)),
+      ),
+      lastActionYearIndex: completedClock.yearIndex,
+      lastActionDay: completedClock.day,
+    };
   });
+  return {
+    ...state,
+    competitors: {
+      ...arena,
+      competitors,
+      elevatorSlots: elevatorSlots(
+        catalog,
+        completedClock.yearIndex,
+        completedClock.day,
+        arena.elevatorSlots,
+      ),
+      lastUpdateYearIndex: completedClock.yearIndex,
+      lastUpdateDay: completedClock.day,
+    },
+  };
 }

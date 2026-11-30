@@ -10,6 +10,16 @@ import { PRODUCT_PRICE_ARGS } from './livestock/registry-livestock-sales.ts';
 import { FINISHED_GOOD_PRICE_ARGS } from './registry/markets.ts';
 
 // @lat: [[tool-domains#Tool domains#Schema fallbacks]]
+export const ENV_TOOL_NAME_ALIASES: Readonly<Record<string, string>> = {
+  get_field_weather: 'get_field_microclimate',
+  get_planting_thermal_advice: 'get_replant_advice',
+  get_rain_exposure: 'get_field_status',
+  pause_spray: 'pause_work_order',
+  resume_spray: 'resume_work_order',
+  set_field_layout: 'set_field_microclimate',
+};
+
+// @lat: [[tool-domains#Tool domains#Schema fallbacks]]
 /** Water sub-action keys the generated fallback omits from the per-tool surface. */
 const WATER_ACTION_ARG_KEYS: readonly string[] = [
   'waterAction',
@@ -94,6 +104,12 @@ const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
   ],
   scout_wildlife: ['noiseMultiplier', 'noise_multiplier'],
   record_wildlife_observation: ['noiseMultiplier', 'noise_multiplier'],
+  get_corn_mrtn_n_rate_band: [
+    'previousCropId',
+    'previous_crop',
+    'fieldId',
+    'field_id',
+  ],
   install_wildlife_control: [
     'enforcePayback',
     'enforce_payback',
@@ -224,6 +240,28 @@ const SPRAY_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
   spray_field: ['rateLPerAc', 'strict', 'strictLabelMode', 'strict_label_mode'],
 };
 
+const VALUE_ADDED_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  process_value_added_batch: ['packaged'],
+};
+
+// @lat: [[tool-domains#Tool domains#Schema fallbacks]]
+const REPRODUCTION_ID_ARG_KEYS: readonly string[] = [
+  'protocolId',
+  'protocol_id',
+  'donorHerdId',
+  'recipientHerdId',
+  'recipient_id',
+];
+
+const REPRODUCTION_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  schedule_sync_protocol: REPRODUCTION_ID_ARG_KEYS,
+  transfer_embryo: REPRODUCTION_ID_ARG_KEYS,
+};
+
 const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   Record<string, readonly string[]>
 >[] = [
@@ -231,6 +269,8 @@ const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   COMMUNITY_COUNTERPARTY_ARG_KEYS,
   CROSS_CUTTING_HANDLER_ARG_KEYS,
   SPRAY_HANDLER_ARG_KEYS,
+  REPRODUCTION_HANDLER_ARG_KEYS,
+  VALUE_ADDED_HANDLER_ARG_KEYS,
 ];
 
 /** Observed closed argument surface per tool. */
@@ -289,6 +329,25 @@ export const REJECTED_PRICE_ARG_KEYS: ReadonlySet<string> = new Set([
   'maltingPriceCentsPerBu',
   'grossCents',
   'marketValueCents',
+]);
+
+// @lat: [[tool-domains#Tool domains#Schema fallbacks]]
+export const READ_ONLY_IGNORED_ARG_KEYS: ReadonlySet<string> = new Set([
+  'expiredStock',
+  'expired_stock',
+  'expired',
+  'expiryDay',
+  'expiry_day',
+  'expiredOverride',
+  'expired_override',
+  'priceCents',
+  'price_cents',
+  'pricePerLb',
+  'price_per_lb',
+  'salePriceCents',
+  'marketValueCents',
+  'costCents',
+  'grossCents',
 ]);
 
 /** Price-like keys a handler genuinely reads, so they stay expressible. */
@@ -966,6 +1025,7 @@ const BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
   'newStorage',
   'promotionalRateOffered',
   'enforcePayback',
+  'packaged',
 ]);
 
 /** Documented string arguments that previously validated as untyped. */
@@ -1278,6 +1338,14 @@ const TYPED_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
   deficiencyFlags: { type: 'array', items: { type: 'string' } },
   deficiency_flags: { type: 'array', items: { type: 'string' } },
   crop: { type: 'string' },
+  locationM: {
+    type: 'object',
+    properties: {
+      xM: { type: 'number' },
+      yM: { type: 'number' },
+    },
+    additionalProperties: false,
+  },
   quantity: { type: 'number' },
   price: { type: 'number' },
   amount: { type: 'number' },
@@ -1334,18 +1402,20 @@ const UNTYPED_TOOL_ARG_SCHEMA: Record<string, unknown> = {
 /** Best-effort JSON Schema fragment for a generated argument key. */
 export function toolArgSchema(key: string): Record<string, unknown> {
   const typed = TYPED_TOOL_ARGS[key];
-  if (typed !== undefined) return typed;
-  if (key === 'dry_run') return { type: 'boolean' };
-  if (key === 'action') return { type: 'string' };
-  if (BOOLEAN_TOOL_ARGS.has(key)) return { type: 'boolean' };
-  if (STRING_TOOL_ARGS.has(key)) return { type: 'string' };
-  if (NUMERIC_TOOL_ARGS.has(key)) return { type: 'number' };
-  if (key.endsWith('Ids') || key.endsWith('_ids')) {
-    return { type: 'array', items: { type: 'string' } };
-  }
-  if (key === 'id' || key.endsWith('Id') || key.endsWith('_id')) {
-    return { type: 'string' };
-  }
-  if (NUMERIC_KEY_SUFFIX.test(key)) return { type: 'number' };
-  return UNTYPED_TOOL_ARG_SCHEMA;
+  let fragment: Record<string, unknown>;
+  if (typed !== undefined) fragment = typed;
+  else if (key === 'dry_run') fragment = { type: 'boolean' };
+  else if (key === 'action') fragment = { type: 'string' };
+  else if (BOOLEAN_TOOL_ARGS.has(key)) fragment = { type: 'boolean' };
+  else if (STRING_TOOL_ARGS.has(key)) fragment = { type: 'string' };
+  else if (NUMERIC_TOOL_ARGS.has(key)) fragment = { type: 'number' };
+  else if (key.endsWith('Ids') || key.endsWith('_ids')) {
+    fragment = { type: 'array', items: { type: 'string' } };
+  } else if (key === 'id' || key.endsWith('Id') || key.endsWith('_id')) {
+    fragment = { type: 'string' };
+  } else if (NUMERIC_KEY_SUFFIX.test(key)) fragment = { type: 'number' };
+  else fragment = UNTYPED_TOOL_ARG_SCHEMA;
+  return READ_ONLY_IGNORED_ARG_KEYS.has(key)
+    ? { ...fragment, readOnly: true }
+    : fragment;
 }

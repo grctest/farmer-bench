@@ -782,25 +782,52 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           createdTick: state.clock.ticks,
           effectData: { kind: 'verify_field', checkKind },
         });
-        verify = completeWorkOrder(
-          advanceWorkOrder(
-            activateWorkOrder(
-              reserveWorkOrder(
-                verify,
-                machineId.length > 0 ? machineId : 'STANDALONE-AUDIT',
-                operatorId,
+        let next: FarmState;
+        if (standalone) {
+          verify = completeWorkOrder(
+            advanceWorkOrder(
+              activateWorkOrder(
+                reserveWorkOrder(verify, 'STANDALONE-AUDIT', operatorId),
+                state.clock.ticks,
               ),
+              hoursNeeded,
               state.clock.ticks,
             ),
-            hoursNeeded,
-            state.clock.ticks,
-          ),
-        );
+          );
+          next = state;
+        } else {
+          const staged: FarmState = {
+            ...state,
+            workOrders: [...state.workOrders, verify],
+          };
+          const activated = activateOperationWorkOrder(
+            staged,
+            { id: verifyId, machineId, operatorId },
+            context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
+          );
+          if (activated.code !== 'OK') {
+            return { state, code: activated.code, data: activated.data };
+          }
+          const active = activated.data as WorkOrderState;
+          if (active.status !== 'active') {
+            return {
+              state: activated.state,
+              code: 'OVER_CAPACITY',
+              data: {
+                ...asRecord(activated.data),
+                enablingTool: 'end_phase',
+              },
+            };
+          }
+          verify = completeWorkOrder(
+            advanceWorkOrder(active, hoursNeeded, staged.clock.ticks),
+          );
+          next = activated.state;
+        }
         const rawInstruction =
           typeof input['instructionText'] === 'string'
             ? input['instructionText'].trim()
             : '';
-        let next = state;
         let auditId: string | undefined;
         if (rawInstruction.length > 0) {
           auditId = nextAuditId(next);
@@ -1001,9 +1028,17 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
+        const verifyIndex = next.workOrders.findIndex(
+          (order) => order.id === verifyId,
+        );
         next = {
           ...next,
-          workOrders: [...next.workOrders, verify],
+          workOrders:
+            verifyIndex === -1
+              ? [...next.workOrders, verify]
+              : next.workOrders.map((order) =>
+                  order.id === verifyId ? verify : order,
+                ),
           ...(outcome.finding === 'ISSUE_FOUND'
             ? {
                 notices: [

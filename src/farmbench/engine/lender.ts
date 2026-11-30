@@ -179,6 +179,7 @@ export function recordWarehouseReceipt(
 }
 
 /** Builds the state-derived eligible collateral picture for a farm. */
+// @lat: [[enterprise-economics#Enterprise economics#Upkeep, insurance, and lending]]
 export function eligibleCollateralFromState(
   state: FarmState,
 ): EligibleCollateral {
@@ -197,11 +198,55 @@ export function eligibleCollateralFromState(
       const mortgage = parcel.mortgageBalanceCents ?? 0;
       return total + Math.max(0, value - mortgage);
     }, 0);
+  const livestockWithIdCents = state.livestock
+    .filter((herd) => (herd.animalTag ?? '').trim().length > 0)
+    .reduce(
+      (total, herd) => total + Math.max(0, Math.round(herd.valueCents)),
+      0,
+    );
+  const growingAcresByCrop = new Map<string, number>();
+  for (const field of state.fields) {
+    const stand = field.cropStand;
+    if (
+      stand === undefined ||
+      stand.plantingYear !== state.clock.yearIndex ||
+      stand.deathCause !== undefined ||
+      stand.stage === 'failed' ||
+      stand.stage === 'mature'
+    ) {
+      continue;
+    }
+    growingAcresByCrop.set(
+      stand.cropId,
+      (growingAcresByCrop.get(stand.cropId) ?? 0) +
+        Math.max(0, Math.round(field.acres)),
+    );
+  }
+  const insuredGrowingCropCents = (state.insurance?.policies ?? [])
+    .filter(
+      (policy) =>
+        policy.status !== 'cancelled' &&
+        policy.settledYear !== state.clock.yearIndex &&
+        state.clock.day <= policy.premiumDueDay,
+    )
+    .reduce((total, policy) => {
+      const cropId = policy.cropId ?? 'corn';
+      const growingAcres = growingAcresByCrop.get(cropId) ?? 0;
+      const insuredAcres = Math.min(
+        Math.max(0, policy.insuredAcres),
+        growingAcres,
+      );
+      const guaranteeCentsPerAcre =
+        Math.max(0, policy.aph) *
+        Math.max(0, policy.coverageLevel) *
+        Math.max(0, policy.projectedPriceCents);
+      return total + Math.round(insuredAcres * guaranteeCentsPerAcre);
+    }, 0);
   return {
     grainWithReceiptsCents: receiptedGrainCents,
-    livestockWithIdCents: 0,
+    livestockWithIdCents,
     prepaidInputsCents: prepaidCents,
-    insuredGrowingCropCents: 0,
+    insuredGrowingCropCents,
     ownedLandEquityCents,
   };
 }
@@ -711,10 +756,12 @@ export function lienSaleGuard(
   applications: readonly string[],
   collateralId: string,
 ): PledgedSaleCheck {
-  return pledgedSaleAllowed(
+  const check = pledgedSaleAllowed(
     isCollateralPledged(applications, collateralId),
     hasLienRelease(applications, collateralId),
   );
+  if (check.allowed) return check;
+  return { ...check, enablingTool: 'pay_off_lien' };
 }
 
 /** Result of a sale of pledged collateral. */
@@ -722,6 +769,7 @@ export interface PledgedSaleCheck {
   readonly allowed: boolean;
   readonly code?: 'SALE_REQUIRES_LIEN_RELEASE';
   readonly reason?: string;
+  readonly enablingTool?: 'pay_off_lien';
 }
 
 /** Selling pledged equipment or grain without consent is a covenant breach. */

@@ -14,6 +14,7 @@ import {
   COMMERCIAL_CREDIT_MAX_CENTS,
   COMMERCIAL_DENIAL_PREFIX,
   CREDIT_DISBURSEMENT_KIND,
+  CREDIT_RATE_TENOR_ARG_KEYS,
   CREDIT_RATING_PREFIX,
   type CreditProduct,
   collateralValueKey,
@@ -21,10 +22,13 @@ import {
   creditAbsoluteDay,
   creditDecision,
   creditDisbursementRateKey,
+  creditLastApplicationDay,
   creditProcessingLagDays,
+  creditProductAvailable,
   creditProductCapCents,
   creditRateBps,
   creditRatingFromApplications,
+  creditSettlementDay,
   creditYearAndDay,
   DEFAULT_PRIME_PCT,
   hasPendingCreditDisbursement,
@@ -207,7 +211,11 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const ratingRaw = creditRatingFromApplications(applications);
         const primePct = DEFAULT_PRIME_PCT;
         if (stringArg(input, 'rating').length > 0) ignoredArgs.push('rating');
-        if (input['primePct'] !== undefined) ignoredArgs.push('primePct');
+        for (const key of CREDIT_RATE_TENOR_ARG_KEYS) {
+          if (input[key] !== undefined && !ignoredArgs.includes(key)) {
+            ignoredArgs.push(key);
+          }
+        }
         if (input['cashFlowProjectionFiled'] !== undefined) {
           ignoredArgs.push('cashFlowProjectionFiled');
         }
@@ -271,6 +279,21 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           debtToAsset,
           dscr,
         });
+        const prerequisites = {
+          commercialDenialOnRecord: denialOnRecord,
+          commercialDenialScreen: screen,
+          cashFlowProjectionFiled,
+          farmPlanFiled,
+          downPaymentPct: STORAGE_FACILITY_DOWN_PAYMENT_PCT * 100,
+          newStorage,
+          promotionalRateOffered,
+          supplierHold: holdOnRecord,
+        };
+        const availability = creditProductAvailable(
+          product as RequestableCreditProduct,
+          ratingRaw,
+          prerequisites,
+        );
         const decision =
           ratingRaw === 'D'
             ? deniedForRating(product, amountCents)
@@ -289,16 +312,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                   ratingRaw as 'A' | 'B' | 'C',
                   amountCents,
                   product,
-                  {
-                    commercialDenialOnRecord: denialOnRecord,
-                    commercialDenialScreen: screen,
-                    cashFlowProjectionFiled,
-                    farmPlanFiled,
-                    downPaymentPct: STORAGE_FACILITY_DOWN_PAYMENT_PCT * 100,
-                    newStorage,
-                    promotionalRateOffered,
-                    supplierHold: holdOnRecord,
-                  },
+                  prerequisites,
                 );
         if (!decision.approved) {
           let nextApplications = [...applications];
@@ -333,6 +347,9 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               ...(fallbackProduct !== null
                 ? { fsaFallbackProduct: fallbackProduct }
                 : {}),
+              availabilityReason: availability.reason ?? null,
+              advisoryOnly: true,
+              fallbackDisbursementScheduled: false,
               ignoredArgs,
               borrowingBaseCents: borrowingBaseFromState(state),
             },
@@ -344,7 +361,11 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         if (
           disbursementAbsolute > creditAbsoluteDay(state.clock.yearIndex, 365)
         ) {
-          const beyond = creditYearAndDay(disbursementAbsolute);
+          const beyond = creditSettlementDay(
+            state.clock.yearIndex,
+            state.clock.day,
+            decision.lagDays,
+          );
           return {
             state,
             code: 'LEAD_TIME_EXCEEDS_HORIZON',
@@ -352,6 +373,13 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               lagDays: decision.lagDays,
               disbursementYearIndex: beyond.yearIndex,
               disbursementDay: beyond.day,
+              nextApplicationDay: creditLastApplicationDay(
+                product as RequestableCreditProduct,
+                ratingRaw,
+              ),
+              nextApplicationYearIndex: state.clock.yearIndex,
+              crossYearSettlement: beyond.crossYear,
+              availabilityReason: availability.reason ?? null,
               enablingTool: 'request_credit',
             },
           };
@@ -504,6 +532,14 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             lagDays: decision.lagDays,
             disbursementYearIndex: disbursement.yearIndex,
             disbursementDay: disbursement.day,
+            nextApplicationDay: disbursement.day,
+            nextApplicationYearIndex: disbursement.yearIndex,
+            crossYearSettlement: disbursement.yearIndex > state.clock.yearIndex,
+            lastApplicationDay: creditLastApplicationDay(
+              product as RequestableCreditProduct,
+              ratingRaw,
+            ),
+            advisoryOnly: false,
             loanId: `CREDIT-${product}-${scheduledId}`,
             ...(screen !== null ? { commercialScreen: screen } : {}),
             ...(requestedAmountCents > amountCents

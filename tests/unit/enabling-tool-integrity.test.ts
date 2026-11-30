@@ -7,7 +7,18 @@ import {
   registeredToolNames,
   validateToolReference,
 } from '../../src/farmbench/engine/enabling-tool-integrity.ts';
-import { noticeEnablingTool } from '../../src/farmbench/engine/observe-alerts.ts';
+import { createRun } from '../../src/farmbench/engine/facade.ts';
+import {
+  domainObservationAlerts,
+  enterpriseAlerts,
+  environmentalReadinessAlerts,
+  noticeEnablingTool,
+  perennialPaybackAlerts,
+  pestForecastAlerts,
+  salesAlertEnablingTool,
+  valueAddedAlerts,
+  weedManagementAlerts,
+} from '../../src/farmbench/engine/observe-alerts.ts';
 import { TOOL_REGISTRY } from '../../src/farmbench/tools/registry.ts';
 
 const ALERTS_SOURCE = 'observe-alerts.ts';
@@ -20,6 +31,7 @@ const sourceFor = (file: string): string =>
   );
 
 const toolNames = registeredToolNames(TOOL_REGISTRY);
+const alertState = (await createRun({ seed: 'e07-alert-integrity' })).state;
 
 interface CollectedReference {
   readonly source: string;
@@ -214,5 +226,80 @@ describe('source reference integrity', () => {
       );
     });
     expect(missing).toEqual([]);
+  });
+});
+
+describe('full alert payloads', () => {
+  const state = alertState;
+
+  test('every alert surface publishes id, message, severity and enablingTool', () => {
+    const surfaces = [
+      perennialPaybackAlerts(state),
+      environmentalReadinessAlerts(state, undefined),
+      enterpriseAlerts(state),
+      pestForecastAlerts(state, 'e07-alert-integrity'),
+      valueAddedAlerts(state),
+      weedManagementAlerts(state),
+      domainObservationAlerts(state, 'e07-alert-integrity'),
+    ];
+    expect(surfaces.length).toBeGreaterThan(0);
+    for (const alerts of surfaces) {
+      for (const alert of alerts) {
+        expect(typeof alert.id).toBe('string');
+        expect(alert.id.length).toBeGreaterThan(0);
+        expect(typeof alert.message).toBe('string');
+        expect(alert.message.length).toBeGreaterThan(0);
+        expect(['low', 'medium', 'high']).toContain(alert.severity ?? 'low');
+        expect(alert.enablingTool).toBeDefined();
+        const parsed = parseToolReference(alert.enablingTool ?? '');
+        expect(toolNames.has(parsed.tool)).toBe(true);
+      }
+    }
+  });
+
+  test('containment, clamp, capacity and PPE ids name registered tools', () => {
+    const expected: readonly [string, string][] = [
+      ['spill:yard:runoff', 'contain_spill'],
+      ['root:clamp:frost', 'configure_root_store'],
+      ['elevator:capacity:full', 'get_elevator_slots'],
+      ['worker:heat_safety', 'buy_ppe'],
+    ];
+    for (const [id, tool] of expected) {
+      expect(salesAlertEnablingTool({ id })).toBe(tool);
+      expect(validateToolReference(tool, toolNames).ok).toBe(true);
+    }
+  });
+
+  test('pending-expiry cap keeps high-severity notices over lower rows', () => {
+    const days = [2, 2, 3, 4, 5, 6];
+    const withBatches = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        valueAdded: {
+          lines: [],
+          batches: days.map((day, index) => ({
+            id: `BATCH-${index}`,
+            lineId: 'cheese',
+            outputLotId: `LOT-${index}`,
+            kind: 'cheese' as const,
+            producedYearIndex: state.clock.yearIndex,
+            producedDay: state.clock.day - 1,
+            shelfLifeDays: day + 1,
+            spoiled: false,
+          })),
+        },
+      },
+    };
+    const pending = valueAddedAlerts(withBatches).filter((alert) =>
+      alert.id.startsWith('value_added:pending_expiry:'),
+    );
+    expect(pending).toHaveLength(4);
+    expect(pending.filter((alert) => alert.severity === 'high')).toHaveLength(
+      2,
+    );
+    for (const alert of pending) {
+      expect(alert.enablingTool).toBe('sell_direct');
+    }
   });
 });

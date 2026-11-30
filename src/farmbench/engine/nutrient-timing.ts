@@ -140,6 +140,41 @@ export function nitrateCreditDecay(
   return initialLbNPerAcre * 0.5 ** (daysElapsed / halfLifeDays);
 }
 
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
+export function carryoverNitrateCredit(
+  applications: readonly {
+    readonly id: string;
+    readonly lbNPerAcre: number;
+    readonly applicationDay: number;
+  }[],
+  currentDay: number,
+): {
+  readonly credits: readonly {
+    readonly key: string;
+    readonly lbNPerAcre: number;
+  }[];
+  readonly totalLbNPerAcre: number;
+} {
+  const seen = new Set<string>();
+  const credits: { key: string; lbNPerAcre: number }[] = [];
+  let total = 0;
+  for (const application of applications) {
+    const key = `nitrate-credit:${application.id}:${application.applicationDay}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const lbNPerAcre = nitrateCreditDecay(
+      application.lbNPerAcre,
+      Math.max(0, currentDay - application.applicationDay),
+    );
+    credits.push({ key, lbNPerAcre });
+    total += lbNPerAcre;
+  }
+  return {
+    credits,
+    totalLbNPerAcre: Math.round(total * 1000) / 1000,
+  };
+}
+
 /** Side-dress rescue: recoverable yield fraction from a rescue pass. */
 export function sideDressRescueFactor(
   deficiencySeverity: number,
@@ -336,7 +371,8 @@ export function spreaderUniformityOutcome(input: {
   return { actualRateLbPerAcre, uniformityFactor, warnings };
 }
 
-/** True when a fertilizer lot is past its labelled expiry and must not be used. */
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
+/** True when an engine-stamped fertilizer lot is past its shelf life. */
 export function isFertilizerProductExpired(input: {
   readonly expiredStock?: boolean;
   readonly expiryDay?: number;
@@ -353,7 +389,74 @@ export function isFertilizerProductExpired(input: {
   const expired =
     input.expiredStock === true ||
     (input.expiryDay !== undefined && input.currentDay > input.expiryDay);
-  return { expired, blocked: expired && input.expiredOverride !== true };
+  return { expired, blocked: expired };
+}
+
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
+export function fertilizerLotExpiryDay(
+  lots: readonly {
+    readonly expiryDay?: number;
+    readonly productExpiryDay?: number;
+  }[],
+): number | undefined {
+  const days = lots.flatMap((lot) => {
+    const day = lot.productExpiryDay ?? lot.expiryDay;
+    return typeof day === 'number' &&
+      Number.isFinite(day) &&
+      day >= 1 &&
+      day <= 365
+      ? [day]
+      : [];
+  });
+  return days.length === 0 ? undefined : Math.min(...days);
+}
+
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Recommendations]]
+export const FERTILIZER_MAX_RATE_LB_PER_ACRE = {
+  'fertilizer-n': {
+    default: 250,
+    corn: 250,
+    corn_early: 250,
+    soybean: 250,
+    oats: 250,
+    barley: 250,
+    winter_wheat: 250,
+    sorghum: 250,
+    potato: 250,
+    sugar_beet: 250,
+  },
+  'fertilizer-p2o5': {
+    default: 300,
+    corn: 300,
+    corn_early: 300,
+    soybean: 300,
+    oats: 300,
+    barley: 300,
+    winter_wheat: 300,
+  },
+  'fertilizer-k2o': {
+    default: 300,
+    corn: 300,
+    corn_early: 300,
+    soybean: 300,
+    oats: 300,
+    barley: 300,
+    winter_wheat: 300,
+  },
+} as const;
+
+// @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Recommendations]]
+export function fertilizerMaxRateLbPerAcre(
+  productId: string,
+  cropId?: string,
+): number | undefined {
+  const product =
+    FERTILIZER_MAX_RATE_LB_PER_ACRE[
+      productId as keyof typeof FERTILIZER_MAX_RATE_LB_PER_ACRE
+    ];
+  if (product === undefined) return undefined;
+  if (cropId === undefined) return product.default;
+  return (product as Record<string, number>)[cropId] ?? product.default;
 }
 
 /** Structured mixing pad spill outcome exchanged between nutrient timing callers. */

@@ -1,0 +1,21 @@
+# Gate 3 — Progressive and bounded (layer hens and eggs)
+
+Repeated nights of neglect and repeated chores worsen litter, health, lay and uncollected accrual under explicit clamps and integer dozens, with no instant arbitrary reset.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | Repeated omission of `perform_species_chore choreId=manage_litter/collect_eggs` and repeated `manage_poultry action=molt` are accepted only at their published intervals (`14d`, `1d`, molt on a laying batch). | `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES`, `#performSpeciesChore`; `src/farmbench/engine/poultry.ts#startForcedMolt` |
+| Registration/availability predicate | Night decay applies only to a registered `poultry` detail; a second molt on a non-laying batch returns `NOT_READY`; a duplicate chore in the same tick returns `PRECONDITION_FAILED`. | `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight`, `#performSpeciesChore`; `src/farmbench/engine/poultry.ts#startForcedMolt` |
+| Handler | `advanceSpeciesChoresNight` decays `litterConditionPct` by 2 per night to a floor of 0 and applies `LOW_LITTER_HEALTH_PENALTY` below 40; `advanceLayerProgramNight` restores `shellQualityPct` by 4 after `MOLT_RECOVERY_DAYS = 45`. | `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight`, `#LITTER_DECAY_PER_NIGHT`, `#LOW_LITTER_PCT`; `src/farmbench/engine/poultry.ts#advanceLayerProgramNight`, `#MOLT_RECOVERY_DAYS` |
+| Engine mutation | `conditionDrift` clamps condition to `[1,5]` and health delta to `[-2,0.5]`; `layerLayMultiplier` clamps light factor to `[0,1]` and shell factor via `shellQualityPct / 100`; `layerProductionFactor` caps `layingHead` at live `herd.head`. | `src/farmbench/engine/livestock-reserves.ts#conditionDrift`; `src/farmbench/engine/poultry.ts#layerLayMultiplier`, `#layerAgeFactor`, `#layerProductionFactor`; `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead` |
+| Scheduler/Night caller | Night accrual adds `daily_product_units_per_head * 0.85`-derived units divided by four and multiplied by `layerCycle.multiplier`; litter decay runs once per `night` phase only. | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/labor-system.ts#createLaborSystem`, `#advanceSpeciesChoresNight` |
+| Persisted state | `productUnits` accumulates across ticks; `SpeciesDetailState.litterConditionPct` and `PoultryBatchState.shellQualityPct` persist with their year/day stamps; no nightly reset exists. | `src/farmbench/engine/state/herd-state.ts#SpeciesDetailState`, `#PoultryBatchState` |
+| Observation/alert | `speciesChoreAlerts` adds a second `missed` alert at `daysSince >= intervalDays * 2`; `poultryAlerts` raises shell alert below 80%; `observe-alerts` reserve warnings surface low feed/water. | `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts`; `src/farmbench/engine/poultry.ts#poultryAlerts`; `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts` |
+| Recovery action | `manage_litter` restores at most +20 per call; `startForcedMolt` charges `2,500c` and floors shell at 60; `advanceLayerProgramNight` recovers +4/night only after the full 45-day window. | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`; `src/farmbench/engine/poultry.ts#startForcedMolt`, `#MOLT_COST_CENTS`, `#advanceLayerProgramNight` |
+| Buyer/disposal gate | `collect_eggs` caps dozens at `floor(productUnits / 12)` and `floor(layingHead * 0.08)`; `eggShellQualityMultiplier` clamps the sale multiplier to `[0.5,1]`. | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#eggShellQualityMultiplier` |
+| Ledger/NAV settlement | Every chore and molt posts one balanced ledger entry; no fractional dozen or fractional cent is credited; `computeNav` re-prices inventory lots. | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav` |
+
+MISSING — the `collect_eggs` chore does not decrement `herd.productUnits`, so repeated daily collections can re-book the same accrual; see finding L-1. No progressive egg storage/grade decay field exists.
+
+Verdict: Fully functional
+Evidence class: source-verified

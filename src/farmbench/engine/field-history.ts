@@ -1,6 +1,11 @@
 /** Bounded field crop-history records used by rotation and carryover rules. */
-import { ROTATION_INTERVAL_YEARS } from './crop-quality.ts';
+import {
+  ROTATION_INTERVAL_YEARS,
+  rotationQualityCreditEligibleSuccessor,
+} from './crop-quality.ts';
 import type { FieldHistoryEntry, FieldState } from './state/types.ts';
+
+export type StrictPolicy = 'advisory' | 'strict';
 
 /** Structured field history record exchanged between field history callers. */
 export interface FieldHistoryRecord {
@@ -44,6 +49,27 @@ export function hasHistoryRecordForCropYear(
   return (history ?? []).some(
     (record) => record.cropId === cropId && record.yearIndex === yearIndex,
   );
+}
+
+const LEGUME_QUALITY_PREDECESSORS: ReadonlySet<string> = new Set([
+  'soybean',
+  'alfalfa',
+  'cover_mix',
+]);
+
+function legumePredecessorQualityCredit(
+  history: readonly { readonly cropId: string }[] | undefined,
+  cropId: string,
+): number {
+  const predecessor = history?.at(-1)?.cropId;
+  if (
+    predecessor === undefined ||
+    !LEGUME_QUALITY_PREDECESSORS.has(predecessor) ||
+    !rotationQualityCreditEligibleSuccessor(cropId)
+  ) {
+    return 1;
+  }
+  return 1.02;
 }
 
 /**
@@ -97,6 +123,10 @@ export interface RotationAcceptance {
   readonly reasons: readonly string[];
   /** Multiplier applied to yield quality when the rotation is tight. */
   readonly penaltyFactor: number;
+  readonly code?: 'ROTATION_REJECTED';
+  readonly rejected?: boolean;
+  readonly enablingTool?: string;
+  readonly advice?: string;
 }
 
 /**
@@ -109,6 +139,7 @@ export function rotationAcceptance(input: {
   readonly cropId: string;
   readonly currentYearIndex: number;
   readonly intervalYears?: number;
+  readonly policy?: StrictPolicy;
 }): RotationAcceptance {
   if (!Number.isInteger(input.currentYearIndex) || input.currentYearIndex < 0) {
     throw new RangeError('current year index must be a non-negative integer');
@@ -147,13 +178,22 @@ export function rotationAcceptance(input: {
           (requiredIntervalYears - yearsSince) / requiredIntervalYears,
         ) * 0.12;
   const consecutivePenalty = Math.min(0.15, consecutiveYears * 0.04);
-  return {
+  const acceptance: RotationAcceptance = {
     accepted: true,
     yearsSince,
     requiredIntervalYears,
     consecutiveYears,
     reasons,
     penaltyFactor: Math.max(0.7, 1 - intervalPenalty - consecutivePenalty),
+  };
+  if (input.policy !== 'strict' || reasons.length === 0) return acceptance;
+  return {
+    ...acceptance,
+    accepted: false,
+    rejected: true,
+    code: 'ROTATION_REJECTED',
+    enablingTool: 'plant_field',
+    advice: `rotate ${input.cropId} to another crop or wait for the published ${requiredIntervalYears}-year interval`,
   };
 }
 
@@ -541,7 +581,20 @@ export function withFieldZoneHistories<
     ) {
       continue;
     }
-    zoneHistories[contribution.zoneId] = (contribution.history ?? []).slice(-4);
+    const seen = new Set<string>();
+    const series: FieldHistoryEntry[] = [];
+    for (const entry of contribution.history ?? []) {
+      const key = `${entry.cropId}:${entry.yearIndex}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      series.push(entry);
+    }
+    zoneHistories[contribution.zoneId] = series
+      .sort(
+        (earlierRecord, laterRecord) =>
+          earlierRecord.yearIndex - laterRecord.yearIndex,
+      )
+      .slice(-4);
   }
   return {
     ...field,
@@ -575,11 +628,14 @@ export function plantingRotationQuality(
   ) {
     return zonedRotationPenaltyFactor(field, cropId, yearIndex);
   }
-  return rotationAcceptance({
-    history: field.fieldHistory,
-    cropId,
-    currentYearIndex: yearIndex,
-  }).penaltyFactor;
+  return (
+    rotationAcceptance({
+      history: field.fieldHistory,
+      cropId,
+      currentYearIndex: yearIndex,
+    }).penaltyFactor *
+    legumePredecessorQualityCredit(field.fieldHistory, cropId)
+  );
 }
 
 /**
@@ -591,6 +647,9 @@ export function withPlantingHistoryQuality<T extends PlantingQualityField>(
   cropId: string,
   yearIndex: number,
 ): T {
+  if (hasHistoryRecordForCropYear(field.fieldHistory, cropId, yearIndex)) {
+    return field;
+  }
   return withFieldHistory(
     {
       ...field,

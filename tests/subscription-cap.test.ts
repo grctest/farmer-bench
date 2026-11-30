@@ -1,0 +1,155 @@
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
+import type { ActiveSubscription } from '../src/farmbench/engine/info-state.ts';
+import {
+  activeSubscriptions,
+  createActiveSubscription,
+} from '../src/farmbench/engine/info-subscriptions.ts';
+import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
+import type { FarmState } from '../src/farmbench/engine/state/types.ts';
+import { findTool } from '../src/farmbench/tools/registry.ts';
+
+const catalog = await loadCatalogBundle();
+
+interface Result {
+  readonly code: string;
+  readonly state: FarmState;
+  readonly data: unknown;
+}
+
+function base(): FarmState {
+  const state = buildStartingState(catalog);
+  return {
+    ...state,
+    clock: { ...state.clock, day: 100 },
+    finance: { ...state.finance, cashCents: 100_000_000 },
+  };
+}
+
+function invoke(
+  name: string,
+  state: FarmState,
+  args: Record<string, unknown>,
+): Result {
+  const tool = findTool(name);
+  if (tool === undefined) throw new Error(`missing tool ${name}`);
+  return tool.invoke(state, args, { seed: 'subscription-cap' }) as Result;
+}
+
+function withRecords(
+  state: FarmState,
+  records: readonly ActiveSubscription[],
+): FarmState {
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      infoNetwork: {
+        rumours: 0,
+        ...(state.extendedSystems?.infoNetwork ?? {}),
+        subscriptionRecords: records,
+      },
+    },
+  };
+}
+
+function recordsOf(state: FarmState): readonly ActiveSubscription[] {
+  return state.extendedSystems?.infoNetwork?.subscriptionRecords ?? [];
+}
+
+function record(
+  id: string,
+  state: FarmState,
+  active: boolean,
+): ActiveSubscription {
+  const template = createActiveSubscription({
+    subscriptionId: 'market_news',
+    startedAt: state.clock,
+  });
+  return {
+    ...template,
+    subscriptionId: id,
+    expiresYearIndex: active
+      ? state.clock.yearIndex + 1
+      : state.clock.yearIndex,
+    expiresDay: active ? state.clock.day : 1,
+  };
+}
+
+function series(
+  prefix: string,
+  count: number,
+  state: FarmState,
+  active: boolean,
+): readonly ActiveSubscription[] {
+  return Array.from({ length: count }, (_, index) =>
+    record(`${prefix}_${index}`, state, active),
+  );
+}
+
+describe('subscription cap', () => {
+  // @lat: [[information-programs#Sensors and subscriptions]]
+  test('expired records neither consume the cap nor survive a purchase', () => {
+    const state = withRecords(base(), series('legacy', 20, base(), false));
+    const result = invoke('subscribe', state, {
+      subscriptionId: 'market_news',
+    });
+    expect(result.code).toBe('OK');
+    expect(
+      recordsOf(result.state).map((entry) => entry.subscriptionId),
+    ).toEqual(['market_news']);
+    expect(
+      activeSubscriptions(recordsOf(result.state), result.state.clock),
+    ).toHaveLength(1);
+    expect(result.state.finance.cashCents).toBeLessThan(
+      state.finance.cashCents,
+    );
+  });
+
+  test('twelve active records still refuse a new subscription', () => {
+    const state = withRecords(base(), series('active', 12, base(), true));
+    const result = invoke('subscribe', state, {
+      subscriptionId: 'market_news',
+    });
+    expect(result.code).toBe('LIMIT_REACHED');
+    expect(result.state).toBe(state);
+    expect(result.state.finance.cashCents).toBe(state.finance.cashCents);
+  });
+
+  test('read-time filtering still exposes only active records', () => {
+    const state = withRecords(base(), [
+      ...series('active', 3, base(), true),
+      ...series('expired', 5, base(), false),
+    ]);
+    const active = activeSubscriptions(recordsOf(state), state.clock);
+    expect(active.map((entry) => entry.subscriptionId)).toEqual([
+      'active_0',
+      'active_1',
+      'active_2',
+    ]);
+    const result = invoke('get_subscriptions', state, {});
+    const data = result.data as {
+      subscriptions: readonly ActiveSubscription[];
+    };
+    expect(result.code).toBe('OK');
+    expect(data.subscriptions).toHaveLength(3);
+    expect(recordsOf(state)).toHaveLength(8);
+  });
+
+  test('purchase pruning is deterministic for identical inputs', () => {
+    const first = invoke(
+      'subscribe',
+      withRecords(base(), series('legacy', 9, base(), false)),
+      { subscriptionId: 'weather_premium' },
+    );
+    const second = invoke(
+      'subscribe',
+      withRecords(base(), series('legacy', 9, base(), false)),
+      { subscriptionId: 'weather_premium' },
+    );
+    expect(first.code).toBe('OK');
+    expect(second.code).toBe('OK');
+    expect(recordsOf(first.state)).toEqual(recordsOf(second.state));
+    expect(first.state.finance.cashCents).toBe(second.state.finance.cashCents);
+  });
+});

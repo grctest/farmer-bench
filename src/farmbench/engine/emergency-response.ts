@@ -305,6 +305,7 @@ export interface IncidentState {
   readonly lastLossDay?: number;
   readonly lastLossAbsoluteDay?: number;
   readonly lossCount?: number;
+  readonly lossDeadlineKeys?: readonly string[];
   readonly eventId?: string;
   readonly severity?: 'low' | 'medium' | 'high';
   readonly deadlineTick?: number;
@@ -563,6 +564,14 @@ export function advanceIncidentsNight(
     }
     const lossCount = incident.lossCount ?? 0;
     if (lossCount >= MAX_UNMITIGATED_LOSSES) return incident;
+    const deadlineIndex = Math.max(
+      1,
+      Math.floor((elapsed - 1) / profile.deadlineDays) + 1,
+    );
+    const deadlineKey = `${incident.kind}:${opened + profile.deadlineDays * deadlineIndex}`;
+    if ((incident.lossDeadlineKeys ?? []).includes(deadlineKey)) {
+      return incident;
+    }
     changed = true;
     const containment = incidentContainmentFraction(incident, incident.kind);
     const lossCents = Math.round(
@@ -592,6 +601,10 @@ export function advanceIncidentsNight(
       lastLossDay: clock.day,
       lastLossAbsoluteDay: now,
       lossCount: lossCount + 1,
+      lossDeadlineKeys: [
+        ...(incident.lossDeadlineKeys ?? []),
+        deadlineKey,
+      ].slice(-MAX_UNMITIGATED_LOSSES),
     } as IncidentState;
   });
   if (!changed) return state;

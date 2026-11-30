@@ -104,6 +104,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 import { informationNetworkSnapshot } from './info-economy.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 /** Published coarsening applied to free forecast bands (no subscription). */
 const FREE_FORECAST_BAND_SCALE = 2;
@@ -682,6 +683,12 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return a provisional corn nitrogen MRTN band for corn after soybean or corn. Optional field_id applies the latest valid nitrate-N soil-test credit; recorded manure, organic-matter, and legume credits are not applied to recommendations.',
+      inputSchema: schemaWithExtraArgs('get_corn_mrtn_n_rate_band', 'observe', {
+        previousCropId: { type: 'string' },
+        previous_crop: { type: 'string' },
+        fieldId: { type: 'string' },
+        field_id: { type: 'string' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const previousCropId = stringArgAny(
@@ -1486,6 +1493,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         data: ownerStatusPayload({
           wellbeing: state.extendedSystems?.wellbeing,
           ownerInjury: state.extendedSystems?.ownerInjury,
+          ownerLifecycle: state.extendedSystems?.ownerLifecycle,
         }),
       }),
     },
@@ -1607,6 +1615,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             ...ownerStatusPayload({
               wellbeing: state.extendedSystems?.wellbeing,
               ownerInjury: state.extendedSystems?.ownerInjury,
+              ownerLifecycle: lifecycle,
             }),
             ...(lifecycle.status === 'active' || lifecycle.status === 'ill'
               ? {}

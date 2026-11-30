@@ -1,5 +1,6 @@
 /** Wave-3 read-tool and status-view regressions. */
 import { describe, expect, test } from 'bun:test';
+import { validateRegisteredToolReference } from '../../src/farmbench/engine/enabling-tool-integrity.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../src/farmbench/engine/phenology.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
@@ -329,6 +330,56 @@ describe('w3 read tools', () => {
     expect(
       (row['predictedHarvestMoisture'] as { pct: number }).pct,
     ).toBeGreaterThan(0);
+  });
+
+  test('get_herd_status publishes full alerts, water-ops heating and poultry next actions', () => {
+    const result = invoke('get_herd_status');
+    expect(result.code).toBe('OK');
+    const payload = data(result);
+    const herd = (payload['herds'] as Record<string, unknown>[])[0];
+    if (herd === undefined) throw new Error('no herd row');
+    const alerts = herd['alerts'] as {
+      readonly id: string;
+      readonly message: string;
+      readonly severity: string;
+      readonly enablingTool: string;
+    }[];
+    expect(alerts.length).toBeGreaterThan(0);
+    for (const alert of alerts) {
+      expect(alert.id.length).toBeGreaterThan(0);
+      expect(alert.message.length).toBeGreaterThan(0);
+      expect(['low', 'medium', 'high']).toContain(alert.severity);
+      expect(validateRegisteredToolReference(alert.enablingTool).ok).toBe(true);
+    }
+    const herdId = herd['herdId'] as string;
+    const heated: FarmState = {
+      ...baseState,
+      extendedSystems: {
+        ...baseState.extendedSystems,
+        waterOps: {
+          ...(baseState.extendedSystems?.waterOps ?? {
+            frostArms: [],
+            troughChecks: [],
+            heatedTroughs: [],
+          }),
+          heatedTroughs: [herdId],
+        },
+      },
+    };
+    const heatedHerd = (
+      data(invoke('get_herd_status', {}, heated))['herds'] as Record<
+        string,
+        unknown
+      >[]
+    )[0];
+    if (heatedHerd === undefined) throw new Error('no heated herd row');
+    expect((heatedHerd['water'] as { waterHeated: boolean }).waterHeated).toBe(
+      true,
+    );
+    const actions = payload['poultryNextActions'] as { id: string }[];
+    expect(
+      actions.some((action) => action.id.startsWith('poultry:next:')),
+    ).toBe(true);
   });
 
   test('get_document reads catalog documents instead of a stub', () => {

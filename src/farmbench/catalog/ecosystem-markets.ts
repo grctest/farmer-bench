@@ -11,6 +11,20 @@ const validate = sharedAjv.compile<EcosystemMarketCatalog>(
   EcosystemMarketCatalogSchema,
 );
 
+/**
+ * Operations-log actions each catalog practice must show on the inspected field.
+ *
+ * Each catalog practice carries its own set so one filed action cannot substantiate
+ * every stewardship claim; unknown practices fall back to the engine keyword rules.
+ */
+export const ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  cover_crop: ['plant'],
+  nutrient_management: ['fertilize'],
+  habitat_strip: ['plant', 'terminate'],
+};
+
 // @lat: [[catalog-loaders#Catalog loaders#Certifications and supply shocks]]
 /** Loads the bundled ecosystem-market catalog. */
 export async function loadEcosystemMarketCatalog(): Promise<EcosystemMarketCatalog> {

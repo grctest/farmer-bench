@@ -18,37 +18,228 @@ export interface PestUpdate {
   readonly fungicideEfficacy: number;
 }
 
+export const PEST_PRESSURE_BASIS_POINTS = 10_000;
+export const PEST_PRESSURE_CAP_BASIS_POINTS = 10_000;
+export const PEST_MAX_DAILY_ACCRUAL_BASIS_POINTS = 2_500;
+export const PEST_LOSS_POST_PRESSURE_BASIS_POINTS = 2_500;
+export const PEST_SCOUTING_WINDOW_DAYS = 7;
+
+export const PEST_LOSS_BANDS: readonly {
+  readonly minConsecutiveDays: number;
+  readonly lossShare: number;
+}[] = [
+  { minConsecutiveDays: 0, lossShare: 0.25 },
+  { minConsecutiveDays: 2, lossShare: 0.5 },
+  { minConsecutiveDays: 5, lossShare: 0.75 },
+  { minConsecutiveDays: 10, lossShare: 1 },
+];
+
+export interface PestPressureAccumulator {
+  readonly weedsBasisPoints: number;
+  readonly insectsBasisPoints: number;
+  readonly diseaseBasisPoints: number;
+  readonly consecutiveDays: number;
+  readonly lossPosted: boolean;
+  readonly lastLossDay?: number;
+  readonly lastLossAbsoluteDay?: number;
+  readonly lossCount?: number;
+}
+
+function pestAccrualBasisPoints(growth: number, efficacy: number): number {
+  const net = growth * (1 - efficacy);
+  if (!Number.isFinite(net)) return 0;
+  return Math.max(
+    -PEST_MAX_DAILY_ACCRUAL_BASIS_POINTS,
+    Math.min(
+      PEST_MAX_DAILY_ACCRUAL_BASIS_POINTS,
+      Math.round(net * PEST_PRESSURE_BASIS_POINTS),
+    ),
+  );
+}
+
+function pestPressureBasisPoints(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(
+    0,
+    Math.min(
+      PEST_PRESSURE_CAP_BASIS_POINTS,
+      Math.round(value * PEST_PRESSURE_BASIS_POINTS),
+    ),
+  );
+}
+
+function pestAddBasisPoints(
+  current: number,
+  growth: number,
+  efficacy: number,
+): number {
+  return Math.max(
+    0,
+    Math.min(
+      PEST_PRESSURE_CAP_BASIS_POINTS,
+      current + pestAccrualBasisPoints(growth, efficacy),
+    ),
+  );
+}
+
 // @lat: [[precision-agronomy#Precision agronomy#Pest pressure]]
-/** Advances pest pressure by one day, applying treatment efficacy. */
+/** Advances one bounded day of pest pressure, applying treatment efficacy. */
 export function advancePestPressure(
   pressure: PestPressure,
   update: PestUpdate,
 ): PestPressure {
-  const weeds = Math.max(
-    0,
-    Math.min(
-      1,
-      pressure.weeds +
-        update.untreatedWeedGrowth * (1 - update.herbicideEfficacy),
+  const toPressure = (basisPoints: number): number =>
+    basisPoints / PEST_PRESSURE_BASIS_POINTS;
+  return {
+    weeds: toPressure(
+      pestAddBasisPoints(
+        pestPressureBasisPoints(pressure.weeds),
+        update.untreatedWeedGrowth,
+        update.herbicideEfficacy,
+      ),
     ),
-  );
-  const insects = Math.max(
-    0,
-    Math.min(
-      1,
-      pressure.insects +
-        update.untreatedInsectGrowth * (1 - update.insecticideEfficacy),
+    insects: toPressure(
+      pestAddBasisPoints(
+        pestPressureBasisPoints(pressure.insects),
+        update.untreatedInsectGrowth,
+        update.insecticideEfficacy,
+      ),
     ),
-  );
-  const disease = Math.max(
-    0,
-    Math.min(
-      1,
-      pressure.disease +
-        update.untreatedDiseaseGrowth * (1 - update.fungicideEfficacy),
+    disease: toPressure(
+      pestAddBasisPoints(
+        pestPressureBasisPoints(pressure.disease),
+        update.untreatedDiseaseGrowth,
+        update.fungicideEfficacy,
+      ),
     ),
+  };
+}
+
+export function createPestPressureAccumulator(): PestPressureAccumulator {
+  return {
+    weedsBasisPoints: 0,
+    insectsBasisPoints: 0,
+    diseaseBasisPoints: 0,
+    consecutiveDays: 0,
+    lossPosted: false,
+  };
+}
+
+export function pestGraduatedLossShare(consecutiveDays: number): number {
+  if (!Number.isFinite(consecutiveDays)) {
+    return (PEST_LOSS_BANDS[0] as { readonly lossShare: number }).lossShare;
+  }
+  let share = (PEST_LOSS_BANDS[0] as { readonly lossShare: number }).lossShare;
+  for (const band of PEST_LOSS_BANDS) {
+    if (consecutiveDays >= band.minConsecutiveDays) share = band.lossShare;
+  }
+  return share;
+}
+
+export function advancePestPressureAccumulator(
+  accumulator: PestPressureAccumulator,
+  update: PestUpdate,
+  day: { readonly day: number; readonly yearIndex?: number },
+): PestPressureAccumulator {
+  const weeds = pestAddBasisPoints(
+    accumulator.weedsBasisPoints,
+    update.untreatedWeedGrowth,
+    update.herbicideEfficacy,
   );
-  return { weeds, insects, disease };
+  const insects = pestAddBasisPoints(
+    accumulator.insectsBasisPoints,
+    update.untreatedInsectGrowth,
+    update.insecticideEfficacy,
+  );
+  const disease = pestAddBasisPoints(
+    accumulator.diseaseBasisPoints,
+    update.untreatedDiseaseGrowth,
+    update.fungicideEfficacy,
+  );
+  const grew =
+    weeds > accumulator.weedsBasisPoints ||
+    insects > accumulator.insectsBasisPoints ||
+    disease > accumulator.diseaseBasisPoints;
+  const consecutiveDays = grew ? accumulator.consecutiveDays + 1 : 0;
+  const peak = Math.max(weeds, insects, disease);
+  const posting =
+    peak >= PEST_LOSS_POST_PRESSURE_BASIS_POINTS
+      ? {
+          lastLossDay: day.day,
+          lastLossAbsoluteDay: (day.yearIndex ?? 0) * 365 + day.day,
+          lossCount: (accumulator.lossCount ?? 0) + 1,
+        }
+      : {};
+  return {
+    weedsBasisPoints: weeds,
+    insectsBasisPoints: insects,
+    diseaseBasisPoints: disease,
+    consecutiveDays,
+    lossPosted: accumulator.lossPosted || Object.keys(posting).length > 0,
+    ...(Object.keys(posting).length > 0 ? posting : {}),
+  };
+}
+
+export function pestAccumulatorPressure(
+  accumulator: PestPressureAccumulator,
+): PestPressure {
+  const toPressure = (basisPoints: number): number =>
+    Math.max(0, Math.min(1, basisPoints / PEST_PRESSURE_BASIS_POINTS));
+  return {
+    weeds: toPressure(accumulator.weedsBasisPoints),
+    insects: toPressure(accumulator.insectsBasisPoints),
+    disease: toPressure(accumulator.diseaseBasisPoints),
+  };
+}
+
+export function pestPressureIncidentView(
+  accumulator: PestPressureAccumulator,
+): {
+  readonly lossPosted: boolean;
+  readonly lastLossDay?: number;
+  readonly lastLossAbsoluteDay?: number;
+  readonly lossCount: number;
+  readonly consecutiveDays: number;
+} {
+  return {
+    lossPosted: accumulator.lossPosted,
+    ...(accumulator.lastLossDay === undefined
+      ? {}
+      : { lastLossDay: accumulator.lastLossDay }),
+    ...(accumulator.lastLossAbsoluteDay === undefined
+      ? {}
+      : { lastLossAbsoluteDay: accumulator.lastLossAbsoluteDay }),
+    lossCount: accumulator.lossCount ?? 0,
+    consecutiveDays: accumulator.consecutiveDays,
+  };
+}
+
+export function pestScoutingAccumulatedPressure(
+  history: readonly {
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly pressure: number;
+  }[],
+): number {
+  let latestAbsoluteDay = -Infinity;
+  for (const entry of history) {
+    const absoluteDay = entry.yearIndex * 365 + entry.day;
+    if (absoluteDay > latestAbsoluteDay) latestAbsoluteDay = absoluteDay;
+  }
+  if (!Number.isFinite(latestAbsoluteDay)) return 0;
+  let peak = 0;
+  for (const entry of history) {
+    const absoluteDay = entry.yearIndex * 365 + entry.day;
+    if (
+      latestAbsoluteDay - absoluteDay <= PEST_SCOUTING_WINDOW_DAYS &&
+      Number.isFinite(entry.pressure)
+    ) {
+      peak = Math.max(peak, Math.max(0, Math.min(1, entry.pressure)));
+    }
+  }
+  return (
+    Math.round(peak * PEST_PRESSURE_BASIS_POINTS) / PEST_PRESSURE_BASIS_POINTS
+  );
 }
 
 /** Converts pest pressure to a 0..1 quality factor. */
@@ -389,13 +580,16 @@ export function pestCropValueCentsPerAcre(
 export function pestSettledValueFactor(input: {
   readonly profile: PestProfile;
   readonly pressure: number;
+  readonly consecutiveDays?: number;
 }): number {
-  if (!Number.isFinite(input.pressure)) {
-    throw new RangeError('pest pressure must be finite');
-  }
-  const pressure = Math.max(0, Math.min(1, input.pressure));
-  const maxLoss = Math.max(0, Math.min(1, input.profile.maxYieldLossPct));
-  return Math.round(Math.max(0, 1 - pressure * maxLoss) * 10_000) / 10_000;
+  return pestSettlementEconomics({
+    profile: input.profile,
+    pressure: input.pressure,
+    cropValueCentsPerAcre: 1,
+    ...(input.consecutiveDays === undefined
+      ? {}
+      : { consecutiveDays: input.consecutiveDays }),
+  }).valueFactor;
 }
 
 /**
@@ -436,13 +630,14 @@ export function pestObservationAlerts(
           : chosen,
       undefined,
     );
-    if (latest === undefined || !(latest.pressure > 0)) continue;
+    const pressure = pestScoutingAccumulatedPressure(history);
+    if (latest === undefined || !(pressure > 0)) continue;
     const profile = profileForCropState(
       field.cropStand?.cropId ?? '',
       {
-        weeds: latest.pressure,
-        insects: latest.pressure,
-        disease: latest.pressure,
+        weeds: pressure,
+        insects: pressure,
+        disease: pressure,
       },
       field.cropStand?.stage === undefined
         ? {}
@@ -456,15 +651,15 @@ export function pestObservationAlerts(
       pestCropValueCentsPerAcre(crop) ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE;
     const decision = pestTreatmentDecision({
       profile,
-      pressure: latest.pressure,
+      pressure,
       cropValueCentsPerAcre,
     });
     if (!decision.treat) continue;
     alerts.push({
       id: `pest:threshold:${field.id}:${profile.id}`,
       kind: 'event',
-      message: `${profile.name} on ${field.id} at ${Math.round(latest.pressure * 100)}% exceeds the economic threshold; scout_field then spray_field`,
-      severity: latest.pressure >= 0.55 ? 'high' : 'medium',
+      message: `${profile.name} on ${field.id} at ${Math.round(pressure * 100)}% exceeds the economic threshold; scout_field then spray_field`,
+      severity: pressure >= 0.55 ? 'high' : 'medium',
       enablingTool: 'spray_field',
     });
   }
@@ -480,6 +675,7 @@ export interface PestSettlementEconomics {
   readonly maxYieldLossPct: number;
   readonly preventableLossCentsPerAcre: number;
   readonly netBenefitCentsPerAcre: number;
+  readonly valueFactor: number;
 }
 
 /**
@@ -492,11 +688,17 @@ export function pestSettlementEconomics(input: {
   readonly profile: PestProfile;
   readonly pressure: number;
   readonly cropValueCentsPerAcre: number;
+  readonly consecutiveDays?: number;
 }): PestSettlementEconomics {
+  const share =
+    input.consecutiveDays === undefined
+      ? 1
+      : pestGraduatedLossShare(input.consecutiveDays);
+  const pressure = Math.max(0, Math.min(1, input.pressure * share));
   const band = pestLossBand({
     profile: input.profile,
     cropValueCentsPerAcre: input.cropValueCentsPerAcre,
-    pressure: input.pressure,
+    pressure,
   });
   return {
     profileId: input.profile.id,
@@ -506,6 +708,8 @@ export function pestSettlementEconomics(input: {
     maxYieldLossPct: input.profile.maxYieldLossPct,
     preventableLossCentsPerAcre: band.preventableLossCentsPerAcre,
     netBenefitCentsPerAcre: band.netBenefitCentsPerAcre,
+    valueFactor:
+      Math.round(Math.max(0, 1 - band.untreatedLossPct) * 10_000) / 10_000,
   };
 }
 
@@ -565,6 +769,20 @@ export function leafWetnessHours(input: {
   return Math.max(0, Math.min(24, Math.max(rainHours, dewHours)));
 }
 
+/** Share of a profile's published degree-day requirement already accumulated. */
+export function pestDegreeDayShare(
+  profile: PestProfile,
+  degreeDays: number,
+): number {
+  if (!Number.isFinite(degreeDays) || degreeDays < 0) {
+    throw new RangeError('degree-days must be finite and non-negative');
+  }
+  return Math.max(
+    0,
+    Math.min(1, degreeDays / Math.max(1, profile.degreeDayThreshold)),
+  );
+}
+
 /**
  * Disease infection pressure from accumulated degree-days, canopy wetness and
  * prior inoculum. A wet day below the wetness threshold contributes little.
@@ -590,10 +808,7 @@ export function diseaseInfectionPressure(input: {
   ) {
     throw new RangeError('leaf wetness hours must be between 0 and 24');
   }
-  const thermal = Math.max(
-    0,
-    Math.min(1, input.degreeDays / Math.max(1, profile.degreeDayThreshold)),
-  );
+  const thermal = pestDegreeDayShare(profile, input.degreeDays);
   const wetThreshold = profile.leafWetnessThresholdHours ?? 12;
   const wetness = Math.max(
     0,
@@ -615,10 +830,7 @@ export function pestDegreeDayPressure(input: {
   readonly leafWetnessHours?: number;
 }): number {
   const profile = input.profile;
-  const thermal = Math.max(
-    0,
-    Math.min(1, input.degreeDays / Math.max(1, profile.degreeDayThreshold)),
-  );
+  const thermal = pestDegreeDayShare(profile, input.degreeDays);
   const rotation = Math.max(0, Math.min(1, input.rotationPressure ?? 0));
   if (profile.kind === 'disease') {
     return diseaseInfectionPressure({
@@ -785,10 +997,7 @@ export function pestDailyGrowth(input: {
     input.tMinC,
     input.tMaxC,
   );
-  const thermal = Math.max(
-    0,
-    Math.min(1, degreeDays / Math.max(1, input.profile.degreeDayThreshold)),
-  );
+  const thermal = pestDegreeDayShare(input.profile, degreeDays);
   const stageRamp = Math.min(1, Math.max(0, input.daysPlanted ?? 0) / 30);
   const wetness =
     input.profile.kind === 'disease'

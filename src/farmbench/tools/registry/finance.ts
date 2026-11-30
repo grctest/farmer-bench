@@ -1,4 +1,6 @@
 /** Defines agent tools for financial decisions, cooperative equity, and lending. */
+
+import { namedLenderFromCatalog } from '../../catalog/finance.ts';
 import { absoluteRunDay } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
@@ -15,6 +17,11 @@ import {
   SEASON_ANCILLARY_CAP_CENTS,
   seasonAncillaryRemainingCents,
 } from '../../engine/ancillary-income.ts';
+import {
+  FSA_CALIBRATED_RULES,
+  FSA_DEADLINE_BASIS_DAY,
+  fsaAuthoritativeDeadlineDay,
+} from '../../engine/calibrated-finance.ts';
 import { certificationOrdinal } from '../../engine/certifications.ts';
 import { adjustNeighbourStanding } from '../../engine/community.ts';
 import { COMPLIANCE_FILED_PREFIX } from '../../engine/compliance.ts';
@@ -37,11 +44,15 @@ import {
 import {
   COVENANT_NEW_DEBT_MARKER,
   CREDIT_DISBURSEMENT_KIND,
+  CREDIT_RATE_TENOR_ARG_KEYS,
   commercialDenialOnRecord,
   creditDecision,
+  creditLastApplicationDay,
   creditProcessingLagDays,
+  creditProductAvailable,
   creditRateBps,
   creditRatingFromApplications,
+  creditSettlementDay,
   DEFAULT_PRIME_PCT,
   EMERGENCY_MICRO_LOAN_CAP_CENTS,
   EMERGENCY_MICRO_PERIOD_DAYS,
@@ -974,6 +985,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             ...upcomingObligationItems(state, requested),
             deadlines: upcomingNamedDeadlines(state, requested),
+            deadlineBasis: FSA_DEADLINE_BASIS_DAY,
+            programSignupWindow: {
+              startDay: FSA_CALIBRATED_RULES.signupStartDay,
+              endDay: FSA_CALIBRATED_RULES.signupEndDay,
+            },
+            electionDeadlineDay: fsaAuthoritativeDeadlineDay(),
           },
         };
       },
@@ -1061,7 +1078,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const applications = state.programsState?.applications ?? [];
         const whatIf = input['whatIf'] === true;
         const recordedRating = creditRatingFromApplications(applications);
+        const authoritativeRating =
+          recordedRating === 'D' ? 'C' : recordedRating;
         const denialOnRecord = commercialDenialOnRecord(applications);
+        const authoritativeProduct = denialOnRecord
+          ? 'government_direct'
+          : 'equipment_term';
         const cashFlowProjectionFiled = applications.some(
           (entry) =>
             entry.startsWith(
@@ -1081,9 +1103,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const ignoredArgs: string[] = [];
         let rating: 'A' | 'B' | 'C' =
           recordedRating === 'D' ? 'C' : recordedRating;
-        let product: string = denialOnRecord
-          ? 'government_direct'
-          : 'equipment_term';
+        let product: string = authoritativeProduct;
         let amountCents =
           pendingCents > 0
             ? pendingCents
@@ -1132,14 +1152,39 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             if (input[key] !== undefined) ignoredArgs.push(key);
           }
         }
-        const decision = creditDecision(rating, amountCents, product, {
+        for (const key of CREDIT_RATE_TENOR_ARG_KEYS) {
+          if (input[key] !== undefined) ignoredArgs.push(key);
+        }
+        const prerequisites = {
           commercialDenialOnRecord: denialOnRecord,
           cashFlowProjectionFiled: projectionFiled,
           farmPlanFiled: planFiled,
           downPaymentPct,
           newStorage,
           promotionalRateOffered,
-        });
+        };
+        const availability = creditProductAvailable(
+          product as Parameters<typeof creditProductAvailable>[0],
+          rating,
+          prerequisites,
+        );
+        const decision = creditDecision(
+          rating,
+          amountCents,
+          product,
+          prerequisites,
+        );
+        const processingLagDays = isCreditProduct(product)
+          ? creditProcessingLagDays(product, rating)
+          : null;
+        const settlement =
+          processingLagDays === null
+            ? null
+            : creditSettlementDay(
+                state.clock.yearIndex,
+                state.clock.day,
+                processingLagDays,
+              );
         return {
           state,
           code: 'OK',
@@ -1154,24 +1199,45 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             cashFlowProjectionFiled,
             farmPlanFiled,
             primePct: DEFAULT_PRIME_PCT,
-            rateBps: isCreditProduct(product)
-              ? creditRateBps(product, rating, DEFAULT_PRIME_PCT)
-              : null,
+            rateBps: creditRateBps(
+              authoritativeProduct,
+              authoritativeRating,
+              DEFAULT_PRIME_PCT,
+            ),
+            authoritativeProduct,
+            authoritativeRating,
+            ...(whatIf
+              ? {
+                  hypothetical: {
+                    rating,
+                    product,
+                    amountCents,
+                    rateBps: isCreditProduct(product)
+                      ? creditRateBps(product, rating, DEFAULT_PRIME_PCT)
+                      : null,
+                    processingLagDays,
+                  },
+                }
+              : {}),
+            availabilityReason: availability.reason ?? null,
+            advisoryOnly: !decision.approved,
             borrowingBaseCents: borrowingBaseFromState(state),
             nextDue: upcomingObligationItems(state, 30).items[0] ?? null,
             enablingTool: 'request_credit',
-            ...(() => {
-              const lagDays = isCreditProduct(product)
-                ? creditProcessingLagDays(product, rating)
-                : null;
-              return lagDays === null
-                ? { nextApplicationDay: null, processingLagDays: null }
-                : {
-                    nextApplicationDay:
-                      ((state.clock.day + lagDays - 1) % 365) + 1,
-                    processingLagDays: lagDays,
-                  };
-            })(),
+            nextApplicationDay: settlement?.day ?? null,
+            nextApplicationYearIndex: settlement?.yearIndex ?? null,
+            crossYearSettlement: settlement?.crossYear ?? false,
+            processingLagDays,
+            lastApplicationDay: isCreditProduct(product)
+              ? creditLastApplicationDay(product, rating)
+              : null,
+            lastApplicationDayByRating: isCreditProduct(product)
+              ? {
+                  A: creditLastApplicationDay(product, 'A'),
+                  B: creditLastApplicationDay(product, 'B'),
+                  C: creditLastApplicationDay(product, 'C'),
+                }
+              : null,
             ignoredArgs,
           },
         };
@@ -1186,11 +1252,17 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_lender',
       phase: '*',
       description: 'Return borrowing base and covenant status.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
+        const namedLender = namedLenderFromCatalog(context?.catalog?.lender);
         const whatIf = input['whatIf'] === true;
         const applications = state.programsState?.applications ?? [];
         const persistedRating = creditRatingFromApplications(applications);
+        const authoritativeRating =
+          persistedRating === 'D' ? 'C' : persistedRating;
+        const ignoredRateArgs = CREDIT_RATE_TENOR_ARG_KEYS.filter(
+          (key) => key !== 'baseRateBps' && input[key] !== undefined,
+        );
         let navCents = 0;
         try {
           navCents = Math.max(0, computeNav(state).total);
@@ -1319,9 +1391,21 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             ),
             lenderIdentity: {
               source: 'standalone_code_driven_lender',
-              namedCatalogProvider: null,
+              namedCatalogProvider:
+                namedLender === null
+                  ? null
+                  : {
+                      id: namedLender.id,
+                      name: namedLender.name,
+                      contact: namedLender.contact,
+                      serviceArea: namedLender.serviceArea,
+                      responseBandDays: namedLender.responseBandDays,
+                      provenance: context?.catalog?.lender?.provenance ?? null,
+                    },
               notice:
-                'Lender terms are code-driven; the provisional lenders catalog is not wired to a named counterparty.',
+                namedLender === null
+                  ? 'Lender terms are code-driven; the provisional lenders catalog is not wired to a named counterparty.'
+                  : `Lender terms remain code-driven; counterparty "${namedLender.name}" is catalog-identified with provenance-bound identity.`,
             },
             rollover,
             standingBand: extras.standingBand,
@@ -1341,7 +1425,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               rating: persistedRating,
               rateBps: creditRateBps(
                 'operating_line',
-                persistedRating === 'D' ? 'C' : persistedRating,
+                authoritativeRating,
                 DEFAULT_PRIME_PCT,
               ),
             },
@@ -1354,6 +1438,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                     filedDocuments: effectiveFiled,
                     standingBand: extras.standingBand,
                     rating,
+                    rateBps:
+                      extras.guarantee?.effectiveRateBps ??
+                      creditRateBps(
+                        'operating_line',
+                        rating === 'D' ? 'C' : rating,
+                        DEFAULT_PRIME_PCT,
+                      ),
                   },
                 }
               : {}),
@@ -1388,6 +1479,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               effectiveOpenBreaches > 0 ||
               state.finance?.defaultedLoanId != null,
             nextCovenantCheckDay: COVENANT_CHECK_DAY,
+            ignoredArgs: ignoredRateArgs,
           },
         };
       },
@@ -1555,6 +1647,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               crop,
               filedDay: state.clock.day,
               deadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+              deadlineBasis: FSA_DEADLINE_BASIS_DAY,
+              electionDeadlineDay: fsaAuthoritativeDeadlineDay(),
+              signupWindow: {
+                startDay: FSA_CALIBRATED_RULES.signupStartDay,
+                endDay: FSA_CALIBRATED_RULES.signupEndDay,
+              },
               reason: 'ACREAGE_REPORT_LATE',
             },
           };
@@ -1612,6 +1710,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             yearIndex,
             key,
             deadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+            deadlineBasis: FSA_DEADLINE_BASIS_DAY,
+            electionDeadlineDay: fsaAuthoritativeDeadlineDay(),
+            signupWindow: {
+              startDay: FSA_CALIBRATED_RULES.signupStartDay,
+              endDay: FSA_CALIBRATED_RULES.signupEndDay,
+            },
             filedDay: state.clock.day,
           },
         };

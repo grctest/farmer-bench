@@ -16,6 +16,8 @@ import {
 import {
   frostGuardActiveOn,
   frostProtectionEligibility,
+  hasIrrigationSystem,
+  winterisationStatus,
 } from '../../engine/water-rights.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import {
@@ -24,6 +26,58 @@ import {
   stringArgAny,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+import { createWinteriseIrrigationWorkOrder } from '../registry-work-orders.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
+
+const WATER_OPS_ACTIONS = [
+  'frost',
+  'trough',
+  'heater',
+  'pivot',
+  'outlet',
+  'block',
+  'unblock',
+  'status',
+  'winterise',
+] as const;
+
+const waterOpsInputSchema: Record<string, unknown> = (() => {
+  const base = schemaWithExtraArgs('manage_water_ops', 'water', {
+    targetDay: { type: 'number' },
+    target_day: { type: 'number' },
+    forecastMinC: { type: 'number' },
+    forecast_min_c: { type: 'number' },
+  });
+  const properties = base['properties'] as Record<string, unknown>;
+  const action = { type: 'string', enum: [...WATER_OPS_ACTIONS] };
+  return { ...base, properties: { ...properties, action, verb: action } };
+})();
+
+function winteriseTargetFieldId(state: FarmState): string {
+  const irrigated = state.fields.filter((field) =>
+    hasIrrigationSystem({
+      ...(state.water === undefined ? {} : { water: state.water }),
+      fieldId: field.id,
+      ...(field.pivotUniformityPct === undefined
+        ? {}
+        : { pivotUniformityPct: field.pivotUniformityPct }),
+    }),
+  );
+  const pending = irrigated.find(
+    (field) =>
+      !winterisationStatus({
+        ...(field.winterisedYearIndex === undefined
+          ? {}
+          : { winterisedYearIndex: field.winterisedYearIndex }),
+        ...(field.winterisedDay === undefined
+          ? {}
+          : { winterisedDay: field.winterisedDay }),
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+      }).winterised,
+  );
+  return (pending ?? irrigated[0])?.id ?? '';
+}
 
 /** Single entry point for the opt-in water-operations domain. */
 export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
@@ -35,7 +89,8 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_water',
       phase: 'M/A/E',
       description:
-        'Water operations: arm frost protection for the next night, check a herd’s stock water, install a trough heater, service a pivot, set a drainage outlet, block/unblock a tile outlet, or read water-operations status.',
+        'Water operations: arm frost protection for the next night, check a herd’s stock water, install a trough heater, service a pivot, winterise an irrigated field ahead of the hard-freeze deadline, set a drainage outlet, block/unblock a tile outlet, or read water-operations status.',
+      inputSchema: waterOpsInputSchema,
       invoke: (
         state: FarmState,
         args: unknown,
@@ -165,6 +220,30 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                   code: result.code,
                   data: { fieldId, ...result.data },
                 };
+          }
+          case 'winterise': {
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const targetFieldId =
+              fieldId.length > 0 ? fieldId : winteriseTargetFieldId(state);
+            if (targetFieldId.length === 0) {
+              return {
+                state,
+                code: 'NO_IRRIGATION_SYSTEM',
+                data: {
+                  fieldId: '',
+                  reason: 'field has no irrigation system to winterise',
+                },
+              };
+            }
+            const result = createWinteriseIrrigationWorkOrder(state, {
+              ...input,
+              fieldId: targetFieldId,
+            });
+            return {
+              state: result.state,
+              code: result.code,
+              data: { fieldId: targetFieldId, ...asRecord(result.data) },
+            };
           }
           case 'outlet': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');

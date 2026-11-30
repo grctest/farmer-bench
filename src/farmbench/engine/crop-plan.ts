@@ -9,8 +9,36 @@
 import { ToolInputError } from '../core/errors.ts';
 import type { SimClock } from './clock.ts';
 import { isFlowerCropId } from './flower-contract.ts';
+import type { LedgerPosting } from './ledger.ts';
 import { NON_BUSHEL_LOT_CODE } from './market-sale-paths.ts';
 import type { FarmState } from './state/types.ts';
+import { taxElectionState } from './tax.ts';
+
+declare module './ledger.ts' {
+  interface LedgerPosting {
+    readonly fieldId?: string;
+  }
+}
+
+export function postingFieldId(
+  posting: Pick<LedgerPosting, 'fieldId'>,
+): string | undefined {
+  return posting.fieldId;
+}
+
+export function withPostingFieldId(
+  ledger: FarmState['ledger'],
+  beforeCount: number,
+  fieldId: string,
+): FarmState['ledger'] {
+  if (ledger.postings.length === beforeCount) return ledger;
+  return {
+    ...ledger,
+    postings: ledger.postings.map((posting, index) =>
+      index >= beforeCount ? { ...posting, fieldId } : posting,
+    ),
+  };
+}
 
 /** One agent-authored crop plan for a field and season. */
 export interface CropPlan {
@@ -52,7 +80,49 @@ export const MAX_CROP_PLANS = 50;
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     readonly cropPlans?: CropPlanState;
+    readonly supportedDeductionCeiling?: {
+      readonly yearIndex: number;
+      readonly cents: number;
+    };
   }
+}
+
+export function supportedDeductionCeilingCents(state: FarmState): number {
+  const cached = state.extendedSystems?.supportedDeductionCeiling;
+  if (cached !== undefined && cached.yearIndex === state.clock.yearIndex) {
+    return cached.cents;
+  }
+  const election = taxElectionState(state);
+  return (
+    election.prepaidInputCapCents +
+    election.depreciationCents +
+    election.expensingDeductionCents
+  );
+}
+
+export function recomputeSupportedDeductionCeilingAtNight(
+  state: FarmState,
+): FarmState {
+  if (state.clock.phase !== 'night') return state;
+  const years = state.extendedSystems?.supportedDeductionCeiling;
+  const cents = (() => {
+    const election = taxElectionState(state);
+    return (
+      election.prepaidInputCapCents +
+      election.depreciationCents +
+      election.expensingDeductionCents
+    );
+  })();
+  if (years?.yearIndex === state.clock.yearIndex && years.cents === cents) {
+    return state;
+  }
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      supportedDeductionCeiling: { yearIndex: state.clock.yearIndex, cents },
+    },
+  };
 }
 
 /** A computed enterprise budget from an agent's own assumptions. */
@@ -194,7 +264,7 @@ export function cropPlanLedgerVariance(
   const budget = cropPlanBudget(plan);
   const postings = state.ledger.postings;
   const realizedCostCents = postings
-    .filter((posting) => posting.memo.includes(plan.fieldId))
+    .filter((posting) => postingFieldId(posting) === plan.fieldId)
     .reduce(
       (sum, posting) =>
         sum +

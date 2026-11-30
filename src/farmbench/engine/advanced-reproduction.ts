@@ -4,6 +4,11 @@
  * These extend the existing AI `breed` action rather than duplicating it.
  * Pregnancy checks and natural service remain in their existing handlers.
  */
+import {
+  calendarDateFromRunDay,
+  DAYS_PER_CROP_YEAR,
+  monthDayToOrdinal,
+} from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -173,14 +178,19 @@ export function scheduleSyncProtocol(
   if (state.finance.cashCents < profile.costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const id = `SYNC-${herdId}-${clock.yearIndex}-${clock.day}`;
+  const id = `SYNC-${herdId}-Y${clock.yearIndex}-${protocols.length + 1}`;
+  const startedDate = calendarDateFromRunDay(clock.day);
+  const aiOrdinal =
+    monthDayToOrdinal(startedDate.month, startedDate.day, clock.yearIndex) +
+    profile.daysToAi;
+  const aiYearIndex = Math.floor((aiOrdinal - 1) / DAYS_PER_CROP_YEAR);
   const record: SyncProtocolRecord = {
     id,
     protocolId,
     startedYearIndex: clock.yearIndex,
     startedDay: clock.day,
-    aiYearIndex: clock.yearIndex,
-    aiDay: Math.min(365, clock.day + profile.daysToAi),
+    aiYearIndex,
+    aiDay: aiOrdinal - aiYearIndex * DAYS_PER_CROP_YEAR,
     completed: false,
     succeeded: false,
   };
@@ -217,12 +227,18 @@ export function advanceReproductionNight(
   seed: string,
 ): FarmState {
   let next = state;
-  const now = clock.yearIndex * 365 + clock.day;
+  const nowDate = calendarDateFromRunDay(clock.day);
+  const now = monthDayToOrdinal(nowDate.month, nowDate.day, clock.yearIndex);
   for (const herd of state.livestock) {
     for (const protocol of herd.advancedReproduction?.protocols ?? []) {
       if (protocol.completed) continue;
-      const aiDay = protocol.aiYearIndex * 365 + protocol.aiDay;
-      if (now < aiDay) continue;
+      const dueDate = calendarDateFromRunDay(protocol.aiDay);
+      const due = monthDayToOrdinal(
+        dueDate.month,
+        dueDate.day,
+        protocol.aiYearIndex,
+      );
+      if (now < due) continue;
       const profile = SYNC_PROTOCOLS[protocol.protocolId as SyncProtocolId];
       const aiWx = weatherForRunDay({
         seed,
@@ -436,7 +452,12 @@ export function advancedReproductionAlerts(state: FarmState): readonly {
   readonly requires: string;
   readonly enablingTool: string;
 }[] {
-  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const nowDate = calendarDateFromRunDay(state.clock.day);
+  const now = monthDayToOrdinal(
+    nowDate.month,
+    nowDate.day,
+    state.clock.yearIndex,
+  );
   const alerts: {
     id: string;
     kind: 'event';
@@ -448,7 +469,12 @@ export function advancedReproductionAlerts(state: FarmState): readonly {
   for (const herd of state.livestock) {
     for (const protocol of herd.advancedReproduction?.protocols ?? []) {
       if (protocol.completed) continue;
-      const due = protocol.aiYearIndex * 365 + protocol.aiDay;
+      const dueDate = calendarDateFromRunDay(protocol.aiDay);
+      const due = monthDayToOrdinal(
+        dueDate.month,
+        dueDate.day,
+        protocol.aiYearIndex,
+      );
       alerts.push({
         id: `repro:${protocol.id}`,
         kind: 'event',

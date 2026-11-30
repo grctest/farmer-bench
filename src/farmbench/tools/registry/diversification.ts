@@ -16,6 +16,7 @@ import {
   ENERGY_METER_PROFILES,
   ENERGY_SETTLEMENT_DAYS,
   ENERGY_TECHNOLOGIES,
+  ENERGY_WIND_REFERENCE_MS,
   energyCapacityFactor,
   energyNavDeltaCentsPerAcre,
   energyPaybackYears,
@@ -30,8 +31,10 @@ import {
   windSeasonMeanMs,
 } from '../../engine/diversified-enterprises.ts';
 import {
+  flowerDemandHeadroom,
   flowerEnterpriseBudget,
   flowerEnterpriseObservation,
+  settleFloristDemand,
 } from '../../engine/flower-enterprise.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
@@ -46,6 +49,7 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
+  type ToolInvocationResult,
 } from '../registry-types.ts';
 
 /**
@@ -88,6 +92,55 @@ function powerExportLienBlock(
   return {
     reason: blocked.reason ?? 'pledged collateral needs a lien release',
     enablingTool: 'release_lien',
+  };
+}
+
+// @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
+/** One metered-export settlement handler shared by the canonical name and its alias. */
+function settlePowerExportTool(
+  state: Parameters<typeof powerExportQuoteCents>[0],
+  args: unknown,
+  alias: boolean,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const quote = powerExportQuoteCents(state);
+  const ignoredArgs = ['priceCents', 'tariffCentsPerKwh', 'exportKwh'].filter(
+    (key) => input[key] !== undefined,
+  );
+  const lienBlock = powerExportLienBlock(state);
+  const marker = alias
+    ? { aliasOf: 'sell_power_export' }
+    : { canonicalTool: 'sell_power_export', aliasTool: 'settle_power_export' };
+  const quoteData = {
+    exportKwh: quote.exportableKwh,
+    tariffCentsPerKwh: quote.tariffCentsPerKwh,
+    creditCents: quote.creditCents,
+  };
+  if (lienBlock !== null) {
+    return {
+      state,
+      code: 'SALE_REQUIRES_LIEN_RELEASE',
+      data: { ...lienBlock, ...quoteData, ignoredArgs, ...marker },
+    };
+  }
+  const result = settlePowerExport(state, state.clock);
+  if (result.ok) {
+    return {
+      state: result.state,
+      code: 'OK',
+      data: { ...result.data, ...quoteData, ignoredArgs, ...marker },
+    };
+  }
+  const code =
+    result.code === 'GRID_DOWN'
+      ? 'PRECONDITION_FAILED'
+      : alias && result.code === 'NO_POWER_EXPORT'
+        ? 'NOTHING_TO_SETTLE'
+        : result.code;
+  return {
+    state,
+    code,
+    data: { ...result.data, ...quoteData, ignoredArgs, ...marker },
   };
 }
 
@@ -252,60 +305,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Canonical metered-export settlement tool; settle_power_export is a registered alias of it. Sell metered surplus electricity at the engine tariff. The exportable kWh, tariff and credit are derived from state meter truth; caller price and quantity arguments are ignored.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const quote = powerExportQuoteCents(state);
-        const ignoredArgs = [
-          'priceCents',
-          'tariffCentsPerKwh',
-          'exportKwh',
-        ].filter((key) => input[key] !== undefined);
-        const lienBlock = powerExportLienBlock(state);
-        if (lienBlock !== null) {
-          return {
-            state,
-            code: 'SALE_REQUIRES_LIEN_RELEASE',
-            data: {
-              ...lienBlock,
-              exportKwh: quote.exportableKwh,
-              tariffCentsPerKwh: quote.tariffCentsPerKwh,
-              creditCents: quote.creditCents,
-            },
-          };
-        }
-        const result = settlePowerExport(state, state.clock);
-        return result.ok
-          ? {
-              state: result.state,
-              code: 'OK',
-              data: {
-                ...(result.data ?? {}),
-                exportKwh: quote.exportableKwh,
-                tariffCentsPerKwh: quote.tariffCentsPerKwh,
-                creditCents: quote.creditCents,
-                ignoredArgs,
-                canonicalTool: 'sell_power_export',
-                aliasTool: 'settle_power_export',
-              },
-            }
-          : {
-              state,
-              // `GRID_DOWN` is engine-specific; the tool boundary uses the
-              // registered precondition code and exposes the reason.
-              code:
-                result.code === 'GRID_DOWN'
-                  ? 'PRECONDITION_FAILED'
-                  : result.code,
-              data: {
-                ...(result.data ?? {}),
-                exportKwh: quote.exportableKwh,
-                tariffCentsPerKwh: quote.tariffCentsPerKwh,
-                creditCents: quote.creditCents,
-                ignoredArgs,
-                canonicalTool: 'sell_power_export',
-              },
-            };
-      },
+      invoke: (state, args) => settlePowerExportTool(state, args, false),
     },
   },
   {
@@ -317,47 +317,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Alias of sell_power_export: settles the same state-metered export balance once, at the engine tariff, with no caller price or quantity authority. Both names share one settlement engine and code.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const ignoredArgs = [
-          'priceCents',
-          'tariffCentsPerKwh',
-          'exportKwh',
-        ].filter((key) => input[key] !== undefined);
-        const lienBlock = powerExportLienBlock(state);
-        if (lienBlock !== null) {
-          return {
-            state,
-            code: 'SALE_REQUIRES_LIEN_RELEASE',
-            data: { ...lienBlock, aliasOf: 'sell_power_export' },
-          };
-        }
-        const result = settlePowerExport(state, state.clock);
-        return result.ok
-          ? {
-              state: result.state,
-              code: 'OK',
-              data: {
-                ...(result.data ?? {}),
-                ignoredArgs,
-                aliasOf: 'sell_power_export',
-              },
-            }
-          : {
-              state,
-              code:
-                result.code === 'NO_POWER_EXPORT'
-                  ? 'NOTHING_TO_SETTLE'
-                  : result.code === 'GRID_DOWN'
-                    ? 'PRECONDITION_FAILED'
-                    : result.code,
-              data: {
-                ...(result.data ?? {}),
-                ignoredArgs,
-                aliasOf: 'sell_power_export',
-              },
-            };
-      },
+      invoke: (state, args) => settlePowerExportTool(state, args, true),
     },
   },
   {
@@ -405,35 +365,8 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             .reduce((total, lot) => total + lot.valueCents, 0);
         const coproductCents =
           digestateValueCents(result.state) - digestateValueCents(state);
-        const ledger =
-          coproductCents > 0
-            ? postLedgerEntry(
-                result.state.ledger,
-                state.clock,
-                'Digestate coproduct cost basis',
-                [
-                  {
-                    accountId: 'other_income',
-                    direction: 'debit',
-                    amountCents: coproductCents,
-                  },
-                  {
-                    accountId: 'utilities',
-                    direction: 'credit',
-                    amountCents: coproductCents,
-                  },
-                ],
-              )
-            : result.state.ledger;
         return {
-          state: {
-            ...result.state,
-            ledger,
-            finance: {
-              ...result.state.finance,
-              cashCents: accountBalanceCents(ledger, 'cash'),
-            },
-          },
+          state: result.state,
           code: 'OK',
           data: {
             ...(result.data ?? {}),
@@ -563,6 +496,10 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                 gridExportShare: ENERGY_GRID_EXPORT_SHARE,
                 settlementDueDay: ENERGY_SETTLEMENT_DAYS,
                 lastSettledYearIndex: site.lastSettledYearIndex ?? null,
+                lastSettledWindMultiplier:
+                  site.lastSettledWindMultiplier ?? null,
+                energyWindReferenceMs: ENERGY_WIND_REFERENCE_MS,
+                decommissionLiabilityCents: site.decommissionLiabilityCents,
                 enablingTool: 'settle_energy_contracts',
               };
             }),
@@ -589,6 +526,8 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                 flatRevenue: BIOGAS_REVENUE_IS_FLAT,
                 annualRevenueCents:
                   digester?.annualRevenueCents ?? DIGESTER_ANNUAL_REVENUE_CENTS,
+                decommissionLiabilityCents:
+                  digester?.decommissionLiabilityCents ?? 0,
                 condition: structure?.condition ?? null,
                 settlementDueDay: 365,
                 lastSettledYearIndex: digester?.lastSettledYearIndex ?? null,
@@ -652,6 +591,50 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           state,
           code: 'OK',
           data: flowerEnterpriseObservation(state, yearIndex),
+        };
+      },
+    },
+  },
+  {
+    order: 136.6,
+    tool: {
+      name: 'settle_florist_demand',
+      domain: 'markets',
+      action: 'settle_florist_demand',
+      phase: 'M/A/E',
+      description:
+        'Settle held flower bunches to the florist within the seed-derived annual demand headroom; a request above headroom is refused with CAPACITY_EXCEEDED and unsold supply is culled by the state-derived fallback. Caller headroom, capacity and price arguments are ignored.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const cropId = stringArgAny(input, 'cropId', 'crop', 'crop_id');
+        const headroom = flowerDemandHeadroom(state, cropId);
+        const requestedArg = numberArg(
+          input,
+          'quantity',
+          numberArg(input, 'qty', Number.NaN),
+        );
+        const requestedBunches =
+          Number.isFinite(requestedArg) && requestedArg >= 0
+            ? Math.floor(requestedArg)
+            : (headroom?.headroomBunches ?? 0);
+        const ignoredArgs = [
+          'headroomBunches',
+          'demandCapBunches',
+          'capacityBunches',
+          'priceCents',
+          'price',
+        ].filter((key) => input[key] !== undefined);
+        const result = settleFloristDemand(state, cropId, requestedBunches);
+        return {
+          state: result.ok ? result.state : state,
+          code: result.code,
+          data: {
+            ...result.data,
+            ...(result.code === 'CAPACITY_EXCEEDED'
+              ? { enablingTool: 'hold_flowers' }
+              : {}),
+            ignoredArgs,
+          },
         };
       },
     },
@@ -798,7 +781,23 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             (total, id) => total + diversifiedDisposalProceedsCents(state, id),
             0,
           );
-          const ledger =
+          const liabilityCents = diversified.digesters.reduce(
+            (total, digester) =>
+              total + (digester.decommissionLiabilityCents ?? 0),
+            0,
+          );
+          const payableCents = Math.max(
+            0,
+            Math.min(
+              liabilityCents,
+              accountBalanceCents(state.ledger, 'accounts_payable'),
+            ),
+          );
+          const cashPaidCents = Math.max(
+            0,
+            Math.min(payableCents, state.finance.cashCents),
+          );
+          const proceedsLedger =
             realizedProceedsCents > 0
               ? postLedgerEntry(
                   state.ledger,
@@ -818,6 +817,26 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                   ],
                 )
               : state.ledger;
+          const ledger =
+            cashPaidCents > 0
+              ? postLedgerEntry(
+                  proceedsLedger,
+                  state.clock,
+                  'Pay digester decommission liability on divestiture',
+                  [
+                    {
+                      accountId: 'accounts_payable',
+                      direction: 'debit',
+                      amountCents: cashPaidCents,
+                    },
+                    {
+                      accountId: 'cash',
+                      direction: 'credit',
+                      amountCents: cashPaidCents,
+                    },
+                  ],
+                )
+              : proceedsLedger;
           return {
             state: {
               ...state,
@@ -839,6 +858,9 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
               target,
               retired: removedIds.size,
               realizedProceedsCents,
+              releasedDecommissionLiabilityCents: liabilityCents,
+              decommissionCashPaidCents: cashPaidCents,
+              unpaidDecommissionCents: payableCents - cashPaidCents,
             },
           };
         }

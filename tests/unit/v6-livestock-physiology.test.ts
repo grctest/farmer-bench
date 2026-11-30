@@ -18,6 +18,7 @@ import {
 } from '../../src/farmbench/engine/livestock-breeding.ts';
 import {
   feedSafetyAssay,
+  HEAT_DANGER_THI,
   isLotQuarantined,
 } from '../../src/farmbench/engine/livestock-depth.ts';
 import {
@@ -30,12 +31,18 @@ import {
   deriveMineralDeficiencies,
   resetColostrumForYear,
 } from '../../src/farmbench/engine/livestock-nutrition.ts';
+import {
+  CERTIFIED_ERGONOMIC_MITIGATION,
+  certifiedMitigationFactor,
+  HEAT_BANDS,
+} from '../../src/farmbench/engine/livestock-ration.ts';
 import { procedureSaleMultiplier } from '../../src/farmbench/engine/livestock-welfare.ts';
 import {
   layerLayMultiplier,
   layerProductionFactor,
 } from '../../src/farmbench/engine/poultry.ts';
 import { husbandryProcedureScore } from '../../src/farmbench/engine/routine-husbandry.ts';
+import { ergonomicInjuryRate } from '../../src/farmbench/engine/safety-system.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { HerdState } from '../../src/farmbench/engine/state/herd-state.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
@@ -251,6 +258,24 @@ describe('welfare and procedure records', () => {
     expect(procedureSaleMultiplier(records, state.clock.day)).toBeGreaterThan(
       0,
     );
+  });
+});
+
+describe('canonical thermal and ergonomic constants', () => {
+  test('certified ergonomic mitigation uses the canonical 0.75 factor', () => {
+    expect(CERTIFIED_ERGONOMIC_MITIGATION).toBe(0.75);
+    expect(certifiedMitigationFactor(false)).toBe(1);
+    expect(certifiedMitigationFactor(true)).toBe(
+      CERTIFIED_ERGONOMIC_MITIGATION,
+    );
+    const bare = ergonomicInjuryRate(10, 20, 0.5, false);
+    const certified = ergonomicInjuryRate(10, 20, 0.5, true);
+    expect(bare).toBeGreaterThan(0);
+    expect(certified / bare).toBeCloseTo(certifiedMitigationFactor(true), 6);
+  });
+
+  test('the THI danger gate reads the canonical heat band', () => {
+    expect(HEAT_BANDS.heatDangerThi).toBe(HEAT_DANGER_THI);
   });
 });
 

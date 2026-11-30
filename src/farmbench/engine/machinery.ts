@@ -492,13 +492,52 @@ export function realisticResaleValueCents(
   });
 }
 
+export const TANK_OVERFILL_CODE = 'TANK_OVERFILL';
+
+export type RefuelTankResult =
+  | {
+      readonly ok: true;
+      readonly litres: number;
+      readonly overflowL: 0;
+    }
+  | {
+      readonly ok: false;
+      readonly code: typeof TANK_OVERFILL_CODE;
+      readonly litres: number;
+      readonly overflowL: number;
+    };
+
 /** Refuels a tank without exceeding capacity. */
 export function refuelTank(
   currentLitres: number,
   amountLitres: number,
   capacityLitres: number,
-): number {
-  return Math.max(0, Math.min(capacityLitres, currentLitres + amountLitres));
+): number;
+export function refuelTank(
+  currentLitres: number,
+  amountLitres: number,
+  capacityLitres: number,
+  withResult: false,
+): number;
+export function refuelTank(
+  currentLitres: number,
+  amountLitres: number,
+  capacityLitres: number,
+  withResult: true,
+): RefuelTankResult;
+export function refuelTank(
+  currentLitres: number,
+  amountLitres: number,
+  capacityLitres: number,
+  withResult?: boolean,
+): number | RefuelTankResult {
+  const target = currentLitres + amountLitres;
+  const litres = Math.max(0, Math.min(capacityLitres, target));
+  if (withResult !== true) return litres;
+  const overflowL = Math.max(0, target - capacityLitres);
+  return overflowL > 0
+    ? { ok: false, code: TANK_OVERFILL_CODE, litres, overflowL }
+    : { ok: true, litres, overflowL: 0 };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1214,6 +1253,7 @@ export function lowFuelReserveObservation(
   };
 }
 
+// @lat: [[machinery-labor#Fuel and logistics]]
 /**
  * Draws work-phase burn from above the reserve floor. The tank never falls
  * below FUEL_TANK_RESERVE_L; a burn the usable litres cannot cover stalls the

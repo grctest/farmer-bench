@@ -16,7 +16,11 @@ import { loadDocumentsCatalog } from './documents.ts';
 import { loadEcosystemMarketCatalog } from './ecosystem-markets.ts';
 import { type EquipmentCatalog, loadEquipmentCatalog } from './equipment.ts';
 import { loadEventsCatalog } from './events.ts';
-import { loadFinanceCatalog } from './finance.ts';
+import {
+  type LenderCatalog,
+  loadFinanceCatalog,
+  parseLenderCatalog,
+} from './finance.ts';
 import { loadGeneticsCatalog } from './genetics.ts';
 import {
   type GrainHandlingCatalog,
@@ -87,6 +91,7 @@ export interface CatalogBundle {
   readonly labour: LabourMarketCatalog;
   readonly apiary: ApiaryCatalog;
   readonly finance: FinanceCatalog;
+  readonly lender: LenderCatalog;
   readonly grainHandling: GrainHandlingCatalog;
   readonly events: EventsCatalog;
   readonly documents: DocumentsCatalog;
@@ -251,6 +256,9 @@ export async function loadCatalogBundle(
     loadSupplyShockCatalog(),
     loadChainsCatalog(),
   ]);
+  const lender = parseLenderCatalog(
+    realism.find((entry) => entry.domain === 'lenders'),
+  );
   const bundle = buildCatalogBundle({
     calendar,
     crops,
@@ -264,6 +272,7 @@ export async function loadCatalogBundle(
     labour,
     apiary,
     finance,
+    lender,
     grainHandling,
     events,
     documents,
@@ -324,6 +333,7 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
     labour: bundle.labour,
     apiary: bundle.apiary,
     finance: bundle.finance,
+    lender: bundle.lender,
     grainHandling: bundle.grainHandling,
     events: bundle.events,
     documents: bundle.documents,
@@ -375,6 +385,7 @@ export function hashCatalogBundle(bundle: CatalogBundle): string {
     labour: bundle.labour,
     apiary: bundle.apiary,
     finance: bundle.finance,
+    lender: bundle.lender,
     grainHandling: bundle.grainHandling,
     events: bundle.events,
     documents: bundle.documents,

@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { sharedAjv } from '../../src/farmbench/catalog/validate.ts';
+import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { IGNORED_SALE_PRICE_ARGS } from '../../src/farmbench/engine/markets.ts';
 import { validateToolArgs } from '../../src/farmbench/runner/tool-validation.ts';
 import {
   ALL_TOOL_ARG_KEYS,
   COMMON_TOOL_ARG_KEYS,
+  ENV_TOOL_NAME_ALIASES,
   fallbackArgKeysFor,
   PRICE_ARGS_USED_BY_TOOL,
   REJECTED_PRICE_ARG_KEYS,
@@ -155,6 +157,83 @@ describe('tool schema parity', () => {
     expect(elevatorValidator({ enforceDelivery: 'true' })).toBe(false);
     expect(forecastValidator({ value: 1, p10: 0, p90: 2 })).toBe(true);
     expect(forecastValidator({ p10: 'low' })).toBe(false);
+  });
+
+  test('canonical environmental keys are exposed and typed in closed schemas', () => {
+    const named: Readonly<Record<string, readonly string[]>> = {
+      buy_livestock: ['housing'],
+      manage_greenhouse: ['targetHumidityPct'],
+      arm_disaster_campaign: ['eventId'],
+      set_field_microclimate: ['locationM', 'latitudeDeg'],
+      pause_work_order: ['workOrderId', 'reason'],
+    };
+    for (const [name, keys] of Object.entries(named)) {
+      const schema = providerSchemas.get(name);
+      if (schema === undefined) throw new Error(`missing schema ${name}`);
+      expect(schema.inputSchema['additionalProperties'], name).toBe(false);
+      for (const key of keys) {
+        expect(Object.hasOwn(propertiesFor(name), key), `${name}.${key}`).toBe(
+          true,
+        );
+      }
+    }
+    expect(toolArgSchema('locationM')).toEqual({
+      type: 'object',
+      properties: { xM: { type: 'number' }, yM: { type: 'number' } },
+      additionalProperties: false,
+    });
+  });
+
+  test('alias-only tool names map to closed canonical schema entries', () => {
+    expect(Object.keys(ENV_TOOL_NAME_ALIASES).length).toBeGreaterThan(0);
+    for (const [alias, canonical] of Object.entries(ENV_TOOL_NAME_ALIASES)) {
+      const schema = providerSchemas.get(alias);
+      const target = providerSchemas.get(canonical);
+      expect(schema, alias).toBeDefined();
+      expect(target, canonical).toBeDefined();
+      expect(schema?.inputSchema['additionalProperties'], alias).toBe(false);
+      expect(schema?.inputSchema['properties'], alias).toEqual(
+        target?.inputSchema['properties'],
+      );
+      expect(findTool(alias), alias).toBeDefined();
+    }
+  });
+
+  test('observability status hints name registered tools', async () => {
+    const run = await createRun({ seed: 'e04-schema-parity' });
+    for (const name of ['get_field_status', 'get_nutrient_status']) {
+      expect(providerSchemas.has(name), name).toBe(true);
+      expect(findTool(name)?.invoke(run.state, {}).code, name).toBe('OK');
+    }
+    const fieldData = findTool('get_field_status')?.invoke(run.state, {})
+      .data as {
+      fields: {
+        nectarWindow?: { enablingTool: string };
+        vernalization?: { enablingTool: string };
+        drainageRetention?: { enablingTool: string };
+        populationBonusSplit?: { enablingTool: string };
+        driftGeometry?: { enablingTool: string };
+      }[];
+    };
+    const hints: string[] = [];
+    for (const row of fieldData.fields) {
+      for (const readout of [
+        row.nectarWindow,
+        row.vernalization,
+        row.drainageRetention,
+        row.populationBonusSplit,
+        row.driftGeometry,
+      ]) {
+        if (readout !== undefined) hints.push(readout.enablingTool);
+      }
+    }
+    const nutrientData = findTool('get_nutrient_status')?.invoke(run.state, {})
+      .data as { enablingTool: string };
+    hints.push(nutrientData.enablingTool);
+    expect(hints.length).toBeGreaterThan(0);
+    for (const hint of hints) {
+      expect(findTool(hint.split(' ')[0] ?? ''), hint).toBeDefined();
+    }
   });
 
   test('no generated tool advertises a rejected caller price alias', () => {

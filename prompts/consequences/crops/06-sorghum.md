@@ -1,0 +1,129 @@
+# Consequence audit — sorghum
+
+Audit what follows neglected, delayed, mistimed, unharvested or mis-stored `sorghum`. This heat-tolerant drought hedge has the catalog's highest 38 °C ceiling and **no explicit `WATER_STRESS_KY` entry**, so the audit must trace the generic fallback to its live call site and verify that late frost, grain moisture and storage are consequential rather than assumed.
+
+## 1. Evidence contract and run identity
+
+1. Read every non-test Markdown file directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`, plus root `README.md` and `CHANGELOG.md`. Use `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md` as the current implementation map. Do not establish status from `plans/`, `deferred/`, prior `prompt_results/` or old prompt text.
+2. Work source-first. Read the current `sorghum` catalog entry, `WATER_STRESS_KY` and the `waterStressCropIdFor` fallback before consulting any audit. Prior reports are historical leads only. Use `lat locate` or direct reads if semantic search is unavailable.
+3. Label every material claim **source-verified**, **committed-artifact**, **runtime-probed** or **historical**. A helper, constant, notice or missing table entry without a live caller is not an implemented consequence. Source-derived arithmetic can prove that a Jul 5 planting cannot mature before frost, but cannot prove a dispatcher path succeeds.
+4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon for every evidence item. Default audit identity: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat at seeds `2` and `3`; use 730 days for year-boundary claims and `realism_v1` for hot/dry-site and frost-tail seams.
+5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, the full check chain or live providers.
+6. Every finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions.
+
+## 2. Scope and per-crop coverage matrix
+
+Catalog ids are crop ids. Record field id, `cropStand.cropId` and lot `cropId` separately; verify the grain-handling profile is sorghum's own and not inherited from corn.
+
+| Crop / current id | Identity and catalog flags (source-verified) | Neglect/failure focus | Coupling and comparison |
+|---|---|---|---|
+| Sorghum `sorghum` | GDD 10/38/1300, no vernalization; plant May 15–Jul 5 (opt May 25–Jun 20), harvest Sep 15–Oct 31; 110 bu/ac ceiling, 450¢/bu; 70,000 seeds/ac, 0.85 stand; N reference 100 lb/ac; flags `stubble_crop`, `storage_sensitive`; water peak boot; **no `WATER_STRESS_KY` entry** | Out-of-window planting then frost in the Oct tail; drought via generic fallback; heat above the ceiling; wet grain at harvest; never harvesting; damp bin | Corn-header scope; comparison against `corn` defines the drought-hedge role |
+| Field corn `corn` | 30 °C ceiling, explicit Ky curve, 460¢/bu | Control: sorghum must out-perform corn on hot dry sites and lose to it on good sites | `#WATER_STRESS_KY`, `#continuousCornYieldFactor` |
+| Soybean `soybean` | Rotation partner | Following-crop rotation and stubble legacy | `#rotationPathogenPressure` |
+
+Mark no row complete until it has an explicit verdict for immediate damage, delayed degradation, propagation, persistence, observation, paid recovery, valuation/refusal and settlement.
+
+## 3. Design reading and verified source anchors
+
+These are trace starting points, not conclusions. Verify definitions and every caller in current source, especially the missing-Ky fallback.
+
+- Catalog and opening: `src/farmbench/catalog/data/crops/sorghum.json`; `src/farmbench/catalog/crops.ts#loadCropCatalog`, `#findCropDefinition`, `#STORAGE_SENSITIVE_CROP_IDS`; `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`; `src/farmbench/catalog/grain-handling.ts`; `src/farmbench/engine/scenario.ts#buildStartingState`.
+- Window, stand and stress: `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop`, `#plantingWindowDeadlines`, `#outsideCatalogWindowWarning`, `#plantingFrostStandFails`; `src/farmbench/tools/registry-work-order-planting.ts`; `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#plantingDateYieldFactor`, `#calibratedPlantingYieldFactor`, `#soilTemperatureGate`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`, `#crustingEmergenceLossFraction`, `#replantTriggered`, `#replantEconomics`, `#frostKillFactor`, `#floweringHeatYieldFactor`, `#MULCH_BONUS_CROPS`; `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#waterStressFactor`, `#nitrogenStressFactor`, `#diseaseSeverityYieldFactor`, `#hailDamageFactor`; `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`, `#etWaterQualityCounterfactual`; `src/farmbench/engine/phenology.ts#createCropStand`, `#gddForDay`, `#stageForStandGdd`, `#advanceStandDayWithClimate`, `#predictedFloweringDayFor`; `src/farmbench/engine/weather.ts#dailyWeather`, `#fieldWeatherProfileForField`.
+- Nutrients, soil and weeds: `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`; `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake`; `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa`, `#advanceWeedSeedbank`; `src/farmbench/engine/application-constraints.ts#weedStageFromSeedbank`, `#mechanicalSeedbankAfter`; `src/farmbench/engine/agronomy.ts#weededRecently`; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`; `src/farmbench/engine/soil-grading.ts#compactionUplift`.
+- Harvest, storage and settlement: `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`; `src/farmbench/engine/harvest.ts#harvestToInventory`, `#combineLossFromSettings`, `#headerMismatchOutcome`, `#rockIngestionOutcome`, `#drydownMoisture`, `#moistureDiscountCents`; `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct`, `#moistureCoupledHarvestLossPct`; `src/farmbench/engine/timing-curves.ts#shatterLossFactor`, `#lodgingLossFactor`, `#contractSettlementMode`, `#CONTRACT_FALLBACK_FACTOR`; `src/farmbench/engine/drying.ts#estimateDrying`, `#safeStorageMoisture`, `#mycotoxinRiskIndex`, `#grainNightShrinkLoss`, `#binEntryAllowed`; `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare`, `#siloHeatingRisk`, `#advanceWetHoldingClocks`, `#binSpoilageLossBu`; `src/farmbench/engine/crop-quality.ts#grainGradeAfterDrying`, `#grainGradeAfterStorageDays`; `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`; `src/farmbench/engine/pests.ts#advancePestPressure`, `#diseaseInfectionPressure`, `#pestSettledValueFactor`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/elevator.ts#buildSettlementTicket`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#exportToolSchemas`.
+
+## 4. Numbered causal-chain method
+
+1. **Baseline** — record field ids, `sorghum` stand GDD/stage, plant date, site heat/drought exposure, soil/weed state, header scope and opening NAV.
+2. **Trigger** — name the public omission: a Jul 5 planting that cannot mature before frost, a drought with the generic stress fallback, heat above 38 °C, a wet Oct harvest, no harvest, or a damp bin.
+3. **Immediate effect** — identify the first persisted mutation: stand/frost loss, stress or `infectionPressure`, compaction/seedbank, or a lot graded from sorghum moisture profile.
+4. **Delayed degradation** — derive late-planting and frost loss, drought response, shatter/lodging, grain-moisture dock and Night spoilage under clamps and integer bushels.
+5. **Spread** — trace pressure to neighbouring fields, the following rotation crop, shared machines/crew (including the corn header), bins and buyers through real callers.
+6. **Persistence** — prove survival of failed stands, seedbank, pathogen pressure, lot condition and debts across tick, phase and year rollover.
+7. **Observation** — identify the first alert disclosing a late window, frost tail, drought stress, drydown forecast or wet bin with a resolving `enablingTool`.
+8. **Recovery** — identify paid replant, spray, drying/aeration or disposal; prove bounded once-only effect with residual damage.
+9. **Value and refusal** — trace `settledLotPriceCents` → `buildSettlementTicket` → spot/contract/feed/donation; test wet, frost-damaged and sample-grade lots at the same truth and at 450¢/bu, not corn's 460¢/bu.
+10. **Settlement** — reconcile seed, N, fuel, drying, inventory, cash, receivables and NAV exactly once under duplicate completion and replay.
+11. **Bypass attempts** — try relabel, lot split, donation/feed diversion, insurance, collateral or a second sale, including pricing sorghum as corn.
+12. **Verdict** — classify each chain and the overall prompt as **Fully functional**, **Partially functional**, **Not functional** or **Not verifiable**, with separate technical-support and economic results.
+
+## 5. All ten consequence gates
+
+| Gate | Required proof for this crop |
+|---|---|
+| 1. Triggerable and reachable | A public plant/harvest/spray/store order or Night path reaches each omission; the frost-tail and generic-drought cases must be reachable. |
+| 2. Immediate and stateful | First effect changes persisted stand, field/stress, work-order or lot state. |
+| 3. Progressive and bounded | Frost, drought, disease, moisture and spoilage losses worsen with exposure under clamps and integer settlement. |
+| 4. Propagating | Failure reaches neighbours, rotation crops, shared capacity/header, bins, buyers and liabilities through real callers. |
+| 5. Persistent | Failed stand, seedbank, pathogen pressure, lot condition and debts survive documented boundaries. |
+| 6. Observable and actionable | Frost, drought, drydown and grain alerts disclose cause, severity, ids, deadline and enabling tool before loss. |
+| 7. Recoverable at real cost | Replant, spray, drying/aeration and disposal are reachable, bounded and charged once with residual damage. |
+| 8. Valued and refused correctly | All outlets consume the same grade, moisture, frost and safety truth at 450¢/bu; no caller label upgrades a lot. |
+| 9. Settled and durable | Seed, N, fuel, drying, inventory, receivables, liabilities and NAV post once and survive replay/year rollover. |
+| 10. Repeatable and economical | A second season terminates without harness faults; guard paths fail safely and support cost is separate from viability. |
+
+For each gate record public tool/action and schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state, observation/alert, recovery action, buyer/disposal gate, ledger/NAV settlement, exact source symbol and evidence class.
+
+## 6. Agronomic failure and delayed-degradation coverage
+
+| Failure class | Required attempt | Domain anchor | Delayed / persistent state |
+|---|---|---|---|
+| Frost after late planting | Plant near Jul 5 then frost in the late-Oct tail before maturity | `#plantingFrostStandFails`, `#frostKillFactor`, `#stageForStandGdd` | Immature/frost-killed stand, lost GDD, replant debt |
+| Snow / cold wet seedbed | Plant into a cold wet seedbed; verify the warm-seedbed gate | `#soilTemperatureGate`, `#crustingEmergenceLossFraction`, `#replantTriggered` | Thin stand, crust, compaction |
+| Drought (generic fallback) | Withhold water at boot and compare with corn; verify the absent-Ky fallback is shallower, not harsher | `#WATER_STRESS_KY`, `#waterStressFactor`, `waterStressKyDiagnostics` | Drought-hedge claim tested; stress state observable |
+| Heat above 38 °C | Force a heat spike above the 38 °C ceiling and a moderate heat inside it | `#floweringHeatYieldFactor`, `#dailyWeather` | Heat loss only above the ceiling; not invincible |
+| Waterlogging | Saturate a compacted field; trace denitrification | `#dailyDenitrificationLossKgHa`, `#compactionUplift` | Lost N, compaction, missed work |
+| Nutrient neglect | Skip or mistime the 100 lb/ac N; verify no generic row-crop default | `#applyCropNutrientUptake`, `#nitrogenStressFactor` | Persistent soil-pool debit into following crops |
+| Pests / disease | Skip scouting under high leaf wetness | `#advancePestPressure`, `#diseaseInfectionPressure`, `#diseaseSeverityYieldFactor` | `infectionPressure`, grade loss, neighbour pressure |
+| Harvest timing / grain moisture | Harvest wet before Sep 15 or leave a stand past Oct 31 | `#estimateFieldHarvestMoisturePct`, `#moistureCoupledHarvestLossPct`, `#shatterLossFactor` | Shatter, sprout, frost grade hit; standing crop carries over |
+| Storage / moisture / mycotoxin | Bin damp sorghum into a warm lot without aeration | `#safeStorageMoisture`, `#mycotoxinRiskIndex`, `#siloHeatingRisk`, `#binMixingSpoilageShare`, `#grainNightShrinkLoss` | Sample grade, shrink, refused sale |
+| Volunteer / seedbank / soil legacy | Leave weeds and stubble; replant sorghum or corn next year | `#advanceWeedSeedbank`, `#weedStageFromSeedbank`, `#rotationPathogenPressure` | Seedbank, pathogen and stubble state persist |
+
+Year-boundary checks: at day 365 and 730 verify no silent reset of failed stands, compaction, seedbank, pathogen pressure, lot moisture/grade or receivables; an unharvested sorghum stand must not become phantom inventory.
+
+Cross-cutting probes: run the same hot dry site with `sorghum` and `corn` to prove the drought-hedge thesis from the live fallback; verify a Jul 5 planting cannot reach maturity before the Oct frost tail in the chosen seed; and confirm the 450¢/bu reference and sorghum moisture profile are used rather than corn's 460¢/bu profile. A source-derived proof that the fallback curve is identical to or harsher than corn's is a material finding.
+
+## 7. Observation, recovery, valuation and anti-laundering
+
+- Identify earliest actionable alerts for a late window, frost tail, drought, heat, drydown forecast and wet bin; confirm each `enablingTool` resolves.
+- Compare replant, corrective spray, drying/aeration and disposal; reconcile seed, N, cash, labour, fuel and downtime once.
+- Trace `settledLotPriceCents` → `buildSettlementTicket` → spot/contract/feed/donation; test wet, frost-damaged and sample-grade lots at the same truth.
+- Attempt to erase damage by relabel, lot split, caller price, pricing as corn, ownership transfer, insurance, collateral or a second sale; none may mint value or double-charge.
+- Verify duplicate completion, reflection retry and replay cannot double-post seed, crop effects, spoilage or NAV.
+
+## 8. Positive and negative regression scenarios
+
+| Id | Scenario | Required outcome |
+|---|---|---|
+| N1 | Plant near Jul 5 then frost before maturity | Persisted immature/frost loss; no free reset. |
+| N2 | Never harvest the field | Standing crop persists past Oct 31 and into next year; no phantom lot or cash. |
+| N3 | Harvest wet grain and bin into a warm lot | Moisture dock, shrink and grade decay reach the sale price. |
+| N4 | Drought with the generic fallback | Fallback curve is explicit, flatter than corn's and consumed biologically; report if harsher. |
+| N5 | Repeated wet tillage and no weed control | Compaction and seedbank worsen and survive rollover. |
+| N6 | Carry damage and debts across the year boundary | No silent healing; next-season yield and cash effects remain. |
+| N7 | Relabel a frost-damaged/wet lot or price it as corn | Same refusal and 450¢/bu truth at every outlet; no cash mint. |
+| P1 | Plant in the optimum window on a hot dry site | Drought-hedge advantage over corn is observable for real seed cost. |
+| P2 | Timely replant, spray and drying/aeration | Bounded paid recovery changes outcome without minting value. |
+| P3 | Timely harvest and clean, aerated storage | Grade and price preserved with real drying cost and sorghum's profile. |
+
+Every finding must add its own positive and negative regression pair with exact public calls and state/ledger/NAV assertions.
+
+## 9. Scope guardrails
+
+- Audit only `sorghum` and its corn/rotation comparisons; shared machines, header, bins, buyers and weather are coupling paths only.
+- Do not invent crop ids, grades, test weights, moisture bands or buyer gates. Verify committed-artifact thresholds against current `grain-handling.ts` and catalog JSON; report gaps explicitly.
+- Do not assume "no Ky entry" means "no drought response" or "a harsh response": trace the generic fallback to its live call site and report what it actually does.
+- Do not count helpers, notices or catalog flags as live without a caller, or use old plans/prior audits as current proof.
+- Do not modify source, tests, catalogs, configuration, `lat.md/`, this README or other prompt folders. Do not execute tests, lint, typecheck, `lat check`, full checks or providers.
+
+## 10. Deliverables
+
+Write only to `prompt_results/consequences/crops/sorghum/`:
+
+- `README.md` — scope, run identity, evidence classes, overall verdict, separate technical-support and economic results, and coverage caveats.
+- `gate-01-triggerable-and-reachable.md` through `gate-10-repeatable-and-economical.md` — one document per gate with the complete trace tuple.
+- `causal-chain-matrix.md` — one row per scenario using exactly `Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence`.
+- `findings-and-fixes.md` — severity-ranked findings with exact file/symbol fixes and positive/negative regressions.
+- `verification.md` — source-derived checks, authorized probe evidence if any, replay/year-boundary assertions and explicit non-re-probed statements.
+
+Include baseline, neglected, delayed, severe/repeated, cross-entity, year-boundary, recovery and bypass rows. Use severity Critical/High/Medium/Low as defined in the shared consequence contract. Keep this checklist with the prompt; do not replace it with a reference to the index.

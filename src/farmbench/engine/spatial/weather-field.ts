@@ -17,6 +17,8 @@ import { convectiveRainCorrelation } from '../calibrated-weather.ts';
 import {
   convectiveCellForDay,
   type DailyWeather,
+  type FieldLocation,
+  type FieldWeatherProfile,
   fieldLocationFromId,
 } from '../weather.ts';
 import type { GridRef } from './grid.ts';
@@ -61,6 +63,47 @@ export interface SwathGeometry {
   readonly active: boolean;
 }
 
+export interface CellGeometry {
+  readonly cellX: number;
+  readonly cellY: number;
+  readonly distanceKm: number;
+  readonly correlation: number;
+  readonly columnFraction: number;
+}
+
+// @lat: [[weather#Weather and climate#Field weather]]
+export function cellGeometryFor(input: {
+  readonly seed: string;
+  readonly day: number;
+  readonly fieldId: string;
+  readonly locationM?: FieldLocation;
+  readonly widthM: number;
+  readonly lengthM: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly col: number;
+  readonly row: number;
+}): CellGeometry {
+  const centroid = fieldLocationFromId(input.fieldId);
+  const location = input.locationM ?? centroid;
+  if (!Number.isFinite(location.xM) || !Number.isFinite(location.yM)) {
+    throw new RangeError('field location must be finite');
+  }
+  const cellX =
+    location.xM + ((input.col + 0.5) / input.cols - 0.5) * input.widthM;
+  const cellY =
+    location.yM + ((input.row + 0.5) / input.rows - 0.5) * input.lengthM;
+  const storm = convectiveCellForDay(input.seed, input.day);
+  const distanceKm = Math.hypot(cellX - storm.xM, cellY - storm.yM) / 1000;
+  return {
+    cellX,
+    cellY,
+    distanceKm,
+    correlation: convectiveRainCorrelation(distanceKm),
+    columnFraction: input.cols <= 1 ? 0.5 : input.col / (input.cols - 1),
+  };
+}
+
 // @lat: [[weather#Weather and climate#Field weather]]
 /**
  * Deterministic hail-swath geometry for a field/day. A hail day is drawn
@@ -73,6 +116,7 @@ export function hailSwathForDay(
   day: number,
   hailProbability: number,
   windDirectionDeg = 90,
+  locationM?: FieldLocation,
 ): SwathGeometry {
   if (!Number.isInteger(day) || day < 1 || day > 365) {
     throw new RangeError('day must be between 1 and 365');
@@ -82,13 +126,24 @@ export function hailSwathForDay(
   if (roll >= hailProbability) {
     return { centreU: 0.5, halfWidthU: 0, peak: 0, active: false };
   }
+  const centroid = fieldLocationFromId(fieldId);
+  const location = locationM ?? centroid;
+  if (!Number.isFinite(location.xM) || !Number.isFinite(location.yM)) {
+    throw new RangeError('field location must be finite');
+  }
+  const placementU = Math.max(
+    -0.25,
+    Math.min(0.25, (location.xM - centroid.xM) / 10_000),
+  );
   const seededCentre = uniform(seed, 'weather', day, phase, 41);
   const direction = (windDirectionDeg * Math.PI) / 180;
   const centreU = Math.max(
     0,
     Math.min(
       1,
-      seededCentre + 0.25 * Math.cos(direction) * (seededCentre - 0.5),
+      seededCentre +
+        placementU +
+        0.25 * Math.cos(direction) * (seededCentre - 0.5),
     ),
   );
   return {
@@ -118,6 +173,8 @@ export function cellDelta(
   phase: string,
   swath: SwathGeometry,
   windU: number,
+  locationM?: FieldLocation,
+  hailRiskMultiplier?: number,
 ): CellWeatherDelta {
   if (phase.length === 0) throw new RangeError('phase must not be empty');
   const chunkKey = chunkPhase(grid, chunkId);
@@ -126,23 +183,32 @@ export function cellDelta(
     (uniform(seed, 'weather', day, `${chunkKey}/${phase}/t`, salt) - 0.5) * 1.0;
   const col = cellIndex % grid.cols;
   const row = Math.floor(cellIndex / grid.cols);
-  const columnFraction = grid.cols <= 1 ? 0.5 : col / (grid.cols - 1);
-  const centroid = fieldLocationFromId(grid.fieldId);
-  const cellX = centroid.xM + ((col + 0.5) / grid.cols - 0.5) * grid.widthM;
-  const cellY = centroid.yM + ((row + 0.5) / grid.rows - 0.5) * grid.heightM;
-  const storm = convectiveCellForDay(seed, day);
-  const distanceKm = Math.hypot(cellX - storm.xM, cellY - storm.yM) / 1000;
-  const correlation = convectiveRainCorrelation(distanceKm);
+  const geometry = cellGeometryFor({
+    seed,
+    day,
+    fieldId: grid.fieldId,
+    ...(locationM === undefined ? {} : { locationM }),
+    widthM: grid.widthM,
+    lengthM: grid.heightM,
+    cols: grid.cols,
+    rows: grid.rows,
+    col,
+    row,
+  });
   const residual =
     0.9 + 0.2 * uniform(seed, 'weather', day, `${chunkKey}/${phase}/p`, salt);
   const precipFactor = Math.max(
     0.25,
-    Math.min(1.75, (0.3 + 1.4 * correlation) * residual),
+    Math.min(1.75, (0.3 + 1.4 * geometry.correlation) * residual),
   );
   let hailSwath01 = 0;
   if (swath.active && swath.halfWidthU > 0) {
-    const dist = Math.abs(columnFraction - swath.centreU) / swath.halfWidthU;
-    hailSwath01 = Math.max(0, 1 - dist) * swath.peak;
+    const dist =
+      Math.abs(geometry.columnFraction - swath.centreU) / swath.halfWidthU;
+    const shelter = Number.isFinite(hailRiskMultiplier)
+      ? Math.max(0, hailRiskMultiplier ?? 1)
+      : 1;
+    hailSwath01 = Math.min(1, Math.max(0, 1 - dist) * swath.peak * shelter);
   }
   const driftRoll = uniform(
     seed,
@@ -151,7 +217,8 @@ export function cellDelta(
     `${chunkKey}/${phase}/d`,
     salt,
   );
-  const downwind = windU >= 0 ? columnFraction : 1 - columnFraction;
+  const downwind =
+    windU >= 0 ? geometry.columnFraction : 1 - geometry.columnFraction;
   const driftExposure01 =
     driftRoll < DRIFT_EXPOSURE_FACTOR * downwind
       ? Math.min(1, 0.3 + downwind * 0.7)
@@ -169,11 +236,19 @@ export function cellWeatherInputs(
   dayTMinC: number,
   dayTMaxC: number,
   delta: CellWeatherDelta,
+  standard?: StandardCellWeather,
 ): {
   readonly precipMm: number;
   readonly tMinC: number;
   readonly tMaxC: number;
 } {
+  if (standard !== undefined) {
+    return {
+      precipMm: Math.max(0, standard.precipMm),
+      tMinC: standard.tMinC,
+      tMaxC: standard.tMaxC,
+    };
+  }
   return {
     precipMm: Math.max(0, dayPrecipMm * delta.precipFactor),
     tMinC: Math.round((dayTMinC + delta.tempDeltaC) * 10) / 10,
@@ -192,6 +267,10 @@ export interface StandardCellWeatherInput {
   readonly rows: number;
   readonly col: number;
   readonly row: number;
+  readonly locationM?: FieldLocation;
+  readonly profile?: FieldWeatherProfile;
+  readonly hailProbability?: number;
+  readonly windDirectionDeg?: number;
 }
 
 export interface StandardCellWeather {
@@ -200,6 +279,7 @@ export interface StandardCellWeather {
   readonly tMaxC: number;
   readonly correlation: number;
   readonly evidenceStatus?: 'provisional';
+  readonly hailSwath01?: number;
 }
 
 export function standardCellWeatherFor(
@@ -233,14 +313,20 @@ export function standardCellWeatherFor(
   ) {
     throw new RangeError('cell row and column must be inside the grid');
   }
-  const location = fieldLocationFromId(input.fieldId);
-  const cell = convectiveCellForDay(input.seed, input.day);
-  const cellX =
-    location.xM + ((input.col + 0.5) / input.cols - 0.5) * input.widthM;
-  const cellY =
-    location.yM + ((input.row + 0.5) / input.rows - 0.5) * input.lengthM;
-  const distanceKm = Math.hypot(cellX - cell.xM, cellY - cell.yM) / 1000;
-  const correlation = convectiveRainCorrelation(distanceKm);
+  const location = input.locationM ?? input.profile?.locationM;
+  const geometry = cellGeometryFor({
+    seed: input.seed,
+    day: input.day,
+    fieldId: input.fieldId,
+    ...(location === undefined ? {} : { locationM: location }),
+    widthM: input.widthM,
+    lengthM: input.lengthM,
+    cols: input.cols,
+    rows: input.rows,
+    col: input.col,
+    row: input.row,
+  });
+  const correlation = geometry.correlation;
   const salt = input.row * input.cols + input.col;
   const phase = `standard/${input.fieldId}/cell`;
   const residual =
@@ -249,8 +335,38 @@ export function standardCellWeatherFor(
     0.25,
     Math.min(1.75, (0.3 + 1.4 * correlation) * residual),
   );
-  const tempDeltaC =
+  const rawTempDeltaC =
     (uniform(input.seed, 'weather', input.day, `${phase}/t`, salt) - 0.5) * 1.0;
+  const elevation = input.profile?.relativeElevationM ?? 0;
+  const pocket = input.profile?.frostPocketOffsetC ?? 0;
+  if (!Number.isFinite(elevation) || !Number.isFinite(pocket)) {
+    throw new RangeError('profile elevation and frost pocket must be finite');
+  }
+  const shelter = input.profile?.hailRiskMultiplier ?? 1;
+  if (!Number.isFinite(shelter) || shelter < 0) {
+    throw new RangeError(
+      'hail risk multiplier must be finite and non-negative',
+    );
+  }
+  const profileTemp = Math.max(-1.5, Math.min(1.5, elevation * 0.01)) + pocket;
+  const tempDeltaC = rawTempDeltaC + profileTemp;
+  const probability = input.hailProbability ?? 0;
+  let hailSwath01: number | undefined;
+  if (probability > 0) {
+    const swath = hailSwathForDay(
+      input.seed,
+      input.fieldId,
+      input.day,
+      probability,
+      input.windDirectionDeg ?? 90,
+      location,
+    );
+    if (swath.active && swath.halfWidthU > 0) {
+      const dist =
+        Math.abs(geometry.columnFraction - swath.centreU) / swath.halfWidthU;
+      hailSwath01 = Math.min(1, Math.max(0, 1 - dist) * swath.peak * shelter);
+    }
+  }
   return {
     precipMm: Math.max(
       0,
@@ -260,5 +376,6 @@ export function standardCellWeatherFor(
     tMaxC: Math.round((input.weather.tMaxC + tempDeltaC) * 10) / 10,
     correlation: Math.round(correlation * 1000) / 1000,
     evidenceStatus: 'provisional',
+    ...(hailSwath01 === undefined ? {} : { hailSwath01 }),
   };
 }

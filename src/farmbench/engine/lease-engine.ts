@@ -1044,11 +1044,33 @@ export function settleDueCropShare(
     if (agreement === undefined || leaseId === undefined) continue;
     if (item.unit === 'flex') {
       const cycle = commodityCycleIndex(next.market);
-      const revenueCents = Math.max(
-        0,
-        accountBalanceCents(next.ledger, 'crop_sales'),
-      );
-      const triggerCents = agreement.annualRentCents;
+      const funds = next.programsState?.funds ?? {};
+      const storedYear = funds[`cropshare_${item.id}_yearIndex`];
+      if (typeof storedYear === 'number' && storedYear !== clock.yearIndex) {
+        continue;
+      }
+      const storedRevenue = funds[`cropshare_${item.id}_revenueCents`];
+      const storedTrigger = funds[`cropshare_${item.id}_triggerCents`];
+      const storedBonus = funds[`cropshare_${item.id}_bonusSharePct`];
+      const revenueCents =
+        typeof storedRevenue === 'number' &&
+        Number.isSafeInteger(storedRevenue) &&
+        storedRevenue >= 0
+          ? storedRevenue
+          : 0;
+      const triggerCents =
+        typeof storedTrigger === 'number' &&
+        Number.isSafeInteger(storedTrigger) &&
+        storedTrigger >= 0
+          ? storedTrigger
+          : agreement.annualRentCents;
+      const bonusSharePct =
+        typeof storedBonus === 'number' &&
+        Number.isSafeInteger(storedBonus) &&
+        storedBonus >= 0 &&
+        storedBonus <= 100
+          ? storedBonus
+          : 50;
       let settlement: { readonly landlordCents: number };
       try {
         settlement = leaseStructureSettlement({
@@ -1057,6 +1079,7 @@ export function settleDueCropShare(
           commodityCycleIndex: cycle,
           revenueCents,
           triggerCents,
+          bonusSharePct,
         });
       } catch {
         continue;
@@ -1291,8 +1314,9 @@ export function renewLeasesOnNoticeDay(
  * Posts a conservation-breach clawback against a lease's persisted restriction.
  * Purpose: gives lease conservation duties the same balanced-ledger consequence
  * as land-enterprise duties, with a single notice code agents can recover from.
- * Owner: lease-engine.ts. Sync: bounded by the lease's `clawbackCents` and
- * available cash; the notice id is deduplicated through `uniqueNoticeId`.
+ * Owner: lease-engine.ts. Sync: bounded by the lease's `clawbackCents`; cash
+ * pays what it can and the unpaid remainder is credited to `accounts_payable`
+ * once per lease and year. The notice id is deduplicated through `uniqueNoticeId`.
  */
 export function applyLeaseClawback(
   state: FarmState,
@@ -1312,11 +1336,16 @@ export function applyLeaseClawback(
   ) {
     return state;
   }
-  const clawbackCents = Math.min(
-    Math.max(0, state.finance.cashCents),
-    restriction.clawbackCents,
-  );
+  const applications = state.programsState?.applications ?? [];
+  const clawbackKey = `lease_clawback:${leaseId}:${clock.yearIndex}`;
+  if (applications.includes(clawbackKey)) return state;
+  const clawbackCents = restriction.clawbackCents;
   if (clawbackCents === 0) return state;
+  const paidCents = Math.min(
+    Math.max(0, state.finance.cashCents),
+    clawbackCents,
+  );
+  const unpaidCents = clawbackCents - paidCents;
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
@@ -1327,11 +1356,24 @@ export function applyLeaseClawback(
         direction: 'debit',
         amountCents: clawbackCents,
       },
-      {
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: clawbackCents,
-      },
+      ...(paidCents > 0
+        ? [
+            {
+              accountId: 'cash',
+              direction: 'credit' as const,
+              amountCents: paidCents,
+            },
+          ]
+        : []),
+      ...(unpaidCents > 0
+        ? [
+            {
+              accountId: 'accounts_payable',
+              direction: 'credit' as const,
+              amountCents: unpaidCents,
+            },
+          ]
+        : []),
     ],
   );
   return {
@@ -1340,6 +1382,10 @@ export function applyLeaseClawback(
     finance: {
       ...state.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    programsState: {
+      applications: [...applications, clawbackKey],
+      funds: state.programsState?.funds ?? {},
     },
     notices: [
       ...state.notices,
@@ -1352,7 +1398,7 @@ export function applyLeaseClawback(
         yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'LEASE_CLARITY_BREACH',
-        message: `Lease ${leaseId} breached ${restriction.code}; ${clawbackCents}c clawed back`,
+        message: `Lease ${leaseId} breached ${restriction.code}; ${clawbackCents}c clawed back${unpaidCents > 0 ? ` (${unpaidCents}c payable)` : ''}`,
       },
     ],
   };

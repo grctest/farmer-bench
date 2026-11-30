@@ -98,6 +98,49 @@ describe('advanced reproduction', () => {
     });
   });
 
+  test('timed AI ordinals cross crop-year boundaries with stable field-year ids', () => {
+    const ready = base();
+    const late = {
+      ...ready,
+      clock: { ...ready.clock, yearIndex: 0, day: 360 },
+    };
+    const scheduled = scheduleSyncProtocol(late, HERD, 'ovsynch', late.clock);
+    expect(scheduled.ok).toBe(true);
+    if (!scheduled.ok) throw new TypeError('schedule failed');
+    const protocol = scheduled.state.livestock.find((h) => h.id === HERD)
+      ?.advancedReproduction?.protocols[0];
+    expect(protocol?.aiYearIndex).toBe(1);
+    expect(protocol?.aiDay).toBe(5);
+    expect(protocol?.id).toBe(`SYNC-${HERD}-Y0-1`);
+
+    const early = scheduleSyncProtocol(ready, HERD, 'ovsynch', ready.clock);
+    expect(early.ok).toBe(true);
+    if (!early.ok) throw new TypeError('schedule failed');
+    expect(
+      early.state.livestock.find((h) => h.id === HERD)?.advancedReproduction
+        ?.protocols[0]?.id,
+    ).toBe(protocol?.id);
+
+    const before = advanceReproductionNight(
+      scheduled.state,
+      { ...scheduled.state.clock, yearIndex: 1, day: 4 },
+      SEED,
+    );
+    expect(
+      before.livestock.find((h) => h.id === HERD)?.advancedReproduction
+        ?.protocols[0]?.completed,
+    ).toBe(false);
+    const after = advanceReproductionNight(
+      before,
+      { ...before.clock, yearIndex: 1, day: 5 },
+      SEED,
+    );
+    expect(
+      after.livestock.find((h) => h.id === HERD)?.advancedReproduction
+        ?.protocols[0]?.completed,
+    ).toBe(true);
+  });
+
   test('timed AI resolves exactly once at Night', () => {
     const scheduled = scheduleSyncProtocol(
       base(),

@@ -38,6 +38,7 @@ export function fuelDeliveryCostCents(
   if (!Number.isFinite(dieselCentsPerL) || dieselCentsPerL < 0) {
     throw new RangeError('diesel price must be finite and non-negative');
   }
-  const gross = litres * (dieselCentsPerL + FUEL_DELIVERY_FEE_CENTS_PER_L);
+  const baseCentsPerL = Math.max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL);
+  const gross = litres * (baseCentsPerL + FUEL_DELIVERY_FEE_CENTS_PER_L);
   return gross - Math.round(gross * fuelBulkDiscountRate(litres));
 }

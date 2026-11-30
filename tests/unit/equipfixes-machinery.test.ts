@@ -6,7 +6,10 @@ import {
   MACHINE_SERVICE_INTERVAL_HOURS,
   machineMaintenanceCostCents,
 } from '../../src/farmbench/engine/machinery.ts';
-import { createMachinerySystem } from '../../src/farmbench/engine/machinery-system.ts';
+import {
+  createMachinerySystem,
+  machineryConditionRepairProjection,
+} from '../../src/farmbench/engine/machinery-system.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import {
@@ -213,5 +216,64 @@ describe('equipfixes: exported machinery schemas expose handler arguments', () =
     for (const key of ['grainLotId', 'grainKg', 'proteinKg', 'mineralKg']) {
       expect(schemaKeys('mix_tmr')).toContain(key);
     }
+  });
+});
+
+describe('equipfixes: machinery condition/repair projection is state-derived', () => {
+  test('reads condition, downtime and repair cash from persisted state', () => {
+    const state = baseState();
+    const baseline = machineryConditionRepairProjection(state);
+    expect(baseline.machineCount).toBe(state.machinery.machines.length);
+    expect(baseline.repairCashCents).toBeGreaterThanOrEqual(0);
+    const machineId = state.machinery.machines[0]?.machineId;
+    expect(machineId).toBeDefined();
+    const withDowntime: FarmState = {
+      ...state,
+      machinery: {
+        machines: state.machinery.machines.map((machine) =>
+          machine.machineId === machineId
+            ? {
+                ...machine,
+                condition: 20,
+                outOfService: true,
+                readyTick: state.clock.ticks + 8,
+              }
+            : machine,
+        ),
+      },
+      ledger: {
+        ...state.ledger,
+        postings: [
+          ...state.ledger.postings,
+          {
+            id: 'TEST-REPAIRS-PROJECTION',
+            day: state.clock.day,
+            phase: state.clock.phase,
+            tick: state.clock.ticks,
+            memo: 'test repair posting',
+            entries: [
+              {
+                accountId: 'repairs',
+                direction: 'debit',
+                amountCents: 12_345,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: 12_345,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const projected = machineryConditionRepairProjection(withDowntime);
+    expect(projected.repairCashCents).toBe(baseline.repairCashCents + 12_345);
+    expect(projected.downtimeDays).toBeGreaterThanOrEqual(2);
+    expect(projected.conditionPct).toBeLessThan(baseline.conditionPct);
+    expect(
+      projected.machines.find((row) => row.machineId === machineId)?.grounded,
+    ).toBe(true);
+    expect(machineryConditionRepairProjection(withDowntime)).toEqual(projected);
   });
 });

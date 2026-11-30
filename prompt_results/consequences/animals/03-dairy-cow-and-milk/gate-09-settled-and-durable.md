@@ -1,0 +1,19 @@
+# Gate 9 — Settled and durable (dairy cow and milk)
+
+Milk lot removal, dumped share, cash, receivables, veterinary liability, replacement cost and NAV post once and survive replay and rollover.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | `manage_livestock action=collect` with `qty/quantity`, `sell_product product=milk`, `manage_dairy action=service_cooler/cool_tank`, `manage_livestock action=sell` for replacement. | `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`; `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` |
+| Registration/availability predicate | `milkCollectValueCents` rejects non-finite/negative inputs; collection requires a positive `stockUnits` and a saleable block result; `removeHeadAndValue` guards cull head removal. | `src/farmbench/engine/dairy-operations.ts#milkCollectValueCents`; `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Handler | Collect generates `lotId` from `herd.id`, year/day/phase and ledger posting count, posts an inventory/livestock_sales entry, and returns unchanged state on any block. | `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`; `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Engine mutation | A full dump zeroes `herd.productUnits` once at Night and posts `dumpedMilkLossCents`; `milkSettlementValueCents` rounds to integer cents; `finance.cashCents` is derived from the ledger. | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/dairy-operations.ts#dumpedMilkLossCents`; `src/farmbench/engine/ledger.ts#accountBalanceCents` |
+| Scheduler/Night caller | Night handles the dump and loss; `advanceHerdDisease` may stamp a hold; `createMarketSystem` settles any due processing receivable from a culled dairy cow. | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`; `src/farmbench/engine/market-system.ts#createMarketSystem` |
+| Persisted state | `inventory` lots with `origin` and settled quality, `state.ledger`, `notices`, `HerdState` milk fields and `scheduled` items are durable. | `src/farmbench/engine/state/herd-state.ts#HerdState`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/observe.ts#HerdObservation` |
+| Observation/alert | `buildObservation` publishes NAV; `enterpriseAlerts` reports dump notices; every blocked collect/sale returns its code and enabling tool before any posting. | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-alerts.ts#enterpriseAlerts`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool` |
+| Recovery action | Duplicate collection hooks cannot double-credit because `lotId` includes ledger posting count; a second dump on the same night with no units produces zero loss. | `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`; `src/farmbench/engine/dairy-operations.ts#dumpedMilkLossCents` |
+| Buyer/disposal gate | `sellLivestockProduct` blocks before inventory removal; caller price args are rejected and grade/SCC labels ignored, so no laundered lot posts cash. | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`, `#PRODUCT_PRICE_ARGS`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Ledger/NAV settlement | `computeNav`, `forcedLiquidationNav` and `scoreFarmRun` recompute from persisted ledger/lots; `scoreFarmRun` is consumed by the run store. | `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/persistence/run-store.ts#scoreFarmRun` |
+
+Verdict: Fully functional
+Evidence class: source-verified

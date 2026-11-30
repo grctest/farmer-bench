@@ -754,6 +754,32 @@ export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
     ],
   },
   {
+    programmeId: 'food_grade_dry_bean',
+    name: 'Food-grade dry bean contract',
+    documents: [
+      'approved_seed_sku',
+      'isolation_record',
+      'cleanout_log',
+      'moisture_record',
+      'grade_certificate',
+    ],
+    approvedSkuIds: ['seed-dry_bean'],
+    premiumCentsPerBu: 90,
+    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
+    premiumText:
+      'Per-bushel premium over the local dry-bean bid on a segregated, in-spec food-grade lot with filed identity, moisture and grade evidence; an off-spec or uncontracted lot settles at the 0.8x fallback factor.',
+    obligations: [
+      'Plant the approved seed-dry_bean SKU on segregated acres and hold the published isolation distance.',
+      'Log planter, combine and bin cleanout before the food-grade harvest and file the lot moisture record.',
+      'File a grade certificate showing US No. 1 or better before delivery.',
+    ],
+    traps: [
+      'A commingled, off-type, high-moisture or ungraded lot loses the premium and pays the failed-lot price.',
+      'An unsigned or cancelled contract never pays the premium even if the lot carries a caller programme label.',
+    ],
+    allowedCropIds: ['dry_bean'],
+  },
+  {
     programmeId: 'ip_sorghum',
     name: 'Identity-preserved / co-op sorghum programme',
     documents: [

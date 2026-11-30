@@ -59,6 +59,7 @@ import {
   inspectionDefectReveal,
   PROVISIONAL_ELEVATOR_DISTANCE_KM,
   PROVISIONAL_FREIGHT_CENTS_PER_KM,
+  persistElevatorSettlement,
   type SettlementTicketInput,
   settlementCashReconciliation,
   truckCapacityBu,
@@ -477,7 +478,9 @@ export function rankHaulDestinations(
       (channel.crop_ids.includes(crop) ||
         channel.crop_ids.includes('*') ||
         channel.crop_ids.includes(marketCrop(crop))) &&
-      premiumChannelEligible(state, context, channel, crop, quantityBu),
+      premiumChannelEligible(state, context, channel, crop, quantityBu) &&
+      remainingReceivingBu(state, channel.id, context?.catalog) >=
+        quantityBu - 1e-9,
   );
   const buyers: ElevatorBuyerTerms[] = channels.map((channel) => {
     const channelTerms = terms[channel.id];
@@ -1377,7 +1380,11 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
             code: 'SALE_REQUIRES_LIEN_RELEASE',
-            data: { lotId, reason: lien.reason, enablingTool: 'release_lien' },
+            data: {
+              lotId,
+              reason: lien.reason,
+              enablingTool: lien.enablingTool,
+            },
           };
         }
         if (lot.storageStructureId !== 'elevator') {
@@ -1863,24 +1870,18 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const persisted = persistElevatorSettlement(reputedState, {
+          ticketId,
+          lotId: lot.id,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          netCents: cashPosted,
+          workOrderId,
+        });
         return {
           state: {
-            ...reputedState,
+            ...persisted.state,
             ledger,
-            elevator: {
-              tickets: state.elevator?.tickets ?? 0,
-              settlements: [
-                ...(state.elevator?.settlements ?? []),
-                {
-                  ticketId,
-                  lotId: lot.id,
-                  yearIndex: state.clock.yearIndex,
-                  day: state.clock.day,
-                  netCents: cashPosted,
-                  workOrderId,
-                },
-              ],
-            },
             programsState: {
               applications: reputedState.programsState?.applications ?? [],
               funds: {

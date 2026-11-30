@@ -449,14 +449,14 @@ describe('ALF-03 the bale loop mints one graded hay row per cut', () => {
     expect(result.inventory.length).toBe(windrowState.inventory.length + 1);
     expect(row?.productId).toBe('hay');
     expect(row?.quantity).toBe(record.quantityKg);
-    expect(row?.grade).toBe('sample');
+    expect(row?.grade).toBe('US No. 2');
     expect(() => assertForageState(result)).not.toThrow();
   });
 
   test('grade reflects stand age and rain and sell_forage prices the row', () => {
     const { fixture, result: young } = baleCut(3, 0);
     const { result: rained } = baleCut(3, 2);
-    const { result: old } = baleCut(0, 0);
+    const { result: old } = baleCut(0, 2);
     const gradeOf = (state: FarmState): string | null | undefined =>
       forageFor(state)?.lots[0]?.inventoryLotId === undefined
         ? undefined
@@ -787,7 +787,7 @@ describe('ALF-09 stand age is observable', () => {
       standLifeYears?: number | null;
     };
     expect(observed.standAgeYears).toBe(3);
-    expect(observed.standAgeFactor).toBeCloseTo(0.76, 5);
+    expect(observed.standAgeFactor).toBeCloseTo(0.84, 5);
     expect(observed.standLifeYears).toBe(4);
   });
 
@@ -804,14 +804,15 @@ describe('ALF-09 stand age is observable', () => {
 });
 
 describe('ALF-10 the published stand-age floor is reachable', () => {
-  test('a year-4 stand reaches the 0.65 floor', () => {
-    expect(alfalfaStandAgeFactor(4)).toBe(0.65);
+  test('a year-6 stand reaches the 0.65 floor', () => {
+    expect(alfalfaStandAgeFactor(5)).toBeCloseTo(0.68, 5);
     expect(alfalfaStandAgeFactor(6)).toBe(0.65);
+    expect(alfalfaStandAgeFactor(8)).toBe(0.65);
   });
 
   test('young stands are not prematurely floored', () => {
     expect(alfalfaStandAgeFactor(1)).toBe(1);
-    expect(alfalfaStandAgeFactor(3)).toBeCloseTo(0.76, 5);
+    expect(alfalfaStandAgeFactor(3)).toBeCloseTo(0.84, 5);
   });
 });
 

@@ -7,7 +7,10 @@ import {
   honeyGradeFromHiveState,
 } from '../../engine/apiary-quality.ts';
 import { derivedApiaryBuyerStanding } from '../../engine/bees.ts';
-import { calibratedPeakYieldKg } from '../../engine/calibrated-livestock.ts';
+import {
+  calibratedPeakYieldKg,
+  normalizeLivestockSpeciesId,
+} from '../../engine/calibrated-livestock.ts';
 import {
   type CertificationDefinition,
   resolveCertificationSale,
@@ -25,6 +28,8 @@ import {
   tankDumpShare,
 } from '../../engine/dairy-operations.ts';
 import {
+  lotSourceHerdIds,
+  lotWithdrawalProbe,
   matchingWithdrawalActive,
   residueTestAcrossLots,
   residueTestRequired,
@@ -75,6 +80,7 @@ import {
 import { milkHoldStatus } from '../../engine/livestock-reportable.ts';
 import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from '../../engine/livestock-reserves.ts';
 import {
+  livestockLotWithdrawalBlock,
   livestockSaleGate,
   lotFoodSafetyBlock,
 } from '../../engine/livestock-sale-gate.ts';
@@ -587,11 +593,20 @@ export function sellLivestockProduct(
     productId === 'eggs'
       ? eggHousingPremiumMultiplier(state, eggSourceHerd)
       : 1;
+  const sourceHerdIds = [
+    ...new Set(
+      lots.flatMap((lot) => [...lotSourceHerdIds(lot, state.inventory)]),
+    ),
+  ];
+  const lineageHerds =
+    sourceHerdIds.length > 0
+      ? welfareHerds.filter((herd) => sourceHerdIds.includes(herd.id))
+      : welfareHerds;
   const gateBlock = livestockProductGateBlock(
     state,
     productId,
     productSpeciesIds,
-    welfareHerds,
+    lineageHerds,
   );
   if (gateBlock !== null) return gateBlock;
   // Raw products must prove lot lineage before any residue draw; finished
@@ -610,6 +625,29 @@ export function sellLivestockProduct(
       },
     };
   }
+  const lineageProducts =
+    residueTestRequired(productId) &&
+    productId !== 'honey_extracted' &&
+    !productId.startsWith('processed_');
+  const aggregateWithdrawal = matchingWithdrawalActive(
+    state.livestock,
+    productId,
+    state.clock.ticks,
+  );
+  if (lineageProducts) {
+    const withdrawalBlock = livestockLotWithdrawalBlock(state, productId, lots);
+    if (withdrawalBlock !== null) {
+      return {
+        state,
+        code: withdrawalBlock.code,
+        data: {
+          productId,
+          lotIds: withdrawalBlock.lotIds,
+          enablingTool: withdrawalBlock.enablingTool,
+        },
+      };
+    }
+  }
   // Sale-side residue and foreign-matter testing. Every saleable lot is
   // tested (persisted results are authoritative on replay); a failure rejects
   // the sale, posts one once-only fine and records a violation.
@@ -617,12 +655,19 @@ export function sellLivestockProduct(
     seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
     productId,
     clock: state.clock,
-    withdrawalActive: matchingWithdrawalActive(
-      state.livestock,
-      productId,
-      state.clock.ticks,
-    ),
+    withdrawalActive: aggregateWithdrawal,
     lots,
+    withdrawalActiveForLot: (lot) => {
+      const probe = lotWithdrawalProbe(
+        state.livestock,
+        lot,
+        state.clock.ticks,
+        state.inventory,
+      );
+      return probe.lineageComplete
+        ? probe.withdrawalActive
+        : aggregateWithdrawal;
+    },
   });
   const failing = residueOutcome.results.find((entry) => !entry.result.passed);
   const testedLot = lots.find(
@@ -1359,45 +1404,54 @@ export function breedingSpeciesForHerd(
 
 /** Canonical livestock species id shared by buy, ration and market lookups. */
 export function canonicalSpeciesId(value: string): string {
-  const key = value.trim().toLowerCase();
-  switch (key) {
-    case 'pig':
-    case 'hog':
-    case 'swine_finish':
-    case 'swine':
-      return 'swine';
-    case 'beef':
-    case 'cow':
-    case 'beef_cow':
-    case 'beef_cow_calf':
-      return 'beef_cow_calf';
-    case 'beef_feedlot':
-    case 'feeder_cattle':
-    case 'feedlot_cattle':
-      return 'feedlot';
-    case 'dairy':
-    case 'dairy_cow':
-      return 'dairy_cow';
-    case 'layer':
-    case 'layers':
-    case 'hen':
-      return 'layer';
-    case 'broiler':
-    case 'chicken':
-    case 'meat_chicken':
-      return 'broiler';
-    case 'ewe':
-    case 'lamb':
-    case 'sheep':
-      return 'sheep';
-    case 'dog':
-      return 'guardian_dog';
-    case 'bee':
-    case 'bees':
-      return 'bees';
-    default:
-      return value;
+  return normalizeLivestockSpeciesId(value);
+}
+
+export const BOUGHT_HERD_QUARANTINE_DAYS = 14;
+export const MAX_BOUGHT_HERD_QUARANTINE_DAYS = 90;
+
+export function quarantineHerd(
+  state: FarmState,
+  args: unknown,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const herdId = stringArg(input, 'herdId') || stringArg(input, 'herd_id');
+  const index = state.livestock.findIndex(
+    (candidate) => candidate.id === herdId,
+  );
+  if (index < 0) {
+    return { state, code: 'UNKNOWN_ID', data: { herdId } };
   }
+  const requested = numberArg(input, 'days', BOUGHT_HERD_QUARANTINE_DAYS);
+  if (!Number.isSafeInteger(requested) || requested < 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { herdId, days: requested },
+    };
+  }
+  const herd = state.livestock[index];
+  if (herd === undefined) {
+    return { state, code: 'UNKNOWN_ID', data: { herdId } };
+  }
+  const days = Math.min(MAX_BOUGHT_HERD_QUARANTINE_DAYS, requested);
+  const ordinal = state.clock.yearIndex * 365 + state.clock.day;
+  const quarantineUntilDay = Math.max(
+    ordinal + days,
+    herd.quarantineUntilDay ?? 0,
+  );
+  const livestock = [...state.livestock];
+  livestock[index] = { ...herd, quarantineUntilDay };
+  return {
+    state: { ...state, livestock },
+    code: 'OK',
+    data: {
+      herdId,
+      days,
+      quarantineUntilDay,
+      enablingTool: 'manage_livestock action:standstill_status',
+    },
+  };
 }
 
 /** Buys a new herd or adds head to the livestock enterprise, enforcing housing caps. */
@@ -1420,8 +1474,11 @@ export function buyLivestock(
   if (speciesId === 'bees') {
     return {
       state,
-      code: 'VALIDATION_ERROR',
-      data: { reason: 'use manage_bees establish for colonies' },
+      code: 'USE_APIARY_TOOL',
+      data: {
+        reason: 'use manage_bees establish for colonies',
+        enablingTool: 'manage_bees action=establish',
+      },
     };
   }
   if (!Number.isSafeInteger(head) || head <= 0) {

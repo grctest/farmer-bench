@@ -18,11 +18,13 @@ import {
   PLANTING_SLOPES,
 } from '../../src/farmbench/engine/timing-curves.ts';
 import { variableRateApply } from '../../src/farmbench/tools/registry/observability-variable-rate.ts';
+import { findTool } from '../../src/farmbench/tools/registry.ts';
 import { createHarvestWorkOrder } from '../../src/farmbench/tools/registry-work-order-harvest.ts';
 import { createPlantingWorkOrder } from '../../src/farmbench/tools/registry-work-order-planting.ts';
 import {
   createFertilizerWorkOrder,
   createOperationWorkOrder,
+  createWinteriseIrrigationWorkOrder,
 } from '../../src/farmbench/tools/registry-work-orders.ts';
 import {
   fallNitrogenOrderCheck,
@@ -429,6 +431,135 @@ describe('W4 work-order planning seams', () => {
     expect(
       sprayLegalContextWithBuffer({ distance_to_sensitive_m: 30, bufferM: 12 }),
     ).toEqual({ distanceToSensitiveM: 30 });
+  });
+
+  test('the water-ops winterise action uses one work-order authority', () => {
+    const base = freshState();
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const irrigated: FarmState = {
+      ...base,
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? { ...candidate, pivotUniformityPct: 95 }
+          : candidate,
+      ),
+    };
+    const tool = findTool('manage_water_ops');
+    if (tool === undefined) throw new TypeError('missing manage_water_ops');
+    const viaTool = tool.invoke(irrigated, {
+      action: 'winterise',
+      fieldId: field.id,
+    });
+    const direct = createWinteriseIrrigationWorkOrder(irrigated, {
+      fieldId: field.id,
+    });
+    expect(viaTool.code).toBe(direct.code);
+    expect(viaTool.code).toBe('OK');
+    expect(viaTool.state.workOrders.at(-1)?.operation).toBe(
+      'winterise_irrigation',
+    );
+    expect(viaTool.state.ledger.postings.length).toBe(
+      direct.state.ledger.postings.length,
+    );
+    expect(
+      (viaTool.data as { winterisationCostCents?: number })
+        .winterisationCostCents,
+    ).toBe(
+      (direct.data as { winterisationCostCents?: number })
+        .winterisationCostCents,
+    );
+  });
+
+  test('crew and outdoor orders pass through the work-window gate at creation', () => {
+    const base = freshState();
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const lightning: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        workWindow: {
+          today: {
+            yearIndex: base.clock.yearIndex,
+            day: base.clock.day,
+            smokeIndex: 0,
+            lightningWindow: true,
+            restartDelayHours: 2,
+          },
+        },
+      },
+    };
+    const smoke: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        workWindow: {
+          today: {
+            yearIndex: base.clock.yearIndex,
+            day: base.clock.day,
+            smokeIndex: 60,
+            lightningWindow: false,
+            restartDelayHours: 0,
+          },
+        },
+      },
+    };
+    const refused = createOperationWorkOrder(lightning, 'till', {
+      fieldId: field.id,
+    });
+    expect(refused.code).toBe('LIGHTNING_WINDOW');
+    expect(refused.data).toMatchObject({
+      fieldId: field.id,
+      restartDelayHours: 2,
+      enablingTool: 'manage_work_windows',
+    });
+    expect(
+      createOperationWorkOrder(smoke, 'weed', { fieldId: field.id }).code,
+    ).toBe('SMOKE_RESTRICTED');
+    expect(
+      createOperationWorkOrder(base, 'till', { fieldId: field.id }).code,
+    ).toBe('OK');
+  });
+
+  test('a traffic override clears trafficability at creation but not smoke or lightning', () => {
+    const base = freshState();
+    const field = base.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const wet: FarmState = {
+      ...base,
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? { ...candidate, trafficable: false }
+          : candidate,
+      ),
+    };
+    const args = { fieldId: field.id, trafficOverride: true };
+    expect(createOperationWorkOrder(wet, 'till', args).code).toBe('OK');
+    const closed = (
+      smokeIndex: number,
+      lightningWindow: boolean,
+    ): FarmState => ({
+      ...wet,
+      extendedSystems: {
+        ...wet.extendedSystems,
+        workWindow: {
+          today: {
+            yearIndex: wet.clock.yearIndex,
+            day: wet.clock.day,
+            smokeIndex,
+            lightningWindow,
+            restartDelayHours: lightningWindow ? 2 : 0,
+          },
+        },
+      },
+    });
+    expect(createOperationWorkOrder(closed(0, true), 'till', args).code).toBe(
+      'LIGHTNING_WINDOW',
+    );
+    expect(createOperationWorkOrder(closed(60, false), 'till', args).code).toBe(
+      'SMOKE_RESTRICTED',
+    );
   });
 });
 

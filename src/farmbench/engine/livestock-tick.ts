@@ -80,6 +80,7 @@ import {
   herdDiscipline,
   herdUnderManagement,
   parasiteLoadForHerd,
+  penConditionGainFactor,
   shearReliefActive,
 } from './livestock-husbandry.ts';
 import { appendHerdMovement } from './livestock-movements.ts';
@@ -135,8 +136,15 @@ declare module './state/herd-state.ts' {
   interface HerdState {
     readonly tickMortalityDebt?: number;
     readonly tickConditionOffset?: number;
+    readonly predationLossCents?: number;
+    readonly realizedLossCents?: number;
+    readonly thermalFactor?: number;
   }
 }
+
+const REALIZED_LOSS_DAILY_VALUE_SHARE = 0.02;
+const HEAT_CONSEQUENCE_MORTALITY_SHARE = 0.0002;
+const PARASITE_CONSEQUENCE_MORTALITY_SHARE = 0.0001;
 
 /** Mutable context shared while advancing one herd through a tick. */
 export interface LivestockHerdTickContext {
@@ -172,8 +180,9 @@ export interface LivestockHerdTickContext {
   ) => LivestockGroup;
 }
 
+// @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
 /** Thermal, water-freeze and mineral reserve updates for one herd tick. */
-function thermalReserveForHerd(
+export function thermalReserveForHerd(
   herd: HerdState,
   runWx: DailyWeather,
   headAfterFox: number,
@@ -185,6 +194,7 @@ function thermalReserveForHerd(
   readonly tMinC: number;
   readonly thermalMortality: number;
   readonly thermalHealthPenalty: number;
+  readonly thermalFactor: number;
   readonly retainedWaterQuality: Partial<Pick<HerdState, 'waterQuality'>>;
   readonly retainedMinerals: Partial<Pick<HerdState, 'minerals'>>;
 } {
@@ -213,7 +223,8 @@ function thermalReserveForHerd(
   });
   thermalMortality = relief.thermalMortality;
   thermalHealthPenalty = relief.thermalHealthPenalty;
-  if (tMaxC >= 32 && thermalHealthPenalty > 0) {
+  let thermalFactor = 1;
+  if (tMaxC >= 32) {
     const housingCap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
     const heat = heatFactorForHerd({
       speciesId: herd.speciesId,
@@ -234,10 +245,8 @@ function thermalReserveForHerd(
           completedClock.yearIndex * 365 + completedClock.day,
         ),
     });
-    const multiplier = Math.max(
-      0.75,
-      Math.min(1.25, heat.baseline / Math.max(0.35, heat.levered)),
-    );
+    thermalFactor = heat.factor;
+    const multiplier = Math.max(0.75, Math.min(1.25, 1 / thermalFactor));
     thermalHealthPenalty =
       Math.round(thermalHealthPenalty * multiplier * 1000) / 1000;
     thermalMortality =
@@ -312,6 +321,7 @@ function thermalReserveForHerd(
     tMinC,
     thermalMortality,
     thermalHealthPenalty,
+    thermalFactor,
     retainedWaterQuality,
     retainedMinerals,
   };
@@ -709,6 +719,22 @@ export function advanceHerdForTick(
       calved && gestation.head !== undefined
         ? Math.max(0, gestation.head - herd.head)
         : 0;
+    const {
+      tMinC,
+      thermalMortality,
+      thermalHealthPenalty,
+      thermalFactor,
+      retainedWaterQuality,
+      retainedMinerals,
+    } = thermalReserveForHerd(
+      herd,
+      runWx,
+      headAfterFox,
+      night,
+      notices,
+      context.completedClock,
+      herd.waterQuality?.heated === true || heatedTroughs.includes(herd.id),
+    );
     // Chunk-E husbandry discipline: rations, parasites, micro-climates.
     // Every penalty is gated on a management handle, so unmanaged herds
     // keep the legacy dynamics exactly.
@@ -732,22 +758,91 @@ export function advanceHerdForTick(
         ? heatIntakeFactor(runWx.tMaxC)
         : 1;
     const parasite = parasiteLoadForHerd(state, herd);
+    const valuePerHeadCents =
+      herd.head > 0 && Number.isFinite(herd.valueCents)
+        ? Math.max(0, Math.round((herd.valueCents ?? 0) / herd.head))
+        : 0;
+    const predationHeadLost = Math.max(0, herd.head - headAfterFox);
+    const recordedKillHead = (herd.predation?.events ?? []).reduce(
+      (total, event) =>
+        total + (event.kind === 'kill' ? Math.max(0, event.head) : 0),
+      0,
+    );
+    const predationLossCents = night
+      ? Math.round((predationHeadLost + recordedKillHead) * valuePerHeadCents)
+      : 0;
+    const heatLossCents = night
+      ? Math.round(
+          (1 - thermalFactor) *
+            valuePerHeadCents *
+            headAfterFox *
+            REALIZED_LOSS_DAILY_VALUE_SHARE,
+        )
+      : 0;
+    const parasiteLossCents = night
+      ? Math.round(
+          (1 - parasite.intakeFactor) *
+            valuePerHeadCents *
+            headAfterFox *
+            REALIZED_LOSS_DAILY_VALUE_SHARE,
+        )
+      : 0;
+    const realizedLossCents =
+      predationLossCents + heatLossCents + parasiteLossCents;
+    const baseGainMultiplier =
+      thermalFactor > 0 ? discipline.gainMultiplier / thermalFactor : 1;
+    const baseYieldMultiplier =
+      thermalFactor > 0 ? discipline.yieldMultiplier / thermalFactor : 1;
     const effectiveYieldMultiplier =
       Math.round(
-        discipline.yieldMultiplier *
+        baseYieldMultiplier *
           baselineHeatFactor *
           parasite.intakeFactor *
+          thermalFactor *
           1000,
       ) / 1000;
+    const penConditionFactor =
+      herd.speciesId === 'feedlot'
+        ? penConditionGainFactor(herd, runWx.tMinC)
+        : 1;
+    const thermalLoadMultiplier = Math.max(
+      0.75,
+      Math.min(1.25, 1 / thermalFactor),
+    );
     const effectiveDiscipline = {
       ...discipline,
       gainMultiplier:
-        Math.round(discipline.gainMultiplier * parasite.intakeFactor * 1000) /
-        1000,
+        Math.round(
+          baseGainMultiplier *
+            parasite.intakeFactor *
+            penConditionFactor *
+            thermalFactor *
+            1000,
+        ) / 1000,
+      yieldMultiplier: effectiveYieldMultiplier,
+      mortalityRate:
+        Math.round(discipline.mortalityRate * thermalLoadMultiplier * 100000) /
+        100000,
     };
     const dHealth = night
       ? discipline.healthPenalty + parasite.healthPenaltyPerDay
       : 0;
+    // @lat: [[livestock-systems#Livestock systems#Predation and barn hygiene]]
+    if (night && realizedLossCents > 0) {
+      notices.push({
+        id: uniqueNoticeId(
+          `NOTICE-HERD-REALIZED-LOSS-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+          notices,
+        ),
+        day: context.completedClock.day,
+        yearIndex: context.completedClock.yearIndex,
+        phase: context.completedClock.phase,
+        code: 'HERD_ATTRITION',
+        message: `${herd.id} realized loss ${realizedLossCents} cents (predation ${predationLossCents}, heat ${heatLossCents}, parasites ${parasiteLossCents}); manage_predation action=install controlId=electric_fence or manage_livestock action=drench`,
+        enablingTool:
+          'manage_predation action=install controlId=electric_fence',
+      });
+    }
     if (night && parasite.load >= 0.3) {
       notices.push({
         id: uniqueNoticeId(
@@ -761,7 +856,13 @@ export function advanceHerdForTick(
         message: `${herd.id} paddock ${parasite.paddockId ?? 'unknown'} parasite load ${parasite.load}: FEC target ~${parasite.fecTargetEpg} epg, then manage_livestock action=drench`,
       });
     }
-    const dMortality = night ? discipline.mortalityRate / 4 : 0;
+    const consequenceMortality = night
+      ? (1 - thermalFactor) * HEAT_CONSEQUENCE_MORTALITY_SHARE +
+        parasite.load * PARASITE_CONSEQUENCE_MORTALITY_SHARE
+      : 0;
+    const dMortality = night
+      ? effectiveDiscipline.mortalityRate / 4 + consequenceMortality
+      : 0;
     if (night && discipline.headLost > 0) {
       headAfterFox = Math.max(0, headAfterFox - discipline.headLost);
     }
@@ -888,23 +989,6 @@ export function advanceHerdForTick(
         message: `${herd.id} dried off for the pre-calving rest period`,
       });
     }
-    // Heat/cold stress (provisional bands) with the standing-shelter
-    // mitigation loop applied after: shelter cuts its leg, open keeps legacy.
-    const {
-      tMinC,
-      thermalMortality,
-      thermalHealthPenalty,
-      retainedWaterQuality,
-      retainedMinerals,
-    } = thermalReserveForHerd(
-      herd,
-      runWx,
-      headAfterFox,
-      night,
-      notices,
-      context.completedClock,
-      herd.waterQuality?.heated === true || heatedTroughs.includes(herd.id),
-    );
     // Density pressure: above 85% of the housing cap, crowding costs
     // condition and lives (provisional; mirrors housing-grazing shapes).
     // Range flocks gain a small health bonus but face foxes (above).
@@ -1396,6 +1480,9 @@ export function advanceHerdForTick(
       ...retainedMinerals,
       tickMortalityDebt: mortalityDebt,
       tickConditionOffset: conditionOffset,
+      predationLossCents,
+      realizedLossCents,
+      thermalFactor,
       ...(nextDaysSinceBirth === undefined
         ? {}
         : { daysSinceBirth: nextDaysSinceBirth }),

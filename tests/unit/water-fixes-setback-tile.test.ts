@@ -220,6 +220,11 @@ describe('WF-14 single nightly soil drain', () => {
     });
     expect(result.tileDrainageMm).toBeGreaterThan(0);
     expect(result.tileDrainageMm).toBeLessThanOrEqual(5);
+    expect(result.soilWeatherFlux.waterFlux.tileDrainageMm).toBeCloseTo(
+      result.tileDrainageMm,
+      10,
+    );
+    expect(result.soilWeatherFlux.soil.nitrogenProcessLedger?.events).toBe(1);
     expect(
       notices.filter((notice) => notice.code === 'DRAINAGE_NIGHT'),
     ).toHaveLength(1);

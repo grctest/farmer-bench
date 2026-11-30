@@ -79,6 +79,7 @@ import {
 import {
   COUNTERPARTY,
   getReputationScore,
+  processorReputationKey,
   recordWelfareReputation,
 } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -1169,7 +1170,10 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         'Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash on the agreed pickup day (default 14 days out). Pass pickupDay to time the delivery around a forecast; the day is validated against processor slot capacity.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const buyerBlock = buyerStandingBlock(state, 'processor');
+        const processorId = context?.catalog?.markets.processors?.[0]?.id;
+        const processorStandingKey = processorReputationKey(processorId);
+        const processorStanding = getBuyerStanding(state, processorStandingKey);
+        const buyerBlock = buyerStandingBlock(state, processorStandingKey);
         if (buyerBlock !== null) {
           return {
             state,
@@ -1177,6 +1181,10 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { enablingTool: buyerBlock.enablingTool },
           };
         }
+        const processorSettlementLagDays = Math.max(
+          1,
+          Math.round(14 / processorStanding.termsMultiplier),
+        );
         const species = stringArg(input, 'species');
         const headCount = numberArg(input, 'headCount', 0);
         if (!Number.isSafeInteger(headCount) || headCount <= 0) {
@@ -1189,7 +1197,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         const requestedPickupDay = numberArg(
           input,
           'pickupDay',
-          state.clock.day + 14,
+          state.clock.day + processorSettlementLagDays,
         );
         if (
           !Number.isSafeInteger(requestedPickupDay) ||
@@ -1370,12 +1378,6 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             species === 'sheep' ? 20000 : Math.max(priceFor('cull-cow'), 0);
           payoutBasis = 'cull value per head';
         }
-        // Processor standing gates admission above and now prices the sale:
-        // the same state-derived multiplier used for other buyer outlets.
-        const processorStanding = getBuyerStanding(
-          state,
-          COUNTERPARTY.processor,
-        );
         const payoutCents = payoutPerHead * headCount;
         const ignoredArgs = [
           'transport',
@@ -1545,6 +1547,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             processorStandingDelta:
               processorStandingAfter - processorStandingBefore,
             processorStandingPriceMultiplier: processorStanding.priceMultiplier,
+            processorStandingKey,
+            processorStandingTermsMultiplier: processorStanding.termsMultiplier,
+            processorSettlementLagDays,
             welfareBasePayoutCents: welfareAdjustedBaseCents,
             payoutBasis,
             carcassGrade: deliveryAcceptance.grade,

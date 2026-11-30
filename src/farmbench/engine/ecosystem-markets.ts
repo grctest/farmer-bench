@@ -1,11 +1,12 @@
 /** Models carbon, water-quality and biodiversity market enrolment and settlement. */
+import { ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS } from '../catalog/ecosystem-markets.ts';
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { type ImageryOrder, imageryFresh } from './imagery.ts';
 import { infoDate } from './info-state.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { type SoilTestRecord, soilTestResultAvailable } from './soil-test.ts';
+import { filedSoilTestForYear, type SoilTestRecord } from './soil-test.ts';
 import type { EcosystemMarketRecordState, FarmState } from './state/types.ts';
 import {
   evaluatePracticeEvidence,
@@ -18,6 +19,12 @@ declare module './state/advanced-systems-state.ts' {
     readonly settlementQuoteCents?: number;
     /** Contract years used for this enrollment (catalog or season short-term). */
     readonly contractYears?: number;
+    /** Effective enrollment term published from the record, not catalog permanence. */
+    readonly termYears?: number;
+    /** Reason a verification refused to issue credits. */
+    readonly rejectionReason?: string;
+    /** True when the measurement used a published default instead of filed evidence. */
+    readonly measurementAdvisory?: boolean;
     /** Year a verified record's credits were settled, for once-only dedupe. */
     readonly settledYearIndex?: number;
     /** Day a verified record's credits were settled, for once-only dedupe. */
@@ -83,6 +90,10 @@ export interface EcosystemVerificationInput {
   readonly measurementUncertaintyPct?: number;
   readonly practiceVerified: boolean;
   readonly evidence?: EcosystemVerificationEvidence;
+  /** State-backed guards (cross-program conflict, soil-test and imagery evidence). */
+  readonly state?: FarmState;
+  /** Explicit record set for the cross-program guard when no state is supplied. */
+  readonly records?: readonly EcosystemMarketRecordState[];
 }
 
 /** Structured ecosystem clawback exchanged between ecosystem markets callers. */
@@ -161,6 +172,7 @@ export function ecosystemEnrollmentRecord(
     id: input.id,
     programId: input.program.id,
     contractYears,
+    termYears: contractYears,
     ...(input.fieldId === undefined ? {} : { fieldId: input.fieldId }),
     practice: input.practice,
     status: 'enrolled',
@@ -175,6 +187,13 @@ export function ecosystemEnrollmentRecord(
     registryFeeCents: ecosystemRegistryFeeCents(input.program, input.acres),
     permanenceYears: Math.min(input.program.permanence_years, contractYears),
   };
+}
+
+/** Published effective enrollment term, never the catalog permanence default. */
+export function ecosystemEnrollmentTermYears(
+  record: Pick<EcosystemMarketRecordState, 'termYears' | 'contractYears'>,
+): number {
+  return record.termYears ?? record.contractYears ?? 1;
 }
 
 /** Checks that a verifier's evidence binds to the inspected field and practice. */
@@ -207,8 +226,13 @@ export function ecosystemEvidenceValid(
 }
 
 /** Operations-log actions a practice claim must be able to show. */
-function requiredActionsForPractice(practice: string): readonly string[] {
-  const token = practice.toLowerCase();
+export function requiredActionsForPractice(
+  practice: string | Pick<EcosystemProgram, 'practice'>,
+): readonly string[] {
+  const id = typeof practice === 'string' ? practice : practice.practice;
+  const catalogActions = ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS[id];
+  if (catalogActions !== undefined) return catalogActions;
+  const token = id.toLowerCase();
   if (token.includes('spray') || token.includes('ipm')) return ['spray'];
   if (token.includes('harvest')) return ['harvest'];
   return ['plant'];
@@ -310,10 +334,10 @@ function ecosystemSoilTestEvidence(
   fieldId: string,
 ): SoilTestRecord | undefined {
   const field = state.fields.find((candidate) => candidate.id === fieldId);
-  return (field?.soilTests ?? []).find(
-    (test) =>
-      test.sampledAt.yearIndex === state.clock.yearIndex &&
-      soilTestResultAvailable(test, state.clock),
+  return filedSoilTestForYear(
+    field?.soilTests,
+    state.clock.yearIndex,
+    state.clock,
   );
 }
 
@@ -398,8 +422,47 @@ export function verifyEcosystemCreditsForYear(
   input: EcosystemVerificationInput,
 ): EcosystemMarketRecordState {
   if (!ecosystemEvidenceValid(input.evidence, input.record)) {
-    return { ...input.record, status: 'rejected', creditsIssued: 0 };
+    return {
+      ...input.record,
+      status: 'rejected',
+      creditsIssued: 0,
+      rejectionReason: 'invalid_evidence',
+    };
   }
+  const claimFieldId = input.evidence?.fieldId ?? input.record.fieldId ?? '';
+  const records = input.records ?? input.state?.ecosystemMarkets?.records;
+  if (records !== undefined) {
+    const conflict = ecosystemStackingConflict(
+      records.filter((candidate) => candidate.id !== input.record.id),
+      claimFieldId,
+      input.yearIndex,
+    );
+    if (conflict !== undefined) {
+      return {
+        ...input.record,
+        status: 'rejected',
+        creditsIssued: 0,
+        rejectionReason: 'PROGRAM_CONFLICT',
+      };
+    }
+  }
+  const evidenceKind = ecosystemEvidenceKind(input.program);
+  if (
+    evidenceKind === 'soil_test' &&
+    (input.state === undefined ||
+      ecosystemSoilTestEvidence(input.state, claimFieldId) === undefined)
+  ) {
+    return {
+      ...input.record,
+      status: 'rejected',
+      creditsIssued: 0,
+      rejectionReason: 'missing_soil_test',
+    };
+  }
+  const advisory =
+    evidenceKind === 'remote_sensing' &&
+    (input.state === undefined ||
+      ecosystemImageryEvidence(input.state, claimFieldId) === undefined);
   if (input.record.lastVerificationYearIndex === input.yearIndex) {
     return input.record;
   }
@@ -408,7 +471,7 @@ export function verifyEcosystemCreditsForYear(
   const uncertainty =
     input.measurementUncertaintyPct ??
     input.record.measurementUncertaintyPct ??
-    0;
+    (advisory ? 5 : 0);
   const creditsIssued = ecosystemCreditUnits(
     input.program,
     input.record.acres,
@@ -418,6 +481,8 @@ export function verifyEcosystemCreditsForYear(
   return {
     ...verified,
     creditsIssued,
+    measurementUncertaintyPct: uncertainty,
+    ...(advisory ? { measurementAdvisory: true } : {}),
     settlementQuoteCents: ecosystemCreditPaymentCents(
       input.program,
       creditsIssued,
@@ -465,7 +530,6 @@ export function verifyEcosystemCreditsFromState(
       reasons: claim.reasons,
     };
   }
-  const evidenceKind = ecosystemEvidenceKind(program);
   const claimFieldId = evidence?.fieldId ?? record.fieldId ?? '';
   const conflict = ecosystemStackingConflict(
     (state.ecosystemMarkets?.records ?? []).filter(
@@ -481,42 +545,35 @@ export function verifyEcosystemCreditsFromState(
       reasons: ['PROGRAM_CONFLICT'],
     };
   }
-  if (
-    evidenceKind === 'soil_test' &&
-    ecosystemSoilTestEvidence(state, claimFieldId) === undefined
-  ) {
-    return {
-      record: { ...record, status: 'rejected', creditsIssued: 0 },
-      accepted: false,
-      reasons: ['missing_soil_test'],
-    };
-  }
-  if (
-    evidenceKind === 'remote_sensing' &&
-    ecosystemImageryEvidence(state, claimFieldId) === undefined
-  ) {
-    return {
-      record: { ...record, status: 'rejected', creditsIssued: 0 },
-      accepted: false,
-      reasons: ['missing_remote_sensing'],
-    };
-  }
-  const uncertainty =
-    record.measurementUncertaintyPct ??
-    (program.measurement === 'remote_sensing' ? 5 : 0);
   const verified = verifyEcosystemCreditsForYear({
     record,
     program,
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
-    measurementUncertaintyPct: uncertainty,
+    measurementUncertaintyPct:
+      record.measurementUncertaintyPct ??
+      (program.measurement === 'remote_sensing' ? 5 : 0),
     practiceVerified: true,
+    state,
     ...(evidence === undefined ? {} : { evidence }),
   });
+  if (verified.rejectionReason !== undefined) {
+    return {
+      record: { ...verified, status: 'rejected', creditsIssued: 0 },
+      accepted: false,
+      reasons: [verified.rejectionReason],
+    };
+  }
+  const reasons =
+    verified === record
+      ? ['already_verified_this_year']
+      : verified.measurementAdvisory === true
+        ? ['measurement_advisory']
+        : [];
   return {
     record: verified,
     accepted: verified.status === 'verified' || verified === record,
-    reasons: verified === record ? ['already_verified_this_year'] : [],
+    reasons,
   };
 }
 

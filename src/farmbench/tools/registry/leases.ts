@@ -41,6 +41,7 @@ import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   negotiationAcceptedOffer,
   negotiationAgreedPriceCents,
+  reopenNegotiationSession,
 } from '../../engine/negotiation.ts';
 import {
   grazingLeaseCents,
@@ -91,6 +92,7 @@ const NON_PROGRAM_APPLICATION_PREFIXES = [
   'fsa_election_day:',
   'fsa_acreage_day:',
   'lease_notice:',
+  'lease_clawback:',
   'arc_base:',
   'program_doc:',
   'program_docs_closed:',
@@ -223,6 +225,113 @@ function nextFieldId(state: {
     if (match !== null) largest = Math.max(largest, Number(match[1]));
   }
   return `F-${String(largest + 1).padStart(3, '0')}`;
+}
+
+function leasedFieldIdsForParcel(
+  state: FarmState,
+  parcelId: string,
+): ReadonlySet<string> {
+  return new Set(
+    state.fields
+      .filter((field) => field.parcelId === parcelId)
+      .map((field) => field.id),
+  );
+}
+
+function workOrderForLotId(
+  state: FarmState,
+  lotId: string,
+):
+  | {
+      readonly fieldId: string;
+      readonly createdTick: number;
+      readonly lastProgressTick: number | null;
+    }
+  | undefined {
+  if (!lotId.startsWith('L-')) return undefined;
+  const orderId = lotId.slice(2);
+  return state.workOrders.find((order) => order.id === orderId);
+}
+
+function attributableLotIdsForLease(
+  state: FarmState,
+  parcelId: string,
+): ReadonlySet<string> {
+  const fieldIds = leasedFieldIdsForParcel(state, parcelId);
+  const lotIds = new Set<string>();
+  for (const lot of state.inventory) {
+    const stampedFieldId = (lot as typeof lot & { fieldId?: string }).fieldId;
+    if (stampedFieldId !== undefined && fieldIds.has(stampedFieldId)) {
+      lotIds.add(lot.id);
+      continue;
+    }
+    const order = workOrderForLotId(state, lot.id);
+    if (order !== undefined && fieldIds.has(order.fieldId)) {
+      lotIds.add(lot.id);
+      continue;
+    }
+    if (!lot.id.startsWith('L-')) continue;
+    const suffix = lot.id.slice(2);
+    if ([...fieldIds].some((fieldId) => suffix.startsWith(`${fieldId}-`))) {
+      lotIds.add(lot.id);
+    }
+  }
+  return lotIds;
+}
+
+function memoReferencesId(memo: string, id: string): boolean {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^A-Za-z0-9])${escaped}([^A-Za-z0-9]|$)`).test(memo);
+}
+
+function lotHasCurrentYearProvenance(
+  state: FarmState,
+  lot: FarmState['inventory'][number],
+): boolean {
+  const yearIndex = state.clock.yearIndex;
+  if (lot.storageQuality?.storedYearIndex === yearIndex) return true;
+  const stamped = lot as typeof lot & { harvestYearIndex?: number };
+  if (stamped.harvestYearIndex === yearIndex) return true;
+  if (lot.origin?.yearIndex === yearIndex) return true;
+  const order = workOrderForLotId(state, lot.id);
+  if (order === undefined) return false;
+  return (
+    clockAtTick(order.lastProgressTick ?? order.createdTick).yearIndex ===
+    yearIndex
+  );
+}
+
+function leasedFieldRevenueCents(state: FarmState, parcelId: string): number {
+  const fieldIds = leasedFieldIdsForParcel(state, parcelId);
+  const lotIds = attributableLotIdsForLease(state, parcelId);
+  const references = new Set([parcelId, ...fieldIds, ...lotIds]);
+  if (references.size === 0) return 0;
+  const postedCents = state.ledger.postings
+    .filter(
+      (posting) =>
+        clockAtTick(posting.tick).yearIndex === state.clock.yearIndex,
+    )
+    .filter((posting) =>
+      posting.entries.some(
+        (entry) =>
+          entry.accountId === 'crop_sales' && entry.direction === 'credit',
+      ),
+    )
+    .filter((posting) =>
+      [...references].some((id) => memoReferencesId(posting.memo, id)),
+    )
+    .flatMap((posting) => posting.entries)
+    .filter(
+      (entry) =>
+        entry.accountId === 'crop_sales' && entry.direction === 'credit',
+    )
+    .reduce((total, entry) => total + entry.amountCents, 0);
+  if (postedCents > 0) return postedCents;
+  return state.inventory
+    .filter(
+      (lot) => lotIds.has(lot.id) && lotHasCurrentYearProvenance(state, lot),
+    )
+    .reduce((total, lot) => total + Math.max(0, lot.valueCents), 0);
 }
 
 // @lat: [[tool-catalog#Tool catalog#Money and risk]]
@@ -500,6 +609,94 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           },
           code: 'OK',
           data: { ...lease, fieldId, sessionId, agreedPriceCents },
+        };
+      },
+    },
+  },
+  {
+    order: 28.6,
+    tool: {
+      name: 'reopen_negotiation',
+      domain: 'negotiation',
+      action: 'reopen',
+      phase: 'M/A/E',
+      description:
+        'Reopen an expired, refused or withdrawn negotiation under the same session id. The engine re-anchors the offer window and clears prior offers; a settled session cannot be reopened.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          sessionId: { type: 'string' },
+          session_id: { type: 'string' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['sessionId'],
+                properties: { sessionId: { type: 'string' } },
+              },
+              {
+                required: ['session_id'],
+                properties: { session_id: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const sessionId =
+          stringArg(input, 'sessionId') || stringArg(input, 'session_id');
+        const sessions = state.negotiation?.sessions ?? [];
+        const session = sessions.find(
+          (candidate) => candidate.id === sessionId,
+        );
+        if (session === undefined) {
+          return { state, code: 'UNKNOWN_SESSION', data: { sessionId } };
+        }
+        const profiles = context?.catalog?.negotiation?.profiles ?? [];
+        const profile = profiles.find(
+          (candidate) =>
+            candidate.counterparty_kind === session.counterpartyKind,
+        );
+        if (profile === undefined) {
+          return { state, code: 'UNKNOWN_PROFILE', data: { sessionId } };
+        }
+        const reopened = reopenNegotiationSession(
+          session,
+          profile,
+          state.clock.yearIndex,
+          state.clock.day,
+        );
+        if (reopened === null) {
+          return {
+            state,
+            code: 'SESSION_NOT_LAPSED',
+            data: { sessionId, status: session.status },
+          };
+        }
+        return {
+          state: {
+            ...state,
+            negotiation: {
+              ...state.negotiation,
+              sessions: sessions.map((candidate) =>
+                candidate.id === sessionId ? reopened : candidate,
+              ),
+              lastNegotiationYearIndex: state.clock.yearIndex,
+              lastNegotiationDay: state.clock.day,
+            },
+          },
+          code: 'OK',
+          data: {
+            sessionId,
+            status: reopened.status,
+            openedYearIndex: reopened.openedYearIndex,
+            openedDay: reopened.openedDay,
+            expiresYearIndex: reopened.expiresYearIndex,
+            expiresDay: reopened.expiresDay,
+          },
         };
       },
     },
@@ -1267,35 +1464,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           const cycle = commodityCycleIndex(state.market);
           const flexPct = 50;
           const leaseParcelId = agreement.parcelId ?? agreement.leaseId;
-          const leasedFieldIds = new Set(
-            state.fields
-              .filter((field) => field.parcelId === leaseParcelId)
-              .map((field) => field.id),
-          );
-          const revenueCents = Math.max(
-            0,
-            state.ledger.postings
-              .filter(
-                (posting) =>
-                  clockAtTick(posting.tick).yearIndex === state.clock.yearIndex,
-              )
-              .filter((posting) => {
-                if (leasedFieldIds.size === 0) return true;
-                return (
-                  posting.memo.includes(leaseParcelId) ||
-                  [...leasedFieldIds].some((fieldId) =>
-                    posting.memo.includes(fieldId),
-                  )
-                );
-              })
-              .flatMap((posting) => posting.entries)
-              .filter(
-                (entry) =>
-                  entry.accountId === 'crop_sales' &&
-                  entry.direction === 'credit',
-              )
-              .reduce((total, entry) => total + entry.amountCents, 0),
-          );
+          const revenueCents = leasedFieldRevenueCents(state, leaseParcelId);
           const triggerCents = agreement.annualRentCents;
           const bonusSharePct = 50;
           let landlordCents: number;
@@ -1350,6 +1519,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                   [`cropshare_${id}_cycle`]: cycle,
                   [`cropshare_${id}_flexPct`]: flexPct,
                   [`cropshare_${id}_revenueCents`]: revenueCents,
+                  [`cropshare_${id}_yearIndex`]: state.clock.yearIndex,
                   [`cropshare_${id}_triggerCents`]: triggerCents,
                   [`cropshare_${id}_bonusSharePct`]: bonusSharePct,
                 },

@@ -51,6 +51,7 @@ import {
   BIN_PREP_EMPTY_FRACTION,
   BIN_PREP_OWNER_HOURS,
   binMixingDecision,
+  binPrepStampMatchesYear,
   fundRootStore,
   isRootWeightUnit,
   nextRootStructureId,
@@ -436,6 +437,30 @@ function prepBin(
       },
     };
   }
+  if (
+    structure.lastBinPrepYearIndex === state.clock.yearIndex &&
+    structure.lastBinPrepDay !== undefined &&
+    Number.isSafeInteger(structure.lastBinPrepDay)
+  ) {
+    const stampedYear = structure.lastBinPrepYearIndex as number;
+    const stampedDay = structure.lastBinPrepDay;
+    return {
+      state,
+      code: 'OK',
+      data: {
+        action,
+        structureId,
+        alreadyPrepped: true,
+        baited: structure.binBaited ?? true,
+        costCents: 0,
+        ownerHours: 0,
+        preppedYearIndex: stampedYear,
+        preppedDay: stampedDay,
+        prepStamp: `${stampedYear}:${stampedDay}`,
+        stampMatchesYear: binPrepStampMatchesYear(structure, state.clock),
+      },
+    };
+  }
   if (!Number.isFinite(structure.capacity) || structure.capacity < 0) {
     throw new RangeError('storage structure capacity is invalid');
   }
@@ -539,6 +564,42 @@ function prepBin(
       ownerHours: BIN_PREP_OWNER_HOURS,
       preppedYearIndex: state.clock.yearIndex,
       preppedDay: state.clock.day,
+      prepStamp: `${state.clock.yearIndex}:${state.clock.day}`,
+      stampMatchesYear: true,
+    },
+  };
+}
+
+function binPrepStatus(
+  state: FarmState,
+  input: Record<string, unknown>,
+  action: string,
+): ToolInvocationResult {
+  const structureId = stringArg(input, 'structureId');
+  return {
+    state,
+    code: 'OK',
+    data: {
+      action,
+      currentYearIndex: state.clock.yearIndex,
+      structures: state.structures
+        .filter(
+          (candidate) =>
+            candidate.capacityUnit === 'bu' &&
+            (structureId.length === 0 || candidate.id === structureId),
+        )
+        .map((structure) => ({
+          structureId: structure.id,
+          lastBinPrepYearIndex: structure.lastBinPrepYearIndex ?? null,
+          lastBinPrepDay: structure.lastBinPrepDay ?? null,
+          binBaited: structure.binBaited ?? null,
+          prepStamp:
+            structure.lastBinPrepYearIndex === undefined ||
+            structure.lastBinPrepDay === undefined
+              ? null
+              : `${structure.lastBinPrepYearIndex}:${structure.lastBinPrepDay}`,
+          stampMatchesYear: binPrepStampMatchesYear(structure, state.clock),
+        })),
     },
   };
 }
@@ -1072,7 +1133,11 @@ function holdFlowers(
   }
   const cooling = flowerCoolingGate(state);
   if (!cooling.ok) {
-    return { state, code: cooling.code, data: { lotId, ...cooling.data } };
+    return {
+      state,
+      code: cooling.code,
+      data: { lotId, ...cooling.data, enablingTool: 'hold_flowers' },
+    };
   }
   const alreadyHeld = lot.storageStructureId === cooling.structureId;
   const capacity = alreadyHeld
@@ -1525,6 +1590,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const action = stringArg(input, 'action') || 'estimate';
         if (action === 'prep_bin') return prepBin(state, input, action);
+        if (action === 'bin_prep_status') {
+          return binPrepStatus(state, input, action);
+        }
         if (action === 'enter_bin') {
           return enterBin(state, input, action, context?.seed);
         }

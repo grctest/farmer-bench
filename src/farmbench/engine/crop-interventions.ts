@@ -28,6 +28,7 @@ import {
   dailyWeather,
   driftDepositionFactor,
   driftSetbackDistanceM,
+  type FieldLocation,
   fieldLocationFromId,
   fieldWeather,
 } from './weather.ts';
@@ -214,16 +215,95 @@ export function applyTileRepairCompletion(
 export function sprayCoverageEfficacy(input: {
   readonly baseEfficacy: number;
   readonly setupFactor: number;
-  readonly driftFactor: number;
+  readonly driftFactor?: number;
   readonly scoutingFactor?: number;
   readonly subLabelFactor?: number;
+  readonly washoffFactor?: number;
 }): number {
   const scouting = input.scoutingFactor ?? 1;
   const subLabel = input.subLabelFactor ?? 1;
-  const efficacy =
-    input.baseEfficacy * input.setupFactor * scouting * subLabel -
-    Math.max(0, input.driftFactor) * 0.15;
+  const drift = Math.max(0, input.driftFactor ?? 0);
+  const washoff = Math.max(0, Math.min(1, input.washoffFactor ?? 0));
+  const retained =
+    input.baseEfficacy * input.setupFactor * scouting * subLabel - drift * 0.15;
+  const efficacy = Math.max(0, retained) * (1 - washoff);
   return Math.max(0, Math.min(1, Math.round(efficacy * 1000) / 1000));
+}
+
+export const SPRAY_WASHOFF_MAX_PCT = 0.35;
+export const SPRAY_WASHOFF_RAIN_CAP_MM = 20;
+export const SPRAY_DRIFT_EXPOSURE_FLOOR = 0.02;
+
+export interface SprayPassGeometry {
+  readonly windMs: number;
+  readonly windDirectionDeg: number;
+  readonly bufferM: number;
+  readonly sourceM: FieldLocation;
+}
+
+export function sprayPassGeometry(input: {
+  readonly seed: string;
+  readonly fieldId: string;
+  readonly day: number;
+  readonly baseBufferM: number;
+}): SprayPassGeometry {
+  const weather = fieldWeather(
+    dailyWeather(input.seed, input.day),
+    input.seed,
+    input.fieldId,
+    input.day,
+  );
+  return {
+    windMs: weather.windMs,
+    windDirectionDeg: weather.windDirectionDeg,
+    bufferM: driftSetbackDistanceM({
+      baseBufferM: input.baseBufferM,
+      windMs: weather.windMs,
+    }),
+    sourceM: fieldLocationFromId(input.fieldId),
+  };
+}
+
+export function sprayDriftExposureFromGeometry(input: {
+  readonly geometry: SprayPassGeometry;
+  readonly targetM: FieldLocation;
+}): number {
+  const dx = input.targetM.xM - input.geometry.sourceM.xM;
+  const dy = input.targetM.yM - input.geometry.sourceM.yM;
+  const distance = Math.hypot(dx, dy);
+  return driftDepositionFactor({
+    windMs: input.geometry.windMs,
+    windDirectionDeg: input.geometry.windDirectionDeg,
+    sourceM: input.geometry.sourceM,
+    targetM: input.targetM,
+    bufferM: input.geometry.bufferM,
+    maxDistanceM: Math.max(2_000, distance * 2),
+  });
+}
+
+export function sprayRainWashoffFactor(input: {
+  readonly seed: string;
+  readonly fieldId: string;
+  readonly day: number;
+  readonly rainfastHours: number;
+}): number {
+  const weather = fieldWeather(
+    dailyWeather(input.seed, input.day),
+    input.seed,
+    input.fieldId,
+    input.day,
+  );
+  if (weather.precipMm <= 0) return 0;
+  const hoursAfterSpray =
+    uniform(input.seed, 'weather', input.day, 'spray-rainfast', 0) * 24;
+  if (hoursAfterSpray > Math.max(0, input.rainfastHours)) return 0;
+  const rainShare = Math.min(1, weather.precipMm / SPRAY_WASHOFF_RAIN_CAP_MM);
+  return Math.round(rainShare * SPRAY_WASHOFF_MAX_PCT * 1000) / 1000;
+}
+
+export function sprayComplaintMagnitude(exposureFactor: number): number {
+  const exposure = Math.max(0, Math.min(1, exposureFactor));
+  return Math.round((0.5 + exposure) * 1000) / 1000;
 }
 
 /** Cardinal bearing in degrees clockwise from north. */
@@ -253,23 +333,15 @@ export function applySprayDriftComplaints(
     order.lastProgressTick === null
       ? completedClock
       : clockAtTick(order.lastProgressTick);
-  const weather = fieldWeather(
-    dailyWeather(seed, appliedAt.day),
+  const geometry = sprayPassGeometry({
     seed,
-    field.id,
-    appliedAt.day,
-  );
-  // Wind widens the no-spray setback, so drift exposure and complaints grow
-  // on gusty days. A spray ticket's explicit buffer supersedes the label and
-  // reaches both the setback and the deposition target.
-  const bufferM = driftSetbackDistanceM({
+    fieldId: field.id,
+    day: appliedAt.day,
     baseBufferM:
       effectData.bufferM ??
       CROP_PROTECTION_LABELS[effectData.productId]?.bufferM ??
       0,
-    windMs: weather.windMs,
   });
-  const sourceM = fieldLocationFromId(field.id);
   // Spray-guard cover: a same-day spray_guard
   // assignment halves the drift-complaint odds at this call site only.
   const driftCover = sprayGuardCoverFactor(
@@ -288,18 +360,11 @@ export function applySprayDriftComplaints(
     const distanceM = Math.max(1, neighbour.distanceKm * 1000);
     const bearingRad = ((BEARING_DEG[neighbour.bearing] ?? 0) * Math.PI) / 180;
     const targetM = {
-      xM: sourceM.xM + Math.sin(bearingRad) * distanceM,
-      yM: sourceM.yM + Math.cos(bearingRad) * distanceM,
+      xM: geometry.sourceM.xM + Math.sin(bearingRad) * distanceM,
+      yM: geometry.sourceM.yM + Math.cos(bearingRad) * distanceM,
     };
-    const factor = driftDepositionFactor({
-      windMs: weather.windMs,
-      windDirectionDeg: weather.windDirectionDeg,
-      sourceM,
-      targetM,
-      bufferM,
-      maxDistanceM: Math.max(2_000, distanceM * 2),
-    });
-    if (factor <= 0.02) continue;
+    const factor = sprayDriftExposureFromGeometry({ geometry, targetM });
+    if (factor <= SPRAY_DRIFT_EXPOSURE_FLOOR) continue;
     const roll = uniform(
       seed,
       'weather',
@@ -310,8 +375,8 @@ export function applySprayDriftComplaints(
     const risk = driftComplaintRisk(
       { neighbours: [neighbour] },
       {
-        windMs: weather.windMs,
-        windDirectionDeg: weather.windDirectionDeg,
+        windMs: geometry.windMs,
+        windDirectionDeg: geometry.windDirectionDeg,
       },
       sprayedCropId,
     );
@@ -324,7 +389,10 @@ export function applySprayDriftComplaints(
     }
     const noticeId = `NOTICE-SPRAY-DRIFT-${order.id}-${neighbour.id}`;
     if (notices.some((notice) => notice.id === noticeId)) continue;
-    next = recordNeighbourComplaint(next, neighbour.id, completedClock);
+    next = recordNeighbourComplaint(next, neighbour.id, completedClock, {
+      kind: 'drift',
+      magnitude: sprayComplaintMagnitude(factor * (1 + risk)),
+    });
     notices.push({
       id: noticeId,
       day: completedClock.day,

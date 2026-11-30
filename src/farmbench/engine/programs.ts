@@ -1,6 +1,9 @@
 /** Validates and computes farm-program applications, eligibility, and benefits. */
 import {
   FSA_CALIBRATED_REFERENCE_CENTS,
+  FSA_CALIBRATED_RULES,
+  FSA_DEADLINE_BASIS_DAY,
+  fsaAuthoritativeDeadlineDay,
   fsaNetPaymentCents,
   fsaSignupOpen,
 } from './calibrated-finance.ts';
@@ -116,8 +119,8 @@ export const stackingConflict = programStackingConflict;
 /** Shared stacking allowed constant used across programs calculations. */
 export const stackingAllowed = programStackingAllowed;
 
-/** FSA election closes on Day 30; the acreage report is due July 15 (Day 137). */
-export const FSA_ENROLMENT_DEADLINE_DAY = 30;
+export const FSA_AUTHORITATIVE_DEADLINE_DAY = fsaAuthoritativeDeadlineDay();
+export const FSA_ENROLMENT_DEADLINE_DAY = FSA_DEADLINE_BASIS_DAY;
 /** Shared fsa acreage report deadline day constant used across programs calculations. */
 export const FSA_ACREAGE_REPORT_DEADLINE_DAY = 137;
 /** Shared fsa payment day constant used across programs calculations. */
@@ -138,6 +141,100 @@ export function fsaElectionDayFor(
     }
   }
   return day !== null && fsaSignupOpen(day) ? FSA_ENROLMENT_DEADLINE_DAY : day;
+}
+
+// @lat: [[information-programs#Information, programs, and insurance#Programs]]
+export const PROGRAM_PREAPPROVAL_PREFIX = 'program_preapproval:';
+export const PROGRAM_PRACTICE_COST_PREFIX = 'program_practice_cost:';
+export const CRP_PAID_PREFIX = 'crp_paid:';
+
+export function programPreapprovalKey(
+  programId: string,
+  yearIndex: number,
+): string {
+  if (programId.trim().length === 0) {
+    throw new RangeError('programme id must not be blank');
+  }
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('programme year must be non-negative');
+  }
+  return `${PROGRAM_PREAPPROVAL_PREFIX}${programId}:${yearIndex}`;
+}
+
+export function hasProgramPreapproval(
+  applications: readonly string[],
+  programId: string,
+  yearIndex: number,
+): boolean {
+  return applications.includes(programPreapprovalKey(programId, yearIndex));
+}
+
+export function programPracticeCostKey(
+  programId: string,
+  yearIndex: number,
+  subject: string,
+  costCents: number,
+): string {
+  if (programId.trim().length === 0 || subject.trim().length === 0) {
+    throw new RangeError('programme id and subject must not be blank');
+  }
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('programme year must be non-negative');
+  }
+  assertProgramNonNegative(costCents, 'practice cost');
+  return `${PROGRAM_PRACTICE_COST_PREFIX}${programId}:${yearIndex}:${subject}:${costCents}`;
+}
+
+export function filedProgramPracticeCostCents(
+  applications: readonly string[],
+  programId: string,
+  yearIndex: number,
+  subject: string,
+): number | null {
+  const prefix = `${PROGRAM_PRACTICE_COST_PREFIX}${programId}:${yearIndex}:${subject}:`;
+  let cost: number | null = null;
+  for (const application of applications) {
+    if (!application.startsWith(prefix)) continue;
+    const parsed = Number(application.slice(prefix.length));
+    if (Number.isSafeInteger(parsed) && (cost === null || parsed > cost)) {
+      cost = parsed;
+    }
+  }
+  return cost;
+}
+
+export function crpPaidKey(yearIndex: number): string {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('CRP payment year must be non-negative');
+  }
+  return `${CRP_PAID_PREFIX}${yearIndex}`;
+}
+
+export function crpPaidForYear(
+  funds: Readonly<Record<string, number>> | undefined,
+  yearIndex: number,
+): boolean {
+  return (funds?.[crpPaidKey(yearIndex)] ?? 0) === 1;
+}
+
+export function programSignupOpen(day: number): boolean {
+  return fsaSignupOpen(day);
+}
+
+export function programSignupWindow(): {
+  readonly startDay: number;
+  readonly endDay: number;
+} {
+  return {
+    startDay: FSA_CALIBRATED_RULES.signupStartDay,
+    endDay: FSA_CALIBRATED_RULES.signupEndDay,
+  };
+}
+
+export function crpCatalogParcelEligible(
+  parcel: { readonly features?: readonly string[] } | undefined,
+): boolean {
+  return parcel?.features?.includes('program_eligible') === true;
 }
 
 /** Reference prices shared by the Night posting path and readouts. */
@@ -338,6 +435,8 @@ export type ExtendedProgramCode =
   | 'PRACTICE_BEFORE_APPROVAL'
   | 'CONSERVATION_NONCOMPLIANCE'
   | 'DISASTER_PREREQUISITE_MISSING'
+  | 'CALLER_COST_REJECTED'
+  | 'PREAPPROVAL_REQUIRED'
   | 'FUNDS_EXHAUSTED';
 
 /** Structured extended program definition exchanged between programs callers. */
@@ -368,6 +467,10 @@ export interface ExtendedProgramApplication {
   readonly conservationCompliant: boolean;
   readonly acreageReportFiled?: boolean;
   readonly insuranceEnrolled?: boolean;
+  readonly declaredCostCents?: number;
+  readonly stateBoundCostCents?: number;
+  readonly preapprovalRecords?: readonly string[];
+  readonly preapprovalKey?: string;
 }
 
 /** Structured extended program decision exchanged between programs callers. */
@@ -379,6 +482,7 @@ export interface ExtendedProgramDecision {
   readonly missingDocuments: readonly string[];
   readonly poolRemainingAfterCents: number;
   readonly poolTruncated: boolean;
+  readonly ignoredArgs?: readonly string[];
 }
 
 /** Evaluates one extended programme against documents, rules and its fund pool. */
@@ -397,12 +501,16 @@ export function evaluateExtendedProgram(
     missingDocuments,
     dueDay: application.applicationDay + definition.paymentLagDays,
   };
-  const reject = (code: ExtendedProgramCode): ExtendedProgramDecision => ({
+  const reject = (
+    code: ExtendedProgramCode,
+    ignoredArgs?: readonly string[],
+  ): ExtendedProgramDecision => ({
     ...base,
     code,
     paymentCents: 0,
     poolRemainingAfterCents: poolRemainingCents,
     poolTruncated: false,
+    ...(ignoredArgs === undefined ? {} : { ignoredArgs }),
   });
   if (
     application.programId !== definition.id ||
@@ -411,6 +519,12 @@ export function evaluateExtendedProgram(
     application.applicationDay > 365
   ) {
     return reject('INVALID_APPLICATION');
+  }
+  if (
+    definition.kind === 'cost_share' &&
+    application.declaredCostCents !== undefined
+  ) {
+    return reject('CALLER_COST_REJECTED', ['declaredCostCents']);
   }
   assertProgramNonNegative(application.acres, 'application acres');
   assertProgramNonNegative(application.eligibleCostCents, 'eligible cost');
@@ -427,6 +541,14 @@ export function evaluateExtendedProgram(
     )
   ) {
     return reject('PROGRAM_CONFLICT');
+  }
+  if (
+    definition.requiresApprovalBeforePractice &&
+    application.preapprovalRecords !== undefined &&
+    (application.preapprovalKey === undefined ||
+      !application.preapprovalRecords.includes(application.preapprovalKey))
+  ) {
+    return reject('PREAPPROVAL_REQUIRED');
   }
   if (
     definition.requiresApprovalBeforePractice &&
@@ -467,9 +589,11 @@ export function extendedProgramPaymentCents(
   application: ExtendedProgramApplication,
 ): number {
   if (definition.kind === 'cost_share') {
+    const eligibleCostCents =
+      application.stateBoundCostCents ?? application.eligibleCostCents;
     return Math.round(
       Math.min(
-        application.eligibleCostCents * (definition.costSharePct / 100),
+        eligibleCostCents * (definition.costSharePct / 100),
         application.acres * definition.rateCentsPerAcre,
       ),
     );
@@ -527,22 +651,60 @@ export function adHocAidAdjustedBaseAcres(
   return baseAcres + aidBaseAdjustmentAcres;
 }
 
+export type CrpEnrollmentGateCode =
+  | 'OK'
+  | 'PARCEL_NOT_PROGRAM_ELIGIBLE'
+  | 'MISSING_ACREAGE_REPORT'
+  | 'ACREAGE_REPORT_LATE'
+  | 'SIGNUP_WINDOW_CLOSED';
+
+export interface CrpEnrollmentGateInput {
+  readonly catalogParcelEligible: boolean;
+  readonly acreageReportFiled: boolean;
+  readonly acreageReportTimely: boolean;
+  readonly signupOpen: boolean;
+}
+
+export interface CrpEnrollmentEffects {
+  readonly plantableAcres: number;
+  readonly cropInsuranceAcres: number;
+  readonly rentObligationAcres: number;
+  readonly landlordStandingDelta: -1 | 0;
+  readonly gateCode: CrpEnrollmentGateCode;
+}
+
+export function crpEnrollmentGateCode(
+  gates: CrpEnrollmentGateInput,
+): CrpEnrollmentGateCode {
+  if (!gates.catalogParcelEligible) return 'PARCEL_NOT_PROGRAM_ELIGIBLE';
+  if (!gates.acreageReportFiled) return 'MISSING_ACREAGE_REPORT';
+  if (!gates.acreageReportTimely) return 'ACREAGE_REPORT_LATE';
+  if (!gates.signupOpen) return 'SIGNUP_WINDOW_CLOSED';
+  return 'OK';
+}
+
 /** Rule 3: CRP acres leave planting and insurance; rented acres need consent. */
 export function crpEnrollmentEffects(
   totalAcres: number,
   crpAcres: number,
   rented: boolean,
   landlordConsented: boolean,
-): {
-  readonly plantableAcres: number;
-  readonly cropInsuranceAcres: number;
-  readonly rentObligationAcres: number;
-  readonly landlordStandingDelta: -1 | 0;
-} {
+  gates?: CrpEnrollmentGateInput,
+): CrpEnrollmentEffects {
   assertProgramNonNegative(totalAcres, 'total acres');
   assertProgramNonNegative(crpAcres, 'CRP acres');
   if (crpAcres > totalAcres) {
     throw new RangeError('CRP acres cannot exceed total acres');
+  }
+  const gateCode = gates === undefined ? 'OK' : crpEnrollmentGateCode(gates);
+  if (gateCode !== 'OK') {
+    return {
+      plantableAcres: totalAcres,
+      cropInsuranceAcres: totalAcres,
+      rentObligationAcres: totalAcres,
+      landlordStandingDelta: 0,
+      gateCode,
+    };
   }
   const excludedFromRent = rented && landlordConsented ? crpAcres : 0;
   return {
@@ -550,6 +712,7 @@ export function crpEnrollmentEffects(
     cropInsuranceAcres: totalAcres - crpAcres,
     rentObligationAcres: totalAcres - excludedFromRent,
     landlordStandingDelta: rented && !landlordConsented ? -1 : 0,
+    gateCode: 'OK',
   };
 }
 

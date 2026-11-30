@@ -29,8 +29,13 @@ import {
 } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
 import {
+  rotationAcceptance,
+  type StrictPolicy,
+} from '../engine/field-history.ts';
+import {
   consumeSeedInventoryForPlantOrder,
   requireSeedInventoryForPlantOrder,
+  seedOrderRefugeCheck,
 } from '../engine/input-market.ts';
 import {
   frostAdjustedForecastMinC,
@@ -79,6 +84,7 @@ import {
 import {
   createOperationWorkOrder,
   maybeActivateCropWorkOrder,
+  strictPolicyFromInput,
 } from './registry-work-orders.ts';
 import {
   outsideCatalogWindowWarning,
@@ -1218,6 +1224,34 @@ export function createPlantingWorkOrder(
     untestedSavedSeedWarning,
     warnings,
   });
+  const rotationPolicy: StrictPolicy = strictPolicyFromInput(
+    input,
+    'rotationPolicy',
+  );
+  if (rotationPolicy === 'strict') {
+    const verdict = rotationAcceptance({
+      history: field.fieldHistory,
+      cropId: crop.id,
+      currentYearIndex: state.clock.yearIndex,
+      policy: 'strict',
+    });
+    if (!verdict.accepted) {
+      return {
+        state,
+        code: 'ROTATION_REJECTED',
+        data: {
+          fieldId,
+          cropId: crop.id,
+          yearsSince: verdict.yearsSince,
+          requiredIntervalYears: verdict.requiredIntervalYears,
+          consecutiveYears: verdict.consecutiveYears,
+          reasons: verdict.reasons,
+          enablingTool: verdict.enablingTool,
+          advice: verdict.advice,
+        },
+      };
+    }
+  }
   const frostOverrideRaw = input['frostOverride'] ?? input['frost_override'];
   const frostOverride =
     typeof frostOverrideRaw === 'boolean' ? frostOverrideRaw : undefined;
@@ -1309,6 +1343,36 @@ export function createPlantingWorkOrder(
   if (context?.catalog !== undefined) {
     const gate = requireSeedInventoryForPlantOrder(proposed.state, seedRequest);
     if (!gate.ok) return { state, code: gate.code, data: gate.data };
+  }
+  const refugePolicy = strictPolicyFromInput(input, 'refugePolicy');
+  if (refugePolicy === 'strict') {
+    const refuge = seedOrderRefugeCheck({
+      policy: 'strict',
+      state: proposed.state,
+      productId: seedProductId,
+      ...(input['refugeAcres'] === undefined
+        ? {}
+        : { refugeAcres: input['refugeAcres'] as number }),
+      ...(input['refugeTotalAcres'] === undefined
+        ? {}
+        : { totalAcres: input['refugeTotalAcres'] as number }),
+    });
+    if (refuge.code === 'REFUGE_SHORTFALL') {
+      return {
+        state,
+        code: 'REFUGE_SHORTFALL',
+        data: {
+          fieldId,
+          cropId: crop.id,
+          seedLotId,
+          enablingTool: refuge.enablingTool ?? 'order_input',
+          requiredRefugePct: refuge.requiredRefugePct,
+          ...(refuge.ignoredArgs === undefined
+            ? {}
+            : { ignoredArgs: refuge.ignoredArgs }),
+        },
+      };
+    }
   }
   const result = maybeActivateCropWorkOrder(args, context, proposed, {
     requireRunnable: true,

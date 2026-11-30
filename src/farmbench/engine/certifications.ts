@@ -574,9 +574,12 @@ export function certificationAuditFires(
   return draw < definition.audit_probability_pct / 100;
 }
 
-/** Marker recording that nightly certification audits ran for a crop day. */
-export function certificationNightAuditKey(clock: SimClock): string {
-  return `certification_audited:${clock.yearIndex}:${clock.day}`;
+/** Marker recording one seeded nightly audit for an application in a crop year. */
+export function certificationNightAuditKey(
+  applicationId: string,
+  yearIndex: number,
+): string {
+  return `certification_audited:${applicationId}:${yearIndex}`;
 }
 
 /**
@@ -681,17 +684,7 @@ export function auditCertificationsNight(input: {
     },
   ) => import('./state/types.ts').FarmState;
 }): CertificationNightAuditOutcome {
-  const marker = certificationNightAuditKey(input.clock);
   const applications = input.state.programsState?.applications ?? [];
-  if (applications.includes(marker)) {
-    return {
-      state: input.state,
-      auditedApplicationIds: [],
-      suspendedApplicationIds: [],
-      skippedAuditApplicationIds: [],
-      fraudCaught: false,
-    };
-  }
   const active = activeCertifications(
     input.state.extendedSystems?.certifications,
     input.definitions,
@@ -701,10 +694,19 @@ export function auditCertificationsNight(input: {
   const auditedApplicationIds: string[] = [];
   const suspendedApplicationIds: string[] = [];
   const skippedAuditApplicationIds: string[] = [];
+  const yearlyMarkers: string[] = [];
   for (const { application, definition } of active) {
     if (certificationRecordsComplete(application, definition, input.clock)) {
       continue;
     }
+    const marker = certificationNightAuditKey(
+      application.id,
+      input.clock.yearIndex,
+    );
+    if (applications.includes(marker) || yearlyMarkers.includes(marker)) {
+      continue;
+    }
+    yearlyMarkers.push(marker);
     auditedApplicationIds.push(application.id);
     const drawFires = certificationAuditFires(
       input.seed,
@@ -761,7 +763,7 @@ export function auditCertificationsNight(input: {
     state: {
       ...next,
       programsState: {
-        applications: [...applications, marker, ...skippedMarkers],
+        applications: [...applications, ...yearlyMarkers, ...skippedMarkers],
         funds: next.programsState?.funds ?? {},
       },
     },

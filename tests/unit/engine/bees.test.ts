@@ -4,7 +4,10 @@ import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   activePollinationContractColonyIds,
+  beeDriftExposureFactor,
+  COLONY_WATER_DEFAULT_L,
   COLONY_WATER_L_PER_TICK,
+  colonyWaterHaulCostCents,
   createApiarySystem,
   deriveSplitReady,
   deriveWinterRisk,
@@ -16,6 +19,7 @@ import {
   requiredHivesPerAcre,
   SPLIT_MIN_POPULATION,
   SPLIT_MIN_SYRUP_KG,
+  WATER_HAUL_CENTS_PER_L,
 } from '../../../src/farmbench/engine/bees.ts';
 import { PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
@@ -784,8 +788,75 @@ describe('derived split readiness and winter risk', () => {
   });
 });
 
+describe('seeded bee drift geometry authority', () => {
+  const baseInput = {
+    seed: 'spray-drift',
+    yearIndex: 0,
+    day: 100,
+    colonyId: 'B-001',
+    windMs: 6,
+    windDirectionDeg: 180,
+    sourceFieldId: 'F-001',
+    placement: 'spray_adjacent' as const,
+  };
+
+  test('exposure is derived from deposition geometry for every placement', () => {
+    const adjacent = beeDriftExposureFactor(baseInput);
+    const nearBloom = beeDriftExposureFactor({
+      ...baseInput,
+      placement: 'near_bloom',
+    });
+    const yard = beeDriftExposureFactor({ ...baseInput, placement: 'yard' });
+    expect(adjacent).toBeGreaterThan(0);
+    expect(adjacent).toBeLessThanOrEqual(1);
+    expect(nearBloom).toBeGreaterThan(0);
+    expect(nearBloom).toBeLessThan(adjacent);
+    expect(yard).toBeGreaterThan(0);
+    expect(yard).toBeLessThan(nearBloom);
+  });
+
+  test('wind buffer, missing source and zero severity remove exposure', () => {
+    expect(beeDriftExposureFactor({ ...baseInput, windMs: 25 })).toBe(0);
+    expect(beeDriftExposureFactor({ ...baseInput, severity: 0 })).toBe(0);
+    expect(beeDriftExposureFactor({ ...baseInput, sourceFieldId: '' })).toBe(0);
+    expect(beeDriftExposureFactor({ ...baseInput, windMs: Number.NaN })).toBe(
+      0,
+    );
+  });
+
+  test('severity scales exposure and identical geometry replays identically', () => {
+    const full = beeDriftExposureFactor(baseInput);
+    expect(beeDriftExposureFactor({ ...baseInput, severity: 0.5 })).toBeCloseTo(
+      full / 2,
+      3,
+    );
+    expect(beeDriftExposureFactor(baseInput)).toBe(full);
+    expect(beeDriftExposureFactor({ ...baseInput, windMs: 12 })).not.toBe(full);
+  });
+});
+
+describe('colony water haul pricing', () => {
+  test('the haul charge is deterministic, bounded and state-independent', () => {
+    const litres = 7;
+    expect(colonyWaterHaulCostCents(litres)).toBe(
+      Math.round(litres * WATER_HAUL_CENTS_PER_L),
+    );
+    expect(colonyWaterHaulCostCents(litres)).toBe(
+      colonyWaterHaulCostCents(litres),
+    );
+    const capL = COLONY_WATER_DEFAULT_L * 75;
+    expect(colonyWaterHaulCostCents(capL * 10)).toBe(
+      colonyWaterHaulCostCents(capL),
+    );
+    expect(colonyWaterHaulCostCents(0)).toBe(0);
+    expect(colonyWaterHaulCostCents(-1)).toBe(0);
+    expect(colonyWaterHaulCostCents(Number.NaN)).toBe(0);
+  });
+});
+
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(PHASES).not.toBeAny();
+expectTypeOf(beeDriftExposureFactor).not.toBeAny();
 expectTypeOf(accountBalanceCents).not.toBeAny();
 expectTypeOf(activePollinationContractColonyIds).not.toBeAny();
 expectTypeOf(buildStartingState).not.toBeAny();

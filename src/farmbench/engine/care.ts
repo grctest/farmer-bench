@@ -6,6 +6,7 @@
  * without parsing free text. Effects are opt-in: a herd with no ledger is not
  * retroactively punished.
  */
+import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { allDuties } from './lifecycle-chains.ts';
@@ -21,6 +22,7 @@ export const CARE_TASKS = [
   'water',
   'bedding',
   'clean',
+  'pen_cleaning',
   'vaccinate',
   'deworm',
   'foot_trim',
@@ -74,6 +76,13 @@ export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
     dutyId: 'housing',
   },
   clean: { label: 'Clean housing', hours: 1, costCents: 0, healthDelta: 0.5 },
+  pen_cleaning: {
+    label: 'Clean feedlot pen',
+    hours: 1,
+    costCents: 1_200,
+    healthDelta: 0.5,
+    dutyId: 'housing',
+  },
   vaccinate: {
     label: 'Vaccinate herd',
     hours: 1,
@@ -168,6 +177,7 @@ export const CARE_EXPENSE_ACCOUNTS: Readonly<Record<CareTask, string>> = {
   water: 'utilities',
   bedding: 'bedding',
   clean: 'repairs',
+  pen_cleaning: 'repairs',
   vaccinate: 'veterinary',
   deworm: 'veterinary',
   foot_trim: 'veterinary',
@@ -198,6 +208,110 @@ export function hasCareLedger(herd: HerdState): boolean {
   return herd.care !== undefined;
 }
 
+export type HerdDiagnosticKind = 'bcs' | 'fec' | 'quarantine';
+
+export interface HerdDiagnosticRecord {
+  readonly kind: HerdDiagnosticKind;
+  readonly value: number;
+  readonly basis: string;
+  readonly sourceId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
+declare module './state/herd-care-state.ts' {
+  interface HerdCareState {
+    readonly diagnostics?: readonly HerdDiagnosticRecord[];
+  }
+}
+
+export const MAX_HERD_DIAGNOSTICS = 12;
+
+// @lat: [[livestock-systems#Livestock systems#Disease and health]]
+export function recordHerdDiagnostic(
+  herd: HerdState,
+  record: HerdDiagnosticRecord,
+): HerdState {
+  const prior = herd.care?.diagnostics ?? [];
+  if (
+    prior.some(
+      (item) =>
+        item.kind === record.kind &&
+        item.yearIndex === record.yearIndex &&
+        item.day === record.day &&
+        item.sourceId === record.sourceId,
+    )
+  ) {
+    return herd;
+  }
+  return {
+    ...herd,
+    care: {
+      ...(herd.care ?? emptyCareState()),
+      diagnostics: [...prior, record].slice(-MAX_HERD_DIAGNOSTICS),
+    },
+  };
+}
+
+export function recordStateDiagnostics(
+  herd: HerdState,
+  clock: SimClock,
+): HerdState {
+  let next = herd;
+  const history = herd.conditionScoreHistory ?? [];
+  const bcs = history[history.length - 1];
+  if (bcs !== undefined && Number.isFinite(bcs)) {
+    next = recordHerdDiagnostic(next, {
+      kind: 'bcs',
+      value: bcs,
+      basis: 'conditionScoreHistory',
+      sourceId: `BCS-${clock.yearIndex}-${clock.day}`,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
+  }
+  const fec = herd.parasiteProgramme?.fecEpg;
+  if (fec !== undefined && Number.isFinite(fec)) {
+    next = recordHerdDiagnostic(next, {
+      kind: 'fec',
+      value: fec,
+      basis: 'parasiteProgramme.fecEpg',
+      sourceId: `FEC-${clock.yearIndex}-${clock.day}`,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
+  }
+  if (herd.disease?.quarantined === true) {
+    next = recordHerdDiagnostic(next, {
+      kind: 'quarantine',
+      value: 1,
+      basis: `disease:${herd.disease.pathogen}`,
+      sourceId: `QUAR-${clock.yearIndex}-${clock.day}`,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
+  }
+  return next;
+}
+
+export function latestHerdDiagnostics(
+  herd: HerdState,
+): readonly HerdDiagnosticRecord[] {
+  const latest = new Map<HerdDiagnosticKind, HerdDiagnosticRecord>();
+  for (const record of herd.care?.diagnostics ?? []) {
+    const prior = latest.get(record.kind);
+    if (
+      prior === undefined ||
+      record.yearIndex * 365 + record.day >= prior.yearIndex * 365 + prior.day
+    ) {
+      latest.set(record.kind, record);
+    }
+  }
+  return [...latest.values()].sort((left, right) =>
+    compareCodeUnits(left.kind, right.kind),
+  );
+}
+
 /** Days since the herd was last fed, or null when never recorded. */
 export function daysSinceFed(herd: HerdState, clock: SimClock): number | null {
   return daysSince(herd.care?.lastFedYearIndex, herd.care?.lastFedDay, clock);
@@ -225,6 +339,18 @@ export function daysSinceBedding(
     herd.care?.lastBeddingDay,
     clock,
   );
+}
+
+export const PEN_CLEANING_INTERVAL_DAYS = 7;
+
+export function penCleaningDueDays(
+  herd: HerdState,
+  clock: SimClock,
+): number | null {
+  if (herd.speciesId !== 'feedlot') return null;
+  const days = daysSinceBedding(herd, clock);
+  if (days === null || days <= PEN_CLEANING_INTERVAL_DAYS) return null;
+  return days - PEN_CLEANING_INTERVAL_DAYS;
 }
 
 /** Days since the last vet visit, or null when never recorded. */
@@ -291,6 +417,8 @@ export function careStatus(herd: HerdState, clock: SimClock): CareStatus {
     healthPenaltyPerDay += 0.25;
     reasons.push('bedding');
   }
+  if (penCleaningDueDays(herd, clock) !== null)
+    reasons.push('pen_cleaning_due');
   if ((herd.healthPct ?? 100) < 70 && lastVetDays !== null && lastVetDays > 7) {
     healthPenaltyPerDay += 0.5;
     reasons.push('vet');
@@ -383,7 +511,11 @@ export function recordCareTask(
     return state;
   }
   if (careTaskClaimedThisTick(herd, task, clock)) return state;
-  const prior = herd.care ?? emptyCareState();
+  const diagnosed =
+    task === 'inspect' || task === 'deworm' || task === 'vet'
+      ? recordStateDiagnostics(herd, clock)
+      : herd;
+  const prior = diagnosed.care ?? emptyCareState();
   const record: CareTaskRecord = {
     task,
     yearIndex: clock.yearIndex,
@@ -401,7 +533,7 @@ export function recordCareTask(
           lastWaterCheckDay: clock.day,
         }
       : {}),
-    ...(task === 'bedding' || task === 'clean'
+    ...(task === 'bedding' || task === 'clean' || task === 'pen_cleaning'
       ? { lastBeddingYearIndex: clock.yearIndex, lastBeddingDay: clock.day }
       : {}),
     ...(task === 'vet' || task === 'vaccinate' || task === 'deworm'
@@ -423,7 +555,7 @@ export function recordCareTask(
   };
   const livestock = [...state.livestock];
   livestock[index] = {
-    ...herd,
+    ...diagnosed,
     care,
     healthPct: Math.min(
       100,

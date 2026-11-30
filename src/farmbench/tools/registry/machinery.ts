@@ -69,6 +69,7 @@ import {
   resolveFactoryOptions,
   USED_MACHINE_CONDITION,
 } from '../../engine/machinery.ts';
+import { equipmentDealerQuote } from '../../engine/quote.ts';
 import { getCounterpartyReputation } from '../../engine/reputation.ts';
 import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -633,7 +634,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'status',
       phase: '*',
       description:
-        'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, odometer km and km until the 500 km service interval, lease flag/expiry and remaining days, fuel/cold regime state including coldExposureApplicable (implements without a tank are exempt from cold soak), the regional contractor market quote for each service over the next nine weeks, the dealer seller-conflict flag, and pre-purchase catalog lead times and prices.',
+        'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, odometer km and km until the 500 km service interval, lease flag/expiry and remaining days, fuel/cold regime state including coldExposureApplicable (implements without a tank are exempt from cold soak), the regional contractor market quote for each service over the next eight weeks, the dealer seller-conflict flag, and pre-purchase catalog lead times and prices.',
       invoke: (state, _args, context) => {
         const seed = context?.seed ?? 'farmbench';
         let temperatureC: number | undefined;
@@ -649,7 +650,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           temperatureC = undefined;
         }
         const freezing = isFreezingSeason(state.clock.day, temperatureC);
-        const view = contractorMarketView(state, seed, 9);
+        const view = contractorMarketView(state, seed, 8);
         const weekIndex = view.firstWeek;
         const quotes = view.rows.map((row) => ({
           ...(row.weeks[0] as (typeof row.weeks)[number]),
@@ -892,7 +893,15 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         // ignoredArgs so a forged id cannot mint or reserve an asset identity.
         const callerMachineId = stringArg(input, 'machineId');
         const machineId = nextMachineId(state.machinery.machines);
-        const ignoredBuyArgs = callerMachineId.length > 0 ? ['machineId'] : [];
+        const dealerQuote = equipmentDealerQuote(state, context?.catalog, {
+          ...input,
+          machineId,
+          seed: context?.seed ?? 'farmbench',
+        });
+        const ignoredBuyArgs = [
+          ...(callerMachineId.length > 0 ? ['machineId'] : []),
+          ...dealerQuote.ignoredArgs,
+        ].filter((key, index, all) => all.indexOf(key) === index);
         const orderKey = equipmentOrderKey(
           state,
           input,
@@ -1278,6 +1287,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 }
               : {}),
             ...(financing === null ? {} : { financing }),
+            dealerQuote,
             ...(ignoredBuyArgs.length > 0
               ? { ignoredArgs: ignoredBuyArgs }
               : {}),
@@ -1910,11 +1920,11 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_contractor_market',
       phase: '*',
       description:
-        'Read the published regional contractor market: nine weeks of crew-day capacity, quoted rates in cents per acre (quotedRateCents/quotedRateCentsPerAcre), reputation- and booking-adjusted remaining capacity, and the next week with room for every service. Does not book or spend cash.',
+        'Read the published regional contractor market: eight weeks of crew-day capacity, quoted rates in cents per acre (quotedRateCents/quotedRateCentsPerAcre), reputation- and booking-adjusted remaining capacity, and the next week with room for every service. Does not book or spend cash.',
       invoke: (state, _args, context) => {
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const weekCount = 9;
+        const weekCount = 8;
         const view = contractorMarketView(state, seed, weekCount);
         const firstWeek = view.firstWeek;
         const quotes = view.rows.map((row) => ({

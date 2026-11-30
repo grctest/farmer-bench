@@ -69,6 +69,20 @@ const BASE_LAG_DAYS: Readonly<Record<CreditProduct, number>> = {
   supplier_credit: 1,
 };
 
+// @lat: [[finance#Credit and debt]]
+export const CREDIT_FALLBACK_ADVISORY_LAG_DAYS = 14;
+
+// @lat: [[finance#Credit and debt]]
+export const CREDIT_RATE_TENOR_ARG_KEYS = [
+  'rateBps',
+  'baseRateBps',
+  'primePct',
+  'tenorDays',
+  'termDays',
+  'lagDays',
+  'processingLagDays',
+] as const;
+
 /** Published interest spread over prime, in percentage points, by rating. */
 const RATING_SPREAD_PCT: Readonly<Record<'A' | 'B' | 'C', number>> = {
   A: 2.5,
@@ -264,7 +278,7 @@ export function creditDecision(
         approved: false,
         product: 'government_guaranteed',
         amountCents,
-        lagDays: 14,
+        lagDays: CREDIT_FALLBACK_ADVISORY_LAG_DAYS,
         reason: 'COMMERCIAL_DENIAL_REQUIRED',
       };
     }
@@ -273,7 +287,7 @@ export function creditDecision(
         approved: false,
         product: 'government_guaranteed',
         amountCents,
-        lagDays: 14,
+        lagDays: CREDIT_FALLBACK_ADVISORY_LAG_DAYS,
         reason: 'NO_COMMERCIAL_DENIAL',
       };
     }
@@ -285,7 +299,7 @@ export function creditDecision(
         approved: false,
         product: 'government_guaranteed',
         amountCents,
-        lagDays: 14,
+        lagDays: CREDIT_FALLBACK_ADVISORY_LAG_DAYS,
         reason: 'FILING_REQUIRED',
       };
     }
@@ -856,6 +870,28 @@ export function creditYearAndDay(absolute: number): {
     yearIndex: Math.floor(absolute / 365),
     day: (absolute % 365) + 1,
   };
+}
+
+// @lat: [[finance#Credit and debt]]
+export function creditLastApplicationDay(
+  product: CreditProduct,
+  rating: CreditRating,
+): number {
+  return DAYS_PER_CROP_YEAR - creditProcessingLagDays(product, rating);
+}
+
+// @lat: [[finance#Credit and debt]]
+export function creditSettlementDay(
+  yearIndex: number,
+  day: number,
+  lagDays: number,
+): {
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly crossYear: boolean;
+} {
+  const settled = creditYearAndDay(creditAbsoluteDay(yearIndex, day) + lagDays);
+  return { ...settled, crossYear: settled.yearIndex > yearIndex };
 }
 
 /** Funds key watched by the published `capex_cap` covenant. */

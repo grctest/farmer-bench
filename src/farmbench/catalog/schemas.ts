@@ -476,11 +476,23 @@ export type CertificationDefinition = Static<
   typeof CertificationDefinitionSchema
 >;
 
+export const ProcessorDefinitionSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    reputation_key: Type.String({ minLength: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export type ProcessorDefinition = Static<typeof ProcessorDefinitionSchema>;
+
 /** TypeBox schema validating the market catalog section of the catalog. */
 export const MarketCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
     channels: Type.Array(MarketChannelSchema, { minItems: 1 }),
+    processors: Type.Optional(Type.Array(ProcessorDefinitionSchema)),
   },
   { additionalProperties: false },
 );

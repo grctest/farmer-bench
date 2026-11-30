@@ -34,6 +34,7 @@ import {
 } from '../../engine/info-subscriptions.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
+  ADVICE_SALE_PRICE_CAP_BPS,
   ADVICE_TOPICS,
   adviceOwnerHoursToday,
   adviceRequestKey,
@@ -268,7 +269,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
         },
       },
       description:
-        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness. The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published ADVICE_SALE_PRICE_CAP_BPS band.',
+        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness. The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published ADVICE_SALE_PRICE_CAP_BPS band. Delivered signals publish distinct expiresAt (read clock) and signalExpiry (decision clock), the server-owned capBps and source accuracy, and a standingEffect of none; paid weather reads stage a decision-usable storm/heat/frost signal consumed by the work-order gate. Basis and HTA signals can be consumed by contract rails through adviceBasisLockDecision and adviceHtaDecision, never from a caller-supplied price.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const sourceId = stringArgAny(input, 'source', 'sourceId', 'source_id');
@@ -317,10 +318,21 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               value: signal.observation.value,
               errorBand: signal.observation.errorBand,
               observedAt: signal.observedAt,
-              expiresAt: {
+              expiresAt: signal.expiresAt ?? {
                 yearIndex: signal.expiresYearIndex,
                 day: signal.expiresDay,
               },
+              signalExpiry: signal.signalExpiry ?? {
+                yearIndex: signal.expiresYearIndex,
+                day: signal.expiresDay,
+              },
+              capBps: Math.min(
+                ADVICE_SALE_PRICE_CAP_BPS,
+                Math.max(0, signal.capBps ?? ADVICE_SALE_PRICE_CAP_BPS),
+              ),
+              accuracy: signal.accuracy ?? signal.observation.accuracy,
+              standingEffect: 'none',
+              advisoryOnly: signal.topic !== 'price',
               standingBand: signal.standingBand,
             },
           };
@@ -382,6 +394,9 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               appliedWeighting: report.standingWeight,
               expiresAt: addInfoDays(current, ADVICE_FRESHNESS_DAYS),
               freshnessDays: ADVICE_FRESHNESS_DAYS,
+              standingEffect: 'none',
+              capBps: ADVICE_SALE_PRICE_CAP_BPS,
+              advisoryOnly: true,
               sources,
               adviceReads: activeAdviceReads(info.adviceReads, current),
               alerts: adviceAlerts(info.adviceReads, current),
@@ -605,8 +620,25 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               costCents: visitCostCents,
               lagDays,
               current,
+              readExpiresAt: expiresAt,
             })
           : null;
+        const weatherPending =
+          weather !== null && source.id === 'paid_weather_service'
+            ? makePendingAdviceRequest({
+                state,
+                sourceId: source.id,
+                topic,
+                noise,
+                fidelity: fidelityMultiplier,
+                costCents: visitCostCents,
+                lagDays,
+                current,
+                readExpiresAt: expiresAt,
+                groundedValue: weather.truth,
+              })
+            : null;
+        const staged = pending ?? weatherPending;
         const visitCounter = resetAdviceVisitsForYear(info, current.yearIndex);
         const charged = chargeAdviceHours(
           {
@@ -640,6 +672,14 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
                   ...(info.pendingAdviceRequests ?? []),
                   ...(pending === null ? [] : [pending]),
                 ].slice(-MAX_PENDING_ADVICE),
+                ...(weatherPending === null
+                  ? {}
+                  : {
+                      weatherSignalRequests: [
+                        ...(info.weatherSignalRequests ?? []),
+                        weatherPending,
+                      ].slice(-MAX_PENDING_ADVICE),
+                    }),
                 adviceReads: recordAdviceRead(info.adviceReads, read),
                 lastForecastYearIndex: current.yearIndex,
                 lastForecastDay: current.day,
@@ -663,15 +703,21 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             // signal delivered on its due day can move a sale.
             decisionUsable: false,
             advisoryOnly: topic !== 'price',
-            ...(pending === null
+            standingEffect: 'none',
+            capBps: ADVICE_SALE_PRICE_CAP_BPS,
+            ...(staged === null
               ? {}
               : {
                   lagDays,
                   publishedLagDays: source.lagDays,
-                  decisionUsableAt: pending.dueAt,
+                  decisionUsableAt: staged.dueAt,
                   provisionalLabelDay,
-                  dueAt: pending.dueAt,
-                  signalRef: pending.signalRef,
+                  dueAt: staged.dueAt,
+                  signalRef: staged.signalRef,
+                  signalExpiry: {
+                    yearIndex: staged.expiresYearIndex,
+                    day: staged.expiresDay,
+                  },
                   provisional: true,
                 }),
             adviceReadId: read.id,

@@ -6,9 +6,13 @@
  * grants twelfth, CRP fifteenth in the Night order.
  */
 
+import coverMixCatalog from '../../catalog/data/crops/cover_mix.json' with {
+  type: 'json',
+};
 import {
   CALIBRATED_PROGRAMS,
   CRP_PAYMENT_DAY,
+  crpPaymentDay as calibratedCrpPaymentDay,
   crpAnnualPaymentCents,
 } from '../calibrated-finance.ts';
 import { PATRONAGE_CASH_PCT, patronageSplitCents } from '../coop.ts';
@@ -16,7 +20,8 @@ import { coopPatronageCents } from '../coop-system.ts';
 import { applyEffects } from '../effects.ts';
 import { theftDeterrenceFactor } from '../farm-security.ts';
 import { applyLeaseClawback } from '../lease-engine.ts';
-import { accountBalanceCents } from '../ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../ledger.ts';
+import { crpPaidForYear, crpPaidKey } from '../programs.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 import { postUncoveredObligation } from './obligations-night.ts';
@@ -281,16 +286,24 @@ export function grantReceiptsNight(
   return next;
 }
 
-/**
- * CRP payment day derived from the calibrated payment month. Purpose: the
- * published October sweep must be the authority instead of an inline day
- * literal. Owner: finance/transfers-night. Sync: month comes from
- * CALIBRATED_PROGRAMS.crp.paymentMonth; legacy day 200 remains an accepted
- * alias for older fixtures but pays at most once per year.
- */
 export function crpPaymentDay(): number {
-  const month = CALIBRATED_PROGRAMS.crp.paymentMonth;
-  return Math.round(((month - 1) / 12) * 365) + 1;
+  return calibratedCrpPaymentDay();
+}
+
+const CRP_COVER_RESTRICTION_CODE = 'CRP_COVER';
+
+const CRP_CONFORMING_COVER_CROPS: ReadonlySet<string> = new Set([
+  coverMixCatalog.id,
+]);
+
+function crpCoverCashCropBreached(state: FarmState, parcelId: string): boolean {
+  return state.fields.some((field) => {
+    if (field.parcelId !== parcelId || field.cropStand === undefined) {
+      return false;
+    }
+    if (field.cropStand.stage === 'failed') return false;
+    return !CRP_CONFORMING_COVER_CROPS.has(field.cropStand.cropId);
+  });
 }
 
 /** Pays CRP annual rental, withholding on planted-cover breaches. */
@@ -306,11 +319,9 @@ export function crpRentalNight(
   // a $250 breach fine (or the lease clawback), and unenrollment.
   const clock = ctx.clock;
   let next = state;
-  const paidKey = `crp_paid:${clock.yearIndex}`;
-  if ((next.programsState?.funds?.[paidKey] ?? 0) === 1) return next;
-  const paymentDue =
-    clock.day === crpPaymentDay() || clock.day === CRP_PAYMENT_DAY;
-  if (paymentDue) {
+  const paidKey = crpPaidKey(clock.yearIndex);
+  if (crpPaidForYear(next.programsState?.funds, clock.yearIndex)) return next;
+  if (clock.day === crpPaymentDay() || clock.day === CRP_PAYMENT_DAY) {
     const enrolled = (next.programsState?.applications ?? []).filter(
       (application) => application.startsWith('crp:'),
     );
@@ -326,29 +337,13 @@ export function crpRentalNight(
         (lease) =>
           (lease.parcelId ?? lease.leaseId) === parcelId &&
           !lease.terminated &&
-          lease.conservationRestriction !== undefined,
+          lease.conservationRestriction?.code === CRP_COVER_RESTRICTION_CODE,
       );
       if (parcel.tenure === 'leased' && activeLease === undefined) continue;
-      const breached = next.fields.some(
-        (field) => field.parcelId === parcelId && field.cropStand !== undefined,
-      );
+      const breached = crpCoverCashCropBreached(next, parcelId);
       if (breached) {
         if (activeLease !== undefined) {
-          const cashBefore = next.finance.cashCents;
-          const requestedClawbackCents =
-            activeLease.conservationRestriction?.clawbackCents ?? 0;
           next = applyLeaseClawback(next, activeLease.leaseId, clock);
-          const coveredClawbackCents = Math.max(
-            0,
-            cashBefore - next.finance.cashCents,
-          );
-          next = postUncoveredObligation(
-            next,
-            clock,
-            `crp_clawback:${parcelId}`,
-            requestedClawbackCents - coveredClawbackCents,
-            'fines',
-          );
         }
         const fine = 25000;
         if (activeLease === undefined) {
@@ -412,28 +407,32 @@ export function crpRentalNight(
       );
       if (amount <= 0) continue;
       remainingCapCents -= amount;
-      next = applyEffects(
-        next,
+      const ledger = postLedgerEntry(
+        next.ledger,
+        clock,
+        `CRP rental ${parcelId}`,
         [
           {
-            type: 'post',
-            memo: `CRP rental ${parcelId}`,
-            entries: [
-              {
-                accountId: 'cash',
-                direction: 'debit',
-                amountCents: amount,
-              },
-              {
-                accountId: 'gov_payments',
-                direction: 'credit',
-                amountCents: amount,
-              },
-            ],
+            accountId: 'cash',
+            direction: 'debit',
+            amountCents: amount,
+          },
+          {
+            accountId: 'gov_payments',
+            direction: 'credit',
+            amountCents: amount,
           },
         ],
-        clock,
+        `${paidKey}:${parcelId}`,
       );
+      next = {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      };
     }
     if (unenrolled.length > 0) {
       next = {

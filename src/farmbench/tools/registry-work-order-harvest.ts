@@ -13,6 +13,7 @@ import {
 import { logisticsFor } from '../engine/harvest-logistics.ts';
 import { flowerStandHarvestReady } from '../engine/phenology.ts';
 import { frostBufferC } from '../engine/protected-cultivation.ts';
+import { requiredHarvestHorizonDays } from '../engine/run-config.ts';
 import { handHarvestLabourRequirementForCrop } from '../engine/scheduler/capacity.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../engine/state/types.ts';
@@ -200,7 +201,10 @@ export function createHarvestWorkOrder(
           window,
           ...(yearOffset >= 1
             ? {
-                requiredHorizonDays: (yearOffset + 1) * 365,
+                requiredHorizonDays: requiredHarvestHorizonDays(
+                  crop.id,
+                  yearOffset,
+                ),
                 reason: 'year-offset harvest is unreachable in a 365-day run',
               }
             : {}),

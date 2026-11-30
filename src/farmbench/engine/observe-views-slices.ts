@@ -6,6 +6,7 @@ import {
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from './drying.ts';
 import { FLOWER_SALE_UNIT, isFlowerLot } from './flower-contract.ts';
+import { forageFor } from './forage.ts';
 import type { SalesObservation, StorageObservation } from './observe.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -13,6 +14,20 @@ import {
   isRootWeightUnit,
   rootQuantityCwt,
 } from './storage-logistics.ts';
+
+declare module './observe.ts' {
+  interface StorageObservation {
+    readonly combustionRisk?: readonly {
+      readonly lotId: string;
+      readonly inventoryLotId: string;
+      readonly fieldId: string;
+      readonly combustionRiskPct: number;
+      readonly riskBand: 'none' | 'low' | 'high';
+      readonly basis: string;
+      readonly enablingTool: string;
+    }[];
+  }
+}
 
 /** Maximum rows surfaced in the bounded grain-storage slice. */
 export const MAX_STORAGE_SLICE_ROWS = 25;
@@ -209,6 +224,22 @@ export function grainStorageView(state: FarmState): StorageObservation {
         : {}),
     };
   });
+  const combustionRisk = (forageFor(state)?.lots ?? [])
+    .filter((lot) => (lot.combustionRiskPct ?? 0) > 0 && !lot.depleted)
+    .map((lot) => {
+      const pct = lot.combustionRiskPct ?? 0;
+      const riskBand: 'none' | 'low' | 'high' =
+        pct >= 10 ? 'high' : pct >= 4 ? 'low' : 'none';
+      return {
+        lotId: lot.id,
+        inventoryLotId: lot.inventoryLotId,
+        fieldId: lot.fieldId,
+        combustionRiskPct: pct,
+        riskBand,
+        basis: `persisted nightly combustion draw stamped at baling from ${lot.moisturePct}% moisture`,
+        enablingTool: 'manage_storage',
+      };
+    });
   const rootAlerts = storedLots.flatMap((lot) => {
     const status = rootHoldingWindowStatus(lot, state.clock);
     if (!status.exceeded) return [];
@@ -227,6 +258,7 @@ export function grainStorageView(state: FarmState): StorageObservation {
     active: structures.length > 0,
     structures: structureRows,
     lots: lotRows,
+    ...(combustionRisk.length === 0 ? {} : { combustionRisk }),
     ...(rootAlerts.length === 0 ? {} : { alerts: rootAlerts }),
     ...(structures.length === 0
       ? { note: 'no storage structures (storage domain inactive)' }

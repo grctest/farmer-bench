@@ -64,7 +64,18 @@ export interface StorageAir {
   readonly airTemperatureC: number;
   readonly relativeHumidityPct: number;
   readonly source: 'caller' | 'weather' | 'default';
+  readonly ignoredArgs: readonly string[];
 }
+
+export const STORAGE_AIR_OVERRIDE_KEYS = [
+  'airTemperatureC',
+  'relativeHumidityPct',
+  'grainTemperatureC',
+  'temperatureC',
+  'humidityPct',
+  'tMinC',
+  'tMaxC',
+] as const;
 
 /** Published weight conversions for root-capacity structures. */
 const CWT_PER_TONNE = 22.046226;
@@ -214,6 +225,7 @@ export function storageAirForDay(
   overrides: {
     readonly airTemperatureC?: unknown;
     readonly relativeHumidityPct?: unknown;
+    readonly [key: string]: unknown;
   } = {},
   weather?: {
     readonly tMinC: number;
@@ -231,7 +243,9 @@ export function storageAirForDay(
     weather !== undefined && Number.isFinite(weather.relativeHumidityPct)
       ? weather.relativeHumidityPct
       : undefined;
-  void overrides;
+  const ignoredArgs = STORAGE_AIR_OVERRIDE_KEYS.filter(
+    (key) => (overrides as Record<string, unknown>)[key] !== undefined,
+  );
   return {
     airTemperatureC: weatherTemp ?? 20,
     relativeHumidityPct: weatherRh ?? NEUTRAL_STORAGE_HUMIDITY_PCT,
@@ -239,7 +253,23 @@ export function storageAirForDay(
       weatherTemp !== undefined && weatherRh !== undefined
         ? 'weather'
         : 'default',
+    ignoredArgs,
   };
+}
+
+// @lat: [[crop-operations#Crop operations#Hauling and storage]]
+export function selectStorageLotsForAir(
+  inventory: readonly InventoryLotState[],
+  requestedLotIds: readonly string[],
+): readonly InventoryLotState[] {
+  const wanted = new Set(
+    requestedLotIds.filter(
+      (id): id is string => typeof id === 'string' && id.length > 0,
+    ),
+  );
+  return wanted.size === 0
+    ? inventory
+    : inventory.filter((lot) => wanted.has(lot.id));
 }
 
 /**
@@ -269,9 +299,39 @@ function assertPrepMultiplier(value: number, label: string): void {
   }
 }
 
+// @lat: [[crop-operations#Crop operations#Hauling and storage]]
+export function binPrepStampMatchesYear(
+  structure:
+    | Pick<StructureState, 'lastBinPrepYearIndex' | 'lastBinPrepDay'>
+    | undefined,
+  clock: Pick<SimClock, 'yearIndex' | 'day'> | undefined,
+): boolean {
+  if (structure === undefined || clock === undefined) return false;
+  const { lastBinPrepYearIndex, lastBinPrepDay } = structure;
+  if (
+    lastBinPrepYearIndex === undefined ||
+    lastBinPrepDay === undefined ||
+    !Number.isSafeInteger(lastBinPrepYearIndex) ||
+    !Number.isSafeInteger(lastBinPrepDay) ||
+    !Number.isSafeInteger(clock.yearIndex) ||
+    !Number.isSafeInteger(clock.day)
+  ) {
+    return false;
+  }
+  if (lastBinPrepYearIndex !== clock.yearIndex) return false;
+  const elapsed =
+    clock.yearIndex * 365 +
+    clock.day -
+    (lastBinPrepYearIndex * 365 + lastBinPrepDay);
+  return (
+    Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= BIN_PREP_FRESH_DAYS
+  );
+}
+
 /**
  * Resolves the Night-shrink/spoilage multiplier for one bin. Presence-agnostic:
- * any absent, partial, stale (>180 d) or future-dated prep record returns 1.0.
+ * any absent, partial, stale (>180 d), cross-year or future-dated prep record
+ * returns 1.0. A stamp only prices the completed year it was written in.
  */
 export function binPrepSpoilageMultiplier(
   structure:
@@ -297,29 +357,10 @@ export function binPrepSpoilageMultiplier(
   ) {
     return BIN_PREP_MULTIPLIER_UNPREPPED;
   }
-  const { lastBinPrepYearIndex, lastBinPrepDay, binBaited } = structure;
-  if (
-    lastBinPrepYearIndex === undefined ||
-    lastBinPrepDay === undefined ||
-    !Number.isSafeInteger(lastBinPrepYearIndex) ||
-    !Number.isSafeInteger(lastBinPrepDay) ||
-    !Number.isSafeInteger(clock.yearIndex) ||
-    !Number.isSafeInteger(clock.day)
-  ) {
+  if (!binPrepStampMatchesYear(structure, clock)) {
     return BIN_PREP_MULTIPLIER_UNPREPPED;
   }
-  const elapsed =
-    clock.yearIndex * 365 +
-    clock.day -
-    (lastBinPrepYearIndex * 365 + lastBinPrepDay);
-  if (
-    !Number.isFinite(elapsed) ||
-    elapsed < 0 ||
-    elapsed > BIN_PREP_FRESH_DAYS
-  ) {
-    return BIN_PREP_MULTIPLIER_UNPREPPED;
-  }
-  return binBaited === true
+  return structure.binBaited === true
     ? BIN_PREP_MULTIPLIER_BAITED
     : BIN_PREP_MULTIPLIER_PREPPED;
 }

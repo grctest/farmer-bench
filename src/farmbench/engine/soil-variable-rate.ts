@@ -647,6 +647,91 @@ export function applyVariableRateToField(
   };
 }
 
+// @lat: [[precision-agronomy#Precision agronomy#Variable rate]]
+/** One approved per-zone VRA rate on a live field. */
+export interface VraZoneRate {
+  readonly zoneId: string;
+  readonly ratePerAcre: number;
+}
+
+/** Outcome of persisting non-lime VRA rates to a field. */
+export type VraZoneRateApplication =
+  | {
+      readonly ok: true;
+      readonly field: FieldState;
+      readonly prescriptions: readonly ManagementPrescriptionState[];
+    }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly enablingTool?: string;
+    };
+
+/**
+ * Persists approved non-lime per-zone rates through `applyVariableRateToField`.
+ * Lime stays on the priced, spreader-gated `apply_lime` work-order path and is
+ * redirected with a registered enabling tool instead of a nutrient line.
+ */
+export function applyVariableRateZoneRatesToField(
+  field: FieldState,
+  productId: string,
+  rates: readonly VraZoneRate[],
+  mode: 'realism' | 'standard' = 'realism',
+): VraZoneRateApplication {
+  if (productId === 'lime' || productId.startsWith('lime:')) {
+    return {
+      ok: false,
+      code: 'UNSUPPORTED_PRODUCT',
+      enablingTool: 'apply_lime',
+    };
+  }
+  if (productId.length === 0 || rates.length === 0 || rates.length > 6) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  const realismZones = field.zones ?? [];
+  const legacyZones: readonly ManagementZoneState[] =
+    field.managementZones !== undefined && field.managementZones.length > 0
+      ? field.managementZones
+      : realismZones.map((zone) => ({
+          id: zone.id,
+          acres: zone.acres,
+          ...(zone.soilClass === undefined
+            ? {}
+            : { soilClass: zone.soilClass }),
+          ...(zone.yieldPotentialPct === undefined
+            ? {}
+            : { yieldPotentialPct: zone.yieldPotentialPct }),
+        }));
+  const known = new Set(
+    [...realismZones, ...legacyZones].map((zone) => zone.id),
+  );
+  const prescriptions: ManagementPrescriptionState[] = [];
+  for (const rate of rates) {
+    if (
+      !known.has(rate.zoneId) ||
+      !Number.isFinite(rate.ratePerAcre) ||
+      rate.ratePerAcre <= 0
+    ) {
+      return { ok: false, code: 'VALIDATION_ERROR' };
+    }
+    prescriptions.push({
+      id: `RX-VRA-${rate.zoneId}-${productId}`,
+      zoneId: rate.zoneId,
+      productId,
+      ratePerAcre: rate.ratePerAcre,
+      unit: 'lb/ac',
+      status: 'planned',
+    });
+  }
+  const effectiveMode = realismZones.length === 0 ? 'standard' : mode;
+  const nextField = applyVariableRateToField(
+    field,
+    { zones: realismZones, legacyZones, prescriptions },
+    effectiveMode,
+  );
+  return { ok: true, field: nextField, prescriptions };
+}
+
 /**
  * One-shot persist: builds VRA output from samples and writes it to the
  * field. Realism sets zones; standard keeps the legacy management-zone

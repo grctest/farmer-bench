@@ -7,6 +7,8 @@ import type {
 import {
   calendarDateFromRunDay,
   DAYS_PER_CROP_YEAR,
+  daysInMonth,
+  monthDayToOrdinal,
 } from '../core/calendar.ts';
 
 export {
@@ -176,7 +178,6 @@ const MONTHLY_NORMALS: readonly {
   { tMin: -6, tMax: 3, precip: 30 },
 ];
 
-const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const TEMPERATURE_PERSISTENCE = 0.65;
 const TEMPERATURE_PERSISTENCE_DAYS = 5;
 const WET_STATE_CACHE_LIMIT = 64;
@@ -338,8 +339,8 @@ export function dailyWeather(
   }
   const month = weatherMonthForRunDay(day);
   const monthlyNormal = MONTHLY_NORMALS[month - 1];
-  const daysInMonth = DAYS_IN_MONTH[month - 1];
-  if (monthlyNormal === undefined || daysInMonth === undefined) {
+  const monthLength = daysInMonth(month);
+  if (monthlyNormal === undefined) {
     throw new RangeError('invalid month');
   }
   const u1 = uniform(seed, 'weather', day, 'day', 0);
@@ -359,7 +360,7 @@ export function dailyWeather(
       ? 1
       : Math.max(
           0.2,
-          Math.min(3, monthlyNormal.precip / daysInMonth / bandExpectedMm),
+          Math.min(3, monthlyNormal.precip / monthLength / bandExpectedMm),
         );
   const precipMm = wetState.wet
     ? Math.min(
@@ -1595,9 +1596,19 @@ export function forecastIntervalCoverage(
   let insideCount = 0;
   for (const submission of all) {
     if (submission.p10 === undefined || submission.p90 === undefined) continue;
-    const targetAbsolute =
-      submission.targetYearIndex * 365 + submission.targetDay;
-    if (targetAbsolute > clock.yearIndex * 365 + clock.day) continue;
+    const targetDate = calendarDateFromRunDay(submission.targetDay);
+    const targetAbsolute = monthDayToOrdinal(
+      targetDate.month,
+      targetDate.day,
+      submission.targetYearIndex,
+    );
+    const clockDate = calendarDateFromRunDay(clock.day);
+    if (
+      targetAbsolute >
+      monthDayToOrdinal(clockDate.month, clockDate.day, clock.yearIndex)
+    ) {
+      continue;
+    }
     const weather = dailyWeather(seed, submission.targetDay);
     const actual =
       submission.variable === 'tMaxC'
@@ -1709,14 +1720,25 @@ export function applyClimateRegimeState(
 }
 
 /**
- * Single source of truth for daily weather with the year's climate regime
- * applied — the exact resolution agronomy uses, shared by every subsystem.
- *
- * A persisted state regime wins when present (multi-year spells outlive the
- * calendar year); otherwise the deterministic per-year regime applies. Year
- * zero stays neutral, so baseline scenarios and replay goldens are unchanged.
+ * Regime-aware day lookup for callers holding a guaranteed seed. It delegates
+ * to weatherForStateRead so every read path shares one resolution and cannot
+ * re-apply regime, storm-gust or solar/wind effects independently.
  */
 export function weatherForRunDay(input: {
+  readonly seed: string;
+  readonly climate?: ClimateState | undefined;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly climateCatalog?: ClimateCatalog | undefined;
+}): DailyWeather {
+  const resolved = weatherForStateRead(input);
+  if (resolved === undefined) {
+    throw new RangeError('weather could not be resolved for the requested day');
+  }
+  return resolved;
+}
+
+function resolveWeatherForDay(input: {
   readonly seed: string;
   readonly climate?: ClimateState | undefined;
   readonly yearIndex: number;
@@ -1762,23 +1784,35 @@ export function weatherForRunDay(input: {
   };
 }
 
+// @lat: [[weather#Weather and climate#Daily weather]]
 export function weatherForStateRead(input: {
   readonly seed: string | undefined;
   readonly climate?: ClimateState | undefined;
   readonly yearIndex: number;
   readonly day: number;
+  readonly climateCatalog?: ClimateCatalog | undefined;
 }): DailyWeather | undefined {
   if (input.seed === undefined) return undefined;
+  const yearIndex =
+    Number.isSafeInteger(input.yearIndex) && input.yearIndex >= 0
+      ? input.yearIndex
+      : 0;
   try {
-    return weatherForRunDay({
+    return resolveWeatherForDay({
       seed: input.seed,
       climate: input.climate,
-      yearIndex: input.yearIndex,
+      yearIndex,
       day: input.day,
+      climateCatalog: input.climateCatalog,
     });
   } catch {
     try {
-      return dailyWeather(input.seed, input.day);
+      return resolveWeatherForDay({
+        seed: input.seed,
+        yearIndex,
+        day: input.day,
+        climateCatalog: input.climateCatalog,
+      });
     } catch {
       return undefined;
     }

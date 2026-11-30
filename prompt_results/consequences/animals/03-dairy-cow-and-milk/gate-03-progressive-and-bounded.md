@@ -1,0 +1,21 @@
+# Gate 3 — Progressive and bounded (dairy cow and milk)
+
+Missed sessions, SCC uplift, passive tank warming, spoilage and dump share accrue under clamps with integer quantity and cash settlement.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | Omission is successive `end_day` calls without `collect`; cooler failure appears through the persisted failure event plus weather; overrun lactation by skipping dry-off; positive screen via `milk_screen`. | `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS`; `src/farmbench/engine/dairy-operations.ts#nextTankTempC`; `src/farmbench/engine/dairy-operations.ts#shouldDryOff` |
+| Registration/availability predicate | `missedMilkingFactor` requires a non-negative integer and floors at `max(0, 1 - missed*0.15)` (cap 3 in the tick); `tankDumpShare` is 0 at ≤4 C and 1 at ≥9 C; `milkSpoilageShare` needs hours >0 and warm tank. | `src/farmbench/engine/dairy-operations.ts#missedMilkingFactor`, `#tankDumpShare`, `#milkSpoilageShare`, `#TANK_TEMP_FULL_DUMP_C` |
+| Handler | `nextTankTempC` applies passive leak (capped at `TANK_MAX_PASSIVE_RISE_C`), a flat `TANK_TEMP_RISE_PER_TICK_C` on failure, and removal bounded by cooler capacity; `mastitisSccUplift` adds 300 per case; `milkSccDiscountFactor` uses the calibrated table. | `src/farmbench/engine/dairy-operations.ts#nextTankTempC`, `#mastitisSccUplift`, `#milkSccDiscountFactor`; `src/farmbench/engine/calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt` |
+| Engine mutation | Night SCC decays `0.75` without mastitis, `missedMilkings` capped at 3, `tankTempC` persisted, full dump zeroes `productUnits` and posts a bounded loss; `disposalCompoundCharge` caps at 30,000 cents when enabled. | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge`, `#DISPOSAL_COMPOUND_CAP_CENTS` |
+| Scheduler/Night caller | `dairyTankTick` runs each tick; `tankDumpNotice` and `dumpedMilkLossCents` are Night-gated; `advanceHerdDisease` applies HPAI hold; `advanceDisposalCompounding` is Night-driven but `realism_v1`-gated. | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` |
+| Persisted state | `missedMilkings`, `scc`, `mastitis`, `lactationDay`, `tankTempC`, `productUnits`, `milkHoldUntilTick`, `treatments` and lot `netPriceMultiplier` persist across ticks. | `src/farmbench/engine/state/herd-state.ts#HerdState`; `src/farmbench/engine/dairy-operations.ts#milkSettlementValueCents` |
+| Observation/alert | `tankDumpNotice` emits `WARM_TANK`/`COOLER_FAILURE`; `enterpriseAlerts` marks them high severity; `dueHealthTasks` escalates >30 days overdue; `milkHoldStatus` shows remaining hold ticks. | `src/farmbench/engine/observe-alerts.ts#enterpriseAlerts`; `src/farmbench/engine/herd-health-programme.ts#herdHealthAlerts`; `src/farmbench/engine/livestock-reportable.ts#milkHoldStatus` |
+| Recovery action | `servicedCoolerCapacityCPerTick` is bounded by `COOLER_MAX_CAPACITY_C_PER_TICK = 5`; `COOL_TANK_COST_CENTS` moves temperature toward target; a later double milking cannot restore `missedMilkingFactor`. | `src/farmbench/engine/dairy-operations.ts#servicedCoolerCapacityCPerTick`, `#COOLER_MAX_CAPACITY_C_PER_TICK`, `#missedMilkingFactor` |
+| Buyer/disposal gate | `milkSettlementMultiplier` returns `rejected` on a positive screen; sale applies graded `dumpShare` and `milkSpoilageShare`, and a full dump returns `COOLER_FAILURE`. | `src/farmbench/engine/dairy-operations.ts#milkSettlementMultiplier`, `#milkComponentPricing`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` |
+| Ledger/NAV settlement | `milkSettlementValueCents` rounds to integer cents; `dumpedMilkLossCents` posts foregone value once at full dump; `computeNav`/`forcedLiquidationNav` read the result. | `src/farmbench/engine/dairy-operations.ts#dumpedMilkLossCents`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+
+MISSING — compounding disposal charge for dairy mortalities is disabled under `standard`; see DAIRY-04.
+
+Verdict: Fully functional
+Evidence class: source-verified

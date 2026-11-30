@@ -101,6 +101,18 @@ export function absoluteRunDay(yearIndex: number, day: number): number {
   return yearIndex * DAYS_PER_CROP_YEAR + day - 1;
 }
 
+// @lat: [[core-primitives#Core primitives#Calendar]]
+export function monthDayToOrdinal(
+  month: number,
+  day: number,
+  yearIndex = 0,
+): number {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('year index must be a non-negative safe integer');
+  }
+  return yearIndex * DAYS_PER_CROP_YEAR + runDayFromCalendarDate(month, day);
+}
+
 /** Converts a one-based run day into the fixed March-to-February calendar date. */
 export function calendarDateFromRunDay(runDay: number): CalendarDate {
   assertRunDay(runDay);
@@ -201,7 +213,7 @@ function assertRunDay(runDay: number): void {
 }
 
 /** Returns the fixed non-leap month length used by the synthetic calendar. */
-function daysInMonth(month: number): number {
+export function daysInMonth(month: number): number {
   if (!Number.isSafeInteger(month) || month < 1 || month > 12) {
     throw new RangeError('month must be an integer from 1 through 12');
   }

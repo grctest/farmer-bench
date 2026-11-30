@@ -246,12 +246,14 @@ export interface ConsultationRecord {
   readonly expiresDay?: number | undefined;
   /** State-derived verdict for a resolved `contract` consult. */
   readonly contractReview?: ContractReviewVerdict | undefined;
-  /** Non-conflicted review that can clear a conflict-driven crop hold. */
+  /** Second opinion reconciled from one or two persisted paid replies. */
   readonly secondOpinion?:
     | {
         readonly sourceId: string;
         readonly confidence: number;
         readonly cleared: boolean;
+        readonly sourceIds?: readonly string[];
+        readonly reconciled?: boolean;
       }
     | undefined;
 }
@@ -994,17 +996,20 @@ export function applyNutritionistAdvice(
 }
 
 /**
- * Resolves a crop consult's second opinion against the non-conflicted
- * extension source. Purpose: gives a conflict-verification hold a bounded,
- * state-derived recovery instead of a permanent spray lockout. Owner:
- * consultation domain. Sync: the clearance confidence comes from the published
- * source table and the seeded stream, never from caller arguments.
+ * Resolves a consult's second opinion, reconciling two persisted paid replies
+ * when a second reply id is supplied and using the legacy extension source
+ * otherwise. Purpose: gives a conflict-verification hold a bounded,
+ * state-derived recovery instead of a permanent spray or ration lockout.
+ * Owner: consultation domain. Sync: confidence and clearance come only from
+ * persisted replies, the published source table and the seeded stream, never
+ * from caller arguments.
  */
 export function resolveSecondOpinion(
   state: FarmState,
   id: string,
   clock: SimClock,
   seed: string,
+  secondId?: string,
 ): ConsultationResult {
   const requests = consultationsFor(state);
   const target = requests.find((request) => request.id === id);
@@ -1022,36 +1027,75 @@ export function resolveSecondOpinion(
     return { ok: false, state, code: 'PRECONDITION_FAILED', data: { id } };
   }
   const source = adviceSource('extension_bulletin');
-  const draw = uniform(
-    seed,
-    'consult.reliability',
-    clock.day,
-    `second:${id}`,
-    0,
-  );
-  const confidence = Math.max(
-    0.3,
-    Math.min(
-      1,
-      Math.round((source.accuracy - source.bias + (draw - 0.5) * 0.1) * 1000) /
-        1000,
-    ),
-  );
+  let secondOpinion: NonNullable<ConsultationRecord['secondOpinion']>;
+  if (secondId !== undefined && secondId !== id) {
+    const second = requests.find((request) => request.id === secondId);
+    if (
+      second === undefined ||
+      second.suggestion === undefined ||
+      second.topic !== target.topic
+    ) {
+      return {
+        ok: false,
+        state,
+        code: 'PRECONDITION_FAILED',
+        data: { id, secondId },
+      };
+    }
+    const actionable = (
+      suggestion: ConsultSuggestion | undefined,
+      replyConfidence: number | undefined,
+    ): boolean =>
+      suggestion !== undefined &&
+      suggestion !== 'seek_second_opinion' &&
+      (replyConfidence ?? 0) >= 0.6;
+    const conflictHeld =
+      target.suggestion === 'seek_second_opinion' &&
+      (target.confidence ?? 0) >= 0.6;
+    const confidence =
+      Math.round(
+        Math.min(target.confidence ?? 0, second.confidence ?? 0) * 1000,
+      ) / 1000;
+    const cleared =
+      !source.sellsRecommendation &&
+      (actionable(target.suggestion, target.confidence) || conflictHeld) &&
+      actionable(second.suggestion, second.confidence);
+    secondOpinion = {
+      sourceId: source.id,
+      confidence,
+      cleared,
+      sourceIds: [id, secondId],
+      reconciled: true,
+    };
+  } else {
+    const draw = uniform(
+      seed,
+      'consult.reliability',
+      clock.day,
+      `second:${id}`,
+      0,
+    );
+    const confidence = Math.max(
+      0.3,
+      Math.min(
+        1,
+        Math.round(
+          (source.accuracy - source.bias + (draw - 0.5) * 0.1) * 1000,
+        ) / 1000,
+      ),
+    );
+    secondOpinion = {
+      sourceId: source.id,
+      confidence,
+      cleared: !source.sellsRecommendation && confidence >= 0.6,
+    };
+  }
   return {
     ok: true,
     state: withConsultations(
       state,
       requests.map((request) =>
-        request.id === id
-          ? {
-              ...request,
-              secondOpinion: {
-                sourceId: source.id,
-                confidence,
-                cleared: !source.sellsRecommendation && confidence >= 0.6,
-              },
-            }
-          : request,
+        request.id === id ? { ...request, secondOpinion } : request,
       ),
     ),
     data: { id, costCents: 0 },
@@ -1152,16 +1196,19 @@ export function unionRepLabourAdvice(state: FarmState):
     )[0];
   if (latest === undefined || latest.suggestion === undefined) return undefined;
   const now = state.clock.yearIndex * 365 + state.clock.day;
-  const arrival = latest.arrivalYearIndex * 365 + latest.arrivalDay;
+  const arrival = {
+    yearIndex: latest.arrivalYearIndex,
+    day: latest.arrivalDay,
+  };
   const expires =
     latest.expiresYearIndex === undefined || latest.expiresDay === undefined
-      ? arrival + STALE_ADVICE_DAYS
-      : latest.expiresYearIndex * 365 + latest.expiresDay;
+      ? addInfoDays(arrival, STALE_ADVICE_DAYS)
+      : { yearIndex: latest.expiresYearIndex, day: latest.expiresDay };
   return {
     id: latest.id,
     confidence: latest.confidence ?? 0,
     suggestion: latest.suggestion,
-    stale: now >= expires,
+    stale: now >= expires.yearIndex * 365 + expires.day,
   };
 }
 

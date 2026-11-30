@@ -8,8 +8,9 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { ANTIBIOTIC_WITHDRAWAL_DAYS } from './calibrated-livestock.ts';
+import { type CareTask, recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
-import { mastitisSccUplift } from './dairy-operations.ts';
+import { MILK_SCC_THRESHOLDS, mastitisSccUplift } from './dairy-operations.ts';
 import { herdWorkFor } from './herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { vaccinateHerd } from './livestock-disease.ts';
@@ -56,6 +57,15 @@ export const HEALTH_TASKS = {
 
 /** One preventive-health task id. */
 export type HealthTaskKind = keyof typeof HEALTH_TASKS;
+
+export const HEALTH_TASK_CARE_TASK: Readonly<Record<HealthTaskKind, CareTask>> =
+  {
+    vaccinate: 'vaccinate',
+    preg_check: 'inspect',
+    lameness_score: 'foot_trim',
+    fec: 'deworm',
+    scc: 'inspect',
+  };
 
 /** Credential a hired hand needs for vaccination and pregnancy checks. */
 export const VET_ASSISTANT_CERTIFICATION = 'vet_assistant';
@@ -279,7 +289,7 @@ export function runHealthDiagnostic(
   let sccData: { readonly scc: number; readonly mastitis: boolean } | undefined;
   if (kind === 'scc' && herd.speciesId === 'dairy_cow') {
     const measuredScc = Math.round(80 + result * 420);
-    const mastitis = measuredScc > 250;
+    const mastitis = measuredScc > MILK_SCC_THRESHOLDS.mastitis;
     const scc = mastitis
       ? mastitisSccUplift(herd.scc ?? measuredScc, 1)
       : measuredScc;
@@ -345,6 +355,12 @@ export function runHealthDiagnostic(
     }
   }
   livestock[index] = updatedHerd;
+  const stamped = recordCareTask(
+    { ...nextState, livestock },
+    herdId,
+    HEALTH_TASK_CARE_TASK[kind],
+    clock,
+  );
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
@@ -376,8 +392,7 @@ export function runHealthDiagnostic(
   return {
     ok: true,
     state: {
-      ...nextState,
-      livestock,
+      ...stamped,
       ledger,
       notices: [...state.notices, notice],
       finance: {

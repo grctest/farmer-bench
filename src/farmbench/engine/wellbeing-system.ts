@@ -7,7 +7,10 @@
  * bands rather than the underlying numbers.
  */
 import { isOwnerAvailableForWork } from './owner-health.ts';
-import type { OwnerLifecycleState } from './owner-lifecycle.ts';
+import type {
+  OwnerLifecycleState,
+  OwnerLifecycleStatus,
+} from './owner-lifecycle.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published sustainable load in owner hours per day over a week. */
@@ -436,6 +439,7 @@ export function ownerStatusPayload(input: {
     | (OwnerWellbeingState & { readonly workedHoursToday?: number })
     | undefined;
   readonly ownerInjury?: OwnerInjurySeam | undefined;
+  readonly ownerLifecycle?: OwnerLifecycleState | undefined;
 }): OwnerStatus & {
   readonly fatigue: number;
   readonly stress: number;
@@ -447,13 +451,18 @@ export function ownerStatusPayload(input: {
   readonly severity?: 1 | 2 | 3;
   readonly cause?: string;
   readonly blockedCapabilities: readonly OwnerCapability[];
+  readonly status: OwnerLifecycleStatus;
+  readonly terminal: boolean;
 } {
   const wellbeing = input.wellbeing;
   const injury = input.ownerInjury;
+  const lifecycleStatus = input.ownerLifecycle?.status ?? 'active';
   const hoursWorked = wellbeing?.workedHoursToday ?? 0;
-  const unavailable = isOwnerUnavailable(injury);
+  const unavailable = isOwnerUnavailable(injury, input.ownerLifecycle);
   const recoveryDaysRemaining = injury?.recoveryDaysRemaining ?? 0;
   const status = {
+    status: lifecycleStatus,
+    terminal: lifecycleStatus === 'deceased',
     unavailable,
     condition: (unavailable
       ? 'unavailable'
@@ -500,6 +509,7 @@ export function ownerRecoveryGuidance(state: FarmState): {
   const owner = ownerStatusPayload({
     wellbeing: state.extendedSystems?.wellbeing,
     ownerInjury: state.extendedSystems?.ownerInjury,
+    ownerLifecycle: state.extendedSystems?.ownerLifecycle,
   });
   const crewHired =
     state.labour?.workers.filter((worker) => worker.employed).length ?? 0;

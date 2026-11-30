@@ -4,8 +4,13 @@ import type {
   ManureFacilityDefinition,
 } from '../catalog/schemas.ts';
 import { SPECIES_LIFECYCLE_BASELINES } from './calibrated-livestock.ts';
+import type { SimClock } from './clock.ts';
 import { auPerHeadForSpecies } from './housing-grazing.ts';
-import type { FarmState, ManureFacilityInstanceState } from './state/types.ts';
+import type {
+  FarmState,
+  ManureFacilityInstanceState,
+  ManureManagementPlanState,
+} from './state/types.ts';
 
 // @lat: [[environmental-systems#Environmental systems#Manure management]]
 /** Shared mmp animal unit threshold constant used across manure management calculations. */
@@ -87,6 +92,69 @@ export interface MmpCadenceStatus {
   readonly soilSamplesRequired: number;
   readonly anniversaryMonthDue: boolean;
   readonly recordRetentionYears: number;
+}
+
+export interface MmpCadenceWindow {
+  readonly planFiled: boolean;
+  readonly anniversaryDayOfCropYear?: number;
+  readonly dueYears: readonly number[];
+  readonly overdueYears: readonly number[];
+  readonly annualUpdateEnforcement: 'cadence_tracked' | 'not_required';
+}
+
+// @lat: [[environmental-systems#Manure management]]
+export function mmpCadenceWindow(
+  plan: ManureManagementPlanState | undefined,
+  clock: SimClock,
+  graceDays = 0,
+  mmpRequired = true,
+): MmpCadenceWindow {
+  const filedAt = plan?.initialFiledAt;
+  const anniversary = plan?.anniversaryDayOfCropYear;
+  const annualUpdateEnforcement = mmpRequired
+    ? ('cadence_tracked' as const)
+    : ('not_required' as const);
+  if (
+    plan === undefined ||
+    filedAt === undefined ||
+    anniversary === undefined
+  ) {
+    return {
+      planFiled: false,
+      dueYears: [],
+      overdueYears: [],
+      annualUpdateEnforcement,
+    };
+  }
+  const dueYears: number[] = [];
+  const overdueYears: number[] = [];
+  for (
+    let yearIndex = filedAt.yearIndex + 1;
+    yearIndex <= clock.yearIndex;
+    yearIndex += 1
+  ) {
+    if (yearIndex < clock.yearIndex || clock.day >= anniversary) {
+      dueYears.push(yearIndex);
+    }
+    if (yearIndex < clock.yearIndex || clock.day >= anniversary + graceDays) {
+      overdueYears.push(yearIndex);
+    }
+  }
+  return {
+    planFiled: true,
+    anniversaryDayOfCropYear: anniversary,
+    dueYears,
+    overdueYears,
+    annualUpdateEnforcement,
+  };
+}
+
+export function mmpApplicable(animalUnits: number): boolean {
+  return animalUnits > MMP_CALIBRATED_FRAMEWORK.cfoAnimalUnitThreshold;
+}
+
+export function mmpConstructionPermitRequired(animalUnits: number): boolean {
+  return animalUnits >= MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold;
 }
 
 export function mmpCadenceStatus(
@@ -187,9 +255,9 @@ export function manureManagementStatus(
       ) * 100,
     ) / 100;
   const effectiveAnimalUnits = Math.max(animalUnitCapacity, herdAnimalUnits);
-  const mmpRequired =
-    effectiveAnimalUnits > MMP_CALIBRATED_FRAMEWORK.cfoAnimalUnitThreshold;
+  const mmpRequired = mmpApplicable(effectiveAnimalUnits);
   const mmpState = state.extendedSystems?.compliance?.manureManagementPlan;
+  const cadence = mmpCadenceWindow(mmpState, state.clock, 0, mmpRequired);
   const annualFeeCents = mmpRequired
     ? manureManagementAnnualFeeCents(effectiveAnimalUnits)
     : 0;
@@ -206,7 +274,7 @@ export function manureManagementStatus(
   const anniversaryMonth = mmpRequired
     ? (mmpState?.anniversaryMonth ?? null)
     : null;
-  const cadence = mmpCadenceStatus(state, mmpRequired);
+  const cadenceStatus = mmpCadenceStatus(state, mmpRequired);
 
   return {
     animalUnitCapacity,
@@ -239,17 +307,15 @@ export function manureManagementStatus(
             : 'current',
     anniversaryMonth,
     manureApplicationRecordCount: manureApplications.length,
-    annualUpdateCadence: cadence,
-    annualUpdateEnforcement: mmpRequired ? 'cadence_tracked' : 'not_required',
+    annualUpdateCadence: cadenceStatus,
+    annualUpdateEnforcement: cadence.annualUpdateEnforcement,
     feeCollection: 'implemented_provisional_simulation_only',
     filingWorkflow: 'simulation_recorded_unverified',
     externalSubmission: 'not_performed',
     constructionPermitReviewRequired:
-      effectiveAnimalUnits >=
-      MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold,
+      mmpConstructionPermitRequired(effectiveAnimalUnits),
     masterMatrixReviewRequired:
-      effectiveAnimalUnits >=
-      MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold,
+      mmpConstructionPermitRequired(effectiveAnimalUnits),
     constructionPermitFeeQuoteCents:
       mmpConstructionPermitFeeCents(effectiveAnimalUnits),
     pIndexUpdateYears: MMP_CALIBRATED_FRAMEWORK.pIndexUpdateYears,
@@ -257,7 +323,11 @@ export function manureManagementStatus(
     soilSampleAcres: MMP_CALIBRATED_FRAMEWORK.soilSampleAcres,
     recordRetentionYears: MMP_RECORD_RETENTION_YEARS,
     syntheticNThresholdEnforcement: SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT,
-    constructionPermitEnforcement: 'unconfigured',
+    constructionPermitEnforcement: mmpConstructionPermitRequired(
+      effectiveAnimalUnits,
+    )
+      ? cadence.annualUpdateEnforcement
+      : 'not_required',
   };
 }
 
@@ -283,31 +353,14 @@ export function manureManagementAnnualFeeDueYears(
   mmpRequired: boolean,
 ): number[] {
   const plan = state.extendedSystems?.compliance?.manureManagementPlan;
-  const anniversaryDay = plan?.anniversaryDayOfCropYear;
-  if (
-    !mmpRequired ||
-    plan?.initialFiledAt === undefined ||
-    anniversaryDay === undefined
-  ) {
+  const window = mmpCadenceWindow(plan, state.clock);
+  if (!mmpRequired || window.anniversaryDayOfCropYear === undefined) {
     return [];
   }
-
-  const dueYears: number[] = [];
-  for (
-    let yearIndex = plan.initialFiledAt.yearIndex + 1;
-    yearIndex <= state.clock.yearIndex;
-    yearIndex += 1
-  ) {
-    const anniversaryReached =
-      yearIndex < state.clock.yearIndex || state.clock.day >= anniversaryDay;
-    const alreadyPaidThrough =
-      plan.lastAnnualFeePaidYearIndex !== undefined &&
-      yearIndex <= plan.lastAnnualFeePaidYearIndex;
-    if (anniversaryReached && !alreadyPaidThrough) {
-      dueYears.push(yearIndex);
-    }
-  }
-  return dueYears;
+  const paidThrough = plan?.lastAnnualFeePaidYearIndex;
+  return window.dueYears.filter(
+    (yearIndex) => paidThrough === undefined || yearIndex > paidThrough,
+  );
 }
 
 /** Maps a March-to-February crop-year day to its calendar month. */
@@ -334,8 +387,7 @@ export function mmpConstructionPermitFeeCents(
       'animal-unit capacity must be finite and non-negative',
     );
   }
-  return animalUnitCapacity >=
-    MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold
+  return mmpConstructionPermitRequired(animalUnitCapacity)
     ? MMP_CALIBRATED_FRAMEWORK.constructionPermitFeeCents
     : 0;
 }

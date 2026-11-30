@@ -61,10 +61,17 @@ export const RMA_INSURANCE_DEADLINES = {
  * stay registered in the insurance tool group; standingNeutral records the
  * audit decision not to invent a cosmetic reputation effect.
  */
+// @lat: [[entity-readiness-implementation#Finance, certification and program authority fixes]]
 export const INSURANCE_ADJUSTER_SERVICE = {
   id: 'farmbench:insurance-adjuster',
   name: 'Insurance adjuster service',
   domain: 'insurance',
+  namedAdjuster: {
+    name: 'Dale Ringwald',
+    contact: 'claims.adjusting@farmbench-insurance.example',
+    serviceArea: 'Corn Belt insured crop counties',
+    responseBandDays: { min: 1, max: 7 },
+  },
   standingNeutral: true,
   expectedTools: [
     'enroll_insurance',
@@ -355,6 +362,7 @@ export interface InsuranceAppealResult {
   readonly paidCents: number;
   readonly deadlineDay: number;
   readonly reason: InsuranceAppealReason;
+  readonly denialDay?: number;
 }
 
 /** Scheduled-item kind for a pending prevented-planting settlement. */
@@ -441,18 +449,22 @@ export function insuranceAppealDecision(input: {
   readonly appealDay: number;
   readonly evidenceComplete: boolean;
   readonly windowDays?: number;
+  readonly denialDay?: number;
 }): InsuranceAppealResult {
   if (!Number.isFinite(input.deniedCents) || input.deniedCents < 0) {
     throw new RangeError('denied claim amount must be non-negative');
   }
   const windowDays = input.windowDays ?? 60;
   const deadlineDay = input.lossDay + windowDays;
+  const audit =
+    input.denialDay === undefined ? {} : { denialDay: input.denialDay };
   if (!input.denied) {
     return {
       overturned: false,
       paidCents: 0,
       deadlineDay,
       reason: 'not_denied',
+      ...audit,
     };
   }
   if (input.appealDay > deadlineDay) {
@@ -461,6 +473,7 @@ export function insuranceAppealDecision(input: {
       paidCents: 0,
       deadlineDay,
       reason: 'late',
+      ...audit,
     };
   }
   if (!input.evidenceComplete) {
@@ -469,6 +482,7 @@ export function insuranceAppealDecision(input: {
       paidCents: 0,
       deadlineDay,
       reason: 'insufficient_evidence',
+      ...audit,
     };
   }
   return {
@@ -476,6 +490,7 @@ export function insuranceAppealDecision(input: {
     paidCents: Math.round(input.deniedCents),
     deadlineDay,
     reason: 'accepted',
+    ...audit,
   };
 }
 

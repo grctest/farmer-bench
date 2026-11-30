@@ -10,6 +10,7 @@ import {
   fullConditionValueCents,
   machineBookValueCents,
 } from '../../engine/machinery.ts';
+import { equipmentDealerQuote } from '../../engine/quote.ts';
 import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
 import { FOUNDATION_BOUNDS } from '../../engine/state/foundation-seams.ts';
 import {
@@ -31,8 +32,12 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'List a machine at auction with an optional reserve in cents. Settle via settle_machine_auction: the hammer price is book × condition × hours × age × market-day noise (machinery.auction stream), net of the 3% commission and transport. A reserve above the hammer fails as not_sold; relist_machine_auction then posts the flat 7,500¢ fee once.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
+        const dealerQuote = equipmentDealerQuote(state, context?.catalog, {
+          ...input,
+          seed: context?.seed ?? 'farmbench',
+        });
         const machineId = stringArg(input, 'machineId');
         const machine = state.machinery.machines.find(
           (item) => item.machineId === machineId,
@@ -103,7 +108,11 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             machineAuctions: [...(state.machineAuctions ?? []), listing],
           },
           code: 'OK',
-          data: { listing },
+          data: {
+            listing,
+            dealerQuote,
+            ignoredArgs: dealerQuote.ignoredArgs,
+          },
         };
       },
     },
@@ -119,6 +128,10 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
         'Settle an open machinery auction listing: draws the hammer price, pays commission and transport on a sale, or records not_sold when the reserve fails. No guaranteed book value; relist_machine_auction charges the flat 7,500¢ fee once.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        const dealerQuote = equipmentDealerQuote(state, context?.catalog, {
+          ...input,
+          seed: context?.seed ?? 'farmbench',
+        });
         const listingId = stringArgAny(input, 'listingId', 'listing_id', 'id');
         const index = (state.machineAuctions ?? []).findIndex(
           (item) => item.id === listingId,
@@ -238,6 +251,8 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               relistFeeCents: 0,
               relistCostCents: listing.relistCostCents ?? 0,
               reason: 'reserve_not_met',
+              dealerQuote,
+              ignoredArgs: dealerQuote.ignoredArgs,
             },
           };
         }
@@ -328,6 +343,8 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             proceedsCents: proceeds,
             gainCents,
             lossCents,
+            dealerQuote,
+            ignoredArgs: dealerQuote.ignoredArgs,
           },
         };
       },
@@ -342,8 +359,14 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Relist a not_sold machinery auction for another sale day. The published 7,500¢ failed-sale fee is posted here, at most once per listing; an optional new reserve replaces the failed one. A successful first auction never posts this fee.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
+        const dealerQuote = equipmentDealerQuote(state, context?.catalog, {
+          ...input,
+          seed: context?.seed ?? 'farmbench',
+        });
+        const dealerRelistFeeCents =
+          dealerQuote.relistFeeCents ?? AUCTION_RELIST_COST_CENTS;
         const listingId = stringArgAny(input, 'listingId', 'listing_id', 'id');
         const index = (state.machineAuctions ?? []).findIndex(
           (item) => item.id === listingId,
@@ -423,14 +446,14 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
         let relistFeeCents = 0;
         let relistedState = state;
         if (!feeAlreadyPaid) {
-          if (AUCTION_RELIST_COST_CENTS > state.finance.cashCents) {
+          if (dealerRelistFeeCents > state.finance.cashCents) {
             return {
               state,
               code: 'INSUFFICIENT_CASH',
-              data: { costCents: AUCTION_RELIST_COST_CENTS },
+              data: { costCents: dealerRelistFeeCents },
             };
           }
-          relistFeeCents = AUCTION_RELIST_COST_CENTS;
+          relistFeeCents = dealerRelistFeeCents;
           relistedState = applyEffects(state, [
             {
               type: 'post',
@@ -439,12 +462,12 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
                 {
                   accountId: 'contractor_expense',
                   direction: 'debit',
-                  amountCents: AUCTION_RELIST_COST_CENTS,
+                  amountCents: dealerRelistFeeCents,
                 },
                 {
                   accountId: 'cash',
                   direction: 'credit',
-                  amountCents: AUCTION_RELIST_COST_CENTS,
+                  amountCents: dealerRelistFeeCents,
                 },
               ],
             },
@@ -467,6 +490,8 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             relistFeeCents,
             relistCostCents,
             reservePriceCents: reservePriceCents ?? null,
+            dealerQuote,
+            ignoredArgs: dealerQuote.ignoredArgs,
           },
         };
       },

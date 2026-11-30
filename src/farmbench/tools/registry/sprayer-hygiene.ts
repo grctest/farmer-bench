@@ -9,6 +9,7 @@ import {
   isSprayerMachineRegistered,
   notifyPollinators,
   registerSprayer,
+  residueTestFromLot,
   storageEfficacyFactor,
 } from '../../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -180,6 +181,21 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                       : {}),
                   },
                 };
+          }
+          case 'residue_test': {
+            const lotId = stringArgAny(input, 'lotId', 'lot_id');
+            const result = residueTestFromLot(lotId, seed, state.clock.day);
+            return {
+              state,
+              code: 'OK' as const,
+              data: {
+                lotId,
+                detected: result.detected,
+                probability: result.probability,
+                key: `residue-test:${lotId}:${seed}:${state.clock.day}`,
+                advisoryOnly: true,
+              },
+            };
           }
           case 'status': {
             const machineId = stringArgAny(input, 'machineId', 'machine_id');

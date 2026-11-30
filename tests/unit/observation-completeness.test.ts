@@ -1,7 +1,11 @@
 /** Observation completeness for settled field/crop state before a decision. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
-import { buildObservation } from '../../src/farmbench/engine/observe.ts';
+import {
+  buildObservation,
+  observationPoultryNextActions,
+} from '../../src/farmbench/engine/observe.ts';
+import { poultryNextActions } from '../../src/farmbench/engine/poultry.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
 const base = await createRun({ seed: 'observation-completeness-field' });
@@ -120,5 +124,58 @@ describe('field observation completeness', () => {
     expect(plain.fields[0]!.greenhouse).toBeUndefined();
     expect(plain.fields[0]!.targetPlantsPerAcre).toBeUndefined();
     expect(plain.fields[0]!.nutrientUptakeKgHa).toBeUndefined();
+  });
+
+  test('publishes named environmental derived fields from persisted state', () => {
+    const observation = buildObservation(base.state, { navCents: 0 });
+    const row = observation.fields[0];
+    expect(row?.nectarWindow?.cutBlackoutUntilDay).toBeNull();
+    expect(row?.drainageRetention?.fraction).toBe(0);
+    expect(row?.driftGeometry?.enablingTool).toBeDefined();
+  });
+
+  test('keeps the transplant bonus distinct from emerged population', () => {
+    const stand = {
+      ...base.state.fields[0]?.cropStand,
+      cropId: 'corn',
+      stage: 'emergence',
+      emergedPlantsPerAcre: 12_000,
+      targetPlantsPerAcre: 32_000,
+    };
+    const state = {
+      ...base.state,
+      fields: base.state.fields.map((field, index) =>
+        index === 0
+          ? { ...field, cropStand: stand, transplantBonusPct: 0.025 }
+          : field,
+      ),
+    } as unknown as FarmState;
+    const row = buildObservation(state, { navCents: 0 }).fields[0];
+    expect(row?.populationBonusSplit?.population).toBe(12_000);
+    expect(row?.populationBonusSplit?.establishmentBonusPct).toBe(0.025);
+    expect(row?.populationBonusSplit?.enablingTool).toBe('raise_transplants');
+  });
+});
+
+describe('poultry next-action observation', () => {
+  test('publishes the same next actions through the accessor and observation', () => {
+    const expected = poultryNextActions(base.state);
+    expect(observationPoultryNextActions(base.state)).toEqual(expected);
+    expect(expected.length).toBeGreaterThan(0);
+    const observation = buildObservation(base.state, { navCents: 0 });
+    expect(observation.poultryNextActions).toEqual(expected);
+    const first = expected[0];
+    expect(first).toBeDefined();
+    if (first !== undefined) {
+      expect(observation.alerts.map((item) => item.id)).toContain(first.id);
+    }
+  });
+
+  test('keeps the derived field and alerts absent without poultry herds', () => {
+    const observation = buildObservation(fieldState({}), { navCents: 0 });
+    expect(observation.poultryNextActions).toBeUndefined();
+    expect(
+      observation.alerts.some((alert) => alert.id.startsWith('poultry:next:')),
+    ).toBe(false);
   });
 });

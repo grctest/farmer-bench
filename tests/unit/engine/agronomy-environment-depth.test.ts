@@ -7,6 +7,7 @@ import {
   loadCropCatalog,
   withinPlantingWindow,
 } from '../../../src/farmbench/catalog/crops.ts';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   loadVarietyCatalog,
   rankCatalogVarieties,
@@ -20,6 +21,13 @@ import {
   waterSourceDroughtAvailability,
 } from '../../../src/farmbench/catalog/water.ts';
 import {
+  createAgronomySystem,
+  cropSolarForDay,
+  photoperiodResponseClassForStand,
+  quarterlyCropGdd,
+} from '../../../src/farmbench/engine/agronomy.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import {
   diseaseIntervalInoculum,
   maltingBarleyQuality,
   ROTATION_INTERVAL_YEARS,
@@ -27,6 +35,7 @@ import {
   rotationPathogenPressure,
   specialtyCropEconomicsBand,
 } from '../../../src/farmbench/engine/crop-quality.ts';
+import { HEAT_DOME_TRIGGER_TEMP_C } from '../../../src/farmbench/engine/events.ts';
 import {
   cropHistorySequence,
   rotationAcceptance,
@@ -41,6 +50,8 @@ import {
   pestDegreeDaysForDay,
   pestTreatmentDecision,
 } from '../../../src/farmbench/engine/pests.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   applyVariableRatePrescription,
   buildManagementZones,
@@ -49,6 +60,7 @@ import {
   potassiumRecommendationKgHa,
   variableRatePrescription,
 } from '../../../src/farmbench/engine/soil.ts';
+import { runTick } from '../../../src/farmbench/engine/tick.ts';
 import {
   applyTileBlowout,
   dailyTileDrainageMm,
@@ -60,6 +72,7 @@ import {
   waterwaySedimentLossKgHa,
 } from '../../../src/farmbench/engine/tile-drainage.ts';
 import {
+  FLOWERING_HEAT_RULES,
   planterDepthFactor,
   populationYieldFactor,
   replantEconomics,
@@ -76,12 +89,16 @@ import {
   driftDepositionFactor,
   driftSetbackDistanceM,
   fieldWeather,
+  fieldWeatherProfileForField,
   hailSwathIntensity,
+  weatherForField,
 } from '../../../src/farmbench/engine/weather.ts';
 import {
   centralBand,
   hailDamageFactor,
 } from '../../../src/farmbench/engine/yield.ts';
+
+const catalogBundle = await loadCatalogBundle();
 
 const fieldDrainage = {
   acres: 160,
@@ -602,8 +619,169 @@ describe('crop, variety and water catalogs', () => {
   });
 });
 
+describe('crop-specific flowering heat thresholds', () => {
+  const seed = 'e19-cool-0';
+  const day = 174;
+  const state = buildStartingState(catalogBundle);
+  const field = state.fields[0];
+  if (field === undefined) throw new Error('missing starting field');
+  const local = weatherForField({
+    seed,
+    yearIndex: state.clock.yearIndex,
+    day,
+    fieldId: field.id,
+    profile: fieldWeatherProfileForField(field),
+  });
+  const floweringStand = (cropId: string) => ({
+    ...createCropStand({
+      cropId,
+      baseTempC: 10,
+      gddTarget: 1_000,
+      plantingDay: day - 70,
+      plantingYear: state.clock.yearIndex,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+      valuation: {
+        kind: 'annual' as const,
+        referencePriceCentsPerUnit: 500,
+        harvestCostCentsPerUnit: 100,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 0,
+      },
+    }),
+    gddAccrued: 600,
+    stage: 'flowering' as const,
+  });
+
+  test('the seeded flowering day sits inside the crop-specific band', () => {
+    expect(local.tMaxC).toBeGreaterThan(FLOWERING_HEAT_RULES.canola.thresholdC);
+    expect(local.tMaxC).toBeLessThan(HEAT_DOME_TRIGGER_TEMP_C);
+    expect(local.tMaxC).toBeLessThan(FLOWERING_HEAT_RULES.corn.thresholdC);
+    expect(local.tMaxC).toBeLessThan(FLOWERING_HEAT_RULES.sorghum.thresholdC);
+  });
+
+  test('the hot flowering day kills canola but spares corn', () => {
+    const settle = (cropId: string) => {
+      const fields = state.fields.map((candidate, index) =>
+        index === 0
+          ? { ...candidate, cropStand: floweringStand(cropId) }
+          : candidate,
+      );
+      return runTick(
+        { ...state, clock: clockAtTick((day - 1) * 4 + 3), fields },
+        [createAgronomySystem(10)],
+        { seed },
+      ).fields[0]?.cropStand;
+    };
+    const canola = settle('canola');
+    const corn = settle('corn');
+    expect(canola?.deathCause).toBe('heat');
+    expect(corn?.deathCause).toBeUndefined();
+    expect(corn?.stage).toBe('flowering');
+  });
+});
+
+// @lat: [[crops#Crop development]]
+describe('solar-paced live crop development', () => {
+  const standFor = (
+    cropId: string,
+    baseTempC: number,
+    upperTempC: number,
+    gddTarget: number,
+    vernalizationHours?: number,
+  ) =>
+    createCropStand({
+      cropId,
+      baseTempC,
+      upperTempC,
+      gddTarget,
+      plantingDay: 120,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 100,
+      yieldUnit: 'bu/ac',
+      ...(vernalizationHours === undefined
+        ? {}
+        : { vernalizationIncluded: true, vernalizationHours }),
+    });
+
+  test('identical solar inputs replay identically and sunny days outpace cloudy days', () => {
+    const corn = standFor('corn', 10, 30, 100);
+    const solar = { seed: 'solar-seed', solarMj: 20, baselineSolarMj: 15.3 };
+    const first = quarterlyCropGdd(corn, 15, 25, 150, 20, 0, solar);
+    expect(first).toBe(quarterlyCropGdd(corn, 15, 25, 150, 20, 0, solar));
+    expect(first).toBeGreaterThan(
+      quarterlyCropGdd(corn, 15, 25, 150, 20, 0, {
+        ...solar,
+        solarMj: 8,
+      }),
+    );
+  });
+
+  test('solar-only difference moves the flowering day while temperature still governs GDD', () => {
+    const firstFlowerDay = (solarMj: number) => {
+      const stand = standFor('corn', 10, 30, 100);
+      let accrued = 0;
+      for (let day = 121; day <= 200; day += 1) {
+        for (let tick = 0; tick < 4; tick += 1) {
+          accrued += quarterlyCropGdd(stand, 15, 25, day, 20, 0, {
+            seed: 'solar-seed',
+            solarMj,
+          });
+        }
+        if (accrued >= 60) return day;
+      }
+      return Number.POSITIVE_INFINITY;
+    };
+    expect(firstFlowerDay(20)).not.toBe(firstFlowerDay(8));
+
+    const corn = standFor('corn', 10, 30, 100);
+    const solar = { seed: 'solar-seed', solarMj: 20 };
+    expect(quarterlyCropGdd(corn, 18, 28, 150, 20, 0, solar)).toBeGreaterThan(
+      quarterlyCropGdd(corn, 12, 22, 150, 20, 0, solar),
+    );
+  });
+
+  test('catalog response class gates allowCeiling without muting day-neutral solar', () => {
+    const corn = standFor('corn', 10, 30, 100);
+    const wheat = standFor('winter_wheat', 0, 25, 1650, 1000);
+    expect(photoperiodResponseClassForStand(corn)).toBe('day_neutral');
+    expect(photoperiodResponseClassForStand(wheat)).toBe('long_day');
+
+    expect(quarterlyCropGdd(corn, 15, 25, 150, 20)).toBe(
+      quarterlyCropGdd(corn, 15, 25, 20, 20),
+    );
+    expect(
+      quarterlyCropGdd(wheat, 15, 25, 150, 20, 0, {
+        seed: 'solar-seed',
+        solarMj: 20,
+      }),
+    ).toBeGreaterThan(quarterlyCropGdd(wheat, 15, 25, 150, 20));
+  });
+
+  test('isolated weather stream derives a seeded solar value', () => {
+    const sunny = cropSolarForDay('seed-a', 150, 'day_neutral');
+    expect(sunny).toEqual(cropSolarForDay('seed-a', 150, 'day_neutral'));
+    expect(sunny.solarMj).not.toBe(
+      cropSolarForDay('seed-b', 150, 'day_neutral').solarMj,
+    );
+    expect(dailyWeather('seed-a', 150).solarMj).toBeGreaterThan(0);
+  });
+});
+
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(PEST_PROFILES).not.toBeAny();
+expectTypeOf(cropSolarForDay).not.toBeAny();
+expectTypeOf(photoperiodResponseClassForStand).not.toBeAny();
+expectTypeOf(quarterlyCropGdd).not.toBeAny();
 expectTypeOf(ROTATION_INTERVAL_YEARS).not.toBeAny();
 expectTypeOf(activeCompoundDisasters).not.toBeAny();
 expectTypeOf(applyClimateRegime).not.toBeAny();

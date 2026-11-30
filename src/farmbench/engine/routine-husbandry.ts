@@ -6,6 +6,7 @@
  * fields keep legacy herds byte-identical.
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { careTaskClaimedThisTick, recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { ORG_OWNER_ID } from './delegation.ts';
 import { workerAvailable } from './labor.ts';
@@ -19,6 +20,9 @@ declare module './state/herd-state.ts' {
     readonly followUpDueDay?: number;
     readonly withdrawalTicks?: number;
     readonly complicationCostCents?: number;
+  }
+  interface HerdState {
+    readonly procedureSequence?: number;
   }
 }
 
@@ -85,6 +89,15 @@ export const ROUTINE_PROCEDURES = {
     welfareDelta: 1,
     complicationRate: 0.03,
     allowedSpecies: ['beef_cow_calf', 'dairy_cow', 'feedlot', 'sheep'],
+  },
+  pen_cleaning: {
+    id: 'pen_cleaning',
+    label: 'Clean feedlot pen',
+    costCents: 1200,
+    minSkill: 0.3,
+    welfareDelta: 1,
+    complicationRate: 0,
+    allowedSpecies: ['feedlot'],
   },
 } as const;
 
@@ -211,6 +224,12 @@ export function applyRoutineProcedure(
   const index = state.livestock.findIndex((entry) => entry.id === herdId);
   const herd = state.livestock[index];
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
+  if (
+    procedureId === 'pen_cleaning' &&
+    careTaskClaimedThisTick(herd, procedureId, clock)
+  ) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
   if (!procedureAllowsSpecies(procedureId, herd.speciesId)) {
     return { ok: false, code: 'SPECIES_NOT_ALLOWED' };
   }
@@ -224,6 +243,15 @@ export function applyRoutineProcedure(
     return { ok: false, code: 'OPERATOR_NOT_QUALIFIED' };
   }
   const records = herd.procedures ?? [];
+  let highestSequence = herd.procedureSequence ?? 0;
+  for (const record of records) {
+    const match = /-(\d+)$/.exec(record.id);
+    const value = match?.[1] === undefined ? 0 : Number(match[1]);
+    if (Number.isSafeInteger(value) && value > highestSequence) {
+      highestSequence = value;
+    }
+  }
+  const sequence = highestSequence + 1;
   const kept =
     records.length >= MAX_PROCEDURES_PER_HERD
       ? records.slice(records.length - MAX_PROCEDURES_PER_HERD + 1)
@@ -240,7 +268,7 @@ export function applyRoutineProcedure(
     'husbandry.routine',
     clock.day,
     rngPhaseCoordinate(clock.yearIndex, 'night', 'routine', herdId),
-    kept.length + 1,
+    sequence,
   );
   const complication = draw < procedure.complicationRate;
   const complicationCostCents = complication
@@ -254,11 +282,11 @@ export function applyRoutineProcedure(
         clock.ticks,
         withdrawalTicks,
         undefined,
-        `proc-${clock.day}-${procedureId}`,
+        `proc-${clock.yearIndex}-${herdId}-${procedureId}-${sequence}`,
       )
     : undefined;
   const record: HusbandryProcedureRecord = {
-    id: `PROC-${clock.yearIndex}-${clock.day}-${procedureId}`,
+    id: `PROC-${clock.yearIndex}-${herdId}-${procedureId}-${sequence}`,
     procedureId,
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -303,6 +331,7 @@ export function applyRoutineProcedure(
   livestock[index] = {
     ...herd,
     procedures: [...kept, record],
+    procedureSequence: sequence,
     ...(treatment === undefined
       ? {}
       : { treatments: [...(herd.treatments ?? []), treatment] }),
@@ -316,17 +345,17 @@ export function applyRoutineProcedure(
       ),
     ),
   };
-  return {
-    ok: true,
-    complication,
-    state: {
-      ...state,
-      livestock,
-      ledger,
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
+  let next: FarmState = {
+    ...state,
+    livestock,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
     },
   };
+  if (procedureId === 'pen_cleaning') {
+    next = recordCareTask(next, herdId, procedureId, clock);
+  }
+  return { ok: true, complication, state: next };
 }

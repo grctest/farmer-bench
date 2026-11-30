@@ -9,6 +9,7 @@
 import { uniquePrefixedId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
+import type { StrictPolicy } from './field-history.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { economicThresholdPressure } from './pests.ts';
 import type {
@@ -17,6 +18,12 @@ import type {
   WildlifeObservationRecord,
 } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
+
+declare module './state/field-state.ts' {
+  interface WildlifeFieldState {
+    readonly strictDamageGate?: boolean;
+  }
+}
 
 // @lat: [[precision-agronomy#Vertebrate pests]]
 /** Published vertebrate pest profiles with provisional damage and season bands.
@@ -466,10 +473,13 @@ export function wildlifeFieldFactor(
   field: FieldState,
   clock: SimClock,
   seed: string,
+  policy?: StrictPolicy,
 ): number {
   const wildlife = field.wildlife;
   const daysPlanted = daysPlantedFor(field, clock);
   if (wildlife === undefined || daysPlanted < 0) return 1;
+  const requireControl =
+    policy === 'strict' || wildlife.strictDamageGate === true;
   const pressure = wildlifePressure(seed, clock, field);
   let damage = 0;
   for (const id of WILDLIFE_IDS) {
@@ -480,6 +490,7 @@ export function wildlifeFieldFactor(
     const pressureFloor = economicThresholdForSpecies(id);
     if (speciesPressure < pressureFloor) continue;
     const remaining = wildlifeDamageRemainingForSpecies(field, id, clock);
+    if (requireControl && remaining >= 1) continue;
     damage += speciesPressure * profile.damagePerAnimalDay * remaining;
   }
   const capped = Math.min(MAX_WILDLIFE_DAMAGE_SHARE, damage);
@@ -703,6 +714,7 @@ export function recordWildlifeObservation(
   fieldId: string,
   values: Readonly<Record<string, number>>,
   clock: SimClock,
+  policy?: StrictPolicy,
 ):
   | { readonly ok: true; readonly state: FarmState }
   | { readonly ok: false; readonly code: string } {
@@ -740,6 +752,10 @@ export function recordWildlifeObservation(
     wildlife: {
       controls: field.wildlife?.controls ?? [],
       observations: [...observations, record],
+      ...(policy === 'strict' ? { strictDamageGate: true } : {}),
+      ...(field.wildlife?.strictDamageGate === true
+        ? { strictDamageGate: true }
+        : {}),
     },
   };
   return { ok: true, state: { ...state, fields } };

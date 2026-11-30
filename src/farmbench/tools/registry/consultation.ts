@@ -363,3 +363,34 @@ export const consultationToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
 ];
+
+const canonicalConsultationTool = consultationToolEntries.find(
+  (entry) => entry.tool.name === 'manage_consultation',
+)?.tool;
+if (canonicalConsultationTool === undefined) {
+  throw new Error('missing canonical consultation tool');
+}
+
+/**
+ * Provider-visible `request_consultation` alias. It shares the canonical
+ * schema and delegates to the single consultation handler with `action=request`,
+ * so it adds no second dispatcher or ledger path.
+ */
+export const consultationAliasToolEntries: readonly OrderedToolDefinition[] = [
+  {
+    order: 92.61,
+    tool: {
+      ...canonicalConsultationTool,
+      name: 'request_consultation',
+      action: 'request',
+      description:
+        'Alias for manage_consultation with action=request: books the same paid, state-priced specialist consult with a graded brief. No separate dispatcher or ledger effect; status and cancellation remain on manage_consultation.',
+      invoke: (state, args, context) =>
+        canonicalConsultationTool.invoke(
+          state,
+          { ...asRecord(args), action: 'request' },
+          context,
+        ),
+    },
+  },
+];

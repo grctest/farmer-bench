@@ -240,6 +240,7 @@ export interface DigesterState {
   readonly installedDay: number;
   readonly capitalCents: number;
   readonly annualRevenueCents: number;
+  readonly decommissionLiabilityCents?: number;
   readonly lastSettledYearIndex?: number;
 }
 
@@ -398,9 +399,16 @@ export function energyNavDeltaCentsPerAcre(
 export function diversifiedDecommissionLiabilityCents(
   state: FarmState,
 ): number {
-  return collection(state).energySites.reduce(
-    (total, site) => total + site.decommissionLiabilityCents,
-    0,
+  const current = collection(state);
+  return (
+    current.energySites.reduce(
+      (total, site) => total + site.decommissionLiabilityCents,
+      0,
+    ) +
+    current.digesters.reduce(
+      (total, digester) => total + (digester.decommissionLiabilityCents ?? 0),
+      0,
+    )
   );
 }
 
@@ -781,7 +789,7 @@ export function settleEnergyContracts(
     energySeasonSolarMjTotal(ENERGY_SETTLEMENT_DAYS);
   const seasonWindMultiplier = Math.max(
     0,
-    weather.windMultiplier ?? windMultiplier ?? 1,
+    Math.min(2, weather.windMultiplier ?? windMultiplier ?? 1),
   );
   const structureById = new Map(
     state.structures.map((structure) => [structure.id, structure]),
@@ -950,16 +958,42 @@ export function buildDigester(
       },
     };
   }
-  const ledger = postLedgerEntry(state.ledger, clock, 'On-farm digester', [
-    { accountId: 'equipment', direction: 'debit', amountCents: capitalCents },
-    { accountId: 'cash', direction: 'credit', amountCents: capitalCents },
-  ]);
+  const decommissionLiabilityCents = Math.round(
+    capitalCents * DIVERSIFIED_DECOMMISSION_SHARE,
+  );
+  const capitalLedger = postLedgerEntry(
+    state.ledger,
+    clock,
+    'On-farm digester',
+    [
+      { accountId: 'equipment', direction: 'debit', amountCents: capitalCents },
+      { accountId: 'cash', direction: 'credit', amountCents: capitalCents },
+    ],
+  );
+  const ledger = postLedgerEntry(
+    capitalLedger,
+    clock,
+    `Decommission liability: digester ${clock.yearIndex}-1`,
+    [
+      {
+        accountId: 'losses',
+        direction: 'debit',
+        amountCents: decommissionLiabilityCents,
+      },
+      {
+        accountId: 'accounts_payable',
+        direction: 'credit',
+        amountCents: decommissionLiabilityCents,
+      },
+    ],
+  );
   const digester: DigesterState = {
     id: `DIGESTER-${clock.yearIndex}-1`,
     installedYearIndex: clock.yearIndex,
     installedDay: clock.day,
     capitalCents,
     annualRevenueCents: DIGESTER_ANNUAL_REVENUE_CENTS,
+    decommissionLiabilityCents,
   };
   return {
     ok: true,
@@ -992,6 +1026,14 @@ export function buildDigester(
       capitalCents,
       annualRevenueCents: digester.annualRevenueCents,
       navDeltaCents: digesterNavDeltaCents(),
+      decommissionLiabilityCents,
+      decommissionLiabilityTotalCents:
+        decommissionLiabilityCents +
+        current.digesters.reduce(
+          (total, existing) =>
+            total + (existing.decommissionLiabilityCents ?? 0),
+          0,
+        ),
     },
   };
 }
@@ -1051,28 +1093,39 @@ export function settleBiogasRevenue(
       },
     ],
   );
-  const ledger = postLedgerEntry(
+  const costLedger = postLedgerEntry(
     inventoryLedger,
     clock,
-    'Digestate handling cost',
+    'Digestate production cost basis',
     [
       {
         accountId: 'fertilizer',
         direction: 'debit',
-        amountCents: digestateCostCents,
+        amountCents: digestateValueCents,
       },
       {
         accountId: 'cash',
         direction: 'credit',
-        amountCents: digestateCostCents,
+        amountCents: digestateValueCents,
       },
     ],
   );
+  const ledger = postLedgerEntry(costLedger, clock, 'Digestate handling cost', [
+    {
+      accountId: 'fertilizer',
+      direction: 'debit',
+      amountCents: digestateCostCents,
+    },
+    {
+      accountId: 'cash',
+      direction: 'credit',
+      amountCents: digestateCostCents,
+    },
+  ]);
   const digestateLotId = `DIGESTATE-${digester.id}-${clock.yearIndex}`;
   return {
     ok: true,
-    revenueCents:
-      digester.annualRevenueCents + digestateValueCents - digestateCostCents,
+    revenueCents: digester.annualRevenueCents - digestateCostCents,
     data: {
       flatRevenue: BIOGAS_REVENUE_IS_FLAT,
       annualRevenueCents: digester.annualRevenueCents,
@@ -1080,6 +1133,7 @@ export function settleBiogasRevenue(
       digestateKg,
       digestateValueCents,
       digestateCostCents,
+      digestateProductionCostCents: digestateValueCents,
     },
     state: {
       ...state,

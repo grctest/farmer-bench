@@ -4,10 +4,12 @@ import { uniform } from '../../core/rng.ts';
 import {
   type ApiaryPollinationContract,
   apiaryBloomActive,
+  POLLINATION_BOOKING_FEE_SHARE,
   pollinationSensitivity,
   requiredHivesPerAcre,
 } from '../../engine/bees.ts';
 import { calibratedPollinationFeeCentsPerHive } from '../../engine/calibrated-livestock.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { gddForDay, stageForGdd } from '../../engine/phenology.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
@@ -419,6 +421,33 @@ export function manageApiaryContracts(
         data: { hiveCount, availableHives: colonyIds.length },
       };
     }
+    if (
+      (state.apiaryContracts ?? []).some(
+        (prior) => prior.id === offer.offerId && prior.feePosted === true,
+      )
+    ) {
+      return {
+        state,
+        code: 'DUPLICATE_YEAR',
+        data: {
+          offerId: offer.offerId,
+          reason: 'booking fee deposit is already posted',
+        },
+      };
+    }
+    const feeDepositCents = Math.round(
+      offer.feeCentsPerHive * colonyIds.length * POLLINATION_BOOKING_FEE_SHARE,
+    );
+    if (feeDepositCents > 0 && state.finance.cashCents < feeDepositCents) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: {
+          requiredCents: feeDepositCents,
+          enablingTool: 'sell_honey',
+        },
+      };
+    }
     const contract: FieldedContract = {
       id: offer.offerId,
       yearIndex: offer.yearIndex,
@@ -431,6 +460,8 @@ export function manageApiaryContracts(
       status: 'accepted',
       direction: 'rent-out',
       settlementRisk: offer.settlementRisk,
+      feePosted: true,
+      feeDepositCents,
       ...(offer.acres === undefined ? {} : { acres: offer.acres }),
       ...(offer.requiredHives === undefined
         ? {}
@@ -456,9 +487,38 @@ export function manageApiaryContracts(
         seams.push({ colonyId, fieldId: offer.fieldId });
       }
     }
+    const ledger =
+      feeDepositCents > 0
+        ? postLedgerEntry(
+            state.ledger,
+            state.clock,
+            `Apiary pollination booking deposit: ${contract.id}`,
+            [
+              {
+                accountId: 'cash',
+                direction: 'debit',
+                amountCents: feeDepositCents,
+              },
+              {
+                accountId: 'custom_work',
+                direction: 'credit',
+                amountCents: feeDepositCents,
+              },
+            ],
+          )
+        : state.ledger;
     return {
       state: {
         ...state,
+        ...(ledger === state.ledger
+          ? {}
+          : {
+              ledger,
+              finance: {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              },
+            }),
         apiaryContracts: [...(state.apiaryContracts ?? []), contract],
         ...(seams.length === (state.apiarySeams ?? []).length &&
         seams.every((seam, index) => seam === (state.apiarySeams ?? [])[index])
@@ -470,6 +530,8 @@ export function manageApiaryContracts(
         contract,
         apiarySeams: seams,
         settlementDueDay: offer.endDay,
+        feePosted: true,
+        feeDepositCents,
       },
     };
   }

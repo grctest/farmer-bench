@@ -37,6 +37,7 @@ import {
   resetOperatorDailyHoursNight,
   settleWorkerPay,
   updateWorkerDay,
+  workerAvailable,
 } from './labor.ts';
 import {
   advanceLabourComplianceNight,
@@ -87,7 +88,7 @@ import type { TickSystem } from './tick.ts';
 import { advanceProcessingNight } from './value-added-processing.ts';
 import { advanceWaterOpsNight } from './water-operations.ts';
 import { burstActive } from './water-rights.ts';
-import { weatherForRunDay } from './weather.ts';
+import { weatherForStateRead } from './weather.ts';
 import {
   advanceOwnerWellbeing,
   createOwnerInjurySeam,
@@ -98,7 +99,10 @@ import {
   ownerInjuryProbability,
   ownerInjurySeverity,
 } from './wellbeing-system.ts';
-import { advanceWorkWindowNight } from './work-windows.ts';
+import {
+  advanceWorkWindowNight,
+  workWindowGateForOrder,
+} from './work-windows.ts';
 import { advanceWorkerPerformanceNight } from './worker-performance.ts';
 import { dutyHoursForWorkerOnDay } from './workforce.ts';
 
@@ -112,6 +116,18 @@ const QUIT_PROBABILITY = 0.05;
 const PROVISIONAL_WAGE_FLOOR_CENTS = 1_500;
 /** Extra fatigue charged per outstanding night chore at the next Night pass. */
 const NIGHT_WORK_FATIGUE_PER_CHORE = 5;
+
+function nightFatigueAfterRecovery(
+  fatigue: number,
+  exposureCount: number,
+): number {
+  const exposureDebit =
+    exposureCount > 0 ? exposureCount * NIGHT_WORK_FATIGUE_PER_CHORE : 0;
+  return Math.max(
+    0,
+    Math.min(100, fatigue + exposureDebit - NIGHT_FATIGUE_RECOVERY_POINTS),
+  );
+}
 
 /** Published cap on one operator day, as a multiple of the worker's shift. */
 export const DAILY_SHIFT_CAP_MULTIPLIER = 1.5;
@@ -167,6 +183,31 @@ export function dailyLaborCycle(
     cappedHours,
     excessHoursIgnored,
   };
+}
+
+// @lat: [[livestock#Livestock and apiary#Apiary]]
+export const BEE_CHORE_HOURS = {
+  place: 1,
+  feed: 1,
+  water: 0.5,
+  treat: 2,
+  requeen: 1,
+  split: 2,
+  reposition: 2,
+  harvest: 4,
+  extraction: 3,
+  clean_storage: 1,
+} as const;
+
+export type BeeChore = keyof typeof BEE_CHORE_HOURS;
+
+export function beeChoreWorkerAvailable(
+  state: FarmState,
+  chore: BeeChore,
+): boolean {
+  if (state.labour === undefined) return true;
+  const hours = BEE_CHORE_HOURS[chore];
+  return state.labour.workers.some((worker) => workerAvailable(worker, hours));
 }
 
 /** Returns the worker's provisional stress input for job satisfaction. */
@@ -613,8 +654,18 @@ function applyHouseholdNight(
     employed,
   );
   const ownerAvailable = ownerAvailableFromState(state);
+  const incomeSource = household as {
+    readonly offFarmIncomeCents?: number;
+  };
+  const configuredIncome =
+    typeof incomeSource.offFarmIncomeCents === 'number' &&
+    Number.isFinite(incomeSource.offFarmIncomeCents)
+      ? Math.max(0, Math.round(incomeSource.offFarmIncomeCents))
+      : 0;
   const offFarmIncomeCents = ownerOffFarmIncomeCents(
-    prevSeam?.offFarmIncomeCents ?? 0,
+    configuredIncome > 0
+      ? configuredIncome
+      : (prevSeam?.offFarmIncomeCents ?? 0),
     ownerAvailable,
   );
   if (
@@ -624,7 +675,7 @@ function applyHouseholdNight(
     ledger = postLedgerEntry(
       ledger,
       clock,
-      `Off-farm income (household, day ${clock.yearIndex}:${clock.day})`,
+      `Ancillary off-farm income (household, day ${clock.yearIndex}:${clock.day})`,
       [
         {
           accountId: 'cash',
@@ -637,6 +688,7 @@ function applyHouseholdNight(
           amountCents: offFarmIncomeCents,
         },
       ],
+      `household-off-farm-income:${clock.yearIndex}:${clock.day}`,
     );
     financeCashCents = accountBalanceCents(ledger, 'cash');
   }
@@ -810,6 +862,11 @@ export function createLaborSystem(
       const clock = context.completedClock;
       const seed = systemSeed(context);
       const isNight = clock.phase === 'night';
+      const nightWorkGate = isNight
+        ? workWindowGateForOrder(state, 'night_work')
+        : undefined;
+      const nightWorkAllowed =
+        nightWorkGate === undefined || nightWorkGate.code === 'OK';
       // Fatigue couples to real field hours: each active/paused order bound to
       // the operator counts ~2h per phase tick (provisional). `hoursByOperator`
       // is the whole-day view and also carries effective chore hours; pay
@@ -964,18 +1021,13 @@ export function createLaborSystem(
           });
           const { injury: priorInjury, ...rest } = recovered;
           void priorInjury;
-          const exposureDebit =
-            (worker.nightWorkExposure ?? 0) * NIGHT_WORK_FATIGUE_PER_CHORE;
           return {
             ...rest,
             ...(injury === undefined ? {} : { injury }),
             ...(remaining > 0 ? { timeOffDays: remaining } : {}),
-            fatigue: Math.max(
-              0,
-              Math.min(
-                100,
-                worker.fatigue + exposureDebit - NIGHT_FATIGUE_RECOVERY_POINTS,
-              ),
+            fatigue: nightFatigueAfterRecovery(
+              worker.fatigue,
+              nightWorkAllowed ? (worker.nightWorkExposure ?? 0) : 0,
             ),
             morale: Math.min(100, (worker.morale ?? STARTING_MORALE) + 5),
           };
@@ -1042,7 +1094,7 @@ export function createLaborSystem(
             ? cycle.cappedHours
             : accruedHours;
         const nightWeather = isNight
-          ? weatherForRunDay({
+          ? weatherForStateRead({
               seed,
               climate: state.climate,
               yearIndex: clock.yearIndex,
@@ -1127,23 +1179,17 @@ export function createLaborSystem(
         // Night chores are a worker-side hazard: the next Night pass charges
         // extra fatigue once per outstanding exposure and burns one recovery
         // night. Owner capability tools never read this seam.
-        const nightExposure = worker.nightWorkExposure ?? 0;
+        const nightExposure = nightWorkAllowed
+          ? (worker.nightWorkExposure ?? 0)
+          : 0;
         const recoveryDue = isNight && (worker.nightWorkRecoveryDays ?? 0) > 0;
-        const exposureDebit =
-          isNight && nightExposure > 0
-            ? nightExposure * NIGHT_WORK_FATIGUE_PER_CHORE
-            : 0;
-        const nightFatigueDelta =
-          isNight && employed
-            ? exposureDebit - NIGHT_FATIGUE_RECOVERY_POINTS
-            : 0;
         const next: WorkerState = {
           ...workerRest,
-          ...(nightFatigueDelta !== 0
+          ...(isNight && employed
             ? {
-                fatigue: Math.max(
-                  0,
-                  Math.min(100, updated.fatigue + nightFatigueDelta),
+                fatigue: nightFatigueAfterRecovery(
+                  updated.fatigue,
+                  nightExposure,
                 ),
               }
             : {}),

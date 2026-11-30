@@ -78,10 +78,22 @@ export function isAmendmentId(value: string): value is AmendmentId {
   return Object.hasOwn(AMENDMENT_PROFILES, value);
 }
 
+export interface AmendmentPriceCatalog {
+  readonly products: readonly {
+    readonly id: string;
+    readonly base_price: {
+      readonly amount_cents: number;
+      readonly unit: string;
+    };
+  }[];
+}
+
 function catalogAmendmentPriceCentsPerAcre(
   amendmentId: AmendmentId,
+  catalog?: AmendmentPriceCatalog,
 ): number | undefined {
-  return soilAmendmentCatalog.products.find(
+  const rows = catalog?.products ?? soilAmendmentCatalog.products;
+  return rows.find(
     (product) =>
       product.id === amendmentId && product.base_price.unit === 'acre',
   )?.base_price.amount_cents;
@@ -102,6 +114,7 @@ function consumeAmendmentInventory(
   state: FarmState,
   amendmentId: AmendmentId,
   requiredUnits: number,
+  lotId?: string,
 ): {
   readonly inventory: FarmState['inventory'];
   readonly valueCents: number;
@@ -114,6 +127,7 @@ function consumeAmendmentInventory(
     if (
       lot.productId !== amendmentId ||
       lot.unit !== 'acre' ||
+      (lotId !== undefined && lot.id !== lotId) ||
       lot.quantity <= 1e-9 ||
       remaining <= 1e-9
     ) {
@@ -209,6 +223,11 @@ export function applySoilAmendment(
   fieldId: string,
   amendmentId: AmendmentId,
   clock: SimClock,
+  options: {
+    readonly catalog?: AmendmentPriceCatalog;
+    readonly requireInventory?: boolean;
+    readonly inventoryLotId?: string;
+  } = {},
 ): AmendmentResult {
   const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
   const field = state.fields[index];
@@ -217,8 +236,10 @@ export function applySoilAmendment(
     return { ok: false, code: 'OUT_OF_WINDOW' };
   }
   const profile = AMENDMENT_PROFILES[amendmentId];
-  const catalogPriceCentsPerAcre =
-    catalogAmendmentPriceCentsPerAcre(amendmentId);
+  const catalogPriceCentsPerAcre = catalogAmendmentPriceCentsPerAcre(
+    amendmentId,
+    options.catalog,
+  );
   if (profile === undefined || catalogPriceCentsPerAcre === undefined) {
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
@@ -259,9 +280,16 @@ export function applySoilAmendment(
     state,
     amendmentId,
     field.acres,
+    options.inventoryLotId,
   );
   const consumed =
-    consumedLot !== null && consumedLot.valueCents > 0 ? consumedLot : null;
+    consumedLot !== null &&
+    (consumedLot.valueCents > 0 || options.requireInventory === true)
+      ? consumedLot
+      : null;
+  if (options.requireInventory === true && consumed === null) {
+    return { ok: false, code: 'MISSING_INVENTORY' };
+  }
   const costCents =
     (consumed === null ? cashCostCents : consumed.valueCents) +
     overApplicationPenaltyCents;

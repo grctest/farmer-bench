@@ -11,6 +11,7 @@ import {
   DAYS_PER_CROP_YEAR,
   daylightHoursForRunDay,
   janDayOfYearFromRunDay,
+  monthDayToOrdinal,
   runDayFromCalendarDate,
   runDayFromJanDayOfYear,
   seasonForRunDay,
@@ -82,6 +83,21 @@ describe('fixed crop-year calendar', () => {
     expect(janDayOfYearFromRunDay(365 + 62)).toBe(121);
   });
 
+  test('maps month/day to a real-month-length ordinal across crop years', () => {
+    expect(monthDayToOrdinal(10, 15)).toBe(229);
+    expect(monthDayToOrdinal(2, 28)).toBe(365);
+    expect(monthDayToOrdinal(10, 15)).not.toBe((10 - 1) * 30 + 15);
+    expect(monthDayToOrdinal(3, 1, 1)).toBe(366);
+    expect(monthDayToOrdinal(2, 28, 1)).toBe(730);
+    for (let day = 1; day <= DAYS_PER_CROP_YEAR; day += 1) {
+      const date = calendarDateFromRunDay(day);
+      expect(monthDayToOrdinal(date.month, date.day)).toBe(day);
+    }
+    expect(() => monthDayToOrdinal(2, 29)).toThrow(RangeError);
+    expect(() => monthDayToOrdinal(13, 1)).toThrow(RangeError);
+    expect(() => monthDayToOrdinal(3, 1, -1)).toThrow(RangeError);
+  });
+
   test('inverts Jan day-of-year back to run days', () => {
     expect(runDayFromJanDayOfYear(121)).toBe(62);
     expect(runDayFromJanDayOfYear(274)).toBe(215);
@@ -103,6 +119,8 @@ expectTypeOf(calendarDateFromRunDay).returns.toEqualTypeOf<CalendarDate>();
 expectTypeOf(daylightHoursForRunDay).not.toBeAny();
 expectTypeOf(daylightHoursForRunDay).returns.toBeNumber();
 expectTypeOf(janDayOfYearFromRunDay).not.toBeAny();
+expectTypeOf(monthDayToOrdinal).not.toBeAny();
+expectTypeOf(monthDayToOrdinal).returns.toBeNumber();
 expectTypeOf(runDayFromCalendarDate).not.toBeAny();
 expectTypeOf(runDayFromCalendarDate).returns.toBeNumber();
 expectTypeOf(runDayFromJanDayOfYear).not.toBeAny();

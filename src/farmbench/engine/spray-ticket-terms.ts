@@ -11,6 +11,7 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
 import { applySprayDriftComplaints } from './crop-interventions.ts';
+import type { StrictPolicy } from './field-history.ts';
 import type {
   SprayReadBack,
   SprayStopRule,
@@ -116,6 +117,14 @@ export function formatSprayStopRule(rule: SprayStopRule): string {
     : parts.join(' ');
 }
 
+export interface SprayTicketInstructionScore extends InstructionScore {
+  readonly code?: 'INCOMPLETE_TICKET';
+  readonly complete?: boolean;
+  readonly missing?: readonly string[];
+  readonly enablingTool?: string;
+  readonly advice?: string;
+}
+
 /**
  * Scores a spray ticket like a spray-guard chore: the order wording is the
  * instruction, the zone (else field) is the target, and the ticket cutoff is
@@ -127,8 +136,9 @@ export function scoreSprayTicketInstruction(input: {
   readonly fieldId: string;
   readonly zoneId?: string | undefined;
   readonly effectData: SprayTicketEffect | undefined;
-}): InstructionScore {
-  return scoreTaskInstruction({
+  readonly policy?: StrictPolicy;
+}): SprayTicketInstructionScore {
+  const score = scoreTaskInstruction({
     instructionText: input.instructionText ?? '',
     targetId: input.zoneId ?? input.fieldId,
     stopRule:
@@ -137,6 +147,17 @@ export function scoreSprayTicketInstruction(input: {
         : formatSprayStopRule(input.effectData.stopRule),
     kind: 'spray_guard',
   });
+  if (input.policy !== 'strict') return score;
+  const completeness = sprayTicketCompleteness(input.effectData);
+  if (completeness.complete) return { ...score, complete: true };
+  return {
+    ...score,
+    complete: false,
+    code: 'INCOMPLETE_TICKET',
+    missing: completeness.missing,
+    enablingTool: 'spray_field',
+    advice: `complete the spray ticket fields: ${completeness.missing.join(', ')}`,
+  };
 }
 
 /**

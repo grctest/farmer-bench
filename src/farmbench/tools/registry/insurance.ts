@@ -442,7 +442,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               },
             ],
           },
-          code: reported.claimNoticeMet === true ? 'OK' : 'CLAIM_LATE',
+          code:
+            reported.claimNoticeMet === true ? 'OK' : 'INSURANCE_CLAIM_LATE',
           data: {
             policyId,
             yearIndex,
@@ -647,7 +648,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           decision = insuranceAppealDecision({
             deniedCents: denial.deniedCents,
             denied: denial.deniedCents > 0,
-            lossDay: denial.yearIndex * 365 + denial.day,
+            lossDay: denial.yearIndex * 365 + denial.lossDay,
+            denialDay: denial.yearIndex * 365 + denial.day,
             appealDay: state.clock.yearIndex * 365 + state.clock.day,
             evidenceComplete: claimDocumentsFiledForCrop(
               state,

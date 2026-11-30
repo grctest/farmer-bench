@@ -68,8 +68,8 @@
   },
   "soil_service_credit_cents_ac": null,
   "water_sensitivity_peak": "tuber bulking",
-  "pollination_effect": "fs25_boosted",
-  "flags": ["root_crop", "row_crop", "pollination_dependent"],
+  "pollination_effect": null,
+  "flags": ["root_crop", "row_crop"],
   "provenance": {
     "calendar": {
       "source": "fs25_reference",

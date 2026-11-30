@@ -39,7 +39,11 @@ export {
   STRUCTURE_FAILED_CONDITION_PCT,
 };
 
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  FLOWER_COOLER_OPERATING_MEMO_PREFIX,
+  postLedgerEntry,
+} from './ledger.ts';
 import {
   applyStructureConditionWrite,
   assetFullConditionValueCents,
@@ -273,6 +277,9 @@ export const FLOWER_COOLER_BUILD_SPEC = {
 export const COOLER_FULL_CODE = 'COOLER_FULL';
 export const COOLING_REQUIRED_CODE = 'COOLING_REQUIRED';
 
+export const FLOWER_COOLER_BASE_ENERGY_CENTS_PER_DAY = 900;
+export const FLOWER_COOLER_BASE_HANDLING_CENTS_PER_DAY = 200;
+
 export function flowerCoolerStructures(
   state: FarmState,
 ): readonly StructureState[] {
@@ -333,7 +340,7 @@ export function flowerCoolingGate(
       code: COOLING_REQUIRED_CODE,
       data: {
         reason: 'no flower cooler is available',
-        enablingTool: 'build_structure',
+        enablingTool: 'hold_flowers',
       },
     };
   }
@@ -351,10 +358,7 @@ export function flowerCoolingGate(
       data: {
         reason: 'flower cooler is not serviceable',
         structureId: structure.id,
-        enablingTool:
-          asset === undefined
-            ? 'build_structure'
-            : 'repair_infrastructure_asset',
+        enablingTool: 'hold_flowers',
       },
     };
   }
@@ -499,6 +503,91 @@ export function buildFlowerCoolerStructure(
         infrastructureAssetId: assetId,
       },
     ],
+  };
+}
+
+export function flowerCoolerOperatingCostCents(structure: StructureState): {
+  readonly energyCents: number;
+  readonly handlingCents: number;
+  readonly totalCents: number;
+} {
+  const temperatureC =
+    structure.holdingTempC ?? FLOWER_COOLER_BUILD_SPEC.holdingTempC;
+  const relativeHumidityPct =
+    structure.holdingRhPct ?? FLOWER_COOLER_BUILD_SPEC.holdingRhPct;
+  const temperatureLoad = Math.min(
+    3,
+    Math.max(0.5, 1 + (10 - temperatureC) * 0.1),
+  );
+  const humidityLoad = Math.min(
+    2,
+    Math.max(0.5, 1 + (relativeHumidityPct - 80) / 100),
+  );
+  const energyCents = Math.max(
+    1,
+    Math.round(FLOWER_COOLER_BASE_ENERGY_CENTS_PER_DAY * temperatureLoad),
+  );
+  const handlingCents = Math.max(
+    1,
+    Math.round(FLOWER_COOLER_BASE_HANDLING_CENTS_PER_DAY * humidityLoad),
+  );
+  return {
+    energyCents,
+    handlingCents,
+    totalCents: energyCents + handlingCents,
+  };
+}
+
+function flowerCoolerOperatingOnceKey(
+  structureId: string,
+  clock: SimClock,
+): string {
+  return `flower-cooler-operating:${structureId}:${clock.yearIndex}:${clock.day}`;
+}
+
+export function postFlowerCoolerOperatingCost(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  let ledger = state.ledger;
+  for (const structure of flowerCoolerStructures(state)) {
+    const onceKey = flowerCoolerOperatingOnceKey(structure.id, clock);
+    if (ledger.postings.some((posting) => posting.onceKey === onceKey)) {
+      continue;
+    }
+    const cost = flowerCoolerOperatingCostCents(structure);
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      `${FLOWER_COOLER_OPERATING_MEMO_PREFIX}${structure.id} energy/handling ${clock.yearIndex}/${clock.day}`,
+      [
+        {
+          accountId: 'utilities',
+          direction: 'debit',
+          amountCents: cost.energyCents,
+        },
+        {
+          accountId: 'storage',
+          direction: 'debit',
+          amountCents: cost.handlingCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: cost.totalCents,
+        },
+      ],
+      onceKey,
+    );
+  }
+  if (ledger === state.ledger) return state;
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
   };
 }
 
@@ -954,6 +1043,12 @@ export function structureProvidesService(structure: {
 /** Spoilage multiplier added per failed grain bin or silo. */
 export const FAILED_BIN_SPOILAGE_STEP = 0.25;
 
+export function flowerCoolerSpoilageFactor(structure: StructureState): number {
+  return structure.condition <= STRUCTURE_FAILED_CONDITION_PCT
+    ? Math.min(2, 1 + FAILED_BIN_SPOILAGE_STEP)
+    : 1;
+}
+
 /**
  * Extra spoilage from failed storage assets, capped at 2x. Purpose: Night
  * shrink prices the bin a lot actually occupies; pass a structure id to scope
@@ -967,6 +1062,13 @@ export function failedStorageSpoilageFactor(
 ): number {
   if (structureId !== undefined) {
     const structure = state.structures.find((item) => item.id === structureId);
+    if (
+      structure !== undefined &&
+      structure.capacityUnit === FLOWER_SALE_UNIT &&
+      (structure.bunchCapacity ?? 0) > 0
+    ) {
+      return flowerCoolerSpoilageFactor(structure);
+    }
     const assetId = structure?.infrastructureAssetId ?? structureId;
     const asset = (state.extendedSystems?.infrastructure?.assets ?? []).find(
       (candidate) => candidate.id === assetId,

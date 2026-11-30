@@ -1,0 +1,19 @@
+# Gate 3 — Progressive and bounded (honey bees)
+
+Mite growth, starvation, queenless decline and winter loss worsen under explicit clamps and integer settlement.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | Repeatedly skipping `manage_bees action=feed/treat/requeen` across `end_day` calls drives decay; dose and requeen actions are one-time stamped and charged. | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesFeed`, `#manageBeesTreat`, `#manageBeesRequeue` |
+| Registration/availability predicate | `mite_treatment_days = 42`, `mite_post_treatment_withdrawal_days = 14`, `annual_queen_failure_probability = 0.175`, `requeening_recovery_days = 25` and `SPLIT_MIN_HEALTH_PCT = 50` are catalog/engine constants, not caller-settable. | `src/farmbench/catalog/data/apiary/apiary.json`; `src/farmbench/engine/apiary-gates.ts#SPLIT_MIN_HEALTH_PCT`, `#FORAGE_DEARTH_GRACE_TICKS` |
+| Handler | `updateColony` clamps `miteLevel` to `min(1, ...)`, health to `[0,100]`, population to ≥0 via `Math.round`; `settleApiaryWinterAndStorage` clears deficit/starvation ticks only at the published autumn/spring assessments. | `src/farmbench/engine/bees.ts#updateColony`; `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage` |
+| Engine mutation | Mite damage applies only above `MITE_HEALTH_DEBIT_THRESHOLD = 0.5` (0.5 health/tick) and recovers +1 at or below; dearth debits `FORAGE_DEARTH_HEALTH_PER_TICK = 0.25` after 28 grace ticks; queenless loss is `queenless_population_loss_per_week = 0.075` converted per tick. | `src/farmbench/engine/bees-mite-constants.ts#MITE_HEALTH_DEBIT_THRESHOLD`; `src/farmbench/engine/bees.ts#MITE_HEALTH_DEBIT_PER_TICK`, `#updateColony`; `src/farmbench/engine/apiary-gates.ts#FORAGE_DEARTH_HEALTH_PER_TICK`, `#FORAGE_DEARTH_GRACE_TICKS` |
+| Scheduler/Night caller | `createApiarySystem.run` performs the daily update; `settleApiaryWinterAndStorage` runs at day 365 and the nectar-season start; `advanceHoneyStorage` updates moisture/purity/temperature. | `src/farmbench/engine/bees.ts#createApiarySystem`; `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`; `src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage` |
+| Persisted state | `ColonyState`, `forageDearthTicks`, `starvationTicks`, `feedDeficitKg`, `honeyMoisturePct`, `smokeTaintPct`, `storedGrade`, `beeFeedTicksRemaining`, contract history. | `src/farmbench/engine/bees.ts#ColonyState`, `#ApiaryState`; `src/farmbench/engine/apiary-quality.ts#HoneyQuality` |
+| Observation/alert | `get_apiary_quality` publishes `winterRisk`, `beeFeedTicksRemaining`, `miteDynamics.treatmentWindowOpen`, `forageDearthTicks`, `honeyWithdrawalActive`, `storedGrade` and `storageLossPct`. | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`; `src/farmbench/engine/bees.ts#deriveWinterRisk`, `#apiaryAlerts` |
+| Recovery action | Feed, treat before the damage threshold, requeen, split and reposition are bounded and charged; `deriveSplitReady` gates on health/population/syrup/withdrawal. | `src/farmbench/engine/bees.ts#deriveSplitReady`; `src/farmbench/engine/apiary-gates.ts#splitGate` |
+| Buyer/disposal gate | `honeyGrade` steps A/B/C/processing from persisted quality; `HONEY_GRADE_FACTORS` prices C at 0.72 and processing at 0.4 in NAV. | `src/farmbench/engine/apiary-quality.ts#honeyGrade`; `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` |
+| Ledger/NAV settlement | Feed/treatment expenses and honey sales post via `postLedgerEntry`; `computeNav` applies the grade factor once; `resolveHoneyOversupply` discounts bumper honey. | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`; `src/farmbench/engine/bees.ts#resolveHoneyOversupply`, `#HONEY_OVERSUPPLY_DISCOUNT_SHARE` |
+
+Verdict: Fully functional
+Evidence class: source-verified

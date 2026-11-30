@@ -71,7 +71,7 @@ export const ADVICE_SALE_PRICE_CAP_BPS = 100;
 export interface PriceSignal {
   readonly id: string;
   readonly sourceId: string;
-  readonly topic: AdviceTopic;
+  readonly topic: string;
   readonly signalRef: string;
   readonly observation: AdviceObservation;
   readonly observedAt: InfoDate;
@@ -86,13 +86,23 @@ export interface PriceSignal {
   readonly subjectId?: string;
   /** Optional state-derived standing band for reputation topics. */
   readonly standingBand?: string;
+  /** Read-side freshness clock, carried from the purchase-day advice read. */
+  readonly expiresAt?: InfoDate;
+  /** Decision-side freshness clock; distinct from the read-side `expiresAt`. */
+  readonly signalExpiry?: InfoDate;
+  /** Server-owned cap in basis points; never taken from a caller. */
+  readonly capBps?: number;
+  /** Published accuracy of the source that delivered the signal. */
+  readonly accuracy?: number;
+  /** Buying advice never changes buyer or counterparty standing. */
+  readonly standingEffect?: 'none';
 }
 
 /** A paid read staged for delivery on a future due day. */
 export interface PendingAdviceRequest {
   readonly id: string;
   readonly sourceId: string;
-  readonly topic: AdviceTopic;
+  readonly topic: string;
   readonly requestedAt: InfoDate;
   readonly dueAt: InfoDate;
   readonly expiresYearIndex: number;
@@ -103,6 +113,11 @@ export interface PendingAdviceRequest {
   readonly noise: number;
   readonly fidelity: number;
   readonly signalRef: string;
+  /** Read-side freshness clock carried from the purchase-day read. */
+  readonly readExpiresAt?: InfoDate;
+  /** Pre-grounded truth for topics without a market-truth lookup. */
+  readonly groundedValue?: number;
+  readonly subjectId?: string;
 }
 
 /** Optional analyst-signal fields merged onto `extendedSystems.infoNetwork`. */
@@ -110,6 +125,7 @@ export interface MarketAdviceExtension {
   readonly lastPriceSignal?: PriceSignal;
   readonly deliveredSignals?: Readonly<Record<string, PriceSignal>>;
   readonly pendingAdviceRequests?: readonly PendingAdviceRequest[];
+  readonly weatherSignalRequests?: readonly PendingAdviceRequest[];
   readonly adviceRequestKeys?: readonly string[];
   readonly adviceOwnerHoursToday?: number;
   readonly lastAdviceYearIndex?: number;
@@ -127,7 +143,7 @@ export type AdviceSignalResolution =
 /** Stable id for one paid request. */
 export function adviceRequestId(
   sourceId: string,
-  topic: AdviceTopic,
+  topic: string,
   current: InfoDate,
 ): string {
   return `advice:${sourceId}:${topic}:${current.yearIndex}:${current.day}`;
@@ -136,7 +152,7 @@ export function adviceRequestId(
 /** Idempotency key for one source/topic/day, independent of call id. */
 export function adviceRequestKey(
   sourceId: string,
-  topic: AdviceTopic,
+  topic: string,
   current: InfoDate,
 ): string {
   return `${current.yearIndex}:${current.day}:${sourceId}:${topic}`;
@@ -212,7 +228,7 @@ export function adviceSignalFresh(
  */
 export function adviceTopicTruth(
   state: FarmState,
-  topic: AdviceTopic,
+  topic: string,
 ): {
   readonly truth: number;
   readonly subjectId?: string;
@@ -287,12 +303,15 @@ export function adviceTopicTruth(
 export function makePendingAdviceRequest(input: {
   readonly state: FarmState;
   readonly sourceId: string;
-  readonly topic: AdviceTopic;
+  readonly topic: string;
   readonly noise: number;
   readonly fidelity: number;
   readonly costCents: number;
   readonly lagDays: number;
   readonly current: InfoDate;
+  readonly readExpiresAt?: InfoDate;
+  readonly groundedValue?: number;
+  readonly subjectId?: string;
 }): PendingAdviceRequest {
   const { current, lagDays } = input;
   const dueAt = addInfoDays(current, lagDays);
@@ -311,6 +330,13 @@ export function makePendingAdviceRequest(input: {
     noise: input.noise,
     fidelity: input.fidelity,
     signalRef: `signal:${id}`,
+    ...(input.readExpiresAt === undefined
+      ? {}
+      : { readExpiresAt: input.readExpiresAt }),
+    ...(input.groundedValue === undefined
+      ? {}
+      : { groundedValue: input.groundedValue }),
+    ...(input.subjectId === undefined ? {} : { subjectId: input.subjectId }),
   };
 }
 
@@ -320,7 +346,9 @@ export function advanceAdviceNight(
   clock: SimClock,
 ): FarmState {
   const info = state.extendedSystems?.infoNetwork;
-  const pending = info?.pendingAdviceRequests ?? [];
+  const marketPending = info?.pendingAdviceRequests ?? [];
+  const weatherPending = info?.weatherSignalRequests ?? [];
+  const pending = [...marketPending, ...weatherPending];
   if (pending.length === 0) return state;
   const current = { yearIndex: clock.yearIndex, day: clock.day };
   const due = pending.filter(
@@ -330,7 +358,15 @@ export function advanceAdviceNight(
   let latest: PriceSignal | undefined;
   const dueSignals: PriceSignal[] = [];
   for (const request of due) {
-    const grounded = adviceTopicTruth(state, request.topic);
+    const grounded =
+      request.groundedValue === undefined
+        ? adviceTopicTruth(state, request.topic)
+        : {
+            truth: request.groundedValue,
+            ...(request.subjectId === undefined
+              ? {}
+              : { subjectId: request.subjectId }),
+          };
     const observation = adviceObservation(
       request.sourceId,
       grounded.truth,
@@ -349,6 +385,16 @@ export function advanceAdviceNight(
       expiresDay: request.expiresDay,
       costCents: request.costCents,
       ownerHours: request.ownerHours,
+      expiresAt:
+        request.readExpiresAt ??
+        addInfoDays(request.dueAt, ADVICE_SIGNAL_FRESHNESS_DAYS),
+      signalExpiry: {
+        yearIndex: request.expiresYearIndex,
+        day: request.expiresDay,
+      },
+      capBps: ADVICE_SALE_PRICE_CAP_BPS,
+      accuracy: observation.accuracy,
+      standingEffect: 'none',
       ...(grounded.subjectId === undefined
         ? {}
         : { subjectId: grounded.subjectId }),
@@ -358,13 +404,18 @@ export function advanceAdviceNight(
     };
     dueSignals.push(signal);
     if (
-      latest === undefined ||
-      compareInfoDates(signal.dueAt, latest.dueAt) > 0
+      isAdviceTopic(request.topic) &&
+      (latest === undefined || compareInfoDates(signal.dueAt, latest.dueAt) > 0)
     ) {
       latest = signal;
     }
   }
-  const deliveredIds = new Set(due.map((request) => request.id));
+  const deliveredMarketIds = new Set(
+    due.filter((request) => isAdviceTopic(request.topic)).map((r) => r.id),
+  );
+  const deliveredWeatherIds = new Set(
+    due.filter((request) => !isAdviceTopic(request.topic)).map((r) => r.id),
+  );
   const deliveredSignals: Record<string, PriceSignal> = {
     ...(info?.deliveredSignals ?? {}),
   };
@@ -386,9 +437,16 @@ export function advanceAdviceNight(
       infoNetwork: {
         ...info,
         rumours: info?.rumours ?? 0,
-        pendingAdviceRequests: pending.filter(
-          (request) => !deliveredIds.has(request.id),
+        pendingAdviceRequests: marketPending.filter(
+          (request) => !deliveredMarketIds.has(request.id),
         ),
+        ...(weatherPending.length === 0
+          ? {}
+          : {
+              weatherSignalRequests: weatherPending.filter(
+                (request) => !deliveredWeatherIds.has(request.id),
+              ),
+            }),
         deliveredSignals: boundedSignals,
         ...(latest === undefined ? {} : { lastPriceSignal: latest }),
       },
@@ -439,19 +497,169 @@ export function adviceSalePriceMultiplier(
   signal: PriceSignal,
   enginePriceCentsPerUnit: number,
 ): number {
+  if (signal.topic !== 'price') return 1;
+  return adviceBoundedMultiplier(
+    signal.observation.value,
+    enginePriceCentsPerUnit,
+    signal.capBps,
+  );
+}
+
+function adviceBoundedMultiplier(
+  value: number,
+  enginePriceCentsPerUnit: number,
+  publishedCapBps: number | undefined,
+): number {
   if (
-    signal.topic !== 'price' ||
     !Number.isFinite(enginePriceCentsPerUnit) ||
-    enginePriceCentsPerUnit <= 0
+    enginePriceCentsPerUnit <= 0 ||
+    !Number.isFinite(value) ||
+    value <= 0
   ) {
     return 1;
   }
-  const value = signal.observation.value;
-  if (!Number.isFinite(value) || value <= 0) return 1;
-  const cap = ADVICE_SALE_PRICE_CAP_BPS / 10_000;
+  const callerCap = publishedCapBps ?? ADVICE_SALE_PRICE_CAP_BPS;
+  const cap =
+    Math.min(
+      ADVICE_SALE_PRICE_CAP_BPS,
+      Number.isFinite(callerCap) ? Math.max(0, callerCap) : 0,
+    ) / 10_000;
   const drift = (value - enginePriceCentsPerUnit) / enginePriceCentsPerUnit;
   const bounded = Math.max(-cap, Math.min(cap, drift));
   return Math.round((1 + bounded) * 10_000) / 10_000;
+}
+
+/** Outcome of consuming a delivered basis/HTA signal at a contract rail. */
+export type AdviceContractDecision =
+  | {
+      readonly ok: true;
+      readonly signalRef: string;
+      readonly topic: 'basis' | 'hta';
+      readonly signal: PriceSignal;
+      readonly standingEffect: 'none';
+      readonly capBps: number;
+      readonly accuracy: number;
+      readonly expiresAt: InfoDate;
+      readonly signalExpiry: InfoDate;
+      readonly appliedValue: number;
+      readonly memo: string;
+    }
+  | {
+      readonly ok: false;
+      readonly signalRef: string;
+      readonly code:
+        | 'UNKNOWN_ID'
+        | 'STALE_ADVICE'
+        | 'WRONG_TOPIC'
+        | 'INVALID_VALUE';
+      readonly reason: string;
+      readonly standingEffect: 'none';
+      readonly capBps: number;
+    };
+
+function adviceContractDecision(
+  state: FarmState,
+  signalRef: string,
+  current: InfoDate,
+  topic: 'basis' | 'hta',
+  enginePriceCentsPerUnit: number,
+): AdviceContractDecision {
+  const resolution = adviceSaleDecision(state, signalRef, current);
+  if (!resolution.ok) {
+    return {
+      ok: false,
+      signalRef,
+      code: resolution.code,
+      reason: resolution.reason,
+      standingEffect: 'none',
+      capBps: ADVICE_SALE_PRICE_CAP_BPS,
+    };
+  }
+  const signal = resolution.signal;
+  if (signal.topic !== topic) {
+    return {
+      ok: false,
+      signalRef,
+      code: 'WRONG_TOPIC',
+      reason: `expected a ${topic} signal`,
+      standingEffect: 'none',
+      capBps: ADVICE_SALE_PRICE_CAP_BPS,
+    };
+  }
+  const value = signal.observation.value;
+  const appliedValue =
+    topic === 'basis'
+      ? Math.round(
+          Math.max(
+            -FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu,
+            Math.min(
+              FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu,
+              Number.isFinite(value) ? value : 0,
+            ),
+          ) * (signal.accuracy ?? 1),
+        )
+      : Math.round(
+          enginePriceCentsPerUnit *
+            adviceBoundedMultiplier(
+              value,
+              enginePriceCentsPerUnit,
+              signal.capBps,
+            ),
+        );
+  if (!Number.isFinite(appliedValue)) {
+    return {
+      ok: false,
+      signalRef,
+      code: 'INVALID_VALUE',
+      reason: 'signal cannot price this contract rail',
+      standingEffect: 'none',
+      capBps: ADVICE_SALE_PRICE_CAP_BPS,
+    };
+  }
+  return {
+    ok: true,
+    signalRef,
+    topic,
+    signal,
+    standingEffect: 'none',
+    capBps: ADVICE_SALE_PRICE_CAP_BPS,
+    accuracy: signal.accuracy ?? signal.observation.accuracy,
+    expiresAt: signal.expiresAt ?? {
+      yearIndex: signal.expiresYearIndex,
+      day: signal.expiresDay,
+    },
+    signalExpiry: signal.signalExpiry ?? {
+      yearIndex: signal.expiresYearIndex,
+      day: signal.expiresDay,
+    },
+    appliedValue,
+    memo: ` signal=${signalRef} topic=${topic} applied=${appliedValue}`,
+  };
+}
+
+/** Bounded, state-derived basis-lock decision for a delivered basis signal. */
+export function adviceBasisLockDecision(
+  state: FarmState,
+  signalRef: string,
+  current: InfoDate,
+): AdviceContractDecision {
+  return adviceContractDecision(state, signalRef, current, 'basis', 0);
+}
+
+/** Bounded HTA lock decision for a delivered HTA signal and engine quote. */
+export function adviceHtaDecision(
+  state: FarmState,
+  signalRef: string,
+  current: InfoDate,
+  enginePriceCentsPerUnit: number,
+): AdviceContractDecision {
+  return adviceContractDecision(
+    state,
+    signalRef,
+    current,
+    'hta',
+    enginePriceCentsPerUnit,
+  );
 }
 
 /** Observation view of the delivered signal: null until it is actually stored. */
@@ -461,15 +669,23 @@ export function adviceSignalView(state: FarmState): {
   readonly accuracy: number;
   readonly bias: number;
   readonly conflictOfInterest: boolean;
-  readonly topic: AdviceTopic;
+  readonly topic: string;
   readonly value: number;
   readonly errorBand: number;
   readonly observedDay: number;
   readonly expiresDay: number;
+  readonly expiresAt: InfoDate;
+  readonly signalExpiry: InfoDate;
+  readonly capBps: number;
+  readonly standingEffect: 'none';
   readonly signalRef: string;
 } | null {
   const signal = state.extendedSystems?.infoNetwork?.lastPriceSignal;
   if (signal === undefined) return null;
+  const expiry = {
+    yearIndex: signal.expiresYearIndex,
+    day: signal.expiresDay,
+  };
   return {
     sourceId: signal.sourceId,
     kind: signal.observation.kind,
@@ -481,6 +697,13 @@ export function adviceSignalView(state: FarmState): {
     errorBand: signal.observation.errorBand,
     observedDay: signal.observedAt.day,
     expiresDay: signal.expiresDay,
+    expiresAt: signal.expiresAt ?? expiry,
+    signalExpiry: signal.signalExpiry ?? expiry,
+    capBps: Math.min(
+      ADVICE_SALE_PRICE_CAP_BPS,
+      Math.max(0, signal.capBps ?? ADVICE_SALE_PRICE_CAP_BPS),
+    ),
+    standingEffect: 'none',
     signalRef: signal.signalRef,
   };
 }

@@ -35,6 +35,11 @@ import {
   requiredHivesPerAcre,
 } from './bees.ts';
 import { activeBeneficialReleaseView } from './beneficials.ts';
+import {
+  crpPaymentDay,
+  FSA_DEADLINE_BASIS_DAY,
+  fsaAuthoritativeDeadlineDay,
+} from './calibrated-finance.ts';
 import { clockAtTick, type Phase } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
@@ -85,6 +90,7 @@ import {
   welfarePremiumMultiplier,
 } from './livestock-welfare.ts';
 import { GROUNDED_CONDITION, machineServiceOverdue } from './machinery.ts';
+import { adviceSignalFresh } from './market-advice.ts';
 import {
   decodeNonCropPolicy,
   nonCropLapsedYear,
@@ -122,7 +128,6 @@ import {
 import { layerProductionFactor, poultryFlockObservation } from './poultry.ts';
 import {
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
-  FSA_ENROLMENT_DEADLINE_DAY,
   FSA_PAYMENT_DAY,
   PROGRAM_DOC_FILED_PREFIX,
 } from './programs.ts';
@@ -155,8 +160,6 @@ import { lodgingPercentFromWeather } from './yield.ts';
 
 /** Horizon (days) used when surfacing named deadlines in observations. */
 export const NAMED_DEADLINE_HORIZON_DAYS = 60;
-
-const CRP_RENTAL_DAY = 200;
 
 const waterCatalog = parseWaterCatalog(rawWaterCatalog);
 
@@ -778,7 +781,7 @@ export function namedDeadlines(
   );
   const apps = state.programsState?.applications ?? [];
   const [enrolDay, acreDay, payDay] = [
-    FSA_ENROLMENT_DEADLINE_DAY,
+    fsaAuthoritativeDeadlineDay(),
     FSA_ACREAGE_REPORT_DEADLINE_DAY,
     FSA_PAYMENT_DAY,
   ];
@@ -792,6 +795,12 @@ export function namedDeadlines(
   if (apps.some((entry) => entry.startsWith('arc_plc:'))) {
     dayDeadline('fsa:election', 'fsa_election', enrolDay, 'apply_grant');
     dayDeadline(
+      'fsa:election_basis',
+      'fsa_election_basis',
+      FSA_DEADLINE_BASIS_DAY,
+      'apply_grant',
+    );
+    dayDeadline(
       'fsa:acreage_report',
       'fsa_acreage_report',
       acreDay,
@@ -800,7 +809,7 @@ export function namedDeadlines(
     dayDeadline('fsa:payment', 'fsa_payment', payDay, 'get_fsa_payment');
   }
   if (apps.some((entry) => entry.startsWith('crp:'))) {
-    dayDeadline('crp:rental', 'crp_rental', CRP_RENTAL_DAY, 'enroll_crp');
+    dayDeadline('crp:rental', 'crp_rental', crpPaymentDay(), 'enroll_crp');
   }
   if (
     apps.some(
@@ -924,7 +933,7 @@ export function perennialPaybackAlerts(state: FarmState): AlertObservation[] {
       message: `Perennial block on ${field.id} cannot repay within the 365-day horizon: ${yearsToBearing} year(s) to bearing, realizable ${realizableCents}c against ${establishmentCents}c establishment cost`,
     });
   }
-  return alerts.map((alert) => noticeEnablingTool(alert));
+  return alerts.map((alert) => finalizeAlert(noticeEnablingTool(alert)));
 }
 
 // @lat: [[environmental-systems#Environmental readiness integration]]
@@ -1287,7 +1296,7 @@ export function environmentalReadinessAlerts(
       });
     }
   }
-  return alerts;
+  return alerts.map(finalizeAlert);
 }
 
 /** Enterprise alerts derived only from live domain state, never hidden truth. */
@@ -1320,6 +1329,7 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
       kind: 'event',
       severity: 'high',
       message: `active domain ${capability.domain} is not configured: ${capability.note}`,
+      enablingTool: 'get_action_capacity',
     });
   }
   for (const herd of state.livestock) {
@@ -1343,6 +1353,7 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
           kind: 'finance',
           severity: 'high',
           message: dump.message,
+          enablingTool: 'manage_dairy',
         });
       }
       if (herd.lactationDay !== undefined && shouldDryOff(herd.lactationDay)) {
@@ -1351,6 +1362,7 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
           kind: 'event',
           severity: 'medium',
           message: `${herd.id} is due for dry-off at ${herd.lactationDay} days in milk; call manage_livestock to dry off`,
+          enablingTool: 'manage_livestock',
         });
       }
     }
@@ -1365,6 +1377,7 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
           kind: 'event',
           severity: daysRemaining <= 0 ? 'high' : 'medium',
           message: `${herd.id} is ${daysRemaining} day(s) from calving; check colostrum and housing`,
+          enablingTool: 'get_herd_status',
         });
       }
     }
@@ -1377,6 +1390,7 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
         kind: 'event',
         severity: 'high',
         message: `${herd.id} has active disease or critical health; call get_herd_status and treat to avoid attrition`,
+        enablingTool: 'get_herd_status',
       });
     }
   }
@@ -1390,6 +1404,7 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
       kind: 'event',
       severity: 'medium',
       message: `Scheduled calving ${item.id} is due in ${dueDay - now} day(s)`,
+      enablingTool: 'get_herd_status',
     });
   }
   for (const pond of state.extendedSystems?.aquaculture?.ponds ?? []) {
@@ -1401,6 +1416,7 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
         severity: 'medium',
         message: `Fish pond ${pond.id} is harvest-ready; call harvest_fish_pond`,
         requires: 'harvest_fish_pond',
+        enablingTool: 'harvest_fish_pond',
       });
     } else if (
       status.fingerlings > 0 &&
@@ -1411,6 +1427,7 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
         kind: 'event',
         severity: 'medium',
         message: `Fish pond ${pond.id} health is ${status.healthPct}%; call manage_fish_pond`,
+        enablingTool: 'manage_fish_pond',
       });
     }
   }
@@ -1424,9 +1441,10 @@ export function enterpriseAlerts(state: FarmState): AlertObservation[] {
       severity: 'medium',
       message: `Cover crop ${intercrop.companionId} is standing on ${field.id}; terminate to bank nitrogen or graze a ruminant herd`,
       requires: 'terminate_intercrop',
+      enablingTool: 'terminate_intercrop',
     });
   }
-  return alerts;
+  return alerts.map(finalizeAlert);
 }
 
 /** Next-day infection-pressure forecast from the published pest profiles. */
@@ -1509,7 +1527,7 @@ export function pestForecastAlerts(
       },
     });
   }
-  return alerts;
+  return alerts.map(finalizeAlert);
 }
 
 /** Days ahead of expiry that a value-added batch becomes an actionable sale. */
@@ -1558,21 +1576,25 @@ export function valueAddedAlerts(state: FarmState): AlertObservation[] {
           }),
     });
   }
-  for (const row of pending.slice(0, 4)) {
-    alerts.push({
+  const pendingAlerts: AlertObservation[] = [];
+  for (const row of pending) {
+    pendingAlerts.push({
       id: `value_added:pending_expiry:${row.batch.id}`,
       kind: 'finance',
       severity: row.daysToExpiry <= 2 ? 'high' : 'medium',
       message: `${row.batch.outputLotId} batch ${row.batch.id} expires in ${row.daysToExpiry} day(s) (age ${row.ageDays}d); sell through the direct channel before the haircut`,
       requires: `sell within ${row.daysToExpiry} day(s)`,
       enablingTool: 'sell_direct',
+      deadlineDay: row.batch.producedDay + row.batch.shelfLifeDays,
       data: {
         ageDays: row.ageDays,
         daysToExpiry: row.daysToExpiry,
+        freshAsOfDay: state.clock.day,
       },
     });
   }
-  return alerts;
+  alerts.push(...capAlertsByPriority(pendingAlerts, MAX_PENDING_EXPIRY_ALERTS));
+  return alerts.map(finalizeAlert);
 }
 
 /** Compact value-added state for observation, derived without invented fields. */
@@ -1637,7 +1659,7 @@ export function postharvestAlerts(state: FarmState): AlertObservation[] {
       });
     }
   }
-  return alerts;
+  return alerts.map(finalizeAlert);
 }
 
 /**
@@ -1685,7 +1707,7 @@ export function weedManagementAlerts(state: FarmState): AlertObservation[] {
       });
     }
   }
-  return alerts;
+  return alerts.map(finalizeAlert);
 }
 
 export function optionalChanges<
@@ -1913,6 +1935,27 @@ export function domainObservationAlerts(
       ),
     );
   }
+  for (const signal of Object.values(
+    state.extendedSystems?.infoNetwork?.deliveredSignals ?? {},
+  )) {
+    if (
+      adviceSignalFresh(signal, { yearIndex: clock.yearIndex, day: clock.day })
+    ) {
+      continue;
+    }
+    const expiry = signal.signalExpiry ?? {
+      yearIndex: signal.expiresYearIndex,
+      day: signal.expiresDay,
+    };
+    alerts.push(
+      domainAlert(
+        `advice:stale_signal:${signal.signalRef}`,
+        `The ${signal.topic} signal ${signal.signalRef} passed its decision window on day ${expiry.day}; re-buy with get_advice before referencing it at a sale or contract gate`,
+        'get_advice',
+        'medium',
+      ),
+    );
+  }
   const ordinal = clock.yearIndex * DAYS_PER_CROP_YEAR + clock.day;
   for (const herd of state.livestock) {
     // Forward heat window for broilers: the intake leg bites from 32 C, so a
@@ -2066,8 +2109,9 @@ export function domainObservationAlerts(
     );
   }
   const marketPaths = state.extendedSystems?.marketSalePaths;
-  for (const buyer of (marketPaths?.blacklistedBuyers ?? []).slice(0, 5)) {
-    alerts.push(
+  const blacklistAlerts: AlertObservation[] = [];
+  for (const buyer of marketPaths?.blacklistedBuyers ?? []) {
+    blacklistAlerts.push(
       domainAlert(
         `contract:blacklist:${buyer}`,
         `${buyer} is blacklisted after a default; call get_market_standing and appeal_contract_default with evidence before offering terms`,
@@ -2076,9 +2120,13 @@ export function domainObservationAlerts(
       ),
     );
   }
-  for (const slot of (state.competitors?.elevatorSlots ?? []).slice(0, 5)) {
+  alerts.push(
+    ...capAlertsByPriority(blacklistAlerts, MAX_BLACKLIST_BUYER_ALERTS),
+  );
+  const elevatorAlerts: AlertObservation[] = [];
+  for (const slot of state.competitors?.elevatorSlots ?? []) {
     if (slot.bookedUnits >= slot.capacityUnits) {
-      alerts.push(
+      elevatorAlerts.push(
         domainAlert(
           `elevator:queue:${slot.id}`,
           `elevator ${slot.elevatorId} slot on day ${slot.day} is fully booked (${slot.bookedUnits}/${slot.capacityUnits}); call get_elevator_slots before booking a delivery`,
@@ -2087,15 +2135,19 @@ export function domainObservationAlerts(
       );
     }
   }
-  for (const forecast of (state.forecasts ?? [])
-    .filter(
-      (record) =>
-        record.resolvedYearIndex === undefined &&
-        record.resolvedDay === undefined,
-    )
-    .slice(0, 5)) {
+  alerts.push(
+    ...capAlertsByPriority(elevatorAlerts, MAX_ELEVATOR_QUEUE_ALERTS),
+  );
+  const forecastAlerts: AlertObservation[] = [];
+  for (const forecast of state.forecasts ?? []) {
+    if (
+      forecast.resolvedYearIndex !== undefined ||
+      forecast.resolvedDay !== undefined
+    ) {
+      continue;
+    }
     if (clock.day >= forecast.day + forecast.horizonDays) {
-      alerts.push(
+      forecastAlerts.push(
         domainAlert(
           `marketing:forecast:${forecast.id}`,
           `forecast ${forecast.id} on ${forecast.topic}:${forecast.subjectId} is past its ${forecast.horizonDays}-day horizon; call get_forecast_calibration before using it`,
@@ -2104,7 +2156,8 @@ export function domainObservationAlerts(
       );
     }
   }
-  return alerts;
+  alerts.push(...capAlertsByPriority(forecastAlerts, MAX_FORECAST_ALERTS));
+  return alerts.map(finalizeAlert);
 }
 
 export function fieldDecisionProjection(
@@ -2309,6 +2362,7 @@ export function herdDecisionProjection(
     },
     /** Daily enterprise flow from the one published reference helper. */
     dailyOutput: enterpriseDailyOutput(herd.speciesId, herd.head),
+    dailyOutputBasis: 'catalogue-reference',
     ...(herd.speciesId === 'layer' || herd.speciesId === 'broiler'
       ? (() => {
           const lay = layerProductionFactor(herd, clock);
@@ -2318,7 +2372,9 @@ export function herdDecisionProjection(
               uncollectedEggs: Math.max(0, Math.floor(herd.productUnits ?? 0)),
               layingHead: lay.layingHead,
               layMultiplier: lay.multiplier,
-              enablingTool: 'manage_livestock action=collect',
+              enablingTool: 'perform_species_chore action=collect_eggs',
+              enablingId: 'collect_eggs',
+              data: { choreId: 'collect_eggs', action: 'collect_eggs' },
             },
             flock: {
               registered: flock.registered,
@@ -2365,15 +2421,66 @@ export function herdDecisionProjection(
 }
 
 export function crewPayRampProjection(worker: WorkerState, state: FarmState) {
+  const compliance = labourComplianceObservation(state);
   return {
     payAccruedCents: worker.payAccruedCents,
     withheldPayCents: worker.withheldPayCents ?? 0,
     payrollOverdueDays: state.labour?.payrollOverdueDays ?? 0,
+    assessedPenaltyCents: compliance.assessedPenaltyCents,
+    lastPenaltyNight: compliance.lastPenaltyNight,
     rampDaysRemaining: onboardingRampDaysRemaining(
       worker,
       state.clock.phase,
       state.clock,
     ),
+  };
+}
+
+/** Read-only labour penalty disclosure sourced from the Night markers. */
+export function labourComplianceObservation(state: FarmState) {
+  const penaltyNotices = state.notices.filter(
+    (notice) =>
+      notice.code === 'PAYROLL_LATE_PENALTY' ||
+      notice.code === 'LABOUR_FILING_UNFILED',
+  );
+  const lastNotice = penaltyNotices.reduce<
+    (typeof penaltyNotices)[number] | undefined
+  >((latest, notice) => {
+    if (latest === undefined) return notice;
+    return notice.yearIndex * 365 + notice.day >
+      latest.yearIndex * 365 + latest.day
+      ? notice
+      : latest;
+  }, undefined);
+  return {
+    assessedPenaltyCents: state.labour?.payrollPenaltyAssessedCents ?? 0,
+    lastPenaltyNight:
+      lastNotice === undefined
+        ? null
+        : { yearIndex: lastNotice.yearIndex, day: lastNotice.day },
+    penaltyNoticeCount: penaltyNotices.length,
+    unfiledMarkers: (state.programsState?.applications ?? []).filter((item) =>
+      item.startsWith('labour_filing_unfiled:'),
+    ),
+    enablingTool: 'get_labour_compliance_status',
+    freshAsOfDay: state.clock.day,
+  };
+}
+
+/** Read-only labour-reserve disclosure for the bond and on-call headcount. */
+export function labourReserveObservation(state: FarmState) {
+  const reserve = state.labourReserve;
+  return {
+    onCallHead: reserve?.onCallHead ?? 0,
+    bondCents: reserve?.bondCents ?? 0,
+    lastDraw:
+      reserve?.lastDrawYearIndex === undefined ||
+      reserve.lastDrawDay === undefined
+        ? null
+        : { yearIndex: reserve.lastDrawYearIndex, day: reserve.lastDrawDay },
+    configured: reserve !== undefined,
+    enablingTool: 'set_labour_reserve',
+    freshAsOfDay: state.clock.day,
   };
 }
 
@@ -2424,6 +2531,9 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   ACREAGE_SPOT_CHECK_FAILED: 'get_fsa_payment',
   COVENANT_WAIVER: 'get_lender_status',
   COVENANT_DEFAULT: 'get_lender_status',
+  COOP_CAPITAL_CALL_DEFERRED: 'coop_capital_call',
+  COOP_CALL_DEFAULT: 'pay_coop_call',
+  DEFERRAL_CAP_REACHED: 'coop_capital_call',
   OPERATING_LINE_FROZEN: 'get_lender_status',
   OVERDRAFT_DISTRESS: 'get_lender_status',
   LIEN_RELEASED: 'get_lender_status',
@@ -2545,7 +2655,53 @@ export function salesAlertEnablingTool(alert: {
   }
   if (id.startsWith('domain:')) return 'get_action_capacity';
   if (id.startsWith('crew:')) return 'get_task_queue';
+  if (id.startsWith('farmplan:')) return 'record_farm_plan';
+  if (id.includes('spill') || id.includes('contain')) return 'contain_spill';
+  if (id.includes('clamp') || id.startsWith('root:')) {
+    return 'configure_root_store';
+  }
+  if (id.includes('capacity') || id.startsWith('elevator:')) {
+    return 'get_elevator_slots';
+  }
+  if (id.includes('ppe') || id.includes('heat_safety')) return 'buy_ppe';
   return undefined;
+}
+
+const MAX_PENDING_EXPIRY_ALERTS = 4;
+const MAX_BLACKLIST_BUYER_ALERTS = 5;
+const MAX_ELEVATOR_QUEUE_ALERTS = 5;
+const MAX_FORECAST_ALERTS = 5;
+
+function capAlertsByPriority(
+  alerts: AlertObservation[],
+  limit: number,
+): AlertObservation[] {
+  return [...alerts]
+    .sort(
+      (left, right) =>
+        alertPriority(left) - alertPriority(right) || byId(left, right),
+    )
+    .slice(0, limit);
+}
+
+function finalizeAlert(alert: AlertObservation): AlertObservation {
+  const reference =
+    alert.enablingTool ??
+    salesAlertEnablingTool(alert) ??
+    (alert.requires === undefined ||
+    !validateRegisteredToolReference(alert.requires).ok
+      ? undefined
+      : alert.requires);
+  const enabling =
+    reference === undefined
+      ? undefined
+      : validateRegisteredToolReference(reference);
+  const resolved = enabling?.ok === true ? reference : undefined;
+  return {
+    ...alert,
+    severity: alert.severity ?? 'medium',
+    ...(resolved === undefined ? {} : { enablingTool: resolved }),
+  };
 }
 
 /** Alert priority. */

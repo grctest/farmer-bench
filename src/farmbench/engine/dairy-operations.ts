@@ -278,6 +278,22 @@ export function headWeightedTankTempC(
     : fallbackC;
 }
 
+// @lat: [[livestock#Livestock and apiary#Dairy and processing]]
+export function bulkTankObservation(
+  herds: readonly { readonly head?: number; readonly tankTempC?: number }[],
+): {
+  readonly tankTempC: number;
+  readonly coolingOk: boolean;
+  readonly dumpShare: number;
+} {
+  const tankTempC = headWeightedTankTempC(herds);
+  return {
+    tankTempC,
+    coolingOk: tankCoolingOk(tankTempC),
+    dumpShare: tankDumpShare(tankTempC),
+  };
+}
+
 /** Published capacity of one bulk milk tank, in litres. */
 export const BULK_TANK_CAPACITY_L = 2000;
 
@@ -469,7 +485,7 @@ export function milkGrade(input: {
     reasons.push('fat below reference');
   if (input.proteinPct < MILK_REFERENCE_PROTEIN_PCT)
     reasons.push('protein below reference');
-  if (input.scc > 200) reasons.push('elevated SCC');
+  if (input.scc > MILK_SCC_THRESHOLDS.elevated) reasons.push('elevated SCC');
   const grade: MilkGrade =
     pricing.netMultiplier >= 0.95 && reasons.length === 0
       ? 'premium'
@@ -499,7 +515,7 @@ export function milkAndBlock(
     missedSessions = 0,
     withdrawalActive = false,
     tankTempC = 3,
-    sccLimit = 400,
+    sccLimit = MILK_SCC_THRESHOLDS.limit,
   } = options;
   const milkKg =
     dailyMilkKg(cow, milkingsPerDay) * missedMilkingFactor(missedSessions);
@@ -589,6 +605,13 @@ export const MILK_REFERENCE_FAT_PCT = 3.5;
 /** Shared milk reference protein pct constant used across dairy operations calculations. */
 export const MILK_REFERENCE_PROTEIN_PCT = 3.0;
 
+// @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
+export const MILK_SCC_THRESHOLDS = {
+  elevated: 200,
+  mastitis: 250,
+  limit: 400,
+} as const;
+
 /** SCC discount factor, delegated to the single calibrated settlement table. */
 export function milkSccDiscountFactor(scc: number): number {
   if (!Number.isFinite(scc) || scc < 0) return 0;
@@ -599,12 +622,17 @@ export function milkSccDiscountFactor(scc: number): number {
   }).sccDiscount;
 }
 
+// @lat: [[livestock#Dairy and processing]]
 /** Derived fat/protein percentages from stage of lactation and udder health. */
 export function deriveMilkComponents(input: {
   readonly daysInMilk: number;
   readonly scc: number;
   readonly mastitisCases?: number;
-}): { readonly fatPct: number; readonly proteinPct: number } {
+}): {
+  readonly fatPct: number;
+  readonly proteinPct: number;
+  readonly rationBasis: 'volume-only';
+} {
   const daysInMilk = Number.isFinite(input.daysInMilk)
     ? Math.max(0, input.daysInMilk)
     : 0;
@@ -613,7 +641,7 @@ export function deriveMilkComponents(input: {
     ? Math.max(0, input.mastitisCases ?? 0)
     : 0;
   const stage = Math.min(1, Math.max(0, (daysInMilk - 30) / 210));
-  const sccDrag = Math.max(0, scc - 200) / 8000;
+  const sccDrag = Math.max(0, scc - MILK_SCC_THRESHOLDS.elevated) / 8000;
   const fatPct = clampRange(
     3.2 + stage * 0.8 - mastitis * 0.15 - sccDrag,
     2.5,
@@ -627,6 +655,7 @@ export function deriveMilkComponents(input: {
   return {
     fatPct: Math.round(fatPct * 100) / 100,
     proteinPct: Math.round(proteinPct * 100) / 100,
+    rationBasis: 'volume-only',
   };
 }
 
@@ -648,6 +677,7 @@ export function milkSettlementMultiplier(input: {
   readonly sccDiscount: number;
   readonly netMultiplier: number;
   readonly rejected: boolean;
+  readonly rationBasis: 'volume-only';
 } {
   const fatPct = Number.isFinite(input.fatPct)
     ? input.fatPct
@@ -679,6 +709,7 @@ export function milkSettlementMultiplier(input: {
     sccDiscount: round3(sccDiscount),
     netMultiplier: scc.rejected ? 0 : round3(componentMultiplier * sccDiscount),
     rejected: scc.rejected,
+    rationBasis: 'volume-only',
   };
 }
 

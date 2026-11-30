@@ -86,6 +86,23 @@ const VALID_LIVESTOCK: ReadonlySet<string> = new Set([
   'individual',
 ]);
 
+// @lat: [[catalog#Catalogs and run configuration#Run configuration]]
+/** Crops whose catalog harvest window opens in the following crop year. */
+export const HARVEST_HORIZON_REQUIREMENTS: Readonly<Record<string, number>> = {
+  winter_wheat: 730,
+};
+
+/** Published run horizon (days) needed to reach a crop's harvest window. */
+export function requiredHarvestHorizonDays(
+  cropId: string,
+  yearOffset: number = 0,
+): number | undefined {
+  const published = HARVEST_HORIZON_REQUIREMENTS[cropId];
+  if (published !== undefined) return published;
+  if (yearOffset >= 1) return (yearOffset + 1) * 365;
+  return undefined;
+}
+
 /**
  * Parses the ruleset id at the CLI/trust boundary, failing closed.
  *

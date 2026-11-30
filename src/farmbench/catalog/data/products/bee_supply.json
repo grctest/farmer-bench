@@ -58,7 +58,67 @@
       "price_index": null,
       "supplier_id": "coop_standard",
       "provenance": {
-        "source": "13 \u00a73 additional operational anchors; 06 \u00a72",
+        "source": "13 §3 additional operational anchors; 06 §2",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "beneficial:lady_beetle",
+      "name": "Lady beetles (release)",
+      "category": "bee_supply",
+      "base_price": {
+        "amount_cents": 1800,
+        "unit": "each"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "provenance": {
+        "source": "provisional beneficial-input register; lady-beetle release band",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "beneficial:lacewing",
+      "name": "Green lacewings (release)",
+      "category": "bee_supply",
+      "base_price": {
+        "amount_cents": 2200,
+        "unit": "each"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "provenance": {
+        "source": "provisional beneficial-input register; lacewing release band",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "beneficial:parasitic_wasp",
+      "name": "Parasitic wasps (release)",
+      "category": "bee_supply",
+      "base_price": {
+        "amount_cents": 2600,
+        "unit": "each"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "provenance": {
+        "source": "provisional beneficial-input register; parasitic-wasp release band",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "beneficial:predatory_mite",
+      "name": "Predatory mites (release)",
+      "category": "bee_supply",
+      "base_price": {
+        "amount_cents": 2000,
+        "unit": "each"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "provenance": {
+        "source": "provisional beneficial-input register; predatory-mite release band",
         "confidence": "low"
       }
     }

@@ -12,6 +12,60 @@ import {
   validateZonePlant,
   type ZoneWithCrop,
 } from './crop-zones.ts';
+import {
+  croppingAcresForLandEnterprise,
+  croppingAcresZoneIds,
+} from './land-enterprises.ts';
+
+export interface CroppingAcresField {
+  readonly acres: number;
+  readonly enrolledAcres?: number;
+}
+
+export type CroppingAcreGateResult =
+  | {
+      readonly ok: true;
+      readonly croppingAcres: number;
+      readonly requestedAcres: number;
+    }
+  | {
+      readonly ok: false;
+      readonly code: 'ACRES_EXCEED_CROPPABLE';
+      readonly croppingAcres: number;
+      readonly requestedAcres: number;
+      readonly enablingTool: 'terminate_land_enterprise';
+      readonly detail: string;
+    };
+
+export function rejectOversizedCroppingOrder(
+  field: CroppingAcresField,
+  requestedAcres: number,
+  verb: 'plant' | 'harvest',
+): CroppingAcreGateResult {
+  const croppingAcres = croppingAcresForLandEnterprise(field);
+  if (
+    !Number.isFinite(requestedAcres) ||
+    requestedAcres <= 0 ||
+    requestedAcres > croppingAcres
+  ) {
+    return {
+      ok: false,
+      code: 'ACRES_EXCEED_CROPPABLE',
+      croppingAcres,
+      requestedAcres,
+      enablingTool: 'terminate_land_enterprise',
+      detail: `${verb} order requests ${requestedAcres} acres but only ${croppingAcres} are croppable`,
+    };
+  }
+  return { ok: true, croppingAcres, requestedAcres };
+}
+
+export function zonesWithinCroppingAcres(
+  zones: readonly ZoneWithCrop[],
+  field: CroppingAcresField,
+): readonly string[] {
+  return croppingAcresZoneIds(zones, field);
+}
 
 /** Structured zone scope exchanged between zone fanout callers. */
 export interface ZoneScope {
@@ -138,6 +192,7 @@ export interface PlantFanoutInput {
   readonly rowSpacingM?: number;
   readonly plantBackUntilDay?: number;
   readonly plantBackUntilYear?: number;
+  readonly croppingAcresField?: CroppingAcresField;
 }
 
 /** Splits zones into plantable vs skipped (per-zone `validateZonePlant`). */
@@ -146,6 +201,25 @@ export function planPlantFanout(
   targetIds: readonly string[],
   input: PlantFanoutInput,
 ): readonly ZoneOutcomeLine[] {
+  if (input.croppingAcresField !== undefined) {
+    const requestedAcres = targetIds.reduce(
+      (total, id) => total + (lookupAcres(zones, id) ?? 0),
+      0,
+    );
+    const gate = rejectOversizedCroppingOrder(
+      input.croppingAcresField,
+      requestedAcres,
+      'plant',
+    );
+    if (!gate.ok) {
+      return [...new Set(targetIds)].map((zoneId) => ({
+        zoneId,
+        ok: false,
+        code: gate.code,
+        detail: gate.detail,
+      }));
+    }
+  }
   return [...new Set(targetIds)].map((zoneId) => {
     const zone = zones.find((zone) => zone.id === zoneId);
     if (zone === undefined) {
@@ -204,7 +278,27 @@ export function planHarvestFanout(
   targetIds: readonly string[],
   day: number,
   yearIndex: number,
+  croppingAcresField?: CroppingAcresField,
 ): readonly ZoneOutcomeLine[] {
+  if (croppingAcresField !== undefined) {
+    const requestedAcres = targetIds.reduce(
+      (total, id) => total + (lookupAcres(zones, id) ?? 0),
+      0,
+    );
+    const gate = rejectOversizedCroppingOrder(
+      croppingAcresField,
+      requestedAcres,
+      'harvest',
+    );
+    if (!gate.ok) {
+      return [...new Set(targetIds)].map((zoneId) => ({
+        zoneId,
+        ok: false,
+        code: gate.code,
+        detail: gate.detail,
+      }));
+    }
+  }
   return [...new Set(targetIds)].map((zoneId) => {
     const zone = zones.find((zone) => zone.id === zoneId);
     if (zone === undefined) {

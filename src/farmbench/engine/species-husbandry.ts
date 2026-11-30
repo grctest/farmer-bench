@@ -7,7 +7,7 @@
  */
 import { uniqueNoticeId } from '../core/ids.ts';
 import { EGG_CENTS_PER_DOZEN } from './automation-effects.ts';
-import { herdIsNeglected, recordCareTask } from './care.ts';
+import { herdIsNeglected, penCleaningDueDays, recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
@@ -443,16 +443,7 @@ export function guardianWalkReduction(
   ) {
     return 0;
   }
-  const guardian = (stamp?.controls ?? []).find(
-    (control) => control.controlId === 'guardian_dog',
-  );
-  const installed =
-    guardian === undefined
-      ? 0.55
-      : Math.min(1, guardian.conditionPct / 100) * 0.55;
-  return (
-    Math.round(installed * freshness * headFactor * healthFactor * 1000) / 1000
-  );
+  return Math.round(0.55 * freshness * headFactor * healthFactor * 1000) / 1000;
 }
 
 /**
@@ -483,6 +474,7 @@ export function speciesChoreAlerts(state: FarmState): readonly {
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool?: string;
   readonly dueDay?: number;
+  readonly choreId?: string;
 }[] {
   const now = choreOrdinal(state.clock.yearIndex, state.clock.day);
   const alerts: {
@@ -492,8 +484,20 @@ export function speciesChoreAlerts(state: FarmState): readonly {
     severity: 'low' | 'medium' | 'high';
     enablingTool?: string;
     dueDay?: number;
+    choreId?: string;
   }[] = [];
   for (const herd of state.livestock) {
+    const penOverdue = penCleaningDueDays(herd, state.clock);
+    if (penOverdue !== null) {
+      alerts.push({
+        id: `species:${herd.id}:pen_cleaning`,
+        kind: 'event',
+        message: `Pen cleaning ${penOverdue}d overdue on ${herd.id} (procedureId=pen_cleaning)`,
+        severity: 'medium',
+        enablingTool: 'manage_livestock action=pen_cleaning',
+        dueDay: now - penOverdue,
+      });
+    }
     const detail = herd.speciesDetail;
     const kind = detail?.kind ?? detailKindFor(herd.speciesId);
     if (kind === null || kind === undefined) continue;
@@ -543,7 +547,10 @@ export function speciesChoreAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `${profile.label} due on ${herd.id} (${daysSince}d, ${profile.costCents}c, +${profile.healthDelta} health)${unregistered ? '; use register_species_detail' : ''}`,
         severity: unhealthy && profile.healthDelta > 0 ? 'medium' : 'low',
-        ...(unregistered ? { enablingTool: 'register_species_detail' } : {}),
+        enablingTool: unregistered
+          ? 'register_species_detail'
+          : `perform_species_chore choreId=${choreId}`,
+        choreId,
         dueDay,
       });
       if (daysSince >= profile.intervalDays * 2) {
@@ -552,13 +559,41 @@ export function speciesChoreAlerts(state: FarmState): readonly {
           kind: 'event',
           message: `${profile.label} (${choreId}) missed on ${herd.id}: ${daysSince}d since due day ${dueDay} (perform_species_chore choreId=${choreId})`,
           severity: 'medium',
-          enablingTool: 'perform_species_chore',
+          enablingTool: `perform_species_chore choreId=${choreId}`,
+          choreId,
           dueDay,
         });
       }
     }
   }
   return alerts;
+}
+
+/** Maximum due-chore rows published in a single species-chore projection. */
+export const MAX_SPECIES_CHORE_PROJECTION = 8;
+
+/** Bounded, structured due-chore projection for read-only observation rows. */
+export function speciesChoreProjection(state: FarmState): readonly {
+  readonly id: string;
+  readonly choreId: string;
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly requires: string;
+  readonly enablingTool: string;
+  readonly dueDay: number;
+}[] {
+  return speciesChoreAlerts(state)
+    .filter((alert) => alert.choreId !== undefined)
+    .slice(0, MAX_SPECIES_CHORE_PROJECTION)
+    .map((alert) => ({
+      id: alert.id,
+      choreId: alert.choreId ?? '',
+      message: alert.message,
+      severity: alert.severity,
+      requires: alert.choreId ?? '',
+      enablingTool: alert.enablingTool ?? 'perform_species_chore',
+      dueDay: alert.dueDay ?? state.clock.day,
+    }));
 }
 
 /** Initializes species detail for a compatible herd so chores become reachable. */

@@ -317,6 +317,33 @@ export function recordProcessorStanding(
   return adjustReputation(state, COUNTERPARTY.processor, delta, reason);
 }
 
+export function processorReputationKey(processorId?: string): string {
+  return typeof processorId === 'string' && processorId.length > 0
+    ? `${COUNTERPARTY.processor}:${processorId}`
+    : COUNTERPARTY.processor;
+}
+
+export function resolveProcessorReputationKey(
+  state: FarmState,
+  processorId?: string,
+): string {
+  const key = processorReputationKey(processorId);
+  if (key === COUNTERPARTY.processor) return key;
+  return state.reputation?.counterparties[key] === undefined
+    ? COUNTERPARTY.processor
+    : key;
+}
+
+export function getProcessorReputationScore(
+  state: FarmState,
+  processorId?: string,
+): number {
+  return getReputationScore(
+    state,
+    resolveProcessorReputationKey(state, processorId),
+  );
+}
+
 export function inputSupplierReputationKey(supplierId?: string): string {
   return typeof supplierId === 'string' && supplierId.length > 0
     ? `input_supplier:${supplierId}`

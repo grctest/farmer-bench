@@ -1,9 +1,9 @@
 /** Defines agent tools for certification applications, records and status. */
 import { errorMessage } from '../../core/errors.ts';
-
 import {
   activeCertifications,
   type CertificationDefinition,
+  certificationAuditFires,
   certificationDaysRemaining,
   certificationEvidenceCorroborated,
   certificationExpectedRecords,
@@ -15,6 +15,7 @@ import {
   createCertificationApplication,
   recordCertificationPractice,
 } from '../../engine/certifications.ts';
+import type { SimClock } from '../../engine/clock.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import type {
   CertificationRecord,
@@ -35,6 +36,40 @@ function definitionsFrom(
   return certificationsWithTransitional(
     context?.catalog?.certifications.certifications ?? [],
   );
+}
+
+function seededAuditSchedule(
+  seed: string | undefined,
+  applicationId: string,
+  definition: CertificationDefinition,
+  clock: SimClock,
+): {
+  readonly basis: 'seeded';
+  readonly bookable: false;
+  readonly seedBound: boolean;
+  readonly days: readonly number[];
+  readonly nextDay: number | null;
+} {
+  const resolvedSeed = seed ?? '';
+  const days: number[] = [];
+  for (let day = 1; day <= 365; day += 1) {
+    if (
+      certificationAuditFires(resolvedSeed, applicationId, definition, {
+        ...clock,
+        day,
+        phase: 'night',
+      })
+    ) {
+      days.push(day);
+    }
+  }
+  return {
+    basis: 'seeded',
+    bookable: false,
+    seedBound: seed !== undefined,
+    days,
+    nextDay: days.find((day) => day >= clock.day) ?? null,
+  };
 }
 
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
@@ -431,6 +466,12 @@ export const certificationToolEntries: readonly OrderedToolDefinition[] = [
                   entry.startsWith(
                     `cert_audit_skipped:${application.id}:${state.clock.yearIndex}:`,
                   ),
+                ),
+                auditSchedule: seededAuditSchedule(
+                  context?.seed,
+                  application.id,
+                  definition,
+                  state.clock,
                 ),
                 enablingTool:
                   certificationStatus(application, definition, state.clock) ===

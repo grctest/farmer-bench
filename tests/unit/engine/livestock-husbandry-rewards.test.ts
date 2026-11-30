@@ -4,18 +4,41 @@ import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import {
+  beddingDryFor,
+  herdDiscipline,
+} from '../../../src/farmbench/engine/livestock-husbandry.ts';
+import {
+  CERTIFIED_ERGONOMIC_MITIGATION,
+  DEFAULT_HEAT_RECOVERY_SHARE,
   evaluateRation,
+  HEAT_BANDS,
+  HEAT_FERTILITY_FLOOR,
+  HEAT_INTAKE_FLOOR,
+  heatFactorForHerd,
+  heatFertilityFactor,
+  heatIntakeFactor,
+  heatRecoveryShareFor,
   isRationProduct,
+  SPECIES_HEAT_RECOVERY_SHARE,
   SPECIES_RATIONS,
+  THERMAL_LOAD_MULTIPLIER_MAX,
+  THERMAL_MITIGATION_FACTOR,
+  thermalBandsForDay,
+  thermalLoadMultiplier,
 } from '../../../src/farmbench/engine/livestock-ration.ts';
+import { thermalReserveForHerd } from '../../../src/farmbench/engine/livestock-tick.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
   FarmState,
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
-import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import {
+  dailyWeather,
+  weatherForRunDay,
+} from '../../../src/farmbench/engine/weather.ts';
 import { manageLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -291,7 +314,7 @@ describe('ration cards stay sheep-safe by construction', () => {
     ).toBe(true);
     expect(sheep?.feed).toContain('sheep-mineral');
     expect(isRationProduct('sheep-mineral')).toBe(true);
-    expect(SPECIES_RATIONS['sheep']?.substitutes).toContain('sheep-mineral');
+    expect(SPECIES_RATIONS['sheep']?.required).toContain('sheep-mineral');
     // The cattle bag stays forbidden: it poisons sheep on the minerals path.
     expect(sheep?.feed).not.toContain('mineral-mix');
     expect(SPECIES_RATIONS['sheep']?.forbidden).toContain('mineral-mix');
@@ -639,6 +662,188 @@ describe('thermal micro-environments', () => {
     )?.head;
     expect(exposedHead).toBeLessThan(100);
     expect(proofedHead).toBe(100);
+  });
+
+  test('bedding dry window agrees across discipline and status reads', () => {
+    const seed = 'bedding-window';
+    let day = 12;
+    for (let candidate = 12; candidate <= 365; candidate += 1) {
+      const wx = weatherForRunDay({ seed, yearIndex: 0, day: candidate });
+      if (wx.tMinC <= -5 && wx.precipMm >= 2) {
+        day = candidate;
+        break;
+      }
+    }
+    const base = buySpecies('sheep', 20);
+    const herd = herdBySpecies(base, 'sheep');
+    const setup = (age: number): FarmState => ({
+      ...base,
+      clock: { ...base.clock, yearIndex: 0, day, phase: 'night' },
+      livestock: base.livestock.map((candidate) =>
+        candidate.id === herd.id
+          ? {
+              ...candidate,
+              head: 20,
+              newbornHead: 20,
+              daysSinceBirth: 2,
+              shelterKind: 'open' as const,
+              care: {
+                recentTasks: [],
+                lastBeddingYearIndex: 0,
+                lastBeddingDay: day - age,
+              },
+            }
+          : candidate,
+      ),
+    });
+    const discipline = (age: number) =>
+      herdDiscipline(herdBySpecies(setup(age), 'sheep'), {
+        seed,
+        day,
+        yearIndex: 0,
+        phase: 'night',
+        night: true,
+        clockOrdinal: day,
+      });
+    expect(beddingDryFor(herdBySpecies(setup(5), 'sheep'), day)).toBe(true);
+    expect(beddingDryFor(herdBySpecies(setup(9), 'sheep'), day)).toBe(false);
+    expect(discipline(5).gainMultiplier).toBe(discipline(1).gainMultiplier);
+    expect(discipline(9).gainMultiplier).toBeLessThan(
+      discipline(5).gainMultiplier,
+    );
+    const tool = findTool('get_herd_status');
+    if (tool === undefined) throw new Error('missing get_herd_status');
+    const statusDry = (age: number): boolean | null => {
+      const result = tool.invoke(setup(age), {}, { catalog, seed });
+      const rows = (result.data as { herds: Record<string, unknown>[] }).herds;
+      const row = rows.find((candidate) => candidate['herdId'] === herd.id);
+      if (row === undefined) throw new Error('no herd row');
+      return (row['newborn'] as { beddingDry: boolean | null }).beddingDry;
+    };
+    expect(statusDry(5)).toBe(true);
+    expect(statusDry(9)).toBe(false);
+  });
+
+  test('cold-wet losses stay inside the newborn cohort', () => {
+    const seed = 'bedding-window';
+    let day = 12;
+    for (let candidate = 12; candidate <= 365; candidate += 1) {
+      const wx = weatherForRunDay({ seed, yearIndex: 0, day: candidate });
+      if (wx.tMinC <= -5 && wx.precipMm >= 2) {
+        day = candidate;
+        break;
+      }
+    }
+    const base = buySpecies('sheep', 20);
+    const herd = herdBySpecies(base, 'sheep');
+    const input = {
+      seed,
+      day,
+      yearIndex: 0,
+      phase: 'night',
+      night: true,
+      clockOrdinal: day,
+    };
+    const common = {
+      ...herd,
+      head: 100,
+      daysSinceBirth: 2,
+      shelterKind: 'open' as const,
+      care: {
+        recentTasks: [],
+        lastBeddingYearIndex: -1,
+        lastBeddingDay: day,
+      },
+    };
+    const tracked = herdDiscipline({ ...common, newbornHead: 10 }, input);
+    const untracked = herdDiscipline(common, input);
+    expect(tracked.headLost).toBeGreaterThan(0);
+    expect(tracked.headLost).toBeLessThanOrEqual(10);
+    expect(untracked.headLost).toBeGreaterThan(0);
+    expect(untracked.headLost).toBeLessThanOrEqual(1);
+  });
+});
+
+// @lat: [[unit-engine#Engine unit tests#thermal micro-environments]]
+describe('canonical thermal bands and mitigation factors', () => {
+  test('one heat table drives intake, fertility, recovery and load bands', () => {
+    expect(HEAT_BANDS.intakeOnsetC).toBe(32);
+    expect(HEAT_BANDS.healthOnsetC).toBe(HEAT_BANDS.intakeOnsetC);
+    expect(HEAT_BANDS.mortalityOnsetC).toBe(35);
+    expect(HEAT_INTAKE_FLOOR).toBe(0.7);
+    expect(HEAT_FERTILITY_FLOOR).toBe(0.5);
+    expect(heatIntakeFactor(HEAT_BANDS.intakeOnsetC - 1)).toBe(1);
+    expect(heatIntakeFactor(HEAT_BANDS.intakeFloorC)).toBe(HEAT_INTAKE_FLOOR);
+    expect(heatFertilityFactor(HEAT_BANDS.fertilityOnsetC)).toBe(1);
+    expect(heatFertilityFactor(HEAT_BANDS.fertilityFloorC)).toBe(
+      HEAT_FERTILITY_FLOOR,
+    );
+    expect(heatRecoveryShareFor('sheep')).toBe(
+      SPECIES_HEAT_RECOVERY_SHARE['sheep'] ?? Number.NaN,
+    );
+    expect(heatRecoveryShareFor('unknown-species')).toBe(
+      DEFAULT_HEAT_RECOVERY_SHARE,
+    );
+    expect(thermalLoadMultiplier(1)).toBe(1);
+    expect(thermalLoadMultiplier(1 / THERMAL_MITIGATION_FACTOR)).toBe(
+      THERMAL_MITIGATION_FACTOR,
+    );
+    expect(thermalLoadMultiplier(HEAT_INTAKE_FLOOR)).toBe(
+      THERMAL_LOAD_MULTIPLIER_MAX,
+    );
+    expect(thermalLoadMultiplier(Number.NaN)).toBe(1);
+  });
+
+  test('one certified mitigation value is canonical at 0.75', () => {
+    expect(CERTIFIED_ERGONOMIC_MITIGATION).toBe(0.75);
+    expect(CERTIFIED_ERGONOMIC_MITIGATION).toBe(THERMAL_MITIGATION_FACTOR);
+  });
+
+  test('tick and husbandry agree on the heat factor for gain, yield and mortality', () => {
+    const seed = 'chunk-e-canonical';
+    const day = 95;
+    const base = buySpecies('beef_cow_calf', 10);
+    const herd = herdBySpecies(base, 'beef_cow_calf');
+    const runWx = weatherForRunDay({ seed, yearIndex: 0, day });
+    expect(runWx.tMaxC).toBeGreaterThanOrEqual(HEAT_BANDS.mortalityOnsetC);
+    const expected = heatFactorForHerd({
+      speciesId: herd.speciesId,
+      tMaxC: runWx.tMaxC,
+      relativeHumidityPct: runWx.relativeHumidityPct,
+      densityRatio: herd.head / 100,
+      waterAvailable: true,
+    });
+    expect(expected.factor).toBeLessThan(1);
+    const discipline = herdDiscipline(herd, {
+      seed,
+      day,
+      yearIndex: 0,
+      phase: 'night',
+      night: true,
+      clockOrdinal: day,
+    });
+    expect(discipline.gainMultiplier).toBe(expected.factor);
+    expect(discipline.yieldMultiplier).toBe(expected.factor);
+    const bands = thermalBandsForDay(() => runWx);
+    const reserve = thermalReserveForHerd(
+      herd,
+      runWx,
+      herd.head,
+      true,
+      [],
+      { ...base.clock, day, phase: 'night' },
+      false,
+    );
+    const load = thermalLoadMultiplier(expected.factor);
+    expect(reserve.thermalFactor).toBe(expected.factor);
+    expect(reserve.thermalHealthPenalty).toBeCloseTo(
+      bands.thermalHealthPenalty * load,
+      3,
+    );
+    expect(reserve.thermalMortality).toBeCloseTo(
+      bands.thermalMortality * load,
+      5,
+    );
   });
 });
 

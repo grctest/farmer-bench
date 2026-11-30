@@ -2,10 +2,10 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { droughtActiveForState, isEventActive } from './events.ts';
 
 export {
+  cohortSurvivorProjection,
   feedForGainKg,
   manureForDays,
   SPECIES_LIFECYCLE_BASELINES,
-  survivorsAfterDays,
 } from './calibrated-livestock.ts';
 
 import {

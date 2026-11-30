@@ -1,0 +1,19 @@
+# Gate 2 — Immediate and stateful (guardian dogs)
+
+The first material effect of dog neglect or lost deterrence mutates persisted dog, assignment, predation or liability state.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | Omission is expressed by skipped `perform_species_chore action=walk_guardian_dogs`, skipped feed/water, `manage_predation action=assign_guardian` on an unfit dog, or `buy_livestock` with `housing: 'range'`. | `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries`; `src/farmbench/tools/registry/predation.ts#predationToolEntries`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` |
+| Registration/availability predicate | `registerSpeciesDetail` opts the working-dog herd into chores once; `registerPredation` opts the protected herd into the predation seam; `assignGuardian` validates health ≥70, head >0 and a positive walk reduction. | `src/farmbench/engine/species-husbandry.ts#registerSpeciesDetail`; `src/farmbench/engine/predation.ts#registerPredation`, `#assignGuardian` |
+| Handler | `performSpeciesChore` stamps the walk and charges 800 cents; `feedLivestock`/`waterLivestock` update reserves and care ledger; `chooseDisposalMethod` stamps a disposal choice. | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`; `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS`; `src/farmbench/engine/predation.ts#chooseDisposalMethod` |
+| Engine mutation | `performSpeciesChore` refreshes an installed control to 100% condition; `guardianWalkReduction` falls with age/health/head/bad yard; `withoutGuardianWalkStamp` clears the stamp immediately on death or kill. | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`, `#guardianWalkReduction`, `#withoutGuardianWalkStamp`; `src/farmbench/engine/livestock-tick.ts` |
+| Scheduler/Night caller | `advanceSpeciesChoresNight` decays other species chores while walks age by stamp; `advancePredationNight` recomputes risk and consumes kills; `advanceHerdForTick` clears the walk stamp when the dog herd empties. | `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight`; `src/farmbench/engine/predation.ts#advancePredationNight`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Persisted state | `HerdState.predation.guardianWalkYearIndex/guardianWalkDay`, `guardianHerdIds`, `yardSiting`, `healthPct`, `head`, `care` ledger. | `src/farmbench/engine/state/herd-state.ts#HerdState`, `#HerdPredationState` |
+| Observation/alert | `speciesChoreAlerts` flags due walks; `predationRiskView` shows current risk and guardian reduction; `herdWelfare` and `careStatus` show dog welfare/care ages. | `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts`; `src/farmbench/engine/predation.ts#predationRiskView`; `src/farmbench/engine/livestock-welfare.ts#herdWelfare`; `src/farmbench/engine/care.ts#careStatus` |
+| Recovery action | A fresh walk restores `guardianWalkReduction` up to the 0.55 ceiling once per phase; vet care lifts health; a new dog purchase restores head. | `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction`, `#performSpeciesChore` |
+| Buyer/disposal gate | No saleable output: `speciesForLivestockProduct` has no dog case; `sellLivestockProduct` returns `INVALID_SALE`, so a neglected dog cannot be converted to cash. | `src/farmbench/tools/livestock/registry-livestock-sales.ts#speciesForLivestockProduct`, `#sellLivestockProduct` |
+| Ledger/NAV settlement | Walk/care/disposal post through `postLedgerEntry`; `computeNav` revalues the dog herd at reduced health/head. | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav` |
+
+Verdict: Fully functional
+Evidence class: source-verified

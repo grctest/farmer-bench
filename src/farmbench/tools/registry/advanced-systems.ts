@@ -76,6 +76,7 @@ import {
   COUNTERPARTY,
   getCounterpartyReputation,
   getReputationScore,
+  landlordReputationKey,
 } from '../../engine/reputation.ts';
 import { computeNav } from '../../engine/scoring.ts';
 import type {
@@ -391,9 +392,12 @@ const openNegotiationTool: OrderedToolDefinition = {
       const standingSource = isLandlord
         ? 'landlord_reputation'
         : 'buyer_standing';
+      const resolvedReputationKey = isLandlord
+        ? landlordReputationKey(state, subjectId)
+        : counterpartyId;
       const relationshipScore = isLandlord
-        ? getReputationScore(state, COUNTERPARTY.landlord)
-        : getBuyerStanding(state, counterpartyId).score;
+        ? getReputationScore(state, resolvedReputationKey)
+        : getBuyerStanding(state, resolvedReputationKey).score;
       const ignoredArgs = [
         ...(buyerProfile &&
         callerCounterpartyId.length > 0 &&
@@ -442,6 +446,7 @@ const openNegotiationTool: OrderedToolDefinition = {
           fairPriceCents,
           standingSource,
           relationshipScore,
+          resolvedReputationKey,
           ignoredArgs,
         },
       };

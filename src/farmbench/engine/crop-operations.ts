@@ -39,7 +39,10 @@ import {
   isNitrogenFertilizerProductId,
   nitrogenRetentionForApplication,
 } from './fertilizer.ts';
-import { withFieldHistory } from './field-history.ts';
+import {
+  hasHistoryRecordForCropYear,
+  withFieldHistoryOncePerCropYear,
+} from './field-history.ts';
 import {
   applyForageWorkOrderCompletion,
   type ForageWorkOrderQuality,
@@ -59,6 +62,7 @@ import {
 } from './nutrient-timing.ts';
 import {
   COVER_MIX_FULL_BIOMASS_KG_HA,
+  type CropStand,
   coverMixBiomassKgHa,
 } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
@@ -115,6 +119,132 @@ const SPRAY_STOP_HOURLY_COST_CENTS = 1500;
 
 /** Minimum field residue (kg/ha) required to run the baler. Provisional. */
 export const MIN_BALE_RESIDUE_KG_HA = 300;
+
+export const CRUST_MAX_NIGHT_LOSS_PCT = 5;
+export const CRUST_MIN_PRIOR_SURVIVAL_SHARE = 0.25;
+export const CRUST_MAX_RECOVERY_RATIO = 1.25;
+
+export interface CrustLossAccumulator {
+  readonly lossPct: number;
+  readonly rain48hMm: number;
+  readonly lossPosted: boolean;
+  readonly lastLossDay?: number;
+  readonly lastLossYearIndex?: number;
+  readonly lastLossTick?: number;
+  readonly lossCount: number;
+}
+
+type CrustStandState = CropStand & {
+  readonly crustLossPosted?: boolean;
+  readonly crustLastLossDay?: number;
+  readonly crustLastLossYearIndex?: number;
+  readonly crustLastLossTick?: number;
+  readonly crustLossCount?: number;
+};
+
+// @lat: [[crop-operations#Crop operations#Operation handlers]]
+export function crustLossAccumulatorFor(
+  stand: CropStand | undefined,
+): CrustLossAccumulator {
+  const stored = stand as CrustStandState | undefined;
+  const lossPct = Math.max(
+    0,
+    Math.min(100, Math.round((stand?.crustLossPct ?? 0) * 100) / 100),
+  );
+  return {
+    lossPct,
+    rain48hMm: Math.max(0, stand?.crustRain48hMm ?? 0),
+    lossPosted: stored?.crustLossPosted === true || lossPct > 0,
+    ...(stored?.crustLastLossDay === undefined
+      ? {}
+      : { lastLossDay: stored.crustLastLossDay }),
+    ...(stored?.crustLastLossYearIndex === undefined
+      ? {}
+      : { lastLossYearIndex: stored.crustLastLossYearIndex }),
+    ...(stored?.crustLastLossTick === undefined
+      ? {}
+      : { lastLossTick: stored.crustLastLossTick }),
+    lossCount: Math.max(0, stored?.crustLossCount ?? (lossPct > 0 ? 1 : 0)),
+  };
+}
+
+// @lat: [[crop-operations#Crop operations#Operation handlers]]
+export function crustIncidentView(accumulator: CrustLossAccumulator): {
+  readonly lossPosted: boolean;
+  readonly lastLossDay?: number;
+  readonly lastLossYearIndex?: number;
+  readonly lossCount: number;
+  readonly lossPct: number;
+} {
+  return {
+    lossPosted: accumulator.lossPosted,
+    ...(accumulator.lastLossDay === undefined
+      ? {}
+      : { lastLossDay: accumulator.lastLossDay }),
+    ...(accumulator.lastLossYearIndex === undefined
+      ? {}
+      : { lastLossYearIndex: accumulator.lastLossYearIndex }),
+    lossCount: accumulator.lossCount,
+    lossPct: accumulator.lossPct,
+  };
+}
+
+// @lat: [[crop-operations#Crop operations#Operation handlers]]
+export function advanceCrustLossAccumulator(
+  accumulator: CrustLossAccumulator,
+  input: {
+    readonly day: number;
+    readonly yearIndex: number;
+    readonly tick: number;
+    readonly rainMm: number;
+    readonly breaksCrust: boolean;
+  },
+): CrustLossAccumulator {
+  if (accumulator.lastLossTick === input.tick) return accumulator;
+  const rainMm = Math.max(0, input.rainMm);
+  const rain48hMm =
+    Math.round(
+      Math.max(
+        0,
+        (input.breaksCrust
+          ? accumulator.rain48hMm * 0.5
+          : accumulator.rain48hMm + rainMm) * 1000,
+      ),
+    ) / 1000;
+  const nightLossPct = Math.min(
+    CRUST_MAX_NIGHT_LOSS_PCT,
+    Math.round(rainMm * 100) / 100,
+  );
+  const lossPct = Math.max(
+    0,
+    Math.min(
+      100,
+      Math.round(
+        (input.breaksCrust
+          ? accumulator.lossPct * 0.5
+          : accumulator.lossPct + nightLossPct) * 100,
+      ) / 100,
+    ),
+  );
+  const posted = !input.breaksCrust && nightLossPct > 0;
+  return {
+    lossPct,
+    rain48hMm,
+    lossPosted: accumulator.lossPosted || posted,
+    lossCount: accumulator.lossCount + (posted ? 1 : 0),
+    lastLossTick: input.tick,
+    ...(posted
+      ? { lastLossDay: input.day, lastLossYearIndex: input.yearIndex }
+      : {
+          ...(accumulator.lastLossDay === undefined
+            ? {}
+            : { lastLossDay: accumulator.lastLossDay }),
+          ...(accumulator.lastLossYearIndex === undefined
+            ? {}
+            : { lastLossYearIndex: accumulator.lastLossYearIndex }),
+        }),
+  };
+}
 
 /** Crop-year ordinal for cross-season pass ordering. */
 export function cropOrdinal(yearIndex: number, day: number): number {
@@ -1116,8 +1246,13 @@ function applyCoverTermination(
       : zonedCredit;
   const { cropStand: _removed, ...rest } = field;
   void _removed;
+  const coverCreditAlreadyPosted = hasHistoryRecordForCropYear(
+    field.fieldHistory,
+    'cover_mix',
+    completedClock.yearIndex,
+  );
   const creditedField = isCoverMix
-    ? withFieldHistory(
+    ? withFieldHistoryOncePerCropYear(
         rest,
         'cover_mix',
         completedClock.yearIndex,
@@ -1143,7 +1278,7 @@ function applyCoverTermination(
   if (
     isCoverMix &&
     COVER_MIX_SERVICE_CREDIT_CENTS_AC > 0 &&
-    field.serviceCreditPostedYearIndex !== completedClock.yearIndex
+    !coverCreditAlreadyPosted
   ) {
     const creditCents = Math.round(
       COVER_MIX_SERVICE_CREDIT_CENTS_AC * field.acres,
@@ -1673,32 +1808,46 @@ export function applyFieldOperationCompletion(
     // Rolling works the surface itself: a fit pass breaks the crust and its
     // 48-hour rain accumulator, letting emerged plants recover; a wet pass
     // caps the surface and adds both. All inputs are persisted stand truth.
-    const oldRain = stand?.crustRain48hMm ?? 0;
-    const oldLossPct = stand?.crustLossPct ?? 0;
-    const newRain =
-      Math.round(
-        (earnsBonus ? Math.max(0, oldRain * 0.5) : oldRain + 5) * 1000,
-      ) / 1000;
-    const newLossPct = Math.max(
-      0,
-      Math.min(
-        100,
-        Math.round((earnsBonus ? oldLossPct * 0.5 : oldLossPct + 5) * 100) /
-          100,
-      ),
+    const accumulator = crustLossAccumulatorFor(stand);
+    const crustActive = stand !== undefined && (earnsBonus || crustPenalty);
+    const repeatedTick = accumulator.lastLossTick === completedClock.ticks;
+    const advanced = crustActive
+      ? advanceCrustLossAccumulator(accumulator, {
+          day: completedClock.day,
+          yearIndex: completedClock.yearIndex,
+          tick: completedClock.ticks,
+          rainMm: 5,
+          breaksCrust: earnsBonus,
+        })
+      : accumulator;
+    const view = crustIncidentView(advanced);
+    const newRain = advanced.rain48hMm;
+    const newLossPct = advanced.lossPct;
+    const priorSurvival = Math.max(0, 1 - accumulator.lossPct / 100);
+    const denominator = Math.max(CRUST_MIN_PRIOR_SURVIVAL_SHARE, priorSurvival);
+    const nextSurvival = Math.max(0, 1 - newLossPct / 100);
+    const recoveryRatio = Math.min(
+      CRUST_MAX_RECOVERY_RATIO,
+      Math.max(0, nextSurvival / denominator),
     );
+    const emerged = stand?.emergedPlantsPerAcre;
     const recoveredEmerged =
-      stand?.emergedPlantsPerAcre === undefined
+      emerged === undefined
         ? undefined
         : Math.max(
             0,
-            Math.round(
-              (stand.emergedPlantsPerAcre * (1 - newLossPct / 100)) /
-                Math.max(0.01, 1 - oldLossPct / 100),
+            Math.min(
+              Math.min(
+                emerged / denominator,
+                stand?.targetPlantsPerAcre === undefined
+                  ? Number.POSITIVE_INFINITY
+                  : Math.max(emerged, stand.targetPlantsPerAcre),
+              ),
+              Math.round(emerged * recoveryRatio),
             ),
           );
     const crustPatch =
-      stand !== undefined && (earnsBonus || crustPenalty)
+      crustActive && !repeatedTick
         ? {
             crustRain48hMm: newRain,
             crustLossPct: newLossPct,
@@ -1707,23 +1856,35 @@ export function applyFieldOperationCompletion(
               : { emergedPlantsPerAcre: recoveredEmerged }),
           }
         : {};
+    const crustStandPatch: Record<string, unknown> = {
+      ...stand,
+      ...crustPatch,
+      crustLossPosted: view.lossPosted,
+      ...(view.lastLossDay === undefined
+        ? {}
+        : { crustLastLossDay: view.lastLossDay }),
+      ...(view.lastLossYearIndex === undefined
+        ? {}
+        : { crustLastLossYearIndex: view.lastLossYearIndex }),
+      ...(advanced.lastLossTick === undefined
+        ? {}
+        : { crustLastLossTick: advanced.lastLossTick }),
+      crustLossCount: view.lossCount,
+      yieldPotentialPerAcre:
+        Math.round(
+          (stand?.yieldPotentialPerAcre ?? 0) *
+            (earnsBonus ? 1.025 : 0.97) *
+            1000,
+        ) / 1000,
+    };
     fields[fieldIndex] = {
       ...field,
       residueKgHa: (field.residueKgHa ?? 0) * 0.9,
       lastRollYearIndex: completedClock.yearIndex,
       lastRollDay: completedClock.day,
-      ...(stand !== undefined && (earnsBonus || crustPenalty)
+      ...(crustActive && !repeatedTick
         ? {
-            cropStand: {
-              ...stand,
-              ...crustPatch,
-              yieldPotentialPerAcre:
-                Math.round(
-                  stand.yieldPotentialPerAcre *
-                    (earnsBonus ? 1.025 : 0.97) *
-                    1000,
-                ) / 1000,
-            },
+            cropStand: crustStandPatch as unknown as CropStand,
             establishmentBonusPct: Math.max(
               0,
               Math.min(
@@ -1784,28 +1945,10 @@ export function applyFieldOperationCompletion(
   const baledKg = Math.floor(residueKgHa * field.acres * 2.47105 * 0.85);
   if (baledKg <= 0) return state;
   const valueCents = baledKg * STRAW_BEDDING_CENTS_PER_KG;
-  const ledger = postLedgerEntry(
-    state.ledger,
-    completedClock,
-    `Bale straw (${order.id})`,
-    [
-      {
-        accountId: 'inventory',
-        direction: 'debit',
-        amountCents: valueCents,
-      },
-      {
-        accountId: 'other_income',
-        direction: 'credit',
-        amountCents: valueCents,
-      },
-    ],
-  );
   fields[fieldIndex] = { ...field, residueKgHa: 0 };
   return {
     ...state,
     fields,
-    ledger,
     inventory: [
       ...state.inventory,
       {
@@ -1814,6 +1957,7 @@ export function applyFieldOperationCompletion(
         quantity: baledKg,
         unit: 'kg',
         valueCents,
+        incomePostedStamp: null,
       },
     ],
   };

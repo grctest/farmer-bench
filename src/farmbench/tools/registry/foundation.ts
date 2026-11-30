@@ -6,10 +6,17 @@ import {
 } from '../../engine/apiary-gates.ts';
 import {
   buyerStanding,
+  driftExposureForPlacement,
   extractionLabour,
-  honeyGrade,
+  forageIndex,
+  honeyGradeFromHiveState,
+  varroaSeasonFactor,
 } from '../../engine/apiary-quality.ts';
-import { deriveWinterRisk } from '../../engine/bees.ts';
+import {
+  apiaryBloomActive,
+  colonyWaterObservation,
+  deriveWinterRisk,
+} from '../../engine/bees.ts';
 import {
   careDutyCoverage,
   careStatus,
@@ -28,6 +35,9 @@ import {
   contractorQuotedRateCents,
   contractorWeekQuote,
 } from '../../engine/contractor-capacity.ts';
+import { deriveMilkComponents } from '../../engine/dairy-operations.ts';
+import { validateRegisteredToolReference } from '../../engine/enabling-tool-integrity.ts';
+import { droughtActiveForState } from '../../engine/events.ts';
 import { droughtForageFactor } from '../../engine/grazing.ts';
 import { herdWorkFor } from '../../engine/herd-work.ts';
 import { getHousingGuide, housingOccupancy } from '../../engine/housing.ts';
@@ -59,6 +69,7 @@ import {
 } from '../../engine/livestock-depth.ts';
 import { replacementTargetForHerd } from '../../engine/livestock-genetics.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
+import { beddingDryFor } from '../../engine/livestock-husbandry.ts';
 import {
   defaultPremisesId,
   movementPage,
@@ -68,9 +79,11 @@ import {
   colostrumStatus,
   mineralStatus,
 } from '../../engine/livestock-nutrition.ts';
+import { calfPreSaleQuote } from '../../engine/livestock-processing.ts';
 import {
   assessBunkSpace,
   assessColdWetNewborn,
+  broilerPhaseReadout,
 } from '../../engine/livestock-ration.ts';
 import { standstillStatus } from '../../engine/livestock-reportable.ts';
 import {
@@ -79,8 +92,12 @@ import {
   reserveQualityReport,
   waterFreezeFraction,
 } from '../../engine/livestock-reserves.ts';
+import { noticeEnablingTool } from '../../engine/observe-alerts.ts';
+import { poultryNextActions } from '../../engine/poultry.ts';
 import { getCounterpartyReputation } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { waterSystemStatus } from '../../engine/water-operations.ts';
+import { droughtSeverityForState } from '../../engine/water-rights.ts';
 import { weatherForStateRead } from '../../engine/weather.ts';
 import { runProvenanceFromState } from '../../runner/run-provenance.ts';
 import {
@@ -94,6 +111,7 @@ import {
   asRecord,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
   type ToolInvocationContext,
 } from '../registry-types.ts';
 import { PUBLISHED_CONTRACTOR_SERVICES } from './advanced-systems.ts';
@@ -161,7 +179,7 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
     domain: 'competitors',
     action: 'get_shared_market',
     description:
-      'Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included).',
+      'Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed eight-week contractor block (default drill).',
   },
   {
     order: 137,
@@ -188,6 +206,38 @@ const PLACEHOLDER_TOOLS: readonly FoundationPlaceholder[] = [
       'Return the persisted season attempt manifest bundle for a season id (default cli-season), or NOT_FOUND when none has been committed.',
   },
 ];
+
+interface FoundationAlert {
+  readonly code: string;
+  readonly id: string;
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+  readonly requires?: string;
+}
+
+// @lat: [[environmental-sales-remediation#Tool contracts and perception]]
+function foundationAlert(input: {
+  readonly code: string;
+  readonly id: string;
+  readonly message: string;
+  readonly severity?: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+  readonly requires?: string;
+}): FoundationAlert {
+  const finalized = noticeEnablingTool(input);
+  const validated = validateRegisteredToolReference(
+    finalized.enablingTool ?? input.enablingTool,
+  );
+  return {
+    code: input.code,
+    id: input.id,
+    message: input.message,
+    severity: input.severity ?? 'medium',
+    enablingTool: validated.ok ? validated.tool : 'get_observation',
+    ...(input.requires === undefined ? {} : { requires: input.requires }),
+  };
+}
 
 /**
  * get_herd_status(detail=herd|cohort|individual, cursor, limit) contract (livestock).
@@ -264,12 +314,23 @@ function herdStatus(
         }
       })();
       const tMinC = herdWeather?.tMinC ?? 10;
+      const waterStatus = waterSystemStatus(
+        state,
+        herd,
+        context?.seed ?? state.configId,
+        state.clock.day,
+      );
+      const waterHeated = waterStatus.heaterEffective;
+      const beddingDry = beddingDryFor(
+        herd,
+        state.clock.yearIndex * 365 + state.clock.day,
+      );
       const reserves = reserveQualityReport({
         feedReserveKg,
         feedReserveValueCents,
         waterReserveL,
         tMinC,
-        heatedWater: herd.waterQuality?.heated === true,
+        heatedWater: waterHeated,
         dailyFeedKg: animal?.daily_feed_kg_per_head ?? 0,
         dailyWaterL: animal?.daily_water_l_per_head ?? 0,
         head: herd.head,
@@ -368,46 +429,56 @@ function herdStatus(
         alerts: [
           ...(!saleEligibility.allowed
             ? [
-                {
+                foundationAlert({
                   code: 'WITHDRAWAL_ACTIVE',
+                  id: `herd:withdrawal:${herd.id}`,
                   message: `withdrawal active: ${saleEligibility.withdrawalTicksRemaining} ticks remaining`,
+                  severity: 'high',
                   enablingTool: 'get_observation',
-                },
+                }),
               ]
             : []),
           ...(colostrum.windowOpen &&
           colostrum.reserveL > 0 &&
           colostrum.newborns > colostrum.calvesFed
             ? [
-                {
+                foundationAlert({
                   code: 'COLOSTRUM_WINDOW_OPEN',
+                  id: `herd:colostrum:${herd.id}`,
                   message: `${colostrum.newborns - colostrum.calvesFed} newborns un-fed with ${colostrum.reserveL} L reserve`,
                   enablingTool: 'give_colostrum',
-                },
+                }),
               ]
             : []),
           ...(herd.breeding?.status === 'bred' && !dystociaRisk.sireWeightKnown
             ? [
-                {
+                foundationAlert({
                   code: 'CALVING_RISK',
+                  id: `herd:calving:${herd.id}`,
                   message: `dam-side ${dystociaRisk.severity} dystocia risk${dystociaRisk.reasons.length > 0 ? `: ${dystociaRisk.reasons.join(', ')}` : ''}`,
-                  enablingTool: 'manage_livestock action=assist_birth',
+                  severity:
+                    dystociaRisk.severity === 'severe' ? 'high' : 'medium',
+                  enablingTool: 'manage_livestock',
                   requires: 'assist_birth',
-                },
+                }),
               ]
             : []),
-          ...reserves.alerts.map((message) => ({
-            code: 'RESERVE_ALERT',
-            message,
-            enablingTool: 'manage_livestock',
-          })),
+          ...reserves.alerts.map((message, index) =>
+            foundationAlert({
+              code: 'RESERVE_ALERT',
+              id: `herd:reserve:${herd.id}:${index}`,
+              message,
+              enablingTool: 'manage_livestock',
+            }),
+          ),
           ...(drench.resistance >= 0.4
             ? [
-                {
+                foundationAlert({
                   code: 'DRENCH_RESISTANCE',
+                  id: `herd:drench:${herd.id}`,
                   message: `drench resistance ${drench.resistance.toFixed(2)}`,
                   enablingTool: 'manage_herd_work',
-                },
+                }),
               ]
             : []),
         ],
@@ -476,15 +547,14 @@ function herdStatus(
                   ) * 100,
                 )
               : 0,
-          heaterEffective: herd.waterQuality?.heated ?? false,
+          heaterEffective: waterHeated,
+          waterHeated,
         },
         newborn: {
           head: herd.colostrum?.newborns ?? 0,
           daysSinceBirth: herd.daysSinceBirth ?? null,
           beddingDry:
-            herd.care?.lastBeddingDay === undefined
-              ? null
-              : state.clock.day - herd.care.lastBeddingDay <= 2,
+            herd.care?.lastBeddingDay === undefined ? null : beddingDry,
           coldWetRisk:
             herdWeather === undefined
               ? null
@@ -494,10 +564,7 @@ function herdStatus(
                     : { shelterKind: herd.shelterKind }),
                   ...(herd.care?.lastBeddingDay === undefined
                     ? {}
-                    : {
-                        beddingDry:
-                          state.clock.day - herd.care.lastBeddingDay <= 2,
-                      }),
+                    : { beddingDry }),
                   tMinC: herdWeather.tMinC,
                   precipMm: herdWeather.precipMm,
                   newborn: (herd.colostrum?.newborns ?? 0) > 0,
@@ -522,6 +589,13 @@ function herdStatus(
                     (herd.tankTempC ?? 3) > 3 || cooler?.working === false
                       ? 1
                       : 0,
+                  rationBasis: deriveMilkComponents({
+                    daysInMilk: herd.lactationDay ?? 0,
+                    scc: herd.scc ?? 100,
+                    ...(herd.mastitis === undefined
+                      ? {}
+                      : { mastitisCases: herd.mastitis }),
+                  }).rationBasis,
                 };
               })()
             : null,
@@ -546,6 +620,12 @@ function herdStatus(
               },
         missedMilkings: herd.missedMilkings ?? null,
         milkingsPerDay: herd.milkingsPerDay ?? null,
+        ...(herd.speciesId === 'broiler'
+          ? broilerPhaseReadout(herd.ageDays ?? herd.daysSinceBirth ?? 0)
+          : {}),
+        ...(['beef_cow_calf', 'dairy_cow', 'feedlot'].includes(herd.speciesId)
+          ? { calfQuote: calfPreSaleQuote({ state, herd }) }
+          : {}),
         gestationDays:
           herd.breeding === undefined
             ? null
@@ -609,17 +689,44 @@ function herdStatus(
 }
 
 /** Apiary quality. */
-function apiaryQuality(state: FarmState, colonyId: string) {
+function apiaryQuality(state: FarmState, colonyId: string, seed: string) {
+  const clock = state.clock;
   const entries = state.apiary.filter(
     (entry) => colonyId.length === 0 || entry.colony.id === colonyId,
+  );
+  const weather = weatherForStateRead({
+    seed,
+    climate: state.climate,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  });
+  const droughtActive = droughtActiveForState(state, clock);
+  const droughtSeverity = droughtSeverityForState(state);
+  const blooming = apiaryBloomActive(clock.day);
+  const nearestTargetDistanceKm = (() => {
+    const distances = (state.neighbours ?? [])
+      .filter(
+        (neighbour) =>
+          neighbour.sensitiveCrop ||
+          neighbour.kind === 'water_body' ||
+          neighbour.kind === 'beekeeper',
+      )
+      .map((neighbour) => neighbour.distanceKm);
+    return distances.length === 0 ? null : Math.min(...distances);
+  })();
+  const splitReference = validateRegisteredToolReference(
+    'manage_bees action=split',
   );
   return entries.map((entry) => {
     const grade =
       entry.honeyGrade === undefined
-        ? honeyGrade({
-            moisturePct: entry.honeyMoisturePct ?? 17.5,
-            floralPurityPct: entry.honeyFloralPurityPct ?? 92,
-            residueViolation: entry.colony.chemicalResidueViolation === true,
+        ? honeyGradeFromHiveState({
+            honeyMoisturePct: entry.honeyMoisturePct,
+            honeyFloralPurityPct: entry.honeyFloralPurityPct,
+            chemicalResidueViolation:
+              entry.colony.chemicalResidueViolation === true,
+            smokeTaintPct: entry.smokeTaintPct,
+            healthPct: entry.colony.healthPct,
           })
         : { grade: entry.honeyGrade };
     const prior = entry.buyerStanding;
@@ -633,7 +740,16 @@ function apiaryQuality(state: FarmState, colonyId: string) {
             yearsTrading: 1,
           })
         : { score: prior.score, band: prior.band };
-    const gate = splitGate(entry, state.clock.ticks);
+    const gate = splitGate(entry, clock.ticks);
+    const water = colonyWaterObservation(entry.colony);
+    const forage = forageIndex({
+      tMaxC: weather?.tMaxC ?? 10,
+      tMinC: weather?.tMinC ?? 0,
+      windMs: weather?.windMs ?? 0,
+      precipMm: weather?.precipMm ?? 0,
+      blooming,
+      ...(droughtActive ? { droughtSeverity } : {}),
+    });
     return {
       colonyId: entry.colony.id,
       honeyGrade: grade.grade,
@@ -651,7 +767,7 @@ function apiaryQuality(state: FarmState, colonyId: string) {
       honeyWithdrawalUntilTick: entry.honeyWithdrawalUntilTick ?? null,
       honeyWithdrawalActive:
         entry.honeyWithdrawalUntilTick !== undefined &&
-        entry.honeyWithdrawalUntilTick > state.clock.ticks,
+        entry.honeyWithdrawalUntilTick > clock.ticks,
       placement: entry.placement ?? null,
       splitReady: gate.ready,
       splitBlockers: gate.blockers,
@@ -661,7 +777,34 @@ function apiaryQuality(state: FarmState, colonyId: string) {
       choreCount: entry.choreCount ?? 0,
       choreCapacityBound: (entry.choreCount ?? 0) > APIARY_CHORE_PHASE_CAP,
       directChargeChores: true,
-      enablingTool: gate.ready ? 'manage_bees action=split' : null,
+      inBloom: blooming,
+      waterL: water.waterL,
+      waterStressed: water.waterStressed,
+      forageIndex: forage,
+      varroaSeasonFactor:
+        Math.round(varroaSeasonFactor(clock.day, weather?.tMaxC) * 1000) / 1000,
+      miteDynamics: {
+        accumulatedMiteGrowth: entry.miteTreatment?.accumulatedMiteGrowth ?? 0,
+        predictedThresholdDay: null,
+        treatmentWindowOpen:
+          entry.colony.miteLevel > 0.3 &&
+          (entry.honeyWithdrawalUntilTick === undefined ||
+            entry.honeyWithdrawalUntilTick <= clock.ticks),
+        withdrawalUntilTick: entry.honeyWithdrawalUntilTick ?? null,
+      },
+      droughtSeverity: droughtActive ? droughtSeverity : 0,
+      smokeTaintPct: entry.smokeTaintPct ?? null,
+      sitingHazardFactor: entry.sitingHazardFactor ?? null,
+      driftExposureFactor: driftExposureForPlacement(
+        entry.placement,
+        nearestTargetDistanceKm ?? undefined,
+      ),
+      storedGrade: entry.storedGrade ?? null,
+      storageLossPct: entry.storageLossPct ?? null,
+      storageTempC: entry.storageTempC ?? null,
+      storageHumidityPct: entry.storageHumidityPct ?? null,
+      enablingTool:
+        gate.ready && splitReference.ok ? 'manage_bees action=split' : null,
     };
   });
 }
@@ -679,7 +822,11 @@ function runConfigReport(state: FarmState) {
 }
 
 /** Shared market report. */
-function sharedMarketReport(state: FarmState, context?: ToolInvocationContext) {
+function sharedMarketReport(
+  state: FarmState,
+  context?: ToolInvocationContext,
+  requestedService: (typeof PUBLISHED_CONTRACTOR_SERVICES)[number] = 'drill',
+) {
   const arena = state.competitors;
   const summary = competitorArenaSummary(arena);
   const contractorWeekIndex = Math.max(
@@ -692,11 +839,11 @@ function sharedMarketReport(state: FarmState, context?: ToolInvocationContext) {
     (arena?.competitors?.length ?? 0) > 0
       ? 'npc_arena'
       : 'seeded_regional_market';
-  const drillWeeks = Array.from({ length: 8 }, (_unused, offset) => {
+  const serviceWeeks = Array.from({ length: 8 }, (_unused, offset) => {
     const weekIndex = contractorWeekIndex + offset;
     const quote = contractorWeekQuote(
       seed,
-      'drill',
+      requestedService,
       weekIndex,
       state.clock.yearIndex,
     );
@@ -704,7 +851,7 @@ function sharedMarketReport(state: FarmState, context?: ToolInvocationContext) {
       .filter(
         (item) =>
           item.kind === 'contractor_booking' &&
-          item.productId === 'drill' &&
+          item.productId === requestedService &&
           (item.dueYearIndex ?? state.clock.yearIndex) ===
             state.clock.yearIndex &&
           item.weekIndex === weekIndex,
@@ -763,10 +910,10 @@ function sharedMarketReport(state: FarmState, context?: ToolInvocationContext) {
       };
     }),
     contractor: {
-      service: 'drill',
+      service: requestedService,
       firstWeek: contractorWeekIndex,
-      weekCount: drillWeeks.length,
-      weeks: drillWeeks,
+      weekCount: serviceWeeks.length,
+      weeks: serviceWeeks,
       contractorSource,
       contractorScore,
     },
@@ -900,7 +1047,13 @@ function invokeE2(
     return {
       state,
       code: 'OK',
-      data: { colonies: apiaryQuality(state, colonyId) },
+      data: {
+        colonies: apiaryQuality(
+          state,
+          colonyId,
+          context?.seed ?? state.configId,
+        ),
+      },
     };
   }
   if (name === 'get_chain_audit') {
@@ -969,7 +1122,17 @@ function invokeE2(
     return { state, code: 'OK', data: runConfigReport(state) };
   }
   if (name === 'get_shared_market') {
-    return { state, code: 'OK', data: sharedMarketReport(state, context) };
+    const requestedService =
+      stringArg(input, 'service') ||
+      stringArgAny(input, 'contractorService', 'contractor_service');
+    const service = PUBLISHED_CONTRACTOR_SERVICES.find(
+      (candidate) => candidate === requestedService,
+    );
+    return {
+      state,
+      code: 'OK',
+      data: sharedMarketReport(state, context, service),
+    };
   }
   if (name === 'get_elevator_slots') {
     const dayValue = input['day'] ?? input['dayIndex'];
@@ -1030,7 +1193,18 @@ export const foundationToolEntries: readonly OrderedToolDefinition[] =
       action: entry.action,
       phase: '*',
       description: entry.description,
-      invoke: (state: FarmState, args: unknown, context) =>
-        invokeE2(entry.name, state, args, context),
+      // @lat: [[tool-plumbing#System tool groups]]
+      invoke: (state: FarmState, args: unknown, context) => {
+        const result = invokeE2(entry.name, state, args, context);
+        return {
+          ...result,
+          data: {
+            ...(result.data === undefined || typeof result.data !== 'object'
+              ? {}
+              : (result.data as Record<string, unknown>)),
+            poultryNextActions: poultryNextActions(state),
+          },
+        };
+      },
     },
   }));

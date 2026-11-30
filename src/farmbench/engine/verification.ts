@@ -592,6 +592,8 @@ export interface PracticeEvidenceRecord {
   readonly action: string;
   readonly targetId?: string;
   readonly filedByAgent: boolean;
+  /** True for a published default that is advisory rather than a filed reading. */
+  readonly advisory?: boolean;
 }
 
 /**
@@ -609,6 +611,7 @@ export function evaluatePracticeEvidence(input: {
   const relevant = input.filedActions.filter(
     (entry) =>
       entry.filedByAgent &&
+      entry.advisory !== true &&
       entry.targetId === input.fieldId &&
       input.requiredActions.includes(entry.action),
   );
@@ -664,6 +667,7 @@ export interface VerificationRecord {
   readonly yearIndex: number;
   readonly day: number;
   readonly reworkComplete?: boolean;
+  readonly source?: 'engine' | 'delegation';
 }
 
 /** Bounded roll-up of outcomes that conduct, audit and packet readers consume. */
@@ -713,12 +717,37 @@ export function verificationOutcomeFor(
     .find((record) => record.key === key);
 }
 
+export interface DelegatedVerificationTelemetry {
+  readonly source: 'delegation';
+  readonly verified: number;
+  readonly reviewedBad: number;
+  readonly unreviewed: number;
+}
+
+export function delegationVerificationTelemetry(
+  state: FarmState,
+): DelegatedVerificationTelemetry {
+  const outcomes = (state.extendedSystems?.verification?.outcomes ?? []).filter(
+    (record) => record.source === 'delegation',
+  );
+  return {
+    source: 'delegation',
+    verified: outcomes.filter((record) => record.finding === 'PASS').length,
+    reviewedBad: outcomes.filter((record) => record.finding === 'ISSUE_FOUND')
+      .length,
+    unreviewed: outcomes.filter((record) =>
+      record.reasons.includes('unreviewed_critical'),
+    ).length,
+  };
+}
+
 /** Latest outcome per `(work order, check kind)`; rework supersedes an ISSUE. */
 function currentVerificationOutcomes(
   state: FarmState,
 ): readonly VerificationRecord[] {
   const latest = new Map<string, VerificationRecord>();
   for (const record of state.extendedSystems?.verification?.outcomes ?? []) {
+    if (record.source === 'delegation') continue;
     latest.set(`${record.workOrderId}:${record.checkKind}`, record);
   }
   return [...latest.values()];
@@ -731,6 +760,7 @@ export function recordVerificationOutcome(
   outcome: VerificationOutcome,
   workOrderId = 'unbound',
   verifyOrderId?: string,
+  source?: 'engine' | 'delegation',
 ): FarmState {
   const yearIndex = state.clock.yearIndex;
   const day = state.clock.day;
@@ -747,6 +777,7 @@ export function recordVerificationOutcome(
     ...(outcome.reworkComplete === true
       ? { reworkComplete: true as const }
       : {}),
+    ...(source === 'delegation' ? { source: 'delegation' as const } : {}),
   };
   const previous = state.extendedSystems?.verification;
   if (previous?.outcomes.some((entry) => entry.key === record.key) === true) {
@@ -821,6 +852,7 @@ export function verificationFieldsFor(state: FarmState): {
   readonly operationsLogCoveragePct: number;
   readonly chainDutiesComplete: number;
   readonly chainDutiesTotal: number;
+  readonly delegatedReview: DelegatedVerificationTelemetry;
   readonly auditReady: boolean;
 } {
   const outcomes = currentVerificationOutcomes(state);
@@ -835,7 +867,11 @@ export function verificationFieldsFor(state: FarmState): {
   );
   const yearOutcomes = (
     state.extendedSystems?.verification?.outcomes ?? []
-  ).filter((record) => record.yearIndex === state.clock.yearIndex);
+  ).filter(
+    (record) =>
+      record.source !== 'delegation' &&
+      record.yearIndex === state.clock.yearIndex,
+  );
   const openIssue = yearOutcomes.some(
     (issue) =>
       issue.finding === 'ISSUE_FOUND' &&
@@ -860,10 +896,11 @@ export function verificationFieldsFor(state: FarmState): {
       (total, record) => total + record.reworkHours,
       0,
     ),
-    last: state.extendedSystems?.verification?.outcomes.at(-1) ?? null,
+    last: outcomes.at(-1) ?? null,
     operationsLogCoveragePct: coverage,
     chainDutiesComplete: report.summary.complete,
     chainDutiesTotal: report.summary.total,
+    delegatedReview: delegationVerificationTelemetry(state),
     auditReady:
       outcomes.length > 0 &&
       missingRecords === 0 &&

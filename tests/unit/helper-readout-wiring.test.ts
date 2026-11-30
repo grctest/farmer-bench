@@ -20,12 +20,21 @@ import {
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import { isTruckMachine } from '../../src/farmbench/engine/scheduler/capacity.ts';
 import {
+  createSoil,
+  updateSoilWithFlux,
+} from '../../src/farmbench/engine/soil.ts';
+import {
   createGridWorld,
   ensureFieldGrid,
   GRID_ESTIMATE_LAYERS,
   gridMemoryMBForEstimate,
 } from '../../src/farmbench/engine/spatial/grid-tick.ts';
 import { gridMemoryBytes } from '../../src/farmbench/engine/spatial/layers.ts';
+import {
+  DEFAULT_TILE_SYSTEM,
+  installTile,
+  tileDrainageForSoilWater,
+} from '../../src/farmbench/engine/tile-drainage.ts';
 import {
   WILDLIFE_CONTROLS,
   wildlifeTreatmentDecision,
@@ -227,6 +236,39 @@ describe('cross-file helper readouts', () => {
       gridMemoryMBForEstimate(cells),
       10,
     );
+  });
+
+  test('tile drainage depth flows once into the soil water update', () => {
+    const field = installTile({
+      acres: 20,
+      tileInstalled: false,
+      tile: null,
+      wetSpotFraction: 0.1,
+      waterwayFraction: 0.05,
+    });
+    expect(field.tile).toEqual(DEFAULT_TILE_SYSTEM);
+    const soil = createSoil('clay');
+    const waterMm = soil.fieldCapacityMm + 20;
+    const depth = tileDrainageForSoilWater({
+      field,
+      waterMm,
+      fieldCapacityMm: soil.fieldCapacityMm,
+    });
+    expect(depth).toBeGreaterThan(0);
+    const flux = updateSoilWithFlux(
+      { ...soil, waterMm: soil.fieldCapacityMm },
+      {
+        precipMm: 20,
+        et0Mm: 0,
+        airTempC: 15,
+        tileDrainageMm: depth,
+        tickKey: 'tile-1',
+      },
+    );
+    expect(flux.waterFlux.tileDrainageMm).toBeCloseTo(depth, 10);
+    expect(flux.waterFlux.drainageMm).toBeGreaterThanOrEqual(depth);
+    expect(flux.soil.waterMm).toBeLessThanOrEqual(soil.fieldCapacityMm);
+    expect(flux.soil.nitrogenProcessLedger?.events).toBe(1);
   });
 
   test('wildlife status reports the economic decision behind control use', async () => {

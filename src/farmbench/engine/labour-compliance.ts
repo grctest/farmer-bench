@@ -151,6 +151,11 @@ export const PPE_PROFILES: Readonly<
     costCents: 6500,
     hazardFactor: 0.35,
   },
+  cut_gloves: {
+    label: 'Cut-resistant gloves',
+    costCents: 2800,
+    hazardFactor: 0.6,
+  },
 };
 
 /** Employed headcount that can be issued PPE. */
@@ -191,6 +196,14 @@ export function sprayPPEStocked(state: FarmState): boolean {
     (line) =>
       line.ppeId === 'applicator_respirator' &&
       usablePPEQuantity(state, line) >= 1,
+  );
+}
+
+export function flowerCutPPEStocked(state: FarmState): boolean {
+  const stock = state.extendedSystems?.labourCompliance?.ppe ?? [];
+  return stock.some(
+    (line) =>
+      line.ppeId === 'cut_gloves' && usablePPEQuantity(state, line) >= 1,
   );
 }
 

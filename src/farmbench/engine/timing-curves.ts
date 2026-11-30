@@ -1036,6 +1036,31 @@ export const CONTRACT_DISCOUNTED_CROPS: ReadonlySet<string> = new Set([
 /** Backward-compatible name; prefer `CONTRACT_DISCOUNTED_CROPS` in new code. */
 export const CONTRACT_GATED_CROPS = CONTRACT_DISCOUNTED_CROPS;
 
+// @lat: [[events-markets#Markets and risks]]
+export const CONTRACT_SALE_STRICT_CROPS: ReadonlySet<string> = new Set([
+  'potato',
+  'pumpkin',
+]);
+
+export const CONTRACT_FALLBACK_AUTHORISED_CROPS: ReadonlySet<string> = new Set(
+  [...CONTRACT_DISCOUNTED_CROPS].filter(
+    (cropId) => !CONTRACT_SALE_STRICT_CROPS.has(cropId),
+  ),
+);
+
+export type ContractSaleMode = 'contract' | 'spot_fallback' | 'no_contract';
+
+export function contractSaleMode(
+  cropId: string,
+  hasSignedBuyer: boolean,
+): ContractSaleMode {
+  if (!CONTRACT_DISCOUNTED_CROPS.has(cropId)) return 'contract';
+  if (hasSignedBuyer) return 'contract';
+  return CONTRACT_FALLBACK_AUTHORISED_CROPS.has(cropId)
+    ? 'spot_fallback'
+    : 'no_contract';
+}
+
 /**
  * Contract-settlement decision: discounted crops without an open buyer/co-op
  * contract keep the priced 0.8x spot/feed fallback — there is no hard no-sale

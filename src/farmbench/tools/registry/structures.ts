@@ -6,7 +6,9 @@ import {
 } from '../../engine/credit.ts';
 import {
   buildFixedStructure,
+  buildFlowerCoolerStructure,
   buildGrainBinStructure,
+  FLOWER_COOLER_BUILD_SPEC,
   infrastructureRegistrationCostCents,
   STRUCTURE_BUILD_SPECS,
 } from '../../engine/infrastructure-assets.ts';
@@ -314,7 +316,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
         properties: {
           structureKind: {
             type: 'string',
-            enum: ['barn', 'machine_shed', 'grain_bin_hopper'],
+            enum: ['barn', 'machine_shed', 'grain_bin_hopper', 'flower_cooler'],
           },
           sqFt: { type: 'number' },
           capacityBu: { type: 'number' },
@@ -325,6 +327,55 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'structureKind');
+        if (kind === 'flower_cooler') {
+          const structureId = FLOWER_COOLER_BUILD_SPEC.id;
+          if (state.structures.some((item) => item.id === structureId)) {
+            return {
+              state,
+              code: 'DUPLICATE_STRUCTURE',
+              data: { structureId },
+            };
+          }
+          const costCents = FLOWER_COOLER_BUILD_SPEC.costCents;
+          if (state.finance.cashCents < costCents) {
+            return { state, code: 'INSUFFICIENT_CASH', data: { costCents } };
+          }
+          const built = buildFlowerCoolerStructure(state, {
+            id: structureId,
+            clock: state.clock,
+          });
+          const wellbeing = built.extendedSystems?.wellbeing;
+          const withHours =
+            wellbeing === undefined
+              ? built
+              : {
+                  ...built,
+                  extendedSystems: {
+                    ...built.extendedSystems,
+                    wellbeing: {
+                      ...wellbeing,
+                      workedHoursToday:
+                        (wellbeing.workedHoursToday ?? 0) +
+                        FLOWER_COOLER_BUILD_SPEC.ownerHours,
+                    },
+                  },
+                };
+          return {
+            state: withHours,
+            code: 'OK',
+            data: {
+              structureId,
+              costCents,
+              ownerHours: FLOWER_COOLER_BUILD_SPEC.ownerHours,
+              bunchCapacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
+              holdingTempC: FLOWER_COOLER_BUILD_SPEC.holdingTempC,
+              holdingRhPct: FLOWER_COOLER_BUILD_SPEC.holdingRhPct,
+              fullResaleValueCents:
+                FLOWER_COOLER_BUILD_SPEC.fullResaleValueCents,
+              provenance: { source: 'estimate', confidence: 'low' },
+            },
+          };
+        }
         if (kind === 'grain_bin_hopper') {
           const capacityBu = numberArg(input, 'capacityBu', 1_000);
           if (

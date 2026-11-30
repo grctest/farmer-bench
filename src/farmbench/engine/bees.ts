@@ -20,7 +20,6 @@ import {
   assessHiveSiting,
   beekeeperFallout,
   bloomBonusForField,
-  driftExposureForPlacement,
   FORAGE_DEARTH_FLOOR,
   forageIndex,
   MITE_GROWTH_HEALTH_FLOOR,
@@ -183,6 +182,74 @@ export function isApiaryPlacement(value: string): value is ApiaryPlacement {
   );
 }
 
+export const BEE_DRIFT_STANDOFF_M: Readonly<Record<ApiaryPlacement, number>> = {
+  yard: 1200,
+  near_bloom: 450,
+  spray_adjacent: 90,
+};
+
+// @lat: [[livestock#Livestock and apiary#Apiary]]
+export function beeDriftExposureFactor(input: {
+  readonly seed: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly colonyId: string;
+  readonly windMs: number;
+  readonly windDirectionDeg: number;
+  readonly sourceFieldId: string;
+  readonly placement: string | undefined;
+  readonly severity?: number | undefined;
+}): number {
+  if (
+    !Number.isFinite(input.windMs) ||
+    !Number.isFinite(input.windDirectionDeg) ||
+    input.sourceFieldId.length === 0
+  ) {
+    return 0;
+  }
+  const standoffM =
+    BEE_DRIFT_STANDOFF_M[(input.placement ?? 'yard') as ApiaryPlacement] ??
+    BEE_DRIFT_STANDOFF_M.yard;
+  const bufferM = driftSetbackDistanceM({
+    baseBufferM: 30,
+    windMs: input.windMs,
+  });
+  const sourceM = fieldLocationFromId(input.sourceFieldId);
+  const jitterDeg =
+    (uniform(
+      input.seed,
+      'apiary',
+      input.day,
+      rngPhaseCoordinate(
+        input.yearIndex,
+        'drift_geometry',
+        'hive',
+        input.colonyId,
+      ),
+      0,
+    ) -
+      0.5) *
+    60;
+  const bearingDeg = (((input.windDirectionDeg + jitterDeg) % 360) + 360) % 360;
+  const bearingRad = (bearingDeg * Math.PI) / 180;
+  const targetM = {
+    xM: sourceM.xM + Math.sin(bearingRad) * standoffM,
+    yM: sourceM.yM + Math.cos(bearingRad) * standoffM,
+  };
+  const deposition = driftDepositionFactor({
+    windMs: input.windMs,
+    windDirectionDeg: input.windDirectionDeg,
+    sourceM,
+    targetM,
+    bufferM,
+  });
+  const severity =
+    input.severity === undefined ? 1 : Math.max(0, Math.min(1, input.severity));
+  return (
+    Math.round(Math.max(0, Math.min(1, deposition * severity)) * 1000) / 1000
+  );
+}
+
 /** Structured apiary state exchanged between bees callers. */
 export interface ApiaryState {
   readonly colony: ColonyState;
@@ -327,6 +394,10 @@ export interface ApiaryPollinationContract {
   /** Human-readable basis for the settlement (bloom, forage, coordination). */
   readonly deliveryBasis?: string;
   readonly beekeeperFeeDockShare?: number;
+  readonly feePosted?: boolean;
+  readonly feeDepositCents?: number;
+  readonly settlementRiskFactor?: number;
+  readonly depositAppliedCents?: number;
 }
 
 /** Structured bee update exchanged between bees callers. */
@@ -385,6 +456,26 @@ export const HONEY_OVERSUPPLY_DISCOUNT_SHARE = 0.25;
 
 /** Share of the contract fee retained when no field pollination was delivered. */
 export { POLLINATION_BOOKING_FEE_SHARE } from './apiary-booking-fee.ts';
+
+// @lat: [[livestock#Livestock and apiary#Apiary]]
+export const POLLINATION_SETTLEMENT_RISK_FACTORS: Readonly<
+  Record<string, number>
+> = {
+  'crop in bloom': 1,
+  'calendar bloom fallback': 0.9,
+  'nectar season fallback': 0.8,
+  'projected window elapsed': 0.6,
+};
+
+export function pollinationSettlementRiskFactor(
+  risk: string | undefined,
+): number {
+  if (risk === undefined) return 1;
+  const exact = POLLINATION_SETTLEMENT_RISK_FACTORS[risk];
+  if (exact !== undefined) return exact;
+  if (risk.startsWith('projected bloom from ')) return 0.85;
+  return 0.75;
+}
 
 /** Colony health lost to an unplanned hive move (logged stress). */
 export const UNPLANNED_HIVE_MOVE_HEALTH_LOSS = 3;
@@ -527,7 +618,6 @@ const CROP_POLLINATION: Readonly<Record<string, readonly [number, number]>> = {
   pumpkin: [1, POLLINATION_EFFECT_SENSITIVITY['strong']],
   canola: [0.5, POLLINATION_EFFECT_SENSITIVITY['fs25_boosted']],
   sunflower: [0.5, POLLINATION_EFFECT_SENSITIVITY['fs25_boosted']],
-  potato: [0.5, POLLINATION_EFFECT_SENSITIVITY['fs25_boosted']],
   soybean: [0.25, POLLINATION_EFFECT_SENSITIVITY['light']],
   apple: [1, 0.9],
   almond: [2, 1],
@@ -1013,34 +1103,20 @@ export function createApiarySystem(
         const coordinated =
           targetFieldId !== undefined &&
           pollinatorNoticeActive(state, targetFieldId, completedClock);
-        const neighbourDistanceKm = nearestNeighbour?.distanceKm;
         const driftExposure =
-          siting?.driftExposureFactor ??
-          driftExposureForPlacement(entry.placement, neighbourDistanceKm);
-        let driftProbability =
-          rules.spray_drift_exposure_probability * driftExposure;
-        if (
-          activeSprayOrder &&
-          sprayFieldId !== undefined &&
-          seam?.fieldId !== undefined
-        ) {
-          try {
-            const bufferM = driftSetbackDistanceM({
-              baseBufferM: 30,
-              windMs: wx.windMs,
-            });
-            const deposition = driftDepositionFactor({
-              windMs: wx.windMs,
-              windDirectionDeg: wx.windDirectionDeg,
-              sourceM: fieldLocationFromId(sprayFieldId),
-              targetM: fieldLocationFromId(seam.fieldId),
-              bufferM,
-            });
-            driftProbability *= Math.max(0, Math.min(1, deposition));
-          } catch {
-            // keep the catalog probability when field geometry is unavailable
-          }
-        }
+          sprayFieldId === undefined
+            ? 0
+            : beeDriftExposureFactor({
+                seed,
+                yearIndex: completedClock.yearIndex,
+                day,
+                colonyId: entry.colony.id,
+                windMs: wx.windMs,
+                windDirectionDeg: wx.windDirectionDeg,
+                sourceFieldId: sprayFieldId,
+                placement: entry.placement,
+              });
+        const driftProbability = rules.spray_drift_exposure_probability;
         let lastDriftExposureOrdinal = currentLastDriftExposureOrdinal;
         let driftHealthLoss = 0;
         if (
@@ -1064,7 +1140,7 @@ export function createApiarySystem(
           lastDriftExposureOrdinal = currentDayOrdinal;
           driftHealthLoss = rules.spray_drift_health_loss_points;
           const fallout = beekeeperFallout({
-            hivesAdjacent: true,
+            hivesAdjacent: driftExposure > 0,
             bloomSpray:
               (targetFieldId !== undefined &&
                 floweringFieldIds.has(targetFieldId)) ||
@@ -1553,8 +1629,23 @@ export function createApiarySystem(
           contract.requiredHives !== undefined && contract.requiredHives > 0
             ? Math.min(1, fulfilledColonies / contract.requiredHives)
             : 1;
-        const feeFactor = (1 - fallout.feeDockShare) * forageScale * coverage;
+        const settlementRiskFactor = pollinationSettlementRiskFactor(
+          contract.settlementRisk,
+        );
+        const feeFactor =
+          (1 - fallout.feeDockShare) *
+          forageScale *
+          coverage *
+          settlementRiskFactor;
         const settlementKind = fulfilledColonies > 0 ? 'delivery' : 'booking';
+        const depositAppliedCents =
+          contract.feePosted === true
+            ? Math.round(
+                contract.feeCentsPerHive *
+                  contract.colonyIds.length *
+                  POLLINATION_BOOKING_FEE_SHARE,
+              )
+            : 0;
         const settlementCents =
           fulfilledColonies > 0
             ? Math.round(
@@ -1570,11 +1661,15 @@ export function createApiarySystem(
             `pollination contract ${contract.id} settlement is unsafe`,
           );
         }
+        const nightPayableCents = Math.max(
+          0,
+          settlementCents - depositAppliedCents,
+        );
         const rentedOut = contract.direction === 'rent-out';
         if (rentedOut) {
-          pollinationRevenueCents += settlementCents;
+          pollinationRevenueCents += nightPayableCents;
         } else {
-          pollinationCostCents += settlementCents;
+          pollinationCostCents += nightPayableCents;
         }
         const deliveryBasis =
           fulfilledColonies > 0
@@ -1594,6 +1689,8 @@ export function createApiarySystem(
           settlementCents,
           settlementKind: settlementKind as 'delivery' | 'booking',
           feeFactor,
+          settlementRiskFactor,
+          depositAppliedCents,
           pollinationDelivered: fulfilledColonies > 0,
           calibratedFeeBandCentsPerHive:
             CALIBRATED_APIARY.pollinationContractCentsPerHive,
@@ -1610,11 +1707,11 @@ export function createApiarySystem(
           deliveryBasis,
           ...(fulfilledColonies === 0
             ? {
-                settlementNote: `booking fee only: no field pollination delivery recorded${riskMismatch ? `; offered risk ${contract.settlementRisk} differs from delivery basis` : ''}`,
+                settlementNote: `booking fee only: no field pollination delivery recorded${contract.feePosted === true ? `; ${depositAppliedCents}c deposit posted at acceptance` : ''}${riskMismatch ? `; offered risk ${contract.settlementRisk} differs from delivery basis` : ''}`,
               }
             : riskMismatch
               ? {
-                  settlementNote: `offered settlement risk (${contract.settlementRisk}) differs from recorded delivery basis`,
+                  settlementNote: `offered settlement risk (${contract.settlementRisk}) differs from recorded delivery basis; priced at ${settlementRiskFactor}`,
                 }
               : {}),
         };

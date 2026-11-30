@@ -1,0 +1,19 @@
+# Gate 9 — Settled and durable (feedlot cattle)
+
+Head removal, `graded-carcass` provenance, commission/yardage, cash, receivables, liabilities and NAV post once and survive replay and rollover.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | `send_to_processing species=feedlot, headCount, slotDay?`; `manage_livestock action=sell`; `manage_predation action=dispose`; `sell_product product=graded-carcass` with catalog-controlled price. | `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`; `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` |
+| Registration/availability predicate | `removeHeadAndValue` enforces integer head and value-write-down invariants; `processorCapacityGate` bounds booked head per day; `livestockSaleGate` must pass before removal. | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`; `src/farmbench/engine/livestock-processing.ts#processorCapacityGate`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Handler | `send_to_processing` creates `processorPickupFromSale` with `sourceHerdId`/`headAlreadyRemoved` provenance so a second pickup cannot re-remove head; `postLedgerEntry` records commission/yardage once. | `src/farmbench/engine/livestock-processing.ts#processorPickupFromSale`; `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Engine mutation | `removeHeadAndValue` writes `head`/`valueCents` together and clears cohorts/individuals at zero head; accepted delivery marks the scheduled item settled. | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`; `src/farmbench/engine/market-system.ts#settleDueProcessing` |
+| Scheduler/Night caller | `createMarketSystem` calls `settleDueProcessing` at Night for items whose `dueDay` has passed; `advanceDisposalCompounding` posts a bounded fine only when enabled. | `src/farmbench/engine/market-system.ts#createMarketSystem`, `#settleDueProcessing`; `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` |
+| Persisted state | `state.scheduled` items, `inventory` lots with `processingQuality`, `processorDeliveryUsage`, `state.ledger` and `finance.cashCents` are durable. | `src/farmbench/engine/state/herd-state.ts#HerdState`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#processorUsageKey` |
+| Observation/alert | `buildObservation` reports NAV; `PROCESSOR_PICKUP_MISSED` names `sell_product`; `manageProcessorQueue` reports used/remaining slots. | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-alerts.ts#enterpriseAlerts`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageProcessorQueue` |
+| Recovery action | Duplicate queue submissions fail before mutation; a rejected delivery returns the original state, so retry cannot double-post or double-remove. | `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Buyer/disposal gate | Every outlet runs the same sale gate, lot hold and residue test before any cash moves; a caller grade or capacity argument cannot pass the gate. | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#lotFoodSafetyBlock`, `#livestockResidueTest`; `src/farmbench/engine/livestock-processing.ts#processorCapacityGate` |
+| Ledger/NAV settlement | `computeNav`, `forcedLiquidationNav` and `scoreFarmRun` recompute from ledger/herd state; `scoreFarmRun` is consumed by `run-store`. | `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/persistence/run-store.ts#scoreFarmRun` |
+
+Verdict: Fully functional
+Evidence class: source-verified

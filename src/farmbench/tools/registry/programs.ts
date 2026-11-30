@@ -8,8 +8,12 @@ import {
   fsaSignupOpen,
 } from '../../engine/calibrated-finance.ts';
 import {
+  aidFilingFor,
   DISASTER_AID_POOLS_CENTS,
   DISASTER_AID_RATES_CENTS,
+  disasterRecoveryCapCents,
+  disasterRecoveryKey,
+  disasterRecoveryPaidCents,
 } from '../../engine/disaster-aid.ts';
 import {
   cancelEcosystemEnrollmentRecord,
@@ -52,6 +56,7 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
 } from '../registry-types.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
@@ -336,9 +341,13 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           }
           const disasterDefinition = DISASTER_PROGRAMS[baseProgram];
           if (disasterDefinition !== undefined) {
-            const acres = numberArg(input, 'acres', 0);
-            if (!Number.isFinite(acres) || acres < 0) {
-              return { state, code: 'VALIDATION_ERROR', data: { acres } };
+            const callerAcres = numberArg(input, 'acres', 0);
+            if (!Number.isFinite(callerAcres) || callerAcres < 0) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: { acres: callerAcres },
+              };
             }
             if (
               !programStackingAllowed([
@@ -352,12 +361,50 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                 data: { programId: baseProgram, conflictsWith: applications },
               };
             }
-            const filedDocuments = Array.isArray(input['filedDocuments'])
+            const eventId = stringArgAny(input, 'eventId', 'event');
+            const fieldId = stringArgAny(input, 'fieldId', 'field', 'field_id');
+            const recoveredFieldId = fieldId === '' ? undefined : fieldId;
+            const filing =
+              eventId === ''
+                ? undefined
+                : aidFilingFor(state, eventId, state.clock.yearIndex);
+            const acres = filing?.acres ?? callerAcres;
+            const callerDocuments = Array.isArray(input['filedDocuments'])
               ? input['filedDocuments'].filter(
                   (document): document is string =>
                     typeof document === 'string',
                 )
               : [];
+            const filedDocuments = filing?.documents ?? callerDocuments;
+            const recoveryKey = disasterRecoveryKey(
+              eventId,
+              recoveredFieldId,
+              state.clock.yearIndex,
+            );
+            const priorRecoveryCents = disasterRecoveryPaidCents(
+              state,
+              eventId,
+              recoveredFieldId,
+              state.clock.yearIndex,
+            );
+            const recoveryCapCents = disasterRecoveryCapCents(acres);
+            if (eventId !== '' && priorRecoveryCents >= recoveryCapCents) {
+              return {
+                state,
+                code: 'CLAIM_DENIED',
+                data: {
+                  programId: baseProgram,
+                  eventId: eventId === '' ? null : eventId,
+                  fieldId: recoveredFieldId ?? null,
+                  reason:
+                    'prior aid and insurance recoveries exhaust the shared cap for this event, field and year',
+                  recoveryKey,
+                  priorRecoveryCents,
+                  recoveryCapCents,
+                  enablingTool: 'get_disaster_aid_status',
+                },
+              };
+            }
             const poolRemaining =
               state.programsState?.funds[baseProgram] ??
               disasterDefinition.poolCents;
@@ -416,6 +463,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                   paymentCents: 0,
                   paymentPendingRates: true,
                   missingDocuments: decision.missingDocuments,
+                  recoveryKey: eventId === '' ? null : recoveryKey,
+                  priorRecoveryCents,
+                  recoveryCapCents,
                 },
               };
             }
@@ -455,6 +505,12 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                   funds: {
                     ...(state.programsState?.funds ?? {}),
                     [baseProgram]: decision.poolRemainingAfterCents,
+                    ...(eventId === ''
+                      ? {}
+                      : {
+                          [recoveryKey]:
+                            priorRecoveryCents + decision.paymentCents,
+                        }),
                   },
                 },
                 scheduled: [...state.scheduled, item],
@@ -467,6 +523,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                 paymentCents: decision.paymentCents,
                 dueDay,
                 dueYearIndex,
+                recoveryKey: eventId === '' ? null : recoveryKey,
+                priorRecoveryCents,
+                recoveryCapCents,
               },
             };
           }

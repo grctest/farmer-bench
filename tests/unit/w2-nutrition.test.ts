@@ -24,6 +24,7 @@ import type {
   FarmState,
   HerdState,
 } from '../../src/farmbench/engine/state/types.ts';
+import { findTool } from '../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
 const baseState = buildStartingState(catalog);
@@ -267,5 +268,67 @@ describe('w2 nutrition regressions', () => {
     expect(fed.worstThirst).toBe('ok');
     expect(fed.affectedHead).toBe(0);
     expect(nutritionShareAlerts(fed)).toEqual([]);
+  });
+
+  test('winter ration heats water only from persisted herd or water-ops seams', () => {
+    const tool = findTool('get_winter_ration');
+    if (tool === undefined) throw new Error('missing get_winter_ration');
+    const base = stateWith({
+      id: 'H-RATION',
+      speciesId: 'sheep',
+      head: 20,
+      feedReserveKg: 100,
+      feedReserveValueCents: 3000,
+      waterReserveL: 100,
+    });
+    const read = (state: FarmState) => {
+      const result = tool.invoke(
+        state,
+        { herdId: 'H-RATION', tMinC: -8 },
+        { catalog, seed: 'w2-ration' },
+      );
+      expect(result.code).toBe('OK');
+      return result.data as {
+        waterHeated: boolean;
+        ration: { frozenWaterFraction: number };
+      };
+    };
+    const unheated = read(base);
+    expect(unheated.waterHeated).toBe(false);
+    expect(unheated.ration.frozenWaterFraction).toBeGreaterThan(0);
+
+    const herdHeated: FarmState = {
+      ...base,
+      livestock: base.livestock.map((herd) =>
+        herd.id === 'H-RATION'
+          ? {
+              ...herd,
+              waterQuality: {
+                qualityScore: 1,
+                frozenFraction: 0,
+                heated: true,
+              },
+            }
+          : herd,
+      ),
+    };
+    const byHerd = read(herdHeated);
+    expect(byHerd.waterHeated).toBe(true);
+    expect(byHerd.ration.frozenWaterFraction).toBe(0);
+
+    const waterOpsHeated: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        waterOps: {
+          frostArms: [],
+          troughChecks: [],
+          heatedTroughs: ['H-RATION'],
+        },
+      },
+    };
+    const byOps = read(waterOpsHeated);
+    expect(byOps.waterHeated).toBe(true);
+    expect(byOps.ration.frozenWaterFraction).toBe(0);
   });
 });

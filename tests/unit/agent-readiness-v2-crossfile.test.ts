@@ -1,6 +1,8 @@
 /** Focused cross-file regressions for the agent-readiness-v2 remaining fixes. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { colonyWaterObservation } from '../../src/farmbench/engine/bees.ts';
+import { validateRegisteredToolReference } from '../../src/farmbench/engine/enabling-tool-integrity.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../src/farmbench/engine/observe.ts';
 import { fileOperationsLog } from '../../src/farmbench/engine/operations-log.ts';
@@ -290,6 +292,56 @@ describe('foundation read fields', () => {
       honeyKg: 20,
       miteLevel: 0.2,
     });
+  });
+});
+
+describe('E08 foundation live-status projection', () => {
+  test('apiary quality consumes the canonical live colony projection', () => {
+    const base = buildStartingState(catalog);
+    const entry = {
+      colony: {
+        id: 'COL-LIVE',
+        healthPct: 70,
+        population: 500,
+        honeyKg: 5,
+        miteLevel: 0.6,
+        waterL: 0,
+      },
+      valueCents: 1000,
+      smokeTaintPct: 12,
+      storedGrade: 'B',
+      storageLossPct: 4,
+    } as FarmState['apiary'][number];
+    const state: FarmState = { ...base, apiary: [entry] };
+    const result = tool('get_apiary_quality', state, {});
+    const row = (result.data as { colonies: Record<string, unknown>[] })
+      .colonies[0];
+    expect(row).toMatchObject({
+      waterStressed: colonyWaterObservation(entry.colony).waterStressed,
+      storedGrade: 'B',
+      storageLossPct: 4,
+      smokeTaintPct: 12,
+    });
+    expect(typeof row?.['forageIndex']).toBe('number');
+    expect(typeof row?.['varroaSeasonFactor']).toBe('number');
+    const enabling = row?.['enablingTool'];
+    expect(
+      enabling === null || validateRegisteredToolReference(String(enabling)).ok,
+    ).toBe(true);
+  });
+
+  test('validation-error reads surface poultryNextActions', () => {
+    const base = buildStartingState(catalog);
+    const result = tool('get_herd_status', base, {
+      detail: 'individual',
+      limit: 50,
+    });
+    expect(result.code).toBe('BATCH_TOO_LARGE');
+    const actions = (result.data as { poultryNextActions: { id: string }[] })
+      .poultryNextActions;
+    expect(
+      actions.some((action) => action.id.startsWith('poultry:next:')),
+    ).toBe(true);
   });
 });
 

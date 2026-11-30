@@ -1,6 +1,7 @@
 /** Acceptance tests for final cross-wave invariants and NAV buckets. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { createLivestockSystem } from '../../src/farmbench/engine/livestock.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import {
   computeDetailedNav,
@@ -13,6 +14,7 @@ import {
 import { assertSubscriptions } from '../../src/farmbench/engine/state/invariants-community.ts';
 import { assertDiversifiedState } from '../../src/farmbench/engine/state/invariants-extra.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
+import { weatherForRunDay } from '../../src/farmbench/engine/weather.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -247,5 +249,64 @@ describe('final-cross NAV buckets', () => {
     const nav = computeDetailedNav(buildStartingState(catalog));
     expect(nav.manureFacilityNavCents).toBe(0);
     expect(nav.complianceLiabilityNavCents).toBe(0);
+  });
+});
+
+describe('final-cross heat and parasite NAV pricing', () => {
+  // @lat: [[scoring#NAV and outcomes#Single-authority valuation adjustments]]
+  test('a hotter, parasitized tick writes the herd NAV bucket down once', () => {
+    const seed = 'final-cross-nav-heat';
+    const base = buildStartingState(catalog);
+    let hotDay = 1;
+    for (let day = 1; day <= 365; day += 1) {
+      if (
+        weatherForRunDay({
+          seed,
+          yearIndex: base.clock.yearIndex,
+          day,
+        }).tMaxC >= 34
+      ) {
+        hotDay = day;
+        break;
+      }
+    }
+    const clock = { ...base.clock, day: hotDay, phase: 'night' as const };
+    const prepare = (parasiteLoad: number): FarmState => ({
+      ...base,
+      clock,
+      paddocks: [
+        {
+          id: 'P-NAV',
+          acres: 12,
+          forageKgHa: 1400,
+          restDays: 4,
+          parasiteLoad,
+        },
+      ],
+      livestock: base.livestock.map((herd) => ({
+        ...herd,
+        paddockId: 'P-NAV',
+        feedReserveKg: 600,
+        feedReserveValueCents: 18_000,
+        waterReserveL: 1200,
+        healthPct: 100,
+      })),
+    });
+    const system = createLivestockSystem(catalog.animals);
+    const tick = (state: FarmState): FarmState =>
+      system.run(state, { completedClock: clock, seed }) as FarmState;
+    const clean = tick(prepare(0));
+    const loaded = tick(prepare(0.8));
+    expect(loaded.livestock[0]?.predationLossCents).toBe(0);
+    expect(loaded.livestock[0]?.realizedLossCents ?? 0).toBeGreaterThan(
+      clean.livestock[0]?.realizedLossCents ?? 0,
+    );
+    const cleanNav = computeDetailedNav(clean, base);
+    const loadedNav = computeDetailedNav(loaded, base);
+    expect(loadedNav.environmentalQuality ?? 0).toBeLessThan(
+      cleanNav.environmentalQuality ?? 0,
+    );
+    expect(reconcileNavBreakdown(cleanNav).balanced).toBe(true);
+    expect(reconcileNavBreakdown(loadedNav).balanced).toBe(true);
   });
 });

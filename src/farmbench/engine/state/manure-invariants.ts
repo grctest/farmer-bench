@@ -1,6 +1,10 @@
 /** Validates retained manure-application records. */
 import { clockAtTick, PHASES, type SimClock } from '../clock.ts';
 import {
+  MMP_RECORD_RETENTION_YEARS,
+  mmpApplicable,
+} from '../manure-management.ts';
+import {
   MAX_COMPOST_WINDROWS,
   MAX_MANURE_FACILITIES,
   MAX_MANURE_HAULS,
@@ -208,13 +212,14 @@ export function assertManureManagementPlanState(
       !Array.isArray(filing.coveredCropYearIndices) ||
       filing.coveredCropYearIndices.length === 0 ||
       !Number.isFinite(filing.animalUnitCapacity) ||
-      filing.animalUnitCapacity <= 500 ||
+      !mmpApplicable(filing.animalUnitCapacity) ||
       !Array.isArray(filing.facilityInstanceIds) ||
       !Array.isArray(filing.manureApplicationRecordIds) ||
       !Number.isSafeInteger(filing.feeCents) ||
       filing.feeCents <= 0 ||
       !Number.isSafeInteger(filing.recordsRetainedThroughYearIndex) ||
-      filing.recordsRetainedThroughYearIndex !== filing.filedAt.yearIndex + 5 ||
+      filing.recordsRetainedThroughYearIndex !==
+        filing.filedAt.yearIndex + MMP_RECORD_RETENTION_YEARS ||
       filing.submissionStatus !== 'simulation_recorded_unverified'
     ) {
       throw new TypeError('manure management plan filing is invalid');

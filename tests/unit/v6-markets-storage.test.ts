@@ -109,6 +109,81 @@ describe('buyer standing authority', () => {
   });
 });
 
+describe('ENV-013 profile-aware spot dockage and reported grade agree', () => {
+  test('a warm wet lot is graded sample and priced from the same cap', async () => {
+    const { result } = await invoke(
+      'sell_spot',
+      { crop: 'corn', lotId: 'L-DON-WARM', quantity: 100 },
+      (source) => ({
+        ...source,
+        clock: { ...source.clock, phase: 'evening' },
+        inventory: [
+          ...source.inventory,
+          {
+            id: 'L-DON-WARM',
+            productId: 'corn',
+            quantity: 100,
+            unit: 'bu',
+            valueCents: 10_000,
+            grade: 'US No. 1',
+            moisturePct: 20,
+            grainTemperatureC: 20,
+            wetHoldingHours: 60,
+          },
+        ],
+      }),
+    );
+    expect(result.code).toBe('OK');
+    const data = result.data as Record<string, unknown>;
+    expect(data['grade']).toBe('sample');
+    expect(data['mycotoxinSuspect']).toBe(true);
+    expect(data['mycotoxinRisk']).toBeGreaterThanOrEqual(50);
+  });
+
+  test('a cool dry lot keeps its grade and a caller price mark stays ignored', async () => {
+    const patch = (source: FarmState): FarmState => ({
+      ...source,
+      clock: { ...source.clock, phase: 'evening' },
+      inventory: [
+        ...source.inventory,
+        {
+          id: 'L-DON-COOL',
+          productId: 'corn',
+          quantity: 100,
+          unit: 'bu',
+          valueCents: 10_000,
+          grade: 'US No. 1',
+          moisturePct: 13,
+          grainTemperatureC: 10,
+        },
+      ],
+    });
+    const plain = await invoke(
+      'sell_spot',
+      { crop: 'corn', lotId: 'L-DON-COOL', quantity: 100 },
+      patch,
+    );
+    const marked = await invoke(
+      'sell_spot',
+      {
+        crop: 'corn',
+        lotId: 'L-DON-COOL',
+        quantity: 100,
+        priceCentsPerUnit: 1,
+      },
+      patch,
+    );
+    expect(plain.result.code).toBe('OK');
+    expect(marked.result.code).toBe('INVALID_SALE');
+    expect(
+      (marked.result.data as Record<string, unknown>)['rejectionCode'],
+    ).toBe('CALLER_PRICING_IGNORED');
+    const data = plain.result.data as Record<string, unknown>;
+    expect(data['grade']).toBe('US No. 1');
+    expect(data['mycotoxinSuspect']).toBe(false);
+  });
+});
+
 describe('night limit-order gates', () => {
   test('rejects a pledged lot before any cash moves', async () => {
     const state = await stateWith('v6-r11-lien-limit', (source) => ({

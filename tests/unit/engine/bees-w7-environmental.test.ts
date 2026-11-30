@@ -2,13 +2,17 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  apiaryObservationProjection,
   droughtDesiccationFactor,
   forageIndex,
   honeyGrade,
+  honeyGradeFromHiveState,
   smokeForageFactor,
   varroaSeasonFactor,
 } from '../../../src/farmbench/engine/apiary-quality.ts';
+import type { ApiaryState } from '../../../src/farmbench/engine/bees.ts';
 import {
+  beeDriftExposureFactor,
   createApiarySystem,
   updateColony,
 } from '../../../src/farmbench/engine/bees.ts';
@@ -23,6 +27,7 @@ import { PHASES } from '../../../src/farmbench/engine/clock.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { weatherForRunDay } from '../../../src/farmbench/engine/weather.ts';
 import { beesToolEntries } from '../../../src/farmbench/tools/livestock/bees.ts';
 
 const catalog = await loadCatalogBundle();
@@ -374,5 +379,155 @@ describe('W7 pollination and treatment guard', () => {
       supersOn: true,
       condemns: true,
     });
+  });
+});
+
+describe('W7 seeded drift geometry authority', () => {
+  function sprayState(placement: 'yard' | 'spray_adjacent'): FarmState {
+    const sprayOrder = {
+      id: 'WO-spray',
+      operation: 'spray',
+      fieldId: 'F-001',
+      acres: 1,
+      machineId: 'sprayer',
+      operatorId: 'operator',
+      priority: 0,
+      createdTick: 0,
+      dueDay: null,
+      status: 'active',
+      progressPct: 50,
+      totalDistanceKm: 1,
+      remainingDistanceKm: 0.5,
+      areaRateAcH: 10,
+      startedTick: 1,
+      lastProgressTick: 396,
+      pausedReason: null,
+      pausedDay: null,
+      pausedYearIndex: null,
+    } as FarmState['workOrders'][number];
+    const beekeeper = {
+      id: 'N-bee',
+      name: 'Neighbour beekeeper',
+      kind: 'beekeeper' as const,
+      acres: 0,
+      distanceKm: 0.5,
+      bearing: 'north' as const,
+      sensitiveCrop: false,
+      waterBody: false,
+      standing: 50,
+      complaints: 0,
+    };
+    return withApiary(
+      { colony: colony(), valueCents: 25_000, placement },
+      { workOrders: [sprayOrder], neighbours: [beekeeper] },
+    );
+  }
+
+  test('the published apiary exposure is the seeded deposition factor', () => {
+    const seed = 'w7-coordination';
+    const context = {
+      completedClock: {
+        yearIndex: 0,
+        day: 100,
+        phase: 'morning' as const,
+        ticks: 396,
+      },
+      seed,
+    };
+    const wx = weatherForRunDay({ seed, yearIndex: 0, day: 100 });
+    const expected = beeDriftExposureFactor({
+      seed,
+      yearIndex: 0,
+      day: 100,
+      colonyId: 'B-001',
+      windMs: wx.windMs,
+      windDirectionDeg: wx.windDirectionDeg,
+      sourceFieldId: 'F-001',
+      placement: 'spray_adjacent',
+    });
+    const system = createApiarySystem({
+      ...catalog.apiary,
+      colony: {
+        ...catalog.apiary.colony,
+        spray_drift_exposure_probability: 1,
+      },
+    });
+    const after = system.run(sprayState('spray_adjacent'), context);
+    expect(expected).toBeGreaterThan(0);
+    expect(after.apiary[0]?.driftExposureFactor).toBe(expected);
+    expect(after.apiary[0]?.lastDriftExposureOrdinal).toBe(100);
+    expect(after.neighbours?.[0]?.standing ?? 50).toBeLessThan(50);
+  });
+
+  test('a placement with no spray source publishes zero exposure and no drift', () => {
+    const context = {
+      completedClock: {
+        yearIndex: 0,
+        day: 100,
+        phase: 'morning' as const,
+        ticks: 396,
+      },
+      seed: 'w7-coordination',
+    };
+    const system = createApiarySystem({
+      ...catalog.apiary,
+      colony: {
+        ...catalog.apiary.colony,
+        spray_drift_exposure_probability: 1,
+      },
+    });
+    const state = withApiary(
+      { colony: colony(), valueCents: 25_000, placement: 'spray_adjacent' },
+      {
+        neighbours: [
+          {
+            id: 'N-bee',
+            name: 'Neighbour beekeeper',
+            kind: 'beekeeper' as const,
+            acres: 0,
+            distanceKm: 0.5,
+            bearing: 'north' as const,
+            sensitiveCrop: false,
+            waterBody: false,
+            standing: 50,
+            complaints: 0,
+          },
+        ],
+      },
+    );
+    const after = system.run(state, context);
+    expect(after.apiary[0]?.driftExposureFactor).toBe(0);
+    expect(after.apiary[0]?.lastDriftExposureOrdinal).toBeUndefined();
+    expect(after.neighbours?.[0]?.standing).toBe(50);
+  });
+});
+
+describe('W7 canonical apiary projection', () => {
+  test('the projection is a pure read of live colony state', () => {
+    const state = withApiary({
+      colony: colony({ waterL: 0 }),
+      valueCents: 25_000,
+      honeyMoisturePct: 21,
+      honeyFloralPurityPct: 95,
+      forageDearthTicks: 30,
+    });
+    const base = state.apiary[0] as ApiaryState;
+    const projected = apiaryObservationProjection(base, state);
+    expect(projected.colonyId).toBe('B-001');
+    expect(projected.waterStressed).toBe(true);
+    expect(projected.forageDearth).toBe(true);
+    expect(projected.honeyGrade).toEqual(
+      honeyGradeFromHiveState({
+        honeyMoisturePct: 21,
+        honeyFloralPurityPct: 95,
+        healthPct: 100,
+      }),
+    );
+    expect(apiaryObservationProjection(base, state)).toEqual(projected);
+    const watered = apiaryObservationProjection(
+      { ...base, colony: { ...base.colony, waterL: 4 } },
+      state,
+    );
+    expect(watered.waterStressed).toBe(false);
   });
 });

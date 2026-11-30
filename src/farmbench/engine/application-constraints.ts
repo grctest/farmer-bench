@@ -9,6 +9,8 @@
  * the dry calm window that suits spraying often also suits harvest.
  */
 
+import { type Static, Type } from '@sinclair/typebox';
+import { validateCatalogValue } from '../catalog/validate.ts';
 import { clockAtTick } from './clock.ts';
 import { isFlowerCropId } from './flower-contract.ts';
 
@@ -122,6 +124,84 @@ export type LabelViolationReason =
   | 'RUP_UNCERTIFIED'
   | 'CROP_UNLABELED'
   | 'STAGE_WINDOW';
+
+/** All published label reasons in canonical disclosure order. */
+export const ALL_LABEL_REASONS: readonly LabelViolationReason[] = [
+  'WIND_SPEED',
+  'DRIFT_OFF_TARGET',
+  'INVERSION',
+  'RAINFAST',
+  'TEMPERATURE',
+  'PHI',
+  'REI',
+  'BUFFER',
+  'POLLINATOR',
+  'STAGE_CUTOFF',
+  'PLANT_BACK',
+  'MAX_RATE',
+  'ANNUAL_RATE',
+  'RUP_UNCERTIFIED',
+  'CROP_UNLABELED',
+  'STAGE_WINDOW',
+];
+
+/** Label cuts that refuse an application even in the standard ruleset. */
+export const LEGAL_MIRROR_LABEL_REASONS: ReadonlySet<LabelViolationReason> =
+  new Set<LabelViolationReason>([
+    'PHI',
+    'REI',
+    'PLANT_BACK',
+    'BUFFER',
+    'CROP_UNLABELED',
+  ]);
+
+/** Compliance-critical cuts that hard-block by default rather than being priced. */
+export const COMPLIANCE_CRITICAL_LABEL_REASONS: ReadonlySet<LabelViolationReason> =
+  new Set<LabelViolationReason>([
+    'POLLINATOR',
+    'MAX_RATE',
+    'RUP_UNCERTIFIED',
+    'INVERSION',
+  ]);
+
+/** Additional cuts an opt-in strict policy promotes to refusals. */
+export const STRICT_POLICY_LABEL_REASONS: ReadonlySet<LabelViolationReason> =
+  new Set<LabelViolationReason>([
+    'STAGE_CUTOFF',
+    'POLLINATOR',
+    'MAX_RATE',
+    'ANNUAL_RATE',
+    'WIND_SPEED',
+    'DRIFT_OFF_TARGET',
+    'RAINFAST',
+    'INVERSION',
+  ]);
+
+/** Published classification of label cuts for agent-facing reads. */
+export interface SprayLabelPolicy {
+  readonly mode: 'standard' | 'strict';
+  readonly hardBlockedReasons: readonly LabelViolationReason[];
+  readonly priceOnlyReasons: readonly LabelViolationReason[];
+  readonly complianceCriticalReasons: readonly LabelViolationReason[];
+}
+
+/** Classifies every label reason as priced or hard-blocked under a policy. */
+export function sprayLabelPolicy(
+  mode: 'standard' | 'strict' = 'standard',
+): SprayLabelPolicy {
+  const hardBlocked = (reason: LabelViolationReason): boolean =>
+    LEGAL_MIRROR_LABEL_REASONS.has(reason) ||
+    COMPLIANCE_CRITICAL_LABEL_REASONS.has(reason) ||
+    (mode === 'strict' && STRICT_POLICY_LABEL_REASONS.has(reason));
+  return {
+    mode,
+    hardBlockedReasons: ALL_LABEL_REASONS.filter(hardBlocked),
+    priceOnlyReasons: ALL_LABEL_REASONS.filter(
+      (reason) => !hardBlocked(reason),
+    ),
+    complianceCriticalReasons: [...COMPLIANCE_CRITICAL_LABEL_REASONS],
+  };
+}
 
 /** A product label's published operational limits. */
 export interface ProductLabel {
@@ -1549,25 +1629,111 @@ export const WEED_TOOL_ECONOMICS: Readonly<
   },
 };
 
-/** Priced economics for one weed tool. */
-export function weedToolEconomics(tool: WeedTool): WeedToolEconomics {
-  return WEED_TOOL_ECONOMICS[tool];
+const WeedLadderRowSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    id: Type.Literal('weed_tool_ladder'),
+    rows: Type.Array(
+      Type.Object(
+        {
+          tool: Type.Union([
+            Type.Literal('weeder'),
+            Type.Literal('hoe'),
+            Type.Literal('herbicide'),
+          ]),
+          cost_cents_per_acre: Type.Integer({ minimum: 0 }),
+          labour_hours_per_acre: Type.Number({ minimum: 0 }),
+          chemical: Type.Boolean(),
+        },
+        { additionalProperties: false },
+      ),
+      { minItems: 1, uniqueItems: true },
+    ),
+  },
+  { additionalProperties: false },
+);
+
+/** Catalog-shaped weed ladder row validated by the shared Ajv boundary. */
+export type WeedLadderCatalogRow = Static<typeof WeedLadderRowSchema>;
+
+/** Validates one catalog-sourced weed ladder row. */
+export function parseWeedLadderCatalogRow(
+  value: unknown,
+): WeedLadderCatalogRow {
+  return validateCatalogValue<WeedLadderCatalogRow>(
+    WeedLadderRowSchema,
+    value,
+    'weed ladder catalog row',
+  );
+}
+
+/** Shipped catalog row mirroring the fallback constants. */
+export const WEED_LADDER_CATALOG_ROW = parseWeedLadderCatalogRow({
+  schema_version: 1,
+  id: 'weed_tool_ladder',
+  rows: (Object.keys(WEED_TOOL_ECONOMICS) as WeedTool[]).map((tool) => ({
+    tool,
+    cost_cents_per_acre: WEED_TOOL_ECONOMICS[tool].costCentsPerAcre,
+    labour_hours_per_acre: WEED_TOOL_ECONOMICS[tool].labourHoursPerAcre,
+    chemical: WEED_TOOL_ECONOMICS[tool].chemical,
+  })),
+});
+
+/** Converts a validated catalog row into per-tool economics. */
+export function weedEconomicsFromCatalogRow(
+  value: unknown,
+): Partial<Record<WeedTool, WeedToolEconomics>> | undefined {
+  try {
+    const row = parseWeedLadderCatalogRow(value);
+    return Object.fromEntries(
+      row.rows.map((entry) => [
+        entry.tool,
+        {
+          costCentsPerAcre: entry.cost_cents_per_acre,
+          labourHoursPerAcre: entry.labour_hours_per_acre,
+          chemical: entry.chemical,
+        },
+      ]),
+    ) as Partial<Record<WeedTool, WeedToolEconomics>>;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Priced economics for one weed tool, catalog row first and constants as fallback. */
+export function weedToolEconomics(
+  tool: WeedTool,
+  catalogRow?: unknown,
+): WeedToolEconomics {
+  const fromRow =
+    catalogRow === undefined
+      ? weedEconomicsFromCatalogRow(WEED_LADDER_CATALOG_ROW)
+      : weedEconomicsFromCatalogRow(catalogRow);
+  return fromRow?.[tool] ?? WEED_TOOL_ECONOMICS[tool];
 }
 
 /** Charges the published ladder cost for one weeding pass over its acres. */
-export function weedPassChargeCents(tool: WeedTool, acres: number): number {
+export function weedPassChargeCents(
+  tool: WeedTool,
+  acres: number,
+  catalogRow?: unknown,
+): number {
   if (!Number.isFinite(acres) || acres < 0) {
     throw new RangeError('weeding acres must be finite and non-negative');
   }
-  return Math.round(weedToolEconomics(tool).costCentsPerAcre * acres);
+  return Math.round(
+    weedToolEconomics(tool, catalogRow).costCentsPerAcre * acres,
+  );
 }
 
 /** Weed ladder ordered cheapest-first by cost per acre. */
-export function weedLadderCostOrdering(): readonly WeedTool[] {
+export function weedLadderCostOrdering(
+  catalogRow?: unknown,
+): readonly WeedTool[] {
   return (Object.keys(WEED_TOOL_ECONOMICS) as WeedTool[]).sort(
     (left, right) =>
-      WEED_TOOL_ECONOMICS[left].costCentsPerAcre -
-      WEED_TOOL_ECONOMICS[right].costCentsPerAcre,
+      weedToolEconomics(left, catalogRow).costCentsPerAcre -
+      weedToolEconomics(right, catalogRow).costCentsPerAcre,
   );
 }
 

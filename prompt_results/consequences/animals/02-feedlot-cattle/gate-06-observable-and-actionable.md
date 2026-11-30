@@ -1,0 +1,21 @@
+# Gate 6 — Observable and actionable (feedlot cattle)
+
+Pen, ration, water, BRD, thermal and processor alerts disclose cause, severity, pen id, deadline and enabling tool before the load is refused.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | `get_herd_status`, `get_herd_health_status`, `manage_livestock action=processor_queue` and `get_cull_quote` are provider-visible tools with `herdId`/`horizonDays` args. | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`; `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageProcessorQueue` |
+| Registration/availability predicate | `healthProgrammeCoverage` returns 100 with no programme; `dueHealthTasks` caps at 20; `processorCapacityGate` computes `remainingHead` from `dailyCapacityHead` and `usedToday`. | `src/farmbench/engine/herd-health-programme.ts#healthProgrammeCoverage`, `#dueHealthTasks`; `src/farmbench/engine/livestock-processing.ts#processorCapacityGate` |
+| Handler | `careStatus` derives neglect/ages; `penConditionBand` publishes clean/wet/muddy/frozen; `enterpriseAlerts` warns on active disease or health <40; `manageProcessorQueue` returns `processorDeliverySlots` with `capacityBasis`. | `src/farmbench/engine/care.ts#careStatus`; `src/farmbench/engine/livestock-husbandry.ts#penConditionBand`; `src/farmbench/engine/observe-alerts.ts#enterpriseAlerts`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageProcessorQueue` |
+| Engine mutation | Read paths do not mutate production; `manageProcessorQueue` returns unchanged `state` and reports ignored `dailyCapacityHead`/`usedToday` caller args. | `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageProcessorQueue`; `src/farmbench/engine/observe.ts#buildObservation` |
+| Scheduler/Night caller | `advanceHerdForTick` emits care-overdue notices; `enterpriseAlerts` re-derives warnings from persisted disease/health each observation; processor usage is dated by `processorUsageKey`. | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/observe-alerts.ts#enterpriseAlerts`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#processorUsageKey` |
+| Persisted state | `disease`, `healthPct`, `conditionScore`, `treatments`, `care.recentTasks`, `feedLot.components`, `manureKg`, `processorDeliveryUsage` are the disclosed truth. | `src/farmbench/engine/state/herd-state.ts#HerdState`; `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` |
+| Observation/alert | `herdHealthAlerts` escalates past 30 days overdue; attrition alert names `get_herd_status`; `livestockSaleEnablingTool` maps each block code to its recovery action. | `src/farmbench/engine/herd-health-programme.ts#herdHealthAlerts`; `src/farmbench/engine/observe-alerts.ts#enterpriseAlerts`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool` |
+| Recovery action | `manage_livestock action=feed/water/treat`, `manage_herd_work` weigh/drench, `vaccinateHerd` and `chooseDisposalMethod` are reachable after an alert. | `src/farmbench/engine/livestock-disease.ts#vaccinateHerd`; `src/farmbench/engine/herd-work.ts#runDrenchDecision`; `src/farmbench/engine/predation.ts#chooseDisposalMethod` |
+| Buyer/disposal gate | A refused delivery returns `DELIVERY_REJECTED` with `reasons`, `welfareScore`, `avgWeightKg` and `pickupDay`; `livestockSaleGate` returns `WITHDRAWAL_BLOCKED` with enabling action. | `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool` |
+| Ledger/NAV settlement | Observation reports `navCents`; no observation row posts cash or inventory; rejected delivery returns pre-audit state. | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/scoring.ts#computeNav`; `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+
+MISSING — `processor_queue` is handled at `registry-livestock.ts:219` but omitted from `MANAGE_LIVESTOCK_ACTIONS`, so the capacity deadline is not advertised in the tool enum an agent reads; see FEED-03.
+
+Verdict: Partially functional
+Evidence class: source-verified

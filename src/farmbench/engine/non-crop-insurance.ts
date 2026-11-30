@@ -285,6 +285,40 @@ export function underwriterInspection(
   };
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Insurance]]
+export function nonCropInspectionKey(
+  policyId: string,
+  yearIndex: number,
+): string {
+  return `noncrop_inspection:${policyId}:${yearIndex}`;
+}
+
+// @lat: [[information-programs#Information, programs, and insurance#Insurance]]
+export function inspectNonCropPolicy(
+  state: FarmState,
+  policy: NonCropPolicyRecord,
+): UnderwriterInspection & { readonly key: string } {
+  const upkeepDebtCents = (state.machinery?.machines ?? []).reduce(
+    (total, machine) => {
+      if (machine.machineId !== policy.policyId) return total;
+      const condition = Number.isFinite(machine.condition)
+        ? Math.max(0, Math.min(1, machine.condition))
+        : 1;
+      return total + Math.round((1 - condition) * policy.sumInsuredCents * 0.1);
+    },
+    0,
+  );
+  const recordsMissing = (state.programsState?.applications ?? []).some(
+    (entry) =>
+      entry ===
+      `noncrop_records_missing:${policy.policyId}:${state.clock.yearIndex}`,
+  );
+  return {
+    ...underwriterInspection(upkeepDebtCents, recordsMissing),
+    key: nonCropInspectionKey(policy.policyId, state.clock.yearIndex),
+  };
+}
+
 /** A newly purchased structure is uncovered until it is reported. */
 export function assetCovered(
   purchasedDay: number,

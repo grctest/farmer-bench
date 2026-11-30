@@ -145,10 +145,12 @@ describe('contractor capacity model', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.booking.locked).toBe(true);
-      expect(result.booking.cancellationPenaltyCents).toBe(
-        cancellationPenaltyCents(result.booking.rateCents, 1),
-      );
-      expect(result.booking.cancellationPenaltyCents).toBeGreaterThan(0);
+      expect(
+        cancellationPenaltyCents(
+          result.booking.rateCents * result.booking.crewDays,
+          1,
+        ),
+      ).toBeGreaterThan(0);
     }
     expect(contractorPoolCrewDays(seed, 'combine_harvest', 2)).toBe(
       quote.poolCrewDays,

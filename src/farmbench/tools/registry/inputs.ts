@@ -42,11 +42,29 @@ import type { SupplyShockRecordState } from '../../engine/state/types.ts';
 import { activeRationingShock } from '../../engine/supply-shocks.ts';
 import { VARIETIES } from '../../engine/varieties.ts';
 import {
+  READ_ONLY_IGNORED_ARG_KEYS,
+  toolArgSchema,
+} from '../input-schema-fallbacks.ts';
+import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
+
+function inputActionSchema(name: string): Record<string, unknown> {
+  return schemaWithExtraArgs(
+    name,
+    'inputs',
+    Object.fromEntries(
+      [...READ_ONLY_IGNORED_ARG_KEYS].map((key) => [
+        key,
+        { ...toolArgSchema(key), readOnly: true },
+      ]),
+    ),
+  );
+}
 
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
 /**
@@ -143,6 +161,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Order a catalog-priced input for next-morning delivery. The result reports dueDay/dueYearIndex and etaTick; inventory arrives on the morning delivery tick, so do not plant before that day.',
+      inputSchema: inputActionSchema('order_input'),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const productId = stringArgAny(input, 'product', 'item');
@@ -476,6 +495,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Cancel a scheduled input order. Refunds the prepaid total less the seed restocking fee (deposit share); other categories refund in full.',
+      inputSchema: inputActionSchema('cancel_input_order'),
       invoke: (state, args) => {
         const input = asRecord(args);
         const orderId = stringArgAny(input, 'orderId', 'order_id', 'order');
@@ -499,6 +519,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Clear the licence breach on farm-saved trait seed so it can be planted. Requires a recorded licensing receipt on state and charges the published stewardship fine; call this tool with the inventory seedLotId.',
+      inputSchema: inputActionSchema('relicense_seed'),
       invoke: (state, args) => {
         const input = asRecord(args);
         const seedLotId = stringArgAny(input, 'seedLotId', 'seed_lot_id');

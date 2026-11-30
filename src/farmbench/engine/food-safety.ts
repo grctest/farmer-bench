@@ -94,6 +94,67 @@ export function matchingWithdrawalActive(
   );
 }
 
+export function lotSourceHerdIds(
+  lot: InventoryLotState,
+  lots: readonly InventoryLotState[] = [],
+): readonly string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>([lot.id]);
+  let current: InventoryLotState | undefined = lot;
+  for (let hop = 0; hop < 8 && current !== undefined; hop += 1) {
+    for (const id of [current.sourceHerdId, current.origin?.herdId]) {
+      if (typeof id === 'string' && id.length > 0 && !ids.includes(id)) {
+        ids.push(id);
+      }
+    }
+    const processedFromLotId: unknown = (
+      current as { readonly processedFromLotId?: unknown }
+    ).processedFromLotId;
+    if (
+      typeof processedFromLotId !== 'string' ||
+      processedFromLotId.length === 0 ||
+      seen.has(processedFromLotId)
+    ) {
+      break;
+    }
+    seen.add(processedFromLotId);
+    current = lots.find((entry) => entry.id === processedFromLotId);
+  }
+  return ids;
+}
+
+export interface LotWithdrawalProbe {
+  readonly lineageComplete: boolean;
+  readonly withdrawalActive: boolean;
+}
+
+export function lotWithdrawalProbe(
+  livestock: readonly HerdState[],
+  lot: InventoryLotState,
+  currentTick: number,
+  lots: readonly InventoryLotState[] = [],
+): LotWithdrawalProbe {
+  const sourceHerdIds = lotSourceHerdIds(lot, lots);
+  const processedFromLotId = (lot as { readonly processedFromLotId?: unknown })
+    .processedFromLotId;
+  const hasChain =
+    typeof processedFromLotId === 'string' && processedFromLotId.length > 0;
+  if (sourceHerdIds.length === 0 && !hasChain) {
+    return { lineageComplete: false, withdrawalActive: false };
+  }
+  return {
+    lineageComplete: true,
+    withdrawalActive:
+      sourceHerdIds.length > 0 &&
+      matchingWithdrawalActive(
+        livestock,
+        lot.productId,
+        currentTick,
+        sourceHerdIds,
+      ),
+  };
+}
+
 /** Outcome of a buyer's residue/foreign-matter test. */
 export interface ResidueTestResult {
   readonly tested: boolean;
@@ -236,6 +297,7 @@ export function residueTestAcrossLots(input: {
   readonly clock: SimClock;
   readonly withdrawalActive: boolean;
   readonly lots: readonly InventoryLotState[];
+  readonly withdrawalActiveForLot?: (lot: InventoryLotState) => boolean;
 }): ResidueLotTestOutcome {
   if (!residueTestRequired(input.productId)) {
     return {
@@ -256,7 +318,8 @@ export function residueTestAcrossLots(input: {
       productId: input.productId,
       lotId: lot.id,
       clock: input.clock,
-      withdrawalActive: input.withdrawalActive,
+      withdrawalActive:
+        input.withdrawalActiveForLot?.(lot) ?? input.withdrawalActive,
       traceable: traceabilityComplete(lot),
       ...((lot as ResidueTestedLot).residueTestResult === undefined
         ? {}

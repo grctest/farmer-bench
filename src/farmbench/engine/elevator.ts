@@ -11,6 +11,7 @@ import {
   gradeDiscountFromPriceCents,
 } from './market-sale-paths.ts';
 import { reputationTermsMultiplier } from './reputation.ts';
+import type { ElevatorSettlementRecord, FarmState } from './state/types.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
 /** Scale ticket. */
@@ -1192,6 +1193,26 @@ export function elevatorSettlementTicketId(input: {
   }
   const workOrderId = input.workOrderId ?? 'manual';
   return `SETTLE-${workOrderId}-${input.yearIndex}-${input.day}-${input.lotId}`;
+}
+
+export function persistElevatorSettlement(
+  state: FarmState,
+  record: ElevatorSettlementRecord,
+): { readonly state: FarmState; readonly replayed: boolean } {
+  const existing = state.elevator?.settlements ?? [];
+  if (existing.some((settlement) => settlement.ticketId === record.ticketId)) {
+    return { state, replayed: true };
+  }
+  return {
+    state: {
+      ...state,
+      elevator: {
+        tickets: state.elevator?.tickets ?? 0,
+        settlements: [...existing, record],
+      },
+    },
+    replayed: false,
+  };
 }
 
 /** Resolved per-bushel premium/basis and realized price for a destination. */

@@ -2,6 +2,15 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createRun } from '../../src/farmbench/engine/facade.ts';
+import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
+import {
+  evaluatePairedEnvironmentalLenses,
+  lensArmState,
+  PAIRED_ENVIRONMENTAL_LENS_IDS,
+  PAIRED_ENVIRONMENTAL_LENSES,
+  pairedEnvironmentalCounterfactual,
+} from '../../src/farmbench/runner/lifecycle-drivers-environmental.ts';
 import {
   COUNTERFACTUAL_LENS_IDS,
   COUNTERFACTUAL_LENSES,
@@ -122,4 +131,75 @@ describe('counterfactual lens harness', () => {
     },
     LENS_TIMEOUT_MS,
   );
+});
+
+describe('paired environmental lens counterfactuals', () => {
+  test('publishes five 365-day paired specs with one varied lever', () => {
+    expect(PAIRED_ENVIRONMENTAL_LENSES).toHaveLength(5);
+    expect(new Set(PAIRED_ENVIRONMENTAL_LENS_IDS).size).toBe(5);
+    for (const spec of PAIRED_ENVIRONMENTAL_LENSES) {
+      expect(COUNTERFACTUAL_LENS_IDS).not.toContain(spec.id);
+      expect(spec.horizonDays).toBe(365);
+      expect(spec.metric).toBe('nav');
+      expect(spec.family).toBe('environmental');
+      expect(spec.seam.length).toBeGreaterThan(0);
+      expect(spec.arms[0]).not.toBe(spec.arms[1]);
+    }
+    const rain = PAIRED_ENVIRONMENTAL_LENSES.find(
+      (spec) => spec.id === 'paired-rain-crusting-farmer',
+    );
+    expect(rain?.proxy).not.toBe(true);
+    for (const id of [
+      'paired-heat-farmer',
+      'paired-frost-farmer',
+      'paired-hail-farmer',
+      'paired-pest-farmer',
+    ]) {
+      expect(
+        PAIRED_ENVIRONMENTAL_LENSES.find((spec) => spec.id === id)?.proxy,
+      ).toBe(true);
+    }
+  });
+
+  test('crusting rain arm holds soil and compaction constant', async () => {
+    const state: FarmState = (await createRun({ seed: 'paired-rain' })).state;
+    const careful = lensArmState(
+      state,
+      'paired-rain-crusting-farmer',
+      'careful',
+    );
+    const control = lensArmState(
+      state,
+      'paired-rain-crusting-farmer',
+      'control',
+    );
+    expect(careful.fields[0]?.soil).toEqual(control.fields[0]?.soil);
+    expect(careful.fields[0]?.compaction).toBe(control.fields[0]?.compaction);
+    expect(careful.fields[0]?.rainMmLast48h).not.toBe(
+      control.fields[0]?.rainMmLast48h,
+    );
+    expect(
+      careful.fields[0]?.cropStand?.biologicalYieldPerAcre,
+    ).toBeGreaterThan(
+      control.fields[0]?.cropStand?.biologicalYieldPerAcre ??
+        Number.POSITIVE_INFINITY,
+    );
+  });
+
+  test('prices paired arms through computeNav without a provider', async () => {
+    const state: FarmState = (await createRun({ seed: 'paired-nav' })).state;
+    const results = evaluatePairedEnvironmentalLenses(state);
+    expect(results).toHaveLength(5);
+    for (const result of results) {
+      expect(result.pass).toBe(true);
+      expect(result.deltaNAVCents).toBe(
+        result.carefulNavCents - result.controlNavCents,
+      );
+      expect(result.deltaNAVCents).toBeGreaterThan(0);
+      expect(result).toEqual(
+        pairedEnvironmentalCounterfactual(state, result.id),
+      );
+    }
+    expect(evaluatePairedEnvironmentalLenses(state)).toEqual(results);
+  });
 });

@@ -377,12 +377,70 @@ export function rollEvents(
   return triggered;
 }
 
+export const HEAT_DOME_TRIGGER_BAND_C = {
+  minC: 30,
+  maxC: 34,
+} as const;
 /** Minimum temperature that counts toward a heat-dome trigger. */
-export const HEAT_DOME_TRIGGER_TEMP_C = 35;
+export const HEAT_DOME_TRIGGER_TEMP_C = 32;
 /** Consecutive hot days required to arm a calibrated heat dome. */
 export const HEAT_DOME_REQUIRED_HOT_DAYS = 1;
 /** Catalog duration floor for a sustained heat-dome event. */
 export const HEAT_DOME_MIN_DURATION_TICKS = 20;
+
+export function heatDomeHotDayThresholdC(): number {
+  return Math.max(HEAT_DOME_TRIGGER_BAND_C.minC, HEAT_DOME_TRIGGER_TEMP_C);
+}
+
+export function heatDomeTriggerBand(): {
+  readonly triggerTempC: number;
+  readonly minC: number;
+  readonly maxC: number;
+  readonly requiredHotDays: number;
+} {
+  return {
+    triggerTempC: HEAT_DOME_TRIGGER_TEMP_C,
+    minC: HEAT_DOME_TRIGGER_BAND_C.minC,
+    maxC: Math.max(HEAT_DOME_TRIGGER_BAND_C.maxC, HEAT_DOME_TRIGGER_TEMP_C),
+    requiredHotDays: HEAT_DOME_REQUIRED_HOT_DAYS,
+  };
+}
+
+export function armedEventIds(state: FarmState): readonly string[] {
+  return state.events
+    .filter((event) => event.id.includes('-armed-'))
+    .map((event) => event.eventId);
+}
+
+export function seededEventStartDay(
+  seed: string,
+  eventId: string,
+  yearIndex: number,
+  currentDay = 1,
+): number {
+  const draw = uniform(seed, 'events', yearIndex, `seeded-event-${eventId}`, 0);
+  const earliest = Math.min(DAYS_PER_CROP_YEAR, Math.max(1, currentDay) + 1);
+  return earliest + Math.floor(draw * (DAYS_PER_CROP_YEAR - earliest + 1));
+}
+
+export function armSeededEvent(
+  state: FarmState,
+  definition: EventsCatalog['events'][number],
+  seed: string,
+  startDay?: number,
+): FarmState {
+  return armCatalogEvent(
+    state,
+    definition,
+    startDay ??
+      seededEventStartDay(
+        seed,
+        definition.id,
+        state.clock.yearIndex,
+        state.clock.day,
+      ),
+  );
+}
 
 /** Consecutive days ending on `day` whose maximum temperature clears the dome band. */
 export function hotDayStreak(
@@ -391,6 +449,7 @@ export function hotDayStreak(
   yearIndex: number,
   day: number,
 ): number {
+  const thresholdC = heatDomeHotDayThresholdC();
   let streak = 0;
   for (let current = day; current >= 1; current -= 1) {
     const weather = weatherForRunDay({
@@ -399,7 +458,7 @@ export function hotDayStreak(
       yearIndex,
       day: current,
     });
-    if (weather.tMaxC < HEAT_DOME_TRIGGER_TEMP_C) break;
+    if (weather.tMaxC < thresholdC) break;
     streak += 1;
   }
   return streak;

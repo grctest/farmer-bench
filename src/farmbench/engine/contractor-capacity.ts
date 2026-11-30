@@ -240,6 +240,7 @@ export function nextWeekWithCapacityFor(
   fromWeek: number,
   crewDays: number,
   context: ContractorCapacityContext = {},
+  contextForWeek?: (weekIndex: number) => ContractorCapacityContext,
 ): number | null {
   if (!Number.isSafeInteger(fromWeek) || fromWeek < 0) {
     throw new RangeError('from week must be a non-negative safe integer');
@@ -250,7 +251,10 @@ export function nextWeekWithCapacityFor(
   for (let week = fromWeek; week < quotes.length; week += 1) {
     const quote = quotes[week];
     if (quote === undefined) continue;
-    const remaining = contractorAdjustedRemainingPct(quote, context);
+    const remaining = contractorAdjustedRemainingPct(
+      quote,
+      contextForWeek?.(week) ?? context,
+    );
     const availableCrewDays = Math.floor(
       (remaining / 100) * quote.poolCrewDays,
     );
@@ -263,10 +267,9 @@ export function nextWeekWithCapacityFor(
  * A confirmed contractor booking with its locked rate.
  * Purpose: the capacity reservation returned to a booking caller, carrying the
  * state-derived quote it was priced at. Owner: engine/contractor-capacity.ts.
- * Sync: `cancellationPenaltyCents` is the quoted 25% of the booked rate times
- * crew-days; tool handlers re-derive the authoritative charge from the locked
- * cost persisted on the scheduled item, so never treat this field as a price
- * input or raise a caller-supplied offer to change it.
+ * Sync: a forfeiture is never carried on the reservation; callers derive it
+ * from the locked cost with `cancellationPenaltyFromCostCents`, so no caller
+ * offer can change the published 25% term.
  */
 export interface ContractorBooking {
   readonly service: ContractorService;
@@ -274,7 +277,6 @@ export interface ContractorBooking {
   readonly crewDays: number;
   readonly rateCents: number;
   readonly quotedRateCents: number;
-  readonly cancellationPenaltyCents: number;
   readonly locked: boolean;
 }
 
@@ -356,6 +358,7 @@ export function bookContractor(options: {
   readonly crewDays: number;
   readonly offeredRateCents?: number;
   readonly bookedCrewDays?: number;
+  readonly bookedCrewDaysForWeek?: (weekIndex: number) => number;
   readonly contractorScore?: number;
   readonly acres?: number;
   readonly yearIndex?: number;
@@ -364,14 +367,27 @@ export function bookContractor(options: {
   if (!Number.isSafeInteger(crewDays) || crewDays <= 0) {
     throw new RangeError('crew days must be a positive safe integer');
   }
+  const bookedCrewDaysForWeek =
+    options.bookedCrewDaysForWeek ??
+    ((week: number) =>
+      week === weekIndex ? (options.bookedCrewDays ?? 0) : 0);
+  const contextForWeek = (week: number): ContractorCapacityContext => ({
+    bookedCrewDays: bookedCrewDaysForWeek(week),
+    ...(options.contractorScore === undefined
+      ? {}
+      : { contractorScore: options.contractorScore }),
+  });
   const quote = contractorWeekQuote(seed, service, weekIndex, yearIndex);
-  const remainingCapacityPct = contractorAdjustedRemainingPct(quote, options);
+  const remainingCapacityPct = contractorAdjustedRemainingPct(
+    quote,
+    contextForWeek(weekIndex),
+  );
   // Standing changes queue priority, never headcount: cap the adjusted figure
   // at the physically free crew-days so a trusted farm cannot book more than
   // the regional pool actually holds.
   const physicalFreePct = contractorRemainingCapacityPct(
     quote.poolCrewDays,
-    quote.bookedCrewDays + (options.bookedCrewDays ?? 0),
+    quote.bookedCrewDays + bookedCrewDaysForWeek(weekIndex),
   );
   const availableCrewDays = Math.min(
     Math.floor((remainingCapacityPct / 100) * quote.poolCrewDays),
@@ -390,21 +406,21 @@ export function bookContractor(options: {
         crewDays,
         rateCents,
         quotedRateCents: rateCents,
-        cancellationPenaltyCents: cancellationPenaltyCents(rateCents, crewDays),
         locked: true,
       },
     };
   }
   // Fully booked (or too little room for the request): report the next week
   // whose pool can actually absorb this crew size. No price changes that.
-  const candidateQuotes = Array.from({ length: 9 }, (_unused, offset) =>
+  const candidateQuotes = Array.from({ length: 8 }, (_unused, offset) =>
     contractorWeekQuote(seed, service, weekIndex + offset, yearIndex),
   );
   const nextOffset = nextWeekWithCapacityFor(
     candidateQuotes,
     0,
     crewDays,
-    options,
+    contextForWeek(weekIndex),
+    (offset) => contextForWeek(weekIndex + offset),
   );
   return {
     ok: false,

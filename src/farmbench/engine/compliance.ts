@@ -16,6 +16,8 @@ import {
   MMP_ANNUAL_FEE_CAP_CENTS,
   MMP_ANNUAL_FEE_CENTS_PER_AU,
   MMP_ANNUAL_FEE_MIN_CENTS,
+  mmpCadenceWindow,
+  mmpConstructionPermitRequired,
 } from './manure-management.ts';
 import { forceMajeureGranted } from './operational-rule-helpers.ts';
 import {
@@ -560,30 +562,21 @@ export function sweepMmpDeadlines(
 ): FarmState {
   const plan = state.extendedSystems?.compliance?.manureManagementPlan;
   if (
-    plan?.initialFiledAt === undefined ||
+    plan === undefined ||
+    plan.initialFiledAt === undefined ||
     plan.anniversaryDayOfCropYear === undefined
   ) {
     return state;
   }
-  const anniversary = plan.anniversaryDayOfCropYear;
+  const window = mmpCadenceWindow(plan, clock, MMP_ANNUAL_UPDATE_GRACE_DAYS);
   let next = state;
   const apps = [...(state.programsState?.applications ?? [])];
   let appsChanged = false;
-  const paidThrough = plan.lastAnnualFeePaidYearIndex;
-  for (
-    let dueYear = plan.initialFiledAt.yearIndex + 1;
-    dueYear <= clock.yearIndex;
-    dueYear += 1
-  ) {
-    const reached = dueYear < clock.yearIndex || clock.day >= anniversary;
-    if (!reached) continue;
+  const paidThrough = plan?.lastAnnualFeePaidYearIndex;
+  for (const dueYear of window.overdueYears) {
     if (paidThrough !== undefined && dueYear <= paidThrough) continue;
     const penaltyKey = `${MMP_PENALTY_PREFIX}${dueYear}`;
     if (apps.includes(penaltyKey)) continue;
-    const graceReached =
-      dueYear < clock.yearIndex ||
-      clock.day >= anniversary + MMP_ANNUAL_UPDATE_GRACE_DAYS;
-    if (!graceReached) continue;
     const capacity =
       plan.filings?.[plan.filings.length - 1]?.animalUnitCapacity ?? 0;
     if (!(capacity > 0)) continue;
@@ -646,8 +639,8 @@ export function sweepMmpDeadlines(
     appsChanged = true;
   }
   const latestCapacity =
-    plan.filings?.[plan.filings.length - 1]?.animalUnitCapacity ?? 0;
-  if (latestCapacity >= CONSTRUCTION_REVIEW_AU_THRESHOLD) {
+    plan?.filings?.[plan.filings.length - 1]?.animalUnitCapacity ?? 0;
+  if (mmpConstructionPermitRequired(latestCapacity)) {
     const checkedKey = constructionReviewCheckedKey(clock.yearIndex);
     if (!apps.includes(checkedKey)) {
       apps.push(checkedKey);

@@ -35,6 +35,7 @@ export interface LedgerPosting {
   readonly tick: number;
   readonly memo: string;
   readonly entries: readonly LedgerEntry[];
+  readonly onceKey?: string;
 }
 
 /** Running debit/credit totals for one chart-of-accounts account. */
@@ -137,13 +138,22 @@ export function createLedgerState(): LedgerState {
  */
 export const SOIL_SERVICE_CREDIT_MEMO = 'cover_mix soil service credit';
 
+export const FLOWER_COOLER_OPERATING_MEMO_PREFIX = 'Flower cooler ';
+
 /** Appends one balanced double-entry posting to the ledger journal. */
 export function postLedgerEntry(
   ledger: LedgerState,
   clock: { day: number; phase: Phase; ticks: number },
   memo: string,
   entries: readonly LedgerEntry[],
+  onceKey?: string,
 ): LedgerState {
+  if (
+    onceKey !== undefined &&
+    ledger.postings.some((entry) => entry.onceKey === onceKey)
+  ) {
+    return ledger;
+  }
   if (ledger.closed === true) {
     throw new TypeError(
       `ledger period closed at tick ${String(ledger.closedAtTick ?? 0)} rejects further postings`,
@@ -194,6 +204,7 @@ export function postLedgerEntry(
     tick: clock.ticks,
     memo,
     entries: entries.map((entry) => ({ ...entry })),
+    ...(onceKey === undefined ? {} : { onceKey }),
   };
 
   const next: LedgerState = {

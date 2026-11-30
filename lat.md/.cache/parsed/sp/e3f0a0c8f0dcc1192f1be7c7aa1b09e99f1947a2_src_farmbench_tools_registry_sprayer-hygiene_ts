@@ -1,2 +1,2 @@
-v6:e6f4241becef24c6f02b367d470a025317bcf8c1
-{"path":"src/farmbench/tools/registry/sprayer-hygiene.ts","symbols":[{"name":"sprayerHygieneToolEntries","kind":"const","startLine":25,"endLine":241,"signature":"const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.4002559999998994,"hashMs":0.026929999999993015,"cacheReadMs":2.0952309999993304,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.3594389999998384}}
+v6:49f4332053c7b974e998df28076482457ad67538
+{"path":"src/farmbench/tools/registry/sprayer-hygiene.ts","symbols":[{"name":"sprayerHygieneToolEntries","kind":"const","startLine":26,"endLine":257,"signature":"const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.1533199999994395,"hashMs":0.04143299999850569,"cacheReadMs":2.470968999999968,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.3887930000000779}}

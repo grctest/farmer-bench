@@ -3,6 +3,7 @@
  * 1,250-line file-size gate). Pure move with re-export; no behavior change.
  */
 import { applyLime } from '../engine/soil.ts';
+import { limeRecommendationTonsPerAcre } from '../engine/soil-variable-rate.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   asRecord,
@@ -18,6 +19,7 @@ import {
 
 export const LIME_HOPPER_CAPACITY_KG = 400;
 export const LIME_PH_CEILING = 7;
+export const LIME_VRA_TARGET_PH = 6.8;
 
 // @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
 /** Creates a lime work order backed by delivered lime inventory (tons). */
@@ -219,6 +221,173 @@ export function createLimeWorkOrder(
         ...priorWarnings,
         `lime rate ${rateValue} t/ac is locked at completion; expected pH change ${expectedPhDelta}${incorporationPlanned ? '' : ' (surface credit only, pending incorporation)'}`,
       ],
+    },
+  };
+}
+
+/** One zone's lime VRA outcome, including any enablingTool for a refusal. */
+export interface LimeVraOrderResult {
+  readonly ok: boolean;
+  readonly code: string;
+  readonly fieldId: string;
+  readonly zoneId: string;
+  readonly tonsPerAcre: number;
+  readonly enablingTool?: string;
+}
+
+// @lat: [[tool-plumbing#Tool plumbing#Work-order variants]]
+/**
+ * Emits one priced, spreader-gated `apply_lime` work order per approved zone.
+ * Rates are derived from persisted zone pH and the engine target, so a caller
+ * rate cannot set the application; each refusal carries its enabling tool.
+ */
+export function createLimeVraWorkOrders(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field === undefined) {
+    return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+  }
+  const rawZones =
+    input['zoneIds'] ??
+    input['zone_ids'] ??
+    input['zones'] ??
+    input['zoneId'] ??
+    input['zone_id'];
+  const zoneIds: string[] = [];
+  if (Array.isArray(rawZones)) {
+    for (const entry of rawZones) {
+      const id =
+        typeof entry === 'string'
+          ? entry
+          : entry !== null && typeof entry === 'object'
+            ? stringArgAny(
+                entry as Record<string, unknown>,
+                'id',
+                'zoneId',
+                'zone_id',
+              )
+            : '';
+      if (id.length === 0) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { field: 'zones', reason: 'each zone needs an id' },
+        };
+      }
+      zoneIds.push(id);
+    }
+  } else if (typeof rawZones === 'string' && rawZones.length > 0) {
+    zoneIds.push(rawZones);
+  } else {
+    zoneIds.push(
+      ...new Set([
+        ...(field.zones ?? []).map((zone) => zone.id),
+        ...(field.managementZones ?? []).map((zone) => zone.id),
+      ]),
+    );
+  }
+  if (zoneIds.length === 0 || zoneIds.length > 6) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'zones', reason: 'one to six zones required' },
+    };
+  }
+  const spreaderId =
+    stringArgAny(input, 'spreaderId', 'spreader_id') ||
+    state.machinery.machines.find((machine) =>
+      machine.configure?.installedOptions?.includes('lime_spreader_kit'),
+    )?.machineId ||
+    '';
+  const known = new Set([
+    ...(field.zones ?? []).map((zone) => zone.id),
+    ...(field.managementZones ?? []).map((zone) => zone.id),
+  ]);
+  const phByZone = new Map(
+    (field.managementZones ?? [])
+      .filter((zone) => typeof zone.ph === 'number')
+      .map((zone) => [zone.id, zone.ph as number]),
+  );
+  let nextState = state;
+  const orders: LimeVraOrderResult[] = [];
+  for (const zoneId of zoneIds) {
+    if (!known.has(zoneId)) {
+      orders.push({
+        ok: false,
+        code: 'UNKNOWN_ZONE',
+        fieldId,
+        zoneId,
+        tonsPerAcre: 0,
+      });
+      continue;
+    }
+    const ph = phByZone.get(zoneId) ?? field.soil.ph;
+    if (!Number.isFinite(ph) || ph >= LIME_PH_CEILING) {
+      orders.push({
+        ok: false,
+        code: 'LIME_AGRONOMIC_WINDOW_CLOSED',
+        fieldId,
+        zoneId,
+        tonsPerAcre: 0,
+      });
+      continue;
+    }
+    const tonsPerAcre = limeRecommendationTonsPerAcre({
+      ph,
+      targetPh: LIME_VRA_TARGET_PH,
+    });
+    if (tonsPerAcre <= 0) {
+      orders.push({
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        fieldId,
+        zoneId,
+        tonsPerAcre,
+      });
+      continue;
+    }
+    const result = createLimeWorkOrder(
+      nextState,
+      {
+        ...input,
+        zones: undefined,
+        zoneIds: undefined,
+        zone_ids: undefined,
+        zoneId,
+        fieldId,
+        productId: 'lime',
+        spreaderId,
+        rateTonsPerAcre: undefined,
+        rate_t_ac: undefined,
+        tons_per_acre: undefined,
+        tonsPerAcre,
+      },
+      context,
+    );
+    nextState = result.state;
+    const enablingTool = asRecord(result.data)['enablingTool'];
+    orders.push({
+      ok: result.code === 'OK' || result.code === 'QUEUED',
+      code: result.code,
+      fieldId,
+      zoneId,
+      tonsPerAcre,
+      ...(typeof enablingTool === 'string' ? { enablingTool } : {}),
+    });
+  }
+  const accepted = orders.filter((order) => order.ok).length;
+  return {
+    state: nextState,
+    code: 'OK',
+    data: {
+      fieldId,
+      orders,
+      summary: { ok: accepted, failed: orders.length - accepted },
     },
   };
 }

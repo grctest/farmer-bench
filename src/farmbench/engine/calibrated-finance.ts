@@ -319,6 +319,20 @@ export function fsaNetPaymentCents(grossCents: number): number {
   return grossCents - fsaSequestrationCents(grossCents);
 }
 
+// @lat: [[information-programs#Information, programs, and insurance#Programs]]
+export const FSA_DEADLINE_BASIS_DAY = 30;
+
+export function fsaAuthoritativeDeadlineDay(): number {
+  return FSA_CALIBRATED_RULES.signupEndDay;
+}
+
+export function eqipReimbursementLagDays(): number {
+  return calibratedBandMidpoint(
+    CALIBRATED_PROGRAMS.eqip.reimbursementLagMinDays,
+    CALIBRATED_PROGRAMS.eqip.reimbursementLagMaxDays,
+  );
+}
+
 // --- Conservation programs ----------------------------------------------
 
 /** Calibrated EQIP/IDALS/CRP terms (Plan 29 §C), central Iowa. */
@@ -368,8 +382,13 @@ export function crpRentalCentsPerAcre(): number {
   );
 }
 
-/** Day-of-year the Night CRP rental sweep posts (October). */
 export const CRP_PAYMENT_DAY = 200;
+
+export function crpPaymentDay(): number {
+  return (
+    Math.round(((CALIBRATED_PROGRAMS.crp.paymentMonth - 1) / 12) * 365) + 1
+  );
+}
 
 /** Published mid-band CRP contract length in crop years. */
 export function crpContractYears(): number {

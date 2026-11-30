@@ -398,6 +398,11 @@ export interface StripTrialAlert {
   readonly message: string;
   readonly severity: 'low' | 'medium';
   readonly enablingTool: 'get_trial_results';
+  readonly deadlineDay: number;
+  readonly data: {
+    readonly resultYearIndex: number;
+    readonly daysUntilResult: number;
+  };
 }
 
 export function stripTrialAlerts(state: FarmState): readonly StripTrialAlert[] {
@@ -408,6 +413,12 @@ export function stripTrialAlerts(state: FarmState): readonly StripTrialAlert[] {
     )
     .map((record) => {
       const ready = stripTrialSettlementDue(record, state.clock);
+      const resultYearIndex =
+        record.startYearIndex + (record.settledResults?.length ?? 0);
+      const deadlineDay =
+        resultYearIndex * 365 +
+        stripTrialYearHarvestDay(record, resultYearIndex);
+      const now = state.clock.yearIndex * 365 + state.clock.day;
       return {
         id: `strip-trial:${record.id}`,
         kind: 'event' as const,
@@ -416,6 +427,11 @@ export function stripTrialAlerts(state: FarmState): readonly StripTrialAlert[] {
           : `Strip trial ${record.id} is running; a result is expected at the planned harvest`,
         severity: ready ? ('medium' as const) : ('low' as const),
         enablingTool: 'get_trial_results' as const,
+        deadlineDay,
+        data: {
+          resultYearIndex,
+          daysUntilResult: Math.max(0, deadlineDay - now),
+        },
       };
     });
 }

@@ -717,6 +717,24 @@ export function applyReplantFieldCompletion(
   );
 }
 
+export function replantFieldWorkOrderAlias(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+): WaterOpsResult {
+  if (
+    state.fields.find((item) => item.cropStand?.stage === 'failed')?.id !==
+    fieldId
+  ) {
+    return { ok: false, state, code: 'NO_FAILED_STAND', data: { fieldId } };
+  }
+  const next = applyReplantFieldCompletion(state, fieldId, clock);
+  if (next === state) {
+    return { ok: false, state, code: 'NO_FAILED_STAND', data: { fieldId } };
+  }
+  return { ok: true, state: next, data: { id: fieldId, costCents: 0 } };
+}
+
 /** Alerts for unresolved frost arms and frozen water. */
 export function waterOpsAlerts(state: FarmState): readonly {
   readonly id: string;

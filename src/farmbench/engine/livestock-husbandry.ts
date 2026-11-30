@@ -43,6 +43,7 @@ import {
   deadStockConditionSeverity,
   deadStockDeadlineHours,
 } from './waste-system.ts';
+import { waterOpsFor } from './water-operations.ts';
 
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
@@ -130,12 +131,18 @@ export function footbathOrdinalFor(herd: HerdState): number | null {
   );
 }
 
-/** Newborn cohort head when tracked, else the whole herd (legacy fallback). */
-function newbornHeadFor(herd: HerdState): number {
-  const tracked = (herd as HerdState & { newbornHead?: number }).newbornHead;
-  return Number.isFinite(tracked) && (tracked as number) > 0
-    ? Math.min(herd.head, Math.floor(tracked as number))
-    : herd.head;
+// @lat: [[livestock-systems#Welfare and husbandry]]
+/** Newborn cohort head from tracked seams; the optional fallback is the litter proxy. */
+function newbornHeadFor(herd: HerdState, untrackedFallbackHead = 1): number {
+  const tracked = herd.newbornHead;
+  const colostrumHead = herd.colostrum?.newborns;
+  const cohort =
+    Number.isFinite(tracked) && (tracked as number) > 0
+      ? (tracked as number)
+      : Number.isFinite(colostrumHead) && (colostrumHead as number) > 0
+        ? (colostrumHead as number)
+        : untrackedFallbackHead;
+  return Math.max(0, Math.min(herd.head, Math.floor(cohort)));
 }
 
 /** Writes a fresh footbath stamp; paired with the footbath husbandry action. */
@@ -457,7 +464,7 @@ export function herdDiscipline(
     (calvedSwine ||
       (herd.daysSinceBirth !== undefined && herd.daysSinceBirth <= 21));
   if (creepDue) {
-    const pigletHead = newbornHeadFor(herd);
+    const pigletHead = newbornHeadFor(herd, herd.head);
     const creep = assessCreepZone(herd.creepZoneWarmed === true, pigletHead);
     if (creep.code === 'CREEP_CHILLED') {
       headLost += Math.min(pigletHead, creep.pigletLossHead);
@@ -520,17 +527,7 @@ export function herdDiscipline(
   // (the bedding husbandry task); newborns carry the loss share.
   let coldWetRisk: ReturnType<typeof assessColdWetNewborn> | undefined;
   if (herd.shelterKind !== undefined || newborn) {
-    const lastBeddingOrdinal =
-      herd.care?.lastBeddingYearIndex !== undefined &&
-      herd.care.lastBeddingDay !== undefined
-        ? clockOrdinalOf(
-            herd.care.lastBeddingYearIndex,
-            herd.care.lastBeddingDay,
-          )
-        : null;
-    const beddingDry =
-      lastBeddingOrdinal !== null &&
-      input.clockOrdinal - lastBeddingOrdinal <= BEDDING_DRY_DAYS;
+    const beddingDry = beddingDryFor(herd, input.clockOrdinal);
     const coldWet = assessColdWetNewborn({
       shelterKind: herd.shelterKind ?? 'open',
       beddingDry,
@@ -741,6 +738,16 @@ function ruminantSpecies(speciesId: string): boolean {
     speciesId === 'beef_cow_calf' ||
     speciesId === 'dairy_cow'
   );
+}
+
+// @lat: [[livestock-systems#Welfare and husbandry]]
+/** True when the recorded bedding refresh is inside the shared dry window. */
+export function beddingDryFor(
+  herd: Pick<HerdState, 'care'>,
+  clockOrdinal: number,
+): boolean {
+  const age = beddingAgeDays(herd, clockOrdinal);
+  return age !== null && age <= BEDDING_DRY_DAYS;
 }
 
 /** Days since the last recorded bedding refresh, or null when never bedded. */
@@ -1718,4 +1725,68 @@ export function shearingYield(head: number): {
     valueCentsAtPrice: (priceCentsPerLb: number) =>
       Math.round(woolLb * priceCentsPerLb),
   };
+}
+
+// @lat: [[livestock-systems#Predation and barn hygiene]]
+export type PenConditionBand = 'clean' | 'wet' | 'muddy' | 'frozen';
+
+// @lat: [[livestock-systems#Predation and barn hygiene]]
+export const PEN_CONDITION_GAIN_BANDS: Readonly<
+  Record<PenConditionBand, { readonly minPct: number; readonly factor: number }>
+> = {
+  clean: { minPct: 80, factor: 1 },
+  wet: { minPct: 60, factor: 0.95 },
+  muddy: { minPct: 35, factor: 0.85 },
+  frozen: { minPct: 0, factor: 0.75 },
+};
+
+function penConditionPct(herd: Pick<HerdState, 'predation'>): number {
+  const raw = herd.predation?.beddingConditionPct ?? 90;
+  return Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 90;
+}
+
+// @lat: [[livestock-systems#Predation and barn hygiene]]
+export function penConditionBand(
+  herd: Pick<HerdState, 'predation'>,
+  tMinC?: number,
+): PenConditionBand {
+  const pct = penConditionPct(herd);
+  if (Number.isFinite(tMinC) && (tMinC as number) < 0 && pct < 90) {
+    return 'frozen';
+  }
+  if (pct >= PEN_CONDITION_GAIN_BANDS.clean.minPct) return 'clean';
+  if (pct >= PEN_CONDITION_GAIN_BANDS.wet.minPct) return 'wet';
+  return 'muddy';
+}
+
+// @lat: [[livestock-systems#Predation and barn hygiene]]
+export function penConditionGainFactor(
+  herd: Pick<HerdState, 'predation'>,
+  tMinC?: number,
+): number {
+  const factor = PEN_CONDITION_GAIN_BANDS[penConditionBand(herd, tMinC)].factor;
+  return Math.round(Math.max(0.5, Math.min(1, factor)) * 1000) / 1000;
+}
+
+// @lat: [[livestock-systems#Nutrition and growth]]
+export function stockWaterOutage(
+  state: FarmState,
+  herd: Pick<
+    HerdState,
+    'id' | 'waterReserveL' | 'waterQuality' | 'stockWaterClearDay'
+  >,
+  day: number,
+): boolean {
+  const checks = waterOpsFor(state).troughChecks.filter(
+    (entry) => entry.herdId === herd.id && entry.day <= day,
+  );
+  const latest = checks[checks.length - 1];
+  if (
+    latest !== undefined &&
+    !latest.clear &&
+    herd.stockWaterClearDay !== day
+  ) {
+    return true;
+  }
+  return herd.waterQuality !== undefined && (herd.waterReserveL ?? 0) <= 0;
 }

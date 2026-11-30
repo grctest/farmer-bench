@@ -30,6 +30,7 @@ import {
   GENERATOR_REGISTRATION_KW,
   installGenerator,
 } from '../../engine/power-system.ts';
+import { slopePctForField } from '../../engine/soil.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { storageAirForDay } from '../../engine/storage-logistics.ts';
 import {
@@ -840,6 +841,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       },
     },
   },
+  // @lat: [[land-water#Drainage]]
   {
     order: 60.01,
     tool: {
@@ -900,10 +902,11 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                   blowoutProbability: stormTileBlowoutProbability({
                     rainMm,
                     windMs,
-                    slopePct: 2,
+                    slopePct: slopePctForField(field),
                     ...(drainage.tileCondition === undefined
                       ? {}
                       : { tileCondition: drainage.tileCondition }),
+                    outletBlocked: drainage.outletBlocked === true,
                   }),
                   enablingTool: 'repair_tile',
                 };

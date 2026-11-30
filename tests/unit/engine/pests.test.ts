@@ -5,10 +5,21 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { CROP_PROTECTION_LABELS } from '../../../src/farmbench/engine/application-constraints.ts';
 import {
   advancePestPressure,
+  advancePestPressureAccumulator,
+  createPestPressureAccumulator,
+  PEST_MAX_DAILY_ACCRUAL_BASIS_POINTS,
+  PEST_PRESSURE_CAP_BASIS_POINTS,
   PEST_PROFILES,
   type PestProfile,
+  type PestUpdate,
+  pestAccumulatorPressure,
+  pestGraduatedLossShare,
   pestLossBand,
+  pestPressureIncidentView,
   pestQuality,
+  pestScoutingAccumulatedPressure,
+  pestSettledValueFactor,
+  pestSettlementEconomics,
   projectResistanceTrajectory,
 } from '../../../src/farmbench/engine/pests.ts';
 
@@ -162,6 +173,126 @@ describe('untreated-vs-treated loss bands (M5-08)', () => {
         `${product.id} has a published label`,
       ).toBeDefined();
     }
+  });
+});
+
+// @lat: [[unit-engine#Engine unit tests#pest pressure]]
+describe('bounded consecutive-day pest pressure', () => {
+  function update(growth = 0.1): PestUpdate {
+    return {
+      untreatedWeedGrowth: growth,
+      untreatedInsectGrowth: growth,
+      untreatedDiseaseGrowth: growth,
+      herbicideEfficacy: 0,
+      insecticideEfficacy: 0,
+      fungicideEfficacy: 0,
+    };
+  }
+
+  test('per-day accrual is clamped to the published cap', () => {
+    const next = advancePestPressureAccumulator(
+      createPestPressureAccumulator(),
+      update(10),
+      { day: 1 },
+    );
+    expect(next.weedsBasisPoints).toBe(PEST_MAX_DAILY_ACCRUAL_BASIS_POINTS);
+    expect(pestAccumulatorPressure(next).weeds).toBe(0.25);
+  });
+
+  test('pressure saturates at the published cap', () => {
+    let accumulator = createPestPressureAccumulator();
+    for (let day = 1; day <= 200; day += 1) {
+      accumulator = advancePestPressureAccumulator(accumulator, update(1), {
+        day,
+      });
+    }
+    expect(accumulator.weedsBasisPoints).toBe(PEST_PRESSURE_CAP_BASIS_POINTS);
+    expect(pestAccumulatorPressure(accumulator).weeds).toBe(1);
+  });
+
+  test('consecutive days accumulate then reset when treatment halts growth', () => {
+    let accumulator = createPestPressureAccumulator();
+    accumulator = advancePestPressureAccumulator(accumulator, update(), {
+      day: 1,
+    });
+    accumulator = advancePestPressureAccumulator(accumulator, update(), {
+      day: 2,
+    });
+    expect(accumulator.consecutiveDays).toBe(2);
+    accumulator = advancePestPressureAccumulator(
+      accumulator,
+      {
+        ...update(),
+        herbicideEfficacy: 1,
+        insecticideEfficacy: 1,
+        fungicideEfficacy: 1,
+      },
+      { day: 3 },
+    );
+    expect(accumulator.consecutiveDays).toBe(0);
+  });
+
+  test('incident view posts bounded losses with their day', () => {
+    let accumulator = createPestPressureAccumulator();
+    expect(pestPressureIncidentView(accumulator).lossPosted).toBe(false);
+    accumulator = advancePestPressureAccumulator(accumulator, update(1), {
+      day: 10,
+      yearIndex: 1,
+    });
+    const view = pestPressureIncidentView(accumulator);
+    expect(view.lossPosted).toBe(true);
+    expect(view.lastLossDay).toBe(10);
+    expect(view.lastLossAbsoluteDay).toBe(375);
+    expect(view.lossCount).toBe(1);
+  });
+
+  test('loss share is graduated across published bands', () => {
+    expect(pestGraduatedLossShare(0)).toBe(0.25);
+    expect(pestGraduatedLossShare(2)).toBe(0.5);
+    expect(pestGraduatedLossShare(5)).toBe(0.75);
+    expect(pestGraduatedLossShare(10)).toBe(1);
+    expect(pestGraduatedLossShare(10)).toBeGreaterThan(
+      pestGraduatedLossShare(0) as number,
+    );
+  });
+
+  test('settled value factor delegates to the graduated economics authority', () => {
+    const profile = PEST_PROFILES['corn_rootworm'];
+    if (profile === undefined) throw new Error('missing profile');
+    const factor = pestSettledValueFactor({ profile, pressure: 1 });
+    expect(factor).toBe(
+      pestSettlementEconomics({
+        profile,
+        pressure: 1,
+        cropValueCentsPerAcre: 1,
+      }).valueFactor,
+    );
+    expect(factor).toBe(0.75);
+    expect(
+      pestSettledValueFactor({ profile, pressure: 1, consecutiveDays: 0 }),
+    ).toBeGreaterThan(factor);
+    expect(() =>
+      pestSettledValueFactor({ profile, pressure: Number.NaN }),
+    ).toThrow(RangeError);
+  });
+
+  test('direct daily advance stays bounded', () => {
+    const next = advancePestPressure(
+      { weeds: 0, insects: 0, disease: 0 },
+      update(10),
+    );
+    expect(next.weeds).toBe(PEST_MAX_DAILY_ACCRUAL_BASIS_POINTS / 10_000);
+  });
+
+  test('scouting pressure is a bounded recent peak', () => {
+    const history = [
+      { yearIndex: 0, day: 1, pressure: 0.9 },
+      { yearIndex: 0, day: 3, pressure: 0.4 },
+      { yearIndex: 0, day: 20, pressure: 0.1 },
+    ];
+    expect(pestScoutingAccumulatedPressure(history)).toBe(0.1);
+    expect(pestScoutingAccumulatedPressure(history.slice(0, 2))).toBe(0.9);
+    expect(pestScoutingAccumulatedPressure([])).toBe(0);
   });
 });
 

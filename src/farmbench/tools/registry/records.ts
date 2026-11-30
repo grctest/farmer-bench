@@ -37,11 +37,13 @@ export const recordsToolEntries: readonly OrderedToolDefinition[] = [
           'fieldId',
         );
         const note = stringArgAny(input, 'note');
+        const workOrderId = stringArgAny(input, 'workOrderId', 'work_order_id');
         const result = fileOperationsLog(state, {
           action: stringArgAny(input, 'action', 'actionId'),
           actor: actor.length > 0 ? actor : undefined,
           targetId: targetId.length > 0 ? targetId : undefined,
           note: note.length > 0 ? note : undefined,
+          workOrderId: workOrderId.length > 0 ? workOrderId : undefined,
         });
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }

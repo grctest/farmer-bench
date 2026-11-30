@@ -3,6 +3,15 @@ import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
+  domainObservationAlerts,
+  enterpriseAlerts,
+  environmentalReadinessAlerts,
+  noticeEnablingTool,
+  pestForecastAlerts,
+  postharvestAlerts,
+  weedManagementAlerts,
+} from '../../../src/farmbench/engine/observe-alerts.ts';
+import {
   advanceStandDay,
   createCropStand,
   predictedFloweringDayFor,
@@ -194,5 +203,45 @@ describe('derived read-only decision fields', () => {
     ).colonies[0];
     expect(row?.splitReady).toBe(true);
     expect(row?.enablingTool).toBe('manage_bees action=split');
+  });
+});
+
+describe('full alert payloads', () => {
+  test('alert surfaces are state-derived, stable and fully hinted', () => {
+    const surfaces = () => [
+      ...environmentalReadinessAlerts(state, undefined),
+      ...enterpriseAlerts(state),
+      ...pestForecastAlerts(state, 'p2-observability'),
+      ...postharvestAlerts(state),
+      ...weedManagementAlerts(state),
+      ...domainObservationAlerts(state, 'p2-observability'),
+    ];
+    const alerts = surfaces();
+    expect(alerts).toEqual(surfaces());
+    expect(alerts.length).toBeGreaterThan(0);
+    for (const alert of alerts) {
+      expect(typeof alert.id).toBe('string');
+      expect(typeof alert.message).toBe('string');
+      expect(['low', 'medium', 'high']).toContain(alert.severity ?? 'low');
+      expect(alert.enablingTool).toBeDefined();
+      expect(
+        findTool((alert.enablingTool ?? '').split(' ')[0] ?? ''),
+      ).toBeDefined();
+    }
+  });
+
+  test('containment, clamp and capacity notices name registered tools', () => {
+    expect(noticeEnablingTool('SPILL_PENALTY')).toBe('contain_spill');
+    expect(noticeEnablingTool('ROOT_FROST_EXPOSURE')).toBe(
+      'configure_root_store',
+    );
+    expect(noticeEnablingTool('GRAIN_TANK_FULL')).toBe('unload_grain');
+    for (const tool of [
+      'contain_spill',
+      'configure_root_store',
+      'unload_grain',
+    ]) {
+      expect(findTool(tool)).toBeDefined();
+    }
   });
 });

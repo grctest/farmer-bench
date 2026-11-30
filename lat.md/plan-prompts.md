@@ -72,6 +72,12 @@ They also cover the processor, regulator and input-supplier reputation counterpa
 
 The 41 equipment prompts cover the 32 catalog machines and six fixed assets plus the three distinct skid-loader attachments, tracing wear, service, breakdown, calibration, resale and NAV through [[machinery-labor]] and [[enterprise-economics]]. The 26 contractor prompts cover nine custom-hire services, six specialists, the service seams, and the two zero-fee advice sources (`neighbour_coffee` and `extension_bulletin`), which cost owner-hours and lag rather than cash.
 
+## Consequence prompts
+
+The 58 consequence prompts in `prompts/consequences/` audit the aftermath of neglect, delay, contamination, overload and failure rather than production readiness.
+
+They cover 10 animals, 22 crops and perennials, 14 equipment and infrastructure groups, and 12 cross-system mechanics. Each prompt is standalone and follows the same chain: persisted cause, immediate effect, delayed degradation, spread to neighboring entities, year-boundary persistence, observation, paid recovery, buyer refusal and settlement. [[prompts/consequences/README.md]] holds the shared ten-gate contract, causal-chain matrix columns, anti-disappearance and anti-laundering rules, severity taxonomy and `prompt_results/consequences/<subcategory>/<prompt-slug>/` deliverables layout. Evidence is source-first and runtime is not re-probed without explicit operator authorization.
+
 ## Audit contract and deliverables
 
 Every prompt carries the same evidence labels, stage gates, implementation trace and severity taxonomy as [[testing-readiness]] and [[agent-readiness]].

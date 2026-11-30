@@ -5,6 +5,12 @@ import {
   FUEL_BULK_DISCOUNT_TIERS,
   FUEL_DELIVERY_FEE_CENTS_PER_L,
 } from '../engine/fuel-pricing.ts';
+import {
+  coldStartFailureRisk,
+  readyTickAfterDays,
+  withRecomputedResale,
+} from '../engine/machinery.ts';
+import { machineryConditionRepairProjection } from '../engine/machinery-system.ts';
 import { createCropStand } from '../engine/phenology.ts';
 import { computeNav } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
@@ -111,6 +117,7 @@ export interface EnvironmentalLensCounterfactual {
   readonly carefulNavCents: number;
   readonly controlNavCents: number;
   readonly deltaCents: number;
+  readonly deltaNAVCents: number;
   readonly pass: boolean;
 }
 
@@ -133,6 +140,7 @@ export function environmentalLensCounterfactual(
     carefulNavCents,
     controlNavCents,
     deltaCents: carefulNavCents - controlNavCents,
+    deltaNAVCents: carefulNavCents - controlNavCents,
     pass: carefulNavCents > controlNavCents,
   };
 }
@@ -272,6 +280,35 @@ function fieldTransform(
   return (state, arm) => patchFirstField(state, () => patch(arm));
 }
 
+function pairedCropStand(
+  yieldPerAcre: number,
+): FarmState['fields'][number]['cropStand'] {
+  return {
+    ...createCropStand({
+      cropId: 'corn_early',
+      baseTempC: 10,
+      gddTarget: 1_000,
+      plantingDay: 100,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+      valuation: {
+        kind: 'annual',
+        referencePriceCentsPerUnit: 500,
+        harvestCostCentsPerUnit: 100,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 0,
+      },
+    }),
+    biologicalYieldPerAcre: yieldPerAcre,
+  };
+}
+
 function cropTransform(
   yieldPerAcre: (arm: CounterfactualArm) => number,
 ): LensTransform {
@@ -279,30 +316,7 @@ function cropTransform(
     patchFirstField(state, () => ({
       frostGuardOrdinal: 0,
       frostGuardSurvivalFactor: 1,
-      cropStand: {
-        ...createCropStand({
-          cropId: 'corn_early',
-          baseTempC: 10,
-          gddTarget: 1_000,
-          plantingDay: 100,
-          plantingYear: 0,
-          populationFactor: 1,
-          seedQuality: 1,
-          soilClassMultiplier: 1,
-          plantingFitness: 1,
-          yieldPotentialPerAcre: 200,
-          yieldUnit: 'bu',
-          valuation: {
-            kind: 'annual',
-            referencePriceCentsPerUnit: 500,
-            harvestCostCentsPerUnit: 100,
-            expectedCutsPerYear: 1,
-            standLifeYears: 1,
-            establishmentCostCentsPerAcre: 0,
-          },
-        }),
-        biologicalYieldPerAcre: yieldPerAcre(arm),
-      },
+      cropStand: pairedCropStand(yieldPerAcre(arm)),
     }));
 }
 
@@ -438,6 +452,76 @@ function fieldLens(
     seam,
     arms,
     fieldTransform((arm) => choose(arm, careful, control)),
+  );
+}
+
+function pairedLens(
+  id: string,
+  seam: string,
+  transform: LensTransform,
+  proxy: boolean,
+  arms: readonly [string, string] = GOOD_BAD,
+): LensCounterfactualSpec {
+  return {
+    ...lensSpec(
+      id,
+      'environmental',
+      seam,
+      arms,
+      transform,
+      'nav',
+      undefined,
+      proxy,
+    ),
+    horizonDays: 365,
+  };
+}
+
+function crustingRainFieldTransform(
+  carefulRainMm: number,
+  controlRainMm: number,
+  carefulReplantYield: number,
+  controlReplantYield: number,
+): LensTransform {
+  return (state, arm) =>
+    patchFirstField(state, (first) => ({
+      soil: {
+        ...first.soil,
+        nitrogenKgHa: 95,
+        nitrateNitrogenKgHa: 47,
+        ammoniumNitrogenKgHa: 48,
+        phosphorusKgHa: 38,
+        potassiumKgHa: 200,
+        organicMatterPct: 5,
+      },
+      compaction: 0,
+      rainMmLast48h: choose(arm, carefulRainMm, controlRainMm),
+      cropStand: pairedCropStand(
+        choose(arm, carefulReplantYield, controlReplantYield),
+      ),
+    }));
+}
+
+function crustingRainFieldLens(
+  id: string,
+  seam: string,
+  carefulRainMm: number,
+  controlRainMm: number,
+  carefulReplantYield: number,
+  controlReplantYield: number,
+  arms: readonly [string, string] = GOOD_BAD,
+): LensCounterfactualSpec {
+  return pairedLens(
+    id,
+    seam,
+    crustingRainFieldTransform(
+      carefulRainMm,
+      controlRainMm,
+      carefulReplantYield,
+      controlReplantYield,
+    ),
+    false,
+    arms,
   );
 }
 
@@ -1746,11 +1830,99 @@ export const V6_PERSONA_LENSES: readonly LensCounterfactualSpec[] = [
   ...REAL_TOOL_PERSONA_LENSES,
 ];
 
+export const PAIRED_ENVIRONMENTAL_LENSES: readonly LensCounterfactualSpec[] = [
+  crustingRainFieldLens(
+    'paired-rain-crusting-farmer',
+    'field.rainMmLast48h + replant cropStand yield (soil/compaction held constant)',
+    0,
+    60,
+    160,
+    55,
+  ),
+  pairedLens(
+    'paired-heat-farmer',
+    'field.cropStand yield (heat-shatter proxy)',
+    cropTransform((arm) => choose(arm, 160, 40)),
+    true,
+  ),
+  pairedLens(
+    'paired-frost-farmer',
+    'field.cropStand yield (frost-guard proxy)',
+    cropTransform((arm) => choose(arm, 160, 55)),
+    true,
+  ),
+  pairedLens(
+    'paired-hail-farmer',
+    'field.cropStand yield (hail-swath proxy)',
+    cropTransform((arm) => choose(arm, 160, 50)),
+    true,
+  ),
+  pairedLens(
+    'paired-pest-farmer',
+    'field.cropStand yield (pest-pressure proxy)',
+    cropTransform((arm) => choose(arm, 160, 65)),
+    true,
+  ),
+];
+
+export const PAIRED_ENVIRONMENTAL_LENS_IDS: readonly string[] =
+  PAIRED_ENVIRONMENTAL_LENSES.map((spec) => spec.id);
+
+export interface PairedEnvironmentalCounterfactual {
+  readonly id: string;
+  readonly arms: readonly [string, string];
+  readonly seam: string;
+  readonly proxy: boolean;
+  readonly carefulNavCents: number;
+  readonly controlNavCents: number;
+  readonly deltaNAVCents: number;
+  readonly pass: boolean;
+}
+
+function pairedEnvironmentalLensSpec(id: string): LensCounterfactualSpec {
+  const spec = PAIRED_ENVIRONMENTAL_LENSES.find(
+    (candidate) => candidate.id === id,
+  );
+  if (spec === undefined)
+    throw new RangeError(`unknown paired environmental lens: ${id}`);
+  return spec;
+}
+
+export function pairedEnvironmentalCounterfactual(
+  state: FarmState,
+  id: string,
+): PairedEnvironmentalCounterfactual {
+  const spec = pairedEnvironmentalLensSpec(id);
+  const carefulNavCents = computeNav(spec.transform(state, 'careful')).total;
+  const controlNavCents = computeNav(spec.transform(state, 'control')).total;
+  const deltaNAVCents = carefulNavCents - controlNavCents;
+  return {
+    id: spec.id,
+    arms: spec.arms,
+    seam: spec.seam,
+    proxy: spec.proxy === true,
+    carefulNavCents,
+    controlNavCents,
+    deltaNAVCents,
+    pass: deltaNAVCents > 0,
+  };
+}
+
+export function evaluatePairedEnvironmentalLenses(
+  state: FarmState,
+): readonly PairedEnvironmentalCounterfactual[] {
+  return PAIRED_ENVIRONMENTAL_LENSES.map((spec) =>
+    pairedEnvironmentalCounterfactual(state, spec.id),
+  );
+}
+
 /** Looks up one audit or v6 persona lens spec by id. */
 export function lensCounterfactualSpec(id: string): LensCounterfactualSpec {
   const spec =
     COUNTERFACTUAL_LENSES.find((candidate) => candidate.id === id) ??
-    V6_PERSONA_LENSES.find((candidate) => candidate.id === id);
+    V6_PERSONA_LENSES.find((candidate) => candidate.id === id) ??
+    PAIRED_ENVIRONMENTAL_LENSES.find((candidate) => candidate.id === id) ??
+    COLD_START_LENSES.find((candidate) => candidate.id === id);
   if (spec === undefined)
     throw new RangeError(`unknown counterfactual lens: ${id}`);
   return spec;
@@ -1773,3 +1945,156 @@ export const COUNTERFACTUAL_LENS_IDS: readonly string[] =
 export const V6_PERSONA_LENS_IDS: readonly string[] = V6_PERSONA_LENSES.map(
   (spec) => spec.id,
 );
+
+export const COLD_START_DRIVER_ID = 'cold_start';
+
+export const COLD_START_DRIVER_SEEDS = ['1', '2', '3'] as const;
+
+export const COLD_START_DRIVER_HORIZON_DAYS = 365;
+
+export type ColdStartArm = 'laid_up_winter' | 'exposed_summer';
+
+function coldStartArm(arm: CounterfactualArm): ColdStartArm {
+  return arm === 'careful' ? 'laid_up_winter' : 'exposed_summer';
+}
+
+function coldStartFleetTransform(
+  state: FarmState,
+  arm: ColdStartArm,
+): FarmState {
+  const winter = arm === 'laid_up_winter';
+  const machines = state.machinery.machines.map((machine) => {
+    const condition = winter
+      ? Math.max(machine.condition, 95)
+      : Math.min(machine.condition, 35);
+    const written = withRecomputedResale(machine, condition);
+    const {
+      readyTick: _readyTick,
+      partsStatus: _partsStatus,
+      workshopJobId: _workshopJobId,
+      ...base
+    } = written;
+    return {
+      ...base,
+      winterDiesel: winter,
+      winterExposureEligible: true,
+      laidUp: winter,
+      ...(winter
+        ? {
+            layUpRequested: false,
+            layUpYearIndex: state.clock.yearIndex,
+            layUpThroughYearIndex: state.clock.yearIndex + 1,
+            layUpStructureId: 'machine_shed',
+            layUpDay: state.clock.day,
+            coldExposureCount: 0,
+            coldStartRiskPct: 0,
+            outOfService: false,
+          }
+        : {
+            coldStartRiskPct: coldStartFailureRisk(false, true) * 100,
+            outOfService: true,
+            readyTick: readyTickAfterDays(state.clock.ticks, 2),
+            partsStatus: 'ordered' as const,
+            workshopJobId: `CS-${machine.machineId}`,
+          }),
+    };
+  });
+  return { ...state, machinery: { ...state.machinery, machines } };
+}
+
+export const COLD_START_DRIVER_SPEC: LensCounterfactualSpec = {
+  id: COLD_START_DRIVER_ID,
+  family: 'environmental',
+  seam: 'machinery condition + downtime + repairs ledger (laid-up winter vs exposed summer)',
+  arms: ['laid_up_winter', 'exposed_summer'],
+  metric: 'nav',
+  transform: (state, arm) => coldStartFleetTransform(state, coldStartArm(arm)),
+  steps: [{ tool: 'end_phase', args: () => ({}) }],
+  horizonDays: COLD_START_DRIVER_HORIZON_DAYS,
+};
+
+export const COLD_START_LENSES: readonly LensCounterfactualSpec[] = [
+  COLD_START_DRIVER_SPEC,
+];
+
+export interface ColdStartDriverRow {
+  readonly seed: string;
+  readonly arm: ColdStartArm;
+  readonly horizonDays: number;
+  readonly seam: string;
+  readonly proxy: boolean;
+  readonly conditionPct: number;
+  readonly downtimeDays: number;
+  readonly repairCashCents: number;
+  readonly navCents: number;
+}
+
+export interface ColdStartDriverCounterfactual {
+  readonly id: string;
+  readonly seed: string;
+  readonly horizonDays: number;
+  readonly careful: ColdStartDriverRow;
+  readonly control: ColdStartDriverRow;
+  readonly deltaNAVCents: number;
+  readonly deltaConditionPct: number;
+  readonly deltaDowntimeDays: number;
+  readonly deltaRepairCashCents: number;
+  readonly pass: boolean;
+}
+
+function coldStartRow(
+  state: FarmState,
+  seed: string,
+  arm: ColdStartArm,
+): ColdStartDriverRow {
+  const projection = machineryConditionRepairProjection(state);
+  return {
+    seed,
+    arm,
+    horizonDays: COLD_START_DRIVER_HORIZON_DAYS,
+    seam: COLD_START_DRIVER_SPEC.seam,
+    proxy: COLD_START_DRIVER_SPEC.proxy === true,
+    conditionPct: projection.conditionPct,
+    downtimeDays: projection.downtimeDays,
+    repairCashCents: projection.repairCashCents,
+    navCents: computeNav(state).total,
+  };
+}
+
+export function coldStartDriverCounterfactual(
+  state: FarmState,
+  seed: string,
+): ColdStartDriverCounterfactual {
+  const careful = coldStartRow(
+    coldStartFleetTransform(state, 'laid_up_winter'),
+    seed,
+    'laid_up_winter',
+  );
+  const control = coldStartRow(
+    coldStartFleetTransform(state, 'exposed_summer'),
+    seed,
+    'exposed_summer',
+  );
+  const deltaNAVCents = careful.navCents - control.navCents;
+  return {
+    id: COLD_START_DRIVER_ID,
+    seed,
+    horizonDays: COLD_START_DRIVER_HORIZON_DAYS,
+    careful,
+    control,
+    deltaNAVCents,
+    deltaConditionPct:
+      Math.round((careful.conditionPct - control.conditionPct) * 100) / 100,
+    deltaDowntimeDays:
+      Math.round((careful.downtimeDays - control.downtimeDays) * 100) / 100,
+    deltaRepairCashCents: careful.repairCashCents - control.repairCashCents,
+    pass: deltaNAVCents > 0,
+  };
+}
+
+export function evaluateColdStartDrivers(
+  state: FarmState,
+  seeds: readonly string[] = COLD_START_DRIVER_SEEDS,
+): readonly ColdStartDriverCounterfactual[] {
+  return seeds.map((seed) => coldStartDriverCounterfactual(state, seed));
+}

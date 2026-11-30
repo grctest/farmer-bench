@@ -20,6 +20,7 @@ export interface SoilState {
   readonly phosphorusKgHa: number;
   readonly potassiumKgHa: number;
   readonly ph: number;
+  readonly nitrogenProcessLedger?: NitrogenProcessLedger;
 }
 
 /** Shared soil textures constant used across soil calculations. */
@@ -47,6 +48,7 @@ export interface SoilUpdate {
   readonly pondedWaterMm?: number;
   /** Subsurface tile capacity applied today (mm), from dailyTileDrainageMm. */
   readonly tileDrainageMm?: number;
+  readonly tickKey?: string;
 }
 
 /** Structured nutrient application exchanged between soil callers. */
@@ -617,6 +619,23 @@ export function updateSoilWithFlux(
     { ...soil, waterMm, temperatureC },
     nutrientFlux,
   );
+  const nitrogenProcessFlux = {
+    mineralizationKgHa,
+    denitrificationKgHa,
+    leachingKgHa,
+  };
+  const tickKey =
+    update.tickKey ??
+    [
+      soil.waterMm,
+      soil.temperatureC,
+      update.precipMm,
+      update.et0Mm,
+      update.airTempC,
+      update.hours ?? 24,
+      update.pondedWaterMm ?? 0,
+      update.tileDrainageMm ?? -1,
+    ].join('|');
   const updatedSoil: SoilState = {
     ...soilAfterLosses,
     activeOrganicNitrogenKgHa:
@@ -624,17 +643,18 @@ export function updateSoilWithFlux(
     ammoniumNitrogenKgHa:
       soilAfterLosses.ammoniumNitrogenKgHa + mineralizationKgHa,
     nitrogenKgHa: soilAfterLosses.nitrogenKgHa + mineralizationKgHa,
+    nitrogenProcessLedger: postNitrogenProcessFlux(
+      soil.nitrogenProcessLedger,
+      nitrogenProcessFlux,
+      tickKey,
+    ),
   };
   assertNutrientMassBalance(soil, updatedSoil, nutrientFlux);
   return {
     soil: updatedSoil,
     waterFlux,
     nutrientFlux,
-    nitrogenProcessFlux: {
-      mineralizationKgHa,
-      denitrificationKgHa,
-      leachingKgHa,
-    },
+    nitrogenProcessFlux,
   };
 }
 
@@ -998,6 +1018,7 @@ export interface NitrogenProcessLedger {
   readonly denitrifiedKgHa: number;
   readonly leachedKgHa: number;
   readonly events: number;
+  readonly tickKey?: string;
 }
 
 /** Empty ledger for a field at the start of a season. */
@@ -1020,6 +1041,21 @@ export function accumulateNitrogenProcessFlux(
     denitrifiedKgHa: ledger.denitrifiedKgHa + flux.denitrificationKgHa,
     leachedKgHa: ledger.leachedKgHa + flux.leachingKgHa,
     events: ledger.events + 1,
+  };
+}
+
+export function postNitrogenProcessFlux(
+  ledger: NitrogenProcessLedger | undefined,
+  flux: SoilUpdateResult['nitrogenProcessFlux'],
+  tickKey: string,
+): NitrogenProcessLedger {
+  if (ledger?.tickKey === tickKey) return ledger;
+  return {
+    ...accumulateNitrogenProcessFlux(
+      ledger ?? emptyNitrogenProcessLedger(),
+      flux,
+    ),
+    tickKey,
   };
 }
 

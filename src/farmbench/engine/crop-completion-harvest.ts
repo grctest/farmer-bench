@@ -43,6 +43,7 @@ import {
   STRAW_BEDDING_CENTS_PER_KG,
   ZERO_NUTRIENT_UPTAKE,
 } from './crop-operations.ts';
+import { withPostingFieldId } from './crop-plan.ts';
 import {
   beeHazardYieldFactor,
   forageMaturityFeedFactor,
@@ -265,18 +266,27 @@ function postHarvestLedger(
     );
     if (roll < damageProb) {
       const repairCents = 8_500 * Math.max(1, field.stoneLoad ?? 1);
-      ledger = postLedgerEntry(
-        ledger,
-        completedClock,
-        `Harvester stone damage (${order.id})`,
-        [
-          {
-            accountId: 'repairs',
-            direction: 'debit',
-            amountCents: repairCents,
-          },
-          { accountId: 'cash', direction: 'credit', amountCents: repairCents },
-        ],
+      const beforeStone = ledger.postings.length;
+      ledger = withPostingFieldId(
+        postLedgerEntry(
+          ledger,
+          completedClock,
+          `Harvester stone damage (${order.id})`,
+          [
+            {
+              accountId: 'repairs',
+              direction: 'debit',
+              amountCents: repairCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: repairCents,
+            },
+          ],
+        ),
+        beforeStone,
+        field.id,
       );
       // A stone strike is a real machine condition loss, not just a cash bill:
       // route it through the canonical condition-write seam so resale/NAV and
@@ -297,14 +307,23 @@ function postHarvestLedger(
   }
   if (rockOutcome.damageCostCents > 0) {
     const repairCents = rockOutcome.damageCostCents;
-    ledger = postLedgerEntry(
-      ledger,
-      completedClock,
-      `Rock ingestion repair (${order.id})`,
-      [
-        { accountId: 'repairs', direction: 'debit', amountCents: repairCents },
-        { accountId: 'cash', direction: 'credit', amountCents: repairCents },
-      ],
+    const beforeRock = ledger.postings.length;
+    ledger = withPostingFieldId(
+      postLedgerEntry(
+        ledger,
+        completedClock,
+        `Rock ingestion repair (${order.id})`,
+        [
+          {
+            accountId: 'repairs',
+            direction: 'debit',
+            amountCents: repairCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: repairCents },
+        ],
+      ),
+      beforeRock,
+      field.id,
     );
   }
   const strawLot =
@@ -315,6 +334,7 @@ function postHarvestLedger(
           quantity: recoveredStrawKg,
           unit: 'kg',
           valueCents: recoveredStrawKg * STRAW_BEDDING_CENTS_PER_KG,
+          incomePostedStamp: null,
         }
       : null;
   return { ledger, machinery: nextMachinery, strawLot };

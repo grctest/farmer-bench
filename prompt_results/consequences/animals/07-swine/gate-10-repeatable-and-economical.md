@@ -1,0 +1,19 @@
+# Gate 10 — Repeatable and economical (swine)
+
+A second swine cycle reaches terminal state without harness faults and guard paths fail safely.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | `TOOL_REGISTRY` builds `TOOL_BY_NAME` and throws on duplicate names, so a second cycle cannot register duplicate tools; `providerVisibleTools` excludes placeholders. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#nonPlaceholderTools` |
+| Registration/availability predicate | `assertLivestock` and `assertPredationState` validate caps, sow count and guardian links on each state check; `divergentHerdCapacitySpecies` is a build-time drift surface with no live caller. | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock`, `#assertPredationState`; `src/farmbench/engine/livestock-constants.ts#divergentHerdCapacitySpecies` |
+| Handler | `buyLivestock` recomputes current head from all persisted herds, so a second buy after culling respects the same cap; `findTool` resolves names through a single index. | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`; `src/farmbench/tools/registry.ts#findTool` |
+| Engine mutation | `advanceHerdForTick`, `settleMortality` and `advanceHerdDisease` are pure on the input herd and return new state, so replay from the same seed reproduces values. | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`; `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` |
+| Scheduler/Night caller | `createLivestockSystem` runs every tick; `advancePhase` rolls years without a reset branch in the audited path; `runNightDomainPasses` (via `createLaborSystem`) chains nightly passes in fixed order. | `src/farmbench/engine/livestock.ts#createLivestockSystem`; `src/farmbench/engine/clock.ts#advancePhase`; `src/farmbench/engine/labor-system.ts#createLaborSystem` |
+| Persisted state | `HerdState.id` values are persisted and reused only if retained; new herds get new ids, and capped ledgers (`HERD_MOVEMENT_CAP`, `GENETICS_LEDGER_CAP`) bound growth over repeated cycles. | `src/farmbench/engine/state/herd-state.ts#HerdState`; `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`; `src/farmbench/engine/livestock-cohorts.ts#GENETICS_LEDGER_CAP` |
+| Observation/alert | Observation is derived from state each read; no per-cycle hidden accumulator gates the agent. | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-views.ts#buildObservationTail` |
+| Recovery action | Repeated feed/vet claims are guarded by `careTaskClaimedThisTick` and withdrawal intervals; retries cannot stack free recovery. | `src/farmbench/engine/care.ts#careTaskClaimedThisTick`; `src/farmbench/engine/livestock-disease.ts#VACCINATION_MIN_INTERVAL_DAYS` |
+| Buyer/disposal gate | Repeated sale attempts re-enter `livestockSaleGate` and `processorDeliveryAcceptance` from persisted state; removed head cannot be sold twice. | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` |
+| Ledger/NAV settlement | `scoreFarmRun`, `computeNav` and `assertNavBreakdownReconciles` produce terminal state from the ledger; technical support costs are separate from economic viability and are reported separately in the README. | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#assertNavBreakdownReconciles` |
+
+Verdict: Partially functional — harness crash paths are guarded, but the absent pork grade (SW-01), absent direct cross-pen contagion (SW-02), absent fire/spill mutation (SW-03) and helper-only `herdRationStatus` (SW-04) keep full economic repeatability from being source-verified.
+Evidence class: source-verified

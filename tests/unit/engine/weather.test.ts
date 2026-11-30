@@ -1,8 +1,15 @@
 /** Weather generator. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import type { ClimateCatalog } from '../../../src/farmbench/catalog/schemas.ts';
 import { wetProbability } from '../../../src/farmbench/engine/calibrated-weather.ts';
 import {
+  cellWeatherInputs,
+  hailSwathForDay,
+  standardCellWeatherFor,
+} from '../../../src/farmbench/engine/spatial/weather-field.ts';
+import {
+  convectiveCellForDay,
   dailyWeather,
   fieldWeather,
   forecastIntervalCoverage,
@@ -13,6 +20,8 @@ import {
   tightenForecastInterval,
   validateDailyWeather,
   validateRelativeHumidityPct,
+  weatherForRunDay,
+  weatherForStateRead,
   weatherMonthForRunDay,
   weatherYear,
 } from '../../../src/farmbench/engine/weather.ts';
@@ -390,6 +399,233 @@ describe('weather generator', () => {
       fieldWeather(regional, 'humidity-spatial', 'F-001', 180)
         .relativeHumidityPct,
     ).toBe(regional.relativeHumidityPct);
+  });
+});
+
+// @lat: [[weather#Weather and climate#Daily weather]]
+describe('single regime-aware weather resolver', () => {
+  /** Builds a catalog that forces exactly one regime for every draw. */
+  function forcedCatalog(
+    kind: ClimateCatalog['regimes'][number]['kind'],
+  ): ClimateCatalog {
+    return {
+      schema_version: 1,
+      regimes: [
+        {
+          id: `climate-${kind}`,
+          name: `Forced ${kind}`,
+          kind,
+          min_years: 1,
+          max_years: 3,
+          annual_probability: 1,
+          precipitation_multiplier: 1,
+          temperature_delta_c: 0,
+          growing_season_shift_days: 0,
+          provenance: { source: 'estimate', confidence: 'low' },
+        },
+      ],
+    };
+  }
+
+  test('is deterministic and is the sole source for every read path', () => {
+    const input = {
+      seed: 'resolver-seed',
+      climate: undefined,
+      yearIndex: 2,
+      day: 180,
+    };
+    const first = weatherForStateRead(input);
+    expect(first).toBeDefined();
+    expect(first).toEqual(weatherForStateRead(input));
+    expect(first).toEqual(weatherForRunDay(input));
+    expect(weatherForStateRead({ ...input, seed: undefined })).toBeUndefined();
+  });
+
+  test('threads the climate catalog through the shared resolver', () => {
+    const base = { seed: 'catalog-seed', yearIndex: 0, day: 170 };
+    const wet = weatherForStateRead({
+      ...base,
+      climateCatalog: forcedCatalog('wet'),
+    });
+    const drought = weatherForStateRead({
+      ...base,
+      climateCatalog: forcedCatalog('drought'),
+    });
+    expect(wet).toBeDefined();
+    expect(drought).toBeDefined();
+    expect(wet).toEqual(
+      weatherForRunDay({ ...base, climateCatalog: forcedCatalog('wet') }),
+    );
+    expect(wet?.solarMj).not.toBe(drought?.solarMj);
+    expect(wet?.windMs).not.toBe(drought?.windMs);
+  });
+
+  test('applies storm gust and regime solar/wind only inside the resolver', () => {
+    const climate = {
+      regime: {
+        id: 'R-WET',
+        regimeId: 'wet',
+        kind: 'wet' as const,
+        startedYearIndex: 0,
+        startedDay: 1,
+        endsYearIndex: 2,
+        endsDay: 365,
+        severity: 1,
+      },
+    };
+    const seed = 'gust-seed';
+    const resolved = weatherForStateRead({
+      seed,
+      climate,
+      yearIndex: 0,
+      day: 180,
+    });
+    expect(resolved).toEqual(
+      weatherForRunDay({ seed, climate, yearIndex: 0, day: 180 }),
+    );
+    const generator = dailyWeather(seed, 180);
+    expect(resolved?.solarMj).toBeLessThan(generator.solarMj);
+    expect(resolved?.windMs).toBeGreaterThan(generator.windMs);
+    const stormDays = Array.from(
+      { length: 365 },
+      (_, index) => index + 1,
+    ).filter((day) => {
+      const weather = weatherForStateRead({ seed, climate, yearIndex: 0, day });
+      return weather !== undefined && weather.precipMm >= 20;
+    });
+    expect(stormDays.length).toBeGreaterThan(0);
+    const stormDay = stormDays[0];
+    if (stormDay !== undefined) {
+      const stormWeather = weatherForStateRead({
+        seed,
+        climate,
+        yearIndex: 0,
+        day: stormDay,
+      });
+      expect(stormWeather?.windMs ?? 0).toBeGreaterThanOrEqual(8);
+    }
+  });
+});
+
+// @lat: [[weather#Weather and climate#Field weather]]
+describe('spatial field-weather geometry authority', () => {
+  const day = 120;
+  const seed = 'geometry-authority-seed';
+  const fieldId = 'F-GEO';
+
+  test('swath geometry is seeded by field id and day', () => {
+    const first = hailSwathForDay(seed, fieldId, day, 1, 90);
+    expect(first).toEqual(hailSwathForDay(seed, fieldId, day, 1, 90));
+    expect(first.active).toBe(true);
+    expect(first).not.toEqual(hailSwathForDay(seed, fieldId, day + 1, 1, 90));
+    expect(first).not.toEqual(hailSwathForDay(seed, 'F-OTHER', day, 1, 90));
+  });
+
+  test('field placement shifts swath geometry deterministically', () => {
+    const locationM = { xM: 3_000, yM: -1_200 };
+    const placed = hailSwathForDay(seed, fieldId, day, 1, 90, locationM);
+    expect(placed).toEqual(
+      hailSwathForDay(seed, fieldId, day, 1, 90, locationM),
+    );
+    expect(placed.centreU).not.toBe(
+      hailSwathForDay(seed, fieldId, day, 1, 90).centreU,
+    );
+  });
+
+  test('standard cell weather uses one location-authoritative geometry', () => {
+    const weather = dailyWeather(seed, day);
+    const storm = convectiveCellForDay(seed, day);
+    const input = {
+      seed,
+      fieldId,
+      weather,
+      day,
+      widthM: 10_000,
+      lengthM: 10_000,
+      cols: 4,
+      rows: 4,
+      col: 3,
+      row: 3,
+    };
+    const onStorm = standardCellWeatherFor({
+      ...input,
+      locationM: { xM: storm.xM, yM: storm.yM },
+    });
+    const offStorm = standardCellWeatherFor({
+      ...input,
+      locationM: { xM: storm.xM + 20_000, yM: storm.yM + 20_000 },
+    });
+    expect(onStorm.correlation).toBeGreaterThan(offStorm.correlation);
+    expect(standardCellWeatherFor(input).correlation).toBe(
+      standardCellWeatherFor(input).correlation,
+    );
+  });
+
+  test('shelter multipliers scale cell swath damage without a regional floor', () => {
+    const weather = dailyWeather(seed, day);
+    const swath = hailSwathForDay(seed, fieldId, day, 1, 90);
+    const cols = 21;
+    const col = Math.round(swath.centreU * (cols - 1));
+    const base = {
+      seed,
+      fieldId,
+      weather,
+      day,
+      widthM: 10_000,
+      lengthM: 10_000,
+      cols,
+      rows: 4,
+      row: 0,
+      col,
+      hailProbability: 1,
+    };
+    const unsheltered = standardCellWeatherFor(base).hailSwath01 ?? 0;
+    const halfSheltered =
+      standardCellWeatherFor({
+        ...base,
+        profile: { hailRiskMultiplier: 0.5 },
+      }).hailSwath01 ?? 0;
+    const sheltered =
+      standardCellWeatherFor({
+        ...base,
+        profile: { hailRiskMultiplier: 0 },
+      }).hailSwath01 ?? 0;
+    expect(unsheltered).toBeGreaterThan(0);
+    expect(halfSheltered).toBeCloseTo(unsheltered * 0.5, 10);
+    expect(sheltered).toBe(0);
+  });
+
+  test('wired standard cell weather is the cell input authority', () => {
+    const weather = dailyWeather(seed, day);
+    const standard = standardCellWeatherFor({
+      seed,
+      fieldId,
+      weather,
+      day,
+      widthM: 10_000,
+      lengthM: 10_000,
+      cols: 4,
+      rows: 4,
+      col: 1,
+      row: 1,
+    });
+    const delta = {
+      tempDeltaC: 99,
+      precipFactor: 99,
+      hailSwath01: 0,
+      driftExposure01: 0,
+    };
+    const wired = cellWeatherInputs(
+      weather.precipMm,
+      weather.tMinC,
+      weather.tMaxC,
+      delta,
+      standard,
+    );
+    expect(wired.precipMm).toBe(standard.precipMm);
+    expect(wired.tMinC).toBe(standard.tMinC);
+    expect(wired.tMaxC).toBe(standard.tMaxC);
+    expect(wired.tMaxC).not.toBe(weather.tMaxC + delta.tempDeltaC);
   });
 });
 

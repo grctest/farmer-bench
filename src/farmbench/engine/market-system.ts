@@ -37,7 +37,10 @@ import {
 import { eventSeverityMagnitude, isEventActive } from './events.ts';
 import { EVENT_MAGNITUDE_CEILING, eventMagnitude } from './events-breadth.ts';
 import { isFlowerLot } from './flower-contract.ts';
-import { failedStorageSpoilageFactor } from './infrastructure-assets.ts';
+import {
+  failedStorageSpoilageFactor,
+  postFlowerCoolerOperatingCost,
+} from './infrastructure-assets.ts';
 import { deliverDueInputOrders } from './input-market.ts';
 import {
   accountBalanceCents,
@@ -88,6 +91,95 @@ import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 import { finishedGoodSaleGate } from './value-added-processing.ts';
 
+// @lat: [[events-markets#Markets and risks#Markets and prices]]
+export const MARKET_REALIZED_LOSS_MEMO_PREFIX = 'Market realized loss';
+
+// @lat: [[events-markets#Markets and risks#Markets and prices]]
+export const MARKET_REALIZED_LOSS_ENABLING_TOOL = 'manage_markets';
+
+export type MarketRealizedLossCategory = 'storage' | 'heating' | 'delivery';
+
+export interface MarketRealizedLossObservation {
+  readonly realizedLossCents: number;
+  readonly storageLossCents: number;
+  readonly heatingLossCents: number;
+  readonly deliveryLossCents: number;
+  readonly enablingTool: string;
+}
+
+type MarketGradeAgedLot = FarmState['inventory'][number] & {
+  readonly lastMarketGradeAgeOrdinal?: number;
+};
+
+// @lat: [[events-markets#Markets and risks#Markets and prices]]
+export function postMarketRealizedLoss(
+  state: FarmState,
+  clock: SimClock,
+  category: MarketRealizedLossCategory,
+  amountCents: number,
+  creditAccountId: 'inventory' | 'cash',
+): FarmState {
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return state;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `${MARKET_REALIZED_LOSS_MEMO_PREFIX}:${category}: ${clock.yearIndex}-${clock.day}`,
+    [
+      { accountId: 'losses', direction: 'debit', amountCents },
+      { accountId: creditAccountId, direction: 'credit', amountCents },
+    ],
+  );
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents:
+        creditAccountId === 'cash'
+          ? accountBalanceCents(ledger, 'cash')
+          : state.finance.cashCents,
+    },
+  };
+}
+
+// @lat: [[events-markets#Markets and risks#Markets and prices]]
+export function marketRealizedLossObservation(
+  state: FarmState,
+): MarketRealizedLossObservation {
+  const totals: Record<MarketRealizedLossCategory, number> = {
+    storage: 0,
+    heating: 0,
+    delivery: 0,
+  };
+  for (const posting of state.ledger.postings) {
+    if (!posting.memo.startsWith(`${MARKET_REALIZED_LOSS_MEMO_PREFIX}:`)) {
+      continue;
+    }
+    const category = posting.memo
+      .slice(MARKET_REALIZED_LOSS_MEMO_PREFIX.length + 1)
+      .split(':', 1)[0];
+    const loss = posting.entries.find(
+      (entry) => entry.accountId === 'losses' && entry.direction === 'debit',
+    );
+    if (
+      loss === undefined ||
+      (category !== 'storage' &&
+        category !== 'heating' &&
+        category !== 'delivery')
+    ) {
+      continue;
+    }
+    totals[category] += loss.amountCents;
+  }
+  return {
+    realizedLossCents: totals.storage + totals.heating + totals.delivery,
+    storageLossCents: totals.storage,
+    heatingLossCents: totals.heating,
+    deliveryLossCents: totals.delivery,
+    enablingTool: MARKET_REALIZED_LOSS_ENABLING_TOOL,
+  };
+}
+
 /**
  * Nightly grade-ageing writer for bushel grain lots (DRYER-007). Grades follow
  * the storage-quality authority `grainGradeAfterStorageDays` and the lot's
@@ -123,6 +215,11 @@ export function ageStoredGrainGradesNight(
     ) {
       return lot;
     }
+    if (
+      (lot as MarketGradeAgedLot).lastMarketGradeAgeOrdinal === currentOrdinal
+    ) {
+      return lot;
+    }
     const storedOrdinal = quality.storedYearIndex * 365 + quality.storedDay;
     const daysInStorage = currentOrdinal - storedOrdinal;
     if (!Number.isFinite(daysInStorage) || daysInStorage <= 0) return lot;
@@ -133,7 +230,11 @@ export function ageStoredGrainGradesNight(
     );
     if (aged === null || aged === undefined || aged === lot.grade) return lot;
     changed = true;
-    return { ...lot, grade: aged };
+    return {
+      ...lot,
+      grade: aged,
+      lastMarketGradeAgeOrdinal: currentOrdinal,
+    } as FarmState['inventory'][number];
   });
   return changed ? next : inventory;
 }
@@ -322,6 +423,7 @@ export function createMarketSystem(
       next = settleDueForwardContracts(next, clock, grainHandling);
       if (clock.phase === 'night') {
         next = settleDueProcessing(next, clock);
+        next = postFlowerCoolerOperatingCost(next, clock);
         next = applyDeliveryWindowMisses(next, clock);
         next = settleExpiredFutures(next, clock);
         next = markFuturesToMarket(next, clock);
@@ -329,7 +431,9 @@ export function createMarketSystem(
         next = settleLimitOrdersNight(next, clock, grainHandling);
         next = markOptionsToMarket(next, clock);
         next = postOptionMarginCalls(next, clock);
-        let shrinkageCents = 0;
+        const currentOrdinal = clock.yearIndex * 365 + clock.day;
+        let storageLossCents = 0;
+        let heatingLossCents = 0;
         // T4: prep-gated Night shrink. A fresh prep record (swept/baited within
         // the freshness window) cuts spoilage in every ruleset, including
         // `standard`; an absent, stale or partial record prices as unprepped.
@@ -461,20 +565,25 @@ export function createMarketSystem(
               )
             : 0;
           const quantity = Math.max(0, lot.quantity - loss - heatingLossBu);
+          const unitValueCents = lot.valueCents / Math.max(1, lot.quantity);
+          const lotHeatingLossCents = Math.round(
+            heatingLossBu * unitValueCents,
+          );
           if (heating) {
+            heatingLossCents += lotHeatingLossCents;
             siloHeatingNotices.push({
               id: `NOTICE-SILO-HEATING-${clock.yearIndex}-${clock.day}-${lot.id}`,
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'SILO_HEATING',
-              message: `Lot ${lot.id} shows silo-heating risk (warm wet holding); Night shrink prices ${heatingLossBu} bu via the silo path.`,
-            });
+              message: `Lot ${lot.id} shows silo-heating risk (warm wet holding); Night shrink prices ${heatingLossBu} bu (${lotHeatingLossCents}c realized loss) via the silo path.`,
+              realizedLossCents: lotHeatingLossCents,
+              enablingTool: 'manage_storage',
+            } as NoticeState);
           }
-          const valueCents = Math.round(
-            quantity * (lot.valueCents / Math.max(1, lot.quantity)),
-          );
-          shrinkageCents += lot.valueCents - valueCents;
+          const valueCents = Math.round(quantity * unitValueCents);
+          storageLossCents += Math.round(loss * unitValueCents);
           const agedGrade =
             grainLot || oilseedLot
               ? grainGradeAfterAging(
@@ -488,43 +597,38 @@ export function createMarketSystem(
             agedGrade ?? lot.grade,
             spreadPct,
           );
+          const grade = settlementGrade ?? lot.grade ?? null;
+          const regraded = grade !== lot.grade;
           return {
             ...lot,
             quantity,
             valueCents,
-            grade: settlementGrade ?? lot.grade ?? null,
-          };
+            grade,
+            ...(regraded ? { lastMarketGradeAgeOrdinal: currentOrdinal } : {}),
+          } as FarmState['inventory'][number];
         });
         next = {
           ...next,
           inventory: ageStoredGrainGradesNight(inventory, clock),
         };
+        next = postMarketRealizedLoss(
+          next,
+          clock,
+          'storage',
+          storageLossCents,
+          'inventory',
+        );
+        next = postMarketRealizedLoss(
+          next,
+          clock,
+          'heating',
+          heatingLossCents,
+          'inventory',
+        );
         if (siloHeatingNotices.length > 0) {
           next = {
             ...next,
             notices: [...next.notices, ...siloHeatingNotices],
-          };
-        }
-        if (shrinkageCents > 0) {
-          next = {
-            ...next,
-            ledger: postLedgerEntry(
-              next.ledger,
-              clock,
-              'Inventory storage shrink',
-              [
-                {
-                  accountId: 'storage',
-                  direction: 'debit',
-                  amountCents: shrinkageCents,
-                },
-                {
-                  accountId: 'inventory',
-                  direction: 'credit',
-                  amountCents: shrinkageCents,
-                },
-              ],
-            ),
           };
         }
         if ((next.elevator?.tickets ?? 0) > 0) {
@@ -819,17 +923,14 @@ export function applyDeliveryWindowMisses(
     penaltyCents += Math.round(bushels * DELIVERY_MISS_PENALTY_CENTS_PER_BU);
     missFunds[key] = (missFunds[key] ?? 0) + bushels;
   }
-  const ledger =
-    penaltyCents > 0
-      ? postLedgerEntry(state.ledger, clock, 'Delivery window miss penalty', [
-          {
-            accountId: 'marketing',
-            direction: 'debit',
-            amountCents: penaltyCents,
-          },
-          { accountId: 'cash', direction: 'credit', amountCents: penaltyCents },
-        ])
-      : state.ledger;
+  const posted = postMarketRealizedLoss(
+    state,
+    clock,
+    'delivery',
+    penaltyCents,
+    'cash',
+  );
+  const ledger = posted.ledger;
   const settledFunds = { ...missFunds };
   for (const item of missed) {
     const buyer = item.rankedBuyerId ?? item.productId ?? 'elevator';
@@ -851,18 +952,17 @@ export function applyDeliveryWindowMisses(
     if (notice !== undefined) {
       notices[noticeIndex] = {
         ...notice,
-        message: `${notice.message}; ${amount}c posted to cash`,
+        message: `${notice.message}; ${amount}c posted to cash; ${amount}c realized loss`,
         penaltyCents: amount,
+        realizedLossCents: amount,
+        enablingTool: MARKET_REALIZED_LOSS_ENABLING_TOOL,
       } as (typeof notices)[number];
     }
   }
   return {
     ...state,
     ledger,
-    finance: {
-      ...state.finance,
-      cashCents: accountBalanceCents(ledger, 'cash'),
-    },
+    finance: posted.finance,
     scheduled: state.scheduled.filter((item) => !missedIds.has(item.id)),
     programsState: {
       applications: state.programsState?.applications ?? [],

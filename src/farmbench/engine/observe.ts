@@ -52,12 +52,16 @@ import type { WorkerInjuryState } from './labor.ts';
 import { crewStrategyHint, externalLaborAllowed } from './labour-management.ts';
 import { landEnterpriseStatusView } from './land-enterprises.ts';
 import {
+  borrowingBaseFromState,
   COLLATERAL_PLEDGE_PREFIX,
   COVENANT_CHECK_DAY,
+  eligibleCollateralFromState,
   hasLienPayoff,
   hasLienRelease,
+  hasWarehouseReceipt,
   isCollateralPledged,
   openCovenantBreaches,
+  resolveCollateralValueCents,
 } from './lender.ts';
 import { weanedHeadPremiumCents } from './livestock-growth.ts';
 import { assessCopperRisk } from './livestock-nutrition.ts';
@@ -71,6 +75,7 @@ import {
   manureStorageFor,
   mmpCadenceView,
 } from './manure-storage.ts';
+import { poultryNextActions } from './poultry.ts';
 import type { ProfitOpportunity } from './profit-opportunities.ts';
 import {
   GRADED_LOT_ID_SUFFIX,
@@ -1926,6 +1931,7 @@ export interface Observation {
   };
   readonly fields: readonly FieldObservation[];
   readonly herds: readonly HerdObservation[];
+  readonly poultryNextActions?: ReturnType<typeof poultryNextActions>;
   readonly perennialPayback?: readonly AlertObservation[];
   /** Colony-condition slices; present only when an apiary exists. */
   readonly apiary?: readonly ApiaryObservation[];
@@ -2557,9 +2563,19 @@ export interface LenderObservation {
   readonly pledgedCollateralIds: readonly string[];
   readonly payoffReadyIds: readonly string[];
   readonly releasedLienIds: readonly string[];
+  readonly pledgedLots: readonly {
+    readonly lotId: string;
+    readonly valueCents: number;
+    readonly warehouseReceipt: boolean;
+    readonly payoffReady: boolean;
+    readonly lienReleased: boolean;
+  }[];
+  readonly receiptedGrainCents: number;
+  readonly advanceCents: number;
   readonly enforcementActive: boolean;
   readonly nextCovenantCheckDay: number;
   readonly enablingTool?: string;
+  readonly payoffEnablingTool?: string;
 }
 
 function observedSystemNames(state: FarmState): readonly TickSystemName[] {
@@ -2754,21 +2770,39 @@ function lenderObservation(state: FarmState): LenderObservation | undefined {
     return undefined;
   }
   const tool = validateRegisteredToolReference('get_lender_status');
+  const payoffTool = validateRegisteredToolReference('pay_off_lien');
+  const pledgedIds = collateralIds.filter((id) =>
+    isCollateralPledged(applications, id),
+  );
+  const collateral = eligibleCollateralFromState(state);
   return {
-    pledgedCollateralIds: collateralIds.filter((id) =>
-      isCollateralPledged(applications, id),
-    ),
+    pledgedCollateralIds: pledgedIds,
     payoffReadyIds: collateralIds.filter((id) =>
       hasLienPayoff(applications, id),
     ),
     releasedLienIds: collateralIds.filter((id) =>
       hasLienRelease(applications, id),
     ),
+    pledgedLots: pledgedIds.map((lotId) => ({
+      lotId,
+      valueCents: resolveCollateralValueCents(state, lotId) ?? 0,
+      warehouseReceipt: hasWarehouseReceipt(applications, lotId),
+      payoffReady: hasLienPayoff(applications, lotId),
+      lienReleased: hasLienRelease(applications, lotId),
+    })),
+    receiptedGrainCents: collateral.grainWithReceiptsCents,
+    advanceCents: borrowingBaseFromState(state),
     enforcementActive:
       breaches.length > 0 || state.finance.defaultedLoanId != null,
     nextCovenantCheckDay: COVENANT_CHECK_DAY,
     ...(tool.ok ? { enablingTool: tool.tool } : {}),
+    ...(payoffTool.ok ? { payoffEnablingTool: payoffTool.tool } : {}),
   };
+}
+
+// @lat: [[livestock#Poultry lifecycle and hatchery]]
+export function observationPoultryNextActions(state: FarmState) {
+  return poultryNextActions(state);
 }
 
 // @lat: [[design-decisions#Design decisions#Hash order]]
@@ -2798,6 +2832,7 @@ export function buildObservation(
   const lineage = observationLineage(state);
   const carryover = carryoverObservation(state);
   const manure = manureReadinessObservation(state);
+  const poultryNext = observationPoultryNextActions(state);
   const lender = lenderObservation(state);
   const tmrMixLots = state.inventory.filter(
     (lot) => lot.productId === 'tmr-ration' && lot.tmrMix !== undefined,
@@ -3033,6 +3068,7 @@ export function buildObservation(
         ? herd
         : { ...herd, ...herdDecisionProjection(source, state) };
     }),
+    ...(poultryNext.length === 0 ? {} : { poultryNextActions: poultryNext }),
     perennialPayback: perennialPaybackAlerts(state),
     ...(state.apiary.length > 0 ? { apiary } : {}),
     ...(ponds === undefined ? {} : { ponds }),

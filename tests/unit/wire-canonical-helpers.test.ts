@@ -40,6 +40,11 @@ import { settledLotPriceCents } from '../../src/farmbench/engine/market-sale-pat
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import { scoutingTruth } from '../../src/farmbench/engine/scouting.ts';
 import {
+  createSoil,
+  postNitrogenProcessFlux,
+  updateSoilWithFlux,
+} from '../../src/farmbench/engine/soil.ts';
+import {
   limeStaleStatus,
   soilGradingQualityFactor,
 } from '../../src/farmbench/engine/soil-grading.ts';
@@ -48,6 +53,7 @@ import {
   recordVerificationOutcome,
   verificationFieldsFor,
 } from '../../src/farmbench/engine/verification.ts';
+import { replantFieldWorkOrderAlias } from '../../src/farmbench/engine/water-operations.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -240,5 +246,77 @@ describe('canonical helper wiring', () => {
     });
     expect(result.revenueCents).toBe(Math.round(quote.priceCentsPerUnit * 10));
     expect(result.revenueCents).toBe(2_000);
+  });
+
+  test('replant_field work-order alias replants a failed stand once', () => {
+    const base = buildStartingState(catalog);
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const cropStand = {
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1200,
+      plantingDay: 1,
+      plantingYear: 0,
+      stage: 'failed',
+      gddAccrued: 0,
+      dailyQuality: 1,
+      cumulativeQuality: 1,
+      qualityAccumulator: null,
+      qualityHistory: [],
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      sensitivities: [1, 1, 1, 1, 1, 1],
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+    } as unknown as NonNullable<typeof field.cropStand>;
+    const state = { ...base, fields: [{ ...field, cropStand }] };
+    const first = replantFieldWorkOrderAlias(state, field.id, state.clock);
+    expect(first.ok).toBe(true);
+    expect(first.state.fields[0]?.cropStand?.stage).toBe('planted');
+    const repeat = replantFieldWorkOrderAlias(
+      first.state,
+      field.id,
+      state.clock,
+    );
+    expect(repeat.ok).toBe(false);
+    expect(repeat.ok ? undefined : repeat.code).toBe('NO_FAILED_STAND');
+    expect(repeat.state).toBe(first.state);
+    const missing = replantFieldWorkOrderAlias(state, 'F-MISSING', state.clock);
+    expect(missing.ok ? undefined : missing.code).toBe('NO_FAILED_STAND');
+  });
+
+  test('nitrogen process flux posts to the live soil ledger once per tick', () => {
+    const soil = createSoil('clay');
+    const first = updateSoilWithFlux(
+      { ...soil, waterMm: soil.fieldCapacityMm },
+      { precipMm: 100, et0Mm: 0, airTempC: 20, tickKey: 'T-1' },
+    );
+    expect(first.soil.nitrogenProcessLedger?.events).toBe(1);
+    const repeat = updateSoilWithFlux(first.soil, {
+      precipMm: 100,
+      et0Mm: 0,
+      airTempC: 20,
+      tickKey: 'T-1',
+    });
+    expect(repeat.soil.nitrogenProcessLedger?.events).toBe(1);
+    const next = updateSoilWithFlux(first.soil, {
+      precipMm: 20,
+      et0Mm: 2,
+      airTempC: 18,
+      tickKey: 'T-2',
+    });
+    expect(next.soil.nitrogenProcessLedger?.events).toBe(2);
+    expect(next.soil.nitrogenProcessLedger?.mineralizedKgHa).toBeCloseTo(
+      (first.soil.nitrogenProcessLedger?.mineralizedKgHa ?? 0) +
+        next.nitrogenProcessFlux.mineralizationKgHa,
+      10,
+    );
+    expect(
+      postNitrogenProcessFlux(undefined, first.nitrogenProcessFlux, 'T-1')
+        .events,
+    ).toBe(1);
   });
 });

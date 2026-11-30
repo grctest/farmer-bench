@@ -1,6 +1,7 @@
 /** Defines agent tools for estimated tax prepayments and year-end filing. */
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import type { SimClock } from '../../engine/clock.ts';
+import { supportedDeductionCeilingCents } from '../../engine/crop-plan.ts';
 import {
   buildBalanceSheetReport,
   buildCashFlowReport,
@@ -239,8 +240,21 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
             ? {}
             : { deductionsCents: claimedDeductionsCents }),
         });
+        const ignoredPenaltyArgs = ['dailyPenaltyCents', 'capCents'].filter(
+          (key) => input[key] !== undefined,
+        );
+        const supportedCeilingCents = Math.min(
+          validation.supportedDeductionsCents,
+          supportedDeductionCeilingCents(taxState),
+        );
         const unsupportedPenaltyCents = unsupportedDeductionAssessmentCents(
-          validation.unsupportedDeductionsCents,
+          Math.max(
+            validation.unsupportedDeductionsCents,
+            Math.max(
+              0,
+              Math.round(claimedDeductionsCents - supportedCeilingCents),
+            ),
+          ),
         );
         const position = stateDerivedTaxPosition(taxState);
         const income = position.incomeCents;
@@ -348,10 +362,11 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
             expensingCents,
             unsupportedDeductionsCents: validation.unsupportedDeductionsCents,
             unsupportedPenaltyCents,
-            supportedDeductionsCents: validation.supportedDeductionsCents,
+            supportedDeductionsCents: supportedCeilingCents,
+            supportedDeductionCeilingCents: supportedCeilingCents,
             election: validation.election,
             violations: validation.violations,
-            ignoredArgs: validation.ignoredArgs,
+            ignoredArgs: [...validation.ignoredArgs, ...ignoredPenaltyArgs],
           },
         };
       },

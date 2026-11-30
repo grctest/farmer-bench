@@ -22,6 +22,7 @@ import {
   defaultPremisesId,
   isAvianFlockSpecies,
   issueMovementCertificate,
+  movementEvasionFromHerd,
   withHerdPremises,
 } from '../../engine/livestock-movements.ts';
 import {
@@ -51,6 +52,7 @@ import {
   REPORTABLE_STANDSTILL_DAYS,
   standstillStatus,
 } from '../../engine/livestock-reportable.ts';
+import { postEvasionFine } from '../../engine/livestock-sale-gate.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -259,7 +261,13 @@ function movementFollowup(
   // the contacted on-farm flock (outbreak path, bird-scoped).
   let priced: FarmState = { ...state, livestock };
   let contactedHerdId: string | undefined;
+  let evasionFineCents = 0;
+  let evasionFinePosted = false;
   if (permit.evasion !== null) {
+    const fine = postEvasionFine(priced, movementEvasionFromHerd(permit.herd));
+    priced = fine.state;
+    evasionFineCents = fine.fineCents;
+    evasionFinePosted = fine.posted;
     const contactedIndex =
       toPremisesId === ''
         ? -1
@@ -292,7 +300,10 @@ function movementFollowup(
           notices: [
             ...priced.notices,
             {
-              id: `NOTICE-EVASION-SPREAD-${contacted.id}-${state.clock.yearIndex}-${state.clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-EVASION-SPREAD-${contacted.id}-${state.clock.yearIndex}-${state.clock.day}`,
+                priced.notices,
+              ),
               day: state.clock.day,
               yearIndex: state.clock.yearIndex,
               phase: state.clock.phase,
@@ -312,7 +323,10 @@ function movementFollowup(
       notices: [
         ...violated.notices,
         {
-          id: `NOTICE-EVASION-${herdId}-${state.clock.yearIndex}-${state.clock.day}`,
+          id: uniqueNoticeId(
+            `NOTICE-EVASION-${herdId}-${state.clock.yearIndex}-${state.clock.day}`,
+            violated.notices,
+          ),
           day: state.clock.day,
           yearIndex: state.clock.yearIndex,
           phase: state.clock.phase,
@@ -357,6 +371,8 @@ function movementFollowup(
         ? {
             evasion: true,
             pathogen: permit.evasion.pathogen,
+            evasionFineCents,
+            evasionFinePosted,
             ...(contactedHerdId === undefined ? {} : { contactedHerdId }),
           }
         : {}),

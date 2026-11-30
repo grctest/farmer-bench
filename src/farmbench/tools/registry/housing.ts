@@ -17,7 +17,7 @@ import {
 import {
   checkHousingCapacity,
   creditGrazedIntake,
-  establishPaddock,
+  establishPaddockResult,
   FENCE_DOWN,
   getHousingGuide,
   HOUSING_FULL,
@@ -843,40 +843,36 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
           `PADDOCK-${state.clock.yearIndex}-${sequence}`;
         const acres = numberArg(input, 'acres', 0);
         const forageKgHa = numberArg(input, 'forageKgHa', 1_200);
-        try {
-          const next = establishPaddock(state, {
-            id,
-            acres,
-            forageKgHa,
-            restDays: 0,
-            ...(numberArg(input, 'residualCm', -1) >= 0
-              ? { residualCm: numberArg(input, 'residualCm', 0) }
-              : {}),
-          });
-          return {
-            state: {
-              ...next,
-              programsState: {
-                applications: next.programsState?.applications ?? [],
-                funds: {
-                  ...(next.programsState?.funds ?? {}),
-                  paddock_seq: sequence,
-                },
-              },
-            },
-            code: 'OK',
-            data: { paddockId: id },
-          };
-        } catch (error) {
+        const established = establishPaddockResult(state, {
+          id,
+          acres,
+          forageKgHa,
+          restDays: 0,
+          ...(numberArg(input, 'residualCm', -1) >= 0
+            ? { residualCm: numberArg(input, 'residualCm', 0) }
+            : {}),
+        });
+        if (!established.ok) {
           return {
             state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              paddockId: id,
-              reason: error instanceof Error ? error.message : String(error),
-            },
+            code: established.code,
+            data: { paddockId: id, reason: established.reason },
           };
         }
+        return {
+          state: {
+            ...established.state,
+            programsState: {
+              applications: established.state.programsState?.applications ?? [],
+              funds: {
+                ...(established.state.programsState?.funds ?? {}),
+                paddock_seq: sequence,
+              },
+            },
+          },
+          code: 'OK',
+          data: { paddockId: id },
+        };
       },
     },
   },

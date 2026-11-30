@@ -9,6 +9,7 @@
 
 import { uniqueNoticeId } from '../core/ids.ts';
 import { assertWithholdingReconciled, workerAvailable } from './labor.ts';
+import { appendOperationsLogEntry } from './operations-log.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { TaskAssignmentState } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
@@ -19,6 +20,7 @@ import {
   TASK_KIND_SPECS,
   upsertWorkerSeam,
 } from './task-assignments.ts';
+import { recordVerificationOutcome } from './verification.ts';
 import { taskReviewScore } from './worker-performance.ts';
 import {
   advanceStandingDuties,
@@ -254,18 +256,30 @@ export function verifyTask(
         return { ok: false, code: 'AUTONOMY_POLICY_BLOCKED' };
       }
     }
+    const reviewed = upsertWorkerSeam(state, {
+      workerId: order.operatorId,
+      haulReview: {
+        orderId: order.id,
+        outcome,
+        reviewerId,
+        day: state.clock.day,
+        yearIndex: state.clock.yearIndex,
+      },
+    });
     return {
       ok: true,
-      state: upsertWorkerSeam(state, {
-        workerId: order.operatorId,
-        haulReview: {
-          orderId: order.id,
-          outcome,
-          reviewerId,
-          day: state.clock.day,
-          yearIndex: state.clock.yearIndex,
+      state: recordVerificationOutcome(
+        reviewed,
+        'calibration_check',
+        {
+          finding: outcome === 'ok' ? 'PASS' : 'ISSUE_FOUND',
+          reasons: [`delegated_review:${outcome}`],
+          reworkHours: outcome === 'ok' ? 0 : 1,
         },
-      }),
+        order.id,
+        undefined,
+        'delegation',
+      ),
     };
   }
   const failedCritical =
@@ -385,7 +399,21 @@ export function verifyTask(
   if (task.workerId !== undefined) {
     assertWithholdingReconciled(next, task.workerId);
   }
-  return { ok: true, state: next };
+  return {
+    ok: true,
+    state: recordVerificationOutcome(
+      next,
+      'calibration_check',
+      {
+        finding: outcome === 'ok' ? 'PASS' : 'ISSUE_FOUND',
+        reasons: [`delegated_review:${outcome}`],
+        reworkHours: outcome === 'ok' ? 0 : 1,
+      },
+      taskId,
+      undefined,
+      'delegation',
+    ),
+  };
 }
 
 /** Closes overdue lifecycle tasks; critical unreviewed work fails closed. */
@@ -434,7 +462,44 @@ export function advanceDelegationNight(
         : {}),
     };
   });
-  return changed ? { ...seeded, taskAssignments: advanced } : seeded;
+  let next: FarmState = changed
+    ? { ...seeded, taskAssignments: advanced }
+    : seeded;
+  for (let index = 0; index < advanced.length; index += 1) {
+    const updated = advanced[index];
+    const prior = tasks[index];
+    if (
+      updated === undefined ||
+      prior === undefined ||
+      updated.status === prior.status
+    ) {
+      continue;
+    }
+    if (updated.status === 'failed') {
+      next = recordVerificationOutcome(
+        next,
+        'calibration_check',
+        {
+          finding: 'ISSUE_FOUND',
+          reasons: ['unreviewed_critical'],
+          reworkHours: 1,
+        },
+        updated.id,
+        undefined,
+        'delegation',
+      );
+    } else if (updated.status === 'verified') {
+      next = recordVerificationOutcome(
+        next,
+        'calibration_check',
+        { finding: 'PASS', reasons: ['delegated_review:auto'], reworkHours: 0 },
+        updated.id,
+        undefined,
+        'delegation',
+      );
+    }
+  }
+  return next;
 }
 
 /** Chore kinds a foreman may assign without owner sign-off. */
@@ -651,22 +716,39 @@ export function delegateWorkOrder(
     ...(order.status === 'proposed' ? { status: 'queued' as const } : {}),
     operatorId: workerId,
   };
+  const next: FarmState = {
+    ...state,
+    workOrders,
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(`NOTICE-DELEGATED-WO-${order.id}`, state.notices),
+        day: state.clock.day,
+        yearIndex: state.clock.yearIndex,
+        phase: state.clock.phase,
+        code: 'WORK_ORDER_DELEGATED',
+        message: `${order.id} delegated to ${workerId} by ${managerId}`,
+      },
+    ],
+  };
+  const alreadyLogged = (state.extendedSystems?.operationsLog ?? []).some(
+    (entry) =>
+      entry.workOrderId === order.id && entry.action === 'work_order_delegated',
+  );
   return {
     ok: true,
-    state: {
-      ...state,
-      workOrders,
-      notices: [
-        ...state.notices,
-        {
-          id: uniqueNoticeId(`NOTICE-DELEGATED-WO-${order.id}`, state.notices),
-          day: state.clock.day,
+    state: alreadyLogged
+      ? next
+      : appendOperationsLogEntry(next, {
+          id: `LOG-${state.clock.yearIndex}-${state.clock.day}-${order.id}-dispatch`,
           yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
           phase: state.clock.phase,
-          code: 'WORK_ORDER_DELEGATED',
-          message: `${order.id} delegated to ${workerId} by ${managerId}`,
-        },
-      ],
-    },
+          actor: managerId,
+          action: 'work_order_delegated',
+          ...(order.fieldId.length === 0 ? {} : { targetId: order.fieldId }),
+          workOrderId: order.id,
+          filedByAgent: false,
+        }),
   };
 }

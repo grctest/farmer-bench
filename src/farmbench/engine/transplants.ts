@@ -5,6 +5,7 @@
  * them into a field books a bounded establishment bonus that the normal
  * planting settlement consumes. No hidden stand state is minted here.
  */
+import { nextSequenceAfter } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
@@ -76,11 +77,19 @@ export interface TransplantBatchState {
   readonly readyDay: number;
   readonly readyThroughYearIndex: number;
   readonly readyThroughDay: number;
+  readonly healthPct?: number;
+}
+
+declare module './state/field-state.ts' {
+  interface FieldState {
+    readonly transplantHealthPct?: number;
+  }
 }
 
 /** Transplant collection on extended state. */
 export interface TransplantState {
   readonly batches: readonly TransplantBatchState[];
+  readonly sequence?: number;
 }
 
 /** Upper bound on retained batches and cells per batch. */
@@ -121,6 +130,14 @@ export type TransplantResult =
       readonly enablingTool?: string;
     };
 
+export function transplantHealthPopulationFactor(batch: {
+  readonly healthPct?: number | undefined;
+}): number {
+  const health = batch.healthPct ?? 100;
+  if (!Number.isFinite(health) || health < 0) return 0;
+  return Math.max(0, Math.min(1, health / 100));
+}
+
 /** Raises a batch of seedlings in a nursery or greenhouse. */
 export function raiseTransplants(
   state: FarmState,
@@ -128,6 +145,7 @@ export function raiseTransplants(
   cropId: TransplantCrop,
   cells: number,
   clock: SimClock,
+  healthPct?: number,
 ): TransplantResult {
   const profile = TRANSPLANT_CROPS[cropId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_CROP' };
@@ -150,7 +168,17 @@ export function raiseTransplants(
   ) {
     return { ok: false, code: 'INVALID_QUANTITY' };
   }
-  if (batches(state).length >= MAX_TRANSPLANT_BATCHES) {
+  const resolvedHealthPct = healthPct ?? 100;
+  if (
+    !Number.isFinite(resolvedHealthPct) ||
+    resolvedHealthPct < 0 ||
+    resolvedHealthPct > 100
+  ) {
+    return { ok: false, code: 'INVALID_HEALTH' };
+  }
+  const transplants = state.extendedSystems?.transplants;
+  const existing = transplants?.batches ?? [];
+  if (existing.length >= MAX_TRANSPLANT_BATCHES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   const costCents = cells * profile.costPerCellCents;
@@ -164,8 +192,13 @@ export function raiseTransplants(
   const throughAbsolute = readyAbsolute + profile.windowDays;
   const readyThroughYearIndex = Math.floor((throughAbsolute - 1) / 365);
   const readyThroughDay = throughAbsolute - readyThroughYearIndex * 365;
+  const sequence = nextSequenceAfter(
+    `TRANS-${clock.yearIndex}`,
+    existing,
+    transplants?.sequence,
+  );
   const batch: TransplantBatchState = {
-    id: `TRANS-${clock.yearIndex}-${batches(state).length + 1}`,
+    id: `TRANS-${clock.yearIndex}-${sequence}`,
     fieldId,
     cropId,
     cells,
@@ -173,6 +206,7 @@ export function raiseTransplants(
     readyDay,
     readyThroughYearIndex,
     readyThroughDay,
+    healthPct: resolvedHealthPct,
   };
   const ledger = postLedgerEntry(
     state.ledger,
@@ -196,7 +230,7 @@ export function raiseTransplants(
       },
       extendedSystems: {
         ...state.extendedSystems,
-        transplants: { batches: [...batches(state), batch] },
+        transplants: { batches: [...existing, batch], sequence },
       },
     },
   };
@@ -245,6 +279,7 @@ export function useTransplantBatch(
   }
   const profile = TRANSPLANT_CROPS[batch.cropId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_CROP' };
+  const healthFactor = transplantHealthPopulationFactor(batch);
   const fields = [...state.fields];
   fields[index] = {
     ...field,
@@ -253,9 +288,11 @@ export function useTransplantBatch(
       Math.round(
         profile.establishmentBonusPct *
           100 *
+          healthFactor *
           transplantWeatherFactor(seed, clock.day),
       ) / 100,
     ),
+    ...(healthFactor === 1 ? {} : { transplantHealthPct: batch.healthPct }),
   };
   return {
     ok: true,

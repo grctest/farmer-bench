@@ -23,9 +23,24 @@ import {
   runLifecycleDriver,
 } from '../../../src/farmbench/runner/lifecycle-drivers.ts';
 import {
+  COLD_START_DRIVER_HORIZON_DAYS,
+  COLD_START_DRIVER_ID,
+  COLD_START_DRIVER_SEEDS,
+  COLD_START_DRIVER_SPEC,
+  COLD_START_LENSES,
+  COUNTERFACTUAL_LENS_IDS,
+  ENVIRONMENTAL_LENSES,
+  environmentalLensCounterfactual,
+  evaluateColdStartDrivers,
+  evaluatePairedEnvironmentalLenses,
+  lensCounterfactualSpec,
+  PAIRED_ENVIRONMENTAL_LENSES,
+} from '../../../src/farmbench/runner/lifecycle-drivers-environmental.ts';
+import {
   assertScenarioLibrary,
   assertScenarioRulesImmutable,
   listScenarios,
+  runLensCounterfactual,
   runScenario,
   STRESS_SCENARIO_PACKS,
   scenarioSeedSet,
@@ -254,6 +269,89 @@ describe('G difficulty, drivers, scenarios and competitors', () => {
       expect(report).toContain(check.evidence);
     }
   });
+
+  test('paired environmental lens deltas replay deterministically on a fixed seed', async () => {
+    const state = (await createRun({ seed: 'paired-driver' })).state;
+    const first = evaluatePairedEnvironmentalLenses(state);
+    const second = evaluatePairedEnvironmentalLenses(state);
+    expect(first).toEqual(second);
+    for (const result of first) {
+      expect(result.deltaNAVCents).toBeGreaterThan(0);
+      expect(result.carefulNavCents).toBeGreaterThan(result.controlNavCents);
+    }
+    expect(first.map((result) => result.id)).toEqual(
+      PAIRED_ENVIRONMENTAL_LENSES.map((spec) => spec.id),
+    );
+    for (const lens of ENVIRONMENTAL_LENSES) {
+      const result = environmentalLensCounterfactual(state, lens);
+      expect(result.deltaNAVCents).toBe(result.deltaCents);
+    }
+  });
+});
+
+describe('cold-start 365-day season driver', () => {
+  test('publishes a 365-day laid-up/winter vs exposed/summer spec on seeds 1/2/3', () => {
+    expect(COLD_START_DRIVER_ID).toBe('cold_start');
+    expect(COLD_START_DRIVER_HORIZON_DAYS).toBe(365);
+    expect(COLD_START_DRIVER_SEEDS).toEqual(['1', '2', '3']);
+    expect(COLD_START_LENSES).toHaveLength(1);
+    const spec = lensCounterfactualSpec(COLD_START_DRIVER_ID);
+    expect(spec).toBe(COLD_START_DRIVER_SPEC);
+    expect(spec.horizonDays).toBe(365);
+    expect(spec.family).toBe('environmental');
+    expect(spec.metric).toBe('nav');
+    expect(spec.arms).toEqual(['laid_up_winter', 'exposed_summer']);
+    expect(spec.seam).toContain('repairs');
+    expect(spec.steps?.some((step) => step.tool === 'end_phase')).toBe(true);
+    expect(COUNTERFACTUAL_LENS_IDS).not.toContain(COLD_START_DRIVER_ID);
+  });
+
+  test('publishes realized condition, downtime, repair cash and NAV on each seed', async () => {
+    for (const seed of COLD_START_DRIVER_SEEDS) {
+      const state = (await createRun({ seed })).state;
+      const results = evaluateColdStartDrivers(state, [seed]);
+      expect(results).toHaveLength(1);
+      const result = results[0];
+      if (result === undefined) throw new Error('no cold-start result');
+      expect(evaluateColdStartDrivers(state, [seed])[0]).toEqual(result);
+      expect(result.id).toBe(COLD_START_DRIVER_ID);
+      expect(result.seed).toBe(seed);
+      expect(result.horizonDays).toBe(365);
+      expect(result.careful.arm).toBe('laid_up_winter');
+      expect(result.control.arm).toBe('exposed_summer');
+      for (const row of [result.careful, result.control]) {
+        expect(row.seed).toBe(seed);
+        expect(row.horizonDays).toBe(365);
+        expect(row.proxy).toBe(false);
+        expect(row.conditionPct).toBeGreaterThan(0);
+        expect(row.downtimeDays).toBeGreaterThanOrEqual(0);
+        expect(row.repairCashCents).toBeGreaterThanOrEqual(0);
+        expect(Number.isFinite(row.navCents)).toBe(true);
+      }
+      expect(result.pass).toBe(true);
+      expect(result.deltaNAVCents).toBe(
+        result.careful.navCents - result.control.navCents,
+      );
+      expect(result.deltaNAVCents).toBeGreaterThan(0);
+      expect(result.deltaConditionPct).toBeGreaterThan(0);
+      expect(result.deltaDowntimeDays).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test('drives both arms through public tools on the fixed seeds', async () => {
+    for (const seed of COLD_START_DRIVER_SEEDS) {
+      const result = await runLensCounterfactual(COLD_START_DRIVER_ID, seed);
+      expect(result.lens).toBe(COLD_START_DRIVER_ID);
+      expect(result.seed).toBe(seed);
+      expect(result.arms).toEqual(['laid_up_winter', 'exposed_summer']);
+      expect(result.carefulHash).not.toBe(result.controlHash);
+      expect(result.navDeltaCents).toBe(
+        result.carefulNavCents - result.controlNavCents,
+      );
+      expect(result.pass).toBe(true);
+      expect(result.proxy).not.toBe(true);
+    }
+  }, 300_000);
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

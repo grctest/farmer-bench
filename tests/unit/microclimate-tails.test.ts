@@ -8,7 +8,10 @@ import {
 import { estimateCalibratedHarvestMoisturePct } from '../../src/farmbench/engine/harvest-moisture.ts';
 import { buildObservationContext } from '../../src/farmbench/engine/observe-views.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
-import { standardCellWeatherFor } from '../../src/farmbench/engine/spatial/weather-field.ts';
+import {
+  cellWeatherInputs,
+  standardCellWeatherFor,
+} from '../../src/farmbench/engine/spatial/weather-field.ts';
 import type { FieldState } from '../../src/farmbench/engine/state/field-state.ts';
 import {
   convectiveCellForDay,
@@ -220,6 +223,9 @@ describe('field microclimate tails', () => {
 });
 
 describe('standard cell weather', () => {
+  const low = microclimateForIdentity('F-002', PARCEL);
+  const ridge = microclimateForIdentity('F-003', PARCEL);
+
   test('a bounded read returns correlated, deterministic per-cell values', () => {
     const day = 200;
     const weather = dailyWeather(SEED, day);
@@ -257,6 +263,65 @@ describe('standard cell weather', () => {
       day: 180,
     });
     expect(dry.precipMm).toBe(0);
+  });
+
+  test('a placed profile shifts cell temperature and exposure', () => {
+    const day = 200;
+    const weather = dailyWeather(SEED, day);
+    const base = {
+      seed: SEED,
+      fieldId: 'F-002',
+      weather,
+      day,
+      widthM: 20_000,
+      lengthM: 20_000,
+      cols: 4,
+      rows: 4,
+      col: 3,
+      row: 3,
+    };
+    const plain = standardCellWeatherFor(base);
+    const profiled = standardCellWeatherFor({ ...base, profile: low });
+    expect(profiled.tMinC).toBeLessThan(plain.tMinC);
+    const storm = convectiveCellForDay(SEED, day);
+    const relocated = standardCellWeatherFor({
+      ...base,
+      locationM: { xM: storm.xM + 20_000, yM: storm.yM + 20_000 },
+    });
+    expect(relocated.correlation).not.toBe(plain.correlation);
+  });
+
+  test('cell inputs read the wired standard cell weather authority', () => {
+    const day = 200;
+    const weather = dailyWeather(SEED, day);
+    const standard = standardCellWeatherFor({
+      seed: SEED,
+      fieldId: 'F-003',
+      weather,
+      day,
+      widthM: 20_000,
+      lengthM: 20_000,
+      cols: 4,
+      rows: 4,
+      col: 1,
+      row: 1,
+      profile: ridge,
+    });
+    const wired = cellWeatherInputs(
+      weather.precipMm / 4,
+      weather.tMinC,
+      weather.tMaxC,
+      {
+        tempDeltaC: 42,
+        precipFactor: 42,
+        hailSwath01: 0,
+        driftExposure01: 0,
+      },
+      standard,
+    );
+    expect(wired.precipMm).toBe(standard.precipMm);
+    expect(wired.tMinC).toBe(standard.tMinC);
+    expect(wired.tMaxC).toBe(standard.tMaxC);
   });
 });
 

@@ -2,11 +2,13 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {
+  colonyWaterHaulCostCents,
   colonyWaterObservation,
   consumeColonyWater,
   createApiarySystem,
   withDerivedApiaryStanding,
 } from '../../src/farmbench/engine/bees.ts';
+import { accountBalanceCents } from '../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import {
   cleanoutComplete,
@@ -21,6 +23,7 @@ import {
   finishedGoodSaleGate,
   processValueAddedBatch,
 } from '../../src/farmbench/engine/value-added-processing.ts';
+import { manageBeesWater } from '../../src/farmbench/tools/livestock/registry-livestock-bees-actions.ts';
 import {
   specialtyContractDeadlines,
   specialtyMarketToolEntries,
@@ -124,6 +127,113 @@ describe('W3 apiary water reserve (HF-7)', () => {
     expect(wet.colony.waterL).toBe(19);
     expect(dry.colony.healthPct).toBeLessThan(wet.colony.healthPct);
     expect(dry.colony.honeyKg).toBeLessThan(wet.colony.honeyKg);
+  });
+});
+
+describe('W3 colony water haul is priced and idempotent', () => {
+  const formInput = (
+    colonyId: string,
+    quantityL: number,
+    actionId: string,
+  ) => ({
+    action: 'water',
+    colonyId,
+    quantityL,
+    actionId,
+  });
+
+  test('books the deterministic haul charge through the shared cash ledger', () => {
+    const state = withColonies(baseState());
+    const quantityL = 6;
+    const costCents = colonyWaterHaulCostCents(quantityL);
+    expect(costCents).toBeGreaterThan(0);
+    const result = manageBeesWater(
+      state,
+      formInput('W3-WATER', quantityL, 'haul-a'),
+    );
+    expect(result.code).toBe('OK');
+    const data = result.data as Record<string, unknown>;
+    expect(data['costCents']).toBe(costCents);
+    expect(data['waterHaulCostCents']).toBe(costCents);
+    expect(data['freeStockChore']).toBeUndefined();
+    expect(data['waterNote']).toBeUndefined();
+    expect(result.state.finance.cashCents).toBe(
+      state.finance.cashCents - costCents,
+    );
+    expect(accountBalanceCents(result.state.ledger, 'cash')).toBe(
+      result.state.finance.cashCents,
+    );
+    const posting = result.state.ledger.postings.at(-1);
+    expect(posting?.onceKey).toContain('W3-WATER');
+    expect(posting?.entries).toEqual([
+      { accountId: 'utilities', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ]);
+    expect(
+      result.state.apiary.find((entry) => entry.colony.id === 'W3-WATER')
+        ?.colony.waterL,
+    ).toBe(quantityL);
+  });
+
+  test('rejects a repeated colony/day action id without charging twice', () => {
+    const first = manageBeesWater(
+      withColonies(baseState()),
+      formInput('W3-WATER', 4, 'haul-once'),
+    );
+    expect(first.code).toBe('OK');
+    const replay = manageBeesWater(
+      first.state,
+      formInput('W3-WATER', 4, 'haul-once'),
+    );
+    expect(replay.code).toBe('ALREADY_APPLIED');
+    expect(replay.state).toBe(first.state);
+    const otherColony = manageBeesWater(
+      first.state,
+      formInput('W3-FULL', 4, 'haul-once'),
+    );
+    expect(otherColony.code).toBe('OK');
+    const nextDay = manageBeesWater(
+      {
+        ...first.state,
+        clock: { ...first.state.clock, day: first.state.clock.day + 1 },
+      },
+      formInput('W3-WATER', 4, 'haul-once'),
+    );
+    expect(nextDay.code).toBe('OK');
+  });
+
+  test('keeps the volume cap, funds gate and worker gate', () => {
+    const state = withColonies(baseState());
+    const overCap = manageBeesWater(state, formInput('W3-WATER', 301, 'cap'));
+    expect(overCap.code).toBe('VALIDATION_ERROR');
+    const unfunded: FarmState = {
+      ...state,
+      finance: { ...state.finance, cashCents: 0 },
+    };
+    expect(
+      manageBeesWater(unfunded, formInput('W3-WATER', 4, 'broke')).code,
+    ).toBe('INSUFFICIENT_FUNDS');
+    const noWorker: FarmState = {
+      ...state,
+      labour: {
+        workers: [
+          {
+            id: 'W-TIRED',
+            role: 'field',
+            skill: 2,
+            hourlyWageCents: 1800,
+            shiftHours: 8,
+            fatigue: 95,
+            payAccruedCents: 0,
+            employed: true,
+          },
+        ],
+        wagesPayableCents: 0,
+      },
+    };
+    expect(
+      manageBeesWater(noWorker, formInput('W3-WATER', 4, 'no-worker')).code,
+    ).toBe('WORKER_UNAVAILABLE');
   });
 });
 

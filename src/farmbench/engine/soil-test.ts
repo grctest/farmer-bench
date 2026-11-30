@@ -447,6 +447,19 @@ export function soilTestResultAvailable(
   );
 }
 
+/** Finds a filed, result-available soil test sampled in the requested year. */
+export function filedSoilTestForYear(
+  tests: readonly SoilTestRecord[] | undefined,
+  yearIndex: number,
+  clock: SimClock,
+): SoilTestRecord | undefined {
+  return (tests ?? []).find(
+    (test) =>
+      test.sampledAt.yearIndex === yearIndex &&
+      soilTestResultAvailable(test, clock),
+  );
+}
+
 /** Returns calendar-day age for a soil test record. */
 export function soilTestAgeDays(
   record: SoilTestRecord,

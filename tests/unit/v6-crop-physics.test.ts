@@ -10,6 +10,15 @@ import {
   cropRelevantBeneficialSuppression,
   cropRelevantPestIds,
 } from '../../src/farmbench/engine/beneficials.ts';
+import {
+  SPRAY_DRIFT_EXPOSURE_FLOOR,
+  SPRAY_WASHOFF_MAX_PCT,
+  sprayComplaintMagnitude,
+  sprayCoverageEfficacy,
+  sprayDriftExposureFromGeometry,
+  sprayPassGeometry,
+  sprayRainWashoffFactor,
+} from '../../src/farmbench/engine/crop-interventions.ts';
 import { rootHoldingWindowStatus } from '../../src/farmbench/engine/crop-quality.ts';
 import {
   combineLossAppliedOnOrder,
@@ -370,5 +379,124 @@ describe('V6 crop physics remediation', () => {
         effectData: { combineLossApplied: true },
       }),
     ).toBe(true);
+  });
+});
+
+describe('E16 spray geometry authority and washoff', () => {
+  it('derives one deterministic seeded geometry authority', () => {
+    const first = sprayPassGeometry({
+      seed: 'e16-authority',
+      fieldId: 'F-001',
+      day: 120,
+      baseBufferM: 10,
+    });
+    const second = sprayPassGeometry({
+      seed: 'e16-authority',
+      fieldId: 'F-001',
+      day: 120,
+      baseBufferM: 10,
+    });
+    expect(first).toEqual(second);
+    expect(first.bufferM).toBeGreaterThanOrEqual(10);
+    expect(Number.isFinite(first.windMs)).toBe(true);
+    expect(Number.isFinite(first.windDirectionDeg)).toBe(true);
+    expect(Number.isFinite(first.sourceM.xM)).toBe(true);
+  });
+
+  it('gates exposure on downwind geometry, not a label or dose', () => {
+    const geometry = {
+      windMs: 8,
+      windDirectionDeg: 90,
+      bufferM: 10,
+      sourceM: { xM: 0, yM: 0 },
+    };
+    const downwind = sprayDriftExposureFromGeometry({
+      geometry,
+      targetM: { xM: 500, yM: 0 },
+    });
+    const upwind = sprayDriftExposureFromGeometry({
+      geometry,
+      targetM: { xM: -500, yM: 0 },
+    });
+    expect(downwind).toBeGreaterThan(SPRAY_DRIFT_EXPOSURE_FLOOR);
+    expect(upwind).toBe(0);
+  });
+
+  it('graduates the breach/complaint magnitude with exposure and bounds it', () => {
+    expect(sprayComplaintMagnitude(0)).toBe(0.5);
+    expect(sprayComplaintMagnitude(1)).toBe(1.5);
+    expect(sprayComplaintMagnitude(4)).toBe(1.5);
+    expect(sprayComplaintMagnitude(0.8)).toBeGreaterThan(
+      sprayComplaintMagnitude(0.2),
+    );
+  });
+
+  it('washes off only seeded rain inside the rainfast window, bounded', () => {
+    let wet:
+      | { readonly seed: string; readonly day: number; readonly factor: number }
+      | undefined;
+    search: for (let day = 1; day <= 180 && wet === undefined; day += 1) {
+      for (let index = 1; index <= 60; index += 1) {
+        const seed = String(index);
+        const factor = sprayRainWashoffFactor({
+          seed,
+          fieldId: 'F-001',
+          day,
+          rainfastHours: 12,
+        });
+        if (factor > 0) {
+          wet = { seed, day, factor };
+          break search;
+        }
+      }
+    }
+    expect(wet).toBeDefined();
+    if (wet === undefined) return;
+    expect(wet.factor).toBeLessThanOrEqual(SPRAY_WASHOFF_MAX_PCT);
+    expect(
+      sprayRainWashoffFactor({
+        seed: wet.seed,
+        fieldId: 'F-001',
+        day: wet.day,
+        rainfastHours: 0,
+      }),
+    ).toBe(0);
+    expect(
+      sprayRainWashoffFactor({
+        seed: wet.seed,
+        fieldId: 'F-001',
+        day: wet.day,
+        rainfastHours: 12,
+      }),
+    ).toBe(wet.factor);
+  });
+
+  it('applies bounded washoff to coverage without changing the drift path', () => {
+    const dry = sprayCoverageEfficacy({
+      baseEfficacy: 0.9,
+      setupFactor: 1,
+      driftFactor: 0,
+    });
+    const streaky = sprayCoverageEfficacy({
+      baseEfficacy: 0.9,
+      setupFactor: 1,
+      driftFactor: 0.5,
+    });
+    expect(streaky).toBe(0.825);
+    const washed = sprayCoverageEfficacy({
+      baseEfficacy: 0.9,
+      setupFactor: 1,
+      driftFactor: 0,
+      washoffFactor: 0.3,
+    });
+    expect(washed).toBe(0.63);
+    expect(washed).toBeLessThan(dry);
+    expect(
+      sprayCoverageEfficacy({
+        baseEfficacy: 0.9,
+        setupFactor: 1,
+        washoffFactor: 1,
+      }),
+    ).toBe(0);
   });
 });

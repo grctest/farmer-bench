@@ -456,6 +456,8 @@ export function herdWorkAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+  readonly deadlineDay: number;
 }[] {
   const current = state.extendedSystems?.herdWork;
   if (current === undefined) return [];
@@ -465,6 +467,8 @@ export function herdWorkAlerts(state: FarmState): readonly {
     kind: 'event';
     message: string;
     severity: 'low' | 'medium' | 'high';
+    enablingTool: string;
+    deadlineDay: number;
   }[] = current.sessions
     .filter(
       (session) =>
@@ -476,6 +480,8 @@ export function herdWorkAlerts(state: FarmState): readonly {
       kind: 'event' as const,
       message: `${session.kind} session due on ${session.herdId}`,
       severity: 'medium' as const,
+      enablingTool: 'manage_herd_work',
+      deadlineDay: session.scheduledYearIndex * 365 + session.scheduledDay,
     }));
   if (current.fridgeTempC >= VACCINE_FRIDGE_EXCURSION_C) {
     alerts.push({
@@ -483,6 +489,8 @@ export function herdWorkAlerts(state: FarmState): readonly {
       kind: 'event',
       message: 'Vaccine fridge temperature excursion',
       severity: 'high',
+      enablingTool: 'manage_herd_work',
+      deadlineDay: now,
     });
   }
   return alerts;

@@ -32,6 +32,7 @@ export interface EquipmentDealerQuoteInput {
   readonly machineId?: string;
   readonly conditionGainApplied?: number;
   readonly express?: boolean;
+  readonly seed?: string;
 }
 
 export interface EquipmentDealerQuote {
@@ -70,6 +71,7 @@ export function equipmentDealerQuote(
     accuracy: source.accuracy,
     fidelity: adviceQualityMultiplier(source.id),
     machines: catalog.equipment.machines,
+    ...(input.seed === undefined ? {} : { seed: input.seed }),
   });
   if (recommendation === null) {
     return { ok: false, code: 'NO_DEALER_STOCK', ignoredArgs };

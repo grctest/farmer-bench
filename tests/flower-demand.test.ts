@@ -1,0 +1,163 @@
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
+import { FLOWER_SALE_UNIT } from '../src/farmbench/engine/flower-contract.ts';
+import {
+  FLORIST_DEMAND_MAX_BUNCHES,
+  FLORIST_DEMAND_MIN_BUNCHES,
+  floristDemandCapBunches,
+  flowerDemandHeadroom,
+  flowerEnterpriseObservation,
+  settleFloristDemand,
+} from '../src/farmbench/engine/flower-enterprise.ts';
+import {
+  createMarketState,
+  marketPriceForLot,
+} from '../src/farmbench/engine/markets.ts';
+import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
+import type { FarmState } from '../src/farmbench/engine/state/types.ts';
+import { diversificationToolEntries } from '../src/farmbench/tools/registry/diversification.ts';
+
+const bundle = await loadCatalogBundle();
+
+function seededState(seed: string, supplyBunches: number): FarmState {
+  const base = buildStartingState(bundle);
+  const cap = floristDemandCapBunches(
+    { ...base, runConfig: { ...base.runConfig, weatherSeed: seed } },
+    'cut_flowers',
+  );
+  return {
+    ...base,
+    runConfig: { ...base.runConfig, weatherSeed: seed },
+    market: createMarketState(),
+    inventory: [
+      ...base.inventory.filter((lot) => lot.productId !== 'cut_flowers'),
+      {
+        id: 'FL-DEMANDSUPPLY',
+        productId: 'cut_flowers',
+        quantity: cap + supplyBunches,
+        unit: FLOWER_SALE_UNIT,
+        valueCents: 0,
+        grade: 'florist_a',
+      },
+    ],
+  };
+}
+
+function invokeFlorist(state: FarmState, args: unknown) {
+  const entry = diversificationToolEntries.find(
+    (candidate) => candidate.tool.name === 'settle_florist_demand',
+  );
+  if (entry === undefined) throw new Error('missing settle_florist_demand');
+  return entry.tool.invoke(state, args, { catalog: bundle });
+}
+
+function dataOf(result: { readonly data: unknown }): Record<string, unknown> {
+  return (result.data ?? {}) as Record<string, unknown>;
+}
+
+describe('florist demand-capacity gate', () => {
+  test('demand cap is bounded, deterministic, and seed-derived only', () => {
+    const state = seededState('florist-a', 10);
+    const cap = floristDemandCapBunches(state, 'cut_flowers');
+    expect(cap).toBeGreaterThanOrEqual(FLORIST_DEMAND_MIN_BUNCHES);
+    expect(cap).toBeLessThanOrEqual(FLORIST_DEMAND_MAX_BUNCHES);
+    expect(floristDemandCapBunches(state, 'cut_flowers', 1)).not.toBe(cap);
+    const other = { ...state, runConfig: { weatherSeed: 'florist-b' } };
+    expect(floristDemandCapBunches(other, 'cut_flowers')).toBeGreaterThan(0);
+    expect(floristDemandCapBunches(state, 'corn')).toBe(0);
+    expect(flowerDemandHeadroom(state, 'corn')).toBeNull();
+  });
+
+  test('headroom is published in the flower enterprise observation', () => {
+    const state = seededState('florist-a', 10);
+    const headroom = flowerDemandHeadroom(state, 'cut_flowers');
+    expect(headroom).not.toBeNull();
+    const observed = flowerEnterpriseObservation(state);
+    const cutFlowers = observed.byCrop.find(
+      (budget) => budget.cropId === 'cut_flowers',
+    );
+    expect(cutFlowers?.demandCapBunches).toBe(headroom?.demandCapBunches);
+    expect(cutFlowers?.headroomBunches).toBe(headroom?.headroomBunches);
+    expect(cutFlowers?.settledBunches).toBe(0);
+    expect(observed.demandCapBunches).toBe(
+      observed.byCrop.reduce(
+        (total, budget) => total + budget.demandCapBunches,
+        0,
+      ),
+    );
+    expect(observed.headroomBunches).toBe(
+      observed.byCrop.reduce(
+        (total, budget) => total + budget.headroomBunches,
+        0,
+      ),
+    );
+  });
+
+  test('request above headroom is refused with CAPACITY_EXCEEDED and no mutation', () => {
+    const state = seededState('florist-a', 10);
+    const cap = floristDemandCapBunches(state, 'cut_flowers');
+    const result = settleFloristDemand(state, 'cut_flowers', cap + 1);
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe('CAPACITY_EXCEEDED');
+    expect(result.state).toBe(state);
+    const tool = invokeFlorist(state, {
+      cropId: 'cut_flowers',
+      quantity: cap + 1,
+    });
+    expect(tool.code).toBe('CAPACITY_EXCEEDED');
+    expect(dataOf(tool)['enablingTool']).toBe('hold_flowers');
+    expect(tool.state).toBe(state);
+  });
+
+  test('settlement sells within cap, culls unsold supply, and is once-keyed', () => {
+    const state = seededState('florist-a', 100);
+    const cap = floristDemandCapBunches(state, 'cut_flowers');
+    const unitPriceCents = marketPriceForLot(
+      state.market ?? createMarketState(),
+      {
+        productId: 'cut_flowers',
+        unit: FLOWER_SALE_UNIT,
+      },
+    );
+    const result = settleFloristDemand(state, 'cut_flowers', cap);
+    expect(result.ok).toBe(true);
+    expect(result.data.soldBunches).toBe(cap);
+    expect(result.data.culledBunches).toBe(100);
+    expect(result.data.revenueCents).toBe(cap * unitPriceCents);
+    const salePostings = result.state.ledger.postings.filter((posting) =>
+      posting.memo.endsWith(': cut_flowers'),
+    );
+    expect(salePostings).toHaveLength(1);
+    expect(
+      salePostings[0]?.entries.some(
+        (entry) =>
+          entry.accountId === 'crop_sales' && entry.direction === 'credit',
+      ),
+    ).toBe(true);
+    const observed = flowerEnterpriseObservation(result.state);
+    expect(observed.revenueCents).toBe(cap * unitPriceCents);
+    const cutFlowers = observed.byCrop.find(
+      (budget) => budget.cropId === 'cut_flowers',
+    );
+    expect(cutFlowers?.settledBunches).toBe(cap);
+    expect(cutFlowers?.headroomBunches).toBe(0);
+    const repeat = settleFloristDemand(result.state, 'cut_flowers', cap);
+    expect(repeat.code).toBe('ALREADY_SETTLED');
+    expect(repeat.state).toBe(result.state);
+  });
+
+  test('caller headroom and price arguments are ignored by the tool', () => {
+    const state = seededState('florist-a', 10);
+    const cap = floristDemandCapBunches(state, 'cut_flowers');
+    const tool = invokeFlorist(state, {
+      cropId: 'cut_flowers',
+      headroomBunches: 9999,
+      demandCapBunches: 9999,
+      priceCents: 1,
+    });
+    expect(tool.code).toBe('OK');
+    expect(dataOf(tool)['soldBunches']).toBe(cap);
+    expect(dataOf(tool)['ignoredArgs']).toContain('headroomBunches');
+    expect(dataOf(tool)['ignoredArgs']).toContain('priceCents');
+  });
+});

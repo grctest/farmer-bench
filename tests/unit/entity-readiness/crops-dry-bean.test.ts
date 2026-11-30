@@ -526,14 +526,14 @@ describe('DB-09 the wet-holding clock starts at harvest', () => {
 describe('DB-10 dry beans have a stage-specific Ky ET response', () => {
   test('pod-fill deficits hurt more than vegetative deficits; a watered stand is neutral', () => {
     expect(waterStressCropIdFor('dry_bean')).toBe('dry_bean');
-    expect(waterStressStageFor('dry_bean', 'grain_fill')).toBe('pod_fill');
-    expect(WATER_STRESS_KY.dry_bean.pod_fill).toBeGreaterThan(
+    expect(waterStressStageFor('dry_bean', 'grain_fill')).toBe('pod set');
+    expect(WATER_STRESS_KY.dry_bean['pod set']).toBeGreaterThan(
       WATER_STRESS_KY.dry_bean.overall,
     );
-    const podFill = etDeficitYieldFactor('dry_bean', 60, 100, 'pod_fill');
+    const podFill = etDeficitYieldFactor('dry_bean', 60, 100, 'pod set');
     const vegetative = etDeficitYieldFactor('dry_bean', 60, 100, 'vegetative');
     expect(podFill).toBeLessThan(vegetative);
-    expect(etDeficitYieldFactor('dry_bean', 100, 100, 'pod_fill')).toBe(1);
+    expect(etDeficitYieldFactor('dry_bean', 100, 100, 'pod set')).toBe(1);
   });
 });
 

@@ -2,8 +2,14 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
+import {
+  createAgronomySystem,
+  POLLINATION_FORAGE_OVERRIDE_KEYS,
+  pollinationForageWeather,
+  resolvePollinationForageWeather,
+} from '../../../src/farmbench/engine/agronomy.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { HEAT_DOME_TRIGGER_TEMP_C } from '../../../src/farmbench/engine/events.ts';
 import {
   createCropStand,
   gddForDay,
@@ -11,11 +17,14 @@ import {
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { applyNutrients } from '../../../src/farmbench/engine/soil.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
+import { FLOWERING_HEAT_RULES } from '../../../src/farmbench/engine/timing-curves.ts';
 import {
   advanceClimateState,
   dailyWeather,
   fieldWeather,
   fieldWeatherProfileForField,
+  relativeHumidityForDay,
+  weatherForField,
   weatherForRunDay,
 } from '../../../src/farmbench/engine/weather.ts';
 
@@ -378,6 +387,141 @@ describe('agronomy system', () => {
       Math.max(0, (localSecond.tMinC + localSecond.tMaxC) / 2 - 10) / 4,
     );
     expect(localFirst).not.toEqual(localSecond);
+  });
+
+  test('a seeded hot flowering day arms crop-specific heat shatter', () => {
+    const seed = 'e19-cool-0';
+    const day = 174;
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const local = weatherForField({
+      seed,
+      yearIndex: state.clock.yearIndex,
+      day,
+      fieldId: field.id,
+      profile: fieldWeatherProfileForField(field),
+    });
+    expect(local.tMaxC).toBeGreaterThan(FLOWERING_HEAT_RULES.canola.thresholdC);
+    expect(local.tMaxC).toBeLessThan(HEAT_DOME_TRIGGER_TEMP_C);
+    const cropStand = {
+      ...createCropStand({
+        cropId: 'canola',
+        baseTempC: 10,
+        gddTarget: 1_000,
+        plantingDay: day - 70,
+        plantingYear: state.clock.yearIndex,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 200,
+        yieldUnit: 'bu',
+        valuation: {
+          kind: 'annual' as const,
+          referencePriceCentsPerUnit: 500,
+          harvestCostCentsPerUnit: 100,
+          expectedCutsPerYear: 1,
+          standLifeYears: 1,
+          establishmentCostCentsPerAcre: 0,
+        },
+      }),
+      gddAccrued: 600,
+      stage: 'flowering' as const,
+    };
+    const fields = state.fields.map((candidate, index) =>
+      index === 0 ? { ...candidate, cropStand } : candidate,
+    );
+    const next = runTick(
+      {
+        ...state,
+        clock: clockAtTick((day - 1) * 4 + 3),
+        fields,
+      },
+      [createAgronomySystem(10)],
+      { seed },
+    );
+    expect(next.fields[0]?.cropStand?.stage).toBe('failed');
+    expect(next.fields[0]?.cropStand?.deathCause).toBe('heat');
+  });
+});
+
+// @lat: [[crops#Crops and soil#Yield and harvest]]
+describe('E29 weather-truthful pollination forage overrides', () => {
+  test('forage weather resolves from seeded daily weather, not caller fields', () => {
+    const seed = 'e29-forage';
+    const day = 180;
+    const daily = dailyWeather(seed, day);
+    const truthful = resolvePollinationForageWeather({ seed, day });
+    const overridden = resolvePollinationForageWeather({
+      seed,
+      day,
+      tMinC: -40,
+      tMaxC: -40,
+      windMs: 30,
+      precipMm: 100,
+      airTemperatureC: -40,
+      relativeHumidityPct: 0,
+    });
+    expect(overridden.factor).toBe(truthful.factor);
+    expect(overridden.source).toBe('weather');
+    expect(overridden.ignoredArgs).toEqual([
+      'tMinC',
+      'tMaxC',
+      'windMs',
+      'precipMm',
+      'airTemperatureC',
+      'relativeHumidityPct',
+    ]);
+    expect(truthful.ignoredArgs).toEqual([]);
+    expect(truthful.factor).toBe(
+      pollinationForageWeather({
+        tMinC: daily.tMinC,
+        tMaxC: daily.tMaxC,
+        windMs: daily.windMs,
+        precipMm: daily.precipMm,
+      }),
+    );
+  });
+
+  test('published humidity uses the weather humidity authority', () => {
+    const seed = 'e29-humidity';
+    const day = 200;
+    const daily = dailyWeather(seed, day);
+    const resolution = resolvePollinationForageWeather({
+      seed,
+      day,
+      relativeHumidityPct: 0,
+    });
+    expect(resolution.relativeHumidityPct).toBe(
+      relativeHumidityForDay(seed, day, daily),
+    );
+    expect(resolution.relativeHumidityPct).not.toBe(0);
+  });
+
+  test('override disclosure is deterministic and drought suppresses rain', () => {
+    const first = resolvePollinationForageWeather({
+      seed: 'e29-determinism',
+      day: 200,
+      tMinC: 99,
+    });
+    const second = resolvePollinationForageWeather({
+      seed: 'e29-determinism',
+      day: 200,
+      tMinC: -99,
+    });
+    expect(first).toEqual(second);
+    expect(first.ignoredArgs).toEqual(['tMinC']);
+    expect(POLLINATION_FORAGE_OVERRIDE_KEYS).toContain('precipMm');
+    expect(
+      resolvePollinationForageWeather({ seed: 'e29-drought', day: 1 }).factor,
+    ).toBeGreaterThanOrEqual(
+      resolvePollinationForageWeather({
+        seed: 'e29-drought',
+        day: 1,
+        drought: true,
+      }).factor,
+    );
   });
 });
 

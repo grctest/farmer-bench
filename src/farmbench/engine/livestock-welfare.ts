@@ -10,6 +10,7 @@
 import { careStatus } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
+import { MILK_SCC_THRESHOLDS } from './dairy-operations.ts';
 import { HOUSING_GUIDE_MATRIX, housingFacilityDefaults } from './housing.ts';
 import {
   WELFARE_MINIMUM_STANDARD as CANONICAL_WELFARE_MINIMUM_STANDARD,
@@ -58,6 +59,10 @@ export interface WelfareReport {
 }
 
 // @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
+export function welfareHealthScore(healthPct: number | undefined): number {
+  return Math.round(clamp(healthPct ?? 100) * 0.2);
+}
+
 /** Maps a score to its published welfare band. */
 export function welfareBand(score: number): WelfareBand {
   const bounded = clamp(score);
@@ -138,7 +143,7 @@ export function herdWelfare(
   if (!troughAdequate) issues.push('too few trough spaces');
   if (!creepAdequate) issues.push('unheated creep zone');
 
-  const healthScore = Math.round(clamp(herd.healthPct ?? 100) * 0.2);
+  const healthScore = welfareHealthScore(herd.healthPct);
   if ((herd.healthPct ?? 100) < 60) issues.push('low health');
 
   const isLitter = herd.speciesId === 'layer' || herd.speciesId === 'broiler';
@@ -154,10 +159,10 @@ export function herdWelfare(
   let sccScore = 10;
   if (herd.speciesId === 'dairy_cow') {
     const scc = herd.scc ?? 100;
-    if (scc <= 200) sccScore = 10;
-    else if (scc <= 400) sccScore = 6;
+    if (scc <= MILK_SCC_THRESHOLDS.elevated) sccScore = 10;
+    else if (scc <= MILK_SCC_THRESHOLDS.limit) sccScore = 6;
     else sccScore = 1;
-    if (scc > 400) issues.push('high SCC');
+    if (scc > MILK_SCC_THRESHOLDS.limit) issues.push('high SCC');
     if ((herd.mastitis ?? 0) > 0) issues.push('mastitis');
   }
 

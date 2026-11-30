@@ -2005,3 +2005,78 @@ function runScheduledMaintenance(state: FarmState): FarmState {
   }
   return next;
 }
+
+export interface MachineryConditionRow {
+  readonly machineId: string;
+  readonly condition: number;
+  readonly laidUp: boolean;
+  readonly winterDiesel: boolean;
+  readonly outOfService: boolean;
+  readonly grounded: boolean;
+  readonly downtimeDays: number;
+  readonly coldStartRiskPct: number;
+}
+
+export interface MachineryConditionRepairProjection {
+  readonly machineCount: number;
+  readonly conditionPct: number;
+  readonly downtimeDays: number;
+  readonly repairCashCents: number;
+  readonly groundedCount: number;
+  readonly machines: readonly MachineryConditionRow[];
+}
+
+// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
+export function machineryConditionRepairProjection(
+  state: FarmState,
+): MachineryConditionRepairProjection {
+  const machines: readonly MachineryConditionRow[] =
+    state.machinery.machines.map((machine) => {
+      const downtimeDays =
+        machine.outOfService === true && machine.readyTick !== undefined
+          ? Math.max(0, (machine.readyTick - state.clock.ticks) / 4)
+          : 0;
+      return {
+        machineId: machine.machineId,
+        condition: machine.condition,
+        laidUp: machine.laidUp === true,
+        winterDiesel: machine.winterDiesel === true,
+        outOfService: machine.outOfService === true,
+        grounded: machineGrounded(machine),
+        downtimeDays: Math.round(downtimeDays * 100) / 100,
+        coldStartRiskPct: machine.coldStartRiskPct ?? 0,
+      };
+    });
+  const conditionPct =
+    machines.length === 0
+      ? 0
+      : Math.round(
+          (machines.reduce((sum, row) => sum + row.condition, 0) /
+            machines.length) *
+            100,
+        ) / 100;
+  const repairCashCents = state.ledger.postings.reduce(
+    (sum, posting) =>
+      sum +
+      posting.entries.reduce(
+        (inner, entry) =>
+          inner +
+          (entry.accountId === 'repairs' && entry.direction === 'debit'
+            ? entry.amountCents
+            : 0),
+        0,
+      ),
+    0,
+  );
+  return {
+    machineCount: machines.length,
+    conditionPct,
+    downtimeDays:
+      Math.round(
+        machines.reduce((sum, row) => sum + row.downtimeDays, 0) * 100,
+      ) / 100,
+    repairCashCents,
+    groundedCount: machines.filter((row) => row.grounded).length,
+    machines,
+  };
+}

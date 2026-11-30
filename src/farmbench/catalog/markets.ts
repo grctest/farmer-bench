@@ -43,6 +43,19 @@ export function parseMarketCatalog(value: unknown): MarketCatalog {
     }
   }
 
+  const processorIds = new Set<string>();
+  for (const processor of catalog.processors ?? []) {
+    if (processorIds.has(processor.id)) {
+      throw new TypeError(`Duplicate processor ID: ${processor.id}`);
+    }
+    processorIds.add(processor.id);
+    if (processor.reputation_key !== `processor:${processor.id}`) {
+      throw new TypeError(
+        `Processor ${processor.id} declares an invalid reputation key: ${processor.reputation_key}`,
+      );
+    }
+  }
+
   for (const cropId of CROP_IDS) {
     const hasChannel = catalog.channels.some(
       (channel) =>

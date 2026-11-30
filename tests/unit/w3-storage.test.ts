@@ -44,6 +44,9 @@ import {
   binSpoilageLossBu,
   binSpoilageLossByUnit,
   isRootWeightUnit,
+  STORAGE_AIR_OVERRIDE_KEYS,
+  selectStorageLotsForAir,
+  storageAirForDay,
 } from '../../src/farmbench/engine/storage-logistics.ts';
 
 /** Minimal FarmCore: optional seams stay absent as in a canonical run. */
@@ -466,5 +469,50 @@ describe('S6a/F1/S7/S8: forage lab, bale gate and catalog bands', () => {
       forageCutWindow([{ precipMm: 0 }, { precipMm: 0 }, { precipMm: 0 }])
         .canCut,
     ).toBe(true);
+  });
+});
+
+// @lat: [[crop-operations#Crop operations#Hauling and storage]]
+describe('E29 weather-truthful storage air overrides', () => {
+  test('storage air is resolved from weather and caller air fields are echoed', () => {
+    const weather = {
+      tMinC: 8,
+      tMaxC: 24,
+      relativeHumidityPct: 72,
+    };
+    const truthful = storageAirForDay({}, weather);
+    const overridden = storageAirForDay(
+      {
+        airTemperatureC: -40,
+        relativeHumidityPct: 0,
+        grainTemperatureC: 999,
+      },
+      weather,
+    );
+    expect(overridden.airTemperatureC).toBe(truthful.airTemperatureC);
+    expect(overridden.relativeHumidityPct).toBe(truthful.relativeHumidityPct);
+    expect(overridden.source).toBe('weather');
+    expect(overridden.airTemperatureC).toBe(16);
+    expect(overridden.relativeHumidityPct).toBe(72);
+    expect(overridden.ignoredArgs).toEqual([
+      'airTemperatureC',
+      'relativeHumidityPct',
+      'grainTemperatureC',
+    ]);
+    expect(STORAGE_AIR_OVERRIDE_KEYS).toContain('airTemperatureC');
+  });
+
+  test('override disclosure is deterministic and selection honours requested ids', () => {
+    const weather = { tMinC: 4, tMaxC: 12, relativeHumidityPct: 80 };
+    const first = storageAirForDay({ tMinC: 99 }, weather);
+    const second = storageAirForDay({ tMinC: -99 }, weather);
+    expect(first).toEqual(second);
+    expect(first.ignoredArgs).toEqual(['tMinC']);
+    const lots = binState([14, 20]).inventory;
+    expect(
+      selectStorageLotsForAir(lots, ['W3-GRAIN-1']).map((lot) => lot.id),
+    ).toEqual(['W3-GRAIN-1']);
+    expect(selectStorageLotsForAir(lots, [])).toBe(lots);
+    expect(selectStorageLotsForAir(lots, ['MISSING'])).toEqual([]);
   });
 });

@@ -61,6 +61,7 @@ import {
   type WorkOrderState,
 } from '../scheduler/work-orders.ts';
 import { notifyZoneCommits } from '../spatial/parallel/rollup-cache.ts';
+import { sprayStopBreach, weatherForSprayStop } from '../spray-ticket-terms.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
@@ -82,6 +83,7 @@ import {
   slipRate,
   workOrderSlipRate,
 } from '../wellbeing-system.ts';
+import { workWindowGateForOrder } from '../work-windows.ts';
 import {
   delegatedJobCostCents,
   WORKER_SPECIALTIES,
@@ -597,6 +599,62 @@ function trafficOverrideFor(order: WorkOrderState): boolean {
   );
 }
 
+type GatedWorkOrder = WorkOrderState & {
+  readonly resumeAfterTick?: number | undefined;
+};
+
+function workWindowGateForDispatch(
+  state: FarmState,
+  order: WorkOrderState,
+  field: { readonly trafficable?: boolean } | undefined,
+): ReturnType<typeof workWindowGateForOrder> {
+  const trafficable = (field?.trafficable ?? true) || trafficOverrideFor(order);
+  return workWindowGateForOrder(state, order.operation, trafficable);
+}
+
+function clearResumeAfterTick(order: WorkOrderState): GatedWorkOrder {
+  return (order as GatedWorkOrder).resumeAfterTick === undefined
+    ? order
+    : { ...order, resumeAfterTick: undefined };
+}
+
+function strictStopRuleBreach(
+  state: FarmState,
+  order: WorkOrderState,
+  clock: SimClock,
+  seed: string,
+): { readonly breached: boolean; readonly reasons: readonly string[] } {
+  if (
+    order.effectData?.kind !== 'spray_field' ||
+    order.effectData.stopRule === undefined ||
+    (order.strictTicketPolicy !== true &&
+      state.runConfig?.rulesetId !== 'realism_v1')
+  ) {
+    return { breached: false, reasons: [] };
+  }
+  return sprayStopBreach({
+    effectData: order.effectData,
+    weather: weatherForSprayStop({
+      seed,
+      fieldId: order.fieldId,
+      day: clock.day,
+    }),
+  });
+}
+
+function pauseOnStopRuleBreach(
+  order: WorkOrderState,
+  clock: SimClock,
+): WorkOrderState {
+  return pauseWorkOrder(
+    order,
+    'weather',
+    'STOP_RULE_BREACHED',
+    clock.day,
+    clock.yearIndex,
+  );
+}
+
 /** Advances active work orders against available field hours and pauses on trafficability. */
 export function runScheduler(
   state: FarmState,
@@ -933,6 +991,21 @@ export function runScheduler(
       });
       continue;
     }
+    const stopBreach = strictStopRuleBreach(state, order, completedClock, seed);
+    if (stopBreach.breached) {
+      const pausedOrder = pauseOnStopRuleBreach(order, completedClock);
+      byId.set(order.id, pausedOrder);
+      paused.push(order.id);
+      effects.push({
+        type: 'emit',
+        code: 'STOP_RULE_BREACHED',
+        enablingTool: 'reschedule',
+        message:
+          `${order.id} paused: stop cutoff exceeded (${stopBreach.reasons.join(', ')}); ` +
+          'reschedule or raise the ticket cutoff then resume_work_order',
+      });
+      continue;
+    }
     const pendingSwitchHours = Math.max(0, order.switchHoursPending ?? 0);
     const switchDebit = Math.min(fieldHours, pendingSwitchHours);
     const hours = fieldHours - switchDebit;
@@ -1231,6 +1304,28 @@ export function runScheduler(
       }
       const reserved = reserveWorkOrder(order, machineId, operatorId);
       const activated = activateWorkOrder(reserved, completedClock.ticks);
+      const activationBreach = strictStopRuleBreach(
+        state,
+        activated,
+        completedClock,
+        seed,
+      );
+      if (activationBreach.breached) {
+        const pausedOrder = pauseOnStopRuleBreach(activated, completedClock);
+        byId.set(order.id, pausedOrder);
+        workingOrders = workingOrders.map((candidate) =>
+          candidate.id === order.id ? pausedOrder : candidate,
+        );
+        effects.push({
+          type: 'emit',
+          code: 'STOP_RULE_BREACHED',
+          enablingTool: 'reschedule',
+          message:
+            `${order.id} paused at activation: stop cutoff exceeded ` +
+            `(${activationBreach.reasons.join(', ')}); reschedule then resume_work_order`,
+        });
+        continue;
+      }
       byId.set(order.id, activated);
       workingOrders = workingOrders.map((candidate) =>
         candidate.id === order.id ? activated : candidate,
@@ -1367,7 +1462,9 @@ function resumeWeatherPausedOrders(
   const usedOperatorIds = new Set(boundOperatorIds(orders));
   let availableCrew = Math.max(0, resources.crew - usedOperatorIds.size);
   const operatorIds = availableOperatorIds(state, fieldHours);
-  const byId = new Map(orders.map((order) => [order.id, order]));
+  const byId = new Map<string, GatedWorkOrder>(
+    orders.map((order) => [order.id, order as GatedWorkOrder]),
+  );
   const truckSlots = resources.trucks ?? 1;
   let boundTrucks = boundTruckSlots(orders, state);
 
@@ -1453,11 +1550,14 @@ function resumeWeatherPausedOrders(
     ) {
       continue;
     }
-    // Re-validate against the order's own resume gates before every
-    // automatic resume. Engine-derived observations cannot be supplied or
-    // spoofed by the caller, so an unmet gate holds the order here.
+    const windowGate = workWindowGateForDispatch(state, order, field);
+    const heldUntil = (order as GatedWorkOrder).resumeAfterTick;
+    if (heldUntil !== undefined && completedClock.ticks < heldUntil) {
+      continue;
+    }
     const decision = autoResumeDecision(order, {
       currentDay: completedClock.day,
+      currentTick: completedClock.ticks,
       currentYearIndex: completedClock.yearIndex,
       windowOpen: resumeWindowOpen(
         order,
@@ -1466,12 +1566,26 @@ function resumeWeatherPausedOrders(
       ),
       operatorAvailable: true,
       observed: observedConditionsForOrder(state, order, completedClock, seed),
+      workWindow: windowGate,
     });
-    if (decision.action !== 'resume') continue;
+    if (decision.action !== 'resume') {
+      if (
+        decision.action === 'hold' &&
+        decision.resumeAfterTick !== undefined
+      ) {
+        byId.set(order.id, {
+          ...order,
+          resumeAfterTick: decision.resumeAfterTick,
+        });
+      }
+      continue;
+    }
 
     byId.set(
       order.id,
-      resumeWorkOrder(order, operatorId, completedClock.ticks),
+      clearResumeAfterTick(
+        resumeWorkOrder(order, operatorId, completedClock.ticks),
+      ),
     );
     usedOperatorIds.add(operatorId);
     if (isHaulOperation(order.operation)) boundTrucks += 1;
@@ -1535,10 +1649,14 @@ function resumeWeatherPausedOrders(
     ) {
       continue;
     }
-    // The repaired-machine path is the one operator pause that may resume
-    // automatically, but it still obeys TTL, window and resume gates.
+    const windowGate = workWindowGateForDispatch(state, order, field);
+    const heldUntil = (order as GatedWorkOrder).resumeAfterTick;
+    if (heldUntil !== undefined && completedClock.ticks < heldUntil) {
+      continue;
+    }
     const decision = autoResumeDecision(order, {
       currentDay: completedClock.day,
+      currentTick: completedClock.ticks,
       currentYearIndex: completedClock.yearIndex,
       windowOpen: resumeWindowOpen(
         order,
@@ -1548,11 +1666,25 @@ function resumeWeatherPausedOrders(
       operatorAvailable: true,
       allowOperatorResume: true,
       observed: observedConditionsForOrder(state, order, completedClock, seed),
+      workWindow: windowGate,
     });
-    if (decision.action !== 'resume') continue;
+    if (decision.action !== 'resume') {
+      if (
+        decision.action === 'hold' &&
+        decision.resumeAfterTick !== undefined
+      ) {
+        byId.set(order.id, {
+          ...order,
+          resumeAfterTick: decision.resumeAfterTick,
+        });
+      }
+      continue;
+    }
     byId.set(
       order.id,
-      resumeWorkOrder(order, operatorId, completedClock.ticks),
+      clearResumeAfterTick(
+        resumeWorkOrder(order, operatorId, completedClock.ticks),
+      ),
     );
     if (heldOperator === null) {
       usedOperatorIds.add(operatorId);

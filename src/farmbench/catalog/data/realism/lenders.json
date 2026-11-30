@@ -11,6 +11,56 @@
       "id": "lenders_rule_2",
       "description": "Secondary rule for lenders",
       "value": 100
+    },
+    {
+      "id": "primary.id",
+      "description": "Named primary lender counterparty id",
+      "value": "lender:heartland-ag-credit"
+    },
+    {
+      "id": "primary.name",
+      "description": "Named primary lender counterparty",
+      "value": "Heartland Ag Credit Union"
+    },
+    {
+      "id": "primary.contact",
+      "description": "Primary lender contact channel",
+      "value": "ag-lending@heartland-ag.example"
+    },
+    {
+      "id": "primary.serviceArea",
+      "description": "Primary lender service area",
+      "value": "Corn Belt crop counties"
+    },
+    {
+      "id": "primary.responseBandDays",
+      "description": "Primary lender underwriting response band, min-max days",
+      "value": "2-5"
+    },
+    {
+      "id": "secondary.id",
+      "description": "Named secondary lender counterparty id",
+      "value": "lender:prairie-production-credit"
+    },
+    {
+      "id": "secondary.name",
+      "description": "Named secondary lender counterparty",
+      "value": "Prairie Production Credit Association"
+    },
+    {
+      "id": "secondary.contact",
+      "description": "Secondary lender contact channel",
+      "value": "farm-credit@prairie-pca.example"
+    },
+    {
+      "id": "secondary.serviceArea",
+      "description": "Secondary lender service area",
+      "value": "Northern Great Plains crop counties"
+    },
+    {
+      "id": "secondary.responseBandDays",
+      "description": "Secondary lender underwriting response band, min-max days",
+      "value": "3-8"
     }
   ],
   "provenance": { "source": "estimate", "confidence": "low" }

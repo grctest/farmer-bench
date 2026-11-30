@@ -390,20 +390,53 @@ export function validatePaddockState(paddock: PaddockState): void {
   }
 }
 
+export type EstablishPaddockResult =
+  | { readonly ok: true; readonly state: FarmState }
+  | {
+      readonly ok: false;
+      readonly code: 'RECORD_CAP_EXCEEDED' | 'VALIDATION_ERROR';
+      readonly reason: string;
+    };
+
+export function establishPaddockResult(
+  state: FarmState,
+  paddock: PaddockState,
+): EstablishPaddockResult {
+  try {
+    validatePaddockState(paddock);
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      reason: error instanceof Error ? error.message : 'invalid paddock',
+    };
+  }
+  const paddocks = state.paddocks ?? [];
+  if (paddocks.some((entry) => entry.id === paddock.id)) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      reason: `duplicate paddock id ${paddock.id}`,
+    };
+  }
+  if (paddocks.length >= 64) {
+    return {
+      ok: false,
+      code: 'RECORD_CAP_EXCEEDED',
+      reason: 'paddocks must be a bounded array (<=64)',
+    };
+  }
+  return { ok: true, state: { ...state, paddocks: [...paddocks, paddock] } };
+}
+
 /** Establishes one validated paddock from a fresh or existing farm. */
 export function establishPaddock(
   state: FarmState,
   paddock: PaddockState,
 ): FarmState {
-  validatePaddockState(paddock);
-  const paddocks = state.paddocks ?? [];
-  if (paddocks.some((entry) => entry.id === paddock.id)) {
-    throw new TypeError(`duplicate paddock id ${paddock.id}`);
-  }
-  if (paddocks.length >= 64) {
-    throw new TypeError('paddocks must be a bounded array (<=64)');
-  }
-  return { ...state, paddocks: [...paddocks, paddock] };
+  const result = establishPaddockResult(state, paddock);
+  if (!result.ok) throw new TypeError(result.reason);
+  return result.state;
 }
 
 /**

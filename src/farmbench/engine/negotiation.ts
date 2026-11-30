@@ -490,6 +490,66 @@ export function negotiationAgreedPriceCents(
   return negotiationAcceptedOffer(session)?.priceCents ?? null;
 }
 
+export function reopenNegotiationSession(
+  session: NegotiationSessionState,
+  profile: NegotiationProfile,
+  yearIndex: number,
+  day: number,
+): PersistedNegotiationSession | null {
+  if (
+    !Number.isSafeInteger(yearIndex) ||
+    yearIndex < 0 ||
+    !Number.isSafeInteger(day) ||
+    day < 1 ||
+    day > 365
+  ) {
+    throw new RangeError('reopen date must be a valid crop-year date');
+  }
+  if (
+    !['expired', 'refused', 'withdrawn'].includes(session.status) ||
+    session.note === 'settled'
+  ) {
+    return null;
+  }
+  const persisted = session as PersistedNegotiationSession;
+  const fairPriceCents = persisted.fairPriceCents ?? 0;
+  if (!Number.isFinite(fairPriceCents) || fairPriceCents <= 0) return null;
+  const relationshipScore = Math.max(
+    0,
+    Math.min(100, session.relationshipScore ?? 50),
+  );
+  const reservationPriceCents =
+    session.reservationPriceCents ??
+    seededReservationPriceCents({
+      seed: persisted.runSeed ?? 'negotiation',
+      sessionId: session.id,
+      profile,
+      subjectKind: session.subjectKind,
+      fairPriceCents,
+      relationshipScore,
+      openedDay: day,
+    });
+  const expiry = addDays(yearIndex, day, profile.expiry_days);
+  return {
+    ...session,
+    id: session.id,
+    status: 'open',
+    openedYearIndex: yearIndex,
+    openedDay: day,
+    expiresYearIndex: expiry.yearIndex,
+    expiresDay: expiry.day,
+    maxRounds: profile.max_rounds,
+    reservationPriceCents,
+    relationshipScore,
+    relationshipFactor: negotiationRelationshipFactor(
+      profile,
+      relationshipScore,
+    ),
+    offers: [],
+    note: 'reopened',
+  };
+}
+
 /** Expires a session once its date has passed without agreement. */
 export function expireNegotiationSession(
   session: NegotiationSessionState,

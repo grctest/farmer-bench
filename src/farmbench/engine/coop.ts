@@ -40,6 +40,9 @@ export const COOP_CAPITAL_CALL_NOTICE_DAYS = 14;
 /** Deferrals allowed before an unpaid call becomes a published default. */
 export const COOP_CALL_DEFERRAL_CAP = 3;
 
+// @lat: [[community-welfare#Community and welfare#Cooperatives]]
+export const COOP_CALL_DEFERRALS_KEY_PREFIX = 'coop_call_deferrals:';
+
 /** Standing points lost on a co-op call default. Provisional. */
 export const COOP_CALL_DEFAULT_STANDING_PENALTY = 10;
 
@@ -200,6 +203,15 @@ export function coopDaysSinceDeparture(state: FarmState): number | null {
     (state.clock.yearIndex - coop.leftYearIndex) * 365 +
     (state.clock.day - coop.leftDay);
   return Math.max(0, Math.floor(elapsed));
+}
+
+// @lat: [[community-welfare#Community and welfare#Cooperatives]]
+export function coopCallDeferrals(state: FarmState, itemId: string): number {
+  const count =
+    state.programsState?.funds?.[
+      `${COOP_CALL_DEFERRALS_KEY_PREFIX}${itemId}`
+    ] ?? 0;
+  return Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
 }
 
 /** Exposure after a co-op or elevator failure event. */

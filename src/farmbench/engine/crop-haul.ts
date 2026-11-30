@@ -32,6 +32,20 @@ type HauledGrainLot = InventoryLotState & {
 /** Published axle count used to turn a truck load into a per-axle weight. */
 const GRAIN_TRUCK_AXLES = 3;
 
+const RECORDED_HAUL_DISTANCE_KM: Readonly<Record<string, number>> = {
+  elevator: 18,
+  spot_elevator: 18,
+  coop_contract: 28,
+  processor: 42,
+  feed_mill: 24,
+  food_hub: 35,
+  direct_csa: 12,
+};
+
+export function recordedHaulDistanceKmBasis(destination: string): number {
+  return RECORDED_HAUL_DISTANCE_KM[destination] ?? 18;
+}
+
 /** Codes returned by the truck-specific haul load gate. */
 export type HaulLoadGateCode =
   | 'OK'

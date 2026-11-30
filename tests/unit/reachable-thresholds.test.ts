@@ -19,6 +19,13 @@ import {
   HAIL_EVENT_INTENSITY,
 } from '../../src/farmbench/engine/crop-zones.ts';
 import {
+  HEAT_DOME_TRIGGER_BAND_C,
+  HEAT_DOME_TRIGGER_TEMP_C,
+  heatDomeHotDayThresholdC,
+  heatDomeTriggerBand,
+  hotDayStreak,
+} from '../../src/farmbench/engine/events.ts';
+import {
   heatStressDanger,
   heatStressThresholdForHumidity,
 } from '../../src/farmbench/engine/livestock-depth.ts';
@@ -47,6 +54,7 @@ import {
   dailyWeather,
   hailDamageForField,
   hailSwathIntensity,
+  weatherForRunDay,
 } from '../../src/farmbench/engine/weather.ts';
 import {
   WATERLOGGING_FULL_WFPS,
@@ -405,5 +413,38 @@ describe('reachable wired physics thresholds', () => {
     );
     expect(moved.miteLevel).toBeGreaterThan(0.5);
     expect(moved.healthPct).toBeLessThan(100);
+  });
+
+  test('heat-dome trigger is a seeded reachable band with Math.max as a floor only', () => {
+    const band = heatDomeTriggerBand();
+    expect(band.requiredHotDays).toBeGreaterThan(0);
+    expect(band.minC).toBe(HEAT_DOME_TRIGGER_BAND_C.minC);
+    expect(band.maxC).toBe(HEAT_DOME_TRIGGER_BAND_C.maxC);
+    expect(HEAT_DOME_TRIGGER_TEMP_C).toBeGreaterThanOrEqual(band.minC);
+    expect(HEAT_DOME_TRIGGER_TEMP_C).toBeLessThanOrEqual(band.maxC);
+    expect(heatDomeHotDayThresholdC()).toBe(
+      Math.max(HEAT_DOME_TRIGGER_BAND_C.minC, HEAT_DOME_TRIGGER_TEMP_C),
+    );
+
+    let hotDay = 0;
+    for (let day = 1; day <= 365; day += 1) {
+      const tMaxC = weatherForRunDay({ seed: '1', yearIndex: 0, day }).tMaxC;
+      if (tMaxC >= heatDomeHotDayThresholdC()) {
+        hotDay = day;
+        break;
+      }
+    }
+    expect(hotDay).toBeGreaterThan(0);
+    expect(hotDayStreak('1', undefined, 0, hotDay)).toBeGreaterThanOrEqual(1);
+
+    const controlPeak = Math.max(
+      ...Array.from(
+        { length: 365 },
+        (_, index) =>
+          weatherForRunDay({ seed: '187', yearIndex: 0, day: index + 1 }).tMaxC,
+      ),
+    );
+    expect(controlPeak).toBeLessThan(heatDomeHotDayThresholdC());
+    expect(hotDayStreak('187', undefined, 0, 365)).toBe(0);
   });
 });

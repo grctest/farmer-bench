@@ -1,0 +1,19 @@
+# Gate 9 — Settled and durable (beef cow-calf)
+
+Head removal, cull/calf lot provenance, cash, commission, veterinary and disposal liabilities and NAV post exactly once and survive snapshot, replay and year rollover.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | `manage_livestock action=sell` with `headCount`, `animalIds?`, `cullClass?`, `monthsLate?`; `send_to_processing` with `species`, `headCount`, `slotDay?`; `manage_predation action=dispose` with `method`. | `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`; `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `src/farmbench/tools/registry/predation.ts#predationToolEntries` |
+| Registration/availability predicate | `removeHeadAndValue` rejects invalid or non-integer head and an inconsistent value write-down; sale gate must pass before any removal; `checkHousingCapacity` bounds new purchases. | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/housing.ts#checkHousingCapacity` |
+| Handler | `sellLivestock` posts a balanced ledger entry, derives `finance.cashCents` from `accountBalanceCents`, appends a `sale` movement and records buyer standing; duplicate completion hooks are keyed by ledger postings. | `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`; `src/farmbench/engine/ledger.ts#accountBalanceCents`; `src/farmbench/engine/livestock-movements.ts#appendHerdMovement` |
+| Engine mutation | `removeHeadAndValue` writes `head` and `valueCents` together and clears cohorts/individuals at zero head; `postLedgerEntry` adds a posting id used in generated lot ids. | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`; `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Scheduler/Night caller | Night processing receivables settle through the market-system sweep; `advanceDisposalCompounding` posts a bounded fine once per stale death when enabled; `settleMortality` carries debt across nights. | `src/farmbench/engine/market-system.ts#createMarketSystem`, `#settleDueProcessing`; `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding`; `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` |
+| Persisted state | `state.ledger`, `finance.cashCents`, `inventory` lots with `origin.herdId`, `herd.movements`, `state.scheduled` and `notices` are durable fields. | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/state/herd-state.ts#HerdState` |
+| Observation/alert | Settlement readouts appear in `buildObservation`; `PROCESSOR_PICKUP_MISSED` names `sell_product` as the enabling tool; ledger balances are recomputed, not cached. | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-alerts.ts#enterpriseAlerts`; `src/farmbench/engine/ledger.ts#accountBalanceCents` |
+| Recovery action | A missed pickup or failed gate leaves state unchanged (`preAuditState`) so retrying does not double-remove head or double-post cash. | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`; `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` |
+| Buyer/disposal gate | `liveHeadSaleGateBlock` and `lotFoodSafetyBlock` run before the ledger write; a rejected call returns the original state object. | `src/farmbench/tools/livestock/registry-livestock.ts#liveHeadSaleGateBlock`; `src/farmbench/engine/livestock-sale-gate.ts#lotFoodSafetyBlock` |
+| Ledger/NAV settlement | `computeNav`, `forcedLiquidationNav` and `scoreFarmRun` recompute from ledger and herd value; `scoreFarmRun` is consumed by the run store. | `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/persistence/run-store.ts#scoreFarmRun` |
+
+Verdict: Fully functional
+Evidence class: source-verified

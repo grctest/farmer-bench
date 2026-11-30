@@ -5,6 +5,7 @@
  * are not in the annual crop catalog, so blocks never enter catalog-validated
  * planting paths. Fields without a block return a neutral quality factor.
  */
+import { findSource, SOURCE_REGISTER } from '../catalog/source-register.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
@@ -28,6 +29,8 @@ declare module './state/storage-state.ts' {
     readonly provisional?: boolean;
     /** Provisional-register constant behind the lot's estimate. */
     readonly provisionalConstantId?: string;
+    readonly provisionalHaircutPct?: number;
+    readonly provisionalUnhaircutValueCents?: number;
   }
 }
 
@@ -134,6 +137,24 @@ export const FAST_BEARING_PERENNIAL_PROVISIONAL = {
   limitation:
     'First-year bearing and yield/price bands are plan-supplied provisional estimates pending a sourced variety trial; no multi-year profile is accelerated.',
 } as const;
+
+const FAST_BEARING_PROVISIONAL_HAIRCUT_PCT = 50;
+
+function fastBearingProvisionalHaircutPct(): number {
+  const source = findSource(
+    SOURCE_REGISTER,
+    FAST_BEARING_PERENNIAL_PROVISIONAL.constantId,
+  );
+  const tolerance = source?.tolerancePct;
+  if (
+    tolerance === undefined ||
+    tolerance === null ||
+    !Number.isFinite(tolerance)
+  ) {
+    return FAST_BEARING_PROVISIONAL_HAIRCUT_PCT;
+  }
+  return Math.round(Math.max(0, Math.min(99, tolerance)));
+}
 
 /** Published training systems for perennial blocks. */
 export const TRAINING_SYSTEMS = [
@@ -483,7 +504,7 @@ export function harvestBlock(
     return { ok: false, code: 'ALREADY_HARVESTED' };
   }
   const lotId = `FRUIT-${fieldId}-${clock.yearIndex}`;
-  if (state.inventory.some((lot) => lot.id === lotId)) {
+  if (state.inventory.some((candidate) => candidate.id === lotId)) {
     return { ok: false, code: 'DUPLICATE_LOT' };
   }
   const qualityFactor = perennialBlockFactor(field, clock, seed);
@@ -507,11 +528,20 @@ export function harvestBlock(
         : 'sample';
   const gradeFactor =
     grade === 'US No. 1' ? 1 : grade === 'US No. 2' ? 0.85 : 0.65;
-  const valueCents = Math.round(
+  const unhaircutValueCents = Math.round(
     quantityLb * profile.priceCentsPerLb * gradeFactor,
   );
   const recorded = recordBlockYield(state, fieldId, qualityFactor, clock);
   const provisional = cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId;
+  const provisionalHaircutPct = provisional
+    ? fastBearingProvisionalHaircutPct()
+    : 0;
+  const valueCents = provisional
+    ? Math.max(
+        1,
+        Math.round(unhaircutValueCents * (1 - provisionalHaircutPct / 100)),
+      )
+    : unhaircutValueCents;
   const lot = {
     id: lotId,
     productId: block.cropId,
@@ -523,6 +553,8 @@ export function harvestBlock(
       ? {
           provisional: true,
           provisionalConstantId: FAST_BEARING_PERENNIAL_PROVISIONAL.constantId,
+          provisionalHaircutPct,
+          provisionalUnhaircutValueCents: unhaircutValueCents,
         }
       : {}),
   };
@@ -541,7 +573,13 @@ export function harvestBlock(
       trainingSystemYieldFactor: yieldFactor,
       saleRedirect: ['sell_perennial_fruit'],
       ...(provisional
-        ? { provisional: FAST_BEARING_PERENNIAL_PROVISIONAL }
+        ? {
+            provisional: FAST_BEARING_PERENNIAL_PROVISIONAL,
+            provisionalConstantId:
+              FAST_BEARING_PERENNIAL_PROVISIONAL.constantId,
+            provisionalHaircutPct,
+            provisionalUnhaircutValueCents: unhaircutValueCents,
+          }
         : {}),
     },
   };
@@ -567,6 +605,10 @@ export function sellPerennialFruitLot(
         readonly priceCentsPerUnit: number;
         readonly revenueCents: number;
         readonly grade: string;
+        readonly provisional?: boolean;
+        readonly provisionalConstantId?: string | null;
+        readonly provisionalHaircutPct?: number | null;
+        readonly provisionalUnhaircutValueCents?: number | null;
       };
     }
   | { readonly ok: false; readonly code: string } {
@@ -574,6 +616,8 @@ export function sellPerennialFruitLot(
     | (InventoryLotState & {
         readonly provisional?: boolean;
         readonly provisionalConstantId?: string;
+        readonly provisionalHaircutPct?: number;
+        readonly provisionalUnhaircutValueCents?: number;
       })
     | undefined;
   if (
@@ -637,7 +681,13 @@ export function sellPerennialFruitLot(
       ...(lot.provisional === true
         ? {
             provisional: true,
-            provisionalConstantId: lot.provisionalConstantId ?? null,
+            provisionalConstantId:
+              lot.provisionalConstantId ??
+              FAST_BEARING_PERENNIAL_PROVISIONAL.constantId,
+            provisionalHaircutPct:
+              lot.provisionalHaircutPct ?? fastBearingProvisionalHaircutPct(),
+            provisionalUnhaircutValueCents:
+              lot.provisionalUnhaircutValueCents ?? null,
           }
         : {}),
     },

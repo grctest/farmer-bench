@@ -1,11 +1,15 @@
 /** Persisted mineral inventory and newborn colostrum decisions. */
 
 import { compareCodeUnits } from '../core/canonical.ts';
+import { normalizeLivestockSpeciesId } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import { winterRationForHousing } from './grazing.ts';
 import { type LedgerState, postLedgerEntry } from './ledger.ts';
 import { recordTreatment, type TreatmentRecord } from './livestock-health.ts';
-import { evaluateRation } from './livestock-ration.ts';
+import {
+  evaluateRation,
+  FEED_COMPOSITION_CATALOG,
+} from './livestock-ration.ts';
 import type {
   HerdColostrumState,
   HerdMineralState,
@@ -16,6 +20,12 @@ import type {
 declare module './state/herd-care-state.ts' {
   interface HerdColostrumState {
     readonly newborns?: number;
+  }
+}
+
+declare module './state/herd-state.ts' {
+  interface HerdState {
+    readonly copperAttributionCapped?: boolean;
   }
 }
 
@@ -60,7 +70,8 @@ export const COPPER_DISEASE_ID = 'copper_toxicity';
 /** Outcome tag recorded on the dose (never a refusal code). */
 export const COPPER_OUTCOME_TAG = 'COPPER_TOXICITY';
 /** Provisional copper content of cattle mineral-mix (mg Cu per kg). */
-export const COPPER_MG_PER_KG_CATTLE_MINERAL = 160;
+export const COPPER_MG_PER_KG_CATTLE_MINERAL =
+  FEED_COMPOSITION_CATALOG['mineral-mix']?.copperMgPerKg ?? 160;
 /** Dose (mg Cu per head) at which severity saturates to 1. */
 export const COPPER_TOXIC_MG_PER_HEAD = 50;
 /** Herd health penalty at zero dose (base) plus severity span. */
@@ -519,7 +530,14 @@ export function assessCopperPoisoning(input: {
     outcomeTag: COPPER_OUTCOME_TAG,
     warning: '',
   };
-  if (input.speciesId !== 'sheep' || input.productId !== 'mineral-mix') {
+  const species = normalizeLivestockSpeciesId(input.speciesId);
+  if (species !== 'sheep') return clean;
+  const profile = FEED_COMPOSITION_CATALOG[input.productId];
+  if (
+    profile === undefined ||
+    !(profile.copperMgPerKg > 0) ||
+    profile.speciesScope.includes(species)
+  ) {
     return clean;
   }
   const head = Math.max(0, Math.floor(input.head));
@@ -536,9 +554,7 @@ export function assessCopperPoisoning(input: {
     };
   }
   const doseMgPerHead =
-    Math.round(
-      ((input.quantityKg * COPPER_MG_PER_KG_CATTLE_MINERAL) / head) * 100,
-    ) / 100;
+    Math.round(((input.quantityKg * profile.copperMgPerKg) / head) * 100) / 100;
   const severity =
     Math.round(
       Math.min(1, Math.max(0, doseMgPerHead / COPPER_TOXIC_MG_PER_HEAD)) * 100,
@@ -720,6 +736,9 @@ export function applyCopperPoisoning(
         healthPct,
         valueCents,
         treatments: [...(herd.treatments ?? []), treatment],
+        ...(head > COPPER_DOSING_PER_HEAD_CAP
+          ? { copperAttributionCapped: true as const }
+          : {}),
       },
       dosedHead: 0,
       capped: head > COPPER_DOSING_PER_HEAD_CAP,
@@ -784,6 +803,9 @@ export function applyCopperPoisoning(
       healthPct,
       valueCents,
       individuals: stamped,
+      ...(sorted.length > COPPER_DOSING_PER_HEAD_CAP
+        ? { copperAttributionCapped: true as const }
+        : {}),
     },
     dosedHead: markCount,
     capped: sorted.length > COPPER_DOSING_PER_HEAD_CAP,
@@ -824,14 +846,19 @@ export function applyNightlyCopperDose(input: {
   readonly currentTick: number;
 }): { readonly herd: HerdState; readonly applied: boolean } {
   const { herd, inventory, clock, currentTick } = input;
-  if (herd.speciesId !== 'sheep') return { herd, applied: false };
+  const species = normalizeLivestockSpeciesId(herd.speciesId);
+  if (species !== 'sheep') return { herd, applied: false };
   const lotId = herd.feedLot?.feedLotId ?? herd.feedQuality?.sourceId;
   if (lotId === undefined) return { herd, applied: false };
   const lot = inventory.find((candidate) => candidate.id === lotId);
+  const profile =
+    lot === undefined ? undefined : FEED_COMPOSITION_CATALOG[lot.productId];
   if (
     lot === undefined ||
-    lot.productId !== 'mineral-mix' ||
-    lot.unit !== 'kg'
+    lot.unit !== 'kg' ||
+    profile === undefined ||
+    !(profile.copperMgPerKg > 0) ||
+    profile.speciesScope.includes(species)
   ) {
     return { herd, applied: false };
   }

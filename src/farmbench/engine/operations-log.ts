@@ -122,6 +122,11 @@ export function autoLoggedEntries(
 ): readonly OperationsLogEntryState[] {
   const present = new Set(
     (state.extendedSystems?.operationsLog ?? [])
+      .filter(
+        (entry) =>
+          entry.workOrderId !== undefined &&
+          (RECORDABLE_OPERATIONS as readonly string[]).includes(entry.action),
+      )
       .map((entry) => entry.workOrderId)
       .filter((id): id is string => id !== undefined),
   );
@@ -152,7 +157,9 @@ export function recordCompletedWorkOrder(
   const entry = autoLogEntryForWorkOrder(state, order);
   if (entry === null) return state;
   const already = (state.extendedSystems?.operationsLog ?? []).some(
-    (existing) => existing.workOrderId === order.id,
+    (existing) =>
+      existing.workOrderId === order.id &&
+      (RECORDABLE_OPERATIONS as readonly string[]).includes(existing.action),
   );
   return already ? state : appendOperationsLogEntry(state, entry);
 }
@@ -199,6 +206,19 @@ export function fileOperationsLog(
   }
   const clock = state.clock;
   const log = state.extendedSystems?.operationsLog ?? [];
+  const workOrderId = input.workOrderId?.trim() ?? '';
+  if (workOrderId.length > 0) {
+    const order = state.workOrders.find(
+      (candidate) => candidate.id === workOrderId,
+    );
+    if (order === undefined) return { ok: false, code: 'UNKNOWN_WORK_ORDER' };
+    if (order.operation !== action) {
+      return { ok: false, code: 'WORK_ORDER_ACTION_MISMATCH' };
+    }
+    if (log.some((existing) => existing.workOrderId === workOrderId)) {
+      return { ok: false, code: 'ALREADY_FILED' };
+    }
+  }
   const taken = new Set(log.map((existing) => existing.id));
   let suffix = log.length + 1;
   let entryId = `LOG-${clock.yearIndex}-${clock.day}-${suffix}`;
@@ -215,9 +235,7 @@ export function fileOperationsLog(
     action,
     ...(input.targetId === undefined ? {} : { targetId: input.targetId }),
     ...(input.note === undefined ? {} : { note: input.note.slice(0, 200) }),
-    ...(input.workOrderId === undefined || input.workOrderId.trim().length === 0
-      ? {}
-      : { workOrderId: input.workOrderId.trim() }),
+    ...(workOrderId.length === 0 ? {} : { workOrderId }),
     filedByAgent: true,
   };
   return {
@@ -247,7 +265,10 @@ function allDueRecords(state: FarmState): readonly DueRecord[] {
     }
     const recorded = log.some(
       (entry) =>
-        entry.action === order.operation && entry.targetId === order.fieldId,
+        (entry.workOrderId === order.id && entry.action === order.operation) ||
+        (entry.workOrderId === undefined &&
+          entry.action === order.operation &&
+          entry.targetId === order.fieldId),
     );
     if (!recorded) {
       due.push({

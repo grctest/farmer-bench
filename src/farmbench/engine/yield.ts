@@ -202,7 +202,7 @@ export const WATER_STRESS_KY = {
   sorghum: { overall: 0.65 },
   // Dry beans are most sensitive at pod set (catalog water_sensitivity_peak);
   // provisional band pending calibration, with a shallower vegetative response.
-  dry_bean: { overall: 0.9, pod_fill: 1.15 },
+  dry_bean: { overall: 0.9, 'pod set': 1.15 },
   // Provisional ornamental Ky bands (estimate/low). Purpose: drought in the
   // catalog's `flowering` water-sensitivity peak must cut bunch yield, not pass
   // through as a neutral grain fallback. Owner: yield water stress; Sync: the
@@ -273,7 +273,7 @@ export function waterStressStageFor(
   if (cropId === 'sorghum') return 'overall';
   // Machine stage `grain_fill` is pod set for dry beans; vegetative and
   // flowering stages fall back to the crop's overall band.
-  if (cropId === 'dry_bean' && stage === 'grain_fill') return 'pod_fill';
+  if (cropId === 'dry_bean' && stage === 'grain_fill') return 'pod set';
   // Ornamental stands stay in `flowering` across repeat cuts; that is their
   // published water-sensitive peak, so drought at bloom uses the higher Ky.
   if (

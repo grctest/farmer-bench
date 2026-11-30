@@ -9,10 +9,13 @@
 
 /** Calibrated default live-auction bid spread around the reference price. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import { defaultCullPriceCentsPerHead } from './livestock-breeding.ts';
 import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
 import { COHORT_MARKET_WEIGHT_KG } from './livestock-health.ts';
 import { evaluateRation } from './livestock-ration.ts';
+import { conditionScoreFromHealth } from './livestock-reserves.ts';
 import {
+  herdWelfare,
   type TransportCondition,
   type TransportWelfareResult,
   transportWelfare,
@@ -20,8 +23,9 @@ import {
   WELFARE_PREMIUM_FLOOR,
   welfarePremiumMultiplier,
 } from './livestock-welfare.ts';
+import { gradeMultiplier } from './market-sale-paths.ts';
 import type { ScheduledItemState } from './state/record-state.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, HerdState } from './state/types.ts';
 
 /** Catalog/state-derived processor weight bounds shared by every live outlet. */
 export interface ProcessorWeightBounds {
@@ -813,6 +817,47 @@ export function calfCullGrade(input: CalfCullGradeInput): 'A' | 'B' | 'C' {
     demerits = Math.max(0, demerits - 1);
   }
   return demerits >= 2 ? 'C' : demerits === 1 ? 'B' : 'A';
+}
+
+export function calfPreSaleQuote(input: {
+  readonly state: FarmState;
+  readonly herd: HerdState;
+}): {
+  readonly calfGrade: 'A' | 'B' | 'C';
+  readonly priceCentsPerHead: number;
+  readonly enablingTool: string;
+} {
+  const { herd, state } = input;
+  const avgWeightKg = herd.avgWeightKg ?? 0;
+  const conditionScore =
+    herd.conditionScore ?? conditionScoreFromHealth(herd.healthPct ?? 100);
+  const welfareScore = herdWelfare(state, herd).score;
+  const marbling = (state.genetics?.records ?? [])
+    .filter((record) => record.herdId === herd.id && record.status === 'active')
+    .flatMap((record) => {
+      const value = record.epds?.['marbling'];
+      return typeof value === 'number' && Number.isFinite(value) ? [value] : [];
+    });
+  const basePriceCentsPerHead = defaultCullPriceCentsPerHead({
+    speciesId: herd.speciesId,
+    avgWeightKg,
+    conditionScore,
+  });
+  const calfGrade = calfCullGrade({
+    avgWeightKg,
+    conditionScore,
+    welfareScore,
+    ...(marbling.length === 0
+      ? {}
+      : { epds: { marbling: Math.max(...marbling) } }),
+  });
+  return {
+    calfGrade,
+    priceCentsPerHead: Math.round(
+      basePriceCentsPerHead * gradeMultiplier(calfGrade),
+    ),
+    enablingTool: 'manage_livestock action=sell',
+  };
 }
 
 /** Structured transport-parity outcome for a processor-bound live load. */

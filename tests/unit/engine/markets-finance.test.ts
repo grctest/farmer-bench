@@ -12,7 +12,13 @@ import {
   assertLedgerBalanced,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { qualityAdjustedPriceCents } from '../../../src/farmbench/engine/market-sale-paths.ts';
-import { createMarketSystem } from '../../../src/farmbench/engine/market-system.ts';
+import {
+  ageStoredGrainGradesNight,
+  applyDeliveryWindowMisses,
+  createMarketSystem,
+  MARKET_REALIZED_LOSS_ENABLING_TOOL,
+  marketRealizedLossObservation,
+} from '../../../src/farmbench/engine/market-system.ts';
 import {
   FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT,
   forwardOfferPriceCents,
@@ -27,6 +33,7 @@ import {
   stepMarketPrices,
 } from '../../../src/farmbench/engine/markets.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 
 // @lat: [[unit-engine#Engine unit tests#markets]]
@@ -564,3 +571,144 @@ expectTypeOf(sellSpot).not.toBeAny();
 expectTypeOf(settleDueForwardContracts).not.toBeAny();
 expectTypeOf(signForwardContract).not.toBeAny();
 expectTypeOf(stepMarketPrices).not.toBeAny();
+
+// @lat: [[events-markets#Markets and risks#Markets and prices]]
+describe('market settlement realized loss', () => {
+  async function nightState(): Promise<FarmState> {
+    const run = await createRun({ seed: 'market-realized-loss' });
+    return {
+      ...run.state,
+      clock: {
+        ...run.state.clock,
+        yearIndex: 0,
+        day: 200,
+        phase: 'night' as const,
+      },
+      scheduled: [],
+      structures: [
+        ...run.state.structures,
+        {
+          id: 'LOSS-BIN',
+          name: 'Wet bin',
+          capacity: 20_000,
+          capacityUnit: 'bu',
+          condition: 70,
+          resaleValueCents: 800_000,
+        },
+      ],
+      inventory: [
+        {
+          id: 'LOSS-DRY',
+          productId: 'corn',
+          quantity: 10_000,
+          unit: 'bu',
+          valueCents: 5_000_000,
+          moisturePct: 15,
+        },
+        {
+          id: 'LOSS-HOT',
+          productId: 'corn',
+          quantity: 10_000,
+          unit: 'bu',
+          valueCents: 5_000_000,
+          moisturePct: 22,
+          wetHoldingHours: 30,
+          wetHoldingLimitHours: 24,
+          storageStructureId: 'LOSS-BIN',
+        },
+      ],
+    };
+  }
+
+  test('night storage and heating losses post into the shared realized-loss bucket', async () => {
+    const state = await nightState();
+    const after = createMarketSystem().run(state, {
+      completedClock: state.clock,
+      seed: 'market-realized-loss',
+    }) as FarmState;
+    const observed = marketRealizedLossObservation(after);
+    expect(observed.storageLossCents).toBeGreaterThan(0);
+    expect(observed.heatingLossCents).toBeGreaterThan(0);
+    expect(observed.deliveryLossCents).toBe(0);
+    expect(observed.realizedLossCents).toBe(
+      observed.storageLossCents + observed.heatingLossCents,
+    );
+    expect(observed.enablingTool).toBe(MARKET_REALIZED_LOSS_ENABLING_TOOL);
+    expect(accountBalanceCents(after.ledger, 'losses')).toBe(
+      observed.realizedLossCents,
+    );
+    expect(accountBalanceCents(after.ledger, 'cash')).toBe(
+      after.finance.cashCents,
+    );
+    assertLedgerBalanced(after.ledger);
+    const heating = after.notices.find(
+      (notice) => notice.code === 'SILO_HEATING',
+    );
+    expect(heating).toMatchObject({ enablingTool: 'manage_storage' });
+    expect(
+      (heating as unknown as { readonly realizedLossCents: number })
+        .realizedLossCents,
+    ).toBeGreaterThan(0);
+  });
+
+  test('a delivery miss posts realized loss to cash and is charged once', async () => {
+    const run = await createRun({ seed: 'delivery-realized-loss' });
+    const state = {
+      ...run.state,
+      clock: { ...run.state.clock, day: 3, phase: 'night' as const },
+      scheduled: [
+        {
+          id: 'DL-REALIZED',
+          dueDay: 1,
+          dueYearIndex: 0,
+          kind: 'delivery' as const,
+          amountCents: null,
+          productId: 'elevator',
+          quantity: 100,
+          unit: 'bu',
+        },
+      ],
+    };
+    const after = applyDeliveryWindowMisses(state, state.clock);
+    const observed = marketRealizedLossObservation(after);
+    expect(observed.deliveryLossCents).toBe(800);
+    expect(observed.realizedLossCents).toBe(800);
+    expect(after.finance.cashCents).toBe(state.finance.cashCents - 800);
+    const notice = after.notices.find(
+      (item) => item.code === 'DELIVERY_WINDOW_MISSED',
+    );
+    expect(notice).toMatchObject({
+      realizedLossCents: 800,
+      enablingTool: MARKET_REALIZED_LOSS_ENABLING_TOOL,
+    });
+    expect(
+      applyDeliveryWindowMisses(after, after.clock).finance.cashCents,
+    ).toBe(after.finance.cashCents);
+    assertLedgerBalanced(after.ledger);
+  });
+
+  test('grade ageing is idempotent within one tick', async () => {
+    const run = await createRun({ seed: 'grade-age-idempotent' });
+    const lot = {
+      id: 'AGE-IDEMPOTENT',
+      productId: 'corn',
+      quantity: 1_000,
+      unit: 'bu',
+      valueCents: 500_000,
+      grade: 'US No. 1',
+      storageQuality: {
+        storedYearIndex: 0,
+        storedDay: 1,
+        handlingClass: 'grain' as const,
+        storageLossPct: 0,
+      },
+    } as (typeof run.state.inventory)[number];
+    const clock = { ...run.state.clock, yearIndex: 0, day: 130 };
+    const first = ageStoredGrainGradesNight([lot], clock);
+    expect(first[0]?.grade).toBe('US No. 3');
+    expect(first[0]).not.toBe(lot);
+    const second = ageStoredGrainGradesNight(first, clock);
+    expect(second).toBe(first);
+    expect(second[0]?.grade).toBe('US No. 3');
+  });
+});

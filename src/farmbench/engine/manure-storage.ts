@@ -9,7 +9,10 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import { bernoulli, uniform } from '../core/rng.ts';
 import type { CalibratedSpeciesId } from './calibrated-livestock.ts';
-import { manureForDays } from './calibrated-livestock.ts';
+import {
+  loadedWageCentsPerHour,
+  manureForDays,
+} from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import {
   MMP_ANNUAL_UPDATE_GRACE_DAYS,
@@ -34,6 +37,7 @@ import {
   MMP_ANNUAL_FEE_CENTS_PER_AU,
   MMP_ANNUAL_FEE_MIN_CENTS,
   manureStorageAnimalUnits,
+  mmpCadenceWindow,
 } from './manure-management.ts';
 import { applyNutrients, type NutrientApplication } from './soil.ts';
 import { applySoilAmendment } from './soil-amendments.ts';
@@ -99,6 +103,7 @@ export const COMPOST_FINISHED_SHARE = 0.55;
 export const COMPOST_TURN_LABOUR_HOURS = 1.5;
 /** Owner hours to finish and cure one windrow (provisional). */
 export const COMPOST_CURE_LABOUR_HOURS = 2;
+export const COMPOST_LABOUR_CENTS_PER_HOUR = loadedWageCentsPerHour();
 export const MAX_MANURE_FACILITIES = 12;
 export const MAX_COMPOST_WINDROWS = 12;
 export const MAX_MANURE_HAULS = 24;
@@ -581,20 +586,30 @@ export function advanceManureStorageNight(
       (windrow.builtYearIndex * 365 + windrow.builtDay);
     const cured =
       windrow.turnCount >= COMPOST_TURNS_REQUIRED && age >= COMPOST_CURE_DAYS;
+    if (!cured) return { ...windrow, temperatureC };
+    const labourHours =
+      Math.round(
+        ((windrow.labourHours ?? 0) + COMPOST_CURE_LABOUR_HOURS) * 100,
+      ) / 100;
+    if (windrow.curedOnYearIndex === undefined) {
+      const costCents = Math.round(labourHours * COMPOST_LABOUR_CENTS_PER_HOUR);
+      if (costCents > 0) {
+        next = pay(
+          next,
+          clock,
+          costCents,
+          `Compost cure labour: ${windrow.id}`,
+          'labor',
+        );
+      }
+    }
     return {
       ...windrow,
       temperatureC,
-      cured,
-      ...(cured && !windrow.cured
-        ? {
-            curedOnYearIndex: clock.yearIndex,
-            curedOnDay: clock.day,
-            labourHours:
-              Math.round(
-                ((windrow.labourHours ?? 0) + COMPOST_CURE_LABOUR_HOURS) * 100,
-              ) / 100,
-          }
-        : {}),
+      cured: true,
+      curedOnYearIndex: clock.yearIndex,
+      curedOnDay: clock.day,
+      labourHours,
     };
   });
   const stored = withStorage(
@@ -1147,15 +1162,10 @@ export function mmpCadenceView(
   clock: SimClock = state.clock,
 ): MmpCadenceView {
   const plan = state.extendedSystems?.compliance?.manureManagementPlan;
-  const filedAt = plan?.initialFiledAt;
-  const anniversary = plan?.anniversaryDayOfCropYear;
-  if (
-    plan === undefined ||
-    filedAt === undefined ||
-    anniversary === undefined
-  ) {
+  const window = mmpCadenceWindow(plan, clock, MMP_ANNUAL_UPDATE_GRACE_DAYS);
+  if (window.anniversaryDayOfCropYear === undefined) {
     return {
-      planFiled: filedAt !== undefined,
+      planFiled: window.planFiled,
       annualUpdateDue: false,
       annualUpdateOverdue: false,
       unpaidDueYears: [],
@@ -1163,8 +1173,9 @@ export function mmpCadenceView(
       overduePenaltyCents: 0,
     };
   }
+  const anniversary = window.anniversaryDayOfCropYear;
   const applications = state.programsState?.applications ?? [];
-  const filings = plan.filings ?? [];
+  const filings = plan?.filings ?? [];
   const capacity = filings[filings.length - 1]?.animalUnitCapacity ?? 0;
   const fee =
     capacity > 0
@@ -1183,25 +1194,16 @@ export function mmpCadenceView(
   const unpaid: number[] = [];
   const overdue: number[] = [];
   let penalty = 0;
-  for (
-    let dueYear = filedAt.yearIndex + 1;
-    dueYear <= clock.yearIndex;
-    dueYear += 1
-  ) {
-    const reached = dueYear < clock.yearIndex || clock.day >= anniversary;
-    if (!reached) continue;
+  for (const dueYear of window.dueYears) {
     if (
-      plan.lastAnnualFeePaidYearIndex !== undefined &&
+      plan?.lastAnnualFeePaidYearIndex !== undefined &&
       dueYear <= plan.lastAnnualFeePaidYearIndex
     ) {
       continue;
     }
     if (applications.includes(`${MMP_PENALTY_PREFIX}${dueYear}`)) continue;
     unpaid.push(dueYear);
-    const graceReached =
-      dueYear < clock.yearIndex ||
-      clock.day >= anniversary + MMP_ANNUAL_UPDATE_GRACE_DAYS;
-    if (graceReached) {
+    if (window.overdueYears.includes(dueYear)) {
       overdue.push(dueYear);
       penalty += perYearPenalty;
     }

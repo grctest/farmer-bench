@@ -9,7 +9,7 @@ import { assetForRule } from '../../engine/automation-assets.ts';
 import { getBuyerStanding } from '../../engine/buyer-standing.ts';
 import { calibratedPeakYieldKg } from '../../engine/calibrated-livestock.ts';
 import { calibrationDue } from '../../engine/calibration.ts';
-import { recordCareTask } from '../../engine/care.ts';
+import { recordCareTask, recordHerdDiagnostic } from '../../engine/care.ts';
 import {
   bulkTankServiceable,
   deriveMilkComponents,
@@ -47,7 +47,14 @@ import {
   isLotQuarantined,
 } from '../../engine/livestock-depth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
+import { stockWaterOutage } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
+import {
+  applyCopperPoisoning,
+  assessCopperPoisoning,
+  copperDoseStampKey,
+  MAX_COPPER_DOSE_STAMPS,
+} from '../../engine/livestock-nutrition.ts';
 import { auctionFeeSchedule } from '../../engine/livestock-processing.ts';
 import {
   assessBunkSpace,
@@ -399,6 +406,17 @@ function feedLivestock(
   index: number,
   context: ToolInvocationContext | undefined,
 ): ToolInvocationResult {
+  if (stockWaterOutage(state, herd, state.clock.day)) {
+    return {
+      state,
+      code: 'WATER_EMPTY',
+      data: {
+        herdId: _herdId,
+        enablingTool: 'manage_water_ops',
+        reason: 'stock water outage: restore drinkable water before feeding',
+      },
+    };
+  }
   const animal = context?.catalog?.animals.animals.find(
     (candidate) => candidate.id === herd.speciesId,
   );
@@ -506,6 +524,36 @@ function feedLivestock(
     herd.daysSinceBirth,
     rationComponents,
   );
+  const strictRation =
+    input['rationPolicy'] === 'strict' || input['ration_policy'] === 'strict';
+  const allowIncompleteRation =
+    input['allowIncompleteRation'] === true ||
+    input['allow_incomplete_ration'] === true;
+  if (
+    !completeness.complete &&
+    !allowIncompleteRation &&
+    (strictRation ||
+      persistedMix !== undefined ||
+      (completeness.code === 'FORBIDDEN_COMPONENT' &&
+        input['allowHazard'] !== true))
+  ) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        rejectionCode: 'RATION_INCOMPLETE',
+        herdId: _herdId,
+        inventoryLotId: lot.id,
+        missingComponents: completeness.missing,
+        rationCode: completeness.code,
+        outputMultiplier: completeness.outputMultiplier,
+        enablingTool: 'manage_livestock',
+        enablingAction: 'feed',
+        optInArg: 'allowIncompleteRation',
+        note: 'ration is missing published components; opt in to accept the output haircut',
+      },
+    };
+  }
   const requestedRationId = stringArg(input, 'rationId');
   const priorLot = herd.feedLot;
   const rationChanged =
@@ -570,6 +618,57 @@ function feedLivestock(
       },
     };
   }
+  const copperAssessment =
+    hazard.code === 'COPPER_TOXICITY' && input['allowHazard'] === true
+      ? assessCopperPoisoning({
+          speciesId: herd.speciesId,
+          productId: lot.productId,
+          quantityKg,
+          head: herd.head,
+        })
+      : null;
+  const copperDoseKey =
+    copperAssessment?.poisoned === true
+      ? copperDoseStampKey(lot.id, state.clock.yearIndex, state.clock.day)
+      : undefined;
+  const copperAlreadyDosed =
+    copperDoseKey !== undefined &&
+    (herd.copperDoseStamps ?? []).includes(copperDoseKey);
+  const dosedCopper =
+    copperAssessment !== null &&
+    copperAssessment.poisoned &&
+    !copperAlreadyDosed
+      ? applyCopperPoisoning(
+          herd,
+          copperAssessment,
+          state.clock,
+          state.clock.ticks,
+          quantityKg,
+        )
+      : null;
+  const copperLedger =
+    dosedCopper !== null && copperAssessment !== null
+      ? postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Copper toxicity treatment: ${_herdId}`,
+          [
+            {
+              accountId: 'veterinary',
+              direction: 'debit',
+              amountCents: copperAssessment.vetCostCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: copperAssessment.vetCostCents,
+            },
+          ],
+        )
+      : state.ledger;
+  const baseHerd = dosedCopper?.herd ?? herd;
+  const healthPenalty =
+    copperAssessment?.poisoned === true ? 0 : hazard.healthPenalty;
   const requestedPhase = stringArg(input, 'phase');
   const phase: FeedPhase | undefined = (
     FEED_PHASES as readonly string[]
@@ -710,12 +809,20 @@ function feedLivestock(
   const untilDay = state.clock.day + 7;
   const feedReserveKg = (herd.feedReserveKg ?? 0) + gainCreditedKg;
   const feedReserveValueCents = (herd.feedReserveValueCents ?? 0) + valueCents;
-  const nowHazardHealth = herd.healthPct ?? 100;
+  const nowHazardHealth = baseHerd.healthPct ?? 100;
   livestock[index] = {
-    ...herd,
+    ...baseHerd,
     feedReserveKg,
     feedReserveValueCents,
-    healthPct: Math.max(0, nowHazardHealth - hazard.healthPenalty),
+    healthPct: Math.max(0, nowHazardHealth - healthPenalty),
+    ...(copperDoseKey !== undefined && dosedCopper !== null
+      ? {
+          copperDoseStamps: [
+            ...(herd.copperDoseStamps ?? []),
+            copperDoseKey,
+          ].slice(-MAX_COPPER_DOSE_STAMPS),
+        }
+      : {}),
     productUnits:
       hazard.code === 'MYCOTOXIN_RISK' && herd.speciesId === 'dairy_cow'
         ? 0
@@ -761,8 +868,40 @@ function feedLivestock(
         }
       : {}),
   };
-  const next = { ...state, inventory, livestock };
-  const cared = recordCareTask(next, _herdId, 'feed');
+  const next = {
+    ...state,
+    inventory,
+    livestock,
+    ledger: copperLedger,
+    ...(copperLedger === state.ledger
+      ? {}
+      : {
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(copperLedger, 'cash'),
+          },
+        }),
+  };
+  let cared = recordCareTask(next, _herdId, 'feed');
+  if (copperAssessment?.poisoned === true) {
+    const caredIndex = cared.livestock.findIndex(
+      (candidate) => candidate.id === _herdId,
+    );
+    const dosedHerd = cared.livestock[caredIndex];
+    if (dosedHerd !== undefined) {
+      const diagnosed = recordHerdDiagnostic(dosedHerd, {
+        kind: 'quarantine',
+        value: copperAssessment.severity,
+        basis: `copper:${lot.productId}:${quantityKg}kg`,
+        sourceId: copperDoseKey ?? 'copper-feed',
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+      });
+      const diagnosedLivestock = [...cared.livestock];
+      diagnosedLivestock[caredIndex] = diagnosed;
+      cared = { ...cared, livestock: diagnosedLivestock };
+    }
+  }
   const feedHazardCode =
     hazard.code === null
       ? bunk !== null && !bunk.adequate
@@ -817,6 +956,19 @@ function feedLivestock(
       feedHazardCode,
       hazard: hazard.code,
       hazardNote: hazard.note,
+      ...(copperAssessment?.poisoned === true
+        ? {
+            copperPoisoning: true,
+            copperDoseMgPerHead: copperAssessment.doseMgPerHead,
+            copperWithdrawalDays: copperAssessment.withdrawalDays,
+            copperWithdrawalTicks: copperAssessment.withdrawalTicks,
+            copperVetCostCents:
+              dosedCopper === null ? 0 : copperAssessment.vetCostCents,
+            copperDeathsHead: dosedCopper?.deathsHead ?? 0,
+            copperOutcomeTag: copperAssessment.outcomeTag,
+            copperAlreadyDosed,
+          }
+        : {}),
       moldRisk,
       feedSafetyAssay: lotAssay,
       ...(input['moldRisk'] !== undefined && input['moldRisk'] !== moldRisk
@@ -1712,6 +1864,20 @@ function waterLivestock(
   const quantityL = numberArg(input, 'quantityL', 0);
   const waterAction =
     stringArg(input, 'waterAction') || stringArg(input, 'mode') || 'fill';
+  if (
+    waterAction === 'fill' &&
+    stockWaterOutage(state, herd, state.clock.day)
+  ) {
+    return {
+      state,
+      code: 'WATER_EMPTY',
+      data: {
+        herdId,
+        enablingTool: 'manage_water_ops',
+        reason: 'stock water outage: restore drinkable water before filling',
+      },
+    };
+  }
   const waterSystem = state.structures.find(
     (structure) => structure.id === 'water_system',
   );

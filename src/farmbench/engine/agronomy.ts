@@ -1,5 +1,6 @@
 /** Advances field soil, weather exposure, crop growth, and nutrient uptake each tick. */
 
+import { uniform } from '../core/rng.ts';
 import { settleAgronomyCharges } from './agronomy-charges.ts';
 import {
   canonicalPollinationFactor,
@@ -26,6 +27,7 @@ import {
   type beneficialSuppression,
   cropRelevantBeneficialSuppression,
 } from './beneficials.ts';
+import { AMES_ANCHOR } from './calibrated-weather.ts';
 import { clockAtTick } from './clock.ts';
 import { advanceFieldCrop } from './crop-completion.ts';
 import {
@@ -60,12 +62,16 @@ import {
 import { zonedRotationPenaltyFactor } from './field-history.ts';
 import { greenhouseSettlementDiseaseFactor } from './greenhouse-climate.ts';
 import { intercropFactor } from './intercropping.ts';
-import { croppingAcresForLandEnterprise } from './land-enterprises.ts';
+import {
+  croppingAcresForLandEnterprise,
+  croppingAcresZoneIds,
+} from './land-enterprises.ts';
 import { perennialBlockFactor } from './perennial-blocks.ts';
 import {
   advancePestPressure,
   PEST_PROFILES,
   type PestProfile,
+  pestDegreeDayShare,
   pestQuality,
   pestQualityFloor,
   pestTreatmentChargeCents,
@@ -77,6 +83,7 @@ import {
   coverMixBiomassKgHa,
   effectiveGddForDay,
   gddForDay,
+  type SolarGddInput,
 } from './phenology.ts';
 import { frostBufferC, protectedYieldFactor } from './protected-cultivation.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
@@ -121,11 +128,13 @@ import { FROST_GUARD_BUFFER_C } from './water-operations.ts';
 import { applyBurstToField, type BurstRepairRecord } from './water-rights.ts';
 import {
   cropCoefficient,
+  dailyWeather,
   fieldWeather,
   fieldWeatherProfileForField,
   hailDamageForField,
   hailSwathIntensity,
   nextFieldRainAccumulator,
+  relativeHumidityForDay,
   weatherForRunDay,
 } from './weather.ts';
 import { wildlifeFieldFactor } from './wildlife.ts';
@@ -241,25 +250,146 @@ export const WINTER_WHEAT_CRITICAL_DAY_HOURS = 12;
 /** Photoperiod sensitivity for winter wheat (provisional, pending M13-10 review). */
 export const WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY = 0.5;
 
-/**
- * Graded pollinator-foraging factor from field-local temperature, wind and
- * rain. Bees forage poorly in cold, wet or windy conditions; each stress is
- * bounded so no single reading zeroes the crop's pollination service.
- */
-export function pollinationForageWeather(input: {
+export type CropPhotoperiodResponseClass = 'long_day' | 'day_neutral';
+
+// @lat: [[crops#Crop development]]
+export function photoperiodResponseClassForStand(
+  stand: Pick<CropStand, 'cropId' | 'vernalizationIncluded'>,
+): CropPhotoperiodResponseClass {
+  return (stand.vernalizationIncluded ?? stand.cropId === 'winter_wheat')
+    ? 'long_day'
+    : 'day_neutral';
+}
+
+export const SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS: Readonly<
+  Record<CropPhotoperiodResponseClass, number>
+> = {
+  long_day: 0.15,
+  day_neutral: 0.1,
+};
+
+export interface CropSolarInput {
+  readonly seed?: string;
+  readonly solarMj?: number;
+  readonly baselineSolarMj?: number;
+  readonly solarSensitivity?: number;
+}
+
+// @lat: [[crops#Crop development]]
+export function cropSolarForDay(
+  seed: string,
+  day: number,
+  responseClass: CropPhotoperiodResponseClass,
+  solarMj?: number,
+  baselineSolarMj: number = AMES_ANCHOR.solarMjPerM2PerDay,
+  sensitivity: number = SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS[responseClass],
+): SolarGddInput {
+  const realizedSolarMj =
+    solarMj ??
+    baselineSolarMj *
+      (0.7 +
+        0.6 *
+          uniform(
+            seed.length > 0 ? seed : 'farmbench',
+            'weather',
+            day,
+            'crop-solar',
+            0,
+          ));
+  return { solarMj: realizedSolarMj, baselineSolarMj, sensitivity };
+}
+
+// @lat: [[crops#Crops and soil#Yield and harvest]]
+export const POLLINATION_FORAGE_OVERRIDE_KEYS = [
+  'tMinC',
+  'tMaxC',
+  'windMs',
+  'precipMm',
+  'airTemperatureC',
+  'relativeHumidityPct',
+] as const;
+
+export interface PollinationForageWeatherInput {
+  readonly seed?: string;
+  readonly day?: number;
+  readonly regime?: Parameters<typeof dailyWeather>[2];
+  readonly drought?: boolean;
+  readonly tMinC?: number;
+  readonly tMaxC?: number;
+  readonly windMs?: number;
+  readonly precipMm?: number;
+  readonly airTemperatureC?: number;
+  readonly relativeHumidityPct?: number;
+}
+
+export interface PollinationForageWeatherResolution {
+  readonly factor: number;
+  readonly ignoredArgs: readonly string[];
+  readonly source: 'weather' | 'caller';
+  readonly relativeHumidityPct: number;
+}
+
+function pollinationForageGrade(input: {
   readonly tMinC: number;
   readonly tMaxC: number;
   readonly windMs: number;
   readonly precipMm: number;
 }): number {
   const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
-  const finite = (value: number): number =>
-    Number.isFinite(value) ? value : 0;
-  const meanC = (finite(input.tMinC) + finite(input.tMaxC)) / 2;
+  const meanC = (input.tMinC + input.tMaxC) / 2;
   const temperature = 0.25 + 0.75 * clamp01((meanC - 5) / 20);
-  const rain = 1 - 0.75 * clamp01(finite(input.precipMm) / 20);
-  const wind = 1 - 0.6 * clamp01((finite(input.windMs) - 3) / 9);
+  const rain = 1 - 0.75 * clamp01(input.precipMm / 20);
+  const wind = 1 - 0.6 * clamp01((input.windMs - 3) / 9);
   return Math.round(temperature * rain * wind * 1000) / 1000;
+}
+
+export function resolvePollinationForageWeather(
+  input: PollinationForageWeatherInput = {},
+): PollinationForageWeatherResolution {
+  const ignoredArgs = POLLINATION_FORAGE_OVERRIDE_KEYS.filter(
+    (key) => input[key] !== undefined,
+  );
+  const finite = (value: number | undefined): number =>
+    typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  const seeded =
+    typeof input.seed === 'string' &&
+    input.seed.length > 0 &&
+    Number.isSafeInteger(input.day) &&
+    (input.day ?? 0) >= 1 &&
+    (input.day ?? 0) <= 365;
+  if (seeded) {
+    const seed = input.seed as string;
+    const day = input.day as number;
+    const daily = dailyWeather(seed, day, input.regime);
+    return {
+      factor: pollinationForageGrade({
+        tMinC: daily.tMinC,
+        tMaxC: daily.tMaxC,
+        windMs: daily.windMs,
+        precipMm: input.drought === true ? 0 : daily.precipMm,
+      }),
+      ignoredArgs,
+      source: 'weather',
+      relativeHumidityPct: relativeHumidityForDay(seed, day, daily),
+    };
+  }
+  return {
+    factor: pollinationForageGrade({
+      tMinC: finite(input.tMinC),
+      tMaxC: finite(input.tMaxC),
+      windMs: finite(input.windMs),
+      precipMm: finite(input.precipMm),
+    }),
+    ignoredArgs: [],
+    source: 'caller',
+    relativeHumidityPct: finite(input.relativeHumidityPct),
+  };
+}
+
+export function pollinationForageWeather(
+  input: PollinationForageWeatherInput,
+): number {
+  return resolvePollinationForageWeather(input).factor;
 }
 
 /** Hardiness threshold (°C) for emerged tissue by crop group (provisional). */
@@ -458,10 +588,47 @@ export function fieldMoaResistance(
   return peak;
 }
 
+declare module './ledger.ts' {
+  interface LedgerPosting {
+    readonly orderIds?: readonly string[];
+  }
+}
+
+export function weedChargeOrderTag(orderId: string): string {
+  return `weed-pass-order:${orderId}`;
+}
+
+export function ledgerRecordsWeedOrder(
+  ledger: FarmState['ledger'],
+  orderId: string,
+): boolean {
+  const tag = weedChargeOrderTag(orderId);
+  return ledger.postings.some(
+    (posting) => posting.orderIds?.includes(tag) === true,
+  );
+}
+
+export function withWeedOrderTags(
+  ledger: FarmState['ledger'],
+  beforeCount: number,
+  orderIds: readonly string[],
+): FarmState['ledger'] {
+  if (orderIds.length === 0 || ledger.postings.length === beforeCount) {
+    return ledger;
+  }
+  const tags = orderIds.map(weedChargeOrderTag);
+  return {
+    ...ledger,
+    postings: ledger.postings.map((posting, index) =>
+      index >= beforeCount ? { ...posting, orderIds: tags } : posting,
+    ),
+  };
+}
+
 /**
  * Prices weed orders completed on this tick from the published tool ladder.
- * Each order is charged once; its id in the ledger memo doubles as the dedupe
- * key so a re-run of the same settlement cannot bill the pass twice.
+ * Each order is charged once; its structured order-id tag doubles as the
+ * dedupe key so a re-run of the same settlement cannot bill the pass twice.
  */
 export function weedCompletionCharges(
   state: FarmState,
@@ -471,11 +638,7 @@ export function weedCompletionCharges(
   for (const order of state.workOrders) {
     if (order.operation !== 'weed' || order.status !== 'complete') continue;
     if (order.lastProgressTick !== completedClock.ticks) continue;
-    if (
-      state.ledger.postings.some((posting) =>
-        posting.memo.includes(`(${order.id})`),
-      )
-    ) {
+    if (ledgerRecordsWeedOrder(state.ledger, order.id)) {
       continue;
     }
     // Charge from the same resolved implement completion uses, so a row hoe
@@ -573,10 +736,15 @@ export function pestPressureComponents(
   daysPlanted: number,
   profile?: PestProfile | undefined,
   stage?: string | undefined,
+  options?: {
+    readonly degreeDays?: number;
+    readonly advisory?: boolean;
+  },
 ): {
   readonly weeds: number;
   readonly insects: number;
   readonly disease: number;
+  readonly degreeDayShare?: number;
 } {
   // Seeded daily pressure: use a deterministic hash-free drift from day + field.
   let hash = 0;
@@ -621,10 +789,18 @@ export function pestPressureComponents(
         ? pressure.insects
         : pressure.disease;
   const value = susceptible ? relevant : 0;
+  const share =
+    options?.advisory === true &&
+    typeof options.degreeDays === 'number' &&
+    Number.isFinite(options.degreeDays)
+      ? pestDegreeDayShare(profile, Math.max(0, options.degreeDays))
+      : undefined;
+  const thermalValue = share === undefined ? value : value * share;
   return {
-    weeds: profile.kind === 'weed' ? value : 0,
-    insects: profile.kind === 'insect' ? value : 0,
-    disease: profile.kind === 'disease' ? value : 0,
+    weeds: profile.kind === 'weed' ? thermalValue : 0,
+    insects: profile.kind === 'insect' ? thermalValue : 0,
+    disease: profile.kind === 'disease' ? thermalValue : 0,
+    ...(share === undefined ? {} : { degreeDayShare: share }),
   };
 }
 
@@ -754,10 +930,12 @@ export function chillingHoursSincePlanting(
 }
 
 /**
- * Quarterly GDD for one tick: plain thermal time, except winter wheat which
- * integrates vernalization chilling and photoperiod day length. Other crops
- * keep byte-identical behavior. Exported for the per-crop maturity sweep.
+ * Quarterly GDD for one tick: thermal time times seeded solar, with
+ * vernalization and catalog-declared photoperiod gating only for the
+ * long-day response class. Callers without a solar input keep plain thermal
+ * GDD (winter wheat keeps its gated path). Exported for the maturity sweep.
  */
+// @lat: [[crops#Crop development]]
 export function quarterlyCropGdd(
   stand: CropStand,
   tMinC: number,
@@ -765,6 +943,7 @@ export function quarterlyCropGdd(
   day: number,
   soilTempC: number,
   growingSeasonShiftDays = 0,
+  solar?: CropSolarInput,
 ): number {
   const thermal =
     gddForDay(
@@ -774,26 +953,42 @@ export function quarterlyCropGdd(
       stand.upperTempC,
       growingSeasonShiftDays,
     ) / 4;
-  const vernalizationIncluded =
-    stand.vernalizationIncluded ?? stand.cropId === 'winter_wheat';
-  if (!vernalizationIncluded) return thermal;
+  const responseClass = photoperiodResponseClassForStand(stand);
+  const longDay = responseClass === 'long_day';
+  const solarGdd =
+    solar === undefined
+      ? undefined
+      : cropSolarForDay(
+          solar.seed ?? 'farmbench',
+          day,
+          responseClass,
+          solar.solarMj,
+          solar.baselineSolarMj,
+          solar.solarSensitivity,
+        );
   return (
     effectiveGddForDay(
       thermal * 4,
-      {
-        // Cumulative, irreversible chill is the authority once a stand has
-        // night ticks; the elapsed-day proxy remains the fallback for stands
-        // built by older callers without the persisted counter.
-        chillingHours:
-          stand.vernalizationHours ??
-          chillingHoursSincePlanting(stand.plantingDay, day, soilTempC),
-        requiredChillingHours: WINTER_WHEAT_CHILLING_HOURS,
-      },
-      {
-        dayLengthHours: dayLengthHours(day, DAYLIGHT_LATITUDE_DEG),
-        criticalDayLengthHours: WINTER_WHEAT_CRITICAL_DAY_HOURS,
-        sensitivity: WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
-      },
+      longDay
+        ? {
+            // Cumulative, irreversible chill is the authority once a stand has
+            // night ticks; the elapsed-day proxy remains the fallback for stands
+            // built by older callers without the persisted counter.
+            chillingHours:
+              stand.vernalizationHours ??
+              chillingHoursSincePlanting(stand.plantingDay, day, soilTempC),
+            requiredChillingHours: WINTER_WHEAT_CHILLING_HOURS,
+          }
+        : undefined,
+      longDay
+        ? {
+            dayLengthHours: dayLengthHours(day, DAYLIGHT_LATITUDE_DEG),
+            criticalDayLengthHours: WINTER_WHEAT_CRITICAL_DAY_HOURS,
+            sensitivity: WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
+            allowCeiling: solar !== undefined,
+          }
+        : undefined,
+      solarGdd,
     ) / 4
   );
 }
@@ -900,7 +1095,6 @@ export function createAgronomySystem(
         ) {
           return field;
         }
-        const croppedAcreFraction = croppingFractionForField(field);
         const {
           microclimate,
           localWeather,
@@ -940,7 +1134,12 @@ export function createAgronomySystem(
                 context.completedClock.day,
                 field.soil.temperatureC,
                 climate?.regime?.growingSeasonShiftDays ?? 0,
-              ) * croppedAcreFraction;
+                field.cropStand !== undefined &&
+                  photoperiodResponseClassForStand(field.cropStand) ===
+                    'long_day'
+                  ? { seed, solarMj: weather.solarMj }
+                  : undefined,
+              );
         const effectiveHiveCount =
           onFarmHiveCount +
           rentedHivesForField(
@@ -1389,16 +1588,10 @@ export function createAgronomySystem(
         ) {
           const hardiness = hardinessThresholdC(field.cropStand.cropId);
           const heatGroup = floweringHeatGroup(field.cropStand.cropId);
-          // A crop's calibrated flowering-heat threshold can be warmer than the
-          // generic dome trigger (sorghum tolerates 38 C); never lower the
-          // generic gate, so existing crop behaviour stays identical.
           const heatDomeTriggerC =
             heatGroup === undefined
               ? HEAT_DOME_TRIGGER_TEMP_C
-              : Math.max(
-                  HEAT_DOME_TRIGGER_TEMP_C,
-                  FLOWERING_HEAT_RULES[heatGroup.crop].thresholdC,
-                );
+              : FLOWERING_HEAT_RULES[heatGroup.crop].thresholdC;
           if (
             heatGroup !== undefined &&
             field.cropStand.stage === 'flowering'
@@ -1698,16 +1891,25 @@ export function createAgronomySystem(
           context.completedClock.day,
           fieldWeatherProfileForField(field),
         );
+        const croppableZoneIds = new Set(
+          croppingAcresZoneIds(field.zones, field),
+        );
+        const advancedZones = new Map(
+          advanceAllZones(
+            field.zones.filter((zone) => croppableZoneIds.has(zone.id)),
+            {
+              day: context.completedClock.day,
+              yearIndex: context.completedClock.yearIndex,
+              phase: context.completedClock.phase,
+              tMinC: localWeather.tMinC,
+              tMaxC: localWeather.tMaxC,
+              gddScale: frost ? 0 : 0.25,
+            },
+          ).map((zone) => [zone.id, zone]),
+        );
         return {
           ...field,
-          zones: advanceAllZones(field.zones, {
-            day: context.completedClock.day,
-            yearIndex: context.completedClock.yearIndex,
-            phase: context.completedClock.phase,
-            tMinC: localWeather.tMinC,
-            tMaxC: localWeather.tMaxC,
-            gddScale: frost ? 0 : 0.25 * croppingFractionForField(field),
-          }),
+          zones: field.zones.map((zone) => advancedZones.get(zone.id) ?? zone),
         };
       });
       // Night is the sole writer of the burst stamp. The cost is posted once
@@ -1747,12 +1949,20 @@ export function createAgronomySystem(
       // Burst-pipe emergency repairs post at Night: one balanced entry per
       // burst field, bounded to one burst per field-year by the notice above.
       const weedCharges = weedCompletionCharges(state, context.completedClock);
-      const { ledger, totalChargeCents } = settleAgronomyCharges({
-        ledger: state.ledger,
-        completedClock: context.completedClock,
-        burstRepairs,
-        weedCharges,
-      });
+      const beforeCharges = state.ledger.postings.length;
+      const { ledger: settledLedger, totalChargeCents } = settleAgronomyCharges(
+        {
+          ledger: state.ledger,
+          completedClock: context.completedClock,
+          burstRepairs,
+          weedCharges,
+        },
+      );
+      const ledger = withWeedOrderTags(
+        settledLedger,
+        beforeCharges,
+        weedCharges.map((charge) => charge.orderId),
+      );
       const wired: FarmState = {
         ...state,
         fields: burstStampedFields,

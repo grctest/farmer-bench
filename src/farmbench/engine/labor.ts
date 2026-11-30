@@ -7,6 +7,7 @@ import {
   FLOWER_STEMS_PER_BUNCH,
   type FlowerCropId,
 } from './flower-contract.ts';
+import { flowerCutPPEStocked } from './labour-compliance.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -190,6 +191,17 @@ export function flowerCutHoursForAcres(cropId: string, acres: number): number {
   return Math.round(Math.min(24, acres * rate) * 100) / 100;
 }
 
+// @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
+export function flowerCutHoursValueFactor(hours: number): number {
+  if (!Number.isFinite(hours) || hours <= 0) return 1;
+  const physicalDay = Math.max(1, MAX_DAILY_WORKED_HOURS);
+  return (
+    Math.round(
+      Math.max(0.5, Math.min(1, physicalDay / (physicalDay + hours))) * 1000,
+    ) / 1000
+  );
+}
+
 export function flowerCutPostingKey(
   cropId: string,
   yearIndex: number,
@@ -231,6 +243,12 @@ export function postFlowerCutLabour(
   );
   if (worker === undefined || !worker.employed) {
     return { state, reason: 'an employed worker is required for a flower cut' };
+  }
+  if (!flowerCutPPEStocked(state)) {
+    return {
+      state,
+      reason: 'cut_gloves PPE is required for a flower cut (buy_ppe)',
+    };
   }
   const hours = flowerCutHoursForAcres(input.cropId, input.acres);
   if (hours <= 0) {

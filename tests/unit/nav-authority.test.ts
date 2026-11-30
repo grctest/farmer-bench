@@ -3,6 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { applyStructureWeatherDamage } from '../../src/farmbench/engine/infrastructure-assets.ts';
 import {
+  applyDeliveryWindowMisses,
+  createMarketSystem,
+  marketRealizedLossObservation,
+} from '../../src/farmbench/engine/market-system.ts';
+import {
   assertNavBreakdownReconciles,
   computeNav,
   environmentalQualityBreakdown,
@@ -144,5 +149,94 @@ describe('NAV single authority', () => {
     expect(exposed.settlement.deferredSaleClawbackCents).toBeGreaterThan(
       posting.settlement.deferredSaleClawbackCents,
     );
+  });
+});
+
+// @lat: [[events-markets#Markets and risks#Markets and prices]]
+describe('market realized losses in NAV', () => {
+  test('a delivery miss lowers NAV once through the cash bucket', async () => {
+    const opening = await openingState();
+    const state = {
+      ...opening,
+      clock: { ...opening.clock, day: 3, phase: 'night' as const },
+      scheduled: [
+        {
+          id: 'NAV-DELIVERY-MISS',
+          dueDay: 1,
+          dueYearIndex: 0,
+          kind: 'delivery' as const,
+          amountCents: null,
+          productId: 'elevator',
+          quantity: 100,
+          unit: 'bu',
+        },
+      ],
+    };
+    const before = computeNav(state);
+    const afterState = applyDeliveryWindowMisses(state, state.clock);
+    const after = computeNav(afterState);
+    expect(marketRealizedLossObservation(afterState).realizedLossCents).toBe(
+      800,
+    );
+    expect(after.cash).toBe(before.cash - 800);
+    expect(after.total).toBe(before.total - 800);
+    assertNavBreakdownReconciles(after);
+  });
+
+  test('night storage and heating shrink lowers NAV by the posted realized loss', async () => {
+    const opening = await openingState();
+    const state: FarmState = {
+      ...opening,
+      clock: {
+        ...opening.clock,
+        yearIndex: 0,
+        day: 200,
+        phase: 'night' as const,
+      },
+      scheduled: [],
+      structures: [
+        ...opening.structures,
+        {
+          id: 'NAV-LOSS-BIN',
+          name: 'Wet bin',
+          capacity: 20_000,
+          capacityUnit: 'bu',
+          condition: 70,
+          resaleValueCents: 800_000,
+        },
+      ],
+      inventory: [
+        {
+          id: 'NAV-DRY',
+          productId: 'corn',
+          quantity: 10_000,
+          unit: 'bu',
+          valueCents: 5_000_000,
+          moisturePct: 15,
+        },
+        {
+          id: 'NAV-HOT',
+          productId: 'corn',
+          quantity: 10_000,
+          unit: 'bu',
+          valueCents: 5_000_000,
+          moisturePct: 22,
+          wetHoldingHours: 30,
+          wetHoldingLimitHours: 24,
+          storageStructureId: 'NAV-LOSS-BIN',
+        },
+      ],
+    };
+    const before = computeNav(state);
+    const afterState = createMarketSystem().run(state, {
+      completedClock: state.clock,
+      seed: 'nav-market-realized-loss',
+    }) as FarmState;
+    const after = computeNav(afterState);
+    const observed = marketRealizedLossObservation(afterState);
+    expect(observed.storageLossCents).toBeGreaterThan(0);
+    expect(observed.heatingLossCents).toBeGreaterThan(0);
+    expect(before.total - after.total).toBe(observed.realizedLossCents);
+    assertNavBreakdownReconciles(after);
   });
 });

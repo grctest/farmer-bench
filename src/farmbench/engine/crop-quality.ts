@@ -20,8 +20,9 @@ import {
   evaluateFlowerQuality,
 } from './flower-quality.ts';
 import { FORAGE_STORAGE } from './forage-constants.ts';
-import { GRADE_DISCOUNTS } from './grade-discounts.ts';
+import { DEFAULT_GRADE_DISCOUNT, GRADE_DISCOUNTS } from './grade-discounts.ts';
 import { harvestGrade } from './harvest.ts';
+import { flowerCoolerSpoilageFactor } from './infrastructure-assets.ts';
 import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { marketCrop } from './markets.ts';
 import type { CropStage, CropStand } from './phenology.ts';
@@ -340,10 +341,14 @@ export function sugarBeetQuality(input: {
   return { sugarContentPct, tarePct, grade, valueFactor };
 }
 
+/** Code published for a root lot whose crop has no catalog holding-hours profile. */
+export const UNPUBLISHED_HOLDING_WINDOW = 'UNPUBLISHED_HOLDING_WINDOW';
+
 /** Root holding window (days) published by the catalog root profile. */
 function rootHoldingDays(cropId: string): {
   days: number;
   unpublished: boolean;
+  code?: string;
 } {
   const profile = grainHandlingCatalog.profiles.find(
     (candidate) =>
@@ -351,7 +356,11 @@ function rootHoldingDays(cropId: string): {
   );
   const hours = profile?.short_term_holding_hours;
   if (hours === null || hours === undefined) {
-    return { days: 14, unpublished: true };
+    return {
+      days: 14,
+      unpublished: true,
+      code: UNPUBLISHED_HOLDING_WINDOW,
+    };
   }
   return {
     days: Math.round(clamp((hours.min + hours.max) / 48, 10, 30)),
@@ -369,6 +378,7 @@ export function rootHoldingWindowStatus(
   readonly elapsedDays: number;
   readonly cropId: string;
   readonly unpublishedWindow: boolean;
+  readonly code?: string;
 } {
   const quality = lot.storageQuality;
   const storedYear = quality?.storedYearIndex ?? clock.yearIndex;
@@ -386,6 +396,9 @@ export function rootHoldingWindowStatus(
     elapsedDays,
     cropId: lot.productId,
     unpublishedWindow: isRoot && holding.unpublished,
+    ...(isRoot && holding.unpublished && holding.code !== undefined
+      ? { code: holding.code }
+      : {}),
   };
 }
 
@@ -399,6 +412,7 @@ export function rootHoldingAlerts(
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool: string;
+  readonly code?: string;
 }[] {
   return lots.flatMap<{
     readonly id: string;
@@ -406,6 +420,7 @@ export function rootHoldingAlerts(
     readonly message: string;
     readonly severity: 'low' | 'medium' | 'high';
     readonly enablingTool: string;
+    readonly code?: string;
   }>((lot) => {
     const status = rootHoldingWindowStatus(lot, clock);
     if (status.unpublishedWindow) {
@@ -413,6 +428,7 @@ export function rootHoldingAlerts(
         {
           id: `root-holding-unpublished:${lot.id}`,
           kind: 'alert' as const,
+          code: UNPUBLISHED_HOLDING_WINDOW,
           message:
             `${lot.productId} lot ${lot.id} has no published short-term holding window; ` +
             `the ${status.windowDays}d fallback is provisional, not a catalog band`,
@@ -565,7 +581,7 @@ export function alfalfaEstablishmentFactor(input: {
 /** Relative productivity of an alfalfa stand as it ages. */
 export function alfalfaStandAgeFactor(standAgeYears: number): number {
   assertFinite(standAgeYears, 'stand age');
-  return clamp(1 - Math.max(0, standAgeYears - 1) * 0.12, 0.65, 1);
+  return clamp(1 - Math.max(0, standAgeYears - 1) * 0.08, 0.65, 1);
 }
 
 /** Forage grade and quality score for an alfalfa cutting. */
@@ -1076,7 +1092,7 @@ export function advanceStoredCropQuality(
               (candidate) => candidate.id === lot.storageStructureId,
             );
       const holdingMode =
-        linkedCooler === undefined || linkedCooler.holdingTempC === undefined
+        linkedCooler === undefined
           ? undefined
           : linkedCooler.condition > STRUCTURE_FAILED_CONDITION_PCT
             ? 'cooler'
@@ -1085,12 +1101,27 @@ export function advanceStoredCropQuality(
         quality: flower,
         days,
         ...(holdingMode === undefined ? {} : { holdingMode }),
-        ...(quality.holdingTempC === undefined
-          ? {}
-          : { holdingTemperatureC: quality.holdingTempC }),
-        ...(quality.holdingRhPct === undefined
-          ? {}
-          : { holdingRhPct: quality.holdingRhPct }),
+        ...(linkedCooler === undefined
+          ? {
+              ...(quality.holdingTempC === undefined
+                ? {}
+                : { holdingTemperatureC: quality.holdingTempC }),
+              ...(quality.holdingRhPct === undefined
+                ? {}
+                : { holdingRhPct: quality.holdingRhPct }),
+            }
+          : {
+              ...(linkedCooler.holdingTempC === undefined
+                ? {}
+                : { holdingTemperatureC: linkedCooler.holdingTempC }),
+              ...(linkedCooler.holdingRhPct === undefined
+                ? {}
+                : { holdingRhPct: linkedCooler.holdingRhPct }),
+            }),
+        spoilageFactor:
+          linkedCooler === undefined
+            ? 1
+            : flowerCoolerSpoilageFactor(linkedCooler),
       });
       const unchanged =
         decayed.grade === flower.grade &&
@@ -1792,6 +1823,8 @@ export function isOilseedWeightLot(lot: {
 export interface GrainTestWeightBand {
   readonly testWeightLbPerBu: number;
   readonly minTestWeightLbPerBu: number;
+  /** Catalog band max used as the US No. 1 floor for light-weight crops. */
+  readonly topGradeFloorLbPerBu: number;
 }
 
 /**
@@ -1845,6 +1878,58 @@ export function publishedTestWeightBandForCrop(cropId: string):
   return { min: band.min, max: band.max };
 }
 
+export interface SettlementGradeCap {
+  readonly grade: string;
+  readonly mycotoxinRisk: number;
+  readonly suspect: boolean;
+}
+
+// @lat: [[environmental-sales-remediation#Engine-authoritative settlement]]
+export function settlementGradeCapForLot(
+  lot: {
+    readonly productId: string;
+    readonly grade?: string | null;
+    readonly donRiskPct?: number | null;
+    readonly moisturePct?: number | null;
+    readonly wetHoldingHours?: number;
+    readonly unit?: string;
+  },
+  profileAwareRiskIndex: number,
+  sampleGradeThreshold: number,
+): SettlementGradeCap {
+  const persistedGrade =
+    typeof lot.grade === 'string' && lot.grade.length > 0
+      ? lot.grade
+      : 'US No. 1';
+  const mycotoxinRisk = donAdjustedMycotoxinRisk(
+    profileAwareRiskIndex,
+    lot.donRiskPct ?? undefined,
+  );
+  const band = publishedTestWeightBandForCrop(lot.productId);
+  const bushelLot = lot.unit === undefined || lot.unit === 'bu';
+  const failClosed =
+    bushelLot &&
+    typeof lot.moisturePct !== 'number' &&
+    ((lot.wetHoldingHours ?? 0) > 0 || (lot.donRiskPct ?? 0) > 0);
+  const suspect = band !== undefined && mycotoxinRisk >= sampleGradeThreshold;
+  const capped = suspect || failClosed;
+  const persistedDiscount =
+    GRADE_DISCOUNTS[persistedGrade] ?? DEFAULT_GRADE_DISCOUNT;
+  const sampleDiscount = GRADE_DISCOUNTS['sample'] ?? DEFAULT_GRADE_DISCOUNT;
+  return {
+    grade:
+      capped && sampleDiscount > persistedDiscount ? 'sample' : persistedGrade,
+    mycotoxinRisk: Math.round(mycotoxinRisk),
+    suspect: capped,
+  };
+}
+
+/** US No. 1 test-weight floor for a crop: its catalog band max, capped at the legacy 58. */
+export function topGradeFloorForCrop(cropId: string): number {
+  const band = publishedTestWeightBandForCrop(cropId);
+  return band === undefined ? 58 : Math.min(58, band.max);
+}
+
 export function harvestGradeForCrop(input: {
   readonly cropId: string;
   readonly moisturePct: number;
@@ -1852,21 +1937,12 @@ export function harvestGradeForCrop(input: {
   readonly gradeCeilingPct: number;
   readonly minTestWeightLbPerBu: number;
 }): string {
-  const band = publishedTestWeightBandForCrop(input.cropId);
-  if (band === undefined || band.max >= 58) {
-    return harvestGrade(
-      input.moisturePct,
-      input.testWeightLbPerBu,
-      input.gradeCeilingPct,
-      input.minTestWeightLbPerBu,
-    );
-  }
-  const scale = 58 / band.max;
   return harvestGrade(
     input.moisturePct,
-    Math.round(input.testWeightLbPerBu * scale * 10) / 10,
+    input.testWeightLbPerBu,
     input.gradeCeilingPct,
-    Math.round(input.minTestWeightLbPerBu * scale * 10) / 10,
+    input.minTestWeightLbPerBu,
+    topGradeFloorForCrop(input.cropId),
   );
 }
 
@@ -1898,6 +1974,7 @@ export function grainTestWeightBand(
             10,
         ) / 10,
       minTestWeightLbPerBu: published.min,
+      topGradeFloorLbPerBu: topGradeFloorForCrop(cropId),
     };
   }
   const base =
@@ -1912,11 +1989,13 @@ export function grainTestWeightBand(
     return {
       testWeightLbPerBu: published.max,
       minTestWeightLbPerBu: published.min,
+      topGradeFloorLbPerBu: topGradeFloorForCrop(cropId),
     };
   }
   return {
     testWeightLbPerBu: derived,
     minTestWeightLbPerBu: Math.max(0, Math.round((base - 2) * 10) / 10),
+    topGradeFloorLbPerBu: topGradeFloorForCrop(cropId),
   };
 }
 

@@ -10,6 +10,7 @@ import {
 import {
   activeSensors,
   createInstalledSensor,
+  duplicateActiveSensor,
   SENSOR_CATALOG,
   sensorDefinition,
   sensorNoiseMultiplier,
@@ -25,6 +26,7 @@ import {
   adviceSubscriptionMultiplier,
   createActiveSubscription,
   hasActiveSubscription,
+  pruneExpiredSubscriptions,
   SUBSCRIPTION_CATALOG,
   scoutingSubscriptionMultiplier,
   subscriptionDefinition,
@@ -311,6 +313,22 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           }
         }
         const info = readInfo(state);
+        const current = infoDate(state.clock.yearIndex, state.clock.day);
+        const fieldScope = fieldId.length === 0 ? null : fieldId;
+        if (
+          duplicateActiveSensor(
+            info.sensors,
+            sensor.id,
+            fieldScope,
+            current,
+          ) !== undefined
+        ) {
+          return {
+            state,
+            code: 'DUPLICATE_SENSOR',
+            data: { sensorId: sensor.id, fieldId: fieldScope },
+          };
+        }
         if ((info.sensors ?? []).length + quantity > MAX_SENSORS) {
           return {
             state,
@@ -448,6 +466,10 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
         }
         const info = readInfo(state);
         const current = infoDate(state.clock.yearIndex, state.clock.day);
+        const retained = pruneExpiredSubscriptions(
+          info.subscriptionRecords,
+          current,
+        );
         if (
           hasActiveSubscription(
             info.subscriptionRecords,
@@ -461,7 +483,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             data: { subscriptionId },
           };
         }
-        if ((info.subscriptionRecords ?? []).length + 1 > MAX_SUBSCRIPTIONS) {
+        if (retained.length + 1 > MAX_SUBSCRIPTIONS) {
           return {
             state,
             code: 'LIMIT_REACHED',
@@ -491,10 +513,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           offer.costCents,
           `Information subscription: ${offer.id}`,
         );
-        const subscriptionRecords = [
-          ...(info.subscriptionRecords ?? []),
-          subscription,
-        ];
+        const subscriptionRecords = [...retained, subscription];
         return {
           state: withInfo(addOwnerHours(paid, offer.setupOwnerHours), {
             ...info,

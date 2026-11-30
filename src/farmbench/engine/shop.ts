@@ -33,6 +33,7 @@ export type ShopPartId = keyof typeof SHOP_PARTS;
 export const MAX_PARTS_LINES = 12;
 export const MAX_REPAIR_JOBS = 12;
 export const DEFAULT_SHOP_BAY_HOURS = 16;
+export const MAX_SHOP_BAY_HOURS = 64;
 
 /** One on-hand or inbound parts line. */
 export interface PartsLine {
@@ -83,19 +84,44 @@ export type ShopResult =
 
 /** Returns the shop seam, or an empty shape for reads. */
 export function shopFor(state: FarmState): ShopState {
-  return (
-    state.extendedSystems?.shop ?? {
+  const shop = state.extendedSystems?.shop;
+  if (shop === undefined) {
+    return {
       parts: [],
       jobs: [],
       bayHours: DEFAULT_SHOP_BAY_HOURS,
-    }
-  );
+    };
+  }
+  return {
+    ...shop,
+    bayHours: Math.max(0, Math.min(MAX_SHOP_BAY_HOURS, shop.bayHours)),
+  };
 }
 
 function withShop(state: FarmState, shop: ShopState): FarmState {
   return {
     ...state,
     extendedSystems: { ...state.extendedSystems, shop },
+  };
+}
+
+// @lat: [[machinery-labor#Shop, parts and preventive maintenance]]
+export function upgradeShopBayHours(
+  state: FarmState,
+  requestedHours: number,
+): ShopResult {
+  if (!Number.isSafeInteger(requestedHours) || requestedHours <= 0) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  const shop = shopFor(state);
+  const next = shop.bayHours + requestedHours;
+  if (!Number.isSafeInteger(next) || next > MAX_SHOP_BAY_HOURS) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  return {
+    ok: true,
+    state: withShop(state, { ...shop, bayHours: next }),
+    data: { id: 'shop-bay-hours', costCents: 0 },
   };
 }
 

@@ -5,7 +5,16 @@ import { loadChainsCatalog } from '../../../src/farmbench/catalog/chains.ts';
 import { loadEventsCatalog } from '../../../src/farmbench/catalog/events.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import type { EventsCatalog } from '../../../src/farmbench/catalog/schemas.ts';
-import { createEventSystem } from '../../../src/farmbench/engine/events.ts';
+import { DEFAULT_ENABLED_EXTREME_PACK } from '../../../src/farmbench/engine/calibrated-weather.ts';
+import {
+  armedEventIds,
+  armSeededEvent,
+  createEventSystem,
+  HEAT_DOME_TRIGGER_TEMP_C,
+  heatDomeArmedForYear,
+  rollEvents,
+  seededEventStartDay,
+} from '../../../src/farmbench/engine/events.ts';
 import {
   eventMagnitude,
   eventStage,
@@ -22,6 +31,7 @@ import {
   walkChain,
 } from '../../../src/farmbench/engine/lifecycle-chains.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { weatherForRunDay } from '../../../src/farmbench/engine/weather.ts';
 import {
   createSession,
   invokeTool,
@@ -338,6 +348,103 @@ describe('event ledger effects', () => {
     expect(next.finance.cashCents).toBeLessThan(state.finance.cashCents);
     expect(next.structures.some((structure) => structure.condition < 100)).toBe(
       true,
+    );
+  });
+});
+
+// @lat: [[events-markets#Markets and risks#Events]]
+describe('reachable dome and public event arming', () => {
+  test('zero-probability events arm deterministically through a seeded scenario', () => {
+    const harnessOnly: EventsCatalog['events'][number] = {
+      id: 'harness_only',
+      name: 'Harness-only stress',
+      trigger: 'test',
+      annual_probability: 0,
+      duration_ticks: 4,
+      severity: 'medium',
+      affected_systems: ['agronomy'],
+    };
+    expect(
+      rollEvents('harness-seed', 100, 'night', 0).some(
+        (event) => event.id === 'harness_only',
+      ),
+    ).toBe(false);
+    const initial = buildStartingState(catalog);
+    const armed = armSeededEvent(initial, harnessOnly, 'harness-seed');
+    const repeated = armSeededEvent(initial, harnessOnly, 'harness-seed');
+    expect(armedEventIds(armed)).toContain('harness_only');
+    expect(armed.events).toEqual(repeated.events);
+    expect(armed.notices.some((notice) => notice.code === 'EVENT_ARMED')).toBe(
+      true,
+    );
+    const armedEvent = armed.events.find(
+      (event) => event.eventId === 'harness_only',
+    );
+    expect(armedEvent?.day).toBe(
+      seededEventStartDay(
+        'harness-seed',
+        harnessOnly.id,
+        initial.clock.yearIndex,
+        initial.clock.day,
+      ),
+    );
+    expect(armedEvent?.day).toBeGreaterThan(initial.clock.day);
+    expect(armedEvent?.expiresAtTick).toBeGreaterThan(
+      armedEvent?.startTick ?? 0,
+    );
+  });
+
+  test('a seeded hot night fires a dome and a cool control year does not', () => {
+    const domeOnly: EventsCatalog = {
+      ...catalog.events,
+      events: catalog.events.events.filter((event) => event.id === 'heat_dome'),
+    };
+    const system = createEventSystem(domeOnly);
+    let hotDay = 0;
+    for (let day = 1; day <= 365; day += 1) {
+      const tMaxC = weatherForRunDay({ seed: '3', yearIndex: 0, day }).tMaxC;
+      if (tMaxC >= HEAT_DOME_TRIGGER_TEMP_C) {
+        hotDay = day;
+        break;
+      }
+    }
+    expect(hotDay).toBeGreaterThan(0);
+    expect(heatDomeArmedForYear('3', 0, DEFAULT_ENABLED_EXTREME_PACK)).toBe(
+      true,
+    );
+    const initial = buildStartingState(catalog);
+    const night = {
+      ...initial.clock,
+      yearIndex: 0,
+      day: hotDay,
+      phase: 'night' as const,
+      ticks: (hotDay - 1) * 4 + 3,
+    };
+    const state = { ...initial, clock: night };
+    const fired = system.run(state, { completedClock: night, seed: '3' });
+    expect(
+      fired.events.some(
+        (event) =>
+          event.eventId === 'heat_dome' && event.startTick === night.ticks,
+      ),
+    ).toBe(true);
+    const repeated = system.run(state, { completedClock: night, seed: '3' });
+    expect(repeated.events).toEqual(fired.events);
+
+    const coolDay = 200;
+    const coolNight = {
+      ...initial.clock,
+      yearIndex: 0,
+      day: coolDay,
+      phase: 'night' as const,
+      ticks: (coolDay - 1) * 4 + 3,
+    };
+    const cool = system.run(
+      { ...initial, clock: coolNight },
+      { completedClock: coolNight, seed: '187' },
+    );
+    expect(cool.events.some((event) => event.eventId === 'heat_dome')).toBe(
+      false,
     );
   });
 });

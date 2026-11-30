@@ -9,6 +9,7 @@ import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
 import type { CropCatalog } from '../catalog/schemas.ts';
 import { seedPopulationForCrop } from '../catalog/seed-populations.ts';
 import { janDayOfYearFromRunDay } from '../core/calendar.ts';
+import { uniqueNoticeId } from '../core/ids.ts';
 import {} from './agronomy-field-weather.ts';
 import {} from './application-constraints.ts';
 import {} from './calibrated-weather.ts';
@@ -50,19 +51,22 @@ import {
   flowerBunchesToPounds,
   isFlowerCropId,
 } from './flower-contract.ts';
-import {
-  isFlowerGrade,
-  NO_COOLER_RH_PCT,
-  NO_COOLER_TEMPERATURE_C,
-} from './flower-quality.ts';
+import { isFlowerGrade } from './flower-quality.ts';
 import { harvestToInventory } from './harvest.ts';
 import {
   calibratedFieldDrydownRate,
   estimateCalibratedHarvestMoisturePct,
   estimateHayHarvestMoisturePct,
 } from './harvest-moisture.ts';
-import { flowerCoolingGate } from './infrastructure-assets.ts';
-import { postFlowerCutLabour } from './labor.ts';
+import {
+  COOLING_REQUIRED_CODE,
+  flowerCoolingGate,
+} from './infrastructure-assets.ts';
+import {
+  flowerCutHoursForAcres,
+  flowerCutHoursValueFactor,
+  postFlowerCutLabour,
+} from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dayOrdinal } from './machinery.ts';
 import {
@@ -124,7 +128,6 @@ import {
   applyWinteriseCompletion,
 } from './water-rights.ts';
 import { weatherForRunDay } from './weather.ts';
-import { workerSkillFactor } from './workforce.ts';
 import {
   biologicalYield,
   establishmentBonusPct,
@@ -804,8 +807,12 @@ function applyPlantCompletion(
           ),
         );
   const emergencePenalty = unevenEmergencePenaltyPct(seedErrorPct);
+  const transplantHealthFactor = Math.max(
+    0,
+    Math.min(1, (field.transplantHealthPct ?? 100) / 100),
+  );
   const planterPopulationFactor =
-    effectData.populationFactor * (1 - seedErrorPct);
+    effectData.populationFactor * (1 - seedErrorPct) * transplantHealthFactor;
   const seedQuality = Math.max(
     0,
     Math.min(
@@ -1293,20 +1300,46 @@ export function applyFlowerHarvestCompletion(
   });
   const storageQuality = quality.quality;
   const cooling = flowerCoolingGate(state);
+  if (!cooling.ok) {
+    return {
+      ...state,
+      workOrders: state.workOrders.map((candidate) =>
+        candidate.id === order.id
+          ? {
+              ...candidate,
+              status: 'queued' as const,
+              machineId: null,
+              operatorId: null,
+              pausedReason: COOLING_REQUIRED_CODE,
+              pausedDay: completedClock.day,
+              pausedYearIndex: completedClock.yearIndex,
+            }
+          : candidate,
+      ),
+      notices: [
+        ...state.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-${COOLING_REQUIRED_CODE}-${order.id}-${completedClock.yearIndex}-${completedClock.day}`,
+            state.notices,
+          ),
+          day: completedClock.day,
+          yearIndex: completedClock.yearIndex,
+          phase: completedClock.phase,
+          code: COOLING_REQUIRED_CODE,
+          message: `Harvest ${order.id} on ${field.id} needs a serviceable flower cooler; ${cooling.data.reason}; order queued with the stand intact`,
+          enablingTool: 'hold_flowers',
+        },
+      ],
+    };
+  }
   const heldStorageQuality =
     storageQuality === undefined
       ? undefined
       : {
           ...storageQuality,
-          ...(cooling.ok
-            ? {
-                holdingTempC: cooling.holdingTempC,
-                holdingRhPct: cooling.holdingRhPct,
-              }
-            : {
-                holdingTempC: NO_COOLER_TEMPERATURE_C,
-                holdingRhPct: NO_COOLER_RH_PCT,
-              }),
+          holdingTempC: cooling.holdingTempC,
+          holdingRhPct: cooling.holdingRhPct,
         };
   if (
     quality.moisturePct !== null ||
@@ -1339,11 +1372,23 @@ export function applyFlowerHarvestCompletion(
   });
   const residueKgHa = residueKgHaForHarvest(crop.id, harvestedPounds, 'lb');
   const carriedResidueKgHa = (field.residueKgHa ?? 0) * 0.2 + residueKgHa;
-  const skillFactor = workerSkillFactor(state, order.operatorId);
+  const cutsThisYear = cutting.cutsThisYear + 1;
+  const finalCut = cutsThisYear >= cutting.expectedCutsPerYear;
+  const cutLabour = postFlowerCutLabour(state, {
+    cropId: crop.id,
+    yearIndex: completedClock.yearIndex,
+    cut: cutsThisYear,
+    acres: field.acres,
+    workerId: order.operatorId ?? '',
+  });
+  const bookedHours =
+    cutLabour.posting?.hours ?? flowerCutHoursForAcres(crop.id, field.acres);
+  const bookedHoursFactor = flowerCutHoursValueFactor(bookedHours);
+  // @lat: [[crops#Crops and soil#Crop development]]
   const valueCentsPerUnit = Math.max(
     0,
     Math.round(
-      crop.base_price.amount_cents * quality.valueFactor * skillFactor,
+      crop.base_price.amount_cents * quality.valueFactor * bookedHoursFactor,
     ),
   );
   const baseLot = harvestToInventory({
@@ -1368,8 +1413,6 @@ export function applyFlowerHarvestCompletion(
       qualityHistory: stand.qualityHistory,
     },
   });
-  const cutsThisYear = cutting.cutsThisYear + 1;
-  const finalCut = cutsThisYear >= cutting.expectedCutsPerYear;
   const fields = [...state.fields];
   if (finalCut) {
     const { cropStand: _removed, ...cleared } = field;
@@ -1413,16 +1456,9 @@ export function applyFlowerHarvestCompletion(
           1,
           Math.round(
             (labourRequirement.costCentsPerAcre * field.acres) /
-              Math.max(0.5, skillFactor),
+              Math.max(0.5, bookedHoursFactor),
           ),
         );
-  const cutLabour = postFlowerCutLabour(state, {
-    cropId: crop.id,
-    yearIndex: completedClock.yearIndex,
-    cut: cutsThisYear,
-    acres: field.acres,
-    workerId: order.operatorId ?? '',
-  });
   const workerPosted = cutLabour.posting !== undefined;
   const ledger = workerPosted
     ? cutLabour.state.ledger

@@ -23,7 +23,11 @@ import {
   terminateZoneCover,
   type ZoneWithCrop,
 } from './crop-zones.ts';
-import { mergePriorCropHistoriesToField } from './field-history.ts';
+import {
+  mergePriorCropHistoriesToField,
+  withFieldZoneHistories,
+  type ZoneHistoryContribution,
+} from './field-history.ts';
 import { flowerBunchesToPounds, isFlowerCropId } from './flower-contract.ts';
 import { type PenSpreadPlan, penManureZoneSpread } from './grazing.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
@@ -154,6 +158,21 @@ function writeZones(
                 }
               : {}),
           }
+        : field,
+    ),
+  };
+}
+
+function mirrorHarvestZoneHistories(
+  state: FarmState,
+  fieldId: string,
+  contributions: readonly ZoneHistoryContribution[],
+): FarmState {
+  return {
+    ...state,
+    fields: state.fields.map((field) =>
+      field.id === fieldId
+        ? withFieldZoneHistories(field, contributions)
         : field,
     ),
   };
@@ -372,7 +391,11 @@ export function applyZoneDECommit(
         return state;
       }
       try {
-        const { zones: harvested, lot } = harvestZone(zones, {
+        const {
+          zones: harvested,
+          lot,
+          zoneHistoryContributions,
+        } = harvestZone(zones, {
           fieldId: field.id,
           zoneId,
           day: completedClock.day,
@@ -386,6 +409,11 @@ export function applyZoneDECommit(
               }),
         });
         next = writeZones(next, field.id, harvested);
+        next = mirrorHarvestZoneHistories(
+          next,
+          field.id,
+          zoneHistoryContributions,
+        );
         const harvestedZone = zones.find((zoneRow) => zoneRow.id === zoneId);
         const zoneAcres = harvestedZone?.acres ?? 1;
         const lotUnit = (lot as { readonly unit?: string }).unit ?? 'bu';

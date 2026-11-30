@@ -8,6 +8,7 @@ import {
   SHOP_PARTS,
   shopAlerts,
   shopFor,
+  upgradeShopBayHours,
 } from '../../engine/shop.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -28,7 +29,7 @@ export const shopToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_shop',
       phase: 'M/A/E',
       description:
-        'Farm shop: list maintenance due, buy parts with lead time, open a parts-and-bay-gated repair job, complete it after downtime, or read shop status.',
+        'Farm shop: list maintenance due, buy parts with lead time, open a parts-and-bay-gated repair job, complete it after downtime, upgrade bounded bay capacity, or read shop status.',
       invoke: (state: FarmState, args: unknown): ToolInvocationResult => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
@@ -97,6 +98,17 @@ export const shopToolEntries: readonly OrderedToolDefinition[] = [
                   data: { id: jobId },
                 }
               : { state: result.state, code: result.code, data: { jobId } };
+          }
+          case 'upgrade': {
+            const hours = numberArg(input, 'hours', 0);
+            const result = upgradeShopBayHours(state, hours);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK' as const,
+                  data: { bayHours: shopFor(result.state).bayHours },
+                }
+              : { state, code: result.code, data: { hours } };
           }
           case 'status': {
             return {

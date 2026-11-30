@@ -10,6 +10,7 @@
  * the existing foundation seams (feedLot, waterQuality, brooderTempC,
  * creepZoneWarmed, predatorProofed).
  */
+import { normalizeLivestockSpeciesId } from './calibrated-livestock.ts';
 import {
   publishedCoverDays,
   reserveQualityReport,
@@ -126,6 +127,21 @@ export function broilerPhaseForAge(
   return 'finisher';
 }
 
+export function broilerPhaseReadout(ageDays: number): {
+  readonly currentPhase: 'starter' | 'grower' | 'finisher';
+  readonly daysToNextPhase: number | null;
+} {
+  const safe = Number.isFinite(ageDays) ? Math.max(0, ageDays) : 0;
+  const current = BROILER_PHASES.find((entry) => safe <= entry.untilDay);
+  if (current === undefined || current.phase === 'finisher') {
+    return { currentPhase: 'finisher', daysToNextPhase: null };
+  }
+  return {
+    currentPhase: current.phase,
+    daysToNextPhase: Math.max(0, Math.round(current.untilDay - safe)),
+  };
+}
+
 export function cattlePhaseForAgeDays(
   ageDays: number,
 ): 'starter' | 'grower' | 'finisher' {
@@ -238,7 +254,17 @@ export function evaluateRation(
   }
   if (speciesId === 'dairy_cow') {
     // A persisted mix composition is authoritative over the bare lot label:
-    // only a wagon mix that actually carried all four lines is complete.
+    // a label-only TMR is a 0.75 substitute until its components are recorded.
+    if (fed.has('tmr-ration') && mixedComponents === undefined) {
+      return {
+        completeness: 0,
+        missing: [...TMR_COMPONENTS],
+        complete: false,
+        substituteOnly: true,
+        outputMultiplier: 0.75,
+        code: 'RATION_INCOMPLETE',
+      };
+    }
     const effective =
       fed.has('tmr-ration') && mixedComponents !== undefined
         ? new Set(mixedComponents.filter(isRationProduct))
@@ -303,6 +329,58 @@ export interface FeedHazardAssessment {
   readonly note: string;
 }
 
+/** Catalog-backed composition and species scope for a feed SKU. */
+export interface FeedCompositionProfile {
+  readonly productId: RationProduct;
+  readonly copperMgPerKg: number;
+  readonly speciesScope: readonly string[];
+  readonly hazard?: {
+    readonly code: FeedHazardCode;
+    readonly healthPenalty: number;
+    readonly valueFactor: number;
+    readonly note: string;
+  };
+}
+
+// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
+export const FEED_COMPOSITION_CATALOG: Readonly<
+  Record<string, FeedCompositionProfile>
+> = {
+  'mineral-mix': {
+    productId: 'mineral-mix',
+    copperMgPerKg: 160,
+    speciesScope: ['beef_cow_calf', 'feedlot', 'dairy_cow'],
+    hazard: {
+      code: 'COPPER_TOXICITY',
+      healthPenalty: 12,
+      valueFactor: 0.5,
+      note: 'cattle mineral fed to sheep: copper toxicity',
+    },
+  },
+  'sheep-mineral': {
+    productId: 'sheep-mineral',
+    copperMgPerKg: 0,
+    speciesScope: ['sheep'],
+  },
+};
+
+export function feedHazardFromCatalog(
+  productId: string,
+  speciesId: string,
+): FeedHazardAssessment | null {
+  const profile = FEED_COMPOSITION_CATALOG[productId];
+  if (profile === undefined || profile.hazard === undefined) return null;
+  const species = normalizeLivestockSpeciesId(speciesId);
+  if (
+    species !== 'sheep' ||
+    profile.speciesScope.includes(species) ||
+    !(profile.copperMgPerKg > 0)
+  ) {
+    return null;
+  }
+  return { ...profile.hazard };
+}
+
 /**
  * Assesses one feed lot before it lands in the bin. Moldy/sweepings-grade
  * feed carries mycotoxins (dumped-milk/abortion risk via the health hit);
@@ -333,6 +411,8 @@ export function assessFeedHazard(input: {
       note: 'suspect feed fed at a discount: heating or sweepings grade',
     };
   }
+  const catalogHazard = feedHazardFromCatalog(input.productId, input.speciesId);
+  if (catalogHazard !== null) return catalogHazard;
   const ration = SPECIES_RATIONS[input.speciesId];
   if (ration?.forbidden?.includes(input.productId as RationProduct) === true) {
     return {
@@ -760,15 +840,65 @@ export function priceByproductAgainstRation(input: {
   };
 }
 
-/**
- * Heat fertility factor: heat stress cuts conception on a curve (1 at or
- * below 27 C, sliding to 0.5 at 38 C) before mortality moves. Intake and
- * standing heat go first; dead stock comes much later.
- */
+// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
+export const HEAT_BANDS = {
+  intakeOnsetC: 32,
+  intakeFloorC: 38,
+  healthOnsetC: 32,
+  mortalityOnsetC: 35,
+  humidityOnsetPct: 55,
+  fertilityOnsetC: 27,
+  fertilityFloorC: 38,
+  heatDangerThi: 80,
+} as const;
+
+export const HEAT_INTAKE_FLOOR = 0.7;
+
+export const HEAT_FERTILITY_FLOOR = 0.5;
+
+export const HEAT_HUMIDITY_ONSET_PCT = HEAT_BANDS.humidityOnsetPct;
+
+export const HEAT_HUMIDITY_ELEVATED_PCT = 70;
+
+export const HEAT_HUMIDITY_SEVERE_PCT = 80;
+
+export const DEFAULT_HEAT_RECOVERY_SHARE = 0.4;
+
+export const THERMAL_MITIGATION_FACTOR = 0.75;
+
+export const CERTIFIED_ERGONOMIC_MITIGATION = THERMAL_MITIGATION_FACTOR;
+
+export const THERMAL_LOAD_MULTIPLIER_MAX = 1.25;
+
+export function heatRecoveryShareFor(speciesId: string): number {
+  return SPECIES_HEAT_RECOVERY_SHARE[speciesId] ?? DEFAULT_HEAT_RECOVERY_SHARE;
+}
+
+export function thermalLoadMultiplier(thermalFactor: number): number {
+  const safe =
+    Number.isFinite(thermalFactor) && thermalFactor > 0 ? thermalFactor : 1;
+  return Math.max(
+    THERMAL_MITIGATION_FACTOR,
+    Math.min(THERMAL_LOAD_MULTIPLIER_MAX, 1 / safe),
+  );
+}
+
+export function certifiedMitigationFactor(certified: boolean): number {
+  return certified ? CERTIFIED_ERGONOMIC_MITIGATION : 1;
+}
+
 export function heatFertilityFactor(tMaxC: number): number {
-  if (!Number.isFinite(tMaxC) || tMaxC <= 27) return 1;
-  if (tMaxC >= 38) return 0.5;
-  return Math.round((1 - ((tMaxC - 27) / 11) * 0.5) * 1000) / 1000;
+  if (!Number.isFinite(tMaxC) || tMaxC <= HEAT_BANDS.fertilityOnsetC) return 1;
+  if (tMaxC >= HEAT_BANDS.fertilityFloorC) return HEAT_FERTILITY_FLOOR;
+  const span = HEAT_BANDS.fertilityFloorC - HEAT_BANDS.fertilityOnsetC;
+  return (
+    Math.round(
+      (1 -
+        ((tMaxC - HEAT_BANDS.fertilityOnsetC) / span) *
+          (1 - HEAT_FERTILITY_FLOOR)) *
+        1000,
+    ) / 1000
+  );
 }
 
 /** Persisted thermal-lever inputs that modify heat-driven feed intake. */
@@ -809,22 +939,28 @@ export function heatIntakeFactor(
         }
       : inputOrTMaxC;
   const tMaxC = input.tMaxC;
-  if (!Number.isFinite(tMaxC) || tMaxC < 32) return 1;
+  if (!Number.isFinite(tMaxC) || tMaxC < HEAT_BANDS.intakeOnsetC) return 1;
+  const intakeSpan = HEAT_BANDS.intakeFloorC - HEAT_BANDS.intakeOnsetC;
   let factor =
-    tMaxC >= 38
-      ? 0.7
-      : Math.round((1 - ((tMaxC - 32) / 6) * 0.3) * 1000) / 1000;
+    tMaxC >= HEAT_BANDS.intakeFloorC
+      ? HEAT_INTAKE_FLOOR
+      : Math.round(
+          (1 -
+            ((tMaxC - HEAT_BANDS.intakeOnsetC) / intakeSpan) *
+              (1 - HEAT_INTAKE_FLOOR)) *
+            1000,
+        ) / 1000;
   const humidity = input.relativeHumidityPct;
   // Published provisional humidity bands: humid heat compounds the appetite
   // loss, dry heat does not. Floor keeps a usable intake floor at the extreme.
   const uplift =
     humidity === undefined || !Number.isFinite(humidity)
       ? 0
-      : humidity >= 80
+      : humidity >= HEAT_HUMIDITY_SEVERE_PCT
         ? 0.25
-        : humidity >= 70
+        : humidity >= HEAT_HUMIDITY_ELEVATED_PCT
           ? 0.15
-          : humidity >= 55
+          : humidity >= HEAT_HUMIDITY_ONSET_PCT
             ? 0.05
             : 0;
   if (uplift > 0) {
@@ -901,7 +1037,7 @@ export function heatFactorForHerd(input: HerdHeatInput): HerdHeatFactor {
   if (!relief.applied && !shorn) {
     return { baseline, levered, factor: levered, reliefNote: null };
   }
-  const share = SPECIES_HEAT_RECOVERY_SHARE[input.speciesId] ?? 0.4;
+  const share = heatRecoveryShareFor(input.speciesId);
   const factor = Math.round((1 - (1 - levered) * (1 - share)) * 1000) / 1000;
   return {
     baseline,
@@ -941,7 +1077,8 @@ export function mitigateThermalLoad(input: {
       note: null,
     };
   }
-  const heatLeg = input.tMaxC >= 32 ? input.thermalHealthPenalty : 0;
+  const heatLeg =
+    input.tMaxC >= HEAT_BANDS.healthOnsetC ? input.thermalHealthPenalty : 0;
   const coldLeg = input.thermalHealthPenalty - heatLeg;
   const thermalHealthPenalty =
     Math.round(
@@ -982,22 +1119,27 @@ export function thermalBandsForDay(
   const wx = dailyWx();
   let thermalMortality = 0;
   let thermalHealthPenalty = 0;
-  if (wx.tMaxC >= 35) {
+  if (wx.tMaxC >= HEAT_BANDS.mortalityOnsetC) {
     thermalMortality += 0.02 / 365;
     thermalHealthPenalty += 1;
-  } else if (wx.tMaxC >= 32) {
+  } else if (wx.tMaxC >= HEAT_BANDS.healthOnsetC) {
     thermalHealthPenalty += 0.5;
   }
   // Humid heat adds a bounded health load on the same day band as the intake
   // loss; a dry or humidity-free day keeps the published dry-bulb bands.
   if (
-    wx.tMaxC >= 32 &&
+    wx.tMaxC >= HEAT_BANDS.healthOnsetC &&
     wx.relativeHumidityPct !== undefined &&
     Number.isFinite(wx.relativeHumidityPct) &&
-    wx.relativeHumidityPct >= 55
+    wx.relativeHumidityPct >= HEAT_HUMIDITY_ONSET_PCT
   ) {
     const rh = wx.relativeHumidityPct;
-    thermalHealthPenalty += rh >= 80 ? 1 : rh >= 70 ? 0.6 : 0.2;
+    thermalHealthPenalty +=
+      rh >= HEAT_HUMIDITY_SEVERE_PCT
+        ? 1
+        : rh >= HEAT_HUMIDITY_ELEVATED_PCT
+          ? 0.6
+          : 0.2;
   }
   if (wx.tMinC <= -20) {
     thermalMortality += 0.03 / 365;

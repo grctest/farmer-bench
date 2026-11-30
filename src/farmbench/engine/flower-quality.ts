@@ -139,6 +139,7 @@ export interface FlowerNightInput {
   readonly holdingTemperatureC?: number | null;
   readonly holdingRhPct?: number | null;
   readonly holdingMode?: 'cooler' | 'no_cooler';
+  readonly spoilageFactor?: number;
 }
 
 export const NO_COOLER_TEMPERATURE_C = 24;
@@ -169,7 +170,10 @@ export function advanceFlowerQuality(
   const temperaturePenalty = clamp((temperature - 4) * 0.18, 0, 3);
   const humidityPenalty =
     humidity < 80 ? clamp((80 - humidity) * 0.03, 0, 2) : 0;
-  const decayPerDay = 1 + temperaturePenalty + humidityPenalty;
+  const spoilage = Number.isFinite(input.spoilageFactor)
+    ? Math.max(1, Math.min(2, input.spoilageFactor ?? 1))
+    : 1;
+  const decayPerDay = (1 + temperaturePenalty + humidityPenalty) * spoilage;
   const remaining = Math.max(
     0,
     input.quality.remainingVaseLifeDays - input.days * decayPerDay,

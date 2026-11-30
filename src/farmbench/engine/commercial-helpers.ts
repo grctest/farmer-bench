@@ -24,7 +24,7 @@ export function contractorRate(
   const rate = baseCents * (1 + 1.5 * booked ** 2);
   return Math.min(
     baseCents * CONTRACTOR_RATE_CEILING_MULTIPLE,
-    Math.round(rate),
+    Math.ceil(rate / 10) * 10,
   );
 }
 

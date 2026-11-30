@@ -20,6 +20,7 @@ import {
   apiaryBloomActive,
   apiaryPlacementFactor,
   COLONY_WATER_DEFAULT_L,
+  colonyWaterHaulCostCents,
   derivedApiaryBuyerStanding,
   hiveMoveStress,
   isApiaryPlacement,
@@ -28,6 +29,11 @@ import {
   winterFeedRationKg,
 } from '../../engine/bees.ts';
 import { calibratedVarroaTreatmentCentsPerHive } from '../../engine/calibrated-livestock.ts';
+import {
+  BEE_CHORE_HOURS,
+  type BeeChore,
+  beeChoreWorkerAvailable,
+} from '../../engine/labor-system.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   beeFeedTicksRemaining,
@@ -40,6 +46,7 @@ import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   numberArg,
   stringArg,
+  stringArgAny,
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
@@ -55,6 +62,24 @@ type ApiaryTreatEntry = FarmState['apiary'][number] & {
   readonly calibratedTreatmentEfficacyPct?: number;
 };
 
+function beeChoreBlocked(
+  state: FarmState,
+  chore: BeeChore,
+  colonyId: string,
+): ToolInvocationResult | undefined {
+  if (beeChoreWorkerAvailable(state, chore)) return undefined;
+  return {
+    state,
+    code: 'WORKER_UNAVAILABLE',
+    data: {
+      colonyId,
+      chore,
+      hours: BEE_CHORE_HOURS[chore],
+      enablingTool: 'hire_worker',
+    },
+  };
+}
+
 // @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
 export function manageBeesPlace(
   state: FarmState,
@@ -62,6 +87,8 @@ export function manageBeesPlace(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const colonyId = stringArg(input, 'colonyId');
+  const workerBlocked = beeChoreBlocked(state, 'place', colonyId);
+  if (workerBlocked !== undefined) return workerBlocked;
   const site = stringArg(input, 'site');
   const colonyIndex = state.apiary.findIndex(
     (entry) => entry.colony.id === colonyId,
@@ -261,6 +288,8 @@ export function manageBeesFeed(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const colonyId = stringArg(input, 'colonyId');
+  const workerBlocked = beeChoreBlocked(state, 'feed', colonyId);
+  if (workerBlocked !== undefined) return workerBlocked;
   const inventoryLotId = stringArg(input, 'inventoryLotId');
   const quantityKg = numberArg(input, 'quantityKg', 0);
   const colonyIndex = state.apiary.findIndex(
@@ -399,6 +428,8 @@ export function manageBeesWater(
   _context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const colonyId = stringArg(input, 'colonyId');
+  const workerBlocked = beeChoreBlocked(state, 'water', colonyId);
+  if (workerBlocked !== undefined) return workerBlocked;
   const quantityL = numberArg(input, 'quantityL', 0);
   const maxWaterL = COLONY_WATER_DEFAULT_L * 75;
   if (!Number.isFinite(quantityL) || quantityL <= 0 || quantityL > maxWaterL) {
@@ -428,21 +459,87 @@ export function manageBeesWater(
       data: { colonyId, reason: 'cannot water an inactive colony' },
     };
   }
-  const newWater = Math.min(300, (colony.colony.waterL ?? 0) + quantityL);
+  const costCents = colonyWaterHaulCostCents(quantityL);
+  if (!Number.isSafeInteger(costCents) || costCents <= 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { colonyId, quantityL, costCents },
+    };
+  }
+  const suppliedActionId = stringArgAny(
+    input,
+    'actionId',
+    'idempotencyKey',
+    'action_id',
+    'id',
+  );
+  const idempotencyKey = [
+    'colony-water-haul',
+    state.clock.yearIndex,
+    state.clock.day,
+    colonyId,
+    suppliedActionId === '' ? 'default' : suppliedActionId,
+  ].join(':');
+  if (
+    state.ledger.postings.some((posting) => posting.onceKey === idempotencyKey)
+  ) {
+    return {
+      state,
+      code: 'ALREADY_APPLIED',
+      data: {
+        colonyId,
+        quantityL,
+        actionId: suppliedActionId,
+        idempotencyKey,
+        costCents,
+        reason:
+          'water haul action id was already applied for this colony and day',
+      },
+    };
+  }
+  if (state.finance.cashCents < costCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: { colonyId, quantityL, costCents, requiredCents: costCents },
+    };
+  }
+  const newWater = Math.min(maxWaterL, (colony.colony.waterL ?? 0) + quantityL);
   const apiary = [...state.apiary];
   apiary[colonyIndex] = {
     ...colony,
     colony: { ...colony.colony, waterL: newWater },
   };
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Haul ${quantityL} L water to colony ${colonyId}`,
+    [
+      { accountId: 'utilities', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+    idempotencyKey,
+  );
+  const cashCents = accountBalanceCents(ledger, 'cash');
   return {
-    state: { ...state, apiary },
+    state: {
+      ...state,
+      apiary,
+      ledger,
+      finance: { ...state.finance, cashCents },
+    },
     code: 'OK',
     data: {
       colonyId,
+      quantityL,
+      actionId: suppliedActionId === '' ? idempotencyKey : suppliedActionId,
+      idempotencyKey,
       newWaterL: newWater,
-      costCents: 0,
-      freeStockChore: true,
-      waterNote: 'stock water is free and unbooked: no cash posting',
+      costCents,
+      waterHaulCostCents: costCents,
+      cashCents,
+      ledgerPostingId: ledger.postings[ledger.postings.length - 1]?.id,
     },
   };
 }
@@ -453,6 +550,8 @@ export function manageBeesTreat(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const colonyId = stringArg(input, 'colonyId');
+  const workerBlocked = beeChoreBlocked(state, 'treat', colonyId);
+  if (workerBlocked !== undefined) return workerBlocked;
   const inventoryLotId = stringArg(input, 'inventoryLotId');
   const force = input['force'] === true;
   const colonyIndex = state.apiary.findIndex(
@@ -730,6 +829,8 @@ export function manageBeesRequeue(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const colonyId = stringArg(input, 'colonyId');
+  const workerBlocked = beeChoreBlocked(state, 'requeen', colonyId);
+  if (workerBlocked !== undefined) return workerBlocked;
   const inventoryLotId = stringArg(input, 'inventoryLotId');
   const colonyIndex = state.apiary.findIndex(
     (entry) => entry.colony.id === colonyId,
@@ -863,6 +964,8 @@ export function manageBeesSplit(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const colonyId = stringArg(input, 'colonyId');
+  const workerBlocked = beeChoreBlocked(state, 'split', colonyId);
+  if (workerBlocked !== undefined) return workerBlocked;
   const inventoryLotId = stringArg(input, 'inventoryLotId');
   const colonyIndex = state.apiary.findIndex(
     (entry) => entry.colony.id === colonyId,
@@ -1104,6 +1207,8 @@ export function manageBeesReposition(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const colonyId = stringArg(input, 'colonyId');
+  const workerBlocked = beeChoreBlocked(state, 'reposition', colonyId);
+  if (workerBlocked !== undefined) return workerBlocked;
   const site = stringArg(input, 'site');
   const colonyIndex = state.apiary.findIndex(
     (entry) => entry.colony.id === colonyId,
@@ -1340,6 +1445,8 @@ export function manageBeesExtraction(
       },
     };
   }
+  const workerBlocked = beeChoreBlocked(state, 'extraction', '');
+  if (workerBlocked !== undefined) return workerBlocked;
   if (state.finance.cashCents < labour.costCents) {
     return {
       state,
@@ -1401,6 +1508,8 @@ export function manageBeesCleanStorage(
   _context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const colonyId = stringArg(input, 'colonyId');
+  const workerBlocked = beeChoreBlocked(state, 'clean_storage', colonyId);
+  if (workerBlocked !== undefined) return workerBlocked;
   const costCents = 1_200;
   if (
     colonyId !== '' &&

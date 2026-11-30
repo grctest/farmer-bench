@@ -20,6 +20,7 @@ function invokeApiaryTool(
   if (
     action === 'offers' ||
     action === 'accept_contract' ||
+    action === 'cancel_contract' ||
     action === 'inspect_contracts'
   ) {
     return manageApiaryContracts(state, args, context);
@@ -47,7 +48,7 @@ export const apiaryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage',
       phase: 'M/A/E',
       description:
-        'Inspect or establish colonies, place, split, feed, treat, requeen, harvest honey, clean_storage (ventilate smoke-tainted supers), grade from state, or list and accept seasonal pollination offers.',
+        'Inspect or establish colonies, place, split, feed, treat, requeen, harvest honey, clean_storage (ventilate smoke-tainted supers), grade from state, or list, accept and cancel_contract seasonal pollination offers.',
       invoke: invokeApiaryTool,
     },
   },

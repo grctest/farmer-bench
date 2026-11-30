@@ -6,6 +6,7 @@ import type { FarmState } from '../engine/state/types.ts';
 import { withDryRunEntries } from './dry-run.ts';
 import {
   ALL_TOOL_ARG_KEYS,
+  ENV_TOOL_NAME_ALIASES,
   fallbackArgKeysFor,
   TOOL_ARG_KEYS_BY_NAME,
   toolArgSchema,
@@ -24,6 +25,7 @@ import { communityToolEntries } from './registry/community.ts';
 import { complianceToolEntries } from './registry/compliance.ts';
 import {
   CONSULTATION_TOOL_ALIASES,
+  consultationAliasToolEntries,
   consultationToolEntries,
 } from './registry/consultation.ts';
 import { cropAnimalExpansionToolEntries } from './registry/crop-animal-expansion.ts';
@@ -644,6 +646,16 @@ const TOOL_BY_NAME: ReadonlyMap<string, ToolDefinition> = (() => {
   return index;
 })();
 
+// @lat: [[tool-domains#Tool domains#Schema fallbacks]]
+const ENV_ALIAS_TOOLS: ReadonlyMap<string, ToolDefinition> = (() => {
+  const index = new Map<string, ToolDefinition>();
+  for (const [alias, canonical] of Object.entries(ENV_TOOL_NAME_ALIASES)) {
+    const tool = TOOL_BY_NAME.get(canonical);
+    if (tool !== undefined) index.set(alias, { ...tool, name: alias });
+  }
+  return index;
+})();
+
 // Publishes the live provider-visible name set for enabling-tool validation.
 installRegisteredToolNames(nonPlaceholderTools());
 
@@ -673,7 +685,10 @@ const TOOLS_BY_PHASE: ReadonlyMap<string, readonly ToolDefinition[]> = (() => {
 
 /** Locates tool that matches the supplied criteria (O(1)). */
 export function findTool(name: string): ToolDefinition | undefined {
-  return TOOL_BY_NAME.get(CONSULTATION_TOOL_ALIASES[name] ?? name);
+  return (
+    TOOL_BY_NAME.get(CONSULTATION_TOOL_ALIASES[name] ?? name) ??
+    ENV_ALIAS_TOOLS.get(name)
+  );
 }
 
 /** Returns the available tools in a stable order. */
@@ -816,7 +831,11 @@ export function exportToolSchemas(): readonly {
   readonly outputSchema: Record<string, unknown>;
 }[] {
   if (SCHEMA_CACHE !== null) return SCHEMA_CACHE;
-  SCHEMA_CACHE = nonPlaceholderTools().map((tool) => ({
+  SCHEMA_CACHE = [
+    ...nonPlaceholderTools(),
+    ...consultationAliasToolEntries.map((entry) => entry.tool),
+    ...ENV_ALIAS_TOOLS.values(),
+  ].map((tool) => ({
     name: tool.name,
     description: tool.description,
     domain: tool.domain,

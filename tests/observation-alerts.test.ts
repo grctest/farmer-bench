@@ -1,0 +1,260 @@
+/** Observation rows and alerts with enabling tools (EC-034, SC-B006). */
+import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
+import { herdWorkAlerts } from '../src/farmbench/engine/herd-work.ts';
+import { enterpriseDailyOutput } from '../src/farmbench/engine/livestock-depth.ts';
+import {
+  herdDecisionProjection,
+  labourComplianceObservation,
+  labourReserveObservation,
+  valueAddedAlerts,
+} from '../src/farmbench/engine/observe-alerts.ts';
+import {
+  buildObservationContext,
+  buildObservationTail,
+} from '../src/farmbench/engine/observe-views.ts';
+import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
+import {
+  speciesChoreAlerts,
+  speciesChoreProjection,
+} from '../src/farmbench/engine/species-husbandry.ts';
+import type { FarmState } from '../src/farmbench/engine/state/types.ts';
+import { stripTrialAlerts } from '../src/farmbench/engine/strip-trials.ts';
+
+const catalog = await loadCatalogBundle();
+
+function starter(): FarmState {
+  return buildStartingState(catalog);
+}
+
+function herdIn(state: FarmState, herdId: string) {
+  const herd = state.livestock.find((candidate) => candidate.id === herdId);
+  if (herd === undefined) throw new Error(`missing herd ${herdId}`);
+  return herd;
+}
+
+function tail(state: FarmState) {
+  const options = {};
+  return buildObservationTail(
+    state,
+    options,
+    buildObservationContext(state, options),
+  );
+}
+
+describe('observation rows and alerts with enabling tools', () => {
+  test('layer row publishes live egg accrual and a collect_eggs enabling id', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...base,
+      livestock: base.livestock.map((herd) =>
+        herd.id === 'H-001'
+          ? {
+              ...herd,
+              productUnits: 25,
+              poultryCycle: {
+                batches: [
+                  {
+                    id: 'B-LAY',
+                    kind: 'layers' as const,
+                    phase: 'laying' as const,
+                    eggsSet: 100,
+                    hatched: 60,
+                    birdCount: 60,
+                    photoperiodHours: 14,
+                  },
+                ],
+                incubatorCapacityEggs: 100,
+                moltCount: 0,
+              },
+            }
+          : herd,
+      ),
+    };
+    const row = herdDecisionProjection(herdIn(state, 'H-001'), state);
+    const eggLay = row.eggLay;
+    if (eggLay === undefined) throw new Error('missing eggLay row');
+    expect(row.dailyOutput).toEqual(
+      enterpriseDailyOutput('layer', herdIn(state, 'H-001').head),
+    );
+    expect(row.dailyOutputBasis).toBe('catalogue-reference');
+    expect(eggLay.uncollectedEggs).toBe(25);
+    expect(eggLay.layMultiplier).toBeGreaterThan(0);
+    expect(eggLay.enablingTool).toContain('perform_species_chore');
+    expect(eggLay.enablingTool).toContain('collect_eggs');
+    expect(eggLay.enablingId).toBe('collect_eggs');
+    expect(eggLay.data).toMatchObject({
+      choreId: 'collect_eggs',
+      action: 'collect_eggs',
+    });
+  });
+
+  test('labour penalty read exposes assessed cents and the last penalty night', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...base,
+      labour: {
+        ...(base.labour ?? {}),
+        payrollPenaltyAssessedCents: 1234,
+      } as NonNullable<FarmState['labour']>,
+      notices: [
+        ...base.notices,
+        {
+          id: 'NOTICE-PAYROLL-LATE-0-40',
+          day: 40,
+          yearIndex: 0,
+          phase: 'night' as const,
+          code: 'PAYROLL_LATE_PENALTY',
+          message: 'late',
+        },
+      ],
+    };
+    const read = labourComplianceObservation(state);
+    expect(read.assessedPenaltyCents).toBe(1234);
+    expect(read.lastPenaltyNight).toEqual({ yearIndex: 0, day: 40 });
+    expect(read.freshAsOfDay).toBe(state.clock.day);
+    expect(labourComplianceObservation(starter()).lastPenaltyNight).toBeNull();
+  });
+
+  test('labour reserve read publishes bond, on-call head and freshness', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...base,
+      labourReserve: {
+        onCallHead: 3,
+        bondCents: 50_000,
+        lastDrawYearIndex: 0,
+        lastDrawDay: 12,
+      },
+    };
+    expect(labourReserveObservation(state)).toMatchObject({
+      onCallHead: 3,
+      bondCents: 50_000,
+      lastDraw: { yearIndex: 0, day: 12 },
+      configured: true,
+      enablingTool: 'set_labour_reserve',
+      freshAsOfDay: state.clock.day,
+    });
+    expect(labourReserveObservation(starter()).configured).toBe(false);
+  });
+
+  test('strip trial alerts carry a deadline and the trial-results enabling tool', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        infoNetwork: {
+          ...(base.extendedSystems?.infoNetwork ?? {}),
+          rumours: base.extendedSystems?.infoNetwork?.rumours ?? 0,
+          stripTrials: [
+            {
+              id: 'T-1',
+              fieldId: 'F-1',
+              cropId: 'corn',
+              varietyA: 'a',
+              varietyB: 'b',
+              startYearIndex: 0,
+              startDay: 1,
+              durationYears: 1,
+              replicates: 2,
+              costCents: 5000,
+              ownerHours: 1,
+              noiseMultiplier: 1,
+            },
+          ],
+        },
+      },
+    };
+    const [alert] = stripTrialAlerts(state);
+    expect(alert).toBeDefined();
+    expect(alert?.enablingTool).toBe('get_trial_results');
+    expect(alert?.deadlineDay).toBe(300);
+    expect(alert?.data.daysUntilResult).toBeGreaterThanOrEqual(0);
+  });
+
+  test('species chore projection is bounded, hinted and read-only', () => {
+    const base = starter();
+    const alerts = speciesChoreAlerts(base);
+    const rows = speciesChoreProjection(base);
+    expect(rows.length).toBeLessThanOrEqual(8);
+    expect(rows.length).toBeLessThanOrEqual(alerts.length);
+    for (const row of rows) {
+      expect(row.choreId).not.toBe('');
+      expect(row.requires).toBe(row.choreId);
+      expect(
+        row.enablingTool === 'register_species_detail' ||
+          row.enablingTool.includes('perform_species_chore'),
+      ).toBe(true);
+    }
+    expect(tail(base).speciesChoreView.chores).toEqual(rows);
+    expect(tail(base).speciesChoreView.due).toBe(alerts.length);
+  });
+
+  test('pending-expiry alert names sell_direct with a deadline before spoilage', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        valueAdded: {
+          lines: [],
+          batches: [
+            {
+              id: 'BATCH-1',
+              lineId: 'cheese',
+              outputLotId: 'LOT-CHEESE',
+              kind: 'cheese',
+              producedYearIndex: base.clock.yearIndex,
+              producedDay: base.clock.day - 8,
+              shelfLifeDays: 15,
+              spoiled: false,
+            },
+          ],
+        },
+      },
+    };
+    const alerts = valueAddedAlerts(state);
+    const pending = alerts.find((alert) => alert.id.includes('pending_expiry'));
+    expect(pending).toBeDefined();
+    expect(pending?.enablingTool).toBe('sell_direct');
+    expect(pending?.deadlineDay).toBe(base.clock.day - 8 + 15);
+    expect(pending?.data?.['freshAsOfDay']).toBe(base.clock.day);
+    expect(valueAddedAlerts(starter()).length).toBe(0);
+  });
+
+  test('transplant and herd-work readouts carry enabling hints and deadlines', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        transplants: {
+          batches: [
+            {
+              id: 'TR-1',
+              fieldId: 'F-1',
+              cropId: 'potato',
+              cells: 100,
+              readyYearIndex: base.clock.yearIndex,
+              readyDay: base.clock.day,
+              readyThroughYearIndex: base.clock.yearIndex,
+              readyThroughDay: base.clock.day + 5,
+            },
+          ],
+        },
+      },
+    };
+    const view = tail(state).transplantView;
+    expect(view?.alerts.length).toBeGreaterThan(0);
+    const row = view?.alerts[0];
+    expect(row?.requires).toBe('plant_transplants');
+    expect(row?.enablingTool).toBe('plant_transplants');
+    expect(row?.deadlineDay).toBe(base.clock.day + 5);
+    expect(row?.freshAsOfDay).toBe(base.clock.day);
+    for (const alert of herdWorkAlerts(starter())) {
+      expect(alert.enablingTool).toBe('manage_herd_work');
+      expect(alert.deadlineDay).toBeGreaterThanOrEqual(0);
+    }
+  });
+});

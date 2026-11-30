@@ -189,10 +189,16 @@ export function sprayThresholdBlock(
         right.arrivalDay -
         (left.arrivalYearIndex * 365 + left.arrivalDay),
     )[0];
+  const conflictHold =
+    cropConsult !== undefined &&
+    cropConsult.conflictOfInterest === true &&
+    (cropConsult.suggestion === 'treat' ||
+      cropConsult.suggestion === 'change_plan');
   if (
     cropConsult !== undefined &&
     cropConsult.secondOpinion?.cleared !== true &&
-    (cropConsult.suggestion === 'seek_second_opinion' ||
+    (conflictHold ||
+      cropConsult.suggestion === 'seek_second_opinion' ||
       (cropConsult.confidence ?? 1) < 0.6)
   ) {
     return {

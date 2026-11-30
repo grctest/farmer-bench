@@ -33,7 +33,9 @@ import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   calendarMonthForCropYearDay,
   MMP_INITIAL_FILING_FEE_CENTS,
+  MMP_RECORD_RETENTION_YEARS,
   manureManagementStatus,
+  mmpCadenceWindow,
 } from '../../engine/manure-management.ts';
 import {
   fileForceMajeureRecord,
@@ -141,7 +143,8 @@ function fileManureManagementPlan(
       },
     };
   }
-  const recordsRetainedThroughYearIndex = state.clock.yearIndex + 5;
+  const recordsRetainedThroughYearIndex =
+    state.clock.yearIndex + MMP_RECORD_RETENTION_YEARS;
   if (!Number.isSafeInteger(recordsRetainedThroughYearIndex)) {
     throw new RangeError(
       'MMP record-retention year exceeds safe integer bounds',
@@ -243,7 +246,12 @@ function fileManureManagementPlan(
       feeCents,
       feeAssessment: 'provisional_unverified',
       externalSubmission: 'not_performed',
-      annualUpdateEnforcement: 'unconfigured',
+      annualUpdateEnforcement: mmpCadenceWindow(
+        currentPlan,
+        state.clock,
+        0,
+        status.mmpRequired,
+      ).annualUpdateEnforcement,
       statusTool: 'get_mmp_status',
     },
   };

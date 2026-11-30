@@ -37,6 +37,7 @@ import {
 import {
   auctionBidsFromPrice,
   auctionFeeSchedule,
+  calfPreSaleQuote,
 } from '../../engine/livestock-processing.ts';
 import { cullPriceCurve } from '../../engine/livestock-ration.ts';
 import {
@@ -463,6 +464,51 @@ const getCullQuote: Entry = {
           priceCentsPerKg,
           ...curve,
           enablingTool: 'cull_livestock',
+        },
+      };
+    },
+  },
+};
+
+const getCalfQuote: Entry = {
+  order: 74.71,
+  tool: {
+    name: 'get_calf_quote',
+    domain: 'markets',
+    action: 'get_calf_quote',
+    phase: '*',
+    readOnly: true,
+    description:
+      'Pre-sale calf grade and per-head quote from persisted herd weight, body condition, welfare and marbling EPD records; caller prices and grades are ignored.',
+    invoke: (state, args) => {
+      const input = asRecord(args);
+      const herd = state.livestock.find(
+        (candidate) =>
+          candidate.id === stringArgAny(input, 'herdId', 'herd_id'),
+      );
+      if (herd === undefined) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { field: 'herdId' },
+        };
+      }
+      const quote = calfPreSaleQuote({ state, herd });
+      const ignoredArgs = [
+        'priceCentsPerHead',
+        'priceCentsPerKg',
+        'calfGrade',
+        'grade',
+        'marblingEpd',
+      ].filter((key) => input[key] !== undefined);
+      return {
+        state,
+        code: 'OK',
+        data: {
+          herdId: herd.id,
+          speciesId: herd.speciesId,
+          ...quote,
+          ignoredArgs,
         },
       };
     },
@@ -1164,6 +1210,7 @@ export const quotesToolEntries: readonly OrderedToolDefinition[] = [
   getMarketChannels,
   getQualitySchedule,
   getCullQuote,
+  getCalfQuote,
   getAuctionQuote,
   getLotProvenance,
   getFuturesPositions,

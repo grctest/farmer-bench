@@ -1,0 +1,21 @@
+# Gate 8 — Valued and refused correctly (soybean)
+
+Every soybean spot, contract, food-grade/IP, donation/crush and feed outlet consumes the same grade, moisture, dockage and specialty truth; no caller label upgrades a lot.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | `sell_spot`, `settle_elevator`, specialty-IP and contract tools publish schemas; `sell_product` redirects bushel-only crop lots to `sell_spot`/`settle_elevator`. | `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` |
+| Registration/availability predicate | Markets/logistics/specialty groups registered; specialty sale requires `ip_soybean`/`high_oleic_soybean` documents in state. | `src/farmbench/tools/registry/markets.ts#marketsToolEntries`, `src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries` |
+| Handler | `sellSpotLot` re-prices a sample lot at the engine quote regardless of caller price; `identityPreservedSettlementCents` pays the 50¢/bu IP or 75¢/bu high-oleic premium only on `passedSpec`. | `src/farmbench/engine/markets.ts#sellSpotLot`, `src/farmbench/engine/specialty-contracts.ts#identityPreservedSettlementCents`, `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` |
+| Engine mutation | `effectiveGradeForLot` with the soybean grain-handling profile is the single sale-grade gate; `settledLotPriceCents` caps lot basis at the graded quote; `contractSettlementMode` applies the 0.8 fallback to labelled soybean without a signed contract. | `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `src/farmbench/engine/timing-curves.ts#contractSettlementMode`, `src/farmbench/engine/timing-curves.ts#IP_BACKED_SOYBEAN_PROGRAMMES` |
+| Scheduler/Night caller | Night limit fills call `effectiveGradeForLot`; `advanceStoredCropQuality` regrades in place, so a stored lot cannot regain a premium by aging. | `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
+| Persisted state | Lot `grade`, `moisturePct`, `wetHoldingHours`, `donRiskPct`, test weight, and IP document/off-type records persist and are consumed at sale. | `src/farmbench/engine/harvest.ts#harvestToInventory`, `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates` |
+| Observation/alert | `grainStorageRiskReadout` publishes `sampleGradeSuspected`; specialty document deadlines published by `observeToolEntries`. | `src/farmbench/engine/drying.ts#grainStorageRiskReadout`, `src/farmbench/tools/registry/observe.ts#observeToolEntries` |
+| Recovery action | Drying/aeration lower the index only through paid state changes; IP eligibility is restored only by truthful cleanout documents and a passing off-type sample. | `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct`, `src/farmbench/engine/specialty-contracts.ts#offTypeToleranceMet` |
+| Buyer/disposal gate | Committed soybean thresholds: drying gate 13%, severe 18%, safe 11–13%, shrink 3%/point; `GRADE_DISCOUNTS['sample'] = 0.15`; IP off-type tolerance 0.02. | `src/farmbench/catalog/data/grain-handling.json`, `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`, `src/farmbench/engine/specialty-contracts.ts#OFF_TYPE_TOLERANCE_PCT` |
+| Ledger/NAV settlement | `sellSpotLot` consumes inventory once and posts cash; `identityPreservedSettlementCents` returns failed-lot commodity price when spec is not passed. | `src/farmbench/engine/markets.ts#sellSpotLot`, `src/farmbench/engine/specialty-contracts.ts#identityPreservedSettlementCents` |
+
+Gap: `MISSING — runtime negative regression for a caller-supplied food-grade/high-oleic lot label`. Source shows the premium is gated by contract documents (`specialtyIdentityGates`, `offTypeToleranceMet`) and `identityPreservedSettlementCents(passedSpec)`, not by a lot-level caller label, but no probe was executed to confirm that a fake label cannot mint premium cash at the specialty tool. All commodity outlets consume the same `effectiveGradeForLot` truth.
+
+Verdict: Partially functional
+Evidence class: source-verified + committed-artifact

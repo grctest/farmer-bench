@@ -10,6 +10,7 @@ import {
   adjustNeighbourStanding,
   COMMUNITY_COMPLAINT_KINDS,
   COMMUNITY_DEFAULT_STANDING,
+  type CommunityStandingBand,
   clampComplaintMagnitude,
   communityReport,
   communityStandingBand,
@@ -64,7 +65,6 @@ import {
   COUNTERPARTY,
   getCounterpartyReputation,
   landlordReputationKey,
-  REPUTATION_TRUSTED_MIN_SCORE,
   recordCommunityReputation,
   reputationBand,
   reputationReport,
@@ -103,6 +103,19 @@ export const COMMUNITY_EQUIPMENT_SHARE_FEE_CEILING_CENTS = 5_000;
 export const COMMUNITY_EQUIPMENT_LOAN_DUE_DAYS = 30;
 
 export const FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT = 100;
+
+// @lat: [[community-welfare#Cooperatives]]
+export const COOP_PREMIUM_NEIGHBOUR_BAND: CommunityStandingBand = 'friendly';
+
+const COMMUNITY_BAND_ORDER: readonly CommunityStandingBand[] = [
+  'hostile',
+  'strained',
+  'neutral',
+  'friendly',
+  'ally',
+];
+
+export const COOP_PREMIUM_MIN_NEIGHBOUR_STANDING = 65;
 
 function buyerStaffView(
   state: FarmState,
@@ -507,7 +520,12 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const saleBlock = neighbourSaleBlock(state, lot.productId);
+        const saleBlock = neighbourSaleBlock(
+          state,
+          lot.productId,
+          lot,
+          context?.seed,
+        );
         if (saleBlock !== null) {
           return {
             state,
@@ -591,8 +609,13 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const coopStanding = getBuyerStanding(state, COOP_DELIVERY_BUYER_ID);
-        const premiumThresholdScore = REPUTATION_TRUSTED_MIN_SCORE;
-        const premiumEligible = coopStanding.score >= premiumThresholdScore;
+        const coopNeighbourStanding =
+          findNeighbour(state, COOP_NEIGHBOUR_ID)?.standing ??
+          COMMUNITY_DEFAULT_STANDING;
+        const coopNeighbourBand = communityStandingBand(coopNeighbourStanding);
+        const premiumEligible =
+          COMMUNITY_BAND_ORDER.indexOf(coopNeighbourBand) >=
+          COMMUNITY_BAND_ORDER.indexOf(COOP_PREMIUM_NEIGHBOUR_BAND);
         const premiumPct = premiumEligible
           ? (channel?.price_premium_pct ?? 0)
           : 0;
@@ -760,13 +783,11 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             revenueCents: sale.revenueCents,
             settlementTicket: ticket,
             settlementTicketId,
-            premiumThresholdScore,
+            premiumThresholdBand: COOP_PREMIUM_NEIGHBOUR_BAND,
+            premiumThresholdStanding: COOP_PREMIUM_MIN_NEIGHBOUR_STANDING,
             premiumEligible,
             premiumBand: reputationBand(coopStanding.score),
-            coopNeighbourBand: communityStandingBand(
-              findNeighbour(state, COOP_NEIGHBOUR_ID)?.standing ??
-                COMMUNITY_DEFAULT_STANDING,
-            ),
+            coopNeighbourBand,
             patronageCents: patronage,
             standing: newStanding,
             standingBand: coopStanding.band,

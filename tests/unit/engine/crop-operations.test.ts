@@ -4,17 +4,33 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { poundsPerAcreToKilogramsPerHectare } from '../../../src/farmbench/core/units.ts';
+import { complaintStandingDelta } from '../../../src/farmbench/engine/community.ts';
 import {
   advanceFieldCrop,
   applyCropWorkOrderCompletion,
 } from '../../../src/farmbench/engine/crop-completion.ts';
-
+import {
+  applySprayDriftComplaints,
+  sprayComplaintMagnitude,
+  sprayDriftExposureFromGeometry,
+  sprayPassGeometry,
+} from '../../../src/farmbench/engine/crop-interventions.ts';
+import {
+  advanceCrustLossAccumulator,
+  applyFieldOperationCompletion,
+  CRUST_MAX_NIGHT_LOSS_PCT,
+  crustIncidentView,
+  crustLossAccumulatorFor,
+} from '../../../src/farmbench/engine/crop-operations.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   assertLedgerBalanced,
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
-import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
+import {
+  type CropStand,
+  createCropStand,
+} from '../../../src/farmbench/engine/phenology.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import {
   applyNutrientFlux,
@@ -22,6 +38,10 @@ import {
   createSoil,
   updateSoilWithFlux,
 } from '../../../src/farmbench/engine/soil.ts';
+import type {
+  FarmState,
+  NeighbourState,
+} from '../../../src/farmbench/engine/state/types.ts';
 
 // @lat: [[unit-engine#Engine unit tests#perennial crop lifecycle]]
 describe('perennial crop lifecycle', () => {
@@ -424,6 +444,287 @@ describe('perennial crop lifecycle', () => {
       },
     ]);
     assertLedgerBalanced(applied.ledger);
+  });
+});
+
+describe('E16 spray drift settlement', () => {
+  const bearings = {
+    north: 0,
+    east: 90,
+    south: 180,
+    west: 270,
+  } as const;
+  type Compass = keyof typeof bearings;
+  const angularDelta = (left: number, right: number): number => {
+    const raw = Math.abs(((left - right) % 360) + 360) % 360;
+    return raw > 180 ? 360 - raw : raw;
+  };
+
+  test('gates a drift complaint on geometry, graduates standing, and idempotently keys it', async () => {
+    const run = await createRun({ seed: 'e16-drift-settlement' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const day = 120;
+    const sprayedField = {
+      ...field,
+      cropStand: { ...field.cropStand, cropId: 'corn' },
+    } as FarmState['fields'][number];
+    let scenario:
+      | {
+          readonly seed: string;
+          readonly order: WorkOrderState;
+          readonly neighbour: NeighbourState;
+          readonly state: FarmState;
+        }
+      | undefined;
+
+    for (let index = 1; index <= 40 && scenario === undefined; index += 1) {
+      const seed = String(index);
+      const geometry = sprayPassGeometry({
+        seed,
+        fieldId: field.id,
+        day,
+        baseBufferM: 0,
+      });
+      const bearing = (Object.keys(bearings) as Compass[]).reduce(
+        (best, candidate) =>
+          angularDelta(bearings[candidate], geometry.windDirectionDeg) <
+          angularDelta(bearings[best], geometry.windDirectionDeg)
+            ? candidate
+            : best,
+        'north' as Compass,
+      );
+      const distanceKm = (geometry.bufferM + 300) / 1000;
+      const neighbour: NeighbourState = {
+        id: 'N-E16',
+        name: 'E16 neighbour',
+        kind: 'beekeeper',
+        acres: 50,
+        distanceKm,
+        bearing,
+        sensitiveCrop: false,
+        waterBody: false,
+        standing: 80,
+        complaints: 0,
+      };
+      const state: FarmState = {
+        ...run.state,
+        neighbours: [neighbour],
+        clock: { ...run.state.clock, day },
+      };
+      const order: WorkOrderState = {
+        id: `WO-E16-${seed}`,
+        operation: 'spray',
+        fieldId: field.id,
+        acres: field.acres,
+        machineId: null,
+        operatorId: null,
+        priority: 0,
+        createdTick: state.clock.ticks,
+        dueDay: null,
+        status: 'complete',
+        progressPct: 100,
+        totalDistanceKm: 0,
+        remainingDistanceKm: 0,
+        areaRateAcH: 0,
+        startedTick: state.clock.ticks,
+        lastProgressTick: null,
+        pausedReason: null,
+        pausedDay: null,
+        pausedYearIndex: null,
+        effectData: {
+          kind: 'spray_field',
+          productId: 'herbicide-broadleaf',
+          rateLPerAcre: 1,
+        },
+      };
+      const effectData = {
+        kind: 'spray_field',
+        productId: 'herbicide-broadleaf',
+        bufferM: 0,
+      } as Parameters<typeof applySprayDriftComplaints>[3];
+      const next = applySprayDriftComplaints(
+        state,
+        order,
+        sprayedField,
+        effectData,
+        state.clock,
+        seed,
+        1,
+      );
+      if (
+        next.notices.some(
+          (notice) =>
+            notice.code === 'SPRAY_DRIFT_COMPLAINT' &&
+            notice.neighbourId === neighbour.id,
+        )
+      ) {
+        scenario = { seed, order, neighbour, state };
+      }
+    }
+    expect(scenario).toBeDefined();
+    if (scenario === undefined) return;
+    const { seed, order, neighbour, state } = scenario;
+    const geometry = sprayPassGeometry({
+      seed,
+      fieldId: field.id,
+      day,
+      baseBufferM: 0,
+    });
+    const bearingRad = (bearings[neighbour.bearing] * Math.PI) / 180;
+    const distanceM = neighbour.distanceKm * 1000;
+    const exposure = sprayDriftExposureFromGeometry({
+      geometry,
+      targetM: {
+        xM: geometry.sourceM.xM + Math.sin(bearingRad) * distanceM,
+        yM: geometry.sourceM.yM + Math.cos(bearingRad) * distanceM,
+      },
+    });
+    const effectData = {
+      kind: 'spray_field',
+      productId: 'herbicide-broadleaf',
+      bufferM: 0,
+    } as Parameters<typeof applySprayDriftComplaints>[3];
+    const first = applySprayDriftComplaints(
+      state,
+      order,
+      sprayedField,
+      effectData,
+      state.clock,
+      seed,
+      1,
+    );
+    const noticeId = `NOTICE-SPRAY-DRIFT-${order.id}-${neighbour.id}`;
+    expect(
+      first.notices.filter((notice) => notice.id === noticeId),
+    ).toHaveLength(1);
+    const standingAfter =
+      first.neighbours?.find((candidate) => candidate.id === neighbour.id)
+        ?.standing ?? neighbour.standing;
+    const magnitude = sprayComplaintMagnitude(exposure);
+    expect(standingAfter).toBe(
+      neighbour.standing + complaintStandingDelta('drift', magnitude),
+    );
+    const replay = applySprayDriftComplaints(
+      first,
+      order,
+      sprayedField,
+      effectData,
+      state.clock,
+      seed,
+      1,
+    );
+    expect(
+      replay.notices.filter((notice) => notice.id === noticeId),
+    ).toHaveLength(1);
+    expect(
+      replay.neighbours?.find((candidate) => candidate.id === neighbour.id)
+        ?.standing,
+    ).toBe(standingAfter);
+  });
+});
+
+// @lat: [[crop-operations#Crop operations#Operation handlers]]
+describe('crust loss posting', () => {
+  function standWithCrust(
+    overrides: Partial<CropStand> & Record<string, unknown> = {},
+  ): CropStand {
+    return {
+      cropId: 'corn',
+      plantingYear: 0,
+      plantingDay: 100,
+      stage: 'planted',
+      yieldPotentialPerAcre: 180,
+      ...overrides,
+    } as unknown as CropStand;
+  }
+
+  test('publishes persisted lossPosted/lastLossDay in the incident view', () => {
+    const stand = standWithCrust({
+      crustLossPct: 12,
+      crustRain48hMm: 9,
+      crustLossPosted: true,
+      crustLastLossDay: 137,
+      crustLastLossYearIndex: 1,
+    });
+    const view = crustIncidentView(crustLossAccumulatorFor(stand));
+    expect(view.lossPosted).toBe(true);
+    expect(view.lastLossDay).toBe(137);
+    expect(view.lastLossYearIndex).toBe(1);
+    expect(view.lossCount).toBeGreaterThanOrEqual(1);
+  });
+
+  test('bounds one night of posted loss with the explicit cap', () => {
+    const accumulator = crustLossAccumulatorFor(
+      standWithCrust({ crustLossPct: 20, crustRain48hMm: 10 }),
+    );
+    const advanced = advanceCrustLossAccumulator(accumulator, {
+      day: 140,
+      yearIndex: 0,
+      tick: 12,
+      rainMm: 1000,
+      breaksCrust: false,
+    });
+    expect(advanced.lossPct - accumulator.lossPct).toBe(
+      CRUST_MAX_NIGHT_LOSS_PCT,
+    );
+    expect(advanced.lossPct).toBe(25);
+    const view = crustIncidentView(advanced);
+    expect(view.lossPosted).toBe(true);
+    expect(view.lastLossDay).toBe(140);
+  });
+
+  test('replaying the same tick does not accrue another loss', () => {
+    const input = {
+      day: 140,
+      yearIndex: 0,
+      tick: 12,
+      rainMm: 10,
+      breaksCrust: false,
+    };
+    const first = advanceCrustLossAccumulator(
+      crustLossAccumulatorFor(standWithCrust({ crustLossPct: 10 })),
+      input,
+    );
+    const replayed = advanceCrustLossAccumulator(first, input);
+    expect(replayed).toEqual(first);
+    expect(crustIncidentView(replayed).lossCount).toBe(
+      crustIncidentView(first).lossCount,
+    );
+  });
+
+  test('a roll completion clamps recovery when prior loss is near total', () => {
+    const stand = standWithCrust({
+      crustLossPct: 99.9,
+      crustRain48hMm: 12,
+      emergedPlantsPerAcre: 1_000,
+      targetPlantsPerAcre: 30_000,
+    });
+    const field = {
+      id: 'F-CRUST',
+      acres: 10,
+      soil: { saturation: 0.4, texture: 'loam' },
+      cropStand: stand,
+    };
+    const state = {
+      clock: { yearIndex: 0, day: 110, phase: 'night', ticks: 44 },
+      fields: [field],
+      notices: [],
+    } as unknown as Parameters<typeof applyFieldOperationCompletion>[0];
+    const order = {
+      id: 'WO-CRUST-ROLL',
+      operation: 'roll',
+      fieldId: 'F-CRUST',
+      status: 'complete',
+    } as unknown as Parameters<typeof applyFieldOperationCompletion>[1];
+    const rolled = applyFieldOperationCompletion(state, order, {
+      ...state.clock,
+      day: 102,
+    });
+    const emerged = rolled.fields[0]?.cropStand?.emergedPlantsPerAcre ?? 0;
+    expect(emerged).toBeGreaterThan(0);
+    expect(emerged).toBeLessThanOrEqual(1_250);
+    expect(rolled.fields[0]?.cropStand?.crustLossPct ?? 0).toBeLessThan(99.9);
   });
 });
 

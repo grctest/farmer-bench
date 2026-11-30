@@ -1,8 +1,10 @@
 /** Agent tool for manure storage volume, hauling and composting. */
 // @lat: [[environmental-systems#Manure storage and valorization]]
+import { OWNER_OPERATOR_BANDS } from '../../engine/labor.ts';
 import {
   applyFinishedCompost,
   buildCompostPile,
+  COMPOST_TURN_LABOUR_HOURS,
   dailyManureKg,
   daysToFull,
   haulManure,
@@ -23,6 +25,55 @@ import {
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+
+const MANURE_OWNER_HOURS = {
+  pile: COMPOST_TURN_LABOUR_HOURS,
+  turn: COMPOST_TURN_LABOUR_HOURS,
+} as const;
+
+// @lat: [[environmental-systems#Manure storage and valorization]]
+function manureOwnerHourGate(
+  state: FarmState,
+  action: keyof typeof MANURE_OWNER_HOURS,
+): ToolInvocationResult | undefined {
+  const wellbeing = state.extendedSystems?.wellbeing;
+  if (wellbeing === undefined) return undefined;
+  const workedHoursToday = wellbeing.workedHoursToday ?? 0;
+  const hours = MANURE_OWNER_HOURS[action];
+  if (workedHoursToday + hours > OWNER_OPERATOR_BANDS.maxHoursPerDay) {
+    return {
+      state,
+      code: 'OWNER_HOURS_EXCEEDED',
+      data: {
+        action,
+        workedHoursToday,
+        requestedHours: hours,
+        maxHoursPerDay: OWNER_OPERATOR_BANDS.maxHoursPerDay,
+        enablingTool: 'end_day',
+      },
+    };
+  }
+  return undefined;
+}
+
+function chargeManureOwnerHours(
+  state: FarmState,
+  action: keyof typeof MANURE_OWNER_HOURS,
+): FarmState {
+  const wellbeing = state.extendedSystems?.wellbeing;
+  if (wellbeing === undefined) return state;
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      wellbeing: {
+        ...wellbeing,
+        workedHoursToday:
+          (wellbeing.workedHoursToday ?? 0) + MANURE_OWNER_HOURS[action],
+      },
+    },
+  };
+}
 
 /** Single entry point for the opt-in manure storage domain. */
 export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
@@ -158,6 +209,8 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                 };
           }
           case 'pile': {
+            const gated = manureOwnerHourGate(state, 'pile');
+            if (gated !== undefined) return gated;
             const facilityId = stringArgAny(input, 'facilityId', 'facility_id');
             const feedstockKg = numberArg(input, 'feedstockKg', 0);
             const result = buildCompostPile(
@@ -168,9 +221,12 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
             );
             return result.ok
               ? {
-                  state: result.state,
+                  state: chargeManureOwnerHours(result.state, 'pile'),
                   code: 'OK' as const,
-                  data: { id: result.data.id },
+                  data: {
+                    id: result.data.id,
+                    ownerHoursCharged: MANURE_OWNER_HOURS.pile,
+                  },
                 }
               : {
                   state: result.state,
@@ -179,13 +235,18 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                 };
           }
           case 'turn': {
+            const gated = manureOwnerHourGate(state, 'turn');
+            if (gated !== undefined) return gated;
             const windrowId = stringArgAny(input, 'windrowId', 'windrow_id');
             const result = turnCompost(state, windrowId, state.clock);
             return result.ok
               ? {
-                  state: result.state,
+                  state: chargeManureOwnerHours(result.state, 'turn'),
                   code: 'OK' as const,
-                  data: { id: result.data.id },
+                  data: {
+                    id: result.data.id,
+                    ownerHoursCharged: MANURE_OWNER_HOURS.turn,
+                  },
                 }
               : { state: result.state, code: result.code, data: { windrowId } };
           }

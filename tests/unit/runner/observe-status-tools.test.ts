@@ -2,8 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createInsurancePolicy } from '../../../src/farmbench/engine/insurance-engine.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { weatherForStateRead } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
@@ -132,7 +135,6 @@ test('get_insurance_status decodes non-crop policies with status', async () => {
 });
 
 test('get_safety_status reports certifications and worker coverage', async () => {
-  const { createRun } = await import('../../../src/farmbench/engine/facade.ts');
   const run = await createRun({ seed: 'safety-certifications' });
   const result = requireTool('get_safety_status').invoke(run.state, {});
   expect(result.code).toBe('OK');
@@ -146,6 +148,160 @@ test('get_safety_status reports certifications and worker coverage', async () =>
   });
   expect((result.data as { workers: readonly unknown[] }).workers.length).toBe(
     run.state.labour?.workers.length ?? 0,
+  );
+});
+
+type DerivedRow = {
+  fieldId: string;
+  nectarWindow?: { enablingTool: string };
+  vernalization?: { enablingTool: string };
+  drainageRetention?: { enablingTool: string };
+  populationBonusSplit?: { enablingTool: string };
+  driftGeometry?: {
+    windMs: number;
+    windDirectionDeg: number;
+    enablingTool: string;
+  };
+  etDemandMm?: number;
+};
+
+test('get_field_status publishes the same derived fields as buildObservation', async () => {
+  const seed = 'e04-derived-fields';
+  const run = await createRun({ seed });
+  const observation = buildObservation(run.state, { seed });
+  const result = requireTool('get_field_status').invoke(
+    run.state,
+    {},
+    { seed },
+  );
+  expect(result.code).toBe('OK');
+  const rows = (result.data as { fields: DerivedRow[] }).fields;
+  expect(rows.length).toBeGreaterThan(0);
+  let compared = 0;
+  for (const row of rows) {
+    const field = observation.fields.find(
+      (candidate) => candidate.id === row.fieldId,
+    );
+    if (field === undefined) continue;
+    expect(row.nectarWindow).toEqual(field.nectarWindow);
+    expect(row.vernalization).toEqual(field.vernalization);
+    expect(row.drainageRetention).toEqual(field.drainageRetention);
+    expect(row.populationBonusSplit).toEqual(field.populationBonusSplit);
+    expect(row.driftGeometry).toEqual(field.driftGeometry);
+    compared += 1;
+  }
+  expect(compared).toBeGreaterThan(0);
+});
+
+test('get_field_status resolves weather through the shared seeded resolver', async () => {
+  const seed = 'e04-seeded-weather';
+  const run = await createRun({ seed });
+  const expected = weatherForStateRead({
+    seed,
+    climate: run.state.climate,
+    yearIndex: run.state.clock.yearIndex,
+    day: run.state.clock.day,
+  });
+  const seeded = requireTool('get_field_status').invoke(
+    run.state,
+    {},
+    { seed },
+  );
+  const unseeded = requireTool('get_field_status').invoke(run.state, {});
+  const seededRow = (seeded.data as { fields: DerivedRow[] }).fields[0];
+  const unseededRow = (unseeded.data as { fields: DerivedRow[] }).fields[0];
+  expect(seededRow?.driftGeometry?.windMs).toBe(expected?.windMs ?? 0);
+  expect(seededRow?.driftGeometry?.windDirectionDeg).toBe(
+    expected?.windDirectionDeg ?? 0,
+  );
+  expect(unseededRow?.driftGeometry?.windMs).toBe(0);
+  for (const row of (seeded.data as { fields: DerivedRow[] }).fields) {
+    if (row.etDemandMm === undefined) continue;
+    expect(row.etDemandMm).toBe(Math.round((expected?.et0Mm ?? 0) * 10) / 10);
+  }
+});
+
+test('published enabling hints resolve to registered tools', async () => {
+  const seed = 'e04-enabling-tools';
+  const run = await createRun({ seed });
+  const rows = (
+    requireTool('get_field_status').invoke(run.state, {}, { seed }).data as {
+      fields: DerivedRow[];
+    }
+  ).fields;
+  for (const row of rows) {
+    for (const readout of [
+      row.nectarWindow,
+      row.vernalization,
+      row.drainageRetention,
+      row.populationBonusSplit,
+      row.driftGeometry,
+    ]) {
+      if (readout === undefined) continue;
+      expect(findTool(readout.enablingTool.split(' ')[0] ?? '')).toBeDefined();
+    }
+  }
+  const nutrient = requireTool('get_nutrient_status').invoke(run.state, {});
+  const enablingTool = (nutrient.data as { enablingTool: string }).enablingTool;
+  expect(findTool(enablingTool)).toBeDefined();
+});
+
+test('get_nutrient_status publishes state-derived sufficiency bands', async () => {
+  const run = await createRun({ seed: 'e04-sufficiency' });
+  const field = run.state.fields[0];
+  if (field === undefined) throw new Error('missing field');
+  const result = requireTool('get_nutrient_status').invoke(run.state, {
+    fieldId: field.id,
+  });
+  expect(result.code).toBe('OK');
+  const sufficiency = (
+    result.data as {
+      sufficiency: {
+        nitrogen: string;
+        phosphorus: string;
+        potassium: string;
+        profile?: { limitingNutrient: string };
+      };
+    }
+  ).sufficiency;
+  for (const band of [
+    sufficiency.nitrogen,
+    sufficiency.phosphorus,
+    sufficiency.potassium,
+  ]) {
+    expect(['deficient', 'pH limited', 'adequate', 'excessive']).toContain(
+      band,
+    );
+  }
+  if (sufficiency.profile !== undefined) {
+    expect(sufficiency.profile.limitingNutrient).toBeTruthy();
+  }
+  expect((result.data as { enablingTool: string }).enablingTool).toBe(
+    'fertilise_field',
+  );
+});
+
+test('night labor and safety status share one resolved weather authority', async () => {
+  const { createLaborSystem } = await import(
+    '../../../src/farmbench/engine/labor-system.ts'
+  );
+  const { heatInjuryFactor } = await import(
+    '../../../src/farmbench/engine/safety-system.ts'
+  );
+  const seed = 'farmbench';
+  const base = buildStartingState(catalog);
+  const night = { ...base, clock: { ...base.clock, phase: 'night' as const } };
+  createLaborSystem().run(night, { completedClock: night.clock, seed });
+  const resolved = weatherForStateRead({
+    seed,
+    climate: night.climate,
+    yearIndex: night.clock.yearIndex,
+    day: night.clock.day,
+  });
+  const status = requireTool('get_safety_status').invoke(night, {}, { seed });
+  expect(status.code).toBe('OK');
+  expect((status.data as { heatFactor: number }).heatFactor).toBe(
+    heatInjuryFactor(resolved?.tMaxC ?? Number.NaN),
   );
 });
 

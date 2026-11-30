@@ -7,6 +7,7 @@ import {
 } from '../core/calendar.ts';
 import { uniform } from '../core/rng.ts';
 import type { CreditRating } from './credit.ts';
+import type { StrictPolicy } from './field-history.ts';
 import {
   inputSupplierSettlementKey,
   withSupplierSettlementStanding,
@@ -311,7 +312,50 @@ export function seedOrderRefugeCheck(input: {
   readonly refugeAcres?: number;
   readonly totalAcres?: number;
   readonly requiredPct?: number;
-}): { readonly checked: boolean; readonly compliant: boolean | null } {
+  readonly policy?: StrictPolicy;
+  readonly state?: FarmState;
+  readonly productId?: string;
+}): {
+  readonly checked: boolean;
+  readonly compliant: boolean | null;
+  readonly code?: 'OK' | 'REFUGE_SHORTFALL';
+  readonly enablingTool?: string;
+  readonly ignoredArgs?: readonly string[];
+  readonly requiredRefugePct?: number;
+} {
+  if (
+    input.policy === 'strict' &&
+    input.state !== undefined &&
+    input.productId !== undefined
+  ) {
+    const gate = refugeOrderGate(input.state, input.productId, {
+      ...(input.refugeAcres === undefined
+        ? {}
+        : { refugeAcres: input.refugeAcres }),
+      ...(input.totalAcres === undefined
+        ? {}
+        : { refugeTotalAcres: input.totalAcres }),
+    });
+    const data = gate.data as {
+      readonly enablingTool?: string;
+      readonly requiredRefugePct?: number;
+      readonly ignoredArgs?: readonly string[];
+    };
+    return {
+      checked: true,
+      compliant: gate.code === 'OK',
+      code: gate.code === 'OK' ? 'OK' : 'REFUGE_SHORTFALL',
+      ...(data.enablingTool === undefined
+        ? {}
+        : { enablingTool: data.enablingTool }),
+      ...(data.requiredRefugePct === undefined
+        ? {}
+        : { requiredRefugePct: data.requiredRefugePct }),
+      ...(data.ignoredArgs === undefined
+        ? {}
+        : { ignoredArgs: data.ignoredArgs }),
+    };
+  }
   if (input.refugeAcres === undefined || input.totalAcres === undefined) {
     return { checked: false, compliant: null };
   }

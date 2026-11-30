@@ -24,6 +24,7 @@ import {
 import { blowoutProbabilityForField } from '../../engine/agronomy-field-weather.ts';
 import {
   DEFAULT_WEED_SEEDBANK,
+  sprayLabelPolicy,
   weedStageFromSeedbank,
 } from '../../engine/application-constraints.ts';
 import {
@@ -60,6 +61,7 @@ import {
   preSaleStorageRiskView,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../engine/drying.ts';
+import { validateRegisteredToolReference } from '../../engine/enabling-tool-integrity.ts';
 import { FLOWER_SALE_UNIT, isFlowerLot } from '../../engine/flower-contract.ts';
 import { herdWithdrawalActive } from '../../engine/food-safety.ts';
 import { sproutDamagePctForHarvest } from '../../engine/harvest.ts';
@@ -72,6 +74,14 @@ import {
   SMALL_GRAIN_N_CROPS,
   smallGrainNitrogenRecommendation,
 } from '../../engine/nutrient-recommendations.ts';
+import {
+  type DrainageRetentionReadout,
+  type DriftGeometryReadout,
+  type NectarWindowReadout,
+  type PopulationBonusSplitReadout,
+  projectEnvironmentalDerived,
+  type VernalizationReadout,
+} from '../../engine/observe-views.ts';
 import {
   drainageAssessmentCents,
   practicePremiumCentsPerAcre,
@@ -146,6 +156,7 @@ import {
   fieldWeatherProfileForField,
   frostPocketOffsetForProfile,
   weatherForField,
+  weatherForStateRead,
 } from '../../engine/weather.ts';
 import { assessWorkWindow } from '../../engine/work-windows.ts';
 import {
@@ -472,6 +483,7 @@ const getFieldStatus: OrderedToolDefinition = {
       const includeZones = input['include_zones'] !== false;
       const fields = fieldList(state, input);
       const water = waterBudgetFor(state);
+      const weather = weatherForRead(state, context);
       if (
         (input['field_ids'] !== undefined ||
           input['fieldIds'] !== undefined ||
@@ -556,6 +568,8 @@ const getFieldStatus: OrderedToolDefinition = {
               }),
           landRightsAdvisory: {
             advisory: true,
+            advisoryOnly: true,
+            settlementAuthority: 'none',
             drainageAssessmentCents: drainageAssessmentCents(
               field.drainage?.tileInstalled === true ? field.acres : 0,
             ),
@@ -568,6 +582,7 @@ const getFieldStatus: OrderedToolDefinition = {
               Math.round(field.acres * 1000),
             ),
             note: 'published provisional land-rights quotes; advisory only, no ledger posting',
+            noLedgerPosting: true,
           },
           drainage: field.drainage === undefined ? null : { ...field.drainage },
           fieldWaterBudget: fieldWaterBudgetView(state, field),
@@ -878,7 +893,6 @@ const getFieldStatus: OrderedToolDefinition = {
           ...(() => {
             const stand = field.cropStand;
             if (stand === undefined) return {};
-            const weather = weatherForRead(state, context);
             const et0Mm = weather?.et0Mm ?? 0;
             const deficit = stand.etDeficitFactor;
             return {
@@ -1117,6 +1131,7 @@ const getFieldStatus: OrderedToolDefinition = {
             const pond = aquacultureForField(state, field);
             return pond === null ? {} : { aquaculture: pond };
           })(),
+          ...derivedForField(state, field, weather),
         };
       });
       const page = paginate(rows, cursor, limit);
@@ -1127,6 +1142,7 @@ const getFieldStatus: OrderedToolDefinition = {
           fields: page.rows,
           total: page.total,
           nextCursor: page.nextCursor,
+          sprayLabelPolicy: sprayLabelPolicy(),
         },
       };
     },
@@ -2189,12 +2205,52 @@ function weatherForRead(
   state: FarmState,
   context: ToolInvocationContext | undefined,
 ): ReturnType<typeof dailyWeather> | undefined {
-  if (context?.seed === undefined) return undefined;
-  try {
-    return dailyWeather(context.seed, state.clock.day);
-  } catch {
-    return undefined;
-  }
+  return weatherForStateRead({
+    seed: context?.seed,
+    climate: state.climate,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+  });
+}
+
+type PublishedReadout =
+  | VernalizationReadout
+  | NectarWindowReadout
+  | DrainageRetentionReadout
+  | PopulationBonusSplitReadout
+  | DriftGeometryReadout;
+
+function validatedReadout<T extends PublishedReadout>(
+  readout: T | undefined,
+): T | undefined {
+  if (readout === undefined) return undefined;
+  return validateRegisteredToolReference(readout.enablingTool).ok
+    ? readout
+    : ({ ...readout, enablingTool: 'get_field_status' } as T);
+}
+
+function derivedForField(
+  state: FarmState,
+  field: FarmState['fields'][number],
+  weather: ReturnType<typeof weatherForRead>,
+) {
+  const derived = projectEnvironmentalDerived(
+    { ...state, fields: [field] },
+    {
+      windMs: weather?.windMs ?? 0,
+      windDirectionDeg: weather?.windDirectionDeg ?? 0,
+      tMaxC: weather?.tMaxC ?? 20,
+      tMinC: weather?.tMinC ?? 10,
+      precipMm: weather?.precipMm ?? 0,
+    },
+  );
+  return {
+    nectarWindow: validatedReadout(derived.nectarWindow[0]),
+    vernalization: validatedReadout(derived.vernalization[0]),
+    drainageRetention: validatedReadout(derived.drainageRetention[0]),
+    populationBonusSplit: validatedReadout(derived.populationBonusSplit[0]),
+    driftGeometry: validatedReadout(derived.driftGeometry[0]),
+  };
 }
 
 /** Single field for a field-scoped read, or the first field as a default. */
@@ -2451,6 +2507,18 @@ const getNutrientStatus: OrderedToolDefinition = {
               gddTarget: stand.gddTarget,
               soilPh: field.soil.ph,
             });
+      const sufficiencyFor = (
+        nutrient: 'nitrogen' | 'phosphorus' | 'potassium',
+      ) =>
+        sufficiencyBand(
+          uptake?.rows.find((row) => row.nutrient === nutrient)
+            ?.uptakeFraction ?? 1,
+          uptake?.phQuality ?? 1,
+        );
+      const fertiliseTool = validateRegisteredToolReference('fertilise_field');
+      const enablingTool = fertiliseTool.ok
+        ? fertiliseTool.tool
+        : 'get_nutrient_status';
       return {
         state,
         code: 'OK',
@@ -2469,18 +2537,15 @@ const getNutrientStatus: OrderedToolDefinition = {
           compaction: field.compaction ?? 0,
           growthStageAtApplication: growthStage,
           sufficiency: {
-            nitrogen: 'see get_corn_mrtn_n_rate_band for a calibrated band',
-            phosphorus: sufficiencyBand(
-              uptake?.nutrientQuality ?? 1,
-              uptake?.phQuality ?? 1,
-            ),
-            potassium: sufficiencyBand(
-              uptake?.nutrientQuality ?? 1,
-              uptake?.phQuality ?? 1,
-            ),
+            nitrogen: sufficiencyFor('nitrogen'),
+            phosphorus: sufficiencyFor('phosphorus'),
+            potassium: sufficiencyFor('potassium'),
+            limitingNutrient: uptake?.limitingNutrient ?? null,
+            nitrogenGuidanceHint:
+              'see get_corn_mrtn_n_rate_band for a calibrated band',
             ...(uptake === null ? {} : { profile: uptake }),
           },
-          enablingTool: 'fertilise_field',
+          enablingTool,
         },
       };
     },

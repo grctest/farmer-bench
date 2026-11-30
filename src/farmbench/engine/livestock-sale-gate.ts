@@ -6,6 +6,7 @@
  * cannot be bypassed by choosing a different handler.
  */
 import {
+  lotWithdrawalProbe,
   matchingWithdrawalActive,
   type ResidueTestResult,
   residueTestAcrossLots,
@@ -42,6 +43,13 @@ declare module './state/types.ts' {
   }
 }
 
+declare module './state/herd-state.ts' {
+  interface HerdState {
+    readonly quarantineUntilDay?: number;
+    readonly copperAttributionCapped?: boolean;
+  }
+}
+
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
 
 /** Stable result codes published by the authoritative livestock sale gate. */
@@ -53,6 +61,7 @@ export const LIVESTOCK_SALE_GATE_CODES = {
   WITHDRAWAL_BLOCKED: 'WITHDRAWAL_BLOCKED',
   WITHDRAWAL_ACTIVE: 'WITHDRAWAL_ACTIVE',
   COHORT_MIXED_WITHDRAWAL: 'COHORT_MIXED_WITHDRAWAL',
+  TRACEABILITY_INCOMPLETE: 'TRACEABILITY_INCOMPLETE',
   DEADSTOCK_NOT_SALEABLE: 'DEADSTOCK_NOT_SALEABLE',
   CERTIFICATE_REQUIRED: 'CERTIFICATE_REQUIRED',
   IMMATURE_BATCH: 'IMMATURE_BATCH',
@@ -97,6 +106,8 @@ export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
       return 'manage_livestock action:depopulate';
     case 'IMMATURE_BATCH':
       return 'manage_livestock action:feed';
+    case 'TRACEABILITY_INCOMPLETE':
+      return 'manage_livestock action:inspect';
     default:
       return 'manage_livestock action:inspect';
   }
@@ -153,16 +164,28 @@ export function livestockResidueTest(input: {
   readonly lots: readonly InventoryLotState[];
   readonly seed?: string;
 }): ResidueTestResult {
+  const aggregateWithdrawal = matchingWithdrawalActive(
+    input.state.livestock,
+    input.productId,
+    input.state.clock.ticks,
+  );
   const outcome = residueTestAcrossLots({
     seed: input.seed ?? 'farmbench',
     productId: input.productId,
     clock: input.state.clock,
-    withdrawalActive: matchingWithdrawalActive(
-      input.state.livestock,
-      input.productId,
-      input.state.clock.ticks,
-    ),
+    withdrawalActive: aggregateWithdrawal,
     lots: input.lots,
+    withdrawalActiveForLot: (lot) => {
+      const probe = lotWithdrawalProbe(
+        input.state.livestock,
+        lot,
+        input.state.clock.ticks,
+        input.state.inventory,
+      );
+      return probe.lineageComplete
+        ? probe.withdrawalActive
+        : aggregateWithdrawal;
+    },
   });
   const failing = outcome.results.find((entry) => !entry.result.passed);
   return (
@@ -175,6 +198,48 @@ export function livestockResidueTest(input: {
       fineCents: 0,
     }
   );
+}
+
+export interface LivestockLotWithdrawalBlock {
+  readonly code: 'TRACEABILITY_INCOMPLETE' | 'WITHDRAWAL_ACTIVE';
+  readonly lotIds: readonly string[];
+  readonly enablingTool: string;
+}
+
+export function livestockLotWithdrawalBlock(
+  state: FarmState,
+  productId: string,
+  lots: readonly InventoryLotState[],
+): LivestockLotWithdrawalBlock | null {
+  if (productId === 'honey_extracted') return null;
+  const probes = lots
+    .filter((lot) => lot.quantity > 0)
+    .map((lot) => ({
+      lot,
+      probe: lotWithdrawalProbe(
+        state.livestock,
+        lot,
+        state.clock.ticks,
+        state.inventory,
+      ),
+    }));
+  const untraceable = probes.filter((entry) => !entry.probe.lineageComplete);
+  if (untraceable.length > 0) {
+    return {
+      code: 'TRACEABILITY_INCOMPLETE',
+      lotIds: untraceable.map((entry) => entry.lot.id),
+      enablingTool: livestockSaleEnablingTool('TRACEABILITY_INCOMPLETE'),
+    };
+  }
+  const active = probes.filter((entry) => entry.probe.withdrawalActive);
+  if (active.length > 0) {
+    return {
+      code: 'WITHDRAWAL_ACTIVE',
+      lotIds: active.map((entry) => entry.lot.id),
+      enablingTool: livestockSaleEnablingTool('WITHDRAWAL_ACTIVE'),
+    };
+  }
+  return null;
 }
 
 /** Inputs consumed by the authoritative gate; callers never pass a code. */
@@ -220,6 +285,7 @@ export interface LivestockSaleGateResult {
   readonly pathogen: string | undefined;
   readonly evasionFineCents: number;
   readonly evasionFinePosted: boolean;
+  readonly attributionCapped: boolean;
   /** Prerequisites still missing for an immature broiler batch. */
   readonly maturityDaysRemaining?: number;
   readonly maturityWeightKgRemaining?: number;
@@ -315,6 +381,7 @@ export function livestockSaleGate(
     state,
     evasionFineCents: 0,
     evasionFinePosted: false,
+    attributionCapped: herd.copperAttributionCapped === true,
     withdrawalTicksRemaining: 0,
     blockingTreatmentId: null,
     blockedIds: [] as readonly string[],
@@ -363,6 +430,19 @@ export function livestockSaleGate(
       reason: `herd ${herd.id} is under a disease quarantine`,
       enablingTool: livestockSaleEnablingTool('QUARANTINE_BLOCK'),
       daysRemaining: 0,
+    };
+  }
+  if (
+    Number.isSafeInteger(herd.quarantineUntilDay) &&
+    (herd.quarantineUntilDay as number) > ordinal
+  ) {
+    return {
+      ...base,
+      allowed: false,
+      code: 'QUARANTINE_BLOCK',
+      reason: `herd ${herd.id} is in bought-in quarantine until day ${herd.quarantineUntilDay}`,
+      enablingTool: livestockSaleEnablingTool('QUARANTINE_BLOCK'),
+      daysRemaining: (herd.quarantineUntilDay as number) - ordinal,
     };
   }
   const activeZone =

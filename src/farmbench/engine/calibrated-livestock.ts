@@ -92,6 +92,28 @@ export const SPECIES_LIFECYCLE_BASELINES: Readonly<
   },
 };
 
+const SPECIES_ID_ALIASES: Readonly<Record<string, string>> = {
+  ewe: 'sheep',
+  ram: 'sheep',
+  lamb: 'sheep',
+  cow: 'beef_cow_calf',
+  beef: 'beef_cow_calf',
+  beef_cow: 'beef_cow_calf',
+  dairy: 'dairy_cow',
+  feeder: 'feedlot',
+  feeder_cattle: 'feedlot',
+  feedlot_cattle: 'feedlot',
+  pig: 'swine',
+  hog: 'swine',
+  swine_finish: 'swine',
+  hen: 'layer',
+  layers: 'layer',
+  chicken: 'broiler',
+  meat_chicken: 'broiler',
+  dog: 'guardian_dog',
+  bee: 'bees',
+};
+
 const ENGINE_SPECIES_TO_CALIBRATED: Readonly<
   Record<string, CalibratedSpeciesId>
 > = {
@@ -105,11 +127,17 @@ const ENGINE_SPECIES_TO_CALIBRATED: Readonly<
   guardian_dog: 'guardian_dog',
 };
 
+// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
+export function normalizeLivestockSpeciesId(speciesId: string): string {
+  const key = speciesId.trim().toLowerCase();
+  return SPECIES_ID_ALIASES[key] ?? key;
+}
+
 /** Normalizes an engine herd species id to a calibrated baseline id. */
 export function normalizeCalibratedSpeciesId(
   speciesId: string,
 ): CalibratedSpeciesId | undefined {
-  return ENGINE_SPECIES_TO_CALIBRATED[speciesId];
+  return ENGINE_SPECIES_TO_CALIBRATED[normalizeLivestockSpeciesId(speciesId)];
 }
 
 /** Feed required in kg for a target gain in kg at the calibrated FCR. */
@@ -131,6 +159,26 @@ export function survivorsAfterDays(
   assertNonNegative(days, 'days');
   const rate = SPECIES_LIFECYCLE_BASELINES[species].dailyMortalityRate;
   return Math.max(0, head * (1 - rate) ** days);
+}
+
+// @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
+export function cohortSurvivorProjection(
+  species: CalibratedSpeciesId,
+  head: number,
+  days: number,
+): {
+  readonly head: number;
+  readonly projectedSurvivors: number;
+  readonly projectedLosses: number;
+  readonly advisoryOnly: true;
+} {
+  const projectedSurvivors = survivorsAfterDays(species, head, days);
+  return {
+    head,
+    projectedSurvivors,
+    projectedLosses: Math.max(0, head - projectedSurvivors),
+    advisoryOnly: true,
+  };
 }
 
 /** Manure generated in kg over a number of days at the calibrated rate. */

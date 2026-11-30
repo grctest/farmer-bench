@@ -225,7 +225,7 @@ export function advanceFinancialLifecycles(
         `NOTICE-NEGOTIATION-EXPIRED-${session.id}`,
         clock,
         'NEGOTIATION_EXPIRED',
-        `Negotiation ${session.id} expired without agreement`,
+        `Negotiation ${session.id} expired without agreement; reopen_negotiation restores the same session id`,
       );
     }
     next = {

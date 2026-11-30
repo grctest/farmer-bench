@@ -168,12 +168,14 @@ export function drydownMoisture(
   );
 }
 
+// @lat: [[crops#Crops and soil#Yield and harvest]]
 /** Assigns a grade based on moisture and test weight. */
 export function harvestGrade(
   moisturePct: number,
   testWeightLbPerBu: number,
   maxMoisturePct: number = 15.5,
   minTestWeight: number = 54,
+  topGradeFloorLbPerBu: number = 58,
 ): string {
   assertPercentage(moisturePct, 'harvest moisture');
   assertPercentage(maxMoisturePct, 'maximum moisture');
@@ -183,9 +185,12 @@ export function harvestGrade(
   if (!Number.isFinite(minTestWeight) || minTestWeight < 0) {
     throw new RangeError('minimum test weight must be finite and non-negative');
   }
+  if (!Number.isFinite(topGradeFloorLbPerBu) || topGradeFloorLbPerBu < 0) {
+    throw new RangeError('top-grade floor must be finite and non-negative');
+  }
   if (moisturePct > maxMoisturePct) return 'high moisture';
   if (testWeightLbPerBu < minTestWeight) return 'light test weight';
-  if (testWeightLbPerBu >= 58) return 'US No. 1';
+  if (testWeightLbPerBu >= topGradeFloorLbPerBu) return 'US No. 1';
   return 'US No. 2';
 }
 

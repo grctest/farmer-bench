@@ -10,12 +10,26 @@ export const RANKABLE_OUTCOMES = new Set(['completed', 'bankrupt']);
 
 /** Delegated task-review telemetry consumed by the explicit ranking consequence. */
 export interface DelegatedReviewVerification {
+  readonly source?: 'delegation' | 'task';
   readonly verified?: number;
   readonly reviewedBad?: number;
   readonly unreviewed?: number;
 }
 
 export type RankabilityVerification = DelegatedReviewVerification;
+
+export function rankabilityVerificationTelemetry(
+  telemetry:
+    | {
+        readonly source: 'delegation';
+        readonly verified: number;
+        readonly reviewedBad: number;
+        readonly unreviewed: number;
+      }
+    | undefined,
+): DelegatedReviewVerification | undefined {
+  return telemetry === undefined ? undefined : { ...telemetry };
+}
 
 /** Minimal record shape consumed by the policy. */
 export interface RankabilityRecord {

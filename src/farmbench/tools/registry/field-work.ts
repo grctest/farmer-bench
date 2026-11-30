@@ -15,6 +15,8 @@ import {
   labelRateExceeded,
   scoutingVisibleResistance,
   sprayDriftDecision,
+  sprayLabelPolicy,
+  weedEconomicsFromCatalogRow,
   weedLadderCostOrdering,
   weedToolEconomics,
 } from '../../engine/application-constraints.ts';
@@ -48,6 +50,7 @@ import {
   workerAvailable,
 } from '../../engine/labor.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
+import { effectiveWaterHeated } from '../../engine/livestock-husbandry.ts';
 import { daysToFull } from '../../engine/manure-storage.ts';
 import { applyNutrientFlux } from '../../engine/soil.ts';
 import {
@@ -65,6 +68,7 @@ import {
   validateTileSystem,
 } from '../../engine/tile-drainage.ts';
 import { isTillageSystem } from '../../engine/tillage-policy.ts';
+import { waterOpsFor } from '../../engine/water-operations.ts';
 import {
   irrigationWindowAdvice,
   walkPivotInspection,
@@ -502,6 +506,22 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. Pass use:"forage" to price an early cut with the forage premium/haircut (state-derived delay and rain); the default is grain. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
+      inputSchema: schemaWithExtraArgs('harvest_field', 'field_work', {
+        cylinderConcave: { type: 'number', minimum: 0, maximum: 30 },
+        cylinderConcaveMm: { type: 'number', minimum: 0, maximum: 30 },
+        cylinder_concave_mm: { type: 'number', minimum: 0, maximum: 30 },
+        fanRpm: { type: 'number', minimum: 400, maximum: 1500 },
+        fan_rpm: { type: 'number', minimum: 400, maximum: 1500 },
+        fanSpeed: { type: 'number', minimum: 400, maximum: 1500 },
+        groundSpeed: { type: 'number', minimum: 2, maximum: 12 },
+        groundSpeedKph: { type: 'number', minimum: 2, maximum: 12 },
+        ground_speed_kph: { type: 'number', minimum: 2, maximum: 12 },
+        rotorSpeed: { type: 'number', minimum: 0 },
+        rotorSpeedRpm: { type: 'number', minimum: 0 },
+        rotor_speed_rpm: { type: 'number', minimum: 0 },
+        sieveOpeningMm: { type: 'number', minimum: 0 },
+        sieve_opening_mm: { type: 'number', minimum: 0 },
+      }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -530,6 +550,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        const weedLadderRow = (
+          context?.catalog as { readonly weedLadder?: unknown } | undefined
+        )?.weedLadder;
         const field = state.fields.find((item) => item.id === fieldId);
         if (field === undefined) {
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
@@ -765,12 +788,19 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               resistance.resistance,
             ),
             beneficialReleases: activeBeneficialReleaseView(field, state.clock),
-            weedLadder: weedLadderCostOrdering().map((tool) => ({
+            sprayLabelPolicy: sprayLabelPolicy(),
+            weedLadder: weedLadderCostOrdering(weedLadderRow).map((tool) => ({
               tool,
-              costCentsPerAcre: weedToolEconomics(tool).costCentsPerAcre,
-              labourHoursPerAcre: weedToolEconomics(tool).labourHoursPerAcre,
-              chemical: weedToolEconomics(tool).chemical,
+              costCentsPerAcre: weedToolEconomics(tool, weedLadderRow)
+                .costCentsPerAcre,
+              labourHoursPerAcre: weedToolEconomics(tool, weedLadderRow)
+                .labourHoursPerAcre,
+              chemical: weedToolEconomics(tool, weedLadderRow).chemical,
             })),
+            weedLadderSource:
+              weedEconomicsFromCatalogRow(weedLadderRow) === undefined
+                ? 'constants'
+                : 'catalog',
             weedLadderNote:
               'Cost-ordered advisory ladder; scouting itself charges no weed tool cost and books no work.',
             // the applied water-value weight at this stage,
@@ -1494,6 +1524,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                 fieldId,
                 beneficialId,
                 costCents: result.costCents,
+                priceBasis: 'per_acre',
+                acres: releasedField?.acres ?? 0,
                 releaseId: result.releaseId,
                 lotId: result.lotId ?? null,
                 provenanceId: beneficialProvenanceId(beneficialId),
@@ -1591,11 +1623,16 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           Number.isFinite(rawSilageQuality) && rawSilageQuality >= 0
             ? Math.min(100, rawSilageQuality)
             : undefined;
+        const waterHeated = effectiveWaterHeated({
+          herd,
+          waterOps: waterOpsFor(state),
+        });
         const ration = winterRationForHousing({
           speciesId: herd.speciesId,
           housing,
           cropYearDay: state.clock.day,
           tMinC,
+          waterHeated,
           ...(silageQuality === undefined ? {} : { silageQuality }),
         });
         return {
@@ -1607,6 +1644,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             housing,
             tMinC,
             ration,
+            waterHeated,
             enablingTool: 'manage_livestock',
             heatingEnablingTool: 'manage_water_ops',
             shelterEnablingTool: 'move_herd',

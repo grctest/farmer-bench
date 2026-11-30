@@ -10,7 +10,75 @@ import {
   GRADE_DISCOUNTS as NEUTRAL_GRADE_DISCOUNTS,
 } from './grade-discounts.ts';
 import { reputationPriceMultiplier } from './reputation.ts';
-import { CONTRACT_FALLBACK_FACTOR } from './timing-curves.ts';
+import { CONTRACT_FALLBACK_FACTOR, contractSaleMode } from './timing-curves.ts';
+
+// @lat: [[events-markets#Markets and risks]]
+export const NO_CONTRACT_CODE = 'NO_CONTRACT';
+export const UNSELLABLE_CROP_CODE = 'UNSELLABLE_CROP';
+export const STRAW_INCOME_POST_KEY = 'straw-bedding:other_income';
+
+export interface SaleRefusal {
+  readonly code: typeof NO_CONTRACT_CODE | typeof UNSELLABLE_CROP_CODE;
+  readonly reason: string;
+  readonly crop?: string;
+  readonly lotId?: string;
+  readonly enablingTool?: string;
+}
+
+declare module './state/storage-state.ts' {
+  interface InventoryLotState {
+    readonly incomePostedStamp?: string | null;
+  }
+}
+
+function noContractRefusal(cropId: string, lotId?: string): SaleRefusal {
+  return {
+    code: NO_CONTRACT_CODE,
+    reason: `${cropId} requires a signed open buyer contract before it can be sold`,
+    ...(cropId.length > 0 ? { crop: cropId } : {}),
+    ...(lotId === undefined ? {} : { lotId }),
+    enablingTool: 'sign_forward_contract',
+  };
+}
+
+export function contractSaleRefusal(input: {
+  readonly contracts?: ReadonlyArray<{
+    readonly cropId: string;
+    readonly status: string;
+  }>;
+  readonly cropId: string;
+  readonly lotId?: string;
+}): SaleRefusal | null {
+  const hasSignedBuyer = (input.contracts ?? []).some(
+    (contract) =>
+      contract.cropId === input.cropId && contract.status === 'open',
+  );
+  return contractSaleMode(input.cropId, hasSignedBuyer) === 'no_contract'
+    ? noContractRefusal(input.cropId, input.lotId)
+    : null;
+}
+
+export function unsellableCropRefusal(
+  cropId: string,
+  lotId?: string,
+): SaleRefusal {
+  return {
+    code: UNSELLABLE_CROP_CODE,
+    reason: `${cropId || 'crop'} has no quoted base price and cannot be settled as a saleable lot`,
+    ...(cropId.length > 0 ? { crop: cropId } : {}),
+    ...(lotId === undefined ? {} : { lotId }),
+  };
+}
+
+export function strawIncomeOnceKey(lotId: string): string {
+  return `${STRAW_INCOME_POST_KEY}:${lotId}`;
+}
+
+export function strawIncomeAlreadyPosted(lot: {
+  readonly incomePostedStamp?: string | null;
+}): boolean {
+  return lot.incomePostedStamp === STRAW_INCOME_POST_KEY;
+}
 
 /**
  * Bushel-only unit and the stable rejection code for ornamental inventory.
@@ -180,6 +248,11 @@ export interface SettledLotPricingInput {
   readonly counterpartyScore?: number;
   /** Cash penalty from prior missed delivery windows, in cents. */
   readonly deliveryMissPenaltyCents?: number;
+  readonly cropId?: string;
+  readonly lotId?: string;
+  readonly saleRefusal?: SaleRefusal | null;
+  readonly hasStateSignedBuyer?: boolean;
+  readonly incomePostedStamp?: string | null;
 }
 
 /** Resolved per-unit sale price and the state signals behind it. */
@@ -189,6 +262,7 @@ export interface SettledLotPrice {
   readonly gradeAdjustedMarketPriceCents: number;
   readonly grade: string;
   readonly source: 'lot-value' | 'market-grade';
+  readonly refusal?: SaleRefusal;
 }
 
 /** True when a field holds a usable positive finite number. */
@@ -217,15 +291,37 @@ export function settledLotPriceCents(
     marketPrice,
     grade,
   );
-  // An unsellable/unquoted crop has no payable price. A booked lot value or
-  // counterparty floor must never turn a zero market quote into cash.
-  if (gradeAdjustedMarketPriceCents <= 0) {
+  const saleRefusal =
+    input.saleRefusal ??
+    (contractSaleMode(
+      input.cropId ?? '',
+      input.hasStateSignedBuyer === true,
+    ) === 'no_contract'
+      ? noContractRefusal(input.cropId ?? '', input.lotId)
+      : null);
+  if (saleRefusal !== null && saleRefusal !== undefined) {
     return {
       priceCentsPerUnit: 0,
       settledValueCentsPerUnit: null,
       gradeAdjustedMarketPriceCents,
       grade,
       source: 'market-grade',
+      refusal: saleRefusal,
+    };
+  }
+  // An unsellable/unquoted crop has no payable price. A booked lot value or
+  // counterparty floor must never turn a zero market quote into cash.
+  if (
+    input.basePriceCentsPerUnit === null ||
+    gradeAdjustedMarketPriceCents <= 0
+  ) {
+    return {
+      priceCentsPerUnit: 0,
+      settledValueCentsPerUnit: null,
+      gradeAdjustedMarketPriceCents,
+      grade,
+      source: 'market-grade',
+      refusal: unsellableCropRefusal(input.cropId ?? '', input.lotId),
     };
   }
   const applyCounterpartyTerms = (price: number): number => {
@@ -246,13 +342,19 @@ export function settledLotPriceCents(
   const basePrice = isPositive(input.basePriceCentsPerUnit)
     ? input.basePriceCentsPerUnit
     : marketPrice;
-  const explicitPerUnit = isPositive(input.valueCentsPerUnit)
-    ? Math.round(input.valueCentsPerUnit)
-    : null;
+  const incomeAlreadyPosted = input.incomePostedStamp === STRAW_INCOME_POST_KEY;
+  const explicitPerUnit =
+    !incomeAlreadyPosted && isPositive(input.valueCentsPerUnit)
+      ? Math.round(input.valueCentsPerUnit)
+      : null;
   let settledValueCentsPerUnit: number | null = null;
   if (explicitPerUnit !== null) {
     settledValueCentsPerUnit = explicitPerUnit;
-  } else if (isPositive(input.valueCents) && isPositive(input.quantity)) {
+  } else if (
+    !incomeAlreadyPosted &&
+    isPositive(input.valueCents) &&
+    isPositive(input.quantity)
+  ) {
     settledValueCentsPerUnit = Math.round(input.valueCents / input.quantity);
   } else if (isPositive(input.settledValueFactor) && isPositive(basePrice)) {
     settledValueCentsPerUnit = Math.round(basePrice * input.settledValueFactor);

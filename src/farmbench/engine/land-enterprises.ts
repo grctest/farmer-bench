@@ -43,6 +43,21 @@ export function croppingAcresForLandEnterprise(field: {
   return Math.max(0, field.acres - (field.enrolledAcres ?? 0));
 }
 
+export function croppingAcresZoneIds(
+  zones: readonly { readonly id: string; readonly acres: number }[],
+  field: { readonly acres: number; readonly enrolledAcres?: number },
+): readonly string[] {
+  const croppingAcres = croppingAcresForLandEnterprise(field);
+  let committed = 0;
+  return zones
+    .filter((zone) => {
+      if (committed + zone.acres > croppingAcres) return false;
+      committed += zone.acres;
+      return true;
+    })
+    .map((zone) => zone.id);
+}
+
 // @lat: [[land-water#Reconsidered land enterprises]]
 /** Published land enterprises with annual payment bands. */
 export const LAND_ENTERPRISES = {
@@ -53,6 +68,7 @@ export const LAND_ENTERPRISES = {
     accountId: 'gov_payments',
     notice: 'Easement Stewardship',
     dutyDueDay: 120,
+    paymentDueDay: 30,
   },
   hunting_lease: {
     label: 'Hunting lease',
@@ -61,6 +77,7 @@ export const LAND_ENTERPRISES = {
     accountId: 'other_income',
     notice: 'Hunting Lease Safety',
     dutyDueDay: 90,
+    paymentDueDay: 60,
   },
 } as const;
 
@@ -73,6 +90,8 @@ export function publishedLandEnterpriseBands(): readonly {
   readonly notice: string;
   readonly earlyExitClawbackShare: number;
   readonly dutyDueDay: number;
+  readonly paymentDueDay: number;
+  readonly paymentAuthority: 'enrollment';
 }[] {
   return Object.entries(LAND_ENTERPRISES).map(([id, profile]) => ({
     id: id as LandEnterpriseId,
@@ -82,6 +101,8 @@ export function publishedLandEnterpriseBands(): readonly {
     notice: profile.notice,
     earlyExitClawbackShare: EARLY_EXIT_CLAWBACK_SHARE,
     dutyDueDay: profile.dutyDueDay,
+    paymentDueDay: profile.paymentDueDay,
+    paymentAuthority: 'enrollment',
   }));
 }
 
@@ -115,6 +136,7 @@ export interface LandEnrollment {
   readonly enrolledYearIndex: number;
   readonly enrolledDay: number;
   readonly annualPaymentCents: number;
+  readonly paymentDueDay?: number;
   readonly expiresYearIndex: number;
   readonly duties: readonly LandEnterpriseDuty[];
 }
@@ -183,15 +205,17 @@ export function enrollLandEnterprise(
   const annualPaymentCents = Math.round(
     acres * profile.annualPaymentCentsPerAcre,
   );
+  const enrolledAcres = Math.round(acres * 100) / 100;
   const sequence = nextLandEnrollmentSequence(swept);
   const enrollment: LandEnrollment = {
     id: `LAND-${kind}-${clock.yearIndex}-${sequence}`,
     kind,
     fieldId,
-    acres: Math.round(acres * 100) / 100,
+    acres: enrolledAcres,
     enrolledYearIndex: clock.yearIndex,
     enrolledDay: clock.day,
     annualPaymentCents,
+    paymentDueDay: profile.paymentDueDay,
     expiresYearIndex: clock.yearIndex,
     duties: [
       {
@@ -218,17 +242,24 @@ export function enrollLandEnterprise(
         amountCents: annualPaymentCents,
       },
     ],
+    `land-payment:${enrollment.id}`,
   );
   const fields = profile.restrictsCropping
-    ? swept.fields.map((candidate) =>
-        candidate.id === fieldId
-          ? {
-              ...candidate,
-              enrolledAcres: Math.round(acres * 100) / 100,
-              enterpriseUse: 'conservation_easement' as const,
-            }
-          : candidate,
-      )
+    ? swept.fields.map((candidate) => {
+        if (candidate.id !== fieldId) return candidate;
+        const committed =
+          croppingAcresForLandEnterprise({
+            acres: candidate.acres,
+            enrolledAcres,
+          }) <= 0;
+        return {
+          ...candidate,
+          enrolledAcres,
+          ...(committed
+            ? { enterpriseUse: 'conservation_easement' as const }
+            : {}),
+        };
+      })
     : swept.fields;
   return {
     ok: true,

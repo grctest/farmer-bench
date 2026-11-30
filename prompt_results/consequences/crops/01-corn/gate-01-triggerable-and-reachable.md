@@ -1,0 +1,21 @@
+# Gate 1 — Triggerable and reachable (corn)
+
+A public plant, harvest, spray or store work order, or a Night weather/storage pass, can reach each corn omission, delay, exposure and failure; helpers alone do not count.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | `TOOL_REGISTRY` exposes plant/spray/fertilize/harvest/store and observation verbs; `exportToolSchemas` publishes their declared input schemas to the agent. Plant orders accept a `cropId` validated against `CROP_IDS`, which contains `corn`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/catalog/schemas.ts#CROP_IDS` |
+| Registration/availability predicate | `availableToolsForState` filters by phase/domain; field-work verbs are registered in `fieldWorkToolEntries` and remain visible whenever the field domain is active (the standard opening has `F-001`). No corn-specific hide predicate. | `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` |
+| Handler | `plant_field` and comrade orders create a work order; a paid/bound order is gated by `isBoundWorkOrder` so seed is charged only for `active`/`reserved` status. Out-of-window and frost facts are advisory warnings computed before creation. | `src/farmbench/tools/registry-work-order-planting.ts#isBoundWorkOrder`, `src/farmbench/tools/work-order-planning.ts#outsideCatalogWindowWarning`, `src/farmbench/tools/work-order-planning.ts#plantingFrostStandFails` |
+| Engine mutation | Completion writes `cropStand` (cropId `corn`, GDD/stage, plantDay), soil and inventory; `applyCropWorkOrderCompletion` is the single completion entry. A late plant is committable free will, not refused, so the omission is reachable. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (internal) |
+| Scheduler/Night caller | `createSchedulerSystem` fires completion through the work-order hook; nightly `createAgronomySystem` advances stand/soil/stress and `runTick` orders the systems. Weather exposure (`dailyWeather`) and frost are sampled per tick. | `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/engine/agronomy.ts#createAgronomySystem`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/weather.ts#dailyWeather` |
+| Persisted state | `F-001.cropStand` and `F-001.soil` mutate; `plantingWindowsForCrop` / `plantingWindowDeadlines` are derived from the catalog and exposed as deadline facts. | `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop`, `src/farmbench/tools/work-order-planning.ts#plantingWindowDeadlines` |
+| Observation/alert | `outsideCatalogWindowWarning` publishes a non-blocking warning with `enablingTool`; frost risk is published through `buildObservation` before the exposure where possible. | `src/farmbench/tools/work-order-planning.ts#outsideCatalogWindowWarning`, `src/farmbench/engine/observe.ts#buildObservation` |
+| Recovery action | `replant:true` on a later plant order retriggers planting; `replantTriggered` and `replantEconomics` price the second pass. | `src/farmbench/engine/timing-curves.ts#replantTriggered`, `src/farmbench/engine/timing-curves.ts#replantEconomics` |
+| Buyer/disposal gate | Not reached at trigger time; sale later consumes the lot through `settledLotPriceCents`. | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
+| Ledger/NAV settlement | Seeded inputs charge seed/fertilizer at order binding; `assertStateInvariants` validates on Night close; `computeNav` marks growing crop via `growingCropValueCents`. | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/crop-valuation.ts#growingCropValueCents` |
+
+Reachability notes: an out-of-optimum Apr 15–Jun 5 plant, a Jun 5 late plant, a missed spray, an unharvested stand past Nov 10, and a wet bin entry are all committable through public orders. Frost/crusting are reached through `plantingFrostStandFails`, `frostKillFactor` and `crustingEmergenceLossFraction`; none is a pure helper.
+
+Verdict: Fully functional
+Evidence class: source-verified

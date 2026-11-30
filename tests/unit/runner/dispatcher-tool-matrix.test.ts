@@ -8,6 +8,7 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { ENV_TOOL_NAME_ALIASES } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import {
   isToolAvailableInPhase,
   listTools,
@@ -45,6 +46,17 @@ describe('dispatcher tool matrix', () => {
     expect(
       outcomes.find((outcome) => outcome.name === 'get_observation'),
     ).toMatchObject({ ok: true, code: 'OK' });
+  });
+
+  test('alias-only tool names dispatch through their canonical handlers', async () => {
+    const run = await createRun({ seed: 'dispatcher-tool-matrix-aliases' });
+    const session = createSession(run);
+    for (const name of Object.keys(ENV_TOOL_NAME_ALIASES)) {
+      const result = await invokeTool(session, name, {});
+      expect(typeof result.ok, name).toBe('boolean');
+      expect(result.code.length, name).toBeGreaterThan(0);
+      expect(result.code, name).not.toBe('UNKNOWN_TOOL');
+    }
   });
 
   test('dry_run previews leave farm state untouched', async () => {

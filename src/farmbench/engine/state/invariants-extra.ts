@@ -53,6 +53,11 @@ import {
 } from '../labour-compliance.ts';
 import { isLandEnterpriseId } from '../land-enterprises.ts';
 import { isLetterTemplateId, MAX_LETTERS } from '../letters.ts';
+import {
+  MAX_COMPOST_WINDROWS,
+  MAX_MANURE_FACILITIES,
+  MAX_MANURE_HAULS,
+} from '../manure-storage.ts';
 import { isAdviceTopic, MAX_PENDING_ADVICE } from '../market-advice.ts';
 import { MAX_OPERATIONS_LOG_ENTRIES } from '../operations-log.ts';
 import {
@@ -306,6 +311,9 @@ export function assertDiversifiedState(state: FarmState): void {
       digester.capitalCents < 0 ||
       !Number.isSafeInteger(digester.annualRevenueCents) ||
       digester.annualRevenueCents < 0 ||
+      (digester.decommissionLiabilityCents !== undefined &&
+        (!Number.isSafeInteger(digester.decommissionLiabilityCents) ||
+          digester.decommissionLiabilityCents < 0)) ||
       (digester.lastSettledYearIndex !== undefined &&
         (!Number.isSafeInteger(digester.lastSettledYearIndex) ||
           digester.lastSettledYearIndex < digester.installedYearIndex))
@@ -1130,9 +1138,9 @@ export function assertManureStorageState(state: FarmState): void {
   const storage = state.extendedSystems?.manureStorage;
   if (storage === undefined) return;
   if (
-    storage.facilities.length > 12 ||
-    storage.windrows.length > 12 ||
-    storage.hauls.length > 24
+    storage.facilities.length > MAX_MANURE_FACILITIES ||
+    storage.windrows.length > MAX_COMPOST_WINDROWS ||
+    storage.hauls.length > MAX_MANURE_HAULS
   ) {
     throw new TypeError('manure storage collections exceed their caps');
   }
@@ -1169,10 +1177,27 @@ export function assertManureStorageState(state: FarmState): void {
         item.feedstockKg < 1 ||
         item.turnCount < 0 ||
         item.temperatureC < 0 ||
-        item.temperatureC > 100,
+        item.temperatureC > 100 ||
+        (item.labourHours !== undefined &&
+          (!Number.isFinite(item.labourHours) || item.labourHours < 0)) ||
+        (item.finishedKg !== undefined &&
+          item.lostKg !== undefined &&
+          Math.abs(item.finishedKg + item.lostKg - item.feedstockKg) > 1),
     )
   ) {
     throw new TypeError('compost windrow is invalid');
+  }
+  if (storage.massLedger !== undefined) {
+    const windrowFeedKg = storage.windrows.reduce(
+      (sum, item) => sum + item.feedstockKg,
+      0,
+    );
+    if (
+      !Number.isFinite(windrowFeedKg) ||
+      windrowFeedKg > storage.massLedger.windrowFeedKg + 1
+    ) {
+      throw new TypeError('manure windrow feedstock is not reconciled');
+    }
   }
   if (
     storage.hauls.some(
@@ -1934,6 +1959,33 @@ export function assertHistoryAndGradedLots(state: FarmState): void {
         throw new TypeError(`field history on ${field.id} is invalid`);
       }
       years.add(entry.yearIndex);
+    }
+    for (const [zoneId, series] of Object.entries(field.zoneHistories ?? {})) {
+      if (series.length > 4) {
+        throw new TypeError(
+          `zone history on ${field.id}:${zoneId} exceeds its cap`,
+        );
+      }
+      const cropYears = new Set<string>();
+      let previousYear = -1;
+      for (const entry of series) {
+        const cropYear = `${entry.cropId}:${entry.yearIndex}`;
+        if (
+          entry.cropId.length === 0 ||
+          !Number.isSafeInteger(entry.yearIndex) ||
+          entry.yearIndex < 0 ||
+          entry.yearIndex < previousYear ||
+          cropYears.has(cropYear) ||
+          (entry.yieldPerAcre !== undefined &&
+            (!Number.isFinite(entry.yieldPerAcre) || entry.yieldPerAcre < 0))
+        ) {
+          throw new TypeError(
+            `zone history on ${field.id}:${zoneId} is invalid`,
+          );
+        }
+        previousYear = entry.yearIndex;
+        cropYears.add(cropYear);
+      }
     }
   }
   const gradedIds = new Set<string>();

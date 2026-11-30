@@ -16,6 +16,7 @@ import {
   reputationBand,
   reputationPriceMultiplier,
   reputationTermsMultiplier,
+  resolveProcessorReputationKey,
 } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -32,6 +33,24 @@ export function buyerStandingKey(buyerId: string): string {
   return buyerId === COUNTERPARTY.elevatorStaff
     ? COUNTERPARTY.elevator
     : buyerId;
+}
+
+export function resolveBuyerStandingKey(
+  state: FarmState,
+  buyerId: string,
+): string {
+  const key = buyerStandingKey(buyerId);
+  const processorPrefix = `${COUNTERPARTY.processor}:`;
+  if (key === COUNTERPARTY.processor) {
+    return resolveProcessorReputationKey(state);
+  }
+  if (key.startsWith(processorPrefix)) {
+    return resolveProcessorReputationKey(
+      state,
+      key.slice(processorPrefix.length),
+    );
+  }
+  return key;
 }
 
 /** One resolved buyer standing snapshot, derived only from persisted state. */
@@ -82,7 +101,7 @@ export function getBuyerStanding(
   state: FarmState,
   buyerId: string,
 ): BuyerStanding {
-  const standingKey = buyerStandingKey(buyerId);
+  const standingKey = resolveBuyerStandingKey(state, buyerId);
   const reputationScore = counterpartyReputationMultipliers(
     state,
     standingKey,

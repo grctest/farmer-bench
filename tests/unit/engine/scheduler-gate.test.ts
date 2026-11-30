@@ -878,6 +878,104 @@ describe('trafficability override', () => {
   });
 });
 
+describe('outdoor work-window gate', () => {
+  test('a traffic override does not bypass smoke or lightning gates on resume', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const wetField = { ...field, trafficable: false };
+    const lightning: FarmState = {
+      ...state,
+      fields: [wetField],
+      extendedSystems: {
+        ...state.extendedSystems,
+        workWindow: {
+          today: {
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+            smokeIndex: 0,
+            lightningWindow: true,
+            restartDelayHours: 2,
+          },
+        },
+      },
+    };
+    const paused = pauseWorkOrder(
+      forcedTillOrder(state, 'WO-LIGHTNING', wetField.id, machine.machineId, {
+        kind: 'terminate_crop',
+        trafficOverride: true,
+      }),
+      'weather',
+      'rest',
+      state.clock.day,
+      state.clock.yearIndex,
+    );
+    const result = runScheduler(
+      { ...lightning, workOrders: [paused] },
+      2,
+      state.clock,
+      { crew: 2, machines: 2, trucks: 0 },
+    );
+    expect(result.state.workOrders[0]?.status).toBe('paused_weather');
+  });
+
+  test('resume holds through resumeAfterTick and clears it only when the window reopens', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const base = forcedTillOrder(
+      state,
+      'WO-RESTART',
+      field.id,
+      machine.machineId,
+    );
+    const paused = pauseWorkOrder(
+      base,
+      'weather',
+      'rest',
+      state.clock.day,
+      state.clock.yearIndex,
+    );
+    const held = { ...paused, resumeAfterTick: 5 } as WorkOrderState;
+    const resources = { crew: 2, machines: 2, trucks: 0 };
+    const heldResult = runScheduler(
+      { ...state, workOrders: [held] },
+      2,
+      { ...state.clock, ticks: 0 },
+      resources,
+    );
+    expect(heldResult.state.workOrders[0]?.status).toBe('paused_weather');
+    expect(
+      (
+        heldResult.state.workOrders[0] as WorkOrderState & {
+          resumeAfterTick?: number;
+        }
+      ).resumeAfterTick,
+    ).toBe(5);
+
+    const resumed = runScheduler(
+      heldResult.state,
+      2,
+      { ...state.clock, ticks: 5 },
+      resources,
+    );
+    expect(resumed.state.workOrders[0]?.status).toBe('active');
+    expect(
+      (
+        resumed.state.workOrders[0] as WorkOrderState & {
+          resumeAfterTick?: number;
+        }
+      ).resumeAfterTick,
+    ).toBeUndefined();
+  });
+});
+
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(activateOperationWorkOrder).not.toBeAny();
 expectTypeOf(activateWorkOrder).not.toBeAny();

@@ -208,6 +208,9 @@ export function installSecurityControl(
     return { ok: false, code: 'POWER_UNAVAILABLE' };
   }
   const controls = state.extendedSystems?.security?.controls ?? [];
+  if (controls.some((c) => c.siteId === siteId && c.controlId === controlId)) {
+    return { ok: false, code: 'DUPLICATE_CONTROL' };
+  }
   if (controls.length >= MAX_SECURITY_CONTROLS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }

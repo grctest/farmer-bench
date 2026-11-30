@@ -12,13 +12,13 @@ import { recordViolation } from '../../engine/compliance.ts';
 import {
   isOilseedWeightLot,
   oilseedLbPerBushel,
+  settlementGradeCapForLot,
 } from '../../engine/crop-quality.ts';
 import {
   clampStanding,
   deliveryWindowStandingDelta,
 } from '../../engine/direct-channels.ts';
 import {
-  effectiveGradeForLot,
   mycotoxinRiskIndex,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from '../../engine/drying.ts';
@@ -32,7 +32,6 @@ import {
   elevatorQueueWaitHours,
   elevatorScaleShrink,
   queueIdleCostCents,
-  settlementTicketForLot,
 } from '../../engine/elevator.ts';
 import {
   lotBinTemperatureC,
@@ -192,15 +191,31 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
         // Lien lock: pledged collateral without a recorded release cannot settle.
         {
           const requestedLot = stringArgAny(input, 'lotId', 'lot_id');
-          const lien = lienSaleGuard(
-            state.programsState?.applications ?? [],
-            requestedLot.length > 0 ? requestedLot : crop,
+          const recordedLotId =
+            requestedLot.length > 0
+              ? state.inventory.find(
+                  (candidate) => candidate.id === requestedLot,
+                )?.id
+              : state.inventory.find(
+                  (candidate) =>
+                    candidate.productId === crop && candidate.quantity > 0,
+                )?.id;
+          const resolvedLotId =
+            recordedLotId ?? (requestedLot.length > 0 ? requestedLot : crop);
+          const checks = [...new Set([resolvedLotId, crop])].map((id) =>
+            lienSaleGuard(state.programsState?.applications ?? [], id),
           );
-          if (!lien.allowed) {
+          const lien = checks.find((check) => !check.allowed);
+          if (lien !== undefined) {
             return {
               state,
               code: 'SALE_REQUIRES_LIEN_RELEASE',
-              data: { crop, reason: lien.reason },
+              data: {
+                crop,
+                lotId: resolvedLotId,
+                reason: lien.reason,
+                enablingTool: lien.enablingTool,
+              },
             };
           }
         }
@@ -528,7 +543,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           // back to the neutral provisional value when none was recorded.
           // Produce fruit water is not grain moisture: a 14% fallback here
           // would invent a mycotoxin risk for a null-moisture pumpkin lot.
-          const mycotoxinRisk = isProduceLot
+          const profileAwareRisk = isProduceLot
             ? 0
             : mycotoxinRiskIndex(
                 typeof lot?.moisturePct === 'number' ? lot.moisturePct : 14,
@@ -538,25 +553,29 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                       lot as Parameters<typeof lotBinTemperatureC>[0],
                     ),
                 lot?.wetHoldingHours ?? 0,
-                { donRiskPct: lot?.donRiskPct },
+                { profile: handlingProfile ?? null },
               );
-          const mycotoxinSuspect =
-            !isProduceLot && mycotoxinRisk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD;
-          const effectiveGrade =
-            lot === undefined
-              ? mycotoxinSuspect
-                ? 'sample'
-                : 'US No. 1'
-              : effectiveGradeForLot(lot);
-          const spotGrade =
-            lot === undefined
-              ? effectiveGrade
-              : settlementTicketForLot(
-                  lot,
-                  mycotoxinSuspect ? 'sample' : effectiveGrade,
-                  Math.max(1, Math.round(paidQuantity)),
-                  unitPrice,
-                ).grade;
+          const settlementCap = settlementGradeCapForLot(
+            {
+              productId: lot?.productId ?? crop,
+              ...(lot?.grade === undefined ? {} : { grade: lot.grade }),
+              ...(lot?.donRiskPct === undefined
+                ? {}
+                : { donRiskPct: lot.donRiskPct }),
+              ...(typeof lot?.moisturePct === 'number'
+                ? { moisturePct: lot.moisturePct }
+                : {}),
+              ...(lot?.wetHoldingHours === undefined
+                ? {}
+                : { wetHoldingHours: lot.wetHoldingHours }),
+              ...(lot?.unit === undefined ? {} : { unit: lot.unit }),
+            },
+            profileAwareRisk,
+            SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+          );
+          const mycotoxinRisk = settlementCap.mycotoxinRisk;
+          const mycotoxinSuspect = settlementCap.suspect;
+          const spotGrade = settlementCap.grade;
           // The lot's settled value already embeds harvest quality, grade and
           // IP/malting premiums. The graded market quote is the floor and the
           // fallback for ungraded lots; no caller mark enters this price.

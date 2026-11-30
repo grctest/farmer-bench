@@ -1,5 +1,17 @@
 {
   "schema_version": 1,
+  "processors": [
+    {
+      "id": "prairie_processing",
+      "name": "Prairie Processing",
+      "reputation_key": "processor:prairie_processing"
+    },
+    {
+      "id": "county_lockup",
+      "name": "County Custom Processing",
+      "reputation_key": "processor:county_lockup"
+    }
+  ],
   "channels": [
     {
       "id": "spot_elevator",
@@ -19,8 +31,7 @@
         "barley",
         "potato",
         "sugar_beet",
-        "alfalfa",
-        "cover_mix"
+        "alfalfa"
       ],
       "delivery_slots": ["morning", "afternoon"],
       "buyer_contact_id": "elevator-staff",
@@ -74,7 +85,6 @@
         "soybean",
         "dry_bean",
         "alfalfa",
-        "cover_mix",
         "canola"
       ],
       "delivery_slots": ["afternoon"],
@@ -160,6 +170,17 @@
       "labour_minutes_per_unit": 0.25,
       "requires_certification": "local_csa",
       "unit_by_crop": { "sunflower": "lb" },
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "cover_mix_service",
+      "name": "Cover-mix soil service (no sale outlet)",
+      "channel_type": "contract",
+      "crop_ids": ["cover_mix"],
+      "delivery_slots": ["morning"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"

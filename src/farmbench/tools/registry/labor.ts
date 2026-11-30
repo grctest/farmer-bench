@@ -426,15 +426,33 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { skill, range: [0.3, 2] },
           };
         }
-        // Validate against the role's catalogue band when present. The role
-        // string is not itself a band key: `operator` is paid from `machinery`.
+        // The role string is not itself a band key: `operator` is paid from
+        // `machinery`. Hiring fails closed when the published bands are absent.
         const bands = context?.catalog?.labour?.wage_bands;
+        if (bands === undefined || bands.length === 0) {
+          return {
+            state,
+            code: 'CATALOG_REQUIRED',
+            data: { role, reason: 'labour wage bands are required to hire' },
+          };
+        }
         const bandKey = ROLE_WAGE_BAND[role as WorkerRole] ?? role;
-        const band = bands?.find((candidate) => candidate.skill === bandKey);
-        const min = band?.min_cents_per_hour ?? 0;
-        const max = band?.max_cents_per_hour ?? Number.MAX_SAFE_INTEGER;
+        const band = bands.find((candidate) => candidate.skill === bandKey);
+        if (band === undefined) {
+          return {
+            state,
+            code: 'CATALOG_REQUIRED',
+            data: {
+              role,
+              band: bandKey,
+              reason: 'no published wage band for this role',
+            },
+          };
+        }
+        const min = band.min_cents_per_hour;
+        const max = band.max_cents_per_hour;
         const clampToBand = (value: number): number =>
-          band === undefined || !Number.isFinite(value)
+          !Number.isFinite(value)
             ? value
             : Math.round(Math.min(max, Math.max(min, value)));
         // A seeded market candidate's published ask is the default wage when
@@ -456,16 +474,12 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           marketWageAskCents !== undefined && !marketWageAskOverridden
             ? 'market'
             : 'caller';
-        if (bands !== undefined) {
-          if (!Number.isSafeInteger(wage) || wage < min || wage > max) {
-            return {
-              state,
-              code: 'WAGE_OUT_OF_BAND',
-              data: { wage, min, max, role, band: bandKey },
-            };
-          }
-        } else if (!Number.isSafeInteger(wage) || wage <= 0 || wage > 10000) {
-          return { state, code: 'VALIDATION_ERROR', data: { wage } };
+        if (!Number.isSafeInteger(wage) || wage < min || wage > max) {
+          return {
+            state,
+            code: 'WAGE_OUT_OF_BAND',
+            data: { wage, min, max, role, band: bandKey },
+          };
         }
         const shiftHours = numberArg(
           input,

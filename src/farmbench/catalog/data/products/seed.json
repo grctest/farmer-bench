@@ -273,6 +273,38 @@
         "source": "estimate",
         "confidence": "low"
       }
+    },
+    {
+      "id": "plug-cut_flowers",
+      "name": "Annual cut flower plugs (50-cell tray)",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 45,
+        "unit": "cell"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-cell plug price; one 50-cell tray establishes 50 cut-flower plants and is distinct from seed-cut_flowers.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "plug-sunflower_flowers",
+      "name": "Ornamental sunflower plugs (50-cell tray)",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 60,
+        "unit": "cell"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-cell plug price; one 50-cell tray establishes 50 ornamental sunflower plants and is distinct from seed-sunflower_flowers.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     }
   ]
 }

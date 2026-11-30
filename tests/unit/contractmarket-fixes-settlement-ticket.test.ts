@@ -201,3 +201,51 @@ describe('EB-07 an unhauled lot discloses the activation step', () => {
     expect(cashDelta(state, result.state)).toBe(0);
   });
 });
+
+describe('ENV-013 one authoritative settlement grade across sale paths', () => {
+  test('a smoke-damaged lot keeps its grade and dock at both sale outlets', () => {
+    const smoke = { grade: 'smoke_damaged', donRiskPct: 60 };
+    const spot = invoke('sell_spot', withLot('L-CM-SMOKE-SPOT', smoke), {
+      crop: 'corn',
+      lotId: 'L-CM-SMOKE-SPOT',
+      quantity: 100,
+    });
+    const elevator = invoke(
+      'settle_elevator',
+      withLot('L-CM-SMOKE-ELEV', smoke),
+      {
+        lotId: 'L-CM-SMOKE-ELEV',
+      },
+    );
+    expect(spot.code).toBe('OK');
+    expect(elevator.code).toBe('OK');
+    expect(dataOf(spot)['grade']).toBe('smoke_damaged');
+    expect(dataOf(elevator)['grade']).toBe('smoke_damaged');
+    expect(dataOf(spot)['mycotoxinSuspect']).toBe(true);
+  });
+
+  test('a warm wet lot is docked once to sample at both sale outlets', () => {
+    const warmWet = {
+      moisturePct: 20,
+      grainTemperatureC: 20,
+      wetHoldingHours: 60,
+    };
+    const spot = invoke('sell_spot', withLot('L-CM-WARM-SPOT', warmWet), {
+      crop: 'corn',
+      lotId: 'L-CM-WARM-SPOT',
+      quantity: 100,
+    });
+    const elevator = invoke(
+      'settle_elevator',
+      withLot('L-CM-WARM-ELEV', warmWet),
+      {
+        lotId: 'L-CM-WARM-ELEV',
+      },
+    );
+    expect(spot.code).toBe('OK');
+    expect(elevator.code).toBe('OK');
+    expect(dataOf(spot)['grade']).toBe('sample');
+    expect(dataOf(elevator)['grade']).toBe('sample');
+    expect(dataOf(spot)['mycotoxinSuspect']).toBe(true);
+  });
+});

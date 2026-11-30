@@ -6,15 +6,22 @@ import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
 import { isHeterogeneousField } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
 import { isFertilizerProductId } from '../engine/fertilizer.ts';
+import type { StrictPolicy } from '../engine/field-history.ts';
 import { activeAdviceReads } from '../engine/info-state.ts';
 import { CONSTRUCT_CONDITION_GAIN_PCT } from '../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
 import { COMBINE_SETTING_WINDOWS } from '../engine/machinery.ts';
 import {
+  ADVICE_SALE_PRICE_CAP_BPS,
+  adviceSaleDecision,
+} from '../engine/market-advice.ts';
+import {
   authoritativeCreditedNRecommendation,
   smallGrainNitrogenRecommendation,
 } from '../engine/nutrient-recommendations.ts';
 import {
+  fertilizerLotExpiryDay,
+  fertilizerMaxRateLbPerAcre,
   isFertilizerProductExpired,
   isSplitNStage,
   isTopDressPastCutoff,
@@ -43,6 +50,7 @@ import {
 } from '../engine/soil-test.ts';
 import {
   extractSprayTicketFields,
+  scoreSprayTicketInstruction,
   sprayTicketEffectFields,
 } from '../engine/spray-ticket-terms.ts';
 import {
@@ -70,7 +78,7 @@ import {
   winterisationStatus,
 } from '../engine/water-rights.ts';
 import { frostHarvestGate } from '../engine/weather.ts';
-import { workWindowGate } from '../engine/work-windows.ts';
+import { workWindowGateForOrder } from '../engine/work-windows.ts';
 import {
   headlineSkips,
   mixedFieldNotice,
@@ -93,6 +101,55 @@ import {
   sprayLegalContextWithBuffer,
   withActivationView,
 } from './work-order-planning.ts';
+
+declare module '../engine/scheduler/work-orders.ts' {
+  interface WorkOrderState {
+    readonly strictTicketPolicy?: boolean;
+  }
+}
+
+function policyAlias(key: string): string {
+  return key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+}
+
+export function strictPolicyFromInput(
+  input: Record<string, unknown>,
+  ...keys: readonly string[]
+): StrictPolicy {
+  if (
+    input['strictPolicy'] === true ||
+    input['strict'] === true ||
+    input['strict_policy'] === true
+  ) {
+    return 'strict';
+  }
+  for (const key of keys) {
+    const value = input[key] ?? input[policyAlias(key)];
+    if (value === 'strict' || value === true) return 'strict';
+  }
+  return 'advisory';
+}
+
+function withStrictTicketPolicy(
+  result: ToolInvocationResult,
+): ToolInvocationResult {
+  const last = result.state.workOrders.at(-1);
+  if (
+    last === undefined ||
+    (result.code !== 'OK' && result.code !== 'QUEUED')
+  ) {
+    return result;
+  }
+  return {
+    ...result,
+    state: {
+      ...result.state,
+      workOrders: result.state.workOrders.map((order) =>
+        order.id === last.id ? { ...order, strictTicketPolicy: true } : order,
+      ),
+    },
+  };
+}
 
 interface ZoneLike {
   readonly id: string;
@@ -446,17 +503,83 @@ export function createOperationWorkOrder(
       };
     }
   }
-  const windowOperation =
-    operation === 'spray' || operation === 'harvest' ? operation : undefined;
-  const windowGate =
-    windowOperation === undefined
-      ? null
-      : workWindowGate(
-          state,
-          windowOperation,
-          field.trafficable || trafficOverride,
-        );
-  if (windowGate !== null && windowGate.code !== 'OK') {
+  const adviceCurrent = {
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+  };
+  const adviceSignalRef = stringArgAny(input, 'signalRef');
+  const adviceSignal =
+    adviceSignalRef.length > 0
+      ? adviceSaleDecision(state, adviceSignalRef, adviceCurrent)
+      : null;
+  if (adviceSignal !== null && !adviceSignal.ok) {
+    return {
+      state,
+      code: adviceSignal.code,
+      data: {
+        fieldId,
+        signalRef: adviceSignalRef,
+        reason: adviceSignal.reason,
+        enablingTool: 'get_advice',
+      },
+    };
+  }
+  const weatherSignal =
+    adviceSignal?.ok === true &&
+    (adviceSignal.signal.topic === 'storm' ||
+      adviceSignal.signal.topic === 'heat')
+      ? adviceSignal.signal
+      : undefined;
+  const adviceSignalView =
+    weatherSignal === undefined
+      ? undefined
+      : {
+          signalRef: weatherSignal.signalRef,
+          topic: weatherSignal.topic,
+          value: weatherSignal.observation.value,
+          expiresAt: weatherSignal.expiresAt ?? {
+            yearIndex: weatherSignal.expiresYearIndex,
+            day: weatherSignal.expiresDay,
+          },
+          signalExpiry: weatherSignal.signalExpiry ?? {
+            yearIndex: weatherSignal.expiresYearIndex,
+            day: weatherSignal.expiresDay,
+          },
+          capBps: Math.min(
+            ADVICE_SALE_PRICE_CAP_BPS,
+            Math.max(0, weatherSignal.capBps ?? ADVICE_SALE_PRICE_CAP_BPS),
+          ),
+          accuracy:
+            weatherSignal.accuracy ?? weatherSignal.observation.accuracy,
+          standingEffect: 'none' as const,
+          advisoryOnly: weatherSignal.topic === 'heat',
+          heatRisk:
+            weatherSignal.topic === 'heat' &&
+            weatherSignal.observation.value >= 32,
+        };
+  if (
+    weatherSignal !== undefined &&
+    weatherSignal.topic === 'storm' &&
+    weatherSignal.observation.value >= 1
+  ) {
+    return {
+      state,
+      code: 'LIGHTNING_WINDOW',
+      data: {
+        fieldId,
+        signalRef: weatherSignal.signalRef,
+        sourceId: weatherSignal.sourceId,
+        day: weatherSignal.observedAt.day,
+        enablingTool: 'get_advice',
+      },
+    };
+  }
+  const windowGate = workWindowGateForOrder(
+    state,
+    operation,
+    field.trafficable || trafficOverride,
+  );
+  if (windowGate.code !== 'OK') {
     return {
       state,
       code: windowGate.code,
@@ -929,6 +1052,9 @@ export function createOperationWorkOrder(
     data: {
       ...withSeams,
       ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+      ...(adviceSignalView === undefined
+        ? {}
+        : { adviceSignal: adviceSignalView }),
       areaRateAcH: withSeams.areaRateAcH,
     },
   };
@@ -941,6 +1067,25 @@ export function createFertilizerWorkOrder(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
+  const ignoredCallerArgs: Record<string, unknown> = {};
+  for (const key of [
+    'expiredStock',
+    'expired_stock',
+    'expired',
+    'expiryDay',
+    'expiry_day',
+    'expiredOverride',
+    'expired_override',
+    'priceCents',
+    'price_cents',
+    'pricePerLb',
+    'price_per_lb',
+    'salePriceCents',
+    'costCents',
+    'grossCents',
+  ]) {
+    if (input[key] !== undefined) ignoredCallerArgs[key] = input[key];
+  }
   const fieldId = stringArgAny(input, 'fieldId', 'field_id');
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
@@ -1022,6 +1167,24 @@ export function createFertilizerWorkOrder(
     typeof requestedRate === 'number'
       ? []
       : plannedPrescriptions.map((line) => line.id);
+  // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Recommendations]]
+  const maxRateLbPerAcre = fertilizerMaxRateLbPerAcre(
+    productId,
+    field.cropStand?.cropId,
+  );
+  if (maxRateLbPerAcre !== undefined && rateValue > maxRateLbPerAcre + 1e-9) {
+    return {
+      state,
+      code: 'RATE_ABOVE_MAX',
+      data: {
+        productId,
+        fieldId,
+        cropId: field.cropStand?.cropId ?? null,
+        requestedRateLbPerAcre: rateValue,
+        maximumRateLbPerAcre: maxRateLbPerAcre,
+      },
+    };
+  }
 
   // Split-N staging seam: tag the growth stage so settling can reward genuine
   // splits and discount same-stage doubles through leaching/availability.
@@ -1072,23 +1235,22 @@ export function createFertilizerWorkOrder(
       },
     };
   }
-  // Expired-product block: expired stock is a label violation, never "use it up".
+  // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
+  const reservedLots = state.inventory.filter(
+    (lot) => lot.productId === productId && lot.unit === 'lb',
+  );
+  const lotExpiryDay = fertilizerLotExpiryDay(reservedLots);
   const expiredStockRaw =
     input['expiredStock'] ?? input['expired_stock'] ?? input['expired'];
-  const expiryDayRaw = input['expiryDay'] ?? input['expiry_day'];
-  const lotExpiryDays = state.inventory
-    .filter((lot) => lot.productId === productId && lot.unit === 'lb')
-    .map((lot) => lot.expiryDay)
-    .filter(
-      (day): day is number => typeof day === 'number' && Number.isFinite(day),
+  const expiredFromLotMarker =
+    expiredStockRaw === true ||
+    reservedLots.some(
+      (lot) =>
+        lot.id.toUpperCase().includes('EXPIRED') ||
+        (lot as { expired?: boolean }).expired === true,
     );
-  const lotExpiryDay =
-    lotExpiryDays.length === 0 ? undefined : Math.min(...lotExpiryDays);
   const expiredCheck = isFertilizerProductExpired({
-    ...(typeof expiredStockRaw === 'boolean'
-      ? { expiredStock: expiredStockRaw }
-      : {}),
-    ...(typeof expiryDayRaw === 'number' ? { expiryDay: expiryDayRaw } : {}),
+    ...(expiredFromLotMarker ? { expiredStock: true } : {}),
     ...(lotExpiryDay === undefined ? {} : { expiryDay: lotExpiryDay }),
     currentDay: state.clock.day,
   });
@@ -1435,9 +1597,10 @@ export function createFertilizerWorkOrder(
       ...(creditedNRecommendation === undefined
         ? {}
         : { creditedNRecommendation }),
-      ...(smallGrainIgnoredArgs === undefined
+      ...(Object.keys(ignoredCallerArgs).length === 0 &&
+      smallGrainIgnoredArgs === undefined
         ? {}
-        : { ignoredArgs: smallGrainIgnoredArgs }),
+        : { ignoredArgs: { ...ignoredCallerArgs, ...smallGrainIgnoredArgs } }),
       ...(fallNitrogen === null ? {} : { fallNitrogen }),
       ...(decayedNitrateCreditLbPerAcre === 0
         ? {}
@@ -1592,6 +1755,36 @@ export function createSprayWorkOrder(
   // T10 spray ticket (all optional): blank tickets book and run untouched.
   const ticketParsed = extractSprayTicketFields(input);
   if (ticketParsed.error !== undefined) return { state, ...ticketParsed.error };
+  const ticketPolicy = strictPolicyFromInput(input, 'ticketPolicy');
+  if (ticketPolicy === 'strict') {
+    const ticketEffect = {
+      kind: 'spray_field' as const,
+      productId,
+      rateLPerAcre: rateValue,
+      ...sprayTicketEffectFields(ticketParsed.ticket),
+    };
+    const verdict = scoreSprayTicketInstruction({
+      ...(typeof input['instructionText'] === 'string'
+        ? { instructionText: input['instructionText'] }
+        : {}),
+      fieldId,
+      effectData: ticketEffect,
+      policy: 'strict',
+    });
+    if (verdict.code === 'INCOMPLETE_TICKET') {
+      return {
+        state,
+        code: 'INCOMPLETE_TICKET',
+        data: {
+          fieldId,
+          productId,
+          missing: verdict.missing ?? [],
+          enablingTool: verdict.enablingTool ?? 'spray_field',
+          advice: verdict.advice ?? 'complete the spray ticket',
+        },
+      };
+    }
+  }
   for (const [label, value, min, max] of [
     ['pressurePsi', pressurePsi, 15, 120],
     ['boomHeightM', boomHeightM, 0.3, 1.5],
@@ -1782,7 +1975,9 @@ export function createSprayWorkOrder(
       : undefined,
   );
   if (created.code !== 'OK' && created.code !== 'QUEUED') return created;
-  const booked = maybeActivateCropWorkOrder(input, context, created, {
+  const policyCreated =
+    ticketPolicy === 'strict' ? withStrictTicketPolicy(created) : created;
+  const booked = maybeActivateCropWorkOrder(input, context, policyCreated, {
     requireRunnable: true,
   });
   if (booked.code !== 'OK' && booked.code !== 'QUEUED') return booked;

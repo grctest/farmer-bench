@@ -1022,16 +1022,25 @@ export interface PhotoperiodInput {
   readonly allowCeiling?: boolean;
 }
 
+export interface SolarGddInput {
+  readonly solarMj: number;
+  readonly baselineSolarMj: number;
+  readonly sensitivity?: number;
+}
+
 /**
- * Effective daily GDD after vernalization and photoperiod gating: winter
- * crops accumulate only the vernalized share, and short days scale
- * development by the photoperiod response. Non-vernal crops pass through
- * plain thermal GDD.
+ * Effective daily GDD after vernalization, photoperiod and solar response:
+ * winter crops accumulate only the vernalized share, responsive day lengths
+ * scale development by the catalog response class, and realized solar scales
+ * thermal time independently of those gates. Non-vernal day-neutral crops
+ * pass through thermal GDD times solar only.
  */
+// @lat: [[crops#Crop development]]
 export function effectiveGddForDay(
   thermalGdd: number,
   vernalization?: VernalizationInput,
   photoperiod?: PhotoperiodInput,
+  solar?: SolarGddInput,
 ): number {
   if (!Number.isFinite(thermalGdd) || thermalGdd < 0) {
     throw new RangeError('thermal GDD must be finite and non-negative');
@@ -1055,7 +1064,15 @@ export function effectiveGddForDay(
             sensitivity,
           ),
         );
-  return thermalGdd * vernalized * dayFactor;
+  const solarFactor =
+    solar === undefined
+      ? 1
+      : solarGddModifier(
+          solar.solarMj,
+          solar.baselineSolarMj,
+          solar.sensitivity,
+        );
+  return thermalGdd * vernalized * dayFactor * solarFactor;
 }
 
 export function solarGddModifier(
@@ -1116,15 +1133,17 @@ export function advanceStandDayWithClimate(
             : {}),
         }
       : undefined;
-  const solarModifier =
+  const solar =
     climate?.solarMj !== undefined && climate.baselineSolarMj !== undefined
-      ? solarGddModifier(
-          climate.solarMj,
-          climate.baselineSolarMj,
-          climate.solarSensitivity,
-        )
-      : 1;
-  const gdd = effectiveGddForDay(
+      ? {
+          solarMj: climate.solarMj,
+          baselineSolarMj: climate.baselineSolarMj,
+          ...(climate.solarSensitivity !== undefined
+            ? { sensitivity: climate.solarSensitivity }
+            : {}),
+        }
+      : undefined;
+  const gddWithSolar = effectiveGddForDay(
     thermal,
     climate?.chillingHours !== undefined &&
       climate.requiredChillingHours !== undefined
@@ -1134,8 +1153,8 @@ export function advanceStandDayWithClimate(
         }
       : undefined,
     photoperiodInput,
+    solar,
   );
-  const gddWithSolar = gdd * solarModifier;
   const previous = stand.qualityHistory.at(-1);
   const day =
     previous === undefined ? stand.plantingDay : (previous.day % 365) + 1;

@@ -5,9 +5,12 @@ import { harvestToInventory } from '../../../src/farmbench/engine/harvest.ts';
 import {
   advanceCropStandTick,
   advanceStandDay,
+  advanceStandDayWithClimate,
   createCropStand,
   dailyQualityProduct,
+  effectiveGddForDay,
   gddForDay,
+  solarGddModifier,
   stageForGdd,
 } from '../../../src/farmbench/engine/phenology.ts';
 import {
@@ -297,9 +300,109 @@ describe('yield and harvest', () => {
   });
 });
 
+// @lat: [[crops#Crop development]]
+describe('solar and photoperiod effective GDD', () => {
+  const quality = {
+    waterQuality: 1,
+    nutrientQuality: 1,
+    thermalQuality: 1,
+    pestQuality: 1,
+    physicalQuality: 1,
+    managementQuality: 1,
+    sensitivities: [1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6, 1 / 6] as const,
+  };
+
+  test('solar scales GDD without a photoperiod gate', () => {
+    const sunny = effectiveGddForDay(10, undefined, undefined, {
+      solarMj: 20,
+      baselineSolarMj: 15.3,
+      sensitivity: 0.1,
+    });
+    const overcast = effectiveGddForDay(10, undefined, undefined, {
+      solarMj: 8,
+      baselineSolarMj: 15.3,
+      sensitivity: 0.1,
+    });
+    expect(sunny).toBeCloseTo(10.307, 3);
+    expect(overcast).toBeCloseTo(9.523, 3);
+    expect(sunny).toBeGreaterThan(overcast);
+  });
+
+  test('vernalization gate still clamps solar-driven GDD before chilling', () => {
+    const gated = effectiveGddForDay(
+      10,
+      { chillingHours: 100, requiredChillingHours: 600 },
+      undefined,
+      { solarMj: 20, baselineSolarMj: 15.3 },
+    );
+    expect(gated).toBeCloseTo(
+      10 * (100 / 600) * (1 + 0.1 * (20 / 15.3 - 1)),
+      3,
+    );
+    expect(
+      effectiveGddForDay(
+        10,
+        { chillingHours: 0, requiredChillingHours: 600 },
+        undefined,
+        { solarMj: 20, baselineSolarMj: 15.3 },
+      ),
+    ).toBe(0);
+  });
+
+  test('catalog allowCeiling turns long days into an accelerator', () => {
+    const longDay = {
+      dayLengthHours: 15,
+      criticalDayLengthHours: 12,
+      sensitivity: 0.5,
+    };
+    const braked = effectiveGddForDay(10, undefined, longDay);
+    const accelerated = effectiveGddForDay(10, undefined, {
+      ...longDay,
+      allowCeiling: true,
+    });
+    expect(braked).toBe(10);
+    expect(accelerated).toBe(12.5);
+  });
+
+  test('solar modifier is bounded and identical inputs replay identically', () => {
+    expect(solarGddModifier(40, 15.3, 1)).toBeCloseTo(1.25, 6);
+    expect(solarGddModifier(0, 15.3, 1)).toBeCloseTo(0.75, 6);
+    expect(solarGddModifier(18, 15.3, 0.1)).toBe(
+      solarGddModifier(18, 15.3, 0.1),
+    );
+  });
+
+  test('advanceStandDayWithClimate forwards solar into the same authority', () => {
+    const stand = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      upperTempC: 30,
+      gddTarget: 1000,
+      plantingDay: 120,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 100,
+      yieldUnit: 'bu/ac',
+    });
+    const climate = { solarMj: 20, baselineSolarMj: 15.3 };
+    const sunny = advanceStandDayWithClimate(stand, 15, 25, quality, climate);
+    const plain = advanceStandDay(stand, 15, 25, quality);
+    expect(sunny.gddAccrued).toBeCloseTo(
+      plain.gddAccrued * solarGddModifier(20, 15.3),
+      6,
+    );
+  });
+});
+
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(advanceCropStandTick).not.toBeAny();
 expectTypeOf(advanceStandDay).not.toBeAny();
+expectTypeOf(advanceStandDayWithClimate).not.toBeAny();
+expectTypeOf(effectiveGddForDay).not.toBeAny();
+expectTypeOf(solarGddModifier).not.toBeAny();
 expectTypeOf(biologicalYield).not.toBeAny();
 expectTypeOf(createCropStand).not.toBeAny();
 expectTypeOf(dailyQualityProduct).not.toBeAny();

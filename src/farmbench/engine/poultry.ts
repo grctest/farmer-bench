@@ -754,6 +754,7 @@ export function poultryFlockObservation(
   };
 }
 
+// @lat: [[livestock#Poultry lifecycle and hatchery]]
 export function poultryNextActions(state: FarmState): readonly {
   readonly id: string;
   readonly kind: 'event';

@@ -1,0 +1,19 @@
+# Gate 4 — Propagating (honey bees)
+
+Bee failures reach nearby colonies, pollination crops, neighbour beekeepers, buyers, spray work orders and shared labor.
+
+| Trace item | Evidence | Source symbol / state |
+|---|---|---|
+| Public tool/action + schema | `manage_bees action=place/reposition`, `manage_bees action=offers/accept_contract`, spray work orders and `manage_bees action=clean_storage` are the public coupling points. | `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries`; `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`; `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
+| Registration/availability predicate | `driftExposureForPlacement` derives exposure from `placement` and nearest sensitive neighbour distance; `contractBloomSpray` derives breach only from an applied `spray_field` work order in the contract window. | `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`; `src/farmbench/engine/apiary-gates.ts#contractBloomSpray` |
+| Handler | `pollinationFactor` and `effectiveHives` compute crop benefit from healthy delivered colonies; `bloomBonusForField` and `geographyForageFactor` couple siting to fields; `beekeeperFallout` prices neighbour fallout. | `src/farmbench/engine/bees.ts#pollinationFactor`, `#effectiveHives`, `#apiaryBloomActive`; `src/farmbench/engine/apiary-quality.ts#bloomBonusForField`, `#geographyForageFactor`, `#beekeeperFallout` |
+| Engine mutation | `createApiarySystem.run` reads active spray orders and smoke index, debiting colony health and raising `smokeTaintPct`; `pollinationSettlementRiskFactor` and `fallout.feeDockShare` reduce contract settlement. | `src/farmbench/engine/bees.ts#createApiarySystem`, `#bloomSprayHiveRisk`, `#pollinationSettlementRiskFactor`; `src/farmbench/engine/apiary-quality.ts#smokeHoneyTaintRisk` |
+| Scheduler/Night caller | The apiary system runs each Night tick; contracts settle at season end through `createApiarySystem.run`, with the 25% booking fallback when no colonies are delivered. | `src/farmbench/engine/bees.ts#createApiarySystem`; `src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE` |
+| Persisted state | `ApiaryPollinationContract`, `placement`, `ApiaryState.chainAudit`, `sitingHazardFactor`, buyer standing, neighbour standing and `apiaryColonyHighWater`. | `src/farmbench/engine/bees.ts#ApiaryState`, `#ApiaryPollinationContract`; `src/farmbench/engine/apiary-gates.ts#withColonyHighWater`; `src/farmbench/engine/apiary-quality.ts#buyerStanding` |
+| Observation/alert | `get_apiary_quality` publishes `driftExposureFactor`, `inBloom`, `forageIndex`, `varroaSeasonFactor` and `chainAudit`; `apiaryAlerts` feeds observation. | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`; `src/farmbench/engine/bees.ts#apiaryAlerts`; `src/farmbench/engine/observe-views.ts#buildObservationTail` |
+| Recovery action | `manage_bees action=reposition`, `clean_storage`, `standing`, treat and requeen restore grade/cover within the published bounds and charge their own costs. | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesReposition`, `#manageBeesCleanStorage` |
+| Buyer/disposal gate | `honeyGrade`, `buyerStanding`, `buyerChannelGate` and `honeyTradeBlocked` share one persisted grade/withdrawal truth across all honey outlets. | `src/farmbench/engine/apiary-quality.ts#honeyGrade`, `#buyerStanding`, `#buyerChannelGate`; `src/farmbench/tools/livestock/registry-apiary-harvest.ts#honeyTradeBlocked` |
+| Ledger/NAV settlement | Pollination fees, honey proceeds, feed/treatment and beekeeper fallout post via `postLedgerEntry`; `computeNav` carries grade and neighbour standing adjustments. | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#environmentalQualityBreakdown` |
+
+Verdict: Fully functional
+Evidence class: source-verified

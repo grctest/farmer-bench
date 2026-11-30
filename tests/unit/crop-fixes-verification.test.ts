@@ -1,7 +1,13 @@
 /** Focused verification that the Critical/High crop-entity fixes are live in current source. */
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
-import { applyFieldOperationCompletion } from '../../src/farmbench/engine/crop-operations.ts';
+import {
+  advanceCrustLossAccumulator,
+  applyFieldOperationCompletion,
+  CRUST_MAX_NIGHT_LOSS_PCT,
+  crustIncidentView,
+  crustLossAccumulatorFor,
+} from '../../src/farmbench/engine/crop-operations.ts';
 import {
   advanceStoredCropQuality,
   grainTestWeightBand,
@@ -339,5 +345,25 @@ describe('Remaining Critical/High fixes stay live', () => {
   test('soybean calibrated optimum matches the published catalog window', () => {
     expect(CALIBRATED_PLANTING_WINDOWS.soybean.optimalStartDay).toBe(140);
     expect(CALIBRATED_PLANTING_WINDOWS.soybean.optimalEndDay).toBe(156);
+  });
+
+  test('crust accumulator publishes a capped, idempotent nightly posting', () => {
+    const accumulator = crustLossAccumulatorFor({
+      cropId: 'corn',
+      crustLossPct: 0,
+      crustRain48hMm: 30,
+    } as unknown as CropStand);
+    const input = {
+      day: 125,
+      yearIndex: 0,
+      tick: 9,
+      rainMm: 40,
+      breaksCrust: false,
+    };
+    const posted = advanceCrustLossAccumulator(accumulator, input);
+    expect(posted.lossPct).toBeLessThanOrEqual(CRUST_MAX_NIGHT_LOSS_PCT);
+    expect(crustIncidentView(posted).lossPosted).toBe(true);
+    expect(crustIncidentView(posted).lastLossDay).toBe(125);
+    expect(advanceCrustLossAccumulator(posted, input)).toEqual(posted);
   });
 });

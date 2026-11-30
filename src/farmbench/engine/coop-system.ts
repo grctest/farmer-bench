@@ -7,6 +7,7 @@ import {
   COOP_CALL_DEFAULT_EQUITY_PCT,
   COOP_CALL_DEFAULT_STANDING_PENALTY,
   COOP_CALL_DEFERRAL_CAP,
+  COOP_CALL_DEFERRALS_KEY_PREFIX,
   COOP_CAPITAL_CALL_ISSUE_DAY,
   COOP_CAPITAL_CALL_NOTICE_DAYS,
   COOP_CAPITAL_CALL_PCT,
@@ -14,6 +15,7 @@ import {
   COOP_NEIGHBOUR_ID,
   COOP_PATRONAGE_CENTS_PER_BU,
   capitalCallCents,
+  coopCallDeferrals,
   coopFailureExposure,
   patronageCents,
 } from './coop.ts';
@@ -291,36 +293,36 @@ export function settleDueCoopCapitalCalls(
   let next = state;
   for (const item of due) {
     const callCents = item.amountCents ?? 0;
-    const deferralKey = `coop_call_deferrals:${item.id}`;
-    const deferrals = next.programsState?.funds?.[deferralKey] ?? 0;
-    if (
-      next.finance.cashCents < callCents &&
-      deferrals >= COOP_CALL_DEFERRAL_CAP
-    ) {
-      next = applyCoopCallDefault(next, item, clock);
-      next = {
-        ...next,
-        notices: [
-          ...next.notices,
-          {
-            id: `NOTICE-COOP-CALL-DEFERRAL-CAP-${clock.yearIndex}-${item.id}`,
+    const deferralKey = `${COOP_CALL_DEFERRALS_KEY_PREFIX}${item.id}`;
+    const deferrals = coopCallDeferrals(next, item.id);
+    if (next.finance.cashCents < callCents) {
+      const shiftedAbsolute = clock.yearIndex * 365 + (clock.day - 1) + 7;
+      const shiftedDay = (shiftedAbsolute % 365) + 1;
+      const shiftedYearIndex = Math.floor(shiftedAbsolute / 365);
+      const capReached = deferrals >= COOP_CALL_DEFERRAL_CAP;
+      const capNoticeId = `NOTICE-COOP-CALL-DEFERRAL-CAP-${clock.yearIndex}-${item.id}`;
+      let deferralNotice: FarmState['notices'][number] | undefined;
+      if (capReached) {
+        if (!next.notices.some((existing) => existing.id === capNoticeId)) {
+          deferralNotice = {
+            id: capNoticeId,
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'DEFERRAL_CAP_REACHED',
-            message: `Co-op capital call ${item.id} reached the ${COOP_CALL_DEFERRAL_CAP}-deferral cap and defaulted; enablingTool pay_coop_call`,
-          },
-        ],
-      };
-      continue;
-    }
-    if (
-      next.finance.cashCents < callCents &&
-      deferrals < COOP_CALL_DEFERRAL_CAP
-    ) {
-      const shiftedAbsolute = clock.yearIndex * 365 + (clock.day - 1) + 7;
-      const shiftedDay = (shiftedAbsolute % 365) + 1;
-      const shiftedYearIndex = Math.floor(shiftedAbsolute / 365);
+            message: `Co-op capital call ${item.id} reached the ${COOP_CALL_DEFERRAL_CAP}-deferral cap after ${deferrals} deferral(s): still owed ${callCents}c, next due ${shiftedYearIndex}:${shiftedDay}; enablingTool coop_capital_call`,
+          };
+        }
+      } else {
+        deferralNotice = {
+          id: `NOTICE-COOP-CALL-DEFERRED-${item.id}-${deferrals}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'COOP_CAPITAL_CALL_DEFERRED',
+          message: `Co-op capital call ${item.id} deferred ${deferrals + 1}/${COOP_CALL_DEFERRAL_CAP} to ${shiftedYearIndex}:${shiftedDay}: insufficient cash; enablingTool coop_capital_call`,
+        };
+      }
       next = {
         ...next,
         scheduled: next.scheduled.map((scheduledItem) =>
@@ -339,17 +341,10 @@ export function settleDueCoopCapitalCalls(
             [deferralKey]: deferrals + 1,
           },
         },
-        notices: [
-          ...next.notices,
-          {
-            id: `NOTICE-COOP-CALL-DEFERRED-${item.id}-${deferrals}`,
-            day: clock.day,
-            yearIndex: clock.yearIndex,
-            phase: clock.phase,
-            code: 'COOP_CAPITAL_CALL_DEFERRED',
-            message: `Co-op capital call ${item.id} deferred ${deferrals + 1}/${COOP_CALL_DEFERRAL_CAP} to ${shiftedYearIndex}:${shiftedDay}: insufficient cash; enablingTool coop_capital_call`,
-          },
-        ],
+        notices:
+          deferralNotice === undefined
+            ? next.notices
+            : [...next.notices, deferralNotice],
       };
       continue;
     }

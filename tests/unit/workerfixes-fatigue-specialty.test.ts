@@ -34,7 +34,10 @@ function invoke(
 ): ToolInvocationResult {
   const tool = findTool(name);
   if (tool === undefined) throw new Error(`missing tool ${name}`);
-  return tool.invoke(state, args, { seed: 'workerfixes-specialty' });
+  return tool.invoke(state, args, {
+    catalog,
+    seed: 'workerfixes-specialty',
+  });
 }
 
 function hire(
@@ -130,6 +133,44 @@ describe('deduped fatigue cycle (FW-02 field, FW-07, FW-09)', () => {
     expect(
       result.state.extendedSystems?.ownerInjury?.blockedCapabilities ?? [],
     ).not.toContain('night_work');
+  });
+});
+
+describe('deduped night-work gate (E06)', () => {
+  function nightFatigue(lightningWindow: boolean): number | undefined {
+    const hired = workerWith(hire(base(), 'W-G'), 'W-G', {
+      fatigue: 80,
+      nightWorkExposure: 1,
+    });
+    const night = {
+      ...hired,
+      clock: { ...hired.clock, phase: 'night' as const },
+      extendedSystems: {
+        ...hired.extendedSystems,
+        workWindow: {
+          today: {
+            yearIndex: hired.clock.yearIndex,
+            day: hired.clock.day,
+            smokeIndex: 0,
+            lightningWindow,
+            restartDelayHours: lightningWindow ? 2 : 0,
+          },
+        },
+      },
+    };
+    const next = createLaborSystem().run(night, {
+      completedClock: night.clock,
+      seed: 'workerfixes-night-gate',
+    });
+    return next.labour?.workers.find((worker) => worker.id === 'W-G')?.fatigue;
+  }
+
+  test('an open night-work window still charges the chore fatigue debit', () => {
+    expect(nightFatigue(false)).toBe(80 + 5 - NIGHT_FATIGUE_RECOVERY_POINTS);
+  });
+
+  test('a closed night-work window withholds the chore fatigue debit', () => {
+    expect(nightFatigue(true)).toBe(80 - NIGHT_FATIGUE_RECOVERY_POINTS);
   });
 });
 

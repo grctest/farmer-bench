@@ -46,6 +46,7 @@ import {
   honeyResidueViolationActive,
   lotConsumptionBlock,
 } from '../../engine/food-safety.ts';
+import { flowerCoolingGate } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
@@ -574,6 +575,22 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 data: { crop, quantity, available },
               };
         }
+        if (isFlowerLot(lot)) {
+          const cooling = flowerCoolingGate(state);
+          if (!cooling.ok) {
+            return {
+              state,
+              code: cooling.code,
+              data: {
+                channel: channelId,
+                crop,
+                lotId: lot.id,
+                reason: cooling.data.reason,
+                enablingTool: 'hold_flowers',
+              },
+            };
+          }
+        }
         if (!gradeAccepted(lot)) {
           return {
             state,
@@ -931,8 +948,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
           clock: state.clock,
           saleUnits: quantity,
-          outletRequiresCertification:
-            channel.requires_certification !== undefined,
+          ...(channel.requires_certification === undefined
+            ? {}
+            : { outletCertification: channel.requires_certification }),
           recordViolation,
         });
         let working = certificationOutcome.state;

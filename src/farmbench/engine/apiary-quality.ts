@@ -7,6 +7,8 @@
  * share them without new persisted state.
  */
 
+import type { ApiaryState } from './bees.ts';
+
 // @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
 /** Calibrated extraction throughput (kg honey per worker-day). */
 export const HONEY_EXTRACTION_KG_PER_WORKER_DAY = 200;
@@ -948,5 +950,227 @@ export function beekeeperFallout(input: {
     standingHit: 0,
     feeDockShare: 0,
     note: 'spray and bees coordinated: dawn timing, least-toxic choice, warning given',
+  };
+}
+
+// @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
+export const APIARY_PROJECTION_WATER_DEFAULT_L = 4;
+export const APIARY_PROJECTION_WATER_STRESS_L = 1;
+export const APIARY_PROJECTION_DEARTH_GRACE_TICKS = 4 * 7;
+
+export interface ApiaryProjectionField {
+  readonly id?: string;
+  readonly lastForageCutDay?: number;
+  readonly lastForageCutYearIndex?: number;
+  readonly cropStand?: {
+    readonly cropId?: string;
+    readonly stage?: string;
+  };
+}
+
+export interface ApiaryProjectionClock {
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly ticks?: number;
+}
+
+export interface ApiaryProjectionWeather {
+  readonly tMaxC: number;
+  readonly tMinC: number;
+  readonly windMs: number;
+  readonly precipMm: number;
+  readonly smokeIndex?: number | undefined;
+}
+
+export interface ApiaryProjectionSource {
+  readonly clock?: ApiaryProjectionClock | undefined;
+  readonly fields?: readonly ApiaryProjectionField[] | undefined;
+  readonly apiarySeams?:
+    | readonly {
+        readonly colonyId?: string;
+        readonly fieldId?: string;
+      }[]
+    | undefined;
+}
+
+export interface ApiaryProjectionContext extends ApiaryProjectionSource {
+  readonly entry: ApiaryState;
+  readonly field?: ApiaryProjectionField | undefined;
+  readonly weather?: ApiaryProjectionWeather | undefined;
+  readonly bloomActive?: boolean | undefined;
+  readonly droughtActive?: boolean | undefined;
+  readonly droughtSeverity?: number | undefined;
+  readonly clockOrdinal?: number | undefined;
+}
+
+export interface ApiaryNectarWindowProjection {
+  readonly bloomActive: boolean;
+  readonly cutBlackoutUntilDay: number | null;
+  readonly basis: string;
+  readonly enablingTool: string;
+}
+
+export interface ApiaryObservationProjection {
+  readonly colonyId: string;
+  readonly bloomActive: boolean;
+  readonly inBloom: boolean;
+  readonly nectarBlackout: boolean;
+  readonly cutBlackoutUntilDay: number | null;
+  readonly nectarWindow: ApiaryNectarWindowProjection;
+  readonly waterL: number;
+  readonly waterStressed: boolean;
+  readonly forageDearthTicks: number;
+  readonly forageDearth: boolean;
+  readonly forageIndex: number;
+  readonly honeyGrade: HoneyQuality;
+  readonly grade: HoneyGrade;
+  readonly settledGrade: HoneyGrade | null;
+}
+
+function apiaryProjectionContext(
+  first: ApiaryState | ApiaryProjectionContext | ApiaryProjectionSource,
+  second:
+    | ApiaryProjectionSource
+    | ApiaryProjectionWeather
+    | ApiaryState
+    | undefined,
+): ApiaryProjectionContext {
+  if ('entry' in first) return first;
+  if ('apiary' in first) {
+    const state = first as ApiaryProjectionSource & {
+      readonly apiary: readonly ApiaryState[];
+    };
+    const entry =
+      second !== undefined && 'colony' in second
+        ? second
+        : (state.apiary[0] as ApiaryState);
+    return { ...state, entry };
+  }
+  const weather =
+    second !== undefined && 'tMaxC' in second ? second : undefined;
+  const source = second !== undefined && 'tMaxC' in second ? undefined : second;
+  return {
+    entry: first as ApiaryState,
+    ...(source ?? {}),
+    ...(weather === undefined ? {} : { weather }),
+  };
+}
+
+// @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
+export function apiaryObservationProjection(
+  entry: ApiaryState,
+  source?: ApiaryProjectionSource | ApiaryProjectionWeather,
+): ApiaryObservationProjection;
+export function apiaryObservationProjection(
+  source: ApiaryProjectionSource,
+  entry: ApiaryState,
+): ApiaryObservationProjection;
+export function apiaryObservationProjection(
+  context: ApiaryProjectionContext,
+): ApiaryObservationProjection;
+export function apiaryObservationProjection(
+  first: ApiaryState | ApiaryProjectionContext | ApiaryProjectionSource,
+  second?: ApiaryProjectionSource | ApiaryProjectionWeather | ApiaryState,
+): ApiaryObservationProjection {
+  const input = apiaryProjectionContext(first, second);
+  const { entry } = input;
+  const sourceFields = input.fields ?? [];
+  const seamFieldId = input.apiarySeams?.find(
+    (seam) => seam.colonyId === entry.colony.id,
+  )?.fieldId;
+  const mostRecentlyCut = [...sourceFields]
+    .filter((candidate) => candidate.lastForageCutDay !== undefined)
+    .sort((left, right) => {
+      const leftOrdinal =
+        (left.lastForageCutYearIndex ?? input.clock?.yearIndex ?? 0) * 365 +
+        (left.lastForageCutDay ?? 0);
+      const rightOrdinal =
+        (right.lastForageCutYearIndex ?? input.clock?.yearIndex ?? 0) * 365 +
+        (right.lastForageCutDay ?? 0);
+      return rightOrdinal - leftOrdinal;
+    })[0];
+  const field =
+    input.field ??
+    sourceFields.find((candidate) => candidate.id === seamFieldId) ??
+    mostRecentlyCut ??
+    sourceFields[0];
+  const cutDay = field?.lastForageCutDay;
+  const cutOrdinal =
+    cutDay === undefined
+      ? undefined
+      : (field?.lastForageCutYearIndex ?? input.clock?.yearIndex ?? 0) * 365 +
+        cutDay;
+  const clockOrdinal =
+    input.clockOrdinal ??
+    (input.clock === undefined
+      ? 0
+      : input.clock.yearIndex * 365 + input.clock.day);
+  const nectarBlackout =
+    cutOrdinal !== undefined &&
+    clockOrdinal - cutOrdinal >= 0 &&
+    clockOrdinal - cutOrdinal <= FORAGE_CUT_NECTAR_WINDOW_DAYS;
+  const bonus = bloomBonusForField({
+    ...(field?.cropStand?.cropId === undefined
+      ? {}
+      : { cropId: field.cropStand.cropId }),
+    hasStand: field?.cropStand !== undefined,
+    ...(field?.cropStand?.stage === undefined
+      ? {}
+      : { stage: field.cropStand.stage }),
+    ...(cutOrdinal === undefined ? {} : { cutOrdinal, clockOrdinal }),
+  });
+  const bloomActive =
+    !nectarBlackout && bonus.blooming && (input.bloomActive ?? true);
+  const nectarWindow: ApiaryNectarWindowProjection = {
+    bloomActive,
+    cutBlackoutUntilDay:
+      cutDay === undefined ? null : cutDay + FORAGE_CUT_NECTAR_WINDOW_DAYS,
+    basis:
+      nectarBlackout || bloomActive
+        ? bonus.note
+        : 'no active nectar bloom on this field',
+    enablingTool: nectarBlackout ? 'harvest_field' : 'manage_bees',
+  };
+  const waterL = Math.max(
+    0,
+    entry.colony.waterL ?? APIARY_PROJECTION_WATER_DEFAULT_L,
+  );
+  const forageDearthTicks = Math.max(0, entry.forageDearthTicks ?? 0);
+  const weather = input.weather;
+  const forage = forageIndex({
+    tMaxC: weather?.tMaxC ?? 10,
+    tMinC: weather?.tMinC ?? 0,
+    windMs: weather?.windMs ?? 0,
+    precipMm: weather?.precipMm ?? 0,
+    blooming: bloomActive,
+    ...(weather?.smokeIndex === undefined
+      ? {}
+      : { smokeIndex: weather.smokeIndex }),
+    ...(input.droughtActive === true
+      ? { droughtSeverity: input.droughtSeverity ?? 0 }
+      : {}),
+  });
+  const honey = honeyGradeFromHiveState({
+    honeyMoisturePct: entry.honeyMoisturePct,
+    honeyFloralPurityPct: entry.honeyFloralPurityPct,
+    chemicalResidueViolation: entry.colony.chemicalResidueViolation === true,
+    smokeTaintPct: entry.smokeTaintPct,
+    healthPct: entry.colony.healthPct,
+  });
+  return {
+    colonyId: entry.colony.id,
+    bloomActive,
+    inBloom: bloomActive,
+    nectarBlackout,
+    cutBlackoutUntilDay: nectarWindow.cutBlackoutUntilDay,
+    nectarWindow,
+    waterL,
+    waterStressed: waterL < APIARY_PROJECTION_WATER_STRESS_L,
+    forageDearthTicks,
+    forageDearth: forageDearthTicks > APIARY_PROJECTION_DEARTH_GRACE_TICKS,
+    forageIndex: forage,
+    honeyGrade: honey,
+    grade: honey.grade,
+    settledGrade: entry.honeyGrade ?? null,
   };
 }
