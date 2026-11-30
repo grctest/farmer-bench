@@ -10,6 +10,7 @@ Audit consequences of misconfigured, delayed, weather-exposed, contaminated or b
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for clamp/root-cellar carryover and `realism_v1` for zoned fields.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls/hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions. Worst-case chains must reach a bounded terminal state.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -34,6 +35,7 @@ Every row must explicitly decide immediate damage, delayed degradation, propagat
 - Root storage/capacity: `src/farmbench/engine/storage-logistics.ts#rootOccupancyCwt`, `#rootStructureConditionFactor`, `#fundRootStore`, `#nextRootStructureId`, `#storageCapacityAvailable`, `#consumeInventoryQuantity`, `#transferGrainLot`; `src/farmbench/engine/elevator.ts#assertLotSaleable`.
 - Wear/failure/repair/value: `src/farmbench/engine/machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#breakdownHazard`, `#machineGrounded`, `#machineWorkRateFactor`, `#machineHoursUntilService`, `#machineFuelBurnL`, `#fuelBurnAgainstReserve`, `#coldStartFailureRisk`, `#machineColdExposureLossPct`, `#repairMachine`, `#repairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#resaleValueAtCondition`, `#auctionRealisedGrossCents`; `src/farmbench/engine/shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob`.
 - Settlement: `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `#harvestDelayDays`; `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Fouling, hire, fire, spill and entry hardening: `src/farmbench/tools/registry/machinery-logistics.ts#cleanImplementToolEntry`, `#implementFoulingPct`; `src/farmbench/engine/shop.ts#quoteCustomHireReplacement`; `src/farmbench/engine/scheduler/work-orders.ts#customHireWindowAvailable`; `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`, `#settleMachineSpills`; `src/farmbench/engine/machinery.ts#recordMachineSpill`, `#cleanMachineSpill`; `src/farmbench/engine/infrastructure-assets.ts#authorizeStorageEntry`, `#drainageRunoffStampsFor`.
 
 ## 4. Numbered causal chain
 
@@ -73,7 +75,7 @@ For every gate record public tool/action and schema, registration/availability p
 
 - Service specialist hour/odometer clocks; verify 35-day and 42-day acquisition leads do not create phantom next-season capacity.
 - Calibrate tractor `tyres` and digger/lift/defoliation depth where a live seam exists; report missing specialized calibration rather than inventing it.
-- Clean soil, tubers and prior-crop residue from digger chains and lifters; sanitize flower cutting bars between crops; trace contamination removal or report the gap.
+- Clean soil, tubers and prior-crop residue from digger chains and lifters; sanitize flower cutting bars between crops; verify `cleanImplementToolEntry`/`implementFoulingPct` refusal, cost posting and history preservation rather than asserting a gap.
 - Winterize hydraulic/electrical systems and inspect stoneshields, blades and bunching wagon; prove cold exposure and lay-up readiness.
 - Audit root cellar condition (`rootStructureConditionFactor`), `rootOccupancyCwt`, flower cooler capacity/gates and shop parts as recovery capacity.
 
@@ -85,8 +87,8 @@ For every gate record public tool/action and schema, registration/availability p
 | Misuse | Lift stony/saturated ground, top too early/late, cut flowers before the grade window or overload the bunching wagon. |
 | Wrong configuration | Bind a grain combine/corn header/generic mower to a flower cut, use out-of-scope crop, omit configure stamps or forge depth. |
 | Contamination | Mix blighted/rotten roots, soil/stone debris or off-grade bunches into clean lots; trace persistence and refusal. |
-| Fire | Trace implement/fuel/fire to asset, lot, cooler/cellar and worker state; report absent paths rather than assuming them. |
-| Spill | Trace fuel/hydraulic spill during specialized harvest, containment, cleanup and soil/water spread; burn alone is not a spill. |
+| Fire | Verify the implemented fire path (`rollMachineFireIgnition` → `applyMachineFireDamage` → `settleMachineFireCleanup`) with refusal/ignition gate, idempotent cleanup, cost posting and history preservation; do not assert absence. |
+| Spill | Verify the implemented spill seam (`recordMachineSpill` → `cleanMachineSpill` → `settleMachineSpills`) with containment, cleanup and idempotency; burn alone is not a spill. |
 | Structural | Break digger, lifter, defoliator, cutting bar or mount; verify condition, safe gating, downtime and repair cost. |
 | Safety | Test qualification, fatigue/injury, PPE, rotating digger/defoliator exposure and cooler handling; verify incident/availability. |
 
@@ -121,6 +123,7 @@ At day 365/year rollover verify no reset of wear, repair debt, lot grade/contami
 | P1 | Correct scope, timing, depth and clean field | Higher grade/lower loss for real upkeep and lead-time cost. |
 | P2 | Prompt cure/cool/sort and repair | Bounded paid recovery preserves residual quality without minting value. |
 | P3 | Clean and winterize specialist equipment | Lower weather/cold loss and valid next-season capacity. |
+| N9 | Foul an implement and force fire/spill before the window | Fouling refusal, ignition gate, containment quote and idempotent history post once; `customHireWindowAvailable` governs replacement. |
 
 Every finding must include its own positive/negative pair with exact calls and state/ledger/NAV assertions.
 

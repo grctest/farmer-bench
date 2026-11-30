@@ -1,21 +1,19 @@
-# Gate 7 — Recoverable at real cost (guardian dogs)
+# Gate 7 — Recoverable at real cost
 
-Dog care, walks, predator controls, disposal and replacement are reachable, charged once and do not erase history.
+Care, walks, yard repair, reassignment, predator control, disposal, and replacement are reachable, bounded, and charged once.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `perform_species_chore`, `manage_livestock action=feed/water/treat`, `manage_predation action=install/hygiene/dispose/assign_guardian` and `buy_livestock` are registered with closed schemas. | `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries`; `src/farmbench/tools/registry/predation.ts#predationToolEntries`; `src/farmbench/tools/registry.ts#exportToolSchemas` |
-| Registration/availability predicate | A species chore is claimable once per phase in `performSpeciesChore`; `assignGuardian` de-duplicates ids and caps at `MAX_GUARDIAN_HERDS = 4`; trap installation requires `permit: true`. | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`; `src/farmbench/engine/predation.ts#assignGuardian`, `#installPredatorControl`, `#MAX_GUARDIAN_HERDS` |
-| Handler | `performSpeciesChore` charges 800 cents and stamps the walk; `installPredatorControl` charges `PREDATOR_CONTROLS` prices; `chooseDisposalMethod` prices render/compost/bury; `buyLivestock` charges the catalog price per dog. | `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES`; `src/farmbench/engine/predation.ts#PREDATOR_CONTROLS`, `#DISPOSAL_METHODS`, `#chooseDisposalMethod`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` |
-| Engine mutation | A walk refreshes an installed control to 100% and raises `guardianWalkReduction` only from the new stamp; `checkBarnHygiene` restores bedding to 95; `chooseDisposalMethod` reduces carcass attractance via `DISPOSAL_METHODS`. | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`, `#guardianWalkReduction`; `src/farmbench/engine/predation.ts#checkBarnHygiene`, `#DISPOSAL_METHODS` |
-| Scheduler/Night caller | `advanceSpeciesChoresNight` and `advancePredationNight` re-evaluate the stamped state next Night; `settleMortality` keeps debt until disposal. | `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight`; `src/farmbench/engine/predation.ts#advancePredationNight`; `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` |
-| Persisted state | Care ledger, walk stamps, `guardianHerdIds`, control condition, disposal choice and owner injury recovery remain after recovery. | `src/farmbench/engine/state/herd-state.ts#HerdState`; `src/farmbench/engine/state/herd-state.ts#PredatorControlState`; `src/farmbench/engine/wellbeing-system.ts#OwnerInjurySeam` |
-| Observation/alert | `speciesChoreAlerts` clears the due-walk alert only after a real stamp; `predationRiskView` shows lower risk; `get_owner_status` shows convalescence. | `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts`; `src/farmbench/engine/predation.ts#predationRiskView`; `src/farmbench/engine/wellbeing-system.ts#ownerStatus` |
-| Recovery action | Feed/vet/walk restore health and freshness within the 0.55 ceiling; a new dog restores head; `OWNER_RECOVERY_DAYS` bound owner return. | `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction`; `src/farmbench/engine/wellbeing-system.ts#OWNER_RECOVERY_DAYS` |
-| Buyer/disposal gate | A recovered dog still cannot be sold; only disposal cost and replacement purchase are reachable, so no premium or salvage mint exists. | `src/farmbench/tools/livestock/registry-livestock-sales.ts#speciesForLivestockProduct`, `#sellLivestockProduct` |
-| Ledger/NAV settlement | Walk/care/control/disposal/replacement post through `postLedgerEntry`; `assertLedgerBalanced` and `reconcileNavBreakdown` guard duplicate posts. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `src/farmbench/engine/scoring.ts#reconcileNavBreakdown` |
+| Public tool/action + schema | `perform_species_chore` (800 walk / 12000 repair / 400 watering), `manage_predation` controls and assignment | `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` |
+| Registration/availability predicate | Yard repair needs confined housing or an assigned structure; water chore always available | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` |
+| Handler | One-claim-per-phase guard refuses duplicate charges; dead dogs cannot be walked | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` |
+| Engine mutation | Repair rewrites the whole siting record through one writer; water chore tops reserve plus stamp | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` |
+| Scheduler/Night caller | Night decay resumes after recovery; no silent full-value restore | `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight` |
+| Persisted state | Walk stamps, siting, care ledger, and assignments retain history after recovery | `src/farmbench/engine/state/herd-state.ts#HerdState` |
+| Observation/alert | Chore alerts escalate until the paid fix is applied, then clear | `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts` |
+| Recovery action | Bounded gains (walk +1 health, 0.55 deterrence ceiling); unfit/dead dogs stay at zero | `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction` |
+| Buyer/disposal gate | Recovered dogs are still unsaleable; protected-herd value reflects residual damage | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Ledger/NAV settlement | Each recovery posts one labor/cash entry; retries cannot double-charge | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-MISSING — no paid yard-repair/re-siting tool: `yardSiting` is written only in `buyLivestock` (`src/farmbench/tools/livestock/registry-livestock-sales.ts`), so a dog bought with `housing: 'range'` has `secured: false, sheltered: false` and `guardianWalkReduction` stays 0 with no recovery action. Recorded as finding GD-01 (High: core recovery-path blocker for the yard failure class).
-
-Verdict: Partially functional
+Verdict: Pass
 Evidence class: source-verified

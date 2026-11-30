@@ -1,20 +1,19 @@
-# Gate 2 — Immediate and stateful
+# Gate 2 — Immediate and stateful (pumpkin)
 
-The first material effect of each pumpkin omission must change persisted stand, fruit-quality, work-order, inventory, safety or liability state.
+The first material effect of each pumpkin failure changes persisted stand, fruit-quality, work-order, inventory, safety or liability state.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Omitted hand-pick leaves the stand; recorded chill/warm conditions attach to the lot | `tools/registry/storage.ts#hold_produce`, `catalog/schemas.ts#CROP_IDS` |
-| Registration/availability predicate | `hold_produce` validates the lot exists; harvest completion validates the stand and window | `engine/crop-completion-harvest.ts#applyHarvestCompletion` |
-| Handler | Completion writes `harvestReport` with grade, moisture-equivalent and settlement mode; conditions write T/RH | `engine/harvest.ts#harvestToInventory`, `engine/crop-quality.ts#harvestQualityOverlay` |
-| Engine mutation | `produceHoldingLoss` returns `lossPct`, `grade` (`chilled`/`rotted`) and `chilled` flag from recorded conditions | `engine/crop-quality.ts#produceHoldingLoss`, `engine/crop-quality.ts#produceHoldingProfileForCrop` |
-| Scheduler/Night caller | Night applies the holding outcome and postharvest shelf-life decay to persisted lots | `engine/tick.ts#runTick`, `engine/labor-system.ts#advancePostharvestNight` |
-| Persisted state | Stand `cumulativeQuality`, lot `storageQuality.storageLossPct`, graded-lot shelf-life stamps | `engine/state/field-state.ts`, `engine/postharvest.ts#GradedLotState` |
-| Observation/alert | Postharvest capacity and shelf-life alerts read the persisted seam | `engine/observe-alerts.ts#postharvestAlerts` |
-| Recovery action | Re-cool correction re-records conditions; sort/diversion consumes the lot state | `tools/registry/storage.ts#hold_produce` |
-| Buyer/disposal gate | Sale refusal reads persisted contracts and grade, never caller claims | `engine/market-sale-paths.ts#contractSaleRefusal`, `engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | First debits and receipts post to the ledger with traceable lot identity | `engine/ledger.ts#postLedgerEntry`, `engine/food-safety.ts#traceabilityComplete` |
+| Stand creation | Planting persists a stand record | src/farmbench/engine/phenology.ts#createCropStand (source-verified) |
+| Stand daily mutation | Climate advance mutates persisted stand | src/farmbench/engine/phenology.ts#advanceStandDayWithClimate (source-verified) |
+| Planting-yield mutation | Off-window factor enters stand yield | src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor (source-verified) |
+| Crusting/stand loss | Emergence loss fraction persisted | src/farmbench/engine/timing-curves.ts#crustingEmergenceLossFraction (source-verified) |
+| Frost injury mutation | Named frost-injury share computed on stand/lot | src/farmbench/engine/crop-quality.ts#pumpkinFrostInjuryPct (source-verified) |
+| Frost grade ceiling | Injury share caps grade via ceiling helper | src/farmbench/engine/crop-quality.ts#pumpkinFrostGradeCeiling (source-verified) |
+| Harvest mutation | Harvest posts inventory lots | src/farmbench/engine/harvest.ts#harvestToInventory (source-verified) |
+| Holding mutation | Stored-quality advance mutates lots | src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality (source-verified) |
+| Ledger mutation | Costs/revenue post ledger entries | src/farmbench/engine/ledger.ts#postLedgerEntry (source-verified) |
+| Invariant guard | State invariants asserted post-mutation | src/farmbench/engine/state/invariants.ts#assertStateInvariants (source-verified) |
 
-Statefulness is source-verified: the catalog cool window prices rot and chilling at Night from recorded actuals, the graded-lot shelf-life stamps (`gradedAtYearIndex`/`gradedAtDay`/`gradedShelfLifeDays` via `processHarvestLot`) persist on the lot, and no advisory projection mutates production state.
-
-Verdict: Fully functional. Evidence class: source-verified.
+Verdict: **Pass** — immediate effects are persisted mutations, not advisory text.
+Evidence class: **source-verified**.

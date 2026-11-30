@@ -1,20 +1,19 @@
-# Gate 05 — Persistent (dry bean)
+# Gate 5 — Persistent (dry bean)
 
-Gate statement: failed stands, rotation pressure, hot-bin state, sample-grade lots and receivables survive their documented boundaries.
+Failed stands, rotation pressure, hot-bin state, sample-grade lots and receivables survive their documented boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Snapshot and carry-over preserve fields, inventory, ledger | Persistence layer |
-| Registration/availability predicate | Year rollover does not re-open tool schemas | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Handler | Replay re-applies same mutations; invariants asserted | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
-| Engine mutation | Rotation pressure reads multi-year history; stored quality advances, never heals | `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#advanceStoredCropQuality` |
-| Scheduler/Night caller | Wet clocks and heating persist across ticks until dried | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `#siloHeatingRisk` |
-| Persisted state | Sample grade persists via effective grade; receivables persist | `src/farmbench/engine/drying.ts#effectiveGradeForLot`, ledger state |
-| Observation/alert | Aged lots still report mycotoxin/heating | `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Recovery action | Recovery mutates state once; residual damage remains | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Buyer/disposal gate | Grade discount reads persisted grade after rollover | `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` |
-| Ledger/NAV settlement | NAV includes persisted inventory and receivables | `src/farmbench/engine/scoring.ts#computeNav` |
-| Gap | Un harvested dry-bean field memory relies on generic stand carry, no explicit pod-shatter residue state | MISSING — explicit `dry_bean` unharvested-residue state |
+| Stand persistence | Stand record persists across ticks | src/farmbench/engine/phenology.ts#createCropStand (source-verified) |
+| Rotation memory | Years-since-crop from field history | src/farmbench/engine/crop-quality.ts#yearsSinceCrop (source-verified) |
+| Carry-over | Year-boundary resume preserves obligations | src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision (source-verified) |
+| Hot-bin persistence | Wet-holding clocks persist per lot | src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks (source-verified) |
+| Lot persistence | Lots persist via storage state | src/farmbench/engine/state/storage-state.ts (source-verified) |
+| Sample-grade persistence | Grade persists on lot record | src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays (source-verified) |
+| Receivable persistence | Settlement tickets persist | src/farmbench/engine/elevator.ts#buildSettlementTicket (source-verified) |
+| Ledger persistence | Entries survive rollover | src/farmbench/engine/ledger.ts#postLedgerEntry (source-verified) |
+| Tick continuity | runTick threads state forward | src/farmbench/engine/tick.ts#runTick (source-verified) |
+| Gap: residue marker | No bean-named unharvested-residue marker found | MISSING — unharvested-residue marker (source-verified absence) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: **Partial pass** — persistence machinery live; explicit residue marker is a gap.
+Evidence class: **source-verified**.

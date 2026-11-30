@@ -10,6 +10,7 @@ Audit what follows neglected, delayed, mistimed or unfinished care of one `straw
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for stand-loss/second-season claims and `realism_v1` where weather seams matter.
 5. Runtime behavior is **not re-probed** unless a minimal fixed-seed public-dispatcher probe has explicit operator authorization. Record exact calls/hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions.
+7. Prior `prompt_results/` are historical only; `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each old finding resolved (with implementing symbol) or still-open.
 
 ## 2. Scope and per-entity coverage matrix
 
@@ -33,9 +34,9 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Provisional register: `src/farmbench/engine/perennial-blocks.ts#FAST_BEARING_PERENNIAL_PROVISIONAL`, `#FAST_BEARING_PROVISIONAL_HAIRCUT_PCT`, `#fastBearingProvisionalHaircutPct`; `src/farmbench/catalog/source-register.ts#findSource`, `#SOURCE_REGISTER`; `declare module` lot fields `provisional`, `provisionalConstantId`, `provisionalHaircutPct`, `provisionalUnhaircutValueCents`.
 - Establishment and NAV: `src/farmbench/engine/perennial-blocks.ts#establishBlock`, `#perennialBlockValueCents`, `#blockStructureId`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`.
 - Care and work: `src/farmbench/engine/perennial-blocks.ts#pruneBlock`, `#thinFruit`, `#applyBlockWork`, `#inWindow`; `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries`, `#perennialCapacityGate`, `#chargePerennialHours`, `#careWindowData`, `#PERENNIAL_OWNER_HOURS`.
-- Yield and harvest: `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor`, `#perennialQualityFactorForField`, `#recordBlockYield`, `#harvestBlock`; `src/farmbench/core/rng.ts#rngPhaseCoordinate`, `#uniform`.
-- Sale and removal: `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot`, `#removeBlock`, `#lienSaleGuard`; `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`.
-- Observation and weather seams: `src/farmbench/engine/perennial-blocks.ts#perennialBlockView`, `#perennialBlockAlerts`; `src/farmbench/tools/registry/perennial-blocks.ts` (`get_perennial_status`, `get_perennial_profiles`); `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`; `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#ROTATION_PATHOGEN_HOST_GROUPS`.
+- Yield and harvest: `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor`, `#perennialQualityFactorForField`, `#recordBlockYield`, `#recordBlockSkippedYear`, `#harvestBlock`; `src/farmbench/core/rng.ts#rngPhaseCoordinate`, `#uniform`.
+- Sale and removal: `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot`, `#FRUIT_REFUSED_GRADES`, `#disposePerennialFruitLot`, `#FRUIT_DISPOSAL_COST_CENTS`, `#removeBlock`, `#lienSaleGuard`; `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`.
+- Observation and weather seams: `src/farmbench/engine/perennial-blocks.ts#perennialBlockView`, `#perennialBlockAlerts`; `src/farmbench/tools/registry/perennial-blocks.ts` (`get_perennial_status`, `get_perennial_profiles`); `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`, `#FROST_HARDINESS_PROVISIONAL_CROP_IDS`; `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#ROTATION_PATHOGEN_HOST_GROUPS`.
 
 ## 4. Numbered causal-chain method
 
@@ -88,11 +89,11 @@ For each gate record public tool/action and schema, registration/availability pr
 | Missed pruning | Let the bearing year pass with no prune; verify ×0.85 factor at harvest and a persisted overdue alert. |
 | Overload | Thin above 75 % or skip thinning; verify `×(1 − min(0.25, (load−75)×0.005))` and lower grade. |
 | Biennial carry-over | Record a high year then a low year; verify `×(1 − 0.05)` only when last > mean over non-advisory history. |
-| Skipped harvest | Let the bearing year pass with no `harvestBlock`; verify no lot or haircut record and whether the block stays consequential next year; report any missing penalty as a gap. |
-| Frost/winter injury | Expose a block to frost or a cold winter; `FROST_CROP_HARDINESS_C` has no `strawberry` entry and the block has no injury state, so report the gap rather than inventing damage. |
+| Skipped harvest | Let the bearing year pass with no `harvestBlock`; verify no lot or haircut record, the `recordBlockSkippedYear` marker, and whether the block stays consequential next year. |
+| Frost/winter injury | Expose a block to frost or a cold winter; verify the live `FROST_CROP_HARDINESS_C` entry for `strawberry` with its `FROST_HARDINESS_PROVISIONAL_CROP_IDS` disclosure and the `frostHarvestGateForField` gate rather than inventing damage. |
 | Disease carry-over / stand loss | Move from a diseased block to another or let the stand decline; no disease/stand-loss state exists in `perennial-blocks.ts` and `ROTATION_PATHOGEN_HOST_GROUPS` has no `strawberry`; report the gap. |
 | Poor storage | Hold harvested fruit warm/long; fruit lots carry no `flowerQuality`/cooler seam and `sellPerennialFruitLot` settles at book value, so report the cold-chain gap. |
-| Buyer refusal / disposal | Attempt an unhaircut price or a low-grade lot sale at every outlet; only lien/`INVALID_SALE` guards exist and there is no disposal path, so report the refusal/disposal gap. |
+| Buyer refusal / disposal | Attempt an unhaircut price or a low-grade lot sale at every outlet; verify `FRUIT_REFUSED_GRADES` refusal and the paid `disposePerennialFruitLot` (`FRUIT_DISPOSAL_COST_CENTS`) exit alongside lien/`INVALID_SALE` guards. |
 
 ### Delayed degradation and year boundary
 
@@ -112,11 +113,11 @@ Prove or refute: missed pruning persists into harvest; overload and biennial his
 |---|---|---|
 | N1 | Skip prune and over-thin the bearing block | ×0.85 and overload penalties persist to harvest; alerts remain actionable. |
 | N2 | Attempt `plant_crop` with `strawberry` or a second harvest | Rejection as non-catalog id / `ALREADY_HARVESTED`; no invented identity or duplicate lot. |
-| N3 | Frost/winter-expose a block | No state damage exists; report gap explicitly rather than a fabricated injury. |
-| N4 | Skip harvest in the bearing year | No lot or provisional record; block persists; missing penalty reported as gap. |
+| N3 | Frost/winter-expose a block | Live hardiness entry and provisional disclosure verified; no fabricated injury beyond the gate. |
+| N4 | Skip harvest in the bearing year | No lot; `recordBlockSkippedYear` marker persists; block remains consequential. |
 | N5 | Move disease from one block to another or lose the stand | No spread/stand-loss state exists; report gap. |
 | N6 | Carry care stamps, provisional tags and structure wear across rollover | No silent reset; next-year factor and NAV reflect persisted state. |
-| N7 | Demand the unhaircut value or relabel/sell a low-grade lot | Haircut and grade enforced at every outlet; salvage at resale basis only, no NAV compounding. |
+| N7 | Demand the unhaircut value or relabel/sell a low-grade lot | Haircut, `FRUIT_REFUSED_GRADES` and grade enforced; `disposePerennialFruitLot` clears once; salvage at resale basis only, no NAV compounding. |
 | P1 | Prune, thin to target and harvest in the bearing year | Bounded paid care yields the published grade and one haircut lot with no free value. |
 | P2 | Sell the provisional lot with lien clear and remove the block | One cash posting with disclosed haircut, one structure release and residual history preserved. |
 | P3 | Use `get_perennial_profiles` pre-commitment to see the provisional issue | Agent sees unverified yield/price before paying establishment cost. |

@@ -1,19 +1,18 @@
-# Gate 7 — Recoverable at real cost
+# Gate 07 — Recoverable at real cost
 
 Chores, service, repair, re-test, and disposal are reachable, priced once, and bounded; history remains.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Chore, service, calibration, disposal tools registered | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Recovery tools phase-gated, not hidden | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Dispatcher validates recovery args | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Service and calibration restore capacity without rewinding hours | `src/farmbench/engine/machinery-system.ts#machineServiceOverdue` |
-| Scheduler/Night caller | Scheduler resumes only when resume conditions hold | `src/farmbench/engine/scheduler/carry-over.ts#resumeConditionsMet` |
-| Persisted state | Incident history and disability status retained | `src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing` |
-| Observation/alert | Recovery options named with costs | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Recovery action | Free recovery fails closed; paid recovery charges once | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Buyer/disposal gate | Recovered-but-marked lots still gated on residual | `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` |
-| Ledger/NAV settlement | Single charge per recovery event | `src/farmbench/engine/scoring.ts#computeNav` |
+| Public action | Treatment reachable with real cost | `src/farmbench/engine/livestock-health.ts#recordTreatment` |
+| Schema | Same-tick retry detected and stopped | `src/farmbench/engine/care.ts#careTaskClaimedThisTick` |
+| Registration | Same-day retry detected and stopped | `src/farmbench/engine/care.ts#careTaskClaimedThisDay` |
+| Handler | Custom-work key enforces exactly-once | `src/farmbench/engine/finance.ts#customWorkCompletionKey` |
+| Engine mutation | Settlement check blocks duplicate pay | `src/farmbench/engine/finance.ts#isCustomWorkSettled` |
+| Scheduler caller | Resume gated on met conditions | `src/farmbench/engine/scheduler/carry-over.ts#resumeConditionsMet` |
+| Persisted state | Service hours persist after repair | `src/farmbench/engine/machinery.ts#machineHoursUntilService` |
+| Observation | Recovery tool named by notice | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
+| Buyer gate | Residue test gates re-entry to sale | `src/farmbench/engine/livestock-sale-gate.ts#livestockResidueTest` |
+| Settlement | Single ledger post per recovery | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

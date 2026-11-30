@@ -1,20 +1,21 @@
-# Gate 08 — Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-Every grain outlet, dryer handoff, and bin/silo sale or collateral path consumes the same grade, moisture, contamination, and condition truth.
+Every grain outlet, dryer handoff and bin/silo sale or collateral consumes the same grade, moisture, contamination and condition truth.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Spot, elevator, direct, and auction tools share lot/asset truth | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` |
-| Registration/availability predicate | Bushel-only lots enforced; elevator intake capped and booked same-day | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` |
-| Handler | Sale handlers ignore caller price/basis in favour of realized market price | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` |
-| Engine mutation | Single grade gate forces `sample` at suspicion threshold on every outlet | `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
-| Scheduler/Night caller | Limit-order fills use the same grade/mycotoxin truth as spot | `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
-| Persisted state | Lot grade, moisture, DON risk, and bin temperature derive the gate | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `src/farmbench/engine/food-safety.ts#lotBinTemperatureC` |
-| Observation/alert | Elevator matrix ranks buyers; disposition explains moisture outcome | `src/farmbench/engine/elevator.ts#elevatorMoistureDisposition` |
-| Recovery action | Drying/aeration regrades only via persisted moisture change | `src/farmbench/engine/crop-quality.ts#grainGradeAfterDrying` |
-| Buyer/disposal gate | Saleable assertion blocks unsafe lots; settled price uses settled grade | `src/farmbench/engine/elevator.ts#assertLotSaleable`, `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | Bin/silo resale and auction haircut by condition without NAV compounding | `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` |
+| Public action/schema | Storage/infrastructure/repair tools registered; schemas validated | `src/farmbench/tools/registry/storage.ts#storageToolEntries` / structure+lot state |
+| Availability predicate | Capacity, safe-moisture and inspection-due gates before intake/work | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` / capacity state |
+| Handler | Storage/dry/inspect/repair handlers route to engine | `src/farmbench/engine/drying.ts#planDryerBatch` / batch plan state |
+| Engine mutation | Wet-holding advance, heating, spoilage, mixing, drying effects | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` + `src/farmbench/engine/drying.ts#dryGrainLot` / lots |
+| Scheduler/Night caller | Market/Night pass applies shrink, heating loss, failed-bin step | `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` + `src/farmbench/engine/storage-logistics.ts#siloHeatingLossBu` / night state |
+| Persisted state | Lot moisture/grade/clock, prep/inspection stamps, failed flags | `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier` + `BIN_PREP_FRESH_DAYS` / stamps |
+| Observation/alert | Heating, moisture, capacity, due-inspection, grade notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Aerate, re-dry, transfer, clean/prep, inspect, repair, commercial dry | `src/farmbench/engine/drying.ts#aerateGrainLot` + `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` / recovery state |
+| Buyer/disposal gate | Grade + saleability + dockage gates at every outlet | `src/farmbench/engine/drying.ts#effectiveGradeForLot` + `src/farmbench/engine/elevator.ts#assertLotSaleable` / sale state |
+| Ledger/NAV settlement | Shrink/spoilage/fees/fuel/repair post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Fully functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

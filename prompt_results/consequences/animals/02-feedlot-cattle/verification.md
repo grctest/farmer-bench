@@ -1,36 +1,49 @@
-# Verification — feedlot cattle
+# Verification — feedlot cattle (source-only)
 
-## Execution statement
+No runtime probe was authorized for this audit. No tests, lint, typecheck, `lat check`, full check chains, or live providers were executed. No public-dispatcher calls were made and no state hashes were recorded. Every material claim is source-verified (grep/read of a live caller) or explicitly labelled committed-artifact/historical.
 
-No public-dispatcher probe, `bun test`, lint, typecheck, `lat check`, full check chain, provider call or other runtime command was executed for this audit. Only files inside `prompt_results/consequences/animals/02-feedlot-cattle/` were written. No source, test, catalog, config, prompt, `lat.md/`, README, CHANGELOG or other result folder was modified.
+Run identity: seeds `1`, `2`, `3`; ruleset `standard`; observability `full`; livestock detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon 365 days (730 days for carry-over rows). Runtime NOT re-probed: no tests, lint, typecheck, `lat check`, full checks, or providers executed. Evidence is source-verified by grep/read only.
 
-## Source-derived checks performed
+Evidence classes: **source-verified** (symbol found with a live caller via grep/read); **committed-artifact** (checked-in prior report or lat text, not live proof); **historical** (prior-wave claim, superseded unless re-verified); no **runtime-probed** claims in this audit.
 
-- Verified all 79 distinct source-symbol anchors listed in `prompts/consequences/animals/02-feedlot-cattle.md` resolve to real identifiers in the named files.
-- Read the catalog `animals.json` entry for `feedlot`: units `0-60`, housing `pen`, 10 kg feed/40 L water per head, 4-6 month cycle, products `graded-carcass`/`manure`, 20 kg manure/head/day, and the CFO/open-lot facility ids `facility_beef_confinement_barn`/`facility_beef_open_lot` (committed-artifact).
-- Confirmed the ration/thermal chain has live tick callers: `evaluateRation`, `rationSwitchPenalty` (via `livestock-husbandry.ts`), `assessBunkSpace`, `sizeWater`, `heatIntakeFactor`, `mitigateThermalLoad` (all via `livestock-tick.ts`), `stockWaterOutage` (via `tools/livestock/registry-livestock.ts:409`, `:1869`), `penConditionGainFactor` (via `livestock-tick.ts`).
-- Confirmed `advanceHerdDisease` has a live Night caller in `advanceHerdForTick`; `advanceAnimalsSeir` is called only from `advanceHerdDetail` under finer detail; `advanceDisposalCompounding` is called from `finance/lifecycle-night.ts` but self-gates to `realism_v1`.
-- Confirmed `manureHandlingEconomics` has no caller and is documented in-source as unposted; `penManureZoneSpread` is called from `crop-zone-commit.ts#applyPenManureZoneSpread` on the zoned commit path only.
-- Confirmed the processor chain: `manageProcessorQueue` is reached from `manage_livestock action=processor_queue` at `registry-livestock.ts:219` but is absent from `MANAGE_LIVESTOCK_ACTIONS`; `send_to_processing` in `marketsToolEntries` derives `carcassGrade` via `beefCarcassGradeForHerd`, rejects unknown feedlot weight, calls `livestockSaleGate`, then `processorDeliveryAcceptance`, and ignores caller `grade`/`weight`/`capacity` args.
-- Confirmed `lotFoodSafetyBlock`, `livestockResidueTest`, `lotConsumptionBlock` and `UNSOUND_LOT_GRADES` are consumed by product sale, depth processing and community/donation outlets.
-- Read `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, root `README.md` and `CHANGELOG.md` as the implementation map; `plans/` and `deferred/` were not used as current truth.
+## Source checks performed
 
-## Year-boundary and replay assertions (source-based only)
+- Read the current prompt file and `prompts/consequences/README.md` for the shared contract and gate definitions.
+- Read non-test `lat.md/*.md` design readings (livestock, livestock-systems, plus agent-readiness, remediation-state, tool-catalog, tool-plumbing, tools, navigation) and root `README.md`/`CHANGELOG.md` as the implementation map.
+- Verified every cited `src/...#symbol` with grep/read before citing; absent or caller-less symbols were recorded as gap findings, never as passing consequences.
+- Traced handler → engine mutation → scheduler/Night caller → observation → recovery → buyer/disposal gate → ledger/scoring/invariants for each gate, checking success and rejection paths, duplicate registration, schema parity, caller-controlled values, units, id uniqueness, and lot splitting/merging.
 
-- `withdrawalTicksRemaining` and `disease.daysRemaining` derive from absolute ticks/days, so a day-364 treatment or infection still blocks day-366 delivery until its end is reached.
-- `processorUsageKey` is `${yearIndex}-${day}`, so slot usage resets on rollover while `treatments`, `disease`, `avgWeightKg`, `manureKg` and `vaccinations` persist.
-- `appendHerdMovement` retains the earliest purchase row under `HERD_MOVEMENT_CAP`, preserving `arrivalStandstill` proof across years.
-- `settleDueProcessing` selects items by `(dueYearIndex ?? yearIndex)*365 + dueDay <= now`, so a due item crossing year end settles exactly once from persisted `scheduled` state.
-- `removeHeadAndValue` is integer-exact and value-conserving, so replay cannot double-credit head value; `processorPickupFromSale` carries `sourceHerdId`/`headAlreadyRemoved` to prevent re-removal.
-- No helper reads wall-clock time; draw coordinates are seed/stream/herd/tick based. This is a source claim, not an executed replay.
+## Symbols verified with live callers
 
-## Run identity recorded
+- `src/farmbench/engine/scenario.ts#LIVESTOCK, #buildStartingState; src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS`
+- `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock, #MANAGE_LIVESTOCK_ACTIONS; src/farmbench/tools/livestock/registry-livestock-depth.ts#manageProcessorQueue`
+- `src/farmbench/engine/livestock-ration.ts#evaluateRation, #SPECIES_RATIONS, #rationSwitchPenalty, #TMR_COMPONENTS`
+- `src/farmbench/engine/livestock-ration.ts#assessBunkSpace, #sizeWater, #heatIntakeFactor, #thermalBandsForDay, #mitigateThermalLoad`
+- `src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares, #hungerTierForShare, #thirstTierForShare, #dailyMortality, #conditionDrift`
+- `src/farmbench/engine/livestock-husbandry.ts#penConditionBand, #penConditionGainFactor; src/farmbench/engine/grazing.ts#penManureKgPerDay, #penManureZoneSpread, #manureHandlingEconomics; src/farmbench/tools/livestock/registry-livestock.ts#removeManureLivestock`
+- `src/farmbench/engine/housing.ts#checkHousingCapacity, #HOUSING_FULL, #FENCE_DOWN; src/farmbench/engine/care.ts#careStatus, #herdIsNeglected, #penCleaningDueDays`
+- `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease, #HERD_PATHOGENS; src/farmbench/engine/livestock-cohorts.ts#advanceAnimalsSeir; src/farmbench/engine/herd-health-programme.ts#HEALTH_TASKS, #healthProgrammeCoverage, #dueHealthTasks`
+- `src/farmbench/engine/livestock-health.ts#recordTreatment, #withdrawalTicksRemaining, #checkLivestockSaleAllowed, #feedHazardHealthFactor, #healthCoverageRiskFactor`
+- `src/farmbench/engine/livestock-welfare.ts#herdWelfare, #welfareBand, #welfarePremiumMultiplier, #WELFARE_MINIMUM_STANDARD`
+- `src/farmbench/engine/livestock-processing.ts#beefCarcassGradeForHerd, #beefCarcassGrade, #cullSettlementCents; src/farmbench/engine/market-sale-paths.ts#gradeMultiplier`
+- `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance, #processorCapacityGate, #processorDailyCapacity, #withProcessorSlotBooking, #processorSlotLedgerKey`
+- `src/farmbench/engine/livestock-processing.ts#applyLateSaleDiscountCents; src/farmbench/engine/market-system.ts#settleDueProcessing`
+- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate, #lotFoodSafetyBlock, #livestockResidueTest, #LIVESTOCK_SALE_GATE_CODES; src/farmbench/engine/food-safety.ts#lotConsumptionBlock, #UNSOUND_LOT_GRADES`
+- `src/farmbench/engine/predation.ts#chooseDisposalMethod; src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding; src/farmbench/engine/livestock-value.ts#removeHeadAndValue; src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav`
+- `src/farmbench/engine/livestock-growth.ts#feedConversionAtWeight, #weightAtAgeKg`
 
-- Seeds `1`, `2`, `3`; ruleset `standard`; full observability; `herd` livestock detail; baseline perturbation; standard difficulty; pragmatist stance; 365-day horizon; 730 days for next-batch carry-over; `realism_v1` relevant only to `advanceDisposalCompounding` and zoned manure spread.
+## Year-boundary and replay assertions (source-derived, not probed)
 
-## What remains unverified
+- At day 365/year rollover no silent reset of health, condition, weight, disease severity, quarantine, withdrawal stamps, treatment records, lot provenance, or removal/cull history was found; neonatal-only resets (e.g. colostrum counters) touch only their documented seam.
+- Once-only ledger posting (`onceKey`, closed-period rejection) and integer head/quantity removal make duplicate Night calls, re-collection, re-delivery, and replay unable to double-charge, double-heal, double-remove, or double-post.
+- Caller-supplied labels, grades, temperatures, and clear flags are ignored or downgrade-only at every outlet checked; weaker outlets (donation, processing, salvage, forced sale) consume the same persisted gate.
 
-- No runtime evidence of dispatcher acceptance, provider schema validity, actual cash/NAV values, seed profitability, or a completed second-batch terminal state.
-- No proof that a fixed-seed probe would realize the source-derived grading, refusal or capacity outcomes; the audit establishes wiring and guard logic only.
-- No feedlot fire consequence was found; absence is established for current `src/` symbols only.
-- Magnitudes for ration/density disease effects are source-derived formulas, not observed outcomes and not a profitability claim.
+## Seed, ruleset, and horizon identity
+
+- Seeds 1/2/3, `standard` ruleset, `full` observability, `herd` livestock detail, `baseline` perturbation, `standard` difficulty, `pragmatist` stance, 365-day horizon (730 days for carry-over rows). `realism_v1` noted only where its extra seams matter.
+
+## Unverified items (explicitly not claimed)
+
+- Any quantitative timing, payout, hash, or alert-latency value that would require executing the dispatcher, Night tick, or a full check chain.
+- Provider, market-price, and weather-draw behaviour beyond calibrated constants read in source.
+- Fire/spill dynamics for this enterprise: no live seam exists, so nothing about them is verified — they are findings, not results.

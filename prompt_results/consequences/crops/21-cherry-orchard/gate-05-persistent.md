@@ -1,20 +1,19 @@
-# Gate 05 — Persistent (Cherry orchard (`cherry`))
+# Gate 05 — Persistent (cherry)
 
-Gate 5 passes only when care stamps, yield history of at most four records, block age, structure condition and resale, and unharvested status survive their documented ticks, phases, and years.
+Care stamps, yield history with skipped markers, block age, structure condition/resale, and unharvested status survive ticks, phases, and crop-year boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Rollover must preserve stamps, history, age, condition, and unharvested status | src/farmbench/engine/perennial-blocks.ts#recordBlockYield |
-| Registration/availability predicate | Persistence is engine-owned | src/farmbench/engine/state/types.ts |
-| Handler | Harvest and record handlers guard one real yield record per year | src/farmbench/engine/perennial-blocks.ts#harvestBlock |
-| Engine mutation | Care stamps, yield history of at most four, block age, structure condition and resale | src/farmbench/engine/perennial-blocks.ts#MAX_BLOCK_YIELD_HISTORY; src/farmbench/engine/perennial-blocks.ts#perennialBlockValueCents |
-| Scheduler/Night caller | Stale prune and thin stamps roll into next-year alerts; monthly wear persists on the structure | src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts; src/farmbench/engine/finance/household-night.ts#structuresWearNight |
-| Persisted state | Last prune and thin year, yield history, age, condition, unharvested status | src/farmbench/engine/perennial-blocks.ts#perennialBlockView |
-| Observation/alert | Post-rollover alerts preserve overdue state | src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts |
-| Recovery action | No rollover credit; next-year care charged fresh | src/farmbench/engine/perennial-blocks.ts#applyBlockWork |
-| Buyer/disposal gate | Unsettled lots and liens persist across the boundary | src/farmbench/engine/perennial-blocks.ts#lienSaleGuard |
-| Ledger/NAV settlement | Ledger and NAV survive snapshots, replay, and rollover | src/farmbench/engine/scoring.ts#computeNav; src/farmbench/engine/scoring.ts#forcedLiquidationNav |
+| Public tool/action and schema | Once-per-year guards key on `lastPruneYearIndex`/`lastThinYearIndex` versus clock year | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`, `#thinFruit` |
+| Registration/availability predicate | Year rollover does not clear stamps; next-year care requires the next window | `src/farmbench/engine/perennial-blocks.ts#inWindow`, year-index guards |
+| Handler | Harvest backfills skipped-year markers for bearing years with no real record | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` backfill step |
+| Engine mutation | Skipped markers persist as history entries excluded from the biennial mean | `src/farmbench/engine/perennial-blocks.ts#recordBlockSkippedYear` |
+| Scheduler/Night caller | No scheduled reset of stamps, history, age, or unharvested status found | Searched scheduler/Night paths; no reset caller |
+| Persisted state | History sliced to the last 4 entries; age derived from establishment year index | `src/farmbench/engine/perennial-blocks.ts#MAX_BLOCK_YIELD_HISTORY`, `#perennialBlockFactor` age term |
+| Observation/alert | Stale stamps roll into next-year alerts with `nextOpenYearIndex` set forward | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
+| Recovery action | Prune clears only the frost stamp; care history and yield history are retained | `src/farmbench/engine/perennial-blocks.ts#pruneBlock` patch shape |
+| Buyer/disposal gate | Unharvested lots do not exist; only minted lots can sell or be disposed | `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot` lot lookup |
+| Ledger/NAV settlement | Structure persists in NAV until removal; salvage uses worn resale, not original cost | `src/farmbench/engine/perennial-blocks.ts#removeBlock` salvage basis |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: Fully functional
+Evidence class: source-verified, except nightly wear cited as committed-artifact (writer not independently traced).

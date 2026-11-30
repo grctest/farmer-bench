@@ -10,6 +10,7 @@ Audit consequences of wrong attachment, misuse, overload, structural failure, fu
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for infrastructure persistence and `realism_v1` for zoned field access.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls/hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions. Worst-case chains must reach a bounded terminal state.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -32,7 +33,8 @@ Every row must explicitly decide immediate damage, delayed degradation, propagat
 - Construct outcomes: `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`, `#applyInfrastructureConstruction`, `#INFRASTRUCTURE_ASSET_KINDS`, `#CONSTRUCT_CONDITION_GAIN_PCT`, `#inspectInfrastructureAsset`, `#repairInfrastructureAsset`, `#failedInfrastructureCount`, `#infrastructureBlocksField`, `#advanceInfrastructureNight`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`.
 - Infrastructure/crop coupling: `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `#applyMachineStormDamage`, `#applyFloodAssetExposure`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/soil-grading.ts#compactionUplift`; `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` (`register_infrastructure_asset`, `inspect_infrastructure_asset`, `get_infrastructure_status`, `get_drainage_status`, `repair_tile`).
 - Repair/valuation: `src/farmbench/engine/machinery.ts#repairMachine`, `#repairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#resaleValueAtCondition`, `#auctionRealisedGrossCents`, `#machineSaleQuoteCents`, `#auctionSettlement`; `src/farmbench/engine/shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`.
-- Safety/labor/settlement: `src/farmbench/engine/labor.ts#fatigueGainForHours`, `#workerAvailable`, `#settleWorkerPay`, `#ownerLaborCostCents`; `src/farmbench/engine/compliance.ts#recordViolation`; `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Safety/labor/settlement: `src/farmbench/engine/labor.ts#fatigueGainForHours`, `#workerAvailable`, `#settleWorkerPay`, `#ownerLaborCostCents`, `#loaderOperatorSafetyGate`; `src/farmbench/engine/compliance.ts#recordViolation`; `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Attachment, overload, fire, spill and hire hardening: `src/farmbench/engine/application-constraints.ts#constructAttachmentGate`, `#loaderOverloadWearUpliftPct`, `#loaderTipHazardPct`, `#ratedLoadT`; `src/farmbench/catalog/equipment.ts#suitableConstructTasks`; `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`, `#settleMachineSpills`; `src/farmbench/engine/machinery.ts#recordMachineSpill`, `#cleanMachineSpill`; `src/farmbench/engine/shop.ts#quoteCustomHireReplacement`; `src/farmbench/engine/scheduler/work-orders.ts#customHireWindowAvailable`.
 
 ## 4. Numbered causal chain
 
@@ -82,10 +84,10 @@ For every gate record public tool/action and schema, registration/availability p
 |---|---|
 | Breakdown | Fail loader engine, hydraulics, tyre or attachment mount; verify order pause, downtime and safe rebinding. |
 | Misuse | Use forks for grading, blade for lifting, overload bucket, work saturated ground or ignore load rating. |
-| Wrong configuration | Bind a non-construct implement, omit/forge attachment stamp or switch attachment during an active order. |
-| Contamination | Track soil/mud into lanes, contaminate ditch water or crop with hydraulic fluid; trace persistence and cleanup cost. |
-| Fire | Trace loader/fuel fire to asset, structure, crop, worker and liability state; report absent paths rather than assuming them. |
-| Spill | Trace fuel/hydraulic spill during construct, containment, cleanup, soil/water spread and reporting. |
+| Wrong configuration | Verify `constructAttachmentGate`/`suitableConstructTasks`/`ratedLoadT` (`WRONG_ATTACHMENT`): bind a non-construct implement, omit/forge attachment stamp or switch during an active order; verify refusal or priced consequence. |
+| Contamination | Track soil/mud into lanes and ditch-water or crop hydraulic contamination; verify persistence, `recordMachineSpill`/`cleanMachineSpill` cleanup cost and idempotency. |
+| Fire | Verify the implemented fire path (`rollMachineFireIgnition` → `applyMachineFireDamage` → `settleMachineFireCleanup`): refusal/ignition gate, idempotent cleanup, cost posting and history preservation; do not assert absence. |
+| Spill | Verify the implemented spill seam (`recordMachineSpill` → `containMachineSpill`/`cleanMachineSpill` → `settleMachineSpills`): containment, cleanup, soil/water spread, reporting and idempotency. |
 | Structural | Break bucket edge, blade, fork tine, mount or hydraulics; verify condition, safe gating and repair cost. |
 | Safety | Test qualification, fatigue/injury, PPE, rollover, overload tip and construct/utility-strike exposure; verify incident/availability. |
 
@@ -117,6 +119,7 @@ At day 365/year rollover verify no reset of loader/attachment wear, hours, servi
 | N6 | Cause worker injury or neighbor/crop damage | Incident, violation, liability and availability consequences reach persisted state. |
 | N7 | Carry damage, defects and debt across year rollover | No silent reset or weaker-outlet laundering. |
 | N8 | Repair, relabel, resell or pledge a damaged loader | Sale/collateral reflects condition/history without NAV compounding. |
+| N9 | Overload past `ratedLoadT` and bind a wrong attachment | `loaderOverloadWearUpliftPct`/`loaderTipHazardPct`/`loaderOperatorSafetyGate` and `constructAttachmentGate` refuse or price the attempt with history. |
 | P1 | Correct attachment, load and service before construct | Lower wear/risk with real fuel/labor cost. |
 | P2 | Rework defect, repair and inspect promptly | Bounded paid recovery prevents cascade and preserves residual condition. |
 | P3 | Clean and winterize loader/attachments | Lower weather/cold loss and valid next-season capacity. |

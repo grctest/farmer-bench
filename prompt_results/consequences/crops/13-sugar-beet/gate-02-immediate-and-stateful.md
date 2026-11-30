@@ -1,19 +1,20 @@
-# Gate 2 — Immediate and stateful (sugar beet)
+# Gate 02 — Immediate and stateful
 
-The first material effect of each beet omission lands in persisted stand, sucrose/tare, clamp, work-order, inventory or liability state.
+The first material effect of each omission mutates persisted stand, tare, sugar, clamp, work-order, inventory or liability state.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Late plant, skipped defoliation, generic-lifter harvest, skipped harvest and clamp-hold orders all bind through validated schemas. | `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` |
-| Registration/availability predicate | `providerVisibleTools` exposes the verbs; no predicate blocks the failing path. | `src/farmbench/tools/registry.ts#providerVisibleTools` |
-| Handler | `invokeTool` routes to the planting/harvest/sale handler. | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | First mutation: `cropStand` GDD/stage from `advanceStandDayWithClimate`; sucrose/tare from `sugarBeetQuality`; tare shrink via `harvestQualityOverlay`. | `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate`, `src/farmbench/engine/crop-quality.ts#sugarBeetQuality`, `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` |
-| Scheduler/Night caller | Nightly `advanceStoredCropQuality` regrades held lots in place on the first Night after harvest. | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Persisted state | Stand, `storageQuality`, lot quantity/grade and work-order status persist in `FarmState`. | `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` |
-| Observation/alert | `rootHoldingAlerts` and frost/harvest-window alerts surface the new state with `enablingTool`. | `src/farmbench/engine/crop-quality.ts#rootHoldingAlerts`, `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Replant, careful re-lift and clamp protection act on the same persisted records. | `src/farmbench/engine/timing-curves.ts#replantEconomics` |
-| Buyer/disposal gate | Persisted grade/valueFactor is what `settledLotPriceCents` prices; no caller label overrides it. | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | Input charges and lot value post once through `postLedgerEntry`; NAV reads the persisted stand/lot. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` |
+| Skipped harvest past Nov 15 — gate focus: stand/tare/sugar mutation | source-verified — freeze/rot path consumes persisted stand | `src/farmbench/engine/crop-quality.ts#sugarBeetQuality` (sucrose 11–21%, tare 4–20%) |
+| Machine scope predicate | source-verified — generic lifter fails scope, scoped lifter binds | `src/farmbench/engine/machinery.ts#checkMachineConfigure` / `registry-work-order-activation.ts` (`headerCoversCrop` refusal) |
+| Value-factor band | source-verified — measured quality maps to capped factor | `src/farmbench/engine/crop-quality.ts#sugarBeetValueFactorForMeasuredQuality` (0.75–1.2 clamp) |
+| Holding clock | source-verified — clamp days derive from lot clock stamps | `src/farmbench/engine/crop-quality.ts#rootHoldingDays` (10–30 day window) |
+| Night decay writer | source-verified — one writer, capped cumulative loss | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
+| Grade overlay | source-verified — harvest grade overlay persists on lot | `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` |
+| Frost / planting alerts | source-verified — soil-temperature and frost gates alert first | `src/farmbench/engine/timing-curves.ts#soilTemperatureGate`, `water-rights.ts#FROST_CROP_HARDINESS_C` (`sugar_beet: 2`) |
+| Replant economics | source-verified — replant trigger and cost bound recovery | `src/farmbench/engine/timing-curves.ts#replantTriggered` / `#replantEconomics` |
+| Settlement path | source-verified — factor flows to graded settlement | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` → `elevator.ts#buildSettlementTicket`, `grade-discounts.ts#GRADE_DISCOUNTS` |
+| Strict-contract set | committed-artifact — only potato/pumpkin are strict-sale | `src/farmbench/engine/timing-curves.ts#CONTRACT_SALE_STRICT_CROPS`; beet settles `spot_fallback` |
 
 Verdict: Fully functional
+
 Evidence class: source-verified

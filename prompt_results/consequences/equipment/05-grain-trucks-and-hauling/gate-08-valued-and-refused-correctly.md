@@ -1,20 +1,21 @@
-# Gate 08 — valued-and-refused-correctly
+# Gate 8 — Valued and refused correctly
 
-Valued and refused correctly — every sale, processing, donation, disposal and collateral path consumes the same persisted condition, grade and safety truth.
+Every grain outlet and truck resale/collateral path consumes the same payload, quality, contamination, safety and condition truth.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Grain outlets + truck sale/auction/collateral | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/machinery.ts#auctionSettlement` |
-| Registration/availability predicate | Every outlet consumes same payload/quality/contamination/safety/condition truth; caller overrides rejected | caller-override refusal |
-| Handler | Received-lot provenance `L-<order.id>-ELEV` prices uniformly across buyers | uniform provenance pricing |
-| Engine mutation | MISSING — trailer-bed chemical/feed cleanout verification helper with live haul caller not verified; contamination removal between lots is convention rather than recorded cleanout state | MISSING — trailer cleanout record helper |
-| Scheduler/Night caller | N/A — valuation at sale time | sale-time gate |
-| Persisted state | Source/received lot ids, handling tickets, truck condition persisted | lot + ticket + machine state |
-| Observation/alert | Grade/provenance/condition observations explain discount/refusal | valuation observations |
-| Recovery action | Cleaning one trailer does not launder other lots (lot-scoped provenance) | lot-scoped recovery |
-| Buyer/disposal gate | Caller payload/price/grade, lot split/merge, relabel, alternate buyer, donation/feed diversion, custom haul, insurance/salvage, forced sale and ownership transfer all consume the same gate | anti-laundering gate |
-| Ledger/NAV settlement | Proceeds/collateral settle once; forced-liquidation NAV reflects history | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Public action/schema | haul/booking/maintenance tools registered; schemas validated | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` / haul order state |
+| Availability predicate | Serviceable truck + CDL/qualification gate before bind | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` / truck slot state |
+| Handler | Work-order handler routes haul/transport/binding | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` / order state |
+| Engine mutation | Load gate, distance basis, settlement effects | `src/farmbench/engine/crop-haul.ts#haulLoadGate` + `#recordedHaulDistanceKmBasis` / persisted order+lot |
+| Scheduler/Night caller | Capacity + fleet Night pass charge road km, fuel, wear, fire/spill | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` + `#roadHaulBurnL` / fleet state |
+| Persisted state | Truck condition/fuel, order, `L-<order.id>-ELEV` lot, elevator receipt | `src/farmbench/engine/elevator.ts#truckLoadsForBushels` / inventory lots |
+| Observation/alert | Payload/axle/CDL, breakdown, delivery, lot-quality notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Split load, repair, refuel, clean, rebook, second truck/hire | `src/farmbench/engine/machinery.ts#repairMachine` + `src/farmbench/engine/shop.ts#openRepairJob` / shop state |
+| Buyer/disposal gate | Elevator receipt + grade/quality gate; resale/collateral quote | `src/farmbench/engine/elevator.ts#assertLotSaleable` + `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` / sale state |
+| Ledger/NAV settlement | Fee, fuel, labor, receivables, NAV post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PARTIAL — see findings F-05-01/F-05-02 for the convention-guarded residual.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

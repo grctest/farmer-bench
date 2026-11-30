@@ -1,20 +1,20 @@
-# Gate 10 — Repeatable and economical (apple orchard block (`apple`))
+# Gate 10 — Repeatable and economical (apple orchard block)
 
-Gate 10 passes only when a multi-year run reaches terminal state without harness faults and support cost stays separate from economic viability.
+A multi-year run reaches terminal state without harness faults; support-cost evidence is reported separately from economic viability.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Multi-year run from establishment through bearing to removal | src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries |
-| Registration/availability predicate | Juvenile blocks cannot monetise inside 365 days by design | src/farmbench/engine/perennial-blocks.ts#harvestBlock (`NOT_BEARING` until age 4) |
-| Handler | `plant_crop` with `apple` rejected as a non-catalog id; juvenile harvest rejected | src/farmbench/catalog/schemas.ts#CROP_IDS; src/farmbench/engine/perennial-blocks.ts#harvestBlock |
-| Engine mutation | Bearing gate, age factor, and biennial history govern multi-year value | src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor |
-| Scheduler/Night caller | Multi-year wear and alert cycles terminate without harness faults | src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts |
-| Persisted state | Block age, yield history, condition, and resale across years | src/farmbench/engine/perennial-blocks.ts#MAX_BLOCK_YIELD_HISTORY |
-| Observation/alert | Pre-commitment status warns that a juvenile block cannot sell in-year | src/farmbench/tools/registry/perennial-blocks.ts#careWindowData |
-| Recovery action | Support costs stay charged; viability reported separately | src/farmbench/engine/perennial-blocks.ts#applyBlockWork |
-| Buyer/disposal gate | Salvage at resale basis only with no NAV compounding | src/farmbench/engine/perennial-blocks.ts#removeBlock |
-| Ledger/NAV settlement | Establishment of 1,800,000 cents per acre posts once; forced-liquidation NAV reflects the asset | src/farmbench/engine/scoring.ts#forcedLiquidationNav |
+| Public tool/action | Full lifecycle re-runnable: establish → annual prune/thin → harvest → sell → remove | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` |
+| Registration/availability | Bearing gate (4 years) makes 365-day monetisation impossible by construction | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` (`NOT_BEARING`); no override caller exists |
+| Handler | Failed establishment rolls back (unknown field/product, occupied field) | `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `PRECONDITION_FAILED` in `#establishBlock` |
+| Engine mutation | Guard failures return codes, never harness faults | All `PerennialResult` error codes across `#pruneBlock`, `#thinFruit`, `#harvestBlock`, `#sellPerennialFruitLot`, `#removeBlock` |
+| Scheduler/Night caller | Owner-hour cap fails safely with `end_day` guidance | `OWNER_HOURS_EXCEEDED` with `enablingTool: end_day` |
+| Persisted state | Multi-year state (age, history, stamps, wear) accrues without corruption | `MAX_BLOCK_YIELD_HISTORY` cap; year-indexed stamps |
+| Observation/alert | Pre-commitment status prevents sunk-cost surprises | `get_perennial_status` (`yearsToBearing`, establishment cost disclosure) |
+| Recovery action | Establishment economics published: 1,800,000¢/ac; prune 24,000¢; thin 32,000¢ | `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` (`apple`) |
+| Buyer/disposal gate | No forced in-horizon revenue exists to rescue a juvenile block | No sale path before bearing (source-verified absence) |
+| Ledger/NAV settlement | Multi-year ledger/NAV terminates; support costs and viability reported separately | `src/farmbench/engine/scoring.ts#scoreFarmRun`; see README economic result |
 
-Verdict: Partially functional
+Verdict: Pass (juvenile 365-day economics negative by design; support machinery live).
 
-Evidence class: source-verified
+Evidence class: source-verified; multi-year runs not runtime-probed.

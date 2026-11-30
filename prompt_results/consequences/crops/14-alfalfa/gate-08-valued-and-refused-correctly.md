@@ -1,21 +1,20 @@
-# Gate 8 — Valued and refused correctly (alfalfa)
+# Gate 08 — Valued and refused correctly
 
-Every forage outlet consumes the same grade and bale-moisture truth, but the wet-bale refusal gate and the catalog price basis need the documented caveats.
+Every forage outlet consumes the same grade and bale-moisture truth; wet bales face refusal, not silent acceptance.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `processor`, `feed_mill`, `coop_contract`, donation, diversion and forced-sale verbs all accept hay lots. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | No outlet predicate upgrades a sample or wet-baled lot. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | All sale handlers read the persisted lot grade/moisture, never a caller-supplied price. | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Grade comes from `alfalfaForageQuality`; moisture discounts via `moistureDiscountCents` and `drydownMoisture`. | `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality`, `src/farmbench/engine/harvest.ts#moistureDiscountCents`, `src/farmbench/engine/harvest.ts#drydownMoisture` |
-| Scheduler/Night caller | Nightly regrade keeps the priced truth current before any sale. | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Persisted state | Each cutting lot is independently graded; lot grade/moisture is the single valuation input. | `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality` |
-| Observation/alert | Contract-fallback notice discloses `spot_fallback` mode where it applies. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Re-conditioning changes which lot sells, not the grade of a wet lot. | `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` |
-| Buyer/disposal gate | GAP (partial): `alfalfa` sits in `CONTRACT_DISCOUNTED_CROPS` with authorised 0.8x fallback, so an unsigned lot is discounted, not refused; the above-22% wet-bale combustion refusal caller is unconfirmed. Sample lots price through the same `GRADE_DISCOUNTS` table everywhere. | `src/farmbench/engine/timing-curves.ts#contractSettlementMode`, `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` |
-| Ledger/NAV settlement | `settledLotPriceCents` prices from the catalog 15,000¢/t spot basis (committed-artifact; prompt's 20,000¢/t is drift) and persisted grade; `buildSettlementTicket` settles once. | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `src/farmbench/engine/elevator.ts#buildSettlementTicket` |
+| Late seeding into cold fall (plant_crop) — gate focus: grade/refusal truth | source-verified — establishment factor prices poor root reserves | `src/farmbench/engine/crop-quality.ts#alfalfaEstablishmentFactor` |
+| Cutting / baling loop | source-verified — forage cutter loop owns cut quality | `src/farmbench/engine/forage.ts` + catalog `forage_cutter` |
+| Stand-age decay | source-verified — 8%/yr decay to 0.65 floor | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor` |
+| Forage quality | source-verified — age/cut/rain degrade persisted grade | `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality` |
+| Wet-bale refusal gate | source-verified — above-22% bales refuse at sale | `src/farmbench/engine/forage.ts#haySiloHeatingRisk` + `#forageLotSaleBlockReason` (`WET_BALING_COMBUSTION_RISK`), shares `storage-logistics.ts#siloHeatingRisk` predicate |
+| Mycotoxin / moisture pricing | source-verified — live callers in sale, logistics and observe paths | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` via `tools/registry/market-channels.ts`, `logistics.ts`, `markets-tool-sell-spot.ts`, `observe-views.ts` |
+| Rotation legacy | source-verified — +2% quality credit to eligible successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Stand value | source-verified — perennial value decays with age | `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents` |
+| Termination path | source-verified — alfalfa in termination set | `src/farmbench/tools/registry-work-orders.ts#COVER_TERMINATION_CROP_IDS` covers `alfalfa`; `intercropping.ts#terminateIntercrop` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
-Anti-laundering notes: relabeling, lot splits, donation and second sales all read the same persisted grade/moisture; `contaminationDowngrade` applies the specialty-programme downgrade. No premium relabel path was located.
+Verdict: Fully functional
 
-Verdict: Partially functional
 Evidence class: source-verified

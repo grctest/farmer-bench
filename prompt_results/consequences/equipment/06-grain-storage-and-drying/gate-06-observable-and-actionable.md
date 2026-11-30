@@ -1,20 +1,21 @@
-# Gate 06 — Observable and actionable
+# Gate 6 — Observable and actionable
 
-Bin-safety, heating, moisture, capacity, due-inspection, and grade alerts disclose cause, severity, ids, deadline, and enabling tool before loss, except confined-space entry enforcement.
+Bin-safety, heating, moisture, capacity, due-inspection and grade alerts disclose cause, severity, ids, deadline and enabling tool before loss.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `get_observation`, inventory, notices, and pre-sale risk views | `src/farmbench/engine/observe.ts#buildObservation` |
-| Registration/availability predicate | Observation tools phase `*`; enablingTool hints resolve to real tools | `src/farmbench/tools/registry/observe.ts#observeToolEntries` |
-| Handler | Risk readout maps lot state to dry_safe/wet_holding/limit_exceeded/heating | `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Engine mutation | Mycotoxin index, heating risk, and next-day loss computed from lot truth | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk` |
-| Scheduler/Night caller | Night surfaces heating and limit-exceeded status before the next accrual | `src/farmbench/engine/drying.ts#preSaleStorageRiskView` |
-| Persisted state | Lot id, moisture, clock hours/limits, and storage quality published | `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Observation/alert | Heating, wet-limit, capacity, and due-inspection notices with cause/ids | `src/farmbench/engine/drying.ts#grainStorageRiskReadout`, `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight` |
-| Recovery action | Aerate, batch-dry, transfer, prep/bait, and repair named as enabling tools | `src/farmbench/engine/drying.ts#aerateGrainLot`, `src/farmbench/engine/drying.ts#planDryerBatch` |
-| Buyer/disposal gate | Sample-grade suspicion published before sale via threshold | `src/farmbench/engine/drying.ts#SAMPLE_GRADE_MYCOTOXIN_THRESHOLD` |
-| Ledger/NAV settlement | MISSING — `binEntryAllowed` gate has no live tool caller enforcing O2/crust/harness/observer | MISSING — see F-06-02 |
+| Public action/schema | Storage/infrastructure/repair tools registered; schemas validated | `src/farmbench/tools/registry/storage.ts#storageToolEntries` / structure+lot state |
+| Availability predicate | Capacity, safe-moisture and inspection-due gates before intake/work | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` / capacity state |
+| Handler | Storage/dry/inspect/repair handlers route to engine | `src/farmbench/engine/drying.ts#planDryerBatch` / batch plan state |
+| Engine mutation | Wet-holding advance, heating, spoilage, mixing, drying effects | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` + `src/farmbench/engine/drying.ts#dryGrainLot` / lots |
+| Scheduler/Night caller | Market/Night pass applies shrink, heating loss, failed-bin step | `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` + `src/farmbench/engine/storage-logistics.ts#siloHeatingLossBu` / night state |
+| Persisted state | Lot moisture/grade/clock, prep/inspection stamps, failed flags | `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier` + `BIN_PREP_FRESH_DAYS` / stamps |
+| Observation/alert | Heating, moisture, capacity, due-inspection, grade notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Aerate, re-dry, transfer, clean/prep, inspect, repair, commercial dry | `src/farmbench/engine/drying.ts#aerateGrainLot` + `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` / recovery state |
+| Buyer/disposal gate | Grade + saleability + dockage gates at every outlet | `src/farmbench/engine/drying.ts#effectiveGradeForLot` + `src/farmbench/engine/elevator.ts#assertLotSaleable` / sale state |
+| Ledger/NAV settlement | Shrink/spoilage/fees/fuel/repair post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

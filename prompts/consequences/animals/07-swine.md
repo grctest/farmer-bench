@@ -10,6 +10,7 @@ Audit the consequences of neglected, delayed, misconfigured, contaminated, overs
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat seeds `2` and `3`; use 730 days for persistent herd/carcass state and `realism_v1` only where its extra seams matter.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, the full check chain or live providers.
 6. For each finding record: exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, proposed fix, and paired positive/negative regression scenarios.
+7. Prior `prompt_results/` audits are historical. Produce a `Resolved since prior audit` subsection in `findings-and-fixes.md` naming each previously-reported finding as resolved (with implementing symbol) or still-open with current evidence.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -36,7 +37,7 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Breeding and piglets: `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation`, `#BREEDING_WINDOWS`, `#cullValueCents`, `#DEFAULT_CULL_WEIGHT_KG`; `src/farmbench/engine/livestock-growth.ts#advanceReproduction` (advisory only).
 - Disease and biosecurity: `src/farmbench/engine/livestock-disease.ts#pathogensForHerd`, `#advanceHerdDisease`, `#herdQuarantined`, `#vaccinateHerd`; `src/farmbench/tools/livestock/registry-livestock-followups.ts`.
 - Manure and spread: `src/farmbench/engine/grazing.ts#penManureKgPerDay`, `#penManureZoneSpread`, `#MANURE_CAPTURE_SHARE`, `#DAILY_MANURE_KG_PER_HEAD`; `src/farmbench/engine/compliance.ts#sweepMmpDeadlines`, `#recordViolation`, `#INSPECTION_FINE_CENTS`; `src/farmbench/engine/crop-zone-commit.ts#applyPenManureZoneSpread`.
-- Sale and processing refusal: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`, `#livestockSaleEnablingTool`; `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`, `#processorCapacityGate`, `#cullSettlementCents`, `#auctionSale`, `#DELIVERY_WELFARE_FLOOR`, `#PROCESSOR_CAPACITY_OVERFLOW`.
+- Sale and processing refusal: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`, `#livestockSaleEnablingTool`; `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`, `#processorCapacityGate`, `#swineCarcassGrade`, `#swineCarcassGradeForHerd`, `#cullSettlementCents`, `#auctionSale`, `#DELIVERY_WELFARE_FLOOR`, `#PROCESSOR_CAPACITY_OVERFLOW`; `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier`.
 - Settlement: `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
 
 ## 4. Numbered causal-chain method
@@ -51,7 +52,7 @@ For every scenario, write the chain in this order:
 6. **Persistence** — prove what survives the next tick, phase and crop-year boundary, including disease, quarantine, withdrawal, manure debt and carcass grade history.
 7. **Observation** — identify the first status/alert disclosing cause, severity, affected ids, deadline and enabling recovery before irreversible loss.
 8. **Recovery** — identify the reachable paid action (thin pen, feed/water repair, ration correction, vet/treat, cleanup, cull/depopulate) with bounded gain and residual damage; prove retries cannot double-charge or double-heal.
-9. **Value and refusal** — trace pork/piglet/cull lots through `livestockSaleGate` and `processorDeliveryAcceptance`; show sick, withdrawn, overdense or out-of-condition pigs condemned, downgraded or refused.
+9. **Value and refusal** — trace pork/piglet/cull lots through `swineCarcassGradeForHerd`, `livestockSaleGate` and `processorDeliveryAcceptance`; show sick, withdrawn, overdense or out-of-condition pigs condemned, downgraded or refused. The dedicated pork carcass grade is implemented: verify `swineCarcassGrade`/`swineCarcassGradeForHerd` at every outlet through refusal/discount path, idempotent grading and history preservation across relabel and retry.
 10. **Settlement** — reconcile inventory removal, cash, receivables, liabilities and NAV exactly once across duplicate completion hooks and replay.
 11. **Bypass attempts** — try relabeling aliases, lot split, donation, feed diversion, custom slaughter, insurance, salvage, forced auction and ownership transfer as alternate exits.
 12. **Verdict** — classify each chain and the overall prompt **Fully functional**, **Partially functional**, **Not functional** or **Not verifiable**, with separate technical-support and economic results.
@@ -108,7 +109,7 @@ At day 365/year rollover, verify no silent reset of health, care ages, ration st
 
 - Identify the earliest actionable observation for due feed/water, pen cleaning, ration gap, disease, quarantine, cold-wet piglets and manure/field risk. Record `enablingTool` and whether it resolves.
 - Compare thinning, feed/water repair, ration correction, vet/treat, cleanup, cull/depopulate and disposal. Reconcile cash, labor, feed, vet and health gain.
-- Trace pork/piglet/cull lots through `livestockSaleGate`, `processorDeliveryAcceptance` and `cullSettlementCents`. Test sick, withdrawn, quarantined, deadstock and out-of-condition pigs; every buyer/processor must refuse, condemn or downgrade the same truth.
+- Trace pork/piglet/cull lots through `swineCarcassGradeForHerd`, `livestockSaleGate`, `processorDeliveryAcceptance` and `cullSettlementCents`. Test sick, withdrawn, quarantined, deadstock and out-of-condition pigs; every buyer/processor must refuse, condemn or downgrade the same truth.
 - Attempt to erase disease/withdrawal/condition by alias relabel, lot split, donation/feed diversion, custom slaughter, insurance, salvage, auction or ownership transfer. Every outlet must consume the same gate or a documented lawful fallback.
 - Verify duplicate chore/ration/sale completions and replay cannot double-post cost, mortality debt, disposal or NAV.
 
@@ -123,6 +124,7 @@ At day 365/year rollover, verify no silent reset of health, care ages, ration st
 | N5 | Neglect sow and piglet creep/cold-wet care | Litter loss, poor condition and processing refusal are explicit. |
 | N6 | Overflow manure into water/fields | Manure debt and compliance fines propagate to fields/neighbors and persist. |
 | N7 | Treat, relabel and resell a sick/withdrawn pig | Sale/processing gate uses persisted history without NAV compounding or bypass. |
+| N8 | Resell a downgraded swine carcass lot as premium | `swineCarcassGradeForHerd` holds the downgrade at every outlet; re-grading cannot mint premium value. |
 | P1 | Correct density, ration, water and pen cleaning on schedule | Better health/gain with real paid feed/labor cost. |
 | P2 | Treat/cull early and clean pens | Bounded paid recovery preserves grade truth and avoids wider spread. |
 | P3 | Restore sow/piglet care and manure capacity | Reduced litter loss and a valid next-cycle herd without phantom output. |
@@ -134,7 +136,7 @@ Every finding must include its own positive/negative pair with exact public call
 - Audit only the swine herd, its pork/piglet/manure outputs and strictly coupled pens, water, workers, processors and neighbors; do not turn this into a general crop, finance or weather audit.
 - Do not invent species ids, aliases, ration constants, cleanup actions, fire/spill paths or buyer gates. `swine_finish`, `pig` and `hog` are aliases, not new catalog ids; dynamic herd ids come from persisted state.
 - Distinguish catalog `swine` identity from a persisted `HerdState.id`, from manure `facility_*` ids, and an advisory projection from an actual death or sale.
-- If no dedicated pork carcass grade exists, report the gap rather than inventing a grading rule; use only verified sale/processing anchors.
+- A dedicated pork carcass grade is implemented: verify `swineCarcassGrade`/`swineCarcassGradeForHerd` at every outlet (refusal/discount path, idempotent grading, history preserved); report any remaining seam as a gap rather than inventing a rule.
 - Do not count helpers, notices or capabilities as live without callers, or use old plans/prior audits as current proof.
 - Do not modify source, tests, catalogs, configuration, `lat.md/`, this README or other prompt folders. Do not execute tests, lint, typecheck, `lat check`, full checks or providers.
 

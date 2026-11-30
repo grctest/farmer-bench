@@ -1,30 +1,28 @@
-# Verification — consequence state contract (source-only)
+# Verification — consequence state contract
 
-No runtime probe was authorized or executed. No tests, lint, typecheck, `lat check`, full check chains, or live providers were run. No dispatcher calls were made and no seeds were executed; all claims are source-derived.
+No runtime was re-probed. No tests, lint, typecheck, `lat check`, full checks, or live providers were executed. All claims below are source-derived or committed-artifact; none are runtime-probed.
 
 ## Source checks performed
 
-- Read the prompt file, `prompts/consequences/README.md` (10 gates, matrix columns, anti-disappearance/anti-laundering rules), and non-test `lat.md/` truth (`state-model`, `livestock-systems`, `scheduler`, `scoring`), plus root `README.md` and `CHANGELOG.md`.
-- Verified every cited `src/...#symbol` with grep/read before citing; only real ids and symbols are used.
-- Traced `TOOL_REGISTRY` to observation, recovery, buyer gates, ledger/scoring, and invariants.
+- Read the current prompt file and `prompts/consequences/README.md`.
+- Read non-test `lat.md/*.md` docs plus root `README.md` and `CHANGELOG.md` for the implementation map.
+- Traced state seams (`state/types`, `herd-state`, `field-state`, `storage-state`, `foundation-seams`, `record-state`), invariants, snapshot storage, tick order, dispatcher, scheduler, care, drying, food-safety, sale gate, ledger, and scoring.
+- Verified every cited `src/...#symbol` with source search; only existing symbols are cited. Missing items are labeled MISSING, never invented.
 
-## Symbols verified (live caller confirmed)
+## Symbols verified (selection)
 
-`TOOL_REGISTRY`, `availableToolsForState`, `providerVisibleTools`, `invokeTool`, `runTick`, `CANONICAL_SYSTEM_ORDER`, `endPhase`, `createStandardSystems`, `runScheduler`, `careStatus`, `herdIsNeglected`, `recordCareTask`, `advanceHerdForTick`, `settleMortality`, `advanceWeedSeedbank`, `decayHerbicideCarryover`, `compactionUplift`, `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR`, `autoResumeDecision`, `AUTO_CANCEL_PAUSED_DAYS`, `resumeConditionsMet`, `dryGrainLot`, `effectiveGradeForLot`, `wetBinSpoilageBu`, `mycotoxinRiskIndex`, `preSaleStorageRiskView`, `processHarvestLot`, `lotConsumptionBlock`, `livestockSaleGate`, `LIVESTOCK_SALE_GATE_CODES`, `recordTreatment`, `withdrawalTicksRemaining`, `namedDeadlines`, `noticeEnablingTool`, `herdDecisionProjection`, `buildObservation`, `buildDayPrompt`, `postLedgerEntry`, `postUncoveredObligation`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `navFor`, `assertStateInvariants`, `writeSnapshotImpl`, `parseSnapshotRow`.
+`tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`, `runner/tool-validation.ts#validateToolArgs`, `#CALLER_ATTESTATION_ARG_KEYS`, `#callerAttestationIgnoredArgs`, `care.ts#careStatus`, `#herdIsNeglected`, `#recordCareTask`, `#careTaskClaimedThisTick`, `#careTaskClaimedThisDay`, `#MAX_CARE_TASK_RECORDS`, `livestock-tick.ts#advanceHerdForTick`, `livestock-tick-helpers.ts#settleMortality`, `livestock-health.ts#recordTreatment`, `drying.ts#dryGrainLot`, `#effectiveGradeForLot`, `#wetBinSpoilageBu`, `#mycotoxinRiskIndex`, `food-safety.ts#lotConsumptionBlock`, `#sharedOutletLotBlock`, `#UNSOUND_LOT_GRADES`, `#lotHoldActive`, `livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`, `#livestockSaleEnablingTool`, `#livestockResidueTest`, `#livestockLotWithdrawalBlock`, `scheduler/carry-over.ts#autoResumeDecision`, `#cancelParityKindForOrder`, `#AUTO_CANCEL_PAUSED_DAYS`, `ledger.ts#postLedgerEntry`, `finance/obligations-night.ts#postUncoveredObligation`, `scoring.ts#computeNav`, `#scoreFarmRun`, `#forcedLiquidationNav`, `#bankruptcyReason`, `observe.ts#buildObservation`, `observe-alerts.ts#namedDeadlines`, `#noticeEnablingTool`, `#herdDecisionProjection`, `state/invariants.ts#assertStateInvariants`, `persistence/snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow`, `water-rights.ts#pipeBurstIrrigationGate`, `#burstActive`, `#applyBurstFromField`.
 
 ## Year-boundary and replay assertions (source-derived, not executed)
 
-- Cancelled work stays cancelled across rollover: `autoResumeDecision` cancels past the cap rather than completing.
-- Prior-year notices carry a year index and are never read as current.
-- Snapshots hash state, ledger, and event payloads on commit and recompute the digest on read.
-- Canonical hashing omits absent extension keys, keeping standard hashes stable across cycles.
+- Episode, quarantine, withdrawal, hold, payable, and soil stamps carry absolute year ordinals and survive day-365 rollover by construction of the snapshot schema.
+- Canonical tick order plus hash-on-commit supports deterministic replay; no executed replay hash is claimed.
+- Exactly-once keys (`careTaskClaimedThisTick/Day`, `customWorkCompletionKey`/`isCustomWorkSettled`, capped Night accruals) block double-post on retry by construction.
 
 ## Run identity
 
-Seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730-day assertions source-derived). No runtime evidence; nothing is claimed as `runtime-probed`.
+Seeds 1, 2, 3; standard ruleset; full observability; herd detail; baseline perturbation; standard difficulty; pragmatist stance; 365-day horizon (730 for carryover). No probe authorized; no hashes to record.
 
 ## Explicitly unverified
 
-- Actual dispatcher success paths and per-outlet buyer parity beyond the traced shared gates.
-- Second-cycle and 730-day terminal state; asserted from canonical order and hashing, not executed runs.
-- Any helper named in the prompt whose live caller was not traced here is a gap, not a passing mechanic.
+- Executed dispatcher behavior at any seed; 730-day terminal states; per-outlet salvage/insurance/collateral parity; per-surface alert lead times. These need an authorized probe or targeted tests and are recorded as gaps, not passes.

@@ -1,28 +1,20 @@
 # Gate 02 — Immediate and stateful
 
-The first effect of a degrading trigger persists grade, condition, moisture, hold, withdrawal, standing, contract, ticket or inventory state that a buyer gate reads.
+Gate 2 requires that the first effect changes persisted grade, condition, hold, withdrawal, standing, contract, ticket or inventory state.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | sell_spot with a graded lot; settle_elevator with a scale ticket; processor delivery with a carcass grade | `src/farmbench/engine/elevator.ts#buildSettlementTicket; src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Registration/availability predicate | TOOL_REGISTRY assembles markets, market-channels, machinery-auction, finance and insurance entries; availableToolsForState filters by phase and enterprise | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/tools/registry.ts#availableToolsForState; src/farmbench/tools/registry.ts#providerVisibleTools` |
-| Handler | validateToolArgs plus normalizeToolArgKeys, then invokeTool dispatches to the domain handler | `src/farmbench/runner/tool-validation.ts#validateToolArgs; src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Engine mutation — Grade, moisture, standing, withdrawal and encumbrance mutations are applied to persisted state | `src/farmbench/engine/elevator.ts#assertLotSaleable; src/farmbench/engine/grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS` |
-| Scheduler/Night caller | Delivery windows, the elevator queue, processor capacity and finance accruals advance on tick with no phantom slots | `src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/engine/elevator.ts#unifiedElevatorQueueBu; src/farmbench/engine/livestock-processing.ts#processorCapacityGate` |
-| Persisted state | Persisted state — Lot grade and condition, moisture, ticket, withdrawal, standing, contract, lien and NAV inputs | `src/farmbench/engine/elevator.ts#settlementTicketForLot; src/farmbench/engine/buyer-standing.ts#getBuyerStanding` |
-| Observation/alert | Status and alert views disclose cause, severity, ids and deadline with the enabling recovery | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Recovery action | Regrade, test, cleanout, wait-out, repair and appeal are reachable through public tools and charged once | `src/farmbench/engine/machinery.ts#repairMachine; src/farmbench/engine/buyer-standing.ts#recordBuyerSale` |
-| Buyer/disposal gate | Buyer and disposal gates — Standing, unit, safety and lien gates are checked before any quote or settlement | `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock; src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
-| Ledger/NAV settlement | Cash, receivables, liabilities, fines and NAV post once per ticket, auction, work completion and fine; NAV is recomputed from persisted state and invariants are asserted | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav; src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Grade stamp | Heat, sprout, smoke and cull grades stamp the lot | `src/farmbench/engine/grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS` |
+| Moisture stamp | Moisture and dockage stamp the elevator ticket | `src/farmbench/engine/elevator.ts#buildSettlementTicket` |
+| Hold stamp | Hold, residue and traceability stamp the lot | `src/farmbench/engine/food-safety.ts#lotHoldActive` |
+| Withdrawal | Arrival standstill and withdrawal stamp the animal | `src/farmbench/engine/livestock-sale-gate.ts#livestockLotWithdrawalBlock` |
+| Standing | Blacklist and default stamp the counterparty | `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` |
+| Contract | Contract and delivery window stamp the obligation | `src/farmbench/engine/market-sale-paths.ts#contractSaleRefusal` |
+| Machine | Condition and lien stamp the machine | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` |
+| Ticket | Ticket and slot ids stamp the settlement | `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId` |
+| Custom work | Work-evidence id stamps the custom job | `src/farmbench/tools/registry/finance.ts#completedHarvestWorkEvidence` |
+| Lien | Lien and lease state stamp the asset | `src/farmbench/engine/lender.ts#lienSaleGuard` |
 
-Verdict: Fully functional
+Verdict: Pass
 
 Evidence class: source-verified
-
-## Caller-chain notes
-
-- The handler ignores caller-supplied price, grade, condition, moisture and client arguments and quotes from persisted lot, ticket, withdrawal and standing state.
-- The elevator path settles through `src/farmbench/engine/elevator.ts#buildSettlementTicket` into `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId` and posts once through `src/farmbench/engine/ledger.ts#postLedgerEntry`.
-- Refusals surface as domain codes through `src/farmbench/tools/tool-codes.ts#canonicalToolCode`, never as harness faults, so a correct agent can retry the lawful path.
-
-Evidence class: source-verified (appendix); no runtime probe.

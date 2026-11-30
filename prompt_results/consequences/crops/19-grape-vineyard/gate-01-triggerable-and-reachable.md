@@ -1,20 +1,20 @@
-# Gate 01 — Triggerable and reachable (Vineyard (`grape`))
+# Gate 01 — Triggerable and reachable (grape vineyard block)
 
-Gate 1 passes only when public perennial tools and Night paths reach every omission, late care, overload, exposure, skipped harvest, bypass, and removal for the grape vineyard block.
+Every omission, late care, overload, exposure, skipped harvest, and removal in the prompt is reachable through a public perennial tool; helper-only scenarios are not counted.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Establish, prune, thin, harvest, sell, record advisory yield, and remove grape blocks via perennial tools | src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries (`establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `record_block_yield`, `remove_perennial_block`, `get_perennial_status`, `get_perennial_profiles`) |
-| Registration/availability predicate | Registry entries gated by phase and owner-hour capacity | src/farmbench/tools/registry/perennial-blocks.ts#perennialCapacityGate; src/farmbench/tools/registry/perennial-blocks.ts#PERENNIAL_OWNER_HOURS |
-| Handler | Dispatcher validates and commits block state | src/farmbench/runner/dispatcher.ts#invokeTool |
-| Engine mutation | Block establishment, care stamps, crop load, yield records | src/farmbench/engine/perennial-blocks.ts#establishBlock; src/farmbench/engine/perennial-blocks.ts#pruneBlock; src/farmbench/engine/perennial-blocks.ts#thinFruit; src/farmbench/engine/perennial-blocks.ts#recordBlockYield |
-| Scheduler/Night caller | Monthly structure wear and alert refresh; no Night care applier and no frost or disease applier for blocks | src/farmbench/engine/finance/household-night.ts#structuresWearNight; src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts |
-| Persisted state | Block on field, structure `PERENNIAL-<fieldId>`, care stamps, crop load, yield history | src/farmbench/engine/perennial-blocks.ts#blockStructureId |
-| Observation/alert | Status and alerts before irreversible loss; frost and disease exposure have no alert path | src/farmbench/engine/perennial-blocks.ts#perennialBlockView; src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts |
-| Recovery action | Late prune, thin, harvest, sell, or remove remain reachable | src/farmbench/engine/perennial-blocks.ts#applyBlockWork |
-| Buyer/disposal gate | Lien guard at sale; MISSING disposal path and MISSING quality-refusal gate for unsellable lots | src/farmbench/engine/perennial-blocks.ts#lienSaleGuard |
-| Ledger/NAV settlement | Establishment, care, harvest, sale, and removal post to ledger and NAV | src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav |
+| Public tool/action | Establish, prune, thin, harvest, sell, status, and remove tools registered | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` (`establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `get_perennial_status`, `remove_perennial_block`, `record_block_yield`) |
+| Registration/availability | Grape is a perennial id, absent from annual catalog | `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` (`grape`, label Vineyard); `src/farmbench/engine/perennial-blocks.ts#isPerennialCropId`; absent from `src/farmbench/catalog/schemas.ts#CROP_IDS` |
+| Handler | `plant_crop` with `grape` rejected as non-catalog; juvenile harvest rejected | `NOT_BEARING` gate in `src/farmbench/engine/perennial-blocks.ts#harvestBlock` (bearing at 3 years) |
+| Engine mutation | Care stamps, crop load, yield history, and structure resale mutated by tools | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`; `#thinFruit`; `#applyBlockWork`; `#recordBlockYield`; `#harvestBlock`; `#removeBlock` |
+| Scheduler/Night caller | Owner-hour cap gates synchronous actions (establish 4 / prune 2 / thin 2 / harvest 3 / remove 2) | `src/farmbench/tools/registry/perennial-blocks.ts#perennialCapacityGate`; `#chargePerennialHours`; `#PERENNIAL_OWNER_HOURS` |
+| Persisted state | Block, `PERENNIAL-<fieldId>` structure, `FRUIT-<fieldId>-<year>` lots persist | `src/farmbench/engine/perennial-blocks.ts#blockStructureId`; `#perennialBlockValueCents` |
+| Observation/alert | Status tool and block view disclose age, stamps, and next tool | `get_perennial_status`; `src/farmbench/engine/perennial-blocks.ts#perennialBlockView`; `#perennialBlockAlerts` |
+| Recovery action | Prune (28,000¢/ac, days 345–60) and thin (26,000¢/ac, days 110–170) reachable in-window | `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` (`grape`); `#TRAINING_SYSTEM_FACTORS` (pergola 1.15/1.18, spur_pruned 0.96/0.92) |
+| Buyer/disposal gate | Fruit sale, refusal, paid disposal, donation/processing/forced-sale shims reachable | `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot`; `#disposePerennialFruitLot`; outlet disposal shims |
+| Ledger/NAV settlement | Establishment, care, sale, removal, and disposal post to ledger/NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav` |
 
-Verdict: Partially functional
+Verdict: Pass
 
-Evidence class: source-verified
+Evidence class: source-verified.

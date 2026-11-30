@@ -1,20 +1,20 @@
-# Gate 01 — Triggerable and reachable (ornamental sunflower cut stems (`sunflower_flowers`))
+# Gate 01 — Triggerable and reachable (ornamental sunflower)
 
-Gate 1 passes only when a public plant, irrigate, cut, hold, sell, or Night path can reach every omission, delay, mistimed cut, warm hold, and bypass for the flower crop.
+Every omission, delay, mistimed cut, unpollinated bloom, warm hold, and bypass in the prompt is reachable through a public tool or work-order path; helpers alone are never counted.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Plant, irrigate, cut, `hold_flowers`, `settle_florist_demand` reach sunflower_flowers omissions and bypasses | src/farmbench/tools/registry/storage.ts#holdFlowers; src/farmbench/tools/registry/diversification.ts (`settle_florist_demand`) |
-| Registration/availability predicate | Registry entries gated by phase and farm state, not helpers alone | src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/tools/registry.ts#availableToolsForState |
-| Handler | Dispatcher validates args and commits replacement state | src/farmbench/runner/dispatcher.ts#invokeTool |
-| Engine mutation | Window gate and harvest completion stamp grade and cooler setpoints | src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows; src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion |
-| Scheduler/Night caller | Nightly quality advance and demand settlement sequencing | src/farmbench/engine/flower-quality.ts#advanceFlowerQuality; src/farmbench/engine/flower-enterprise.ts#settleFloristDemand |
-| Persisted state | Stand, `flowerCutting.cutsThisYear`, bunch lots, demand settlements for sunflower_flowers | src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear; src/farmbench/engine/crop-zones.ts#createFlowerCuttingState |
-| Observation/alert | Field status, flower budget, hold rejection codes | src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation; src/farmbench/engine/infrastructure-assets.ts#COOLER_FULL_CODE |
-| Recovery action | Re-irrigate, hive, reseed, re-cool, cooler build or repair | src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC |
-| Buyer/disposal gate | Florist demand cap and grade gate at settlement | src/farmbench/engine/flower-enterprise.ts#floristDemandCapBunches |
-| Ledger/NAV settlement | Ledger posting and dual-basis NAV scoring | src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav |
+| Public tool/action | Plant via crop plant tool; hive via apiary booking; irrigate/fertilize via field work tools | `src/farmbench/tools/registry` plant/field-work entries; `cut_flowers`/`sunflower_flowers` planting windows days 121–166 |
+| Registration/availability | Flower ids registered in catalog and tool schemas | `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/catalog/schemas.ts#FLOWER_CROP_IDS` |
+| Handler | Cut/hold/sell handled by harvest completion, storage, and market-channel tools | `src/farmbench/tools/registry/storage.ts#holdFlowers`; `src/farmbench/tools/registry/diversification.ts` (`settle_florist_demand`); `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` |
+| Engine mutation | Cut windows, readiness, and cut counter enforced at completion | `src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows`; `src/farmbench/engine/flower-contract.ts#flowerHarvestReady`; `src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear` |
+| Scheduler/Night caller | Night decay of held bunches via stored-quality advance | `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality` via `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, called from `src/farmbench/engine/agronomy.ts` |
+| Persisted state | Cut counter, grade, vase life, cooler stamps persist on stand/lot | `src/farmbench/engine/flower-contract.ts#createFlowerCuttingState`; `FL-<order>` lots with `flowerQuality` in `storageQuality` |
+| Observation/alert | Cooler full/required and flower enterprise views disclose blocks | `src/farmbench/engine/observe-alerts.ts` (`COOLER_FULL_CODE`, `COOLING_REQUIRED_CODE`); `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation` |
+| Recovery action | Re-hold, cooler build/repair, re-cut, paid disposal reachable | `src/farmbench/tools/registry/storage.ts#holdFlowers`; `src/farmbench/engine/infrastructure-assets.ts#buildFlowerCoolerStructure`; `src/farmbench/engine/flower-enterprise.ts#disposeFlowerLot` |
+| Buyer/disposal gate | Florist demand, direct channels, and disposal gates reachable | `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`; `florist_direct` / `flower_cull` channels; donation/processing/forced-sale disposal shims |
+| Ledger/NAV settlement | Cut labour, cooler cost, sale revenue, disposal cost post once | `src/farmbench/engine/labor.ts#postFlowerCutLabour`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav` |
 
-Verdict: Partially functional
+Verdict: Pass
 
-Evidence class: source-verified
+Evidence class: source-verified.

@@ -1,21 +1,19 @@
-# Gate 3 — Progressive and bounded (corn)
+# Gate 03 — Progressive and bounded — corn
 
-Corn yield, stand, moisture, spoilage and pest losses worsen with elapsed time and repeated exposure under documented clamps and integer settlement, with no instant arbitrary reset.
+Gate statement: corn losses worsen with elapsed time and exposure under clamps and integer settlement, with no instant reset.
 
-| Trace item | Evidence | Source symbol / state |
-|---|---|---|
-| Public tool/action + schema | Repeated `spray_field`/`irrigate_field` omissions and delayed `harvest_field` are expressible through published order schemas; a late plant is accepted as free will. | `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/registry-work-order-planting.ts` |
-| Registration/availability predicate | Field-work and scheduler verbs stay available across the season; late-season harvest work occupies orders 18–24.9 in `fieldWorkToolEntries`. | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` |
-| Handler | `applyCropWorkOrderCompletion` applies a realized plant-day fitness factor at completion; harvest applies shatter/moisture losses once. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
-| Engine mutation | `calibratedPlantingYieldFactor` (corn window DOY 110–125, 0.005/day to 140 then 0.015/day) and `FINAL_PLANTING_VOID_FACTOR` 0.7 debit fitness; `frostKillFactor` ramps to 0 over 2.2 °C tender gap; ET deficit uses `WATER_STRESS_KY` with `1 - Y/Ym = Ky(1 - ETa/ETm)`; `diseaseSeverityYieldFactor`, `pestGraduatedLossShare`, `shatterLossFactor`, `grainNightShrinkLoss` and `binSpoilageLossBu` add delayed loss. | `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor`, `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR`, `src/farmbench/engine/timing-curves.ts#frostKillFactor`, `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `src/farmbench/engine/yield.ts#etDeficitYieldFactor`, `src/farmbench/engine/pests.ts#pestGraduatedLossShare`, `src/farmbench/engine/timing-curves.ts#shatterLossFactor`, `src/farmbench/engine/drying.ts#grainNightShrinkLoss`, `src/farmbench/engine/storage-logistics.ts#binSpoilageLossBu` |
-| Scheduler/Night caller | `createAgronomySystem` folds daily stress into `dailyQualityProduct`; `market-system` advances wet clocks and shrink nightly; `runTick` fixes system order so degradation is monotonic per tick. | `src/farmbench/engine/agronomy.ts#createAgronomySystem`, `src/farmbench/engine/phenology.ts#dailyQualityProduct`, `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Stand quality product, soil N, `infectionPressure`, `weedSeedbank`, lot `moisturePct`/`wetHoldingHours` accumulate and survive each tick. | `src/farmbench/engine/phenology.ts#dailyQualityProduct`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` |
-| Observation/alert | Stress diagnostics and storage risk readouts publish the worsening trend with enabling tools before irreversible loss. | `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`, `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Recovery action | `replantEconomics`, corrective spray, `estimateDrying`/`planDryerBatch` and aeration lower future loss but leave residual history. | `src/farmbench/engine/timing-curves.ts#replantEconomics`, `src/farmbench/engine/drying.ts#planDryerBatch`, `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct` |
-| Buyer/disposal gate | Mycotoxin index is capped 0–100 and grades `sample` at ≥50 (`MYCOTOXIN_RISK_COEFFICIENT` 0.02 against moisture >14% and warmth >10 °C); shrink quantizes to integer bushels. | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `src/farmbench/engine/drying.ts#SAMPLE_GRADE_MYCOTOXIN_THRESHOLD` |
-| Ledger/NAV settlement | `harvestToInventory` rounds quantity to safe integers; drying output conserves dry matter and is capped by `MAX_DRYER_BUSHELS_PER_CALL`; NAV reads persisted quality. | `src/farmbench/engine/harvest.ts#harvestToInventory`, `src/farmbench/engine/drying.ts#MAX_DRYER_BUSHELS_PER_CALL`, `src/farmbench/engine/crop-valuation.ts#growingCropValueCents` |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | Same plant/spray/harvest/store orders at increasing delays; Night ticks advance exposure |
+| Registration/availability predicate | `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR` bound the late tail |
+| Handler | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` selects `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor` |
+| Engine mutation | Late tiers 0.005/day then 0.015/day; `src/farmbench/engine/timing-curves.ts#shatterLossFactor`; drought via `src/farmbench/engine/yield.ts#etDeficitYieldFactor` over `src/farmbench/engine/yield.ts#WATER_STRESS_KY` |
+| Scheduler/Night caller | `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`; `src/farmbench/engine/drying.ts#grainNightShrinkLoss` |
+| Persisted state | Yield factor, moisture, `wetHoldingHours`, grade via `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays`; integer bushels at settlement |
+| Observation/alert | `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`; drydown/moisture views via `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` |
+| Recovery action | Late replant still pays full seed cost under `#replantEconomics`; drying cost scales with moisture via `#estimateDrying` |
+| Buyer/disposal gate | `src/farmbench/engine/grade-discounts.ts` ladder consumed by `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
+| Ledger/NAV settlement | Single-post ledger (`src/farmbench/engine/ledger.ts#postLedgerEntry`) and invariants (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`) |
 
-Gaps: `MISSING — live caller for [[src/farmbench/engine/timing-curves.ts#lodgingLossFactor]]` (advisory alias; live lodged-stand loss is `[[src/farmbench/engine/yield.ts#lodgingStressFactor]]`). `MISSING — live caller for [[src/farmbench/engine/yield.ts#waterStressFactor]]` (published legacy calculator; live water stress is the `WATER_STRESS_KY` ET path). `MISSING — runtime monotonicity probe` (source-derived only; no dispatcher run re-executed).
-
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: Pass (advisory note: `src/farmbench/engine/timing-curves.ts#lodgingLossFactor` and `src/farmbench/engine/yield.ts#waterStressFactor` are advisory-only; live paths are `lodgingStressFactor` and `etDeficitYieldFactor`).
+Evidence class: source-verified.

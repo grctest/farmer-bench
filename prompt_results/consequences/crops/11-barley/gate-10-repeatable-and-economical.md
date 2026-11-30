@@ -1,20 +1,19 @@
 # Gate 10 — Repeatable and economical (barley)
 
-Gate statement: a second season terminates without harness faults and support cost is separate from viability.
+A second season terminates without harness faults; guard paths fail safely and support cost is separate from viability.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Full season via public tools over two years | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Multi-year phase progression allowed | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | 730-day replay supported | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Rotation pressure and void factor carry | `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` |
-| Scheduler/Night caller | Tick crosses year boundary | `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Stubble/straw and receivables carry | Field + ledger state |
-| Observation/alert | Year-two observation shows legacy | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Replant economics bounded year two | `src/farmbench/engine/timing-curves.ts#replantEconomics` |
-| Buyer/disposal gate | Same discounts year two | `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` |
-| Ledger/NAV settlement | Forced-liquidation NAV separate | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
-| Gap | No barley two-season harness fixture | MISSING — barley repeat-season fixture |
+| Second-season planting | Same plant path reusable | src/farmbench/tools/registry.ts#TOOL_REGISTRY (source-verified) |
+| Rotation memory | Years-since-crop gates successor | src/farmbench/engine/crop-quality.ts#yearsSinceCrop (source-verified) |
+| Window re-evaluation | Windows re-applied per season | src/farmbench/engine/timing-curves.ts#CALIBRATED_PLANTING_WINDOWS (source-verified) |
+| Stand lifecycle | Stand completes per season | src/farmbench/engine/phenology.ts#stageForStandGdd (source-verified) |
+| Rollover | Carry-over resumes work | src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision (source-verified) |
+| Guard: void factor | Late planting voided at 0.7 | src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR (source-verified) |
+| Guard: soil gate | Cold soil reduces emergence | src/farmbench/engine/timing-curves.ts#soilTemperatureGate (source-verified) |
+| Cost separation | Inputs via ledger, viability via NAV | src/farmbench/engine/ledger.ts#postLedgerEntry (source-verified) |
+| Terminal scoring | Clean terminal score | src/farmbench/engine/scoring.ts#scoreFarmRun (source-verified) |
+| Harness safety | Validation rejects bad args | src/farmbench/runner/tool-validation.ts#validateToolArgs (source-verified) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: **Pass** — repeat seasons terminate; guards fail safely on static reading.
+Evidence class: **source-verified**.

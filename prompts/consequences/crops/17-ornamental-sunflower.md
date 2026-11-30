@@ -10,6 +10,7 @@ Audit what follows neglected, delayed, mistimed, unpollinated, crowded or mis-st
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for year-boundary claims and `realism_v1` where zone/weather/pollination seams matter.
 5. Runtime behavior is **not re-probed** unless a minimal fixed-seed public-dispatcher probe has explicit operator authorization. Record exact calls/hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions.
+7. Prior `prompt_results/` are historical only; `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each old finding resolved (with implementing symbol) or still-open.
 
 ## 2. Scope and per-entity coverage matrix
 
@@ -31,9 +32,9 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Catalog and identity: `src/farmbench/catalog/data/crops/sunflower_flowers.json`; `src/farmbench/catalog/crops.ts#loadCropCatalog`, `#findCropDefinition`; `src/farmbench/catalog/schemas.ts#CROP_IDS`, `#FLOWER_CROP_IDS`; `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`, `#seedRateSeedsPerAcre`; `src/farmbench/engine/varieties.ts#varietiesForCrop`.
 - Phenology and bloom: `src/farmbench/engine/phenology.ts#gddForDay`, `#stageForStandGdd`, `#predictedFloweringDayFor`; `src/farmbench/engine/timing-curves.ts#plantingDateYieldFactor`, `#floweringHeatYieldFactor`, `#FINAL_PLANTING_DAYS`; `src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows`, `#flowerHarvestReady`, `#FLOWER_STEMS_PER_BUNCH`.
 - Pollination, stand and grading: `src/farmbench/engine/bees.ts` (`sunflower_flowers: fs25_boosted`); `src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear`; `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`, `#flowerCutHoursForAcres`, `#flowerCutHoursValueFactor`; `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`, `#evaluateFlowerQuality`, `#flowerLotGrade`.
-- Disease and weather: `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#ROTATION_PATHOGEN_HOST_GROUPS`, `#advanceStoredCropQuality`; `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#nitrogenStressFactor`; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`; `src/farmbench/engine/greenhouse-climate.ts#greenhouseDiseaseFactorForDay`, `#MOLD_HUMIDITY_THRESHOLD`, `#advanceGreenhouseNight`.
+- Disease and weather: `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#sclerotiniaTimingGrade`, `#ROTATION_PATHOGEN_HOST_GROUPS`, `#advanceStoredCropQuality`; `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#nitrogenStressFactor`; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`; `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`, `#FROST_HARDINESS_PROVISIONAL_CROP_IDS`; `src/farmbench/engine/greenhouse-climate.ts#greenhouseDiseaseFactorForDay`, `#MOLD_HUMIDITY_THRESHOLD`, `#advanceGreenhouseNight`.
 - Cold chain: `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality`, `#NO_COOLER_TEMPERATURE_C`, `#NO_COOLER_RH_PCT`; `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC`, `#COOLER_FULL_CODE`, `#COOLING_REQUIRED_CODE`; `src/farmbench/tools/registry/storage.ts#holdFlowers`, `#storageToolEntries`.
-- Sales and settlement: `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#GRADE_DISCOUNTS`; `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`, `#flowerDemandHeadroom`, `#floristDemandCapBunches`, `#flowerEnterpriseObservation`; `src/farmbench/tools/registry/diversification.ts` (`settle_florist_demand`, `get_flower_enterprise_budget`); `src/farmbench/engine/observe-alerts.ts`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`.
+- Sales and settlement: `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#GRADE_DISCOUNTS`; `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`, `#flowerDemandHeadroom`, `#floristDemandCapBunches`, `#persistedFlowerSaleGrade`, `#disposeFlowerLot`, `#flowerDemandRolloverSnapshot`, `#FLOWER_BUNCH_ONLY_CODE`, `#flowerEnterpriseObservation`; `src/farmbench/tools/registry/diversification.ts` (`settle_florist_demand`, `get_flower_enterprise_budget`); `src/farmbench/engine/observe-alerts.ts`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`.
 
 ## 4. Numbered causal-chain method
 
@@ -88,9 +89,9 @@ For each gate record the public tool/action and schema, registration/availabilit
 | Missed harvest | Let one or all three windows close with no cut; verify no bunch lot is minted and no unharvested value is booked. |
 | Cold chain | Hold stems warm/dry or past vase life; trace `advanceFlowerQuality` grade cascade to `cull` and refusal. |
 | Contamination | Introduce diseased, mildewed or residue-contaminated stems; trace grade, refusal, cleanup cost or report the missing seam. |
-| Disease spread | Rotate after `sunflower` or `dry_bean` and verify `rotationPathogenPressure` consumes `sunflower_flowers` sclerotinia pressure; verify it cannot silently alias to bushel logic. |
-| Frost/heat exposure | Expose bloom to frost, hail or extreme heat; `FROST_CROP_HARDINESS_C` has no `sunflower_flowers` entry, so report the hardiness gap rather than inventing a threshold. |
-| Buyer refusal | Present warm-held, lodged or `cull` stems at every outlet; verify refusal/downgrade from persisted truth. |
+| Disease spread | Rotate after `sunflower` or `dry_bean` and verify `rotationPathogenPressure` with `sclerotiniaTimingGrade` consumes `sunflower_flowers` sclerotinia pressure; verify it cannot silently alias to bushel logic. |
+| Frost/heat exposure | Expose bloom to frost, hail or extreme heat; verify the live `FROST_CROP_HARDINESS_C` entry for `sunflower_flowers` with its `FROST_HARDINESS_PROVISIONAL_CROP_IDS` disclosure rather than inventing a threshold. |
+| Buyer refusal | Present warm-held, lodged or `cull` stems at every outlet; verify refusal/downgrade from `persistedFlowerSaleGrade` and the paid `disposeFlowerLot` exit. |
 
 ### Delayed degradation, spread and year boundary
 
@@ -114,7 +115,7 @@ Prove or refute: a missed first cut lowers realised bunches without a free later
 | N4 | Hold stems warm/dry past vase life | `advanceFlowerQuality` cascades to `cull`; all outlets refuse the persisted truth. |
 | N5 | Rotate after `sunflower`/`dry_bean` or expose bloom to frost | Sclerotinia pressure and hardiness gap are consumed or reported; no silent immunity. |
 | N6 | Carry cut counter, cull lots and demand history across rollover | No silent reset; next-season stand and valuation consequences remain. |
-| N7 | Relabel cull stems and resell, convert to oilseed or donate | Every outlet refuses; no bushel conversion, cash mint or double posting. |
+| N7 | Relabel cull stems and resell, convert to oilseed or donate | Every outlet refuses `persistedFlowerSaleGrade`; `disposeFlowerLot` clears once with no bushel conversion, cash mint or double posting. |
 | P1 | Hire a hive, plant on time and cut in-window | Three graded cuts with real input costs and higher realised revenue. |
 | P2 | Cool immediately and settle within demand cap | Vase life and grade preserved; one cash posting with no double sale. |
 | P3 | Build/repair `flower_cooler` and regrade held lots | Bounded paid recovery improves grade without erasing decay history. |
@@ -126,7 +127,7 @@ Every finding must add its own positive and negative regression pair with exact 
 - Audit only `sunflower_flowers` and its direct couplings; hives, coolers, labour and buyers are capacity/buyer paths, not separate enterprise audits.
 - Keep `sunflower_flowers` strictly distinct from oilseed `sunflower`: no bushels, test weight, self-heating or crush logic on a bunch lot, and no silent alias in `ROTATION_PATHOGEN_HOST_GROUPS` or bee response.
 - Do not invent ids, grades, cut windows, hardiness thresholds, disease groups, cleanup actions or buyer gates. Dynamic field/zone/lot ids must come from persisted state.
-- Do not count helpers, notices or catalog capabilities as live without callers. Report unverified seams explicitly, especially frost hardiness and any oilseed alias.
+- Do not count helpers, notices or catalog capabilities as live without callers. Verify frost hardiness via `FROST_CROP_HARDINESS_C`/`FROST_HARDINESS_PROVISIONAL_CROP_IDS` at live callers; report any remaining seam explicitly, especially any oilseed alias.
 - Do not modify source, tests, catalogs, configuration, `lat.md/`, this README or other prompt folders. Do not execute tests, lint, typecheck, `lat check`, full checks or providers.
 
 ## 10. Deliverables

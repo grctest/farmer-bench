@@ -1,20 +1,20 @@
-# Gate 04 — Propagating (Vineyard (`grape`))
+# Gate 04 — Propagating (grape vineyard block)
 
-Gate 4 passes only when effects reach the NAV structure, owner-hour and labour capacity, other blocks, fruit lots, lien holders, and successor field use through real callers.
+Effects reach the NAV structure, owner-hour capacity, other blocks, fruit lots, lien holders, and successor field use through real callers — except disease and frost-exposure stamping, which lack live callers.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Block neglect couples to structures, labour, lots, and liens | src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries |
-| Registration/availability predicate | Owner-hour cap shared across blocks | src/farmbench/tools/registry/perennial-blocks.ts#perennialCapacityGate |
-| Handler | Capacity and lien handlers carry the coupling | src/farmbench/tools/registry/perennial-blocks.ts#chargePerennialHours; src/farmbench/engine/perennial-blocks.ts#lienSaleGuard |
-| Engine mutation | MISSING — no disease state in the block module and no `grape` rotation host group, so no biological spread path | MISSING — disease state in src/farmbench/engine/perennial-blocks.ts; `grape` absent from src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS |
-| Scheduler/Night caller | Monthly structure wear propagates to NAV; no frost or pathogen Night caller for blocks | src/farmbench/engine/finance/household-night.ts#structuresWearNight |
-| Persisted state | NAV structure, shared labour cap, other blocks, fruit lots, liens | src/farmbench/engine/perennial-blocks.ts#blockStructureId |
-| Observation/alert | Alerts name the affected block but cannot name a disease or frost path | src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts |
-| Recovery action | Remove releases salvage at resale basis only | src/farmbench/engine/perennial-blocks.ts#removeBlock |
-| Buyer/disposal gate | Lien guard propagates encumbrance to sale | src/farmbench/engine/perennial-blocks.ts#lienSaleGuard |
-| Ledger/NAV settlement | Shared costs post once; no compounding across blocks | src/farmbench/engine/scoring.ts#computeNav |
+| Public tool/action | Care consumes shared owner hours, coupling blocks to each other | `src/farmbench/tools/registry/perennial-blocks.ts#perennialCapacityGate` (`OWNER_HOURS_EXCEEDED`, `enablingTool: end_day`) |
+| Registration/availability | Establishment locks the field and carries a NAV structure | `src/farmbench/engine/perennial-blocks.ts#establishBlock`; `#blockStructureId` (`PERENNIAL-<fieldId>`) |
+| Handler | Lot value carries care/load/biennial/training history into cash | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` → `#sellPerennialFruitLot` |
+| Engine mutation | Structure resale written down by wear, lowering removal salvage | `src/farmbench/engine/perennial-blocks.ts#removeBlock` (salvage = `resaleValueCents`) |
+| Scheduler/Night caller | Frost-exposure stamping has no live weather/Night caller | MISSING — `src/farmbench/engine/perennial-blocks.ts#recordBlockWinterInjury` defined and consumed but never called; `src/farmbench/engine/water-operations.ts#frostHarvestGateForField` reads only `cropStand` (pure block fields have none). See F-GR-01 |
+| Persisted state | No block disease state exists to carry pressure between blocks | MISSING — `src/farmbench/engine/perennial-blocks.ts` has no disease field; see F-GR-02 |
+| Observation/alert | Succession host group named for block successors | `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` (`grape: orchard_replant`) — map entry only, no verified block-successor consumer |
+| Recovery action | Lien guard couples lots to program liabilities | `src/farmbench/engine/lender.ts#lienSaleGuard` (`SALE_REQUIRES_LIEN_RELEASE`) |
+| Buyer/disposal gate | Bunch/flower lots refused at the fruit outlet with a shared code | `src/farmbench/engine/perennial-blocks.ts#FRUIT_FLOWER_LOT_CODE`; `src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock` |
+| Ledger/NAV settlement | All propagated costs land once in ledger/NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav` |
 
-Verdict: Not functional
+Verdict: Partial — NAV/labour/lien propagation live; frost-stamping and disease spread helper-only or absent.
 
-Evidence class: source-verified
+Evidence class: source-verified (gap items: source-verified absence of callers).

@@ -1,50 +1,26 @@
 # Findings and fixes — year boundary and multi-season memory
 
-## Critical
-
-None verified source-only.
-
 ## High
 
-### F-06-01 — Herd-replacement breaks disease/quarantine carryover linkage
+### F-06-01 — Herd-replacement breaks disease and quarantine carryover linkage (still open)
 
 - Severity: High
-- Finding: HealthEpisodeState, HerdState, and livestockSaleGate persist episode and gate across tick/phase/rollover (see gate files for full paths), but the herd-replacement handler creates a new herd id with no verified writer carrying episode, quarantine-day, or withdrawal stamps forward; a carried disease/withdrawal hold may not refuse after replacement.
-- Fix: In the replacement handler, migrate episode/quarantine/withdrawal stamps to the replacement id with retained history and absolute year/day ordinals, and keep saleGateForHerd reading the migrated truth; or require a veterinary-clearance gate as the only lawful break.
-- Positive regression: carry disease into a new herd across day 365; gate still refuses with QUARANTINE/WITHDRAWAL code; assert migrated stamps, single settlement, NAV.
-- Negative regression: replace a healthy herd; no stamps migrate, sale allowed; no spurious block; retry migrates nothing twice.
+- Location: `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState`, `src/farmbench/engine/state/herd-state.ts#HerdState.disease`, `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`
+- Finding: Episode state and the sale gate persist across tick, phase and rollover, but the herd-replacement handler creates a new herd id with no verified writer migrating episode, quarantine-day or withdrawal stamps forward; a carried disease or withdrawal hold may not refuse after replacement.
+- Fix: Migrate episode, quarantine and withdrawal stamps to the replacement id with retained history and absolute year/day ordinals and keep the sale gate reading the migrated truth, or require a veterinary-clearance gate as the only lawful break.
+- Positive regression: carry disease into a replacement herd across day 365; assert migrated stamps refuse with quarantine/withdrawal code, single settlement and NAV.
+- Negative regression: replace a healthy herd; assert no stamps migrate, sale allowed, and retry migrates nothing twice.
 
-## Medium
+## Resolved since prior audit
 
-### F-06-02 — Deep-compaction heal clamp across rollover is thin
-
-- Severity: Medium
-- Finding: FieldState persists compaction, soil-grading compactionUplift and yield soilMemoryYieldFactor read it into next-year stand/grade (full paths in gate files), but the decay/heal rate across day 365 has a thin published clamp; an agent cannot tell whether deep compaction meaningfully persists or silently softens.
-- Fix: Document and clamp deep-compaction decay per 365-day boundary in the soil-grading path with absolute ordinals, and surface the carried factor in observation with ids and enabling tool.
-- Positive regression: compact wet ground late season; next-year stand/grade degrades by the clamped factor; assert compaction, factor, yield, NAV.
-- Negative regression: avoid wet work; no compaction stamp, full stand; no spurious drag.
-
-### F-06-03 — Advisory projection vs persisted mutation wording overlaps
-
-- Severity: Medium
-- Finding: soil projectWeedSeedbank is advisory and writes nothing, while advanceWeedSeedbank and decayHerbicideCarryover mutate persisted seedbank/carryover; observation wording does not always separate the two, risking an agent treating a projection as settled damage.
-- Fix: Label advisory vs persisted outputs distinctly in buildObservation and noticeEnablingTool with separate ids.
-- Positive regression: escape weeds; persisted seedbank mutates and advisory projects; assert both fields separately and next-year stand effect.
-- Negative regression: clean field; no mutation, advisory near zero; no spurious penalty.
-
-## Low
-
-### F-06-04 — Standing-reset reload path relies on a thin reader
-
-- Severity: Low
-- Finding: buyer-standing buyerStandingKey, community adjustNeighbourStanding, and communityStandingMultiplier persist standing, but the reload/restart refusal relies on a single snapshot reader (snapshot-storage writeSnapshotImpl / parse row); documentation of the no-reset guarantee is thin.
-- Fix: Add an explicit post-reload standing assertion in the validity path (validityReleaseReport) with a regression covering reload.
-- Positive regression: default on buyer; reload; standing and terms still worsened; assert key, multiplier, price.
-- Negative regression: good standing; reload keeps terms; no spurious penalty.
+- F-06-02 deep-compaction heal clamp — resolved. `src/farmbench/engine/soil-grading.ts#deepCompactionCarryover` with `src/farmbench/engine/soil-grading.ts#DEEP_COMPACTION_CARRYOVER_ID` and `src/farmbench/engine/soil-grading.ts#DEEP_COMPACTION_ENABLING_TOOL` persists a clamped carryover, `src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts` re-emits it, and `src/farmbench/engine/yield.ts#soilMemoryYieldFactor` reads it into next-year stand.
+- F-06-03 advisory vs persisted wording — resolved. `src/farmbench/engine/soil.ts#projectWeedSeedbank` is labeled advisory and writes nothing while `src/farmbench/engine/soil.ts#advanceWeedSeedbank` and `src/farmbench/engine/soil.ts#decayHerbicideCarryover` mutate persisted state, with `src/farmbench/engine/observe-alerts.ts#COMPACTION_PROJECTION_ID` separating projection labels.
+- F-06-04 standing-reset reload path — resolved. `src/farmbench/engine/buyer-standing.ts#buyerStandingKey`, `src/farmbench/engine/community.ts#adjustNeighbourStanding` and `src/farmbench/engine/community.ts#communityStandingMultiplier` persist standing, and `src/farmbench/engine/state/invariants-standing-reload.ts#buyerStandingKey` with `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` and `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow` preserve it across reload.
 
 ## Verified as current (not findings)
 
-- tick runTick, CANONICAL_SYSTEM_ORDER, facade endPhase, systems createStandardSystems, and season SEASON_HORIZON_DAYS order ticks without re-running, healing, or deleting stored effects (full paths in gate files).
-- perennial-blocks PERENNIAL_PROFILES, establishBlock, recordBlockYield, and perennialBlockFactor persist block age, care debt, and yield history.
-- crop-quality ROTATION_INTERVAL_YEARS, refinedRotationQualityFactor, and advanceStoredCropQuality carry rotation and lot-grade memory.
-- finance postUncoveredObligation, credit applyOverdraftDistress, ledger postLedgerEntry, scoring computeNav, terminalSettlementPayout, and nav navFor post debt once with no forgiveness at day 365.
+- `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `src/farmbench/engine/facade.ts#endPhase`, `src/farmbench/engine/systems.ts#createStandardSystems`, `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS` order ticks without re-running, healing or deleting effects.
+- `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES`, `src/farmbench/engine/perennial-blocks.ts#establishBlock`, `src/farmbench/engine/perennial-blocks.ts#recordBlockYield`, `src/farmbench/engine/perennial-blocks.ts#harvestBlock`, `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor`.
+- `src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS`, `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor`, `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/state/storage-state.ts#InventoryLotState`.
+- `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation`, `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`, `src/farmbench/engine/credit.ts#applyOverdraftDistress`, `src/farmbench/engine/finance-system.ts#createFinanceSystem`.
+- `src/farmbench/engine/marketing-contracts.ts#settleDueCollections`, `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/scoring.ts#terminalSettlementPayout`, `src/farmbench/engine/state/nav.ts#navFor`.

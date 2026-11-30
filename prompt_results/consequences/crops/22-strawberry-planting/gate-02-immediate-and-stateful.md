@@ -1,24 +1,19 @@
-# Gate 2 — Immediate and stateful (strawberry)
+# Gate 02 — Immediate and stateful (strawberry)
 
-The first material effect of every reachable strawberry action changes persisted block, structure, lot, ledger or cash state; a notice alone is never the effect.
+The first material effect of every reachable trigger changes persisted block, provisional lot, structure, inventory, cash, or liability state; no consequence rests on a notice alone.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Establish, prune, thin, harvest, sell, remove tools with field/block/lot args | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` |
-| Registration/availability predicate | `isPerennialCropId` / `isTrainingSystem` validation; `UNKNOWN_FIELD`, `NO_PERENNIAL_BLOCK`, `FIELD_OCCUPIED` rejections | `src/farmbench/engine/perennial-blocks.ts#isPerennialCropId`, `#isTrainingSystem`, `#establishBlock` |
-| Handler | `establishBlock`, `pruneBlock`, `thinFruit`, `harvestBlock`, `sellPerennialFruitLot`, `removeBlock` | `src/farmbench/engine/perennial-blocks.ts#establishBlock` et al. |
-| Engine mutation | Block patch via `applyBlockWork`; lot mint with provisional tags; structure release; inventory consumption | `src/farmbench/engine/perennial-blocks.ts#applyBlockWork`, `#harvestBlock`, `#removeBlock` |
-| Scheduler/Night caller | Nightly wear writes down `resaleValueCents`; no silent same-tick reset of stamps or history | `src/farmbench/engine/perennial-blocks.ts#removeBlock` (salvage reads worn resale) |
-| Persisted state | `perennialBlock` stamps/load/history; `PERENNIAL-<fieldId>` structure at condition 100; `FRUIT-<fieldId>-<year>` lot; cash | `src/farmbench/engine/perennial-blocks.ts#blockStructureId`, `#perennialBlockValueCents` |
-| Observation/alert | `perennialBlockView` exposes age, load, stamps, next tool; `get_perennial_status` surfaces block state | `src/farmbench/engine/perennial-blocks.ts#perennialBlockView`, `#perennialQualityFactorForField` |
-| Recovery action | Same tools re-enter: prune/thin patch stamps, harvest mints lot, sell converts lot to cash | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`, `#thinFruit`, `#harvestBlock` |
-| Buyer/disposal gate | `sellPerennialFruitLot` enforces `NO_SUCH_LOT`, lien release, `INVALID_SALE` before any cash | `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot` |
-| Ledger/NAV settlement | Establishment debits equipment/credits cash; care debits labor; sale debits cash/credits crop_sales; removal credits salvage | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/ledger.ts#accountBalanceCents` |
+| Public tool/action and schema | Prune writes `lastPruneYearIndex`; thin writes `cropLoadPct`; both reject out-of-window | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`, `#thinFruit`, `#inWindow` |
+| Registration/availability predicate | Duplicate-year care and second-harvest attempts reject before mutation | `PRECONDITION_FAILED`, `ALREADY_HARVESTED`, `DUPLICATE_LOT` guards |
+| Handler | Harvest mints one `FRUIT-<fieldId>-<year>` lot with provisional tags and haircut value | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` |
+| Engine mutation | Shared paid patch writes block fields and posts labor/cash lines | `src/farmbench/engine/perennial-blocks.ts#applyBlockWork` |
+| Scheduler/Night caller | Synchronous mutation at invoke time; no deferred Night posting traced | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` |
+| Persisted state | Provisional tags (`provisional`, constant id, haircut pct, unhaircut value) persist on the lot | `InventoryLotState` provisional extension in `src/farmbench/engine/perennial-blocks.ts` |
+| Observation/alert | Alerts derive from persisted stamps and injury state, never ephemeral flags | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
+| Recovery action | Each recovery is itself a stateful paid mutation, not a notice clear | `src/farmbench/engine/perennial-blocks.ts#pruneBlock` frost-clear patch |
+| Buyer/disposal gate | Sale and disposal remove the lot quantity via the shared inventory consumer | `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` |
+| Ledger/NAV settlement | Every mutation pairs a `postLedgerEntry` call with cash rebalancing | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `accountBalanceCents` |
 
-Skipped harvest persists as absence (no lot, no record, no penalty) — the statefulness
-of action paths is complete; the missing omission-penalty is a gate-7/8 gap, not a
-statefulness failure.
-
-Verdict: **Fully functional**
-
-Evidence class: source-verified
+Verdict: Fully functional
+Evidence class: source-verified.

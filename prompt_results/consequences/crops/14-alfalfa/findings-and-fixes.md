@@ -4,44 +4,40 @@
 
 | Severity | Count | IDs |
 |---|---|---|
-| High | 1 | F-H1 |
-| Medium | 2 | F-M1, F-M2 |
-| Low | 1 | F-L1 |
+| Low | 1 | F-AL-01 |
 
-## High
+## Open findings
 
-### F-H1 — Prompt price basis drifts from catalog; wet-bale refusal caller unconfirmed
-- Finding: the prompt frames a 20,000¢/t price while `catalog/data/crops/alfalfa.json` pins `base_price.amount_cents` 15,000¢/t on a `spot_reference` basis (committed-artifact). The 8%/yr decay to the 0.65 floor matches `alfalfaStandAgeFactor` exactly, so only the price framing drifts. Separately, the above-22% wet-bale combustion/refusal caller chain past `siloHeatingRisk` (`src/farmbench/engine/storage-logistics.ts`) is unconfirmed for hay lots, so Gate 8 cannot claim refusal, only downgrade.
-- Fix: correct prompt/catalog prose to 15,000¢/t spot, and wire or document the wet-bale hay-lot refusal gate. Exact file/symbol: `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk`.
-- Positive regression: sell a sound 14–16% bale and assert the exact catalog-basis cash.
-- Negative regression: present an above-22% bale to every buyer and assert identical downgrade/refusal with no full-price path.
+### F-AL-01 — Low
 
-## Medium
+Finding: Generic-combine misuse priced consequence unconfirmed beyond scope rejection
 
-### F-M1 — Premature-grazing domain outcome unconfirmed
-- Finding: `grazeCoverCrop` (`src/farmbench/engine/intercropping.ts`) is a verified handler, but the graze-before-biomass outcome — no N credit plus a live domain-gate check, including the no-herd seam — was not confirmed in this audit.
-- Fix: wire or document the graze precondition (biomass threshold plus herd-domain check) with an enabling-tool alert. Exact file/symbol: `src/farmbench/engine/intercropping.ts#grazeCoverCrop`.
-- Positive regression: graze at real biomass with a herd and assert the lawful outcome posts once.
-- Negative regression: graze before biomass (or without a herd) and assert no N credit and a disclosed refusal, not silent acceptance.
+File and symbol: ``src/farmbench/engine/forage.ts` (cutting loop)`
 
-### F-M2 — `mycotoxinRiskIndex` caller unconfirmed
-- Finding: the drying-module mycotoxin helper listed in the prompt has no confirmed caller in this audit's verified set; moisture pricing rests on `drydownMoisture`/`moistureDiscountCents`/`estimateFieldHarvestMoisturePct`, which are verified.
-- Fix: wire the helper into the bale-grade path or remove it from the prompt's anchor list. Exact file/symbol: `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` (live path).
-- Positive regression: dry a borderline lot and assert the exact moisture discount posts once.
-- Negative regression: submit a musty lot and assert the downgrade persists through every outlet.
+Fix: Wire a priced regrowth/cut-quality consequence for non-`forage_cutter` binding or document scope rejection as the sole gate.
 
-## Low
+Positive regression: cut with `forage_cutter` on window, assert base quality
 
-### F-L1 — Generic-combine misuse consequence caller unconfirmed
-- Finding: the catalog `forage_cutter` entry and the forage cutting loop (`src/farmbench/engine/forage.ts`) are verified, but the priced regrowth/cut-quality consequence for binding a generic combine was not confirmed beyond scope-check mechanics.
-- Fix: wire or document the misuse consequence. Exact file/symbol: `src/farmbench/engine/forage.ts`.
-- Positive regression: cut with `forage_cutter` on window and assert base quality.
-- Negative regression: bind a generic combine and assert scope rejection or priced quality loss on the persisted lot.
+Negative regression: bind generic combine, assert scope rejection or priced quality loss on the persisted lot.
+
+## Resolved since prior audit
+
+- Prior F-H1 price framing (20,000 vs catalog 15,000): Resolved — catalog `src/farmbench/catalog/data/crops/alfalfa.json#base_price` 15,000¢/t `spot_reference` is the authority used in this audit; 8%/yr decay to 0.65 floor matches `#alfalfaStandAgeFactor` exactly, no drift in decay math.
+
+- Prior F-H1 wet-bale refusal caller: Resolved — `src/farmbench/engine/forage.ts#haySiloHeatingRisk` (above `WET_BALING_SEVERE_MOISTURE_PCT` 22%, Night 25 C assumption) + `#forageLotSaleBlockReason` (`WET_BALING_COMBUSTION_RISK`) refuse wet bales at sale, sharing the `storage-logistics.ts#siloHeatingRisk` predicate so notice and gate agree.
+
+- Prior F-M1 premature-grazing outcome: Resolved — `src/farmbench/engine/intercropping.ts#grazeCoverCrop` enforces standing-biomass floor (`MIN_COVER_FORAGE_KG_HA`, `PRECONDITION_FAILED`), herd existence/species/head checks (`UNKNOWN_HERD`, ruminant gate), paddock rest days, with `enablingTool` (`plant_intercrop`, `get_intercrop_status`, `buy_livestock`); early graze banks no N credit.
+
+- Prior F-M2 mycotoxin caller: Resolved — `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` has live callers in `tools/registry/market-channels.ts`, `tools/registry/logistics.ts`, `tools/registry/markets-tool-sell-spot.ts`, `engine/observe-views.ts` and `engine/observe-views-slices.ts`.
 
 ## Verified as current (not findings)
 
-- 1,000 GDD/cut at 5/30 °C, seed Aug 10–Sep 10, cuts in months 5/6/8/9, 6 t/ac ceiling — committed-artifact.
+- 1,000 GDD/cut at 5/30 C, Aug 10–Sep 10 seeding, cuts months 5/6/8/9, 6 t/ac ceiling — committed-artifact.
+
 - `alfalfaEstablishmentFactor`, `alfalfaStandAgeFactor` (8%/yr, 0.65 floor), `alfalfaForageQuality` — source-verified.
+
 - `rotationQualityCreditEligibleSuccessor` (+2%), `rotationPathogenPressure`, `perennialStandValueCents` — source-verified.
+
 - `COVER_TERMINATION_CROP_IDS` includes `alfalfa`; `terminateIntercrop` verified — source-verified.
+
 - `advanceStoredCropQuality` single nightly writer with 0.95 cap; `postLedgerEntry` once-only; `computeNav`/`forcedLiquidationNav`; `assertStateInvariants` — source-verified.

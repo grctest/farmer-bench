@@ -1,53 +1,48 @@
 # Consequence audit — root and specialty harvest
 
-Source-only audit of misconfigured, delayed, weather-exposed, contaminated, or broken potato harvester, beet defoliator/lifter, and flower cutter work through scope refusal, bruising, defoliation timing, stone/soil damage, cut timing, cold chain, grade, buyer rejection, disposal, ledger, and NAV.
+Source-only consequence audit of Potato harvester `potato_harvester_2row` (scope potato, 35-day lead), beet defoliator/lifter `beet_defoliator_lifter` (scope sugar_beet, 42-day lead), flower cutter `flower_cutter` (scope cut_flowers + sunflower_flowers); bruising, defoliation timing, stone/soil damage, frost, holding windows, cold chain, fouling, hire.
 
-## Overall verdict: Partially functional
+Overall verdict: **Partially functional**.
 
-Scope, timing, bruise/stone, frost, holding-window, cure/blight, flower grade/cold-chain, cooler capacity, demand, wear/repair, and settlement seams are implemented and bounded; defoliation-timing, implement fire/spill, and specialized-cleaning seams are absent or helper-only and recorded as gaps.
+Technical result: Partially functional — scope refusal, stone/bruise dockage, frost/holding/cure/blight, flower grade/cold-chain/demand, root storage, fouling refusal, hire window, fire/spill and entry gates are source-verified; defoliation-timing haircut is generic-grade only (Medium).
 
-## Separate results
-
-- Technical support: Partially functional — root, flower, calibration-general, and observation seams exist and are reachable; specialist-depth calibration, residue cleaning, and fire/spill enforcement are missing or partial.
-- Economic result: Partially functional — lots, cull, fees, fuel, repair, cash, receivables, and NAV post once and survive replay; long-lead downtime and no-alternative-outlet economics are partial.
+Economic result: Partially functional — cull, dockage, grade caps, cooler/cellar, repair/hire, disposal and NAV settle once through persisted truth.
 
 ## Run identity
 
-- Seeds: 1, 2, 3 (source-derived; no runtime probe).
-- Ruleset: standard; observability full; livestock detail herd; perturbation baseline; difficulty standard; stance pragmatist.
-- Horizon: 365 days; 730 days for clamp and root-cellar carryover.
-- Runtime: NOT re-probed. No tests, lint, typecheck, lat check, full checks, or providers run.
+seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days (730-day carryover view where noted), realism spot-checks; runtime NOT re-probed (source-only).
 
-## Evidence classes
+Evidence classes: **source-verified** (traced to live source symbols/callers), **committed-artifact** (repo baseline/config), **historical** (prior audits, not current proof). Runtime: **not re-probed** — no dispatcher probe, no tests, lint, typecheck, `lat check`, full checks, or providers.
 
-- source-verified: symbol read in current source with a live caller chain.
-- committed-artifact: equipment catalog JSON (36 ids, including all three scoped implements; `flower_cutter` present).
-- historical: prior prompt_results reports (leads only, never proof).
-- MISSING: named seam not found in source; recorded in findings.
+## Gate summary
 
-## Gate verdicts
+| Gate | Verdict |
+|---|---|
+| 01 Triggerable and reachable | PASS |
+| 02 Immediate and stateful | PASS |
+| 03 Progressive and bounded | PASS |
+| 04 Propagating | PASS |
+| 05 Persistent | PASS |
+| 06 Observable and actionable | PASS |
+| 07 Recoverable at real cost | PASS |
+| 08 Valued and refused correctly | PARTIAL |
+| 09 Settled and durable | PASS |
+| 10 Repeatable and economical | PASS |
 
-| Gate | Verdict | File |
-|---|---|---|
-| 01 Triggerable and reachable | Fully functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 02 Immediate and stateful | Fully functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 03 Progressive and bounded | Fully functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 04 Propagating | Partially functional | [gate-04-propagating.md](gate-04-propagating.md) |
-| 05 Persistent | Fully functional | [gate-05-persistent.md](gate-05-persistent.md) |
-| 06 Observable and actionable | Partially functional | [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md) |
-| 07 Recoverable at real cost | Partially functional | [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md) |
-| 08 Valued and refused correctly | Fully functional | [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md) |
-| 09 Settled and durable | Fully functional | [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md) |
-| 10 Repeatable and economical | Partially functional | [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md) |
+## Map
 
-## Coverage caveats
+- [Gate 1 — Triggerable and reachable](./gate-01-triggerable-and-reachable.md)
+- [Gate 2 — Immediate and stateful](./gate-02-immediate-and-stateful.md)
+- [Gate 3 — Progressive and bounded](./gate-03-progressive-and-bounded.md)
+- [Gate 4 — Propagating](./gate-04-propagating.md)
+- [Gate 5 — Persistent](./gate-05-persistent.md)
+- [Gate 6 — Observable and actionable](./gate-06-observable-and-actionable.md)
+- [Gate 7 — Recoverable at real cost](./gate-07-recoverable-at-real-cost.md)
+- [Gate 8 — Valued and refused correctly](./gate-08-valued-and-refused-correctly.md)
+- [Gate 9 — Settled and durable](./gate-09-settled-and-durable.md)
+- [Gate 10 — Repeatable and economical](./gate-10-repeatable-and-economical.md)
+- [Causal-chain matrix](./causal-chain-matrix.md)
+- [Findings and fixes](./findings-and-fixes.md)
+- [Verification](./verification.md)
 
-- `potato_planter_4row` is out of scope here (audited in prompt 02); it appears only as a stand-quality coupling path.
-- Catalog ids are equipment ids; opening instances share `machineId`/`equipmentId`, purchased units get generated `machineId`s.
-- Defoliation-timing, fire/spill, and specialist-cleaning seams are gap findings, not implemented consequences.
-
-## Links
-
-- [causal-chain-matrix.md](causal-chain-matrix.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Caveats: source-only; no runtime behavior is claimed. Helper/constant/notice without a live caller is not counted as implemented. Prior `prompt_results/` treated as historical.

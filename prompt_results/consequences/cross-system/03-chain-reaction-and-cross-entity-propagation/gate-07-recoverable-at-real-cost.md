@@ -1,19 +1,18 @@
-# Gate 7 — Recoverable at real cost
+# Gate 07 — Recoverable at real cost
 
 Each break in the chain is reachable, priced once, and bounded; residual damage remains.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Treat, dry, repair, contain, remediate tools registered | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Recovery tools phase-gated | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Dispatcher validates recovery args | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Treatment records course; drying regrades bounded | `src/farmbench/engine/herd-health-programme.ts#recordTreatment`, `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Scheduler/Night caller | Repair restores capacity without rewinding hours | `src/farmbench/engine/machinery-system.ts#applyMachineWear` |
-| Persisted state | Withdrawal and hold stamps retained after recovery | `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` |
-| Observation/alert | Recovery options named with costs | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Recovery action | Duplicate treatment/drying/repair idempotent or fails closed | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Buyer/disposal gate | Residual damage still gated after recovery | `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` |
-| Ledger/NAV settlement | Single charge per break; NAV keeps residual | `src/farmbench/engine/scoring.ts#computeNav` |
+| Public action | Treatment breaks disease chain | `src/farmbench/engine/livestock-health.ts#recordTreatment` |
+| Schema | Drying breaks wet-grain chain | `src/farmbench/engine/drying.ts#dryGrainLot` |
+| Registration | Exactly-once claim keys | `src/farmbench/engine/care.ts#careTaskClaimedThisDay` |
+| Handler | Custom-work key blocks double pay | `src/farmbench/engine/finance.ts#customWorkCompletionKey` |
+| Engine mutation | Repair keeps hours, removes grounding | `src/farmbench/engine/machinery.ts#machineHoursUntilService` |
+| Scheduler caller | Resume gated on conditions | `src/farmbench/engine/scheduler/carry-over.ts#resumeConditionsMet` |
+| Persisted state | Burst gate cleared only by paid fix | `src/farmbench/engine/water-rights.ts#applyBurstFromField` |
+| Observation | Recovery tool named per block | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool` |
+| Buyer gate | Residue test gates re-entry | `src/farmbench/engine/livestock-sale-gate.ts#livestockResidueTest` |
+| Settlement | Single ledger post per break | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

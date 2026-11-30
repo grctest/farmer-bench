@@ -1,19 +1,18 @@
-# Gate 4 — Propagating
+# Gate 04 — Propagating
 
 Neglect reaches cohorts, lots, shared equipment, fields, buyers, and liabilities through real coupling paths.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Movement, sale, shared-machine tools carry the neglect | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Spread needs no extra permission | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Handlers stamp degraded provenance onward | `src/farmbench/engine/livestock-movements.ts#movementEvasionFromHerd` |
-| Engine mutation | Shared capacity shrinks as machines degrade | `src/farmbench/engine/herd-work.ts#capacityResourcesForState` |
-| Scheduler/Night caller | Paused orders and overdue bumps cascade to fields | `src/farmbench/engine/scheduler/index.ts#runScheduler` |
-| Persisted state | Nutrition flags, lot provenance, field water stress | `src/farmbench/engine/state/storage-state.ts#InventoryLotState` |
-| Observation/alert | Enabling-tool notices name the degraded path | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Recovery action | Treatment, service, repair scoped per entity | `src/farmbench/engine/herd-health-programme.ts#recordTreatment` |
-| Buyer/disposal gate | Butcher and processor refuse the same degraded truth | `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` |
-| Ledger/NAV settlement | Standing, lien, and NAV absorb the loss once | `src/farmbench/engine/scoring.ts#computeNav` |
+| Public action | Sick cohort handled through herd tick | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Schema | Tank tick carries temperature and grade | `src/farmbench/engine/dairy-operations.ts#dairyTankTick` |
+| Registration | Pen-exposed cohorts gated per herd | `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd` |
+| Handler | Shared capacity pools crew/machine slots | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` |
+| Engine mutation | Fatigue multiplier reduces capacity | `src/farmbench/engine/scheduler/capacity.ts#fatigueCapacityMultiplier` |
+| Scheduler caller | Slip and injury risk rise with overload | `src/farmbench/engine/scheduler/capacity.ts#capacitySlipRisk` |
+| Persisted state | Owner fatigue and disability persist | `src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing` |
+| Observation | Herd projection exposes cohort pressure | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` |
+| Buyer gate | Withdrawal block follows milk/meat lots | `src/farmbench/engine/livestock-sale-gate.ts#livestockLotWithdrawalBlock` |
+| Settlement | Uncovered obligations post to liabilities | `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

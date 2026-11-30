@@ -1,22 +1,23 @@
-# Gate 8 — Valued and refused correctly (loaders/attachments)
+# Gate 8 — Valued and refused correctly
 
-Loader/attachment sale, collateral and damaged-output paths consume the same persisted condition/safety truth; no caller upgrade path was found, but misuse history is not separately priced.
+Loader and attachment sale, collateral and damaged-output paths consume the same condition truth, but misuse/overload history never enters quotes so no caller can upgrade or be penalized on that basis.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Sale/auction quote tools; collateral reads the same quote basis | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` (repair side), sale via auction tools |
-| Registration/availability predicate | Quotes derive from persisted condition and `fullConditionValueCents` basis, never caller-supplied price/condition | `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `#machineSaleQuoteCents` |
-| Handler | `auctionSettlement` settles gross/net from the quote; construct uses the published gain, never the caller's number | `src/farmbench/engine/machinery.ts#auctionSettlement`, `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` |
-| Engine mutation | `auctionRealisedGrossCents` computes realised value from live condition | `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` |
-| Scheduler/Night caller | N/A (point-of-sale computation; no Night revaluation found) | — |
-| Persisted state | Condition, history/stamps, lien/lease/in-use flags consumed at quote time | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` |
-| Observation/alert | Pre-sale quotes make the discount visible before commitment | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` |
-| Recovery action | Repair-then-sell reflects post-repair condition without compounding NAV (basis-anchored) | `src/farmbench/engine/machinery.ts#repairMachine` |
-| Buyer/disposal gate | This gate's subject: buyers discount by condition; damaged/contaminated/leased/liened/in-use assets quote lower; forced sale settles through the same path | `src/farmbench/engine/machinery.ts#auctionSettlement`, `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
-| Ledger/NAV settlement | Proceeds, fees and gain/loss post once; NAV reads the same basis | `src/farmbench/engine/scoring.ts#computeNav` |
+| Public tool/action | Sale and auction tools quote from persisted condition | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` |
+| Registration/availability | Auction settlement registered on the sale path | `src/farmbench/engine/machinery.ts#auctionSettlement` |
+| Handler | Resale value degrades monotonically with condition | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` |
+| Engine mutation | Gross auction realization derives from the same quote | `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` |
+| Scheduler/Night caller | No Night path mints value from damaged machines | `src/farmbench/engine/scoring.ts#computeNav` |
+| Persisted state | Condition/history persist into every quote | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` |
+| Observation/alert | Refusal/quote basis is the persisted condition | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` |
+| Recovery | Post-repair condition (not pre-damage) prices the sale | `src/farmbench/engine/machinery.ts#repairMachine` |
+| Buyer/disposal | Forced-sale path cannot launder condition | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Ledger/NAV settlement | Sale proceeds settle once without NAV compounding | `src/farmbench/engine/scoring.ts#scoreFarmRun` |
 
-Gap: misuse/wrong-attachment history leaves no separate persisted mark, so a loader abused with forks-for-grading quotes identically to a clean loader at the same condition. Relabel/transfer/cancel/override/donation/forced-sale bypasses all hit the same quote gate (no weaker outlet found in traced seams). Recorded as F-L1.
+MISSING — misuse/overload/contamination history in valuation: because the gates in
+`src/farmbench/engine/application-constraints.ts#constructAttachmentGate` never fire,
+abused machines quote identically to correctly used ones at equal condition.
 
-Verdict: **Partially functional**
-
+Verdict: Partial
 Evidence class: source-verified

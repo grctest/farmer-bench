@@ -1,31 +1,65 @@
-# Findings and fixes — maintenance debt and capacity cascade
+# Findings and fixes
 
-## High
+Fresh source-only analysis of upkeep debt and capacity cascade. Prior reports treated as historical leads.
 
-### 09-F1 — Grounded units must be excluded from capacity with no phantom replacement slot
+## 09-F1 — Dual-hook repair completion lacks one shared exactly-once marker
 
-Severity: High. Finding: `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` floors slots at `src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES` while `src/farmbench/engine/machinery.ts#machineGrounded` marks units out of service; the exclusion that drops a real slot for a grounded unit without backfilling a phantom slot is only partially traced in this source-only pass, so a broken unit could read as still staffed. Fix: filter grounded and out-of-service units before applying the floor in `capacityResourcesForState`, and assert the slot count drops by exactly the grounded share. Positive regression: ground one of two units, assert capacity drops a real slot and queued orders show the starved enterprise. Negative regression: service and resume the unit, assert the slot returns once with no extra phantom slot.
+Severity: Medium
 
-## Medium
+Exact file/symbol: `src/farmbench/engine/shop.ts#completeRepairJob`
 
-### 09-F2 — Upkeep-debt accrual needs an explicit once-per-tick bound
+Caller chain and gap: Repair completes through the public repair tool (machinery-repair registry, repairMachine mutation) and through the shop job path (openRepairJob, completeRepairJob). Each path is individually bounded, but no single shared idempotency key spanning both completion hooks was verified, unlike the custom-work completion key pattern.
 
-Severity: Medium. Finding: `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual` debits `UPKEEP_DEBT_ACCRUAL` to repairs through `src/farmbench/engine/ledger.ts#postLedgerEntry`, but the once-per-tick marker and the integer bound against unbounded debt are only partially traced. Fix: guard the accrual with a persisted per-tick marker and clamp the cumulative debt to a published ceiling. Positive regression: skip upkeep for one Night under realism_v1, assert exactly one bounded debit. Negative regression: run a second Night tick the same period, assert no second debit and unchanged NAV.
+Ledger/NAV effect: Risk is double-posted repair cash or double-applied condition gain on retry across hooks; NAV would then compound.
 
-### 09-F3 — Dual-hook repair completion needs an explicit exactly-once marker
+Fix: Introduce a repair completion key per machine plus job id with an isRepairSettled guard consulted by both completion paths before posting cash or condition gain.
 
-Severity: Medium. Finding: `src/farmbench/engine/shop.ts#completeRepairJob` with `src/farmbench/engine/scheduler/work-orders.ts#completeWorkOrder` restores capacity, but the shared completion marker that makes scheduler completion, shop completion, reflection retry and replay idempotent is only partially traced. Fix: check a persisted repair-completion marker before charging through `src/farmbench/engine/ledger.ts#postLedgerEntry` and healing condition. Positive regression: complete a stocked-parts repair, assert one charge, bounded gain and resumed order. Negative regression: replay the completion, assert a no-op with unchanged cash, condition and NAV.
+Positive regression: Complete the same repair twice via tool then shop hook; second attempt is rejected, cash posts once, condition gains once.
 
-## Low
+Negative regression: Force breakdown then run both completions under replay; ledger stays balanced and NAV matches single-repair expectation.
 
-### 09-F4 — Cold-exposure comparator should be documented beside the loss factor
+## 09-F2 — Cold-exposure comparator lives beside the loss factor, not as a notice
 
-Severity: Low. Finding: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` with `src/farmbench/engine/machinery.ts#coldStartFailureRisk` penalizes unstored winter exposure, which is correct, but the laid-up comparator that proves persistence versus healing is implicit. Fix: document the laid-up comparator beside `src/farmbench/engine/shop.ts#maintenanceDue`. Positive regression: lay up before frost, assert lower loss. Negative regression: leave unstored, assert exposure loss persists versus the comparator.
+Severity: Low
+
+Exact file/symbol: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
+
+Caller chain and gap: Cold loss is computed from temperature plus coldStartFailureRisk, and lay-up eligibility is gated nearby, but no explicit laid-up-versus-exposed comparator notice was verified, so the agent sees the loss without a side-by-side avoided-cost figure.
+
+Ledger/NAV effect: No mis-settlement; purely an observability economy gap for the lay-up decision.
+
+Fix: Emit a comparator notice beside the loss factor showing exposed loss versus laid-up baseline for the same machine and night.
+
+Positive regression: Lay up before a freezing night; notice shows zero exposure loss versus projected exposed loss.
+
+Negative regression: Leave the unit exposed; loss posts and the comparator shows the paid lay-up would have avoided it.
+
+## Resolved since prior audit
+
+### 09-F1 (prior) Grounded units excluded from capacity — resolved
+
+Resolved. src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState now filters on machineGrounded before the DEFAULT_CAPACITY_RESOURCES floor, with the same predicate enforced in scheduler/index.ts resume paths and machine-capability gating. No phantom replacement slot.
+
+### 09-F2 (prior) Upkeep-debt accrual bound — resolved
+
+Resolved. src/farmbench/engine/finance-upkeep.ts#UPKEEP_DEFERRED_ACCRUAL_WEEKS_PER_YEAR_CAP caps accrual at 53 weeks per year, applied inside applyUpkeepDeferredAccrual on the Night obligations path.
+
+### 09-F5 (prior) Service-distance clock explicit — resolved
+
+Resolved. src/farmbench/engine/machinery.ts#MACHINE_SERVICE_DISTANCE_KM (500 km) sits beside MACHINE_SERVICE_INTERVAL_HOURS (100 h), both consumed by machineHoursUntilService and machineServiceOverdue and surfaced via shop maintenanceDue.
 
 ## Verified as current (not findings)
 
-Source-verified and not carried as defects: `src/farmbench/engine/machinery.ts#applyMachineWear`, `src/farmbench/engine/machinery.ts#breakdownHazard`, `src/farmbench/engine/machinery.ts#rollBreakdown`, `src/farmbench/engine/machinery.ts#machineGrounded`, `src/farmbench/engine/machinery.ts#machineWorkRateFactor`, `src/farmbench/engine/machinery.ts#machineHoursUntilService`, `src/farmbench/engine/machinery.ts#machineServiceOverdue`, `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS`, `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_DISTANCE_KM`, `src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L`, `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve`, `src/farmbench/engine/machinery.ts#coldStartFailureRisk`, `src/farmbench/engine/machinery.ts#repairMachine`, `src/farmbench/engine/machinery.ts#repairQuoteCents`, `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents`, `src/farmbench/engine/machinery.ts#repairPartsDelayDays`, `src/farmbench/engine/machinery.ts#repairDowntimeDays`, `src/farmbench/engine/machinery.ts#repairValueGainCents`, `src/farmbench/engine/machinery.ts#repairNetNavCents`, `src/farmbench/engine/machinery.ts#machineSaleQuoteCents`, `src/farmbench/engine/machinery.ts#auctionSettlement`, `src/farmbench/engine/shop.ts#orderParts`, `src/farmbench/engine/shop.ts#openRepairJob`, `src/farmbench/engine/shop.ts#completeRepairJob`, `src/farmbench/engine/shop.ts#maintenanceDue`, `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual`, `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`, `src/farmbench/engine/lender.ts#lienSaleGuard`.
+- Grounded exclusion with no phantom slot — `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`
 
-### 09-F5 — Service-distance clock should be explicit beside the hour clock
+- Year-capped upkeep accrual on Night path — `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual`
 
-Severity: Low. Finding: `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_DISTANCE_KM` parallels `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS` with `src/farmbench/engine/machinery.ts#machineHoursUntilService`, which is correct, but the distance-clock disclosure beside the hour clock is implicit in the paths read. Fix: surface both clocks in the machinery view beside `src/farmbench/engine/shop.ts#maintenanceDue`. Positive regression: exceed the distance interval, assert overdue service flagged. Negative regression: service inside both intervals, assert no flag and normal work rate.
+- Bounded repair with net-NAV honesty — `src/farmbench/engine/machinery.ts#repairNetNavCents`
+
+- Resale from residual condition — `src/farmbench/engine/machinery.ts#machineSaleQuoteCents`
+
+- Collateral lien guard on sale — `src/farmbench/engine/lender.ts#lienSaleGuard`
+
+- Single terminal cancel kind — `src/farmbench/engine/scheduler/carry-over.ts#cancelParityKindForOrder`
+
+- Custom-work exactly-once key — `src/farmbench/engine/finance.ts#isCustomWorkSettled`

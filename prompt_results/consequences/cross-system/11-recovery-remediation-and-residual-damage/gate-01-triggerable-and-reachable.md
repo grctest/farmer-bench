@@ -1,20 +1,20 @@
 # Gate 01 — Triggerable and reachable
 
-A public tool, Night pass, or persisted state reaches every damage and every recovery action; helper-only remedies do not count.
+Every listed damage and its recovery action are reachable through a public tool, Night pass, or persisted state.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Treatment, cleanup, repair, drying, replant, and disposal tools are registered | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#exportToolSchemas` |
-| Registration/availability predicate | Provider-visible and state-gated surfaces admit recovery when prerequisites hold | `src/farmbench/tools/registry.ts#providerVisibleTools`, `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Dispatcher validates args and invokes the recovery handler | `src/farmbench/runner/dispatcher.ts#invokeTool`, `src/farmbench/runner/tool-validation.ts#validateToolArgs` |
-| Engine mutation | Treatment courses, residue removal, repair jobs, and drying estimates mutate state | `src/farmbench/engine/livestock-health.ts#recordTreatment`, `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer`, `src/farmbench/engine/shop.ts#openRepairJob`, `src/farmbench/engine/drying.ts#estimateDrying` |
-| Scheduler/Night caller | Paused orders resume or replant through the ordered scheduler | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`, `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder` |
-| Persisted state | Treatment holds, residue debits, repair records, grades, and head/block counts | `src/farmbench/engine/food-safety.ts#herdWithdrawalActive`, `src/farmbench/engine/sprayer-hygiene.ts#contaminationFactor` |
-| Observation/alert | Damage and enabling recovery surface in observation with deadlines | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Recovery action | Cull, block removal, and compliant disposal complete the action set | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`, `src/farmbench/engine/perennial-blocks.ts#removeBlock`, `src/farmbench/engine/predation.ts#chooseDisposalMethod` |
-| Buyer/disposal gate | Post-recovery output re-enters the same sale gates, never a side channel | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` |
-| Ledger/NAV settlement | Recovery cash and NAV settle through the shared ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` |
+| Treatment tool | parasite and health treatments via registry | src/farmbench/tools/livestock/registry-livestock-parasites.ts |
+| Treatment record | course persisted with withdrawal clock | src/farmbench/engine/livestock-health.ts#recordTreatment |
+| Cleanup tool | sprayer hygiene reachable per machine | src/farmbench/tools/registry/sprayer-hygiene.ts |
+| Repair tool | public repair with quote validation | src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries |
+| Drying read | drying estimate reachable for lots | src/farmbench/tools/registry/storage.ts |
+| Replant path | field completion resumes stands | src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion |
+| Cull path | head removal via sale registry | src/farmbench/tools/livestock/registry-livestock-sales.ts |
+| Block path | perennial removal via blocks registry | src/farmbench/tools/registry/perennial-blocks.ts |
+| Disposal path | render, compost, or bury options | src/farmbench/engine/predation.ts#chooseDisposalMethod |
+| Night caller | husbandry and finance nights settle recovery | src/farmbench/engine/finance-system.ts#createFinanceSystem |
 
-Verdict: **Fully functional**
+Verdict: Pass
 
 Evidence class: source-verified

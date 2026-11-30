@@ -10,6 +10,7 @@ Audit consequences of neglected, delayed, misconfigured, contaminated, broken or
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for stored-lot/year memory and `realism_v1` for zoned harvest.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls/hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and positive/negative regressions.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -34,6 +35,7 @@ Every row must explicitly cover header mismatch, rotor/cracked-grain settings, r
 - Stones: `src/farmbench/engine/soil-grading.ts#stoneBruiseDockagePct`, `#stoneDamageProbability`, `#isStoneSensitiveCrop`; `src/farmbench/engine/crop-completion-harvest.ts#postHarvestLedger`.
 - Repair/value: `src/farmbench/engine/machinery.ts#repairMachine`, `#repairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#machineSaleQuoteCents`, `#auctionSettlement`; `src/farmbench/engine/shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`.
 - Scheduler/storage/settlement: `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `#mycotoxinRiskIndex`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
+- Header-breakage, fire and spill hardening: `src/farmbench/engine/machinery.ts#headerBreakageHazard`, `#isHeaderMachine`, `#recordMachineSpill`, `#cleanMachineSpill`, `#machineSpillCleanupQuoteCents`; `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`, `#settleMachineFireLoss`, `#settleMachineSpills`.
 
 ## 4. Numbered causal chain
 
@@ -85,8 +87,8 @@ For each gate record public tool/action and schema, registration/availability pr
 | Misuse | Excess speed, wrong concave/fan/rotor/sieve, harvest lodged/wet/stony crop, ignore full tank or weather window. |
 | Wrong configuration | Wrong header/crop, header on non-combine, missing pairing/settings, stale calibration or caller-forged setup. |
 | Contamination | Prior-crop residue, dirty grain path, mixed lots, wet/moldy grain, contaminated storage or truck. |
-| Fire | Trace machine/grain/structure fire to asset, lot, worker and liability state; report missing paths rather than assuming. |
-| Spill | Trace grain/fuel/hydraulic spill during harvest/unload/transport, containment, cleanup and loss. |
+| Fire | Verify the implemented fire path (`rollMachineFireIgnition` → `applyMachineFireDamage` → `settleMachineFireCleanup`): refusal/ignition gate, idempotent cleanup, cost posting and history preservation; do not assert absence. |
+| Spill | Verify the implemented spill seam (`recordMachineSpill` → `cleanMachineSpill` → `settleMachineSpills`) with quote, cleanup cost and idempotency; grain/fuel loss alone is not proof. |
 | Structural | Break cutterbar, row unit, auger, reel, tyre or mount; verify condition, safe gating and repair cost. |
 | Safety | Test qualification, fatigue/injury, PPE, rock ingestion, moving header and confined-bin downstream exposure. |
 
@@ -114,6 +116,7 @@ Prove or refute: wrong settings crack/shear grain and reduce price; rock ingesti
 | N5 | Contaminate grain path or mix wet/clean lots | Lot quality/contamination and sale refusal persist across storage and year. |
 | N6 | Break combine/header during harvest | Pause, repair/parts/downtime and missed-window economics post once. |
 | N7 | Carry cracked/wet/contaminated lot and equipment debt across year rollover | No silent regrade, reset or weaker-outlet laundering. |
+| N9 | Break a header under load and force fire/spill | `headerBreakageHazard`/`isHeaderMachine` refusal, ignition gate, containment quote and idempotent history post once. |
 | N8 | Repair, clean, resell or pledge equipment | Sale/collateral reflects condition/history without NAV compounding. |
 | P1 | Correct header/settings and service before harvest | Lower loss/dockage and higher throughput for real upkeep cost. |
 | P2 | Prompt unload, repair and safe drying/storage | Bounded paid recovery preserves residual quality/history and prevents duplicate loss. |

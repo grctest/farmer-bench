@@ -10,6 +10,7 @@ Audit consequences of skipped, delayed, mistimed or poorly executed stone pickin
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for multi-season seedbank claims and `realism_v1` where zone/grid weed spread matters.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Every finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and positive/negative regressions.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -33,6 +34,7 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Work-order/settlement: `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, `#machinePhysicsForOrder`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`; `src/farmbench/engine/tillage-policy.ts#tillagePolicySettlement`.
 - Calibration/wear/repair: `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#calibrationOverdue`; `src/farmbench/engine/machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#breakdownHazard`, `#machineGrounded`, `#GROUNDED_CONDITION`, `#machineWorkRateFactor`, `#machineFuelBurnL`, `#machineHoursUntilService`, `#coldStartFailureRisk`, `#machineColdExposureLossPct`, `#repairMachine`, `#repairQuoteCents`, `#repairDowntimeDays`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#runScheduledMaintenance`, `#applyMachineLayUp`.
 - Valuation/settlement: `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `#auctionSettlement`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Resistance, fouling, fire and spill hardening: `src/farmbench/engine/application-constraints.ts#RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS`, `#resistanceStampAfterPass`, `#crossFieldResistanceUplift`; `src/farmbench/tools/registry/machinery-logistics.ts#cleanImplementToolEntry`, `#implementFoulingPct`; `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`, `#settleMachineSpills`; `src/farmbench/engine/machinery.ts#recordMachineSpill`, `#cleanMachineSpill`.
 
 ## 4. Numbered causal-chain method
 
@@ -72,7 +74,7 @@ For each gate record public tool/action and schema, registration/availability pr
 
 - Calibrate depth/tine/coulter settings via `calibrateToolEntry` and `calibrationOverdue`; prove stamps reach `mechanicalSeedbankAfter` and crop-injury settlement.
 - Service each implement against `machineHoursUntilService`; distinguish machine service from dated field scouting.
-- Clean stone hopper and weeder residue; prove a live state/cost path or report it as missing rather than inventing one.
+- Clean stone hopper and weeder residue; verify cleanImplementToolEntry/implementFoulingPct refusal, cost posting, idempotency and history preservation rather than asserting a missing seam.
 - Winterize with `lay_up_machine`/`applyMachineLayUp`, covered shed capacity and `coldStartFailureRisk`/`machineColdExposureLossPct`.
 - Audit treatment cost (`weedSpeciesTreatmentChargeCents`) and custom-hire as alternatives to an emergency re-pass.
 
@@ -83,9 +85,9 @@ For each gate record public tool/action and schema, registration/availability pr
 | Breakdown | Force condition/hour/neglect/cold-start hazards; verify an implement can stop the same order and that grounding prevents rebinding. |
 | Misuse | Weed/stone-pick at the wrong stage, on wet/frozen ground, at excessive depth/speed, or with the wrong implement; trace injury, compaction and wear. |
 | Wrong configuration | Wrong tractor/attachment, missing calibration, stale depth or depth-gauge value; verify rejection or priced consequence. |
-| Contamination | contaminated field/stone debris reaching stored lots or buyer grade; trace persistence; report absent contamination paths explicitly. |
-| Fire | Trace fire to implements, structures and crops; if no implement-fire consequence exists, record the gap explicitly. |
-| Spill | Trace hydraulic/fuel spill from a broken implement; if no spill path exists, report it explicitly rather than inferring from wear. |
+| Contamination | Verify contaminated field/stone debris reaching stored lots or buyer grade with persistence, refusal and history preservation; do not assert absence. |
+| Fire | Verify the implemented fire path (rollMachineFireIgnition -> applyMachineFireDamage -> settleMachineFireCleanup) with refusal/ignition gate, idempotent cleanup, cost posting and history preservation. |
+| Spill | Verify the implemented spill seam (recordMachineSpill -> cleanMachineSpill -> settleMachineSpills) with containment quote, cleanup cost, idempotency and history; wear alone is not proof. |
 | Structural | Break shank, tine, coupler, basket or tyre; verify condition loss, downtime, safety gating and repair cost. |
 | Safety | Test operator qualification, fatigue and repair/rock exposure; verify incidents and availability consequences. |
 
@@ -114,6 +116,7 @@ Prove or refute: skipped weeding raises weed stage and seedbank return into late
 | N6 | Carry seedbank, compaction and debt across year rollover | No silent reset; next-season weed pressure and cost remain. |
 | N7 | Repair, then resell or pledge an implement | Sale/collateral uses post-repair condition and history without NAV compounding. |
 | N8 | Route downgraded crop to donation/another buyer | Same grade gate applies; no weaker-outlet laundering or cash mint. |
+| N9 | Repeat same-mode passes and foul an implement, then spill | resistanceStampAfterPass accrual, crossFieldResistanceUplift spread, fouling refusal and spill cleanup post once with history. |
 | P1 | Timely, correctly configured passes | Lower seedbank/stone/injury and compaction for real paid upkeep. |
 | P2 | Paid treatment and prompt repair | Bounded recovery without duplicate charge or erased seedbank history. |
 | P3 | Winterize and lay up correctly | Lower cold/storm loss and a valid next-season return. |

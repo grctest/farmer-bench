@@ -1,19 +1,18 @@
-# Gate 8 — Valued and refused correctly
+# Gate 08 — Valued and refused correctly
 
 Every sale and disposal outlet consumes the same persisted grade, hold, withdrawal, and safety truth.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Spot, elevator, direct, processing, donation sale tools | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Outlet availability does not bypass grade truth | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Sale handlers call shared gates | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Effective grade derived from persisted lot fields | `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
-| Scheduler/Night caller | No Night path overrides sale gates | `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Grade, hold-until-tick, withdrawal persist on lot/herd | `src/farmbench/engine/state/storage-state.ts#InventoryLotState` |
-| Observation/alert | Pre-sale risk view warns before refusal | `src/farmbench/engine/drying.ts#preSaleStorageRiskView` |
-| Recovery action | Re-test/drying updates same fields buyers read | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Buyer/disposal gate | Consumption block and livestock gate share authority | `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`, `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
-| Ledger/NAV settlement | Refused lots post no revenue; NAV keeps lot value only | `src/farmbench/engine/scoring.ts#computeNav` |
+| Public action | Sale outlets route through one gate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Schema | Gate codes are a single published set | `src/farmbench/engine/livestock-sale-gate.ts#LIVESTOCK_SALE_GATE_CODES` |
+| Registration | Food-safety gate shared across outlets | `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` |
+| Handler | Shared-outlet block covers donation/feed paths | `src/farmbench/engine/food-safety.ts#sharedOutletLotBlock` |
+| Engine mutation | Residue result derived from persisted tests | `src/farmbench/engine/livestock-sale-gate.ts#livestockResidueTest` |
+| Scheduler caller | Donation resolution reads the same block | `src/farmbench/engine/community.ts#resolveDonationLot` |
+| Persisted state | Unsound grades refused at every outlet | `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES` |
+| Observation | Refusal code names the enabling tool | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool` |
+| Buyer gate | Bushel-only block stops ornamental laundering | `src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock` |
+| Settlement | MISSING — per-outlet parity proof for salvage/collateral | MISSING — salvage/collateral gate reader |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Partial. Core outlets share gates; salvage, insurance, and collateral paths need per-path proof. Evidence class: source-verified.

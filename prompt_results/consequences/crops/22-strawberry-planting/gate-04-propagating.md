@@ -1,26 +1,19 @@
-# Gate 4 — Propagating (strawberry)
+# Gate 04 — Propagating (strawberry)
 
-Neglect reaches the NAV structure, the shared owner-hour pool, provisional lots and the successor field; disease, frost and cross-block spread paths do not exist.
+Damage reaches the NAV structure, owner-hour capacity, provisional lots, lien holders, and successor crops; block-to-block disease, stand loss, and block-level frost gating have no live coupling.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Care/harvest/sell/remove tools propagate to structures, ledger, inventory | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` |
-| Registration/availability predicate | Owner-hour gate blocks same-day care overload: `OWNER_HOURS_EXCEEDED`, enabling tool `end_day` | `src/farmbench/tools/registry/perennial-blocks.ts#perennialCapacityGate` |
-| Handler | `chargePerennialHours` adds 4/2/2/3/2 hours to `workedHoursToday` after each paid action | `src/farmbench/tools/registry/perennial-blocks.ts#chargePerennialHours`, `#PERENNIAL_OWNER_HOURS` |
-| Engine mutation | Establishment appends `PERENNIAL-<fieldId>` to `structures`; removal filters it out and posts salvage | `src/farmbench/engine/perennial-blocks.ts#establishBlock`, `#removeBlock` |
-| Scheduler/Night caller | Nightly wear writes down `resaleValueCents`, so `removeBlock` salvage reflects shared structure decay | `src/farmbench/engine/perennial-blocks.ts#removeBlock` (salvageBasis `structure-resale`) |
-| Persisted state | NAV structure, wellbeing hours, fruit lot with provisional tags, freed field after removal | `src/farmbench/engine/perennial-blocks.ts#blockStructureId`, `#sellPerennialFruitLot` |
-| Observation/alert | Prune/thin alerts enumerate every block field, so one neglected block does not hide another | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
-| Recovery action | Removing a ruined block frees the field for a successor annual crop; harvest residue history stays on record | `src/farmbench/engine/perennial-blocks.ts#removeBlock` |
-| Buyer/disposal gate | Provisional tags travel on the lot into `sellPerennialFruitLot`; MISSING — no pathogen/contamination tag crosses to a successor crop | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` |
-| Ledger/NAV settlement | Structure value enters `computeNav` while held; salvage posts equipment-credit/cash-debit once | `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Public tool/action and schema | Establishment creates a `PERENNIAL-<fieldId>` NAV structure; removal releases it | `src/farmbench/engine/perennial-blocks.ts#blockStructureId`, `#establishBlock`, `#removeBlock` |
+| Registration/availability predicate | Owner-hour cap couples every paid action to the shared daily labour pool | `src/farmbench/tools/registry/perennial-blocks.ts#perennialCapacityGate`, `#PERENNIAL_OWNER_HOURS` |
+| Handler | Sale checks the lien guard and re-discloses provisional tags on settlement | `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot`, `#lienSaleGuard` |
+| Engine mutation | Quality factor flows into quantity, grade, haircut value, and provisional tags in one chain | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` |
+| Scheduler/Night caller | No scheduler/Night fan-out to other blocks, lots, successor crops, or fields found | Absent coupling recorded as S-ST-01/S-ST-02 |
+| Persisted state | Successor rotations read the `orchard_replant` host group for strawberry | `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` strawberry entry |
+| Observation/alert | Frost, prune, thin, and harvest alerts name the affected field id and enabling tool | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
+| Recovery action | Removal frees the field record and converts the worn structure to cash | `src/farmbench/engine/perennial-blocks.ts#removeBlock` |
+| Buyer/disposal gate | Flower bunch lots are blocked from the fruit outlet by the shared bushel-only gate | `src/farmbench/engine/perennial-blocks.ts#FRUIT_FLOWER_LOT_CODE` |
+| Ledger/NAV settlement | Structures aggregate into NAV; forced liquidation uses the same structures bucket | `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav` |
 
-MISSING — frost/winter spread: no injury state, and `FROST_CROP_HARDINESS_C` has no
-`strawberry` entry, so exposure cannot reach any field, structure or lot. MISSING —
-disease/stand spread: no disease state in `perennial-blocks.ts` and
-`ROTATION_PATHOGEN_HOST_GROUPS` has no `strawberry`, so nothing propagates to neighbors
-or successors. Recorded as F-C1/F-C2.
-
-Verdict: **Partially functional**
-
-Evidence class: source-verified
+Verdict: Partially functional
+Evidence class: source-verified; spread gaps are source-verified absent-callers.

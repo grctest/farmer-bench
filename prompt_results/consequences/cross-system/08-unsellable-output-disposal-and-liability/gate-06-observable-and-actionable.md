@@ -1,28 +1,20 @@
 # Gate 06 — Observable and actionable
 
-Status, food-safety, waste and predation views plus notice tooling disclose cause, ids, deadline and the enabling disposal action in time.
+Gate 6 requires that status, safety, waste, predation and notice tools disclose cause, ids, deadline and disposal action in time.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | get_observation, food-safety status and waste, predation and notice views before loss | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Registration/availability predicate | TOOL_REGISTRY assembles waste, predation, community, processing and insurance entries; availableToolsForState filters by phase and enterprise | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | validateToolArgs plus normalizeToolArgKeys, then invokeTool dispatches to the domain handler | `src/farmbench/runner/tool-validation.ts#validateToolArgs; src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Hold, residue, traceability, carcass and duty mutations with lot-hold, traceability and duty-cost enforcement | `src/farmbench/engine/food-safety.ts#lotHoldActive; src/farmbench/engine/food-safety.ts#traceabilityComplete; src/farmbench/engine/waste-system.ts#wasteDutyCostCents; src/farmbench/engine/waste-system.ts#deadStockCompliance` |
-| Scheduler/Night caller | The Night tick advances collection, spill, dead-stock, inspection and duty outcomes; intake cap resets on schedule | `src/farmbench/engine/waste-system.ts#advanceWasteNightTick; src/farmbench/engine/waste-system.ts#wasteInspectionOutcome; src/farmbench/engine/community.ts#resetFoodBankIntake` |
-| Persisted state | Lot grade and hold, residue and withdrawal, waste markers, claim keys, standing and liabilities | `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES; src/farmbench/engine/food-safety.ts#herdWithdrawalActive; src/farmbench/engine/state/community-state.ts#FOOD_BANK_DAILY_INTAKE_CAP_UNITS` |
-| Observation/alert | Status and notice views disclose cause, severity, ids, the carcass deadline and the enabling disposal before any gift, spill fine or deadline passes | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#namedDeadlines` |
-| Recovery action | Test, regrade, render, compost, bury, removal and compliance are reachable and charged once with no premium restore | `src/farmbench/engine/predation.ts#DISPOSAL_METHODS; src/farmbench/engine/predation.ts#chooseDisposalMethod` |
-| Buyer/disposal gate | Donation and neighbour gates consume the same safety truth; processing removes head and value once; insurance caps recovery and collateral is guarded | `src/farmbench/engine/community.ts#neighbourSaleBlock; src/farmbench/engine/livestock-value.ts#removeHeadAndValue; src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents; src/farmbench/engine/lender.ts#lienSaleGuard` |
-| Ledger/NAV settlement | Removal, receipts, fines, disposal costs, indemnity, liabilities and NAV post once; the ledger is balanced and invariants are asserted | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/ledger.ts#assertLedgerBalanced; src/farmbench/engine/scoring.ts#computeNav` |
+| Safety status | Food-safety status discloses hold, residue and soundness | `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` |
+| Build obs | Build-observation surfaces disposal cause and ids | `src/farmbench/engine/observe.ts#buildObservation` |
+| Waste outcome | Waste inspection outcome discloses duty and standing | `src/farmbench/engine/waste-system.ts#wasteInspectionOutcome` |
+| Predation alerts | Predation alerts disclose carcass deadlines | `src/farmbench/engine/predation.ts#predationAlerts` |
+| Dead-stock severity | Dead-stock severity and deadline order removal | `src/farmbench/engine/waste-system.ts#deadStockDeadlineHours` |
+| Enabling3 | Notice enabling-tool linkage resolves disposal actions | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
+| Neighbour block | Neighbour sale block discloses gift eligibility | `src/farmbench/engine/community.ts#neighbourSaleBlock` |
+| Donation kinds | Donation counterparty kinds bound lawful gifts | `src/farmbench/engine/community.ts#DONATION_COUNTERPARTY_KINDS` |
+| Inspection | Waste inspection and notice flow disclose fines | `src/farmbench/engine/waste-system.ts#noticeToComplyPassed` |
+| Claim notice | Claim notice checks disclose the filing window | `src/farmbench/engine/non-crop-insurance.ts#claimNoticeMet` |
 
-Verdict: Fully functional
+Verdict: Pass
 
 Evidence class: source-verified
-
-## Caller-chain notes
-
-- Donation, neighbour sale, feed diversion, salvage, insurance and collateral outlets re-read the same hold, residue, soundness and withdrawal truth; no weaker outlet bypasses the gate.
-- Disposal posts once through `src/farmbench/engine/ledger.ts#postLedgerEntry` and head removal occurs once through `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`.
-- Donation receipts are keyed by `src/farmbench/engine/community.ts#deriveDonationTransferId` and bounded by `src/farmbench/engine/state/invariants-community.ts#assertFoodBankIntake`.
-
-Evidence class: source-verified (appendix); no runtime probe.

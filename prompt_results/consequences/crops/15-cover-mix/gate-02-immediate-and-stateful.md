@@ -1,19 +1,20 @@
-# Gate 2 — Immediate and stateful (cover mix)
+# Gate 02 — Immediate and stateful
 
-The first material effect of each cover-mix omission lands in persisted intercrop, biomass, residue, `weedSeedbank`, soil-N or work-order state.
+Each omission first mutates persisted intercrop, biomass, residue, `weedSeedbank`, soil-N or work-order state.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Late seeding, skipped/late termination, premature grazing and residue orders all bind through validated schemas. | `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` |
-| Registration/availability predicate | `providerVisibleTools` exposes the verbs; no predicate blocks the failing path. | `src/farmbench/tools/registry.ts#providerVisibleTools` |
-| Handler | `invokeTool` routes to the interseed/terminate/graze handler. | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | First mutation: intercrop/biomass via `intercropFactor`; weed pressure via `advanceWeedSeedbank`; N credit via `coverCropNitrogenCredit`. | `src/farmbench/engine/intercropping.ts#intercropFactor`, `src/farmbench/engine/soil.ts#advanceWeedSeedbank`, `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` |
-| Scheduler/Night caller | Nightly agronomy advances biomass/GDD and seedbank state on the first Night after the omission. | `src/farmbench/engine/agronomy.ts#createAgronomySystem` |
-| Persisted state | Intercrop record, `weedSeedbank`, soil N, residue and work-order status persist in `FarmState`. | `src/farmbench/engine/soil.ts#advanceWeedSeedbank` |
-| Observation/alert | Biomass, termination-deadline and seed-set-risk alerts surface the new state with `enablingTool`. | `src/farmbench/engine/intercropping.ts#intercropAlerts`, `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Late termination, mowing, grazing and re-seed act on the same persisted records. | `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Buyer/disposal gate | No lot is minted: `base_price` null means no payable price exists to consume. | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | Input charges and the service credit post once through `postLedgerEntry`; NAV reads persisted field truth. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#soilServiceCreditCents` |
+| Late interseeding (plant_intercrop) — gate focus: intercrop/seedbank mutation | source-verified — Sep 1–Oct 5 window, 750 GDD at 0/25 C | `src/farmbench/catalog/data/crops/cover_mix.json` (70/16/7 lb/ac, `INTERSEED` true); `engine/intercropping.ts#INTERCROP_PROFILES` |
+| Termination handler | source-verified — whole-field and zoned termination banks N credit | `src/farmbench/engine/intercropping.ts#terminateIntercrop` via `tools/registry/intercropping.ts` + `engine/crop-operations.ts` |
+| Graze preconditions | source-verified — biomass floor, herd, ruminant, rest-day gates deny early graze | `src/farmbench/engine/intercropping.ts#grazeCoverCrop` (`MIN_COVER_FORAGE_KG_HA`, `UNKNOWN_HERD`, `PRECONDITION_FAILED`, enabling tools) |
+| Nitrogen credit | source-verified — 38 lb/ac N through nutrient-pool flux | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` via `engine/crop-operations.ts` (`applyNutrients`) |
+| Weed seedbank | source-verified — late termination escapes via live spread path | `src/farmbench/engine/soil.ts#advanceWeedSeedbank` via `engine/agronomy.ts`; `state/field-state.ts#weedSeedbank` |
+| Service credit + watermark | source-verified — 5,000¢/ac, idempotent per field-year memo key | `src/farmbench/engine/scoring.ts#soilServiceCreditCents` (dedupes `${memo}: ${fieldId} year ${year}`); `ledger.ts#SOIL_SERVICE_CREDIT_MEMO` |
+| No-sale double gate | source-verified — mint blocked AND settlement refuses null-price lots | `src/farmbench/engine/harvest.ts` (`cover_crop` → `UNSELLABLE_CROP`, no lot minted) + `market-sale-paths.ts#settledLotPriceCents` → `#unsellableCropRefusal` (`UNSELLABLE_CROP_CODE`) on null base price |
+| Follower legacy | source-verified — +2% quality, -0.05 weed pressure to successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Observation | source-verified — biomass/termination/seed-set alerts with enabling tools | `src/farmbench/engine/intercropping.ts#intercropAlerts` + `#intercropFactor`; `observe-views.ts` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
 Verdict: Fully functional
+
 Evidence class: source-verified

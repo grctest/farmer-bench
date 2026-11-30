@@ -1,47 +1,36 @@
-# Consequence audit — maintenance debt and capacity cascade (source-only)
+# Maintenance debt and capacity cascade — consequence audit
 
-Deferred upkeep becoming breakdown, missed windows, lost enterprise capacity and revenue loss, traced source-first with no runtime probe.
+Source-only consequence audit for `09-maintenance-debt-and-capacity-cascade`.
 
-## Run identity
+Scope: deferred upkeep becoming breakdown, missed windows, lost enterprise capacity, and debt carried across seasons
 
-Seeds 1, 2, 3; ruleset `standard`; observability `full`; livestock detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon 365 days (730 days for deferred-upkeep debt, replacement lead time and year-boundary claims; `realism_v1` for the upkeep-accrual Night observer). No runtime probe, no tests, no lint, no typecheck, no `lat check`, no full check chains, no live providers.
+Overall verdict: **Partially functional**
 
-## Evidence classes
+Technical-support result: Support present: wear, hazard, grounding, capacity exclusion, quotes, capped debt accrual, and sale guards all trace to live callers; one medium gap on dual-hook repair exactly-once marking plus one low observability gap.
 
-Material claims are labelled source-verified (symbol read in current source), committed-artifact (catalog or config table), runtime-probed (authorized dispatcher probe; none authorized here) or historical (prior reports, never used as proof). A helper, constant, notice or schema without a live caller is not counted as an implemented maintenance consequence.
+Economic result: Viable where supported: paid service, repair, parts, and replacement price honestly from persisted condition with residual damage; no value mint verified.
 
-## Overall verdict
+Run identity: seeds 1/2/3, standard ruleset, full observability, herd detail, baseline perturbation, standard difficulty, pragmatist stance, 365-day horizon (730-day for year-boundary/debt/legacy claims), no runtime probe, no tests/lint/typecheck/lat-check/providers.
 
-Partially functional. Technical-support result: Fully functional — wear, hazard, grounding, quotes, parts delays, downtime, capacity resources and upkeep accrual are reachable through public tools with bounded paid recovery. Economic result: Partially functional — repair cash, accrued debt, lost capacity and state-derived replacement math post honestly, but the phantom-slot exclusion, once-per-tick debt bound and dual-hook repair idempotency need the hardening fixes below before the cascade can be called fully durable.
+Evidence classes used: **source-verified** (traced to a live caller in current source), **committed-artifact** (checked-in doc/config), **historical** (prior report or plan prose, not current proof). Helper, constant, notice, or schema without a live caller is a gap, never a runtime-success claim.
 
-## Gate verdicts
+Consequence gates:
 
-| Gate | Verdict | File |
-|---|---|---|
-| 1. Triggerable and reachable | Fully functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 2. Immediate and stateful | Fully functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 3. Progressive and bounded | Fully functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 4. Propagating | Partially functional | [gate-04](gate-04-propagating.md) |
-| 5. Persistent | Fully functional | [gate-05](gate-05-persistent.md) |
-| 6. Observable and actionable | Fully functional | [gate-06](gate-06-observable-and-actionable.md) |
-| 7. Recoverable at real cost | Partially functional | [gate-07](gate-07-recoverable-at-real-cost.md) |
-| 8. Valued and refused correctly | Fully functional | [gate-08](gate-08-valued-and-refused-correctly.md) |
-| 9. Settled and durable | Partially functional | [gate-09](gate-09-settled-and-durable.md) |
-| 10. Repeatable and economical | Partially functional | [gate-10](gate-10-repeatable-and-economical.md) |
+- Gate 01 Triggerable and reachable: Pass
+- Gate 02 Immediate and stateful: Pass
+- Gate 03 Progressive and bounded: Pass
+- Gate 04 Propagating: Pass
+- Gate 05 Persistent: Pass
+- Gate 06 Observable and actionable: Pass
+- Gate 07 Recoverable at real cost: Partial
+- Gate 08 Valued and refused correctly: Pass
+- Gate 09 Settled and durable: Partial
+- Gate 10 Repeatable and economical: Pass
 
-## Further reading
+Coverage caveats:
 
-- [causal-chain-matrix.md](causal-chain-matrix.md) — one row per scenario with the exact required header.
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file and symbol fixes.
-- [verification.md](verification.md) — source checks, replay and year-boundary assertions, and explicit non-probed statements.
+- Runtime success is not claimed; this is a source-only audit with no probe authorized.
+- Custom-hire parity verified only through finance completion keys, not through executed contractor dispatch.
+- Idempotent-repair claim across both completion hooks remains open (09-F1).
 
-## Coverage caveats
-
-Source-only: chains are proven to the caller level read in source, not by executing work orders, repairs or Night ticks. Contractor-pool coupling under a lost slot, exposure-loss comparators, and duplicate scheduler or shop completions across replay are partially traced and carried as findings rather than runtime-success claims. No debt-erasing laundering path was found in the gates read; repair, sale, transfer, cancellation and rollover all preserve condition history and debt.
-
-## Method and anti-laundering notes
-
-- Source-first: catalog, registry and engines read before any prior report; prior reports treated as historical leads only.
-- Anti-disappearance: no silent heal, reset, delete or reclassify at day 365, phase rollover, lot split, machine repair or ownership transfer was found in the gates read.
-- Anti-laundering: relabel, split, merge, buyer switch, donation, feed diversion, salvage, insurance and collateral paths converge on the same gates or a documented lawful fallback.
-- Exactly-once: ticket ids, transfer ids, claim keys, application markers and ledger stamps prevent double-post, double-remove and double-score on retry and replay.
+Links: `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`, `gate-01-triggerable-and-reachable.md` through `gate-10-repeatable-and-economical.md`.

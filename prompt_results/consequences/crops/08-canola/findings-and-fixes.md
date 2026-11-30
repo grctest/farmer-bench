@@ -1,43 +1,34 @@
-# Findings and fixes — canola (spring type)
+# Findings and fixes — canola (`canola`)
 
-Severity follows the shared consequence contract: Critical (state corruption/money mint/core-loop), High (major missing consequence or exploitable bypass), Medium (partial mechanic/hidden state), Low (document drift).
+Severity per the shared consequence contract: Critical (state corruption / crash / money mint / core-loop blocker), High (major missing consequence / exploitable bypass / valuation failure), Medium (partial mechanic / hidden state / material friction), Low (localized schema/document/helper drift). Every finding carries an exact symbol fix and paired regressions.
 
-## F-CA-01 — High — Pod shatter/seed drop has no dedicated mutation or alert
+## F-CA-01 — Medium: no canola-specific crusting alert names the replant floor
 
-**Finding.** Delayed canola harvest is priced only by the generic `shatterLossFactor(moisturePct, daysDelayed)` (`engine/timing-curves.ts:697`) called once at harvest (`engine/crop-completion-harvest.ts:573`). No stand field accumulates pod shatter or seed drop with exposure, no Night caller progresses it, and no `observe-alerts.ts` warning names a shatter deadline or enabling tool for canola. A field left standing past the Aug 15 harvest end carries no worsening persisted consequence until the day it is cut.
+**Finding.** Crusting and replant mechanics are live (`src/farmbench/engine/timing-curves.ts#crustingEmergenceLossFraction`, `#calibratedPlantingSoilTempGate`, `#replantTriggered` at the published stand floor with `seedPopulationForCrop` publishing the canola target), but no alert surfaces the small-seed crust risk against the 0.65 baseline with a deadline and resolving tool before the stand is lost. Gate 6 therefore rests on generic frost/window alerts for this failure class. Evidence class: source-verified.
 
-**Fix.** Add a bounded exposure-driven `shatterPct` to the canola stand progressed by the Night/weather pass, fold it into `applyHarvestCompletion` as a quantity and grade-ceiling factor alongside the generic shatter factor, and publish a pod-shatter risk alert with the harvest work order as `enablingTool`.
+**Fix.** Add a crust/emergence alert in `observe-alerts.ts` keyed to the calibrated soil-temperature gate and crust-loss share, with `plant_field` (replant) as `enablingTool`, disclosed before the final planting day.
 
-**Positive regression.** Timely Jul 25–Aug 15 harvest vs a 14-day-delayed harvest under the same seed shows a persisted quantity/grade gap for the delayed lot at real harvest cost.
+**Negative regression.** Plant into a cold/cloddy seedbed with rain and assert the crust alert fires with field id, severity, deadline, and replant enabler before stand death.
 
-**Negative regression.** A same-day harvest shows `shatterPct = 0` and no alert; a caller-supplied "no shatter" label without timely harvest cannot clear the persisted share.
+**Positive regression.** Plant in the optimum-window fine seedbed and assert no crust alert fires and no replant is charged.
 
-## F-CA-02 — Medium — No canola-specific crusting alert names the replant floor
+## F-CA-02 — Low: advisory lodging alias must not be cited as live settlement
 
-**Finding.** The crusting and replant mechanics are live (`engine/timing-curves.ts#crustingEmergenceLossFraction`, `#calibratedPlantingSoilTempGate`, `#replantTriggered` at 270,000 plants/acre with `seedPopulationForCrop` publishing the canola target), but no alert surfaces the small-seed crust risk against the 0.65 stand baseline with a deadline and resolving tool before the stand is lost. Gate 6 therefore rests on generic frost/window alerts.
+**Finding.** `src/farmbench/engine/timing-curves.ts#lodgingLossFactor` is a pure calculator with no production settlement caller; live lodging is `src/farmbench/engine/yield.ts#lodgingStressFactor` in the agronomy-to-harvest pass. Citing the alias as a canola loss mechanic overstates coverage. Evidence class: source-verified.
 
-**Fix.** Add a crust/emergence alert in `engine/observe-alerts.ts` keyed to the calibrated soil-temperature gate and crust loss share, with `plant_field` (replant) as `enablingTool`, disclosed before the final planting day 115.
+**Fix.** Cite only `lodgingStressFactor` as the live lodging seam; retain the cross-reference note and never route harvest settlement through the alias.
 
-**Positive regression.** A crusted planting raises the alert and a paid replant restores the stand at charged seed cost with residual loss.
+**Negative regression.** Call `lodgingLossFactor` alone and assert no persisted stand/lot/NAV change.
 
-**Negative regression.** An optimum-window fine-seedbed planting raises no crust alert and pays no replant.
+**Positive regression.** Lodge a stand through a full pass and assert the realised lot is reduced via `lodgingStressFactor`.
 
-## F-CA-03 — Low — Advisory alias must not be cited as live settlement
+## Resolved since prior audit
 
-**Finding.** `engine/timing-curves.ts#lodgingLossFactor` is a published pure calculator with no production settlement caller; the live lodging channel is `engine/yield.ts#lodgingStressFactor` in the agronomy-to-harvest pass. Citing the alias as a canola loss mechanic overstates coverage.
-
-**Fix.** Keep the alias but cite only `lodgingStressFactor` as the live lodging seam; retain the cross-reference note and do not route harvest settlement through the alias.
-
-**Positive regression.** A lodged stand loses yield through `lodgingStressFactor` in the realised lot.
-
-**Negative regression.** Calling `lodgingLossFactor` alone leaves state unchanged; no test or tool claims it as a live multiplier.
+- Prior High (pod shatter with no dedicated mutation/alert): resolved — `src/farmbench/engine/crop-quality.ts#canolaShatterPct` is now a dedicated bounded exposure curve called in `crop-completion-harvest.ts` (quantity + grade fold) and in `observe-alerts.ts` (shatter-risk alert), verified live in current source.
+- Prior legume-credit concern: verified resolved and holding — canola is absent from `LEGUME_N_CREDIT_LB_AC` so `legumeNCreditForCrop('canola')` returns 0, and `rotationQualityCreditEligibleSuccessor('canola')` is false via `LEGUME_QUALITY_CREDIT_INELIGIBLE_SUCCESSORS`; a broad oilseed-category match was not found.
+- Prior `fs25_boosted` concern: verified resolved — pollination is live via `pollinationSensitivity`/`pollinationSensitivityForEffect` consumed by harvest quality, not a catalog-only claim.
+- Prior 0.65-stand/5.5-lb-rate concern: verified resolved — the stand fraction enters realised yield and `seedPopulationForCrop` publishes the per-acre target; no row-crop default substitution found.
 
 ## Verified as current (not findings)
 
-- Legume exclusion holds on both surfaces: canola is absent from `LEGUME_N_CREDIT_LB_AC` (`engine/crop-zones.ts:170`, so `legumeNCreditForCrop('canola')` returns 0) and `rotationQualityCreditEligibleSuccessor('canola')` is false via `LEGUME_QUALITY_CREDIT_INELIGIBLE_SUCCESSORS` (`engine/crop-quality.ts:619`), blocking the +2% bonus after soybean/alfalfa/`cover_mix`.
-- `fs25_boosted` pollination is live at 0.5 for canola (`engine/bees.ts#CROP_POLLINATION`, `#pollinationSensitivity`, `#pollinationFactor`), consumed by harvest quality.
-- The 0.65 `typical_final_stand_fraction` enters realised yield (`engine/crop-completion.ts:888`) with the per-acre target published (`seedPopulationForCrop` final-stand seeds/acre); the 5.5 lb/ac rate is validated, not replaced by a row-crop default.
-- Oilseed self-heating fires on shared grain/oilseed constants with nightly shrink, mycotoxin index toward `sample`, and mixing spread (`engine/storage-logistics.ts#siloHeatingRisk`, `#advanceWetHoldingClocks`, `#binMixingSpoilageShare`, `#binSpoilageLossBu`).
-- Unsigned canola takes the priced 0.8x `spot_fallback`, not a hard refusal (`engine/timing-curves.ts#contractSettlementMode`, `#CONTRACT_FALLBACK_FACTOR`); the `canola_oil` IP programme gates its 120¢/bu premium on filed oil evidence (`engine/specialty-contracts.ts:877`, `#identityPreservedSettlementCents`).
-- Bushel settlement is consistent: `canola.json#base_price.unit = 'bu'` at 1,050¢/bu against the 60 bu/ac ceiling; no pound conversion anywhere on the path.
-- Frost stand failure, replant economics, `beeHazardYieldFactor`, settlement tickets, replay dedup and `assertStateInvariants` all have current source callers.
+`legumeNCreditForCrop` (0 for canola), `rotationQualityCreditEligibleSuccessor` (false), `pollinationSensitivity`, `beeHazardYieldFactor`, `canolaShatterPct`, `rotationPathogenPressure`, `createCropStand`, `applyCropWorkOrderCompletion`, `harvestToInventory`, `headerMismatchOutcome`, `combineLossFromSettings`, `grainHandlingCropIdFor` (canola oilseed profile, safe 8–10%, test weight 50), `safeStorageMoisture`, `mycotoxinRiskIndex`, `grainNightShrinkLoss`, `binEntryAllowed`, `advanceWetHoldingClocks`, `binSpoilageLossBu`, `binMixingSpoilageShare`, `siloHeatingRisk`, `settledLotPriceCents`, `buildSettlementTicket`, `advancePestPressure`, `advanceWeedSeedbank`, `postLedgerEntry`, `computeNav`, `scoreFarmRun`, `assertStateInvariants`, dispatcher idempotency.

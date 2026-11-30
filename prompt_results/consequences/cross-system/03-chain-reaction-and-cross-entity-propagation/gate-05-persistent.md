@@ -1,19 +1,18 @@
-# Gate 5 — Persistent
+# Gate 05 — Persistent
 
 Origin and propagated stamps survive their documented ticks, phases, and crop years.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | No tool silently clears propagated stamps | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Rollover does not re-gate stamps | `src/farmbench/engine/tick.ts#runTick` |
-| Handler | Phase close preserves episode, lot, order records | `src/farmbench/engine/facade.ts#endPhase` |
-| Engine mutation | Quarantine, withdrawal, and hold stamps retained | `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` |
-| Scheduler/Night caller | Cancelled orders stay cancelled past the cap | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` |
-| Persisted state | Grade, hold, risk follow lot splits past day 365 | `src/farmbench/engine/state/storage-state.ts#InventoryLotState` |
-| Observation/alert | Prior-year records year-indexed | `src/farmbench/engine/state/record-state.ts#NoticeState` |
-| Recovery action | Paid breaks stamp once; residual retained | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Buyer/disposal gate | Holds and refusals survive rollover | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
-| Ledger/NAV settlement | Snapshots preserve propagated losses | `src/farmbench/persistence/run-store.ts#writeSnapshotImpl`, `#parseSnapshotRow` |
+| Public action | Phase close preserves hop stamps | `src/farmbench/engine/facade.ts#endPhase` |
+| Schema | Snapshot round-trips all carriers | `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow` |
+| Registration | Canonical order pins sequencing | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` |
+| Handler | Fixed-order tick runner | `src/farmbench/engine/tick.ts#runTick` |
+| Engine mutation | Episode year stamp survives rollover | `src/farmbench/engine/livestock-movements.ts#movementEvasionFromHerd` |
+| Scheduler caller | Cancel parity recorded per order | `src/farmbench/engine/scheduler/carry-over.ts#cancelParityKindForOrder` |
+| Persisted state | Hold-until-tick survives splits | `src/farmbench/engine/food-safety.ts#lotHoldActive` |
+| Observation | Notices carry year index | `src/farmbench/engine/state/record-state.ts#NoticeState` |
+| Buyer gate | Liability legacy persists year to year | `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` |
+| Settlement | Forced-liquidation basis stable | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

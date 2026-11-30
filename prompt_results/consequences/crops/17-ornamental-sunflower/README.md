@@ -1,49 +1,58 @@
 # Consequence audit — ornamental sunflower cut stems (`sunflower_flowers`)
 
-Source-only audit of neglected, delayed, mistimed, unpollinated, crowded, contaminated, and mis-stored sunflower_flowers production. three cuts per year (July 5-25, August 5-25, September 5-25); 720 C-d per cut, base 6.7 C / upper 38 C; 18,000 seeds/ac; 95 lb N/ac reference; pollination `fs25_boosted`; 900 cents/bunch spot reference, 5,400 bunch/ac ceiling.
-`sunflower_flowers` is a `src/farmbench/catalog/schemas.ts#FLOWER_CROP_IDS` member and never an oilseed or bushel crop. Grades are `florist_a`, `florist_b`, `florist_c`, and `cull` per `src/farmbench/engine/flower-contract.ts#FLOWER_GRADES`; the sale unit is bunch; the cooler structure is `flower_cooler`.
+Overall verdict: **Partially functional**.
 
-## Overall verdict
+## Scope
 
-**Partially functional.**
-
-## Technical-support result
-
-Live: catalog identity in `src/farmbench/catalog/schemas.ts#FLOWER_CROP_IDS` and `src/farmbench/catalog/schemas.ts#CROP_IDS`, `src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows`, `#flowerHarvestReady`, `#FLOWER_STEMS_PER_BUNCH`, `src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear`, `#createFlowerCuttingState`, `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`, `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`, `#evaluateFlowerQuality`, `#advanceFlowerQuality`, `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC`, `#COOLER_FULL_CODE`, `#COOLING_REQUIRED_CODE`, `src/farmbench/tools/registry/storage.ts#holdFlowers`, `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`, `#floristDemandCapBunches`, `#flowerDemandHeadroom`, rotation membership in `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` (`sunflower_flowers: sclerotinia` alongside `sunflower` and `dry_bean`), and `fs25_boosted` pollination in `src/farmbench/engine/bees.ts`. Gaps: no `sunflower_flowers` key in `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`; florist settlement prices through `src/farmbench/engine/markets.ts#marketPriceForLot` instead of `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; oilseed bushel logic must never apply to a bunch lot.
-
-## Economic result
-
-Not verifiable source-only. Catalog basis is 900 cents per bunch with a 5,400 bunch per acre ceiling and all provenance `estimate` and `low` confidence. Hive, cut labour, and cooler energy post real costs, but grade-blind florist pricing means the `fs25_boosted` premium cannot be proven in cash, and no runtime probe was authorized.
+Annual repeat-cut cut-flower crop `sunflower_flowers` (`FLOWER_CROP_IDS` member, never oilseed `sunflower`): three July/August/September cuts at 720 °C·d per cut, `fs25_boosted` pollination, 8-stem bunches, florist_a/b/c/cull grading, cooler-held inventory, seeded florist demand cap, and paid cull disposal. Covers planting, hive, water/N, cut timing, cold chain, sclerotinia succession, frost/heat, buyer refusal, disposal, settlement, and bypass resistance.
 
 ## Run identity
 
-Seed 1, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days. Repeat seeds 2 and 3 use the same identity. Year-boundary and stand carry-over claims use 730 days. Realism `realism_v1` applies where zone and weather seams matter. No runtime probe was authorized; no tests, lint, typecheck, `lat check`, full check chains, or providers were run.
+Seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 days for year-boundary claims), `realism_v1` where zone/weather/pollination seams matter. Standard run, no runtime probe (see verification.md).
 
-## Evidence classes
+## Evidence classes used
 
-Material claims are labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. A helper, constant, notice, or schema without a live caller is not an implemented consequence. All gate verdicts below are source-verified unless a row explicitly records a MISSING seam.
+- **source-verified**: symbol read in current source with a live caller.
+- **committed-artifact**: catalog JSON / markets catalog rows read from source.
+- **historical**: prior `prompt_results/` reports, used only as leads.
+- Runtime-probed: none (not authorized).
+
+## Overall verdict
+
+**Partially functional.** The cut-window, grade-decay, cooler-gate, florist-settlement, anti-alias, refusal, disposal, and once-only settlement machinery is live and grade-sensitive. Two bounded gaps remain: the settled sclerotinia timing/grade gate is oilseed-only (F-SF-01, Medium) and the cooler load-counter tie at mint is untraced (F-SF-02, Low).
+
+## Technical-support result
+
+Strong. Windows, counters, cooler gating, monotonic decay, grade-driven settlement, bushel-alias guards, refusal codes, paid disposal, and replay-safe settlements are all implemented with live callers. Six of six prior findings resolve in substance (see findings-and-fixes.md).
+
+## Economic result
+
+Functional within design. Seeded demand caps, per-bunch graded pricing, lawful cull outlet (−60%), and paid disposal (25¢/bunch) make neglect expensive and recovery priced; in-horizon profitability depends on seeded caps and grade out-turn, not on audit machinery.
 
 ## Gate verdicts
 
-| Gate | File | Verdict |
-|---|---|---|
-| Gate 01 | [Triggerable and reachable](./gate-01-triggerable-and-reachable.md) | Partially functional |
-| Gate 02 | [Immediate and stateful](./gate-02-immediate-and-stateful.md) | Partially functional |
-| Gate 03 | [Progressive and bounded](./gate-03-progressive-and-bounded.md) | Partially functional |
-| Gate 04 | [Propagating](./gate-04-propagating.md) | Partially functional |
-| Gate 05 | [Persistent](./gate-05-persistent.md) | Partially functional |
-| Gate 06 | [Observable and actionable](./gate-06-observable-and-actionable.md) | Partially functional |
-| Gate 07 | [Recoverable at real cost](./gate-07-recoverable-at-real-cost.md) | Partially functional |
-| Gate 08 | [Valued and refused correctly](./gate-08-valued-and-refused-correctly.md) | Not functional |
-| Gate 09 | [Settled and durable](./gate-09-settled-and-durable.md) | Partially functional |
-| Gate 10 | [Repeatable and economical](./gate-10-repeatable-and-economical.md) | Partially functional |
-
-## Links
-
-- [Causal chain matrix](./causal-chain-matrix.md)
-- [Findings and fixes](./findings-and-fixes.md)
-- [Verification](./verification.md)
+| Gate | Verdict |
+|---|---|
+| 1. Triggerable and reachable | Pass |
+| 2. Immediate and stateful | Pass |
+| 3. Progressive and bounded | Pass |
+| 4. Propagating | Partial (sclerotinia timing gate oilseed-only) |
+| 5. Persistent | Pass |
+| 6. Observable and actionable | Pass |
+| 7. Recoverable at real cost | Pass |
+| 8. Valued and refused correctly | Pass |
+| 9. Settled and durable | Pass |
+| 10. Repeatable and economical | Pass |
 
 ## Coverage caveats
 
-Catalog facts verified in `src/farmbench/catalog/data/crops/sunflower_flowers.json`. Frost hardiness, rotation membership (for `cut_flowers`), cooler occupancy accounting, and grade-sensitive florist pricing are recorded as gaps rather than runtime successes. Dynamic field, zone, and lot ids come from persisted state and are never invented.
+- Sclerotinia timing-grade consumption is oilseed-only; only the generic rotation factor reaches ornamentals.
+- Night tick ordering into stored-quality decay is caller-confirmed but not fully traced.
+- Demand-cap magnitudes are seeded draws, an economic input rather than a defect.
+
+## Links
+
+- `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
+- `causal-chain-matrix.md`
+- `findings-and-fixes.md` (2 open: 1 Medium, 1 Low; 6 prior resolved)
+- `verification.md`

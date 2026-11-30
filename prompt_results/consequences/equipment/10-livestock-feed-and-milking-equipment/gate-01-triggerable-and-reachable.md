@@ -1,22 +1,26 @@
-# Gate 1 — Triggerable and reachable (feed/milking)
+# Gate 1 — Triggerable and reachable
 
-Public purchase, work-order, milking, ration and maintenance/Night paths reach every omission, delay, contamination, missed milking, cooling failure and breakdown for all three assets once acquired; helper-only paths were not counted.
+Public purchase/work-order/milking/ration/maintenance/Night paths reach every omission, delay, contamination, missed milking, cooling failure and breakdown for all three assets once the enterprise exists; bootstrap disclosure is helper-only.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Equipment purchase (7/28/14-day leads); ration/herd-work/health-work actions; milking workflow; `schedule_maintenance`, `repair_machine`, `manage_shop`, `calibrate_equipment`, `lay_up_machine` / `draw_machine_from_layup` | `src/farmbench/catalog/data/equipment.json` (lead times), `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`, `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` |
-| Registration/availability predicate | `EQUIPMENT_OPERATIONS` gates capabilities (`construct`); `checkMachineConfigure` refuses bad binding; `stockOperatorQualified` gates operators; `herdWorkCompletionGate` gates work | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `src/farmbench/engine/routine-husbandry.ts#stockOperatorQualified`, `src/farmbench/engine/herd-work.ts#herdWorkCompletionGate` |
-| Handler | Ration/milking/tank/health handlers in engine procedures | `src/farmbench/engine/livestock-ration.ts#evaluateRation`, `src/farmbench/engine/dairy-operations.ts#milkAndBlock`, `#dairyTankTick` |
-| Engine mutation | Ration status, milk/grade/SCC, tank temperature/dump, health outcomes | `src/farmbench/engine/livestock-ration.ts#herdRationStatus`, `src/farmbench/engine/dairy-operations.ts#deriveMilkComponents`, `#tankDumpShare` |
-| Scheduler/Night caller | `dairyTankTick` and `tankDumpNotice` called from the livestock Night tick; health programme and herd-work Night passes | `src/farmbench/engine/livestock-tick.ts#dairyTankTick` (line ~1284), `#tankDumpNotice` (line ~550), `src/farmbench/engine/herd-health-programme.ts#scheduleHealthProgramme`, `src/farmbench/engine/herd-work.ts#advanceHerdWorkNight` |
-| Persisted state | `MachineState` (condition/hours/fuel/configure/`outOfService`); herd ration/health/SCC; tank temp/history; milk inventory | `src/farmbench/engine/dairy-operations.ts#bulkTankObservation` |
-| Observation/alert | Ration hazard, tank, health and work alerts | `src/farmbench/engine/dairy-operations.ts#bulkTankObservation`, `src/farmbench/engine/herd-health-programme.ts#herdHealthAlerts`, `src/farmbench/engine/herd-work.ts#herdWorkAlerts` |
-| Recovery action | Service/calibration/cleanout/health-work/cooler-repair/disposal/replacement | `src/farmbench/engine/shop.ts#openRepairJob`, `src/farmbench/engine/herd-health-programme.ts#recordHealthTaskOutcome` |
-| Buyer/disposal gate | Milk refusal/discount; machine resale/auction | `src/farmbench/engine/dairy-operations.ts#milkGrade`, `src/farmbench/engine/machinery.ts#resaleValueAtCondition` |
-| Ledger/NAV settlement | Feed/milk removal, repair, receivables, liabilities post via ledger into NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` |
+| Public tool/action | Purchase, configure, ration, milking and maintenance tools public | `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` |
+| Registration/availability | Health/work Night tasks registered with due-task gates | `src/farmbench/engine/herd-work.ts#herdWorkCompletionGate` |
+| Handler | Ration evaluation and milking/settlement mutate herd/milk state | `src/farmbench/engine/livestock-ration.ts#evaluateRation` |
+| Engine mutation | Missed sessions scale yield via bounded factor | `src/farmbench/engine/dairy-operations.ts#missedMilkingFactor` |
+| Scheduler/Night caller | Tank tick runs in the livestock Night pass | `src/farmbench/engine/livestock-tick.ts#dairyTankTick` |
+| Persisted state | Tank temperature/capacity and herd SCC/health persist | `src/farmbench/engine/dairy-operations.ts#tankCoolingOk` |
+| Observation/alert | Tank, health and work alerts name recovery | `src/farmbench/engine/dairy-operations.ts#bulkTankObservation` |
+| Recovery | Service, calibration, vet/health work, repair, lay-up reachable | `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` |
+| Buyer/disposal | Dump gate and resale/auction consume persisted truth | `src/farmbench/engine/dairy-operations.ts#tankDumpNotice` |
+| Ledger/NAV settlement | Milk, dump-loss, repair and health costs post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-Reachability gap (F-D1): opening state has no dairy machines and herd `H-001` is layer, so every chain is purchase-gated (7/28/14-day leads) behind establishing a `dairy_cow` enterprise. MISSING — spill/fire trigger callers.
+MISSING — live caller for `src/farmbench/engine/dairy-operations.ts#dairyBootstrapPath`:
+the five-step bootstrap (acquire herd → parlor → tank → TMR → first milking, mapping to
+public tools) is a pure disclosure helper, so agent planning guidance is unwired.
 
-Verdict: **Partially functional**
+MISSING — live caller for `src/farmbench/engine/grazing.ts#consumeHerdIncidentTick`
+(herd-incident cleanout path) in the traced seams.
 
-Evidence class: source-verified (catalog rows: committed-artifact)
+Verdict: Partial
+Evidence class: source-verified (live paths + verified helper-only absences)

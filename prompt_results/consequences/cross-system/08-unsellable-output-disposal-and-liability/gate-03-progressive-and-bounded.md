@@ -1,28 +1,20 @@
 # Gate 03 — Progressive and bounded
 
-Decay, carcass deadlines, duty and notice-to-comply fines and uncovered obligations worsen under published clamps with integer cents and bounded retention.
+Gate 3 requires that decay, carcass deadlines, duty and notice fines and uncovered obligations worsen under published clamps.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Hold condemned output; ignore the carcass deadline, a spill and a notice to comply | `src/farmbench/engine/waste-system.ts#noticeFineCents; src/farmbench/engine/waste-system.ts#spillPenaltyCents; src/farmbench/engine/waste-system.ts#pollutionLiabilityCents; src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` |
-| Registration/availability predicate | TOOL_REGISTRY assembles waste, predation, community, processing and insurance entries; availableToolsForState filters by phase and enterprise | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | validateToolArgs plus normalizeToolArgKeys, then invokeTool dispatches to the domain handler | `src/farmbench/runner/tool-validation.ts#validateToolArgs; src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Hold, residue, traceability, carcass and duty mutations with lot-hold, traceability and duty-cost enforcement | `src/farmbench/engine/food-safety.ts#lotHoldActive; src/farmbench/engine/food-safety.ts#traceabilityComplete; src/farmbench/engine/waste-system.ts#wasteDutyCostCents; src/farmbench/engine/waste-system.ts#deadStockCompliance` |
-| Scheduler/Night caller | The Night tick advances collection, spill, dead-stock, inspection and duty outcomes; intake cap resets on schedule | `src/farmbench/engine/waste-system.ts#advanceWasteNightTick; src/farmbench/engine/waste-system.ts#wasteInspectionOutcome; src/farmbench/engine/community.ts#resetFoodBankIntake` |
-| Persisted state | Lot grade and hold, residue and withdrawal, waste markers, claim keys, standing and liabilities | `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES; src/farmbench/engine/food-safety.ts#herdWithdrawalActive; src/farmbench/engine/state/community-state.ts#FOOD_BANK_DAILY_INTAKE_CAP_UNITS` |
-| Observation/alert | Status and notice views disclose cause, severity, ids, the carcass deadline and the enabling disposal before any gift, spill fine or deadline passes | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#namedDeadlines` |
-| Recovery action | Test, regrade, render, compost, bury, removal and compliance are reachable and charged once with no premium restore | `src/farmbench/engine/predation.ts#DISPOSAL_METHODS; src/farmbench/engine/predation.ts#chooseDisposalMethod` |
-| Buyer/disposal gate | Donation and neighbour gates consume the same safety truth; processing removes head and value once; insurance caps recovery and collateral is guarded | `src/farmbench/engine/community.ts#neighbourSaleBlock; src/farmbench/engine/livestock-value.ts#removeHeadAndValue; src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents; src/farmbench/engine/lender.ts#lienSaleGuard` |
-| Ledger/NAV settlement | Removal, receipts, fines, disposal costs, indemnity, liabilities and NAV post once; the ledger is balanced and invariants are asserted | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/ledger.ts#assertLedgerBalanced; src/farmbench/engine/scoring.ts#computeNav` |
+| Duty bound | Waste duty costs bound each duty charge | `src/farmbench/engine/waste-system.ts#wasteDutyCostCents` |
+| Nightly cap | Nightly liability accrual caps per tick | `src/farmbench/engine/waste-system.ts#WASTE_NIGHT_LIABILITY_CAP_CENTS` |
+| Nightly accrual | Nightly accrual math bounds spill and duty drift | `src/farmbench/engine/waste-system.ts#wasteNightLiabilityAccrualCents` |
+| Spill fine | Spill penalties bound reportable events | `src/farmbench/engine/waste-system.ts#spillPenaltyCents` |
+| Notice fine | Notice-to-comply fines bound ignored notices | `src/farmbench/engine/waste-system.ts#noticeFineCents` |
+| Dead-stock clock | Carcass deadline hours bound decay | `src/farmbench/engine/waste-system.ts#deadStockDeadlineHours` |
+| Coinsurance | Coinsurance penalty bounds underinsured recovery | `src/farmbench/engine/non-crop-insurance.ts#coinsurancePenaltyFactor` |
+| Notice window | Claim notice days bound late claims | `src/farmbench/engine/non-crop-insurance.ts#CLAIM_NOTICE_DAYS` |
+| Indemnity cap | Indemnity caps at policy limit | `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy` |
+| Integer2 | All postings settle in integer cents | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-Verdict: Fully functional
+Verdict: Pass
 
 Evidence class: source-verified
-
-## Caller-chain notes
-
-- Donation, neighbour sale, feed diversion, salvage, insurance and collateral outlets re-read the same hold, residue, soundness and withdrawal truth; no weaker outlet bypasses the gate.
-- Disposal posts once through `src/farmbench/engine/ledger.ts#postLedgerEntry` and head removal occurs once through `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`.
-- Donation receipts are keyed by `src/farmbench/engine/community.ts#deriveDonationTransferId` and bounded by `src/farmbench/engine/state/invariants-community.ts#assertFoodBankIntake`.
-
-Evidence class: source-verified (appendix); no runtime probe.

@@ -1,88 +1,61 @@
 # Verification — loaders and attachments
 
-Source-only audit. No runtime behavior was re-probed: no tests, lint, typecheck,
-`lat check`, full check chains, providers, or public-dispatcher calls were executed.
-All checks below are static source reads with caller verification. No hashes are
-recorded because no probe ran.
-
-## Run identity
-
-Seeds `1`, `2`, `3`; ruleset `standard`; observability `full`; herd detail; baseline
-perturbation; standard difficulty; pragmatist stance; 365-day horizon (730 days for
-infrastructure persistence; `realism_v1` for zoned field access). Loader ids are not in
-the opening starting fleet and must be purchased (0-day lead); opening instances share
-`machineId`/`equipmentId`, purchased units receive generated `machineId`s.
+Runtime NOT re-probed. No tests, lint, typecheck, `lat check`, full check chains or
+live providers were run. All claims below are source-derived (implementation read plus
+caller verification via search); no claim asserts runtime success.
 
 ## Source checks performed
 
-- Catalog rows for `skid_loader`, `skid_loader_bucket`, `skid_loader_blade`,
-  `skid_loader_forks` read in `src/farmbench/catalog/data/equipment.json`:
-  capabilities, fuel rates/tanks, widths, leads, prices — confirmed.
-- `EQUIPMENT_OPERATIONS` includes `construct`; `MachineSchema` / `parseEquipmentCatalog`
-  load the rows — `src/farmbench/catalog/equipment.ts`.
-- Configure path: `configureMachineToolEntry` read end-to-end; `checkMachineConfigure`
-  refusal branches (`IMPLEMENT_INCOMPATIBLE`) read; intra-group pass-through confirmed
-  by the absence of any attachment-suitability reader downstream.
-- Work-order path: `WORK_ORDER_OPERATIONS`, `advanceWorkOrder`, `completeWorkOrder`,
-  `createOperationWorkOrder` construct branches read.
-- Fleet loop: `createMachinerySystem`, `applyMachineWear`, `weatherWearMultiplier`,
-  `breakdownHazard`, `machineGrounded` (+ `GROUNDED_CONDITION`), `machineWorkRateFactor`,
-  `machineHoursUntilService`, `machineServiceOverdue`, `machineFuelBurnL`,
-  `fuelBurnAgainstReserve`, `FUEL_TANK_RESERVE_L`, `coldStartFailureRisk`,
-  `machineColdExposureLossPct`, `machineryNeglectUpliftPct`, `workingMachineId`,
-  `applyMachineOdometer`, `runScheduledMaintenance`, `applyMachineLayUp` — all read
-  with callers.
-- Construct path: `applyStructureConstruction`, `applyInfrastructureConstruction`,
-  `INFRASTRUCTURE_ASSET_KINDS`, `CONSTRUCT_CONDITION_GAIN_PCT`,
-  `inspectInfrastructureAsset`, `repairInfrastructureAsset`,
-  `failedInfrastructureCount`, `infrastructureBlocksField`,
-  `advanceInfrastructureNight` — all read with callers.
-- Coupling: `applyStructureWeatherDamage`, `applyMachineStormDamage`,
-  `applyFloodAssetExposure`, `applyFieldOperationCompletion`, `compactionUplift`,
-  infrastructure tool entries (`register_infrastructure_asset`,
-  `inspect_infrastructure_asset`, `get_infrastructure_status`, `get_drainage_status`,
-  `repair_tile`) — all read.
-- Repair/valuation: `repairMachine`, `repairQuoteCents`, `repairPartsDelayDays`,
-  `repairDowntimeDays`, `resaleValueAtCondition`, `auctionRealisedGrossCents`,
-  `machineSaleQuoteCents`, `auctionSettlement`, `orderParts`, `openRepairJob`,
-  `completeRepairJob`, `repairToolEntries` — all read.
-- Safety/settlement: `fatigueGainForHours`, `workerAvailable`, `settleWorkerPay`,
-  `recordViolation`, `buildObservation`, `runTick`, `postLedgerEntry`, `computeNav`,
-  `forcedLiquidationNav`, `scoreFarmRun`, `assertStateInvariants` — all read.
+- Read current prompt file and `prompts/consequences/README.md`; read non-test
+  `lat.md/*.md` docs (agent-readiness, remediation-state, code-quality-improvements,
+  tool-catalog, tool-plumbing, tools, navigation) plus root README/CHANGELOG as map.
+- Read `src/farmbench/catalog/data/equipment.json` loader rows (ratedLoadT 1.5/0.8/1.2/1.0,
+  suitableConstructTasks per attachment).
+- Read `src/farmbench/engine/application-constraints.ts` gate region (lines 1980–2110):
+  `WRONG_ATTACHMENT_CODE`, `LOADER_OVERLOAD_CODE`, `ATTACHMENT_CONSTRUCT_SUITABILITY`,
+  `constructAttachmentGate`, `loaderOverloadWearUpliftPct`, `loaderTipHazardPct`.
+- Read `src/farmbench/engine/labor.ts` safety-gate region (lines 635–729).
+- Read `src/farmbench/engine/machinery-system.ts` Night fire region (lines 280–310) and
+  spill-settlement region (lines 1660–1710+).
+- Searched all of `src/` for callers of every cited helper; unwired helpers confirmed
+  by zero hits outside definition/doc comments.
 
-## Symbols verified (with live callers)
+## Symbols verified (definition + at least one live caller unless noted helper-only)
 
-All symbols listed above were found in `src/` with at least one live caller or
-registration; catalog rows are committed-artifacts. Absence claims (F-L1..F-L6) were
-established by reading the nearest gate/handler and searching for downstream readers,
-not by assumption.
+`configureMachineToolEntry`, `checkMachineConfigure`, `createOperationWorkOrder`,
+`advanceWorkOrder`, `completeWorkOrder`, `applyMachineWear`, `weatherWearMultiplier`,
+`breakdownHazard`, `machineGrounded`, `machineryNeglectUpliftPct`, `machineFuelBurnL`,
+`fuelBurnAgainstReserve`, `machineHoursUntilService`, `machineServiceOverdue`,
+`coldStartFailureRisk`, `machineColdExposureLossPct`, `runScheduledMaintenance`,
+`applyMachineLayUp`, `createMachinerySystem`, `applyStructureConstruction`,
+`applyInfrastructureConstruction`, `applyMachineStormDamage`, `applyFloodAssetExposure`,
+`applyFieldOperationCompletion`, `inspectInfrastructureAsset`, `repairInfrastructureAsset`,
+`advanceInfrastructureNight`, `infrastructureBlocksField`, `failedInfrastructureCount`,
+`repairMachine`, `repairQuoteCents`, `repairPartsDelayDays`, `repairDowntimeDays`,
+`openRepairJob`, `completeRepairJob`, `resaleValueAtCondition`, `auctionRealisedGrossCents`,
+`machineSaleQuoteCents`, `auctionSettlement`, `recordMachineSpill`, `containMachineSpill`,
+`cleanMachineSpill`, `applyMachineFireDamage`, `fatigueGainForHours`, `recordViolation`,
+`buildObservation`, `runTick`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`,
+`scoreFarmRun`, `assertStateInvariants`. Helper-only (no live caller): `constructAttachmentGate`,
+`loaderOverloadWearUpliftPct`, `loaderTipHazardPct`, `loaderOperatorSafetyGate`,
+`settleMachineFireCleanup`, `quoteCustomHireReplacement`, `customHireWindowAvailable`.
 
-## Year-boundary and replay assertions (source-derived, not runtime-proven)
+## Replay / year-boundary assertions (source-derived, not executed)
 
-- No caller zeroes condition, hours, odometer, fuel debt, overdue days, asset
-  condition/failure flags, compaction legacy, liabilities or `lastConstruct*` stamps
-  at day-365 rollover (source-derived; rollover advances clocks/phases only).
-- Duplicate construct completion with the same work order id is stamp-guarded
-  (`infrastructure-assets.ts` lines ~871-872, ~937, ~973).
-- Ledger/NAV post once per effect; invariants re-checked per tick/run.
-- These assertions are static: they prove the absence of a reset/double-post writer in
-  the traced seams, not that a 730-day run succeeds.
+- Construct idempotency stamps (`lastConstructWorkOrderId`/`lastConstructMachineId`),
+  fire per-event ids, spill per-spill `onceKey`, and storm/flood event stamps prevent
+  double gain/charge under duplicate completion hooks and replay — by code reading.
+- Day-365 rollover: no reset of wear, hours, service/fuel debt, asset condition/failure
+  flags, crop damage, defect liabilities or resale history found in traced seams.
+- Lay-up is year-scoped and does not create phantom capacity — by code reading.
 
-## Unverified items
+## Run identity
 
-- Actual 365/730-day runtime termination and numerical NAV trajectories (not probed).
-- Any bypass outlet outside the traced seams (unlisted donation/salvage/insurance
-  tools were not exhaustively searched beyond the loader paths).
-- Whether missing seams (misuse multiplier, overload, fire, spill, contamination,
-  loader-specific safety) exist under different names elsewhere in `src/`; the finding
-  is that no caller was found from the loader paths, not a whole-repo nonexistence
-  proof.
-- `realism_v1` zoned-access behavior (not traced beyond the standard ruleset).
+Seeds 1/2/3, `standard`, full observability, herd detail, baseline, standard, pragmatist,
+365 days (730 for infrastructure), `realism_v1` zoned access. No probe authorized or run.
 
-## Design docs consulted
+## Explicitly unverified
 
-`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`,
-`lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`,
-`lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`,
-`lat.md/machinery-labor.md`, `lat.md/land-water.md`, plus root `README.md` and
-`CHANGELOG.md`. `plans/`, `deferred/` and prior audits were not used as current truth.
+- Runtime success of any dispatcher path; timing/economics magnitudes beyond
+  source-derived bounds; alternate-buyer/donation/collateral parity for loader-attached
+  damage beyond traced sale/auction paths; caller-override resistance at every edge.

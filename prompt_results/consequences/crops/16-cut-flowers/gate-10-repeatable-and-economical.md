@@ -1,19 +1,19 @@
-# Gate 10 — Repeatable and economical (annual cut flowers (`cut_flowers`))
+# Gate 10 — Repeatable and economical
 
-Gate 10 passes only when a second full cut season terminates without harness faults, guard paths fail safely, and support cost evidence stays separate from economic viability.
+A second four-cut season terminates without harness faults; guard paths fail safely.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | A second full cut season repeats plant, cut, hold, and settle | src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows |
-| Registration/availability predicate | Second-season tools re-register under the same predicates | src/farmbench/tools/registry.ts#availableToolsForState |
-| Handler | Guard paths reject fifth or fourth cut safely without harness faults | src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion |
-| Engine mutation | Cut counter and demand state reset only through the documented new-season path | src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear |
-| Scheduler/Night caller | Nightly decay and settlement terminate within the horizon | src/farmbench/engine/flower-quality.ts#advanceFlowerQuality |
-| Persisted state | New-season stand with preserved rotation and settlement history | src/farmbench/engine/crop-zones.ts#createFlowerCuttingState |
-| Observation/alert | Pre-season status warns on horizon and input costs | src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation |
-| Recovery action | Support costs remain charged; viability reported separately | src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC |
-| Buyer/disposal gate | New-year demand cap applies independently | src/farmbench/engine/flower-enterprise.ts#floristDemandCapBunches |
-| Ledger/NAV settlement | Multi-season ledger and NAV remain single-posted per action | src/farmbench/engine/scoring.ts#scoreFarmRun |
+| Off-window planting (plant days 91–140) — gate focus: second-season repeat | source-verified — planting yield factor prices mistiming | `src/farmbench/engine/timing-curves.ts#plantingDateYieldFactor` + `#floweringHeatYieldFactor`; `phenology.ts#gddForDay` / `#stageForStandGdd` / `#STAGE_GDD_FRACTIONS` / `#predictedFloweringDayFor` |
+| Cut-window gate (June–Sept 1–20, 4 cuts) | source-verified — out-of-window cuts rejected or priced; 5th cut has no window | `src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows` + `#flowerHarvestReady` (`FLOWER_STEMS_PER_BUNCH`); `crop-zones.ts#flowerCutCycleForYear` (`expectedCutsPerYear: 4`) + `#createFlowerCuttingState` (`cutsThisYear`) |
+| Cut completion + labour | source-verified — per-cut hours and value factor persist | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` + `#flowerCutHoursForAcres` + `#flowerCutHoursValueFactor` |
+| Grading ladder | source-verified — harvest/lot grades persist; decay cascades to cull | `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade` + `#evaluateFlowerQuality` + `#flowerLotGrade` + `#persistedFlowerSaleGrade`; `FLOWER_GRADES` = florist_a/b/c/cull |
+| Cold chain | source-verified — immediate hold required; warm/dry hold decays grade | `src/farmbench/tools/registry/storage.ts#holdFlowers` → `flower_cooler` (3.5 C / 92.5% RH); `flower-quality.ts#advanceFlowerQuality` (`NO_COOLER_TEMPERATURE_C` / `NO_COOLER_RH_PCT`); `infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC` + `#COOLER_FULL_CODE` + `#COOLING_REQUIRED_CODE` |
+| Frost hardiness (provisional, disclosed) | source-verified — tender-annual +2 C gate, provisional status explicit | `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C` (`cut_flowers: 2`) + `#FROST_HARDINESS_PROVISIONAL_CROP_IDS` (lists `cut_flowers`) |
+| Disease spread (sclerotinia host) | source-verified — host membership prices succession pressure | `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` (`cut_flowers: sclerotinia`) + `#rotationPathogenPressure` |
+| Florist settlement (graded) | source-verified — each bunch prices through graded quote; cull refused | `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` → `market-sale-paths.ts#settledLotPriceCents` per lot at `effectiveSaleGrade` (`persistedFlowerSaleGrade`, failed holding → cull); `QUALITY_REFUSED` (`enablingTool: sell_direct`), `CAPACITY_EXCEEDED`, `ALREADY_SETTLED`; `#floristDemandCapBunches` / `#flowerDemandHeadroom` / `FLORIST_DEMAND_MIN/MAX_BUNCHES` |
+| Cull disposal (paid, once) | source-verified — disposal clears cull with no cash mint | `src/farmbench/engine/flower-enterprise.ts#disposeFlowerLot` via `registry/value-added-processing.ts`, `registry/community.ts`, `registry/market-channels.ts` (all check `persistedFlowerSaleGrade === cull`) |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#scoreFarmRun`, `state/invariants.ts#assertStateInvariants`; bunch-only unit guard `market-sale-paths.ts#NON_BUSHEL_LOT_CODE` / `#FLOWER_BUNCH_ONLY_CODE` |
 
 Verdict: Partially functional
 

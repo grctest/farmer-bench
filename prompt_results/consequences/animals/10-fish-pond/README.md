@@ -1,52 +1,45 @@
-# Consequence audit — fish pond (`prompts/consequences/animals/10-fish-pond.md`)
+# Consequence audit — fish pond
 
-## Overall verdict
+Source-only audit of neglected, overstocked, underfed, drought-curtailed, badly timed, and unsaleable fish ponds. `fish` is a NON-catalog bounded enterprise in `animal-enterprises.ts` (product id `fish`, work-order `cropId: 'fish'`); it is NOT an `ANIMAL_ID`.
 
-**Partially functional** (source-verified; runtime not re-probed).
+## Overall verdict: Partially functional
 
-- **Technical support:** Partially functional. The build → stock → night growth/mortality → work-order harvest → graded sale chain is wired through public tools, an always-on Night system, persisted `FishPondState`, notices, ledger postings and NAV buckets. Several required seams are absent: dissolved oxygen/aeration, fish disease, pond-structure failure/repair, fire/spill, and a dedicated fish buyer/processor gate.
-- **Economic result:** Source-derived viability is plausible (P1: 1 acre at the 500-fingerling cap, `ration: 'plan'`, timely care), but the price is an explicitly provisional catalog constant (`fish-cents-per-lb` = 500, confidence `low`, no sourced series). No runtime NAV, cash or profit figure is claimed by this audit.
+Eight of ten consequence gates pass fully on live callers. Oxygen/aeration, disease/treatment, structure repair, care idempotency, notices with enabling tools, lien guard, and grade settlement are all implemented. Two narrow seams remain open: no pond-fire state mutation and a spill-containment quote with no persisted contamination path.
+
+## Technical-support result: Partially functional
+
+Build, stock, care, ration, water, oxygen, disease, harvest, and sale paths are wired through live callers: `build_fish_pond`, `stock_fish_pond`, `manage_fish_pond`, `aerate_fish_pond`, `treat_fish_pond`, `repair_fish_pond`, `harvest_fish_pond`, `sell_fish`, `get_fish_pond_status`, `advanceAquacultureNight`, `pondOxygenPct`, `pondDiseasePressure`, `fishGrade`, `fishPondStatus`, and `fishLienSaleGuard`. Fire and spill propagation remain gaps (see findings FP-01, FP-02).
+
+## Economic result: Fully functional
+
+Capital, fingerling, feed, care, aeration, treatment, repair, disposal, harvest, and sale cash all post once through `postLedgerEntry` into `computeNav`; grade C discounts and dead/unsaleable refusals settle through persisted `fishGrade` and `FISH_GRADE_MULTIPLIER` with no premium relabel or weaker-outlet bypass.
 
 ## Run identity
 
-| Field | Value |
-|---|---|
-| Seed | `1` (primary source-derived trace); `2` and `3` repeated as identity only, no probe |
-| Ruleset | `standard` (`realism_v1` noted only where `pondDroughtSeverity` weather matters) |
-| Opening scenario | Owned, unoccupied field; existing `water.wells`/`water.rights` or none; opening NAV not measured |
-| Observability / detail | `full` / `herd` (`standard` forces `herd`; fish ponds are outside animal detail selection) |
-| Perturbation | `baseline`; negative chains are source-derived counterfactuals |
-| Difficulty / stance / horizon | `standard` / `pragmatist` / 365 days; 730 days for year-boundary carry-over assertions |
-| Runtime probe | **None.** No authorized dispatcher probe; no tests, lint, typecheck, `lat check`, full check chain or live provider |
-
-## Evidence classes used
-
-- **source-verified** — constant, state field, handler, caller chain or posting read directly in current source.
-- **committed-artifact** — published catalog row / provisional register entry (e.g. `fish-cents-per-lb`).
-- **historical** — prior prompt or plan text; not used as current truth here.
-- **runtime-probed** — none in this audit.
-
-## Enterprise identity caveat
-
-`fish` is an enterprise/product id and work-order `cropId`, **not** an `ANIMAL_ID`. `src/farmbench/catalog/schemas.ts#ANIMAL_IDS` lists nine ids (no `fish`) and `#ClosedAnimalIdSchema` explicitly rejects out-of-catalog ids such as `fish`. Pond ids are generated as `POND-<yearIndex>-<n>` by `buildFishPond`; lot ids as `FISH-<pondId>-<yearIndex>-<day>` by `harvestFishPond`. No species, grade, oxygen field, disease field, buyer gate, fire path or catalog id was invented.
+- Seeds: 1, 2, 3 (standard ruleset, `herd` detail, baseline perturbation, full observability)
+- Horizon: 365 days; 730-day reasoning for year-boundary pond carry-over; `realism_v1` noted only where weather/drought seams matter
+- Runtime probe: NOT re-probed. No tests, lint, typecheck, `lat check`, full check chains, or providers run.
+- Evidence classes: **source-verified** (live caller traced), **committed-artifact** (catalog/config truth), **historical** (prior reports only).
 
 ## Gate verdicts
 
-| Gate | Verdict | Document |
-|---|---|---|
-| 1. Triggerable and reachable | Fully functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 2. Immediate and stateful | Fully functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 3. Progressive and bounded | Fully functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 4. Propagating | Partially functional | [gate-04](gate-04-propagating.md) |
-| 5. Persistent | Fully functional | [gate-05](gate-05-persistent.md) |
-| 6. Observable and actionable | Partially functional | [gate-06](gate-06-observable-and-actionable.md) |
-| 7. Recoverable at real cost | Partially functional | [gate-07](gate-07-recoverable-at-real-cost.md) |
-| 8. Valued and refused correctly | Partially functional | [gate-08](gate-08-valued-and-refused-correctly.md) |
-| 9. Settled and durable | Partially functional | [gate-09](gate-09-settled-and-durable.md) |
-| 10. Repeatable and economical | Partially functional | [gate-10](gate-10-repeatable-and-economical.md) |
+| Gate | Verdict |
+|---|---|
+| 1. Triggerable and reachable | Pass |
+| 2. Immediate and stateful | Pass |
+| 3. Progressive and bounded | Pass |
+| 4. Propagating | Partial (fire/spill gaps) |
+| 5. Persistent | Pass |
+| 6. Observable and actionable | Pass |
+| 7. Recoverable at real cost | Pass |
+| 8. Valued and refused correctly | Pass |
+| 9. Settled and durable | Pass |
+| 10. Repeatable and economical | Pass |
 
-## Supporting documents
+Prior findings resolved: 8 of 10 (F-01, F-02, F-03, F-04, F-05, F-06, F-07, F-10). Still open: 2 (fire FP-01, spill FP-02; F-08/F-09 folded into these as verified design limits).
 
-- [causal-chain-matrix.md](causal-chain-matrix.md) — 12 source-derived scenarios.
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked gaps with fixes and paired regressions.
-- [verification.md](verification.md) — verified symbols, year-boundary/replay assertions, and explicit non-probe statement.
+## Links
+
+- [Causal-chain matrix](causal-chain-matrix.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)

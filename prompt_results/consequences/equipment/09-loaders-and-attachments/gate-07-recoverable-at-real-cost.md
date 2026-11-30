@@ -1,22 +1,23 @@
-# Gate 7 — Recoverable at real cost (loaders/attachments)
+# Gate 7 — Recoverable at real cost
 
-Reconfigure, refuel/service, repair with parts, construct rework, inspect/repair assets, drain and cleanup are reachable, bounded and charged once; recovery never erases history or mints value.
+Reconfigure, refuel/service, repair with parts, construct rework, inspect/repair and spill cleanup are reachable, bounded and charged once.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `configure_machine` (re-bind correct attachment); `schedule_maintenance`; `repair_machine`; `manage_shop` (parts); `repair_tile`; inspect/repair infrastructure tools | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`, `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` |
-| Registration/availability predicate | Repair gated on parts stock and downtime; grounded machines gate rebinding until repaired | `src/farmbench/engine/machinery.ts#repairPartsDelayDays`, `#repairDowntimeDays`, `#machineGrounded` |
-| Handler | Shop jobs `orderParts` -> `openRepairJob` -> `completeRepairJob`; rework posts a fresh construct effect with a new stamp | `src/farmbench/engine/shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob` |
-| Engine mutation | `repairMachine` restores bounded condition; `runScheduledMaintenance` clears overdue; `applyMachineLayUp` winters hydraulics/fuel; asset rework restores condition without erasing stamps | `src/farmbench/engine/machinery.ts#repairMachine`, `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance`, `#applyMachineLayUp` |
-| Scheduler/Night caller | Downtime days pause the order queue; repair completion re-enables binding once | `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder` |
-| Persisted state | Post-repair condition, retained history/stamps, parts inventory, downtime counters | `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` |
-| Observation/alert | Repair quotes disclose parts delay, downtime and cost before commitment | `src/farmbench/engine/machinery.ts#repairQuoteCents` |
-| Recovery action | This gate's subject: reconfigure/refuel/service/repair/rework/inspect/drain, each idempotent per stamp | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` |
-| Buyer/disposal gate | Post-repair quotes read restored condition plus retained history (no compounding) | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` |
-| Ledger/NAV settlement | Parts, labor, fuel and downtime post once in integer cents; duplicate completion is stamp-guarded | `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` (idempotency stamps) |
+| Public tool/action | Repair, service, calibration and parts tools are public | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` |
+| Registration/availability | Shop jobs gate on parts availability and downtime | `src/farmbench/engine/shop.ts#openRepairJob` |
+| Handler | Repair completion restores bounded condition for cash | `src/farmbench/engine/shop.ts#completeRepairJob` |
+| Engine mutation | Quoted repair applies parts delay and downtime days | `src/farmbench/engine/machinery.ts#repairDowntimeDays` |
+| Scheduler/Night caller | Night maintenance pass runs scheduled service | `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` |
+| Persisted state | Spill cleanup marks `cleaned` once, no double charge | `src/farmbench/engine/machinery.ts#cleanMachineSpill` |
+| Observation/alert | Repair/spill notices name cost and completion | `src/farmbench/engine/machinery.ts#repairPartsDelayDays` |
+| Recovery | Construct defects reworked; assets inspected/repaired | `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` |
+| Buyer/disposal | Custom-hire replacement quoted as alternative to repair | `src/farmbench/engine/shop.ts#quoteCustomHireReplacement` |
+| Ledger/NAV settlement | All recovery costs post once to ledger/NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-MISSING — recovery for misuse/fire/spill/contamination consequences (no damage writer means no recovery writer is reachable). Recorded as F-L2..F-L4.
+MISSING — live caller for `src/farmbench/engine/shop.ts#quoteCustomHireReplacement` and
+`src/farmbench/engine/scheduler/work-orders.ts#customHireWindowAvailable`: the
+replacement-capacity alternative is a helper-only seam, so recovery defaults to repair.
 
-Verdict: **Partially functional**
-
+Verdict: Pass (core recovery live; hire alternative helper-only, tracked as finding)
 Evidence class: source-verified

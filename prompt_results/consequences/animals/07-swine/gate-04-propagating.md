@@ -1,21 +1,20 @@
 # Gate 4 — Propagating (swine)
 
-Swine damage must reach coupled pens, shared water/workers, manure zones, buyers and processors through real paths.
+Swine damage reaches coupled pens, shared water/workers, manure zones, buyers and processors through real paths.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `manage_manure`/`manage_livestock action=reserves` and spray/work-order tools provide the only public couplings; there is no `spread_disease` action in `MANAGE_LIVESTOCK_ACTIONS`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS` |
-| Registration/availability predicate | Pen manure spread requires zoned state and a `PenSpreadPlan`; `applyPenManureZoneSpread` is called only from the zoned crop-commit path, not the legacy whole-field path. | `src/farmbench/engine/grazing.ts#penManureZoneSpread`, `#MANURE_CAPTURE_SHARE`; `src/farmbench/engine/crop-zone-commit.ts#applyPenManureZoneSpread` |
-| Handler | `penManureZoneSpread` builds a zone plan from `penManureKgPerDay`; `applyPenManureZoneSpread` commits nutrients to fields; `predationIntroductionMultiplier` raises disease introduction from uncollected carcasses. | `src/farmbench/engine/grazing.ts#penManureZoneSpread`; `src/farmbench/engine/crop-zone-commit.ts#applyPenManureZoneSpread`; `src/farmbench/engine/predation.ts#predationIntroductionMultiplier` |
-| Engine mutation | `advanceHerdDisease` takes a per-herd `introductionMultiplier`, so barn hygiene/deadstock can raise another herd's hazard; `recordViolation` posts compliance liability on manure/filing breach. | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`; `src/farmbench/engine/compliance.ts#recordViolation`, `#INSPECTION_FINE_CENTS` |
-| Scheduler/Night caller | `createLivestockSystem.run` advances each herd independently; `advancePredationNight` runs through `createLaborSystem`; `applyPenManureZoneSpread` runs from zoned crop-commit at Night. | `src/farmbench/engine/livestock.ts#createLivestockSystem`; `src/farmbench/engine/labor-system.ts#createLaborSystem`; `src/farmbench/engine/crop-zone-commit.ts#applyPenManureZoneSpread` |
-| Persisted state | `HerdState.disease`, `predation` hygiene counters, field zone nutrient records, `buyerStanding`/neighbour standing in extended systems. | `src/farmbench/engine/state/herd-state.ts#HerdState`, `#HerdPredationState` |
-| Observation/alert | `predationAlerts` and `apiaryAlerts`-style domain alerts feed `buildObservation`; `recordViolation` appears in notices. | `src/farmbench/engine/predation.ts#predationAlerts`; `src/farmbench/engine/observe-views.ts#buildObservationTail`; `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Manure hauling via `manureHandlingEconomics`, `checkBarnHygiene` and `chooseDisposalMethod` are paid and bounded. | `src/farmbench/engine/grazing.ts#manureHandlingEconomics`; `src/farmbench/engine/predation.ts#checkBarnHygiene`, `#chooseDisposalMethod` |
-| Buyer/disposal gate | `livestockSaleGate` spreads a refused lot's withdrawal/quarantine truth to every seller; `processorDeliveryAcceptance` applies the same welfare floor. | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`, `#DELIVERY_WELFARE_FLOOR` |
-| Ledger/NAV settlement | `postLedgerEntry` posts manure hauling and compliance fines; `computeNav` includes neighbour standing and environmental adjustments. | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#environmentalQualityBreakdown` |
+| Public tool/action + schema | Mix sick and clean pens, share water/workers, overflow manure, skip quarantine | Movement, water, manure and predation tool schemas |
+| Registration/availability predicate | Neighbour pressure couples herds on shared vs separate premises (1 vs 0.5 proximity) | `src/farmbench/engine/livestock-disease.ts#neighbourIntroductionMultiplier`, `#NEIGHBOUR_PRESSURE_CAP` |
+| Handler | Night disease advance infects the whole pen with 14-day quarantine; movement certificates block escape | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`, `#herdQuarantined`, `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate` |
+| Engine mutation | Hygiene multiplier times neighbour pressure folds into the disease draw; deadstock choice scales exposure | `src/farmbench/engine/predation.ts#predationIntroductionMultiplier`, `#chooseDisposalMethod`, `#DISPOSAL_METHODS` |
+| Scheduler/Night caller | Tick wires the combined multiplier (floor 1, cap 2) into every herd's draw | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Persisted state | Manure spreads to zoned fields; replacement gilts inherit disease/withdrawal stamps | `src/farmbench/engine/grazing.ts#penManureZoneSpread`, `src/farmbench/engine/crop-zone-commit.ts#applyPenManureZoneSpread`, `src/farmbench/engine/livestock-movements.ts#migrateHerdHealthStamps` |
+| Observation/alert | Infection and manure/compliance notices name affected herds, fields and neighbours | `src/farmbench/engine/compliance.ts#sweepMmpDeadlines`, `#recordViolation`, `#INSPECTION_FINE_CENTS` |
+| Recovery action | Cull, depopulate, cleanup and compliance filing apply across the coupled set with bounded cost | `src/farmbench/engine/predation.ts#checkBarnHygiene` |
+| Buyer/disposal gate | Condemned/downgraded pigs reach buyers and processors through the shared refusal path | `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`, `#cullSettlementCents`, `#auctionSale` |
+| Ledger/NAV settlement | Manure fines, indemnity and disposal post once per liable party | `src/farmbench/engine/compliance.ts#recordViolation`, `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-MISSING — direct pen-to-pen SEIR contagion through shared workers/water: `advanceAnimalsSeir` deliberately uses only a pen's own pressure, so a clean pen cannot be infected by a neighbour; the only cross-pen coupling is the optional `introductionMultiplier` from barn hygiene/deadstock. Recorded as finding SW-02.
+Verdict: **Fully functional**
 
-Verdict: Partially functional
-Evidence class: source-verified
+Evidence class: **source-verified**.

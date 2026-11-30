@@ -10,6 +10,7 @@ Audit consequences of omitted, delayed, miscalibrated, contaminated, misconfigur
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for carryover and `realism_v1` for zone/grid-specific drift and buffers.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls/hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Every finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and positive/negative regressions.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -31,6 +32,7 @@ Both rows must explicitly cover label legality, efficacy, drift, REI/PHI, pollin
 - Calibration/configuration: `src/farmbench/engine/calibration.ts#calibrationOverdue`, `#UNCALIBRATED_SPRAY_OVERAPPLY_PCT`, `#sprayerOverapplyPct`, `#UNCALIBRATED_SPRAYER_FUEL_UPLIFT_PCT`, `#sprayerAppliedRateErrorPct`, `#calibrationFuelUpliftPct`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#calibrationKindsForMachine`; `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`; `src/farmbench/engine/machinery.ts#checkMachineConfigure`.
 - Wear/failure/repair: `src/farmbench/engine/machinery.ts#applyMachineWear`, `#breakdownHazard`, `#machineGrounded`, `#machineWorkRateFactor`, `#machineHoursUntilService`, `#machineServiceOverdue`, `#machineFuelBurnL`, `#fuelBurnAgainstReserve`, `#sprayerWaterFreezeRisk`, `#machineColdExposureLossPct`, `#repairMachine`, `#repairQuoteCents`, `#repairDowntimeDays`, `#machineSaleQuoteCents`, `#auctionSettlement`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`; `src/farmbench/engine/shop.ts#openRepairJob`, `#completeRepairJob`.
 - Compliance/settlement: `src/farmbench/engine/compliance.ts#recordViolation`; `src/farmbench/engine/waste-system.ts#chargeWasteDuty`, `#wasteInspectionOutcome`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
+- Resistance, drift-scope, fire and spill hardening: `src/farmbench/engine/application-constraints.ts#RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS`, `#resistanceStampAfterPass`, `#crossFieldResistanceUplift`; `src/farmbench/engine/infrastructure-assets.ts#OFF_FARM_SPREAD_SCOPE`; `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`, `#settleMachineSpills`; `src/farmbench/engine/machinery.ts#recordMachineSpill`, `#containMachineSpill`, `#cleanMachineSpill`, `#machineSpillCleanupQuoteCents`.
 
 ## 4. Numbered causal chain
 
@@ -83,8 +85,8 @@ For each gate record public tool/action and schema, registration/availability pr
 | Misuse | Apply wrong rate/product/stage, exceed annual rate, ignore wind/rain/buffer/REI/PHI, overlap or use expired stock. |
 | Wrong configuration | Wrong tractor/attachment, pressure/flow/nozzle setup, missing calibration, forged `sprayerMachineId` or stale guidance. |
 | Contamination | Unclean changeover, incompatible tank mix, dirty rinsate, cross-load residue and contaminated water/product. |
-| Fire | Trace fire to fuel, chemicals, equipment, structures, inventory and workers; report absent machine/chemical fire paths. |
-| Spill | Trace mixing/loading/boom/rinsate spill, containment, cleanup, reporting threshold, water/soil spread and liability. |
+| Fire | Verify the implemented fire path (`rollMachineFireIgnition` → `applyMachineFireDamage` → `settleMachineFireCleanup`): refusal/ignition gate, idempotent cleanup, cost posting and history preservation; do not assert absence. |
+| Spill | Verify the implemented spill seam (`recordMachineSpill` → `containMachineSpill`/`cleanMachineSpill` → `settleMachineSpills`): containment quote, cleanup cost, reporting threshold and water/soil spread with idempotency. |
 | Structural | Break boom, tank, hose, valve, mount or tyre; verify safe gating, condition loss and repair cost. |
 | Safety | Test applicator/WPS/CDL/equipment qualification, PPE, fatigue, REI entry override and repair exposure; verify incidents and availability. |
 
@@ -113,6 +115,7 @@ Prove or refute: miscalibration and overlap reduce efficacy while increasing cos
 | N6 | Leave sprayer wet through freeze | Freeze damage/lay-up consequence persists; protected comparison is better. |
 | N7 | Carry residue, resistance and spill liability across year rollover | No silent reset or weaker-outlet laundering. |
 | N8 | Repair, clean, resell or pledge after contamination | Sale/collateral reflects remaining history without NAV compounding. |
+| N9 | Repeat the same mode pass and spray near off-farm scope | `resistanceStampAfterPass` accrues, `crossFieldResistanceUplift` and `OFF_FARM_SPREAD_SCOPE` persist; spill containment posts once. |
 | P1 | Calibrate, clean and notify before a legal application | Better efficacy and lower drift/overapply for real paid upkeep. |
 | P2 | Legal rinsate disposal and prompt repair | Bounded paid recovery without duplicate fee or erased contamination history. |
 | P3 | Winterize and store correctly | Lower freeze/weather loss and valid next-season return. |

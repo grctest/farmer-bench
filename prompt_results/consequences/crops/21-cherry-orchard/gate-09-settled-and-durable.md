@@ -1,20 +1,19 @@
-# Gate 09 — Settled and durable (Cherry orchard (`cherry`))
+# Gate 09 — Settled and durable (cherry)
 
-Gate 9 passes only when care, harvest, sale, and removal ledger lines, lot removal, cash, and NAV post once and survive snapshots, replay, and year rollover.
+Care, harvest, sale, disposal, and removal ledger lines, lot removal, cash, and NAV post once and survive snapshots, replay, and year rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Care, harvest, sale, and removal each settle financially | src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries |
-| Registration/availability predicate | Idempotency guards block duplicate harvest and sale | src/farmbench/runner/dispatcher.ts#invokeTool |
-| Handler | Duplicate care, harvest, sale retry, and removal retry must not double-post | src/farmbench/engine/perennial-blocks.ts#harvestBlock; src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot; src/farmbench/engine/perennial-blocks.ts#removeBlock |
-| Engine mutation | Lot removal consumes integer quantity | src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity |
-| Scheduler/Night caller | Night finance ordering preserved across replay | src/farmbench/engine/ledger.ts#postLedgerEntry |
-| Persisted state | Ledger lines, lot removal, cash, receivables, liabilities, NAV | src/farmbench/engine/scoring.ts#computeNav |
-| Observation/alert | Post-settlement views reconcile care, lots, cash, and NAV | src/farmbench/engine/observe.ts#buildObservation |
-| Recovery action | No recovery path re-mints removed lots or salvage | src/farmbench/engine/perennial-blocks.ts#removeBlock |
-| Buyer/disposal gate | Single sale per lot; single salvage release per structure | src/farmbench/engine/perennial-blocks.ts#lienSaleGuard |
-| Ledger/NAV settlement | Lines survive snapshots, replay, and year rollover | src/farmbench/engine/scoring.ts#forcedLiquidationNav |
+| Public tool/action and schema | Duplicate care, harvest, sale retry, and removal retry all reject or no-op | `ALREADY_HARVESTED`, `DUPLICATE_LOT`, skipped/advisory collision guards |
+| Registration/availability predicate | Advisory `record_block_yield` never consumes the real harvest slot | `src/farmbench/engine/perennial-blocks.ts#recordBlockYield` same-kind collision rule |
+| Handler | Sale consumes the full lot quantity in one posting | `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` |
+| Engine mutation | Removal releases the structure and field record in one state transition | `src/farmbench/engine/perennial-blocks.ts#removeBlock` |
+| Scheduler/Night caller | No duplicate Night posting path for perennial lines found | Searched scheduler/Night paths |
+| Persisted state | Yield history, stamps, age base, and structure persist across the year boundary | `#recordBlockSkippedYear`, `#MAX_BLOCK_YIELD_HISTORY`, establishment year index |
+| Observation/alert | Post-settlement status reflects released structure and preserved history | `get_perennial_status` salvage and block fields |
+| Recovery action | Retry after success returns the rejection code with unchanged state | Tool-layer `{ state, code, data }` rejection returns |
+| Buyer/disposal gate | Lien and invalid-sale guards re-fire on retry; refusal is deterministic on grade | `#lienSaleGuard`, `INVALID_SALE`, `#FRUIT_QUALITY_REFUSAL_CODE` |
+| Ledger/NAV settlement | Cash always rebalances from the ledger; NAV aggregates the same structures bucket | `accountBalanceCents`, `src/farmbench/engine/scoring.ts#computeNav` |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: Fully functional
+Evidence class: source-verified; replay durability is source-derived (no runtime probe).

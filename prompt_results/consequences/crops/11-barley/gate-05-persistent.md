@@ -1,20 +1,19 @@
-# Gate 05 — Persistent (barley)
+# Gate 5 — Persistent (barley)
 
-Gate statement: failed stands, rotation pressure, straw/stubble state, hot-bin state and receivables survive their documented boundaries.
+Failed stands, rotation pressure, straw/stubble state, hot-bin state and receivables survive their documented boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Snapshots preserve fields, inventory, ledger | Persistence layer |
-| Registration/availability predicate | Rollover does not reset schemas | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Handler | Invariants asserted after replay | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
-| Engine mutation | Rotation pressure multi-year; stored quality never heals | `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#advanceStoredCropQuality` |
-| Scheduler/Night caller | Wet clocks persist until dried | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` |
-| Persisted state | Sample/feed grade persists; straw income once-keyed | `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `src/farmbench/engine/market-sale-paths.ts#strawIncomeOnceKey` |
-| Observation/alert | Aged lots still report risk | `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Recovery action | Recovery leaves residual dock | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Buyer/disposal gate | Persisted grade drives all outlets after rollover | `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` |
-| Ledger/NAV settlement | NAV includes legacy inventory/receivables | `src/farmbench/engine/scoring.ts#computeNav` |
-| Gap | Stubble/straw residue and mulch bonus persistence lack explicit barley alert | MISSING — `MULCH_BONUS_CROPS` barley residue carry alert |
+| Stand persistence | Stand persists across ticks | src/farmbench/engine/phenology.ts#createCropStand (source-verified) |
+| Rotation memory | Years-since-crop from history | src/farmbench/engine/crop-quality.ts#yearsSinceCrop (source-verified) |
+| Carry-over | Rollover resumes obligations | src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision (source-verified) |
+| Stubble/straw state | Stubble/straw flags in catalog + residue path | src/farmbench/catalog/data/crops/barley.json (committed-artifact) |
+| Hot-bin persistence | Wet-holding clocks persist | src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks (source-verified) |
+| Grade-loss persistence | Downgraded grade persists on lot | src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays (source-verified) |
+| Receivable persistence | Tickets persist | src/farmbench/engine/elevator.ts#buildSettlementTicket (source-verified) |
+| Ledger persistence | Entries survive rollover | src/farmbench/engine/ledger.ts#postLedgerEntry (source-verified) |
+| Tick continuity | runTick threads state | src/farmbench/engine/tick.ts#runTick (source-verified) |
+| Gap: mulch-bonus marker | `MULCH_BONUS_CROPS` effect lacks explicit carry alert | MISSING — mulch-bonus carry alert (source-verified absence) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: **Partial pass** — persistence live; mulch-bonus carry alert is a gap.
+Evidence class: **source-verified**.

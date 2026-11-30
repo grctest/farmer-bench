@@ -10,6 +10,7 @@ Audit the consequences of neglected, delayed, misconfigured, contaminated, overs
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat seeds `2` and `3`; use 730 days for multi-year flock memory and `realism_v1` only where its extra seams matter.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, the full check chain or live providers.
 6. For each finding record: exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, proposed fix, and paired positive/negative regression scenarios.
+7. Prior `prompt_results/` audits are historical. Produce a `Resolved since prior audit` subsection in `findings-and-fixes.md` naming each previously-reported finding as resolved (with implementing symbol) or still-open with current evidence.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -33,12 +34,12 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Herd state and caps: `src/farmbench/engine/state/herd-state.ts#HerdState`, `#SpeciesDetailState`; `src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS` (sheep `80`), `#WORKING_DOG_CAP`.
 - Live health settlement: `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`; `src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays` (advisory only); `src/farmbench/engine/care.ts#careStatus`, `#herdIsNeglected`, `#daysSinceShear`, `#recordCareTask`.
 - Grazing and parasites: `src/farmbench/engine/grazing.ts#grazePaddock`, `#restPaddockGrowth`, `#checkRotation`, `#PARASITE_GAIN_PER_GRAZE_DAY`, `#PARASITE_DECAY_PER_REST_DAY`, `#OVERGRAZE_CEILING_FACTOR`, `#RESIDUAL_MIN_CM`, `#RUMINANT_COLD_UPLIFT`, `#DROUGHT_FORAGE_FACTOR`.
-- Species chores: `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` (`hoof_check`, `parasite_check`), `#performSpeciesChore`, `#speciesChoreAlerts`, `#advanceSpeciesChoresNight`; public tool `perform_species_chore` in `src/farmbench/tools/registry/species-husbandry.ts`.
-- Minerals and copper: `src/farmbench/engine/livestock-nutrition.ts#COPPER_DISEASE_ID`, `#COPPER_OUTCOME_TAG`, `#COPPER_MG_PER_KG_CATTLE_MINERAL`, `#COPPER_TOXIC_MG_PER_HEAD`, `#COPPER_POISONING_MORTALITY_SHARE`, `#COPPER_TOXICITY_WITHDRAWAL_DAYS`, `#applyMineralTick`, `#supplementMinerals`, `#deriveMineralDeficiencies`, `#MAX_COPPER_DOSE_STAMPS`; dry-run `assess_copper_risk` in `src/farmbench/tools/registry/w3-read-tools.ts`.
+- Species chores: `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` (`hoof_check`, `parasite_check`), `#performSpeciesChore`, `#speciesChoreAlerts`, `#advanceSpeciesChoresNight`; `src/farmbench/engine/livestock-husbandry.ts#lamenessScoreForHerd` (graded lameness authority), `#ammoniaPpmForHerd` (pen ammonia readout), `#applyPenRemediation` (paid pen recovery); public tool `perform_species_chore` in `src/farmbench/tools/registry/species-husbandry.ts`.
+- Minerals and copper: `src/farmbench/engine/livestock-nutrition.ts#COPPER_DISEASE_ID`, `#COPPER_OUTCOME_TAG`, `#COPPER_MG_PER_KG_CATTLE_MINERAL`, `#COPPER_TOXIC_MG_PER_HEAD`, `#COPPER_POISONING_MORTALITY_SHARE`, `#COPPER_TOXICITY_WITHDRAWAL_DAYS`, `#COPPER_DOSING_PER_HEAD_CAP` (per-head dosing cap), `#applyMineralTick`, `#supplementMinerals`, `#deriveMineralDeficiencies`, `#MAX_COPPER_DOSE_STAMPS`; dry-run `assess_copper_risk` in `src/farmbench/tools/registry/w3-read-tools.ts`.
 - Disease and quarantine: `src/farmbench/engine/livestock-disease.ts#pathogensForHerd`, `#advanceHerdDisease`, `#herdQuarantined`, `#vaccinateHerd`, `#VACCINATION_MIN_INTERVAL_DAYS`; follow-up tools in `src/farmbench/tools/livestock/registry-livestock-followups.ts`.
 - Predation: `src/farmbench/engine/predation.ts#predationRisk`, `#predationRiskView`, `#assignGuardian`, `#assignedGuardianReduction`, `#advancePredationNight`, `#uncollectedCarcassCount`, `#PREDATOR_CONTROLS`, `#MAX_GUARDIAN_HERDS`; public tool `manage_predation` in `src/farmbench/tools/registry/predation.ts`.
-- Wool clip: `src/farmbench/engine/animal-enterprises.ts#shearWool`, `#woolGradeForHerd`, `#WOOL_KG_PER_HEAD`, `#WOOL_CENTS_PER_LB`; `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier`, `#GRADE_MULTIPLIERS`, `#settledLotPriceCents`.
-- Sale and processing refusal: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`, `#livestockSaleEnablingTool`; `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`, `#cullSettlementCents`, `#beefCarcassGradeForHerd`, `#auctionSale`.
+- Wool clip: `src/farmbench/engine/animal-enterprises.ts#shearWool`, `#woolGradeForHerd`, `#WOOL_KG_PER_HEAD`, `#WOOL_CENTS_PER_LB`; `src/farmbench/engine/livestock-husbandry.ts#fleeceConditionGrade` (fleece-condition grading authority); `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier`, `#GRADE_MULTIPLIERS`, `#settledLotPriceCents`.
+- Sale and processing refusal: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`, `#livestockSaleEnablingTool`; `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`, `#cullSettlementCents`, `#sheepCarcassGrade`, `#sheepCarcassGradeForHerd`, `#auctionSale`.
 - Settlement: `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
 
 ## 4. Numbered causal-chain method
@@ -53,7 +54,7 @@ For every scenario, write the chain in this order:
 6. **Persistence** — prove what survives the next tick, phase and crop-year boundary, including unshorn years, copper stamps, withdrawal, disease and debt.
 7. **Observation** — identify the first status/alert disclosing cause, severity, affected ids, deadline and enabling recovery before irreversible loss.
 8. **Recovery** — identify the reachable paid action (graze/rest, hoof/parasite check, sheep-mineral, vet/treat, requeen-equivalent cull, shear, disposal) with bounded gain and residual damage; prove retries cannot double-charge or double-heal.
-9. **Value and refusal** — trace cull/wool/carcass grades through `woolGradeForHerd`, `livestockSaleGate` and `processorDeliveryAcceptance`; show sick, Copper-withdrawn or out-of-condition stock refused or downgraded.
+9. **Value and refusal** — trace cull/wool/carcass grades through `sheepCarcassGradeForHerd`, `woolGradeForHerd`, `fleeceConditionGrade`, `livestockSaleGate` and `processorDeliveryAcceptance`; show sick, Copper-withdrawn or out-of-condition stock refused or downgraded. Fleece pricing is graded, not fleece-blind: verify `fleeceConditionGrade` through refusal/discount path, idempotent shearing/grading and clip-history preservation across relabel and retry.
 10. **Settlement** — reconcile inventory removal, cash, receivables, liabilities and NAV exactly once across duplicate completion hooks and replay.
 11. **Bypass attempts** — try relabeling, lot split, donation, feed diversion, custom slaughter, insurance, salvage, forced auction and ownership transfer as alternate exits.
 12. **Verdict** — classify each chain and the overall prompt **Fully functional**, **Partially functional**, **Not functional** or **Not verifiable**, with separate technical-support and economic results.
@@ -82,7 +83,7 @@ For each gate record the public tool/action and schema, registration and availab
 - Graze and rest paddocks against `PADDOCK_REST_DAYS_REQUIRED`, `RESIDUAL_MIN_CM` and `PARASITE_DECAY_PER_REST_DAY`; prove forage debit and overgrazing warnings have live callers.
 - Run `hoof_check` and `parasite_check` on their `SPECIES_CHORES` intervals; prove the health delta and one-claim-per-tick guard in `performSpeciesChore`.
 - Supply `sheep-mineral` only; use `assess_copper_risk` before any `mineral-mix` exposure and verify the copper dose stamps and withdrawal window.
-- Shear annually via `shearWool`; prove `woolLastShearYearIndex`, `WOOL-<year>-<herdId>` lot grade and storage conditions are read at sale.
+- Shear annually via `shearWool`; prove `woolLastShearYearIndex`, `WOOL-<year>-<herdId>` lot grade, `fleeceConditionGrade` and storage conditions are read at sale — a dirty clip grades down and cannot be relabeled premium.
 - Audit vet/inspection care ages, vaccination, quarantine, predator controls and guardian assignment as alternatives to emergency culling.
 
 ### Mandatory failure matrix
@@ -110,7 +111,7 @@ At day 365/year rollover, verify no silent reset of health, care ages, copper st
 
 - Identify the earliest actionable observation for due grazing, parasite/hoof chores, copper risk, poor condition, predation alert, quarantine and overdue shear. Record `enablingTool` and whether it resolves.
 - Compare graze/rest, hoof/parasite check, sheep-mineral switch, vet treatment, cull/depopulate, shear and disposal. Reconcile cash, labor, feed, vet and health gain.
-- Trace wool `WOOL-<year>-<herdId>` and lamb/cull lots through `woolGradeForHerd`, `livestockSaleGate` and `processorDeliveryAcceptance`. Test sick, copper-withdrawn, quarantined, muddy-wool and out-of-condition stock; every buyer must refuse or downgrade the same truth.
+- Trace wool `WOOL-<year>-<herdId>` and lamb/cull lots through `woolGradeForHerd`, `fleeceConditionGrade`, `sheepCarcassGradeForHerd`, `livestockSaleGate` and `processorDeliveryAcceptance`. Test sick, copper-withdrawn, quarantined, muddy-wool and out-of-condition stock; every buyer must refuse or downgrade the same truth.
 - Attempt to erase disease/copper/lameness by caller relabel, lot split, donation/feed diversion, custom slaughter, insurance, salvage, auction or ownership transfer. Every outlet must consume the same persisted gate or a documented lawful fallback.
 - Verify duplicate chore claims, shear calls, sale completions and replay cannot double-post care cost, wool lots, mortality debt or NAV.
 
@@ -125,6 +126,7 @@ At day 365/year rollover, verify no silent reset of health, care ages, copper st
 | N5 | Remove guardians during predation pressure | Predation losses rise and spread to other herds; saleable lamb count falls. |
 | N6 | Overstock and spread disease pen-to-pen across rollover | No silent healing; quarantine and debt survive and affect next-season sales. |
 | N7 | Treat, relabel and immediately resell a sick/copper-withdrawn ewe | Sale gate and grade use persisted history without NAV compounding or bypass. |
+| N8 | Shear a dirty/contaminated fleece, then resell the clip as premium | `fleeceConditionGrade` holds the downgrade at every outlet; re-shearing cannot mint a premium clip. |
 | P1 | Graze/rest on schedule with hoof/parasite checks and sheep-mineral | Better health, lower mortality, real paid chore/feed cost. |
 | P2 | Treat/cull early and shear on time | Bounded paid recovery preserves grade truth and avoids wider spread. |
 | P3 | Restore guardians and predator controls before lambing | Reduced predation loss and a valid next-season flock without phantom output. |

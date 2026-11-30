@@ -1,20 +1,21 @@
-# Gate 03 — progressive-and-bounded
+# Gate 3 — Progressive and bounded
 
-Progressive and bounded — elapsed time, repeated exposure or worsening conditions produce documented degradation with sane clamps, integer settlement and no instant arbitrary reset.
+Travel, wear, fuel, wet holding, penalties and debt worsen under explicit clamps with integer quantities and no instant reset.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Overloaded runs; delayed wet-grain hauls; repeated frost-road attempts | haul orders at/over limits |
-| Registration/availability predicate | Axle/spring-frost predicates worsen refusal probability; tyre calibration uplifts fuel | `src/farmbench/engine/calibrated-livestock.ts#springFrostRestrictionsActive`; `src/farmbench/engine/calibration.ts#tyreFuelUpliftPct` |
-| Handler | Travel/wear/fuel, wet-holding/spoilage and penalty handlers clamp with integer quantities | bounded handlers |
-| Engine mutation | Road burn vs reserve, wear hazard, fuel uplift, mycotoxin/wet-holding progression | `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve`; `#FUEL_TANK_RESERVE_L`; `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` |
-| Scheduler/Night caller | Night ticks compound delay penalties without arbitrary reset | Night compounding |
-| Persisted state | Wear, fuel, wet holding, penalties and receivables persist across ticks | tick-persistent state |
-| Observation/alert | Fuel-reserve, frost-road, wet-holding and delivery-deadline alerts | progressive alerts |
-| Recovery action | Thaw wait, split loads, dry/dispose bounded per lot | bounded recovery |
-| Buyer/disposal gate | Progressive quality loss maps to progressive discount | graded discount |
-| Ledger/NAV settlement | Integer-cent/km/bu settlement; no fractional compounding | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Public action/schema | haul/booking/maintenance tools registered; schemas validated | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` / haul order state |
+| Availability predicate | Serviceable truck + CDL/qualification gate before bind | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` / truck slot state |
+| Handler | Work-order handler routes haul/transport/binding | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` / order state |
+| Engine mutation | Load gate, distance basis, settlement effects | `src/farmbench/engine/crop-haul.ts#haulLoadGate` + `#recordedHaulDistanceKmBasis` / persisted order+lot |
+| Scheduler/Night caller | Capacity + fleet Night pass charge road km, fuel, wear, fire/spill | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` + `#roadHaulBurnL` / fleet state |
+| Persisted state | Truck condition/fuel, order, `L-<order.id>-ELEV` lot, elevator receipt | `src/farmbench/engine/elevator.ts#truckLoadsForBushels` / inventory lots |
+| Observation/alert | Payload/axle/CDL, breakdown, delivery, lot-quality notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Split load, repair, refuel, clean, rebook, second truck/hire | `src/farmbench/engine/machinery.ts#repairMachine` + `src/farmbench/engine/shop.ts#openRepairJob` / shop state |
+| Buyer/disposal gate | Elevator receipt + grade/quality gate; resale/collateral quote | `src/farmbench/engine/elevator.ts#assertLotSaleable` + `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` / sale state |
+| Ledger/NAV settlement | Fee, fuel, labor, receivables, NAV post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

@@ -1,23 +1,60 @@
-# Verification (`cherry`)
+# Verification (cherry)
 
-No runtime probe was authorized. No tests, lint, typecheck, `lat check`, full check chains, or providers were run. Runtime behaviour is not re-probed.
+## Runtime statement
 
-## Source checks
+No runtime behavior was re-probed. No tests, lint, typecheck, `lat check`, full
+checks, or live providers were run, and no dispatcher probe was authorized. All
+chains are source-derived; no claim here asserts a dispatcher path succeeds.
 
-Read the prompt file, the shared consequence contract, every non-test Markdown file directly under `lat.md`, root `README.md` and `CHANGELOG.md`, `src/farmbench/engine/perennial-blocks.ts`, `src/farmbench/tools/registry/perennial-blocks.ts`, `src/farmbench/catalog/schemas.ts`, `src/farmbench/engine/ledger.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/water-operations.ts`, and `src/farmbench/engine/crop-quality.ts`. Every cited `src/...#symbol` was verified by read or search before citation.
+## Source checks performed
 
-## Symbols verified
+Read the current prompt file, `prompts/consequences/README.md`, non-test
+`lat.md/*.md` docs (including `crops.md` orchard husbandry), root `README.md` and
+`CHANGELOG.md` context, `src/farmbench/engine/perennial-blocks.ts` in full,
+`src/farmbench/tools/registry/perennial-blocks.ts` in full, and the frost,
+pathogen, catalog, source-register, ledger, scoring, observe, and storage seams
+listed below. Every cited `src/...#symbol` was verified by read or search; no id
+or symbol is invented. `cherry` is a `PERENNIAL_PROFILES` id, absent from
+`CROP_IDS`. Prior reports were treated as historical leads only.
 
-`src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES`; `#PerennialCropId`; `#isPerennialCropId`; `#isTrainingSystem`; `#TRAINING_SYSTEMS`; `#TRAINING_SYSTEM_FACTORS`; `#establishBlock`; `#perennialBlockValueCents`; `#blockStructureId`; `#pruneBlock`; `#thinFruit`; `#applyBlockWork`; `#inWindow`; `#perennialBlockFactor`; `#perennialQualityFactorForField`; `#recordBlockYield`; `#harvestBlock`; `#sellPerennialFruitLot`; `#removeBlock`; `#lienSaleGuard`; `#perennialBlockView`; `#perennialBlockAlerts`; `#MAX_BLOCK_YIELD_HISTORY`; `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries`; `#perennialCapacityGate`; `#chargePerennialHours`; `#careWindowData`; `#PERENNIAL_OWNER_HOURS`; `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`; `src/farmbench/engine/scoring.ts#forcedLiquidationNav`; `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/finance/household-night.ts#structuresWearNight`; `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`; `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`; `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`.
+## Symbols verified live with callers
+
+Establishment and NAV: `establishBlock`, `perennialBlockValueCents`,
+`blockStructureId` (exported), `postLedgerEntry`, `computeNav`,
+`forcedLiquidationNav`. Care: `pruneBlock`, `thinFruit`, `applyBlockWork`,
+`inWindow`, `perennialBlockToolEntries`, `perennialCapacityGate`,
+`chargePerennialHours`, `careWindowData`, `PERENNIAL_OWNER_HOURS`. Yield:
+`perennialBlockFactor`, `perennialQualityFactorForField`, `recordBlockYield`,
+`recordBlockSkippedYear`, `harvestBlock`, `MAX_BLOCK_YIELD_HISTORY`.
+Sale/removal: `sellPerennialFruitLot`, `FRUIT_REFUSED_GRADES`,
+`FRUIT_QUALITY_REFUSAL_CODE`, `FRUIT_FLOWER_LOT_CODE`, `disposePerennialFruitLot`,
+`FRUIT_DISPOSAL_COST_CENTS`, `removeBlock`, `lienSaleGuard`,
+`consumeInventoryQuantity`. Observation: `perennialBlockView`,
+`perennialBlockAlerts`, `get_perennial_status`, `get_perennial_profiles`,
+`perennialPaybackAlerts`, `buildObservation`. Weather/pathogen tables:
+`FROST_CROP_HARDINESS_C` cherry entry, `FROST_HARDINESS_PROVISIONAL_CROP_IDS`
+cherry entry, `ROTATION_PATHOGEN_HOST_GROUPS` cherry entry.
 
 ## Year-boundary and replay assertions
 
-Care stamps, yield history of at most four records, block age, structure condition and resale, and unharvested status must survive the day 365 and day 730 boundaries with no silent reset. Duplicate care calls, duplicate harvest, sale retry, removal retry, and replay must not double-post ledger lines, lot removal, salvage, or NAV. Juvenile blocks remain non-bearing across the first boundary by design; no cherry sale exists inside a 365-day or a 730-day run by design; `get_perennial_status` must report `paybackBeyondHorizon` and `noMonetizationPath` rather than a fake harvest.
+Care stamps key on clock year index with no reset path found; history capped at 4
+with skipped/advisory exclusion; backfill marks ungapped bearing years as skipped
+rather than average; block age derives from establishment year; structure persists
+until removal at worn resale; duplicate care/harvest/sale/removal guards make
+retry and replay single-posting. Day 365/730 rollover resets none of stamps,
+history, age, condition, resale, or unharvested status in source.
 
-## Seed and ruleset identity
+## Run identity
 
-Seed 1, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days; seeds 2 and 3 repeat the identity; 730 days for multi-year bearing, biennial, and removal claims; `realism_v1` where weather seams matter.
+Seeds 1, 2, 3; ruleset `standard`; observability `full`; perturbation
+`baseline`; stance `pragmatist`; 365-day horizon (730 days for bearing and
+multi-year claims); `realism_v1` where weather seams matter. Zero runtime calls.
 
 ## Unverified items
 
-Frost injury curve for `cherry`; disease transmission between blocks; fruit cold-chain decay; buyer quality refusal and disposal at weak outlets; skipped-harvest penalty design; multi-year economic payback without a runtime probe.
+Nightly structure wear (cited from the `removeBlock` salvage comment; writer not
+traced). Harness execution of any multi-year run (no probe). Any frost injury
+writing to a cherry block (no caller exists). Any block-level disease coupling
+(no state exists). Any fruit cold-chain decay (no seam exists). Bearing-age-5
+monetization inside 730 days is disproven in source (`NOT_BEARING` gate), not
+merely unverified.

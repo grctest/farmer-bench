@@ -1,22 +1,19 @@
-# Gate 6 — Observable and actionable
+# Gate 6 — Observable and actionable (pumpkin)
 
-Window, frost, pollination-deficit, harvest-deadline and holding alerts for pumpkin must disclose cause, severity, field/lot ids, deadline and enabling tool before loss.
+Window, frost, pollination, holding and harvest alerts disclose cause, severity, field/lot ids, deadline and enabling tool before loss.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Status and alert tools expose planting, stand, holding and market state | `tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Alerts read persisted seams; no alert fires on caller-supplied claims | `engine/observe-alerts.ts#postharvestAlerts` |
-| Handler | Deadline and frost notices carry the resolving work-order or storage action | `tools/work-order-planning.ts#plantingWindowDeadlines` |
-| Engine mutation | Holding outcomes feed the alert text with loss share and grade consequence | `engine/crop-quality.ts#produceHoldingLoss` |
-| Scheduler/Night caller | Night notices (shrink, heating-equivalent, shelf-life) post before value is gone | `engine/market-system.ts`, `engine/tick.ts#runTick` |
-| Persisted state | Field/lot ids in every alert resolve to readable state | `engine/observe.ts#buildObservation` |
-| Observation/alert | Planting deadline, soil-temperature, frost, pollination, hand-pick window and holding alerts | `engine/observe-alerts.ts`, `tools/work-order-planning.ts#plantingWindowDeadlines` |
-| Recovery action | Each alert's `enablingTool` resolves to a registered tool (`plant_field`, `hold_produce`, hive booking) | `tools/registry.ts#TOOL_REGISTRY` |
-| Buyer/disposal gate | Contract and document-missing notices disclose the refusal before delivery | `engine/market-sale-paths.ts#contractSaleRefusal` |
-| Ledger/NAV settlement | NAV breakdown shows the cost of acting vs the cost of waiting | `engine/scoring.ts#computeNav` |
+| Observation builder | Central observation assembles status/alerts | src/farmbench/engine/observe.ts#buildObservation (source-verified) |
+| Alert rules | Alert module computes frost/shatter/heat alerts | src/farmbench/engine/observe-alerts.ts (source-verified) |
+| Frost alert | Frost-injury estimate surfaces pre-harvest | src/farmbench/engine/observe-alerts.ts (source-verified, calls `pumpkinFrostInjuryPct`) |
+| Planting-deadline alert | Calibrated windows feed deadline alerts | src/farmbench/engine/timing-curves.ts#CALIBRATED_PLANTING_WINDOWS (source-verified) |
+| Holding alert | Root/produce holding status helpers | src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus (source-verified) |
+| Moisture/holding clock | Wet-holding clocks observable | src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks (source-verified) |
+| Enabling-tool naming | Alerts name enabling tools | src/farmbench/engine/observe-alerts.ts (source-verified) |
+| Traceability | Lot traceability observable | src/farmbench/engine/food-safety.ts#traceabilityComplete (source-verified) |
+| Contract mode visibility | Contract vs fallback mode observable | src/farmbench/engine/timing-curves.ts#contractSettlementMode (source-verified) |
+| Gap: handling/spray warning | No pumpkin bruise/spray early warning found | MISSING — handling/spray early warning (source-verified absence) |
 
-Coverage is broad but uneven: window, frost, pollination and holding alerts carry ids, deadlines and enabling tools, and postharvest shelf-life alerts are keyed to the graded-lot seam.
-
-**MISSING — no bruise/bloom-drift early warning:** rough-handling risk and bloom-time spray drift onto hives have no pre-loss alert with a threshold and deadline for pumpkin; the spray seam is advisory-only (`bees.ts#bloomSprayHiveRisk`) with no pumpkin-facing warning. F-PK-02.
-
-Verdict: Partially functional. Evidence class: source-verified.
+Verdict: **Partial pass** — frost/window/holding alerts live; handling/spray warning is a gap.
+Evidence class: **source-verified**.

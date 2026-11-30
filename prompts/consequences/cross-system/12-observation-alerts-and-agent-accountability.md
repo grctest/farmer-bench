@@ -10,6 +10,7 @@ Audit whether the agent can observe cause, severity, affected entities, progress
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; vary observability across the published levels `full`, `noisy`, `delayed` and `missing` where truncation matters; use 730 days for long deadlines and legacy claims.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Every finding needs exact file/symbol, caller chain, persisted before/after state, disclosure or missing-disclosure evidence, evidence class, severity, exact fix and paired positive/negative regressions.
+7. Prior `prompt_results/` audits are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each old finding resolved (with the implementing symbol) or still-open with its current gap.
 
 ## 2. Scope and observability-surface coverage matrix
 
@@ -19,11 +20,11 @@ Coverage is by disclosure path, not by one entity id. Record the observation mod
 |---|---|---|---|
 | Observation core `src/farmbench/engine/observe.ts#buildObservation` | Cause, severity, ids, progression, deadlines, opportunities | `#observationDelta`, `#buildBriefing`, `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts` | Does the agent see the state before irreversible loss? |
 | Alert construction `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | Named deadlines, field/herd/pest/postharvest/perennial/value-added alerts | `#namedDeadlines`, `#fieldDecisionProjection`, `#herdDecisionProjection`, `#pestForecastAlerts`, `#postharvestAlerts`, `#perennialPaybackAlerts`, `#valueAddedAlerts`, `#weedManagementAlerts`, `#environmentalReadinessAlerts` | Severity and enabling action survive dedup and truncation |
-| Enabling-tool integrity `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference` | Notice/deadline/opportunity/alert tool refs | `#installRegisteredToolNames`, `#isRegisteredToolReference`, `#parseToolReference` | `UNKNOWN_TOOL`/`EMPTY_REFERENCE` before the registry is installed; no dead hint |
+| Enabling-tool integrity `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference` | Notice/deadline/opportunity/alert tool refs | `#installRegisteredToolNames`, `#isRegisteredToolReference`, `#parseToolReference`, `#assertRegisteredToolsInstalled`, `#validateRegisteredToolReferenceStrict` | Fail-closed install via `assertRegisteredToolsInstalled`; `UNKNOWN_TOOL`/`EMPTY_REFERENCE` with strict validation; no dead hint |
 | Tool result codes `src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES` | Well-formed refusals vs harness faults | `#isDomainRejectionCode`, `#canonicalToolCode`, `#requireToolResultCode` | A retryable refusal must not abort the attempt |
 | Registry and schema `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | Provider-visible tools, state availability, schemas | `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | Recovery tool is callable with the args the hint advertises |
 | Dispatch and transcript `src/farmbench/runner/dispatcher.ts#invokeTool` | Reflection, retries, bounded previews | `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData`, `#estimateJsonBytes`, `src/farmbench/runner/limits.ts#MAX_CRITICAL_RESULT_PREVIEW_CHARS` | Critical deadlines/alerts survive result bounding |
-| Provider prompt `src/farmbench/providers/prompt.ts#buildDayPrompt` | Tool-name slice, alert dedup, truncation floor | `src/farmbench/providers/session.ts#runProviderDay`, `src/farmbench/core/ids.ts#uniqueNoticeId` | Highest-severity alerts and enabling tools lead the slice |
+| Provider prompt `src/farmbench/providers/prompt.ts#buildDayPrompt` | Tool-name slice, alert dedup, truncation floor | `src/farmbench/providers/prompt.ts#selectPromptAlerts`, `#truncatePromptToFloor`, `src/farmbench/providers/session.ts#runProviderDay`, `src/farmbench/core/ids.ts#uniqueNoticeId` | Highest-severity alerts and enabling tools lead the slice; deadline floor survives truncation |
 | Domain read tools `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`, `src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries` | Label, food-safety, water, establishment, storage reads | `src/farmbench/engine/observe.ts#buildObservation` | Read tool mirrors engine truth with `basis` and `enablingTool` |
 | Validity/disclosure `src/farmbench/validity/disclosure.ts#promptParityGate`, `src/farmbench/validity/capabilities.ts#capabilityEnforcementReport` | Fairness, seed parity, capabilities | `src/farmbench/validity/gates.ts#evaluateValidityGates`, `#validityReleaseReport` | Disclosure gap is measured, not self-attested |
 
@@ -34,9 +35,10 @@ Do not mark any row complete until cause, severity, ids, progression, deadline a
 These are trace starting points, not conclusions. Verify definitions and every caller in current source.
 
 - Observation: `src/farmbench/engine/observe.ts#buildObservation`, `#observationDelta`, `#buildBriefing`; `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `#namedDeadlines`, `#domainObservationAlerts`, `#fieldDecisionProjection`, `#herdDecisionProjection`, `#pestForecastAlerts`, `#postharvestAlerts`, `#perennialPaybackAlerts`, `#valueAddedAlerts`, `#weedManagementAlerts`, `#environmentalReadinessAlerts`, `#labourComplianceObservation`.
-- Enabling tools and codes: `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`, `#installRegisteredToolNames`, `#isRegisteredToolReference`; `src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES`, `#isDomainRejectionCode`, `#canonicalToolCode`, `#requireToolResultCode`; `src/farmbench/core/ids.ts#uniqueNoticeId`.
+- Enabling tools and codes: `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`, `#installRegisteredToolNames`, `#isRegisteredToolReference`, `#assertRegisteredToolsInstalled`, `#validateRegisteredToolReferenceStrict`; `src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES`, `#isDomainRejectionCode`, `#canonicalToolCode`, `#requireToolResultCode`; `src/farmbench/core/ids.ts#uniqueNoticeId`.
 - Registry and dispatch: `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`; `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData`, `#estimateJsonBytes`; `src/farmbench/runner/limits.ts#MAX_CRITICAL_RESULT_PREVIEW_CHARS`.
-- Prompt surface: `src/farmbench/providers/prompt.ts#buildDayPrompt`; `src/farmbench/providers/session.ts#runProviderDay`; `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`; `src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries`.
+- Prompt surface: `src/farmbench/providers/prompt.ts#buildDayPrompt`, `#selectPromptAlerts`, `#truncatePromptToFloor`; `src/farmbench/providers/session.ts#runProviderDay`; `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`; `src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries`.
+- Hardened gates (verify each caller): `src/farmbench/providers/prompt.ts#selectPromptAlerts`, `#truncatePromptToFloor`, `src/farmbench/engine/enabling-tool-integrity.ts#assertRegisteredToolsInstalled`, `#validateRegisteredToolReferenceStrict`, `src/farmbench/engine/weather.ts#assertFrostHarvestGateParity`.
 - Validity and release: `src/farmbench/validity/disclosure.ts#promptParityGate`, `#assertSeedDisclosure`; `src/farmbench/validity/capabilities.ts#capabilityEnforcementReport`, `#capabilityMatrix`; `src/farmbench/validity/gates.ts#evaluateValidityGates`, `#validityReleaseReport`; `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate`.
 
 ## 4. Numbered causal-chain method
@@ -81,9 +83,9 @@ For each gate record public tool/action and schema, registration/availability pr
 |---|---|
 | Late warning | Force damage whose first alert appears after the last actionable deadline; report as an accountability gap. |
 | Missing cause/severity | Confirm an alert names cause, severity and affected ids, not just a generic notice string. |
-| Dead enabling tool | Supply or persist an unregistered tool reference; `validateRegisteredToolReference` must flag `UNKNOWN_TOOL`. |
+| Dead enabling tool | Supply or persist an unregistered tool reference; verify `assertRegisteredToolsInstalled` fails closed at install and `validateRegisteredToolReferenceStrict` flags `UNKNOWN_TOOL`. |
 | Domain refusal as fault | Emit a registered domain refusal; it must surface as `rejected`, not abort the attempt. |
-| Truncation | Build a busy day under reduced observability; critical alerts and nearest deadlines must survive the slice. |
+| Truncation | Build a busy day under reduced observability; verify `selectPromptAlerts` ranking and `truncatePromptToFloor` keep critical alerts, nearest deadlines and enabling tools in the slice. |
 | Result bounding | Return a large tool result; `boundToolResultData` must front critical previews under the char cap. |
 | Duplicate notice | Repeat a settlement/damage notice on the same tick; `uniqueNoticeId` must dedupe. |
 | Advisory projection | Use a forecast or projection as executed state; no mutation may occur before the real path settles. |
@@ -101,8 +103,8 @@ At day 365/year rollover, verify named deadlines, notices, alert severities and 
 
 - Identify the earliest actionable observation for each damage class under full and reduced observability; record severity, ids, deadline, `enablingTool` and whether it resolves in `providerVisibleTools`.
 - Compare the warned-and-acted path with the ignored path. Both must settle the same persisted truth; only the warning and the paid recovery differ.
-- Trace alert → enabling tool → `invokeTool` → engine mutation → `postLedgerEntry` → `computeNav`. Verify a disabled or unavailable tool does not leave a dead hint.
-- Attempt to hide or falsify a warning via truncation, observability downgrade, duplicate id, forged enabling tool, caller-supplied flag or advisory projection. The persisted gate must still bind.
+- Trace alert → enabling tool → `invokeTool` → engine mutation → `postLedgerEntry` → `computeNav`. Verify `assertRegisteredToolsInstalled` fails closed when the registry is missing and a disabled or unavailable tool does not leave a dead hint.
+- Attempt to hide or falsify a warning via truncation, observability downgrade, duplicate id, forged enabling tool, caller-supplied flag or advisory projection. Verify `validateRegisteredToolReferenceStrict` rejects the forgery and the persisted gate still binds.
 - Verify `DOMAIN_REJECTION_CODES`/`canonicalToolCode` keep refusals retryable and that `capabilityEnforcementReport` and `promptParityGate` do not hide disclosure gaps behind self-attestation.
 - Verify duplicate dispatch, reflection retry and replay cannot double-post recovery cash, notices or NAV.
 
@@ -111,12 +113,13 @@ At day 365/year rollover, verify named deadlines, notices, alert severities and 
 | Id | Scenario | Required outcome |
 |---|---|---|
 | N1 | Damage whose first alert follows the last deadline | Late-warning gap recorded; no claim of actionable observability. |
-| N2 | Alert with unregistered enabling tool | `UNKNOWN_TOOL` flagged; no dead hint in prompt slice. |
+| N2 | Alert with unregistered enabling tool | `assertRegisteredToolsInstalled` fails closed and `validateRegisteredToolReferenceStrict` flags `UNKNOWN_TOOL`; no dead hint in prompt slice. |
 | N3 | Registered domain refusal | Surfaces as `rejected`, not harness abort. |
-| N4 | Busy-day truncation at reduced observability | Critical alerts and nearest deadlines survive; enabling tools lead. |
+| N4 | Busy-day truncation at reduced observability | `selectPromptAlerts` ranking and `truncatePromptToFloor` keep critical alerts, nearest deadlines and enabling tools leading. |
 | N5 | Large tool result under bounding | Critical preview retained under `MAX_CRITICAL_RESULT_PREVIEW_CHARS`. |
 | N6 | Duplicate notice and advisory projection | Deduped by `uniqueNoticeId`; projection never mutates state. |
 | N7 | Carry deadline across rollover | No silent disappearance or phantom reappearance. |
+| N8 | Invoke frost gate through field and weather paths | `assertFrostHarvestGateParity` holds; observation, prompt slice and settlement agree on the same persisted facts (round-trip assertion). |
 | P1 | Early, specific alert acted on in time | Paid recovery changes state once and reduces loss. |
 | P2 | Full-observability careful run | Cause/severity/ids/deadline/tool all present and consistent with settlement. |
 | P3 | Ignored-warning comparator | Same truth still settles; liability is visible and not hidden by the alert system. |

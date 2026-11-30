@@ -1,76 +1,32 @@
-# Verification — tractors and drawbar implements
+# Verification — tractors and drawbar implements (source-only)
 
-No runtime behavior was re-probed. No tests, lint, typecheck, `lat check`, full checks,
-live providers, or fixed-seed public-dispatcher probes were executed; no calls were
-made and no hashes exist. Every claim below is source-derived.
+## Explicit non-runtime statement
+
+Runtime was NOT re-probed. No fixed-seed public-dispatcher probe was authorized or run. No tests, lint, typecheck, `lat check`, full check chain or live providers were executed. No hashes or call transcripts exist because no calls were made. Every claim below is source-derived or explicitly labeled historical.
 
 ## Source checks performed
 
-- Catalog: read `src/farmbench/catalog/data/equipment.json` machine rows for the six
-  assets (ids, kinds, mounts, power/required power, widths 3.7/4.6/3.0 m, speeds,
-  capabilities `transport_machine`/`till`, tanks 70/250/500 L, burn 7/14/26 L/h, tiers
-  T1/T2/T3, lead times 0/7/21 d, prices/used prices) and the starting fleet (opening
-  `machineId == equipmentId`; purchased units get generated ids).
-- Engine: `machinery.ts` (service intervals, grounding, wear, hazard/roll, repair
-  quotes/delays/gains/NAV-netting, sale/auction, fuel reserve/burn, cold start/exposure,
-  configure checks, factory options, weight uplift); `machinery-system.ts`
-  (tick application, reserve/cold/breakdown alerts, `completeReadyRepairs`,
-  `applyCalibrationConsequences`); `calibration.ts` (kinds `tyres` +
-  `cultivator_depth`, 8%/3% uplifts, bounded stack, never-calibrated = overdue);
-  `tillage-policy.ts` + `soil-grading.ts` (compaction/residue/seedbed settlement);
-  `crop-operations.ts` (`machinePhysicsForOrder`, `applyFieldOperationCompletion`);
-  `shop.ts` (parts/jobs/completion); `lender.ts` + `scoring.ts` + `ledger.ts`.
-- Tools/registry: `machinery-configure.ts#configureMachineToolEntry`,
-  `machinery-logistics.ts#calibrateToolEntry` + `#calibrationKindsForMachine`,
-  `machinery-repair.ts#repairToolEntries`, `machinery.ts#machineryToolEntries`,
-  scheduler `WORK_ORDER_OPERATIONS` (`till`, `plant`, `transport_machine` among them),
-  `createSchedulerSystem`, `operatorQualifiedForOperation`, `autoResumeDecision`.
+- Read the current prompt file and `prompts/consequences/README.md` for method, gates and deliverables.
+- Read non-test `lat.md/*.md` implementation-map docs (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`) plus root `README.md` and `CHANGELOG.md` for current-state orientation.
+- Read current catalog `src/farmbench/catalog/data/equipment.json` (machines list; six ids confirmed) and `src/farmbench/catalog/equipment.ts` (`EQUIPMENT_OPERATIONS`, `MachineSchema`, `parseEquipmentCatalog`); opening state via `src/farmbench/engine/scenario.ts#buildStartingState`.
+- Verified every cited `src/...#symbol` with content search plus surrounding reads in this pass; absent/helper-only seams are reported as gaps (F-T5, F-T6), never as runtime successes.
 
-## Symbols verified (definition + caller read)
+## Symbols verified with live callers
 
-`EQUIPMENT_OPERATIONS`, `MachineSchema`, `parseEquipmentCatalog`,
-`MACHINE_SERVICE_INTERVAL_HOURS`, `MACHINE_SERVICE_DISTANCE_KM`,
-`machineHoursUntilService`, `machineServiceOverdue`, `GROUNDED_CONDITION`,
-`machineGrounded`, `machineWorkRateFactor`, `applyMachineWear`, `breakdownHazard`,
-`rollBreakdown`, `machineryNeglectUpliftPct`, `repairMachine`, `repairQuoteCents`,
-`dealerRepairQuoteCents`, `repairPartsDelayDays`, `repairDowntimeDays`,
-`repairValueGainCents`, `repairNetNavCents`, `machineSaleQuoteCents`,
-`auctionSettlement`, `machineFuelBurnL`, `fuelBurnAgainstReserve`,
-`FUEL_TANK_RESERVE_L`, `coldStartFailureRisk`, `machineColdExposureLossPct`,
-`checkMachineConfigure`, `MACHINE_FACTORY_OPTIONS`, `machineWeightFuelUpliftPct`,
-`CALIBRATION_KINDS`, `calibrationOverdue`, `cultivatorDepthFuelUpliftPct`,
-`tyreFuelUpliftPct`, `calibrationFuelUpliftPct`, `compactionUplift`,
-`tillagePolicyFor`, `tillagePolicySettlement`, `TILL_SETTINGS_DEFAULTS`,
-`WORK_ORDER_OPERATIONS`, `createSchedulerSystem`, `operatorQualifiedForOperation`,
-`autoResumeDecision`, `orderParts`, `openRepairJob`, `completeRepairJob`,
-`maintenanceDue`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`,
-`scoreFarmRun`, `configureMachineToolEntry`, `calibrateToolEntry`,
-`calibrationKindsForMachine`, `repairToolEntries`, `IMPLEMENT_INCOMPATIBLE`.
+`configureMachineToolEntry`, `checkMachineConfigure`, `resolveFactoryOptions`, `factoryOptionCapabilityMismatch`, `factoryOptionsAdjustments`, `machineWeightFuelUpliftPct`, `machinePhysicsForOrder`, `applyFieldOperationCompletion`, `TILL_SETTINGS_DEFAULTS`, `tillagePolicyFor`, `tillagePolicySettlement`, `compactionUplift`, `applyMachineWear`, `rollBreakdown`, `breakdownHazard`, `machineGrounded`, `machineWorkRateFactor`, `machineHoursUntilService`, `machineServiceOverdue`, `MACHINE_SERVICE_INTERVAL_HOURS`, `MACHINE_SERVICE_DISTANCE_KM`, `machineryNeglectUpliftPct`, `machineFuelBurnL`, `fuelBurnAgainstReserve`, `FUEL_TANK_RESERVE_L`, `coldStartFailureRisk`, `machineColdExposureLossPct`, `CALIBRATION_KINDS`, `calibrationOverdue`, `tyreFuelUpliftPct`, `cultivatorDepthFuelUpliftPct`, `calibrationFuelUpliftPct`, `calibrateToolEntry`, `implementFoulingPct`, `IMPLEMENT_FOULING_REFUSAL_PCT`, `cleanImplementToolEntry`, `repairMachine`, `repairQuoteCents`, `dealerRepairQuoteCents`, `repairPartsDelayDays`, `repairDowntimeDays`, `repairValueGainCents`, `repairNetNavCents`, `machineSaleQuoteCents`, `auctionSettlement`, `orderParts`, `openRepairJob`, `completeRepairJob`, `maintenanceDue`, `IMPLEMENT_INCOMPATIBLE`, `constructAttachmentGate`, `advanceWorkOrder`, `completeWorkOrder`, `WORK_ORDER_OPERATIONS`, `createSchedulerSystem`, `operatorQualifiedForOperation`, `autoResumeDecision`, `createMachinerySystem`, `MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY`, `rollMachineFireIgnition` (local Night), `settleMachineFireLoss` (local Night), `settleMachineSpills` (local Night), `applyMachineFireDamage`, `recordMachineSpill`, `containMachineSpill`, `cleanMachineSpill`, `machineSpillCleanupQuoteCents`, `machineSpillSpreadShare`, `fuelQualityUpliftPct`, `stampMachineFuelQuality`, `machineFireRecoveryQuoteCents`, `settleMachineFireCleanup`, `MACHINE_FIRE_CLEANUP_COST_CENTS`, `quoteCustomHireReplacement`, `customHireWindowAvailable`, `RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS`, `resistanceStampAfterPass`, `crossFieldResistanceUplift`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `assessWorkWindow`.
 
-## Design docs consulted
+## Year-boundary and replay assertions (source-derived)
 
-Non-test `lat.md/*.md` files plus root `README.md` and `CHANGELOG.md` as the
-implementation map. No status taken from `plans/`, `deferred/` or prior audits.
-
-## Year-boundary and replay assertions (source-derived, not executed)
-
-- Day 365/730: condition, hours, odometer, calibration ordinals, service debt,
-  compaction (incl. deep), residue, seedbed stamps, fuel state and missed-window
-  liabilities persist; lay-up is year-scoped without phantom slots.
-- Retry/replay: duplicate scheduler completion, reflection retry, shop completion and
-  replay hit idempotency guards; repair/sale/fuel/soil post once.
-- 730-day horizon required for multi-season compaction and debt-carry claims; no
-  dispatcher probe was run to exercise them.
+- No reset path for condition, hours, odometer, calibration ordinals, service debt, repair debt, fuel grade, compaction, residue, seedbed or contamination was found in the Night/year settlement path; lay-up is year-scoped by `layUpYearIndex` and does not create a phantom next-season slot.
+- Fire cleanup, spill settlement, shop completion, work-order completion and ledger posting are each single-posting transitions; duplicate completion/replay cannot double-charge or double-heal on the traced paths.
+- These are structural readings, not execution proofs; a replay harness run would be required to promote them to runtime claims.
 
 ## Run identity
 
-Seeds 1/2/3, ruleset `standard`, full observability, herd detail, baseline
-perturbation, standard difficulty, pragmatist stance, 365-day horizon (730 for
-year-boundary; `realism_v1` where weather seams matter). Opening fleet as in README.
+Seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`; 365-day horizon (730-day for year-boundary assertions). No probe authorized; no measurements taken.
 
 ## Unverified items
 
-- Any runtime dispatcher success path (explicitly not probed).
-- Cleaning, fire, spill and fuel-contamination mechanics: absent among traced anchors;
-  recorded as gaps rather than verified behavior.
-- Exact Night tick ordering constants beyond the verified thresholds cited above.
+- Exact Night fire ignition cadence effects and spill creation triggers (system-driven; no dedicated public trigger tool traced).
+- End-to-end second-season dollar economics (requires a probed run; reported as Not verifiable).
+- F-T6 part-specific structural pricing and F-T5 quote-time uplift surfacing (open findings, not claimed).

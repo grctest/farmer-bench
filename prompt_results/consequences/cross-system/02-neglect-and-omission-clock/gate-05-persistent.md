@@ -1,19 +1,18 @@
-# Gate 5 — Persistent
+# Gate 05 — Persistent
 
 Ages, overdue stamps, wear hours, missed sessions, debt, and grade survive their documented boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | No tool silently clears accumulated clocks | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Rollover does not re-gate stamps | `src/farmbench/engine/tick.ts#runTick` |
-| Handler | Phase close preserves care and service records | `src/farmbench/engine/facade.ts#endPhase` |
-| Engine mutation | Auto-resume cancels past cap instead of erasing debt | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` |
-| Scheduler/Night caller | Service debt survives repair; hours not rewound | `src/farmbench/engine/machinery.ts#machineHoursUntilService` |
-| Persisted state | Care ages, missed sessions, wear, liability stamps retained | `src/farmbench/engine/state/herd-state.ts#HerdState` |
-| Observation/alert | Deadlines stay visible until resolved or irreversibly passed | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` |
-| Recovery action | Repair costs once; odometer and history remain | `src/farmbench/engine/machinery-system.ts#applyMachineWear` |
-| Buyer/disposal gate | Damaged grade and withdrawal hold into next year | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
-| Ledger/NAV settlement | Snapshots and digests preserve the debt | `src/farmbench/persistence/run-store.ts#writeSnapshotImpl`, `#parseSnapshotRow` |
+| Public action | Phase close preserves all stamps | `src/farmbench/engine/facade.ts#endPhase` |
+| Schema | Snapshot read restores persisted clocks | `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow` |
+| Registration | Canonical order pins Night sequencing | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` |
+| Handler | Tick runner applies fixed order | `src/farmbench/engine/tick.ts#runTick` |
+| Engine mutation | Cancel parity recorded per order | `src/farmbench/engine/scheduler/carry-over.ts#cancelParityKindForOrder` |
+| Scheduler caller | Pause past cap cancels, never completes | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` |
+| Persisted state | Machine hold days published | `src/farmbench/engine/scheduler/carry-over.ts#MACHINE_HOLD_DAYS` |
+| Observation | Notices carry their own year index | `src/farmbench/engine/state/record-state.ts#NoticeState` |
+| Buyer gate | Hold-until-tick survives rollover | `src/farmbench/engine/food-safety.ts#lotHoldActive` |
+| Settlement | NAV reads persisted truth across years | `src/farmbench/engine/scoring.ts#computeNav` |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

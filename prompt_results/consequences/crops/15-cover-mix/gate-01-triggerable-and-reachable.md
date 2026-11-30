@@ -1,21 +1,20 @@
-# Gate 1 — Triggerable and reachable (cover mix)
+# Gate 01 — Triggerable and reachable
 
-Every cover-mix omission and failure is reachable through a public interseeding, termination, grazing or residue order, or a Night pass; no chain relies on a profile string alone.
+Public interseeding, termination, grazing and residue paths reach late seeding, no/late termination, premature grazing, residue removal and attempted sale.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `TOOL_REGISTRY` exposes interseed, terminate, graze and field-work verbs; schemas published via `exportToolSchemas`. Orders accept `cover_mix` through `CROP_IDS`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/catalog/schemas.ts#CROP_IDS` |
-| Registration/availability predicate | `availableToolsForState` filters by phase/domain; `COVER_TERMINATION_CROP_IDS` (`cover_mix`, `alfalfa`) gates the terminate verb to real stands. | `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry-work-orders.ts#COVER_TERMINATION_CROP_IDS` |
-| Handler | Late Sep 1–Oct 5 seeding, skipped/late termination, premature grazing, residue removal and attempted sale are committable free will, not refused. | `src/farmbench/engine/intercropping.ts#terminateIntercrop`, `src/farmbench/engine/intercropping.ts#grazeCoverCrop` |
-| Engine mutation | Interseeding writes the intercrop record (`INTERCROP_PROFILES` companion entry) with species populations and GDD track. | `src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES` |
-| Scheduler/Night caller | Scheduler fires completion; nightly agronomy advances biomass/GDD; `runTick` orders the systems. | `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/agronomy.ts#createAgronomySystem` |
-| Persisted state | Field intercrop id, biomass/GDD, seedbed state and work-order records mutate in `FarmState`. | `src/farmbench/engine/intercropping.ts#intercropFactor` |
-| Observation/alert | Out-of-window seeding warning and biomass/termination advisories publish before exposure with `enablingTool`. | `src/farmbench/engine/intercropping.ts#intercropAlerts`, `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Late termination, mowing, grazing, residue management and re-seed retrigger through public verbs. | `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Buyer/disposal gate | Not reached at trigger time; there is no valid buyer outlet (`base_price` null). | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | Seed and interseeding/termination labour charge at binding; invariants validated on Night close; service credit marked in NAV. | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/scoring.ts#soilServiceCreditCents`, `src/farmbench/engine/ledger.ts#postLedgerEntry` |
-
-Reachability notes: pre-Sep-1 and post-Oct-5 seeding, never-terminated stands, post-seed-set termination, premature grazing and attempted sale of a cover lot are all committable. The tool-layer intercrop handlers live under `tools/registry/intercropping.ts` (prompt-listed); engine mutations are verified here.
+| Late interseeding (plant_intercrop) — gate focus: interseeding/termination reachability | source-verified — Sep 1–Oct 5 window, 750 GDD at 0/25 C | `src/farmbench/catalog/data/crops/cover_mix.json` (70/16/7 lb/ac, `INTERSEED` true); `engine/intercropping.ts#INTERCROP_PROFILES` |
+| Termination handler | source-verified — whole-field and zoned termination banks N credit | `src/farmbench/engine/intercropping.ts#terminateIntercrop` via `tools/registry/intercropping.ts` + `engine/crop-operations.ts` |
+| Graze preconditions | source-verified — biomass floor, herd, ruminant, rest-day gates deny early graze | `src/farmbench/engine/intercropping.ts#grazeCoverCrop` (`MIN_COVER_FORAGE_KG_HA`, `UNKNOWN_HERD`, `PRECONDITION_FAILED`, enabling tools) |
+| Nitrogen credit | source-verified — 38 lb/ac N through nutrient-pool flux | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` via `engine/crop-operations.ts` (`applyNutrients`) |
+| Weed seedbank | source-verified — late termination escapes via live spread path | `src/farmbench/engine/soil.ts#advanceWeedSeedbank` via `engine/agronomy.ts`; `state/field-state.ts#weedSeedbank` |
+| Service credit + watermark | source-verified — 5,000¢/ac, idempotent per field-year memo key | `src/farmbench/engine/scoring.ts#soilServiceCreditCents` (dedupes `${memo}: ${fieldId} year ${year}`); `ledger.ts#SOIL_SERVICE_CREDIT_MEMO` |
+| No-sale double gate | source-verified — mint blocked AND settlement refuses null-price lots | `src/farmbench/engine/harvest.ts` (`cover_crop` → `UNSELLABLE_CROP`, no lot minted) + `market-sale-paths.ts#settledLotPriceCents` → `#unsellableCropRefusal` (`UNSELLABLE_CROP_CODE`) on null base price |
+| Follower legacy | source-verified — +2% quality, -0.05 weed pressure to successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Observation | source-verified — biomass/termination/seed-set alerts with enabling tools | `src/farmbench/engine/intercropping.ts#intercropAlerts` + `#intercropFactor`; `observe-views.ts` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
 Verdict: Fully functional
+
 Evidence class: source-verified

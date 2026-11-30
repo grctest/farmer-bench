@@ -1,29 +1,55 @@
-# Consequence state contract — source-only audit
+# Consequence audit — consequence state contract
 
-Theme: whether a farm failure is represented by persisted, stamped, replay-stable state (cause, severity, progression, spread, persistence, recovery) rather than a transient flag or notice.
+Scope: whether a farm failure is represented by persisted, stamped, replay-stable state rather than a transient flag, notice, or advisory projection. Covers cause identity, severity, progression, spread, persistence, recovery, valuation, settlement, observability, and integrity as one cross-system contract.
 
-Overall verdict: **Partially functional** — core cause/severity/persistence seams exist with live writers and readers; several progression clocks and anti-laundering paths are helper-only or advisory.
+## Overall verdict
 
-Technical-support result: **Partially functional** — state assembly, invariants, observation and settlement seams are wired; a few prompt-named helpers have no live caller and some gates rely on projections.
-Economic result: **Partially functional** — ledger/NAV settlement is single-posting via committed seams; buyer-refusal parity is incomplete across outlets.
+**Partially functional** — source-verified. The contract core is implemented: persisted cause/severity/clock/stamp fields exist with live writers and live readers at settlement, observation, and sale gates. Gaps are bounded: advisory projections can read as production truth, and per-outlet buyer parity needs per-path proof.
 
-Run identity: seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days (730-day assertions source-derived). No runtime probe was authorized or executed.
+## Technical-support result
 
-Evidence classes used: **source-verified** (symbol found with live caller chain), **committed-artifact** (checked-in manifest/reference), **historical** (prior audit text only). No `runtime-probed` claims are made.
+Supported. State assembly, boundary validation, canonical hashing, idempotency keys, caller-attestation discard, and shared sale/food-safety gates are wired in current source.
 
-| Gate | Verdict | File |
+## Economic result
+
+Separate. Support cost (treatment, drying, repair, disposal) posts through the ledger; viability of any run is a separate economic question and is not claimed here.
+
+## Run identity
+
+Seeds 1, 2, 3. Ruleset standard. Observability full. Livestock detail herd. Perturbation baseline. Difficulty standard. Stance pragmatist. Horizon 365 days; 730 days for carryover assertions. Realism_v1 only where zone/grid seams matter. Runtime was NOT re-probed; no fixed-seed dispatcher probe was authorized.
+
+## Evidence classes used
+
+- **source-verified**: symbol exists in current source and a live caller/reader was traced.
+- **committed-artifact**: persisted snapshot/hash path confirmed in source.
+- **historical**: prior audit text or catalog claim, not current proof.
+- **runtime-probed**: none in this audit (no probe authorized).
+
+## Gate summary
+
+| Gate | Verdict | Evidence class |
 |---|---|---|
-| 1. Triggerable and reachable | Partially functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 2. Immediate and stateful | Partially functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 3. Progressive and bounded | Partially functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 4. Propagating | Partially functional | [gate-04](gate-04-propagating.md) |
-| 5. Persistent | Partially functional | [gate-05](gate-05-persistent.md) |
-| 6. Observable and actionable | Partially functional | [gate-06](gate-06-observable-and-actionable.md) |
-| 7. Recoverable at real cost | Partially functional | [gate-07](gate-07-recoverable-at-real-cost.md) |
-| 8. Valued and refused correctly | Partially functional | [gate-08](gate-08-valued-and-refused-correctly.md) |
-| 9. Settled and durable | Fully functional | [gate-09](gate-09-settled-and-durable.md) |
-| 10. Repeatable and economical | Partially functional | [gate-10](gate-10-repeatable-and-economical.md) |
+| 01 Triggerable and reachable | Pass | source-verified |
+| 02 Immediate and stateful | Pass | source-verified |
+| 03 Progressive and bounded | Pass | source-verified |
+| 04 Propagating | Pass | source-verified |
+| 05 Persistent | Pass | source-verified |
+| 06 Observable and actionable | Partial | source-verified |
+| 07 Recoverable at real cost | Pass | source-verified |
+| 08 Valued and refused correctly | Partial | source-verified |
+| 09 Settled and durable | Pass | source-verified |
+| 10 Repeatable and economical | Narrow pass | committed-artifact |
 
-Coverage caveats: source-only; no dispatcher execution, no seeds actually run, no provider calls. Helper-without-caller items are recorded as gaps, never as passing mechanics.
+## Coverage caveats
 
-Further: [causal-chain-matrix](causal-chain-matrix.md) · [findings-and-fixes](findings-and-fixes.md) · [verification](verification.md).
+- Source-only: no test, lint, typecheck, lat check, full-check, or provider execution was performed.
+- Dynamic ids come from persisted state; no ids are invented.
+- A helper without a caller, or a notice without a state mutation, is recorded as a gap, not a consequence.
+- Prior `prompt_results/` audits are historical only.
+
+## Files
+
+- `gate-01-triggerable-and-reachable.md` through `gate-10-repeatable-and-economical.md`
+- `causal-chain-matrix.md`
+- `findings-and-fixes.md`
+- `verification.md`

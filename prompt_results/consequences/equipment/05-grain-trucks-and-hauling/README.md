@@ -1,46 +1,48 @@
-# Consequence audit — grain trucks and hauling (grain_truck_25t, grain_truck_second)
+# Consequence audit — grain trucks and hauling
 
-Source-only consequence audit. No runtime probe, no tests, no lint/typecheck, no lat check, no providers.
+Source-only consequence audit of Catalog trucks `grain_truck_25t` (25 short tons, 0.35 L/km, 300 L tank) and `grain_truck_second` (independent slot, 7-day lead); payload/GVW/spring-axle/CDL, booking, contamination provenance, delay, double-booking refusal, fire/spill/fuel, repair/resale/collateral.
 
-## Scope
+Overall verdict: **Partially functional**.
 
-Grain truck + trailer `grain_truck_25t` (haul/unload_grain/transport_machine; 25 short tons; 0.35 L/km; 300 L tank) and second grain truck `grain_truck_second` (same capability; independent serviceable slot; 7-day lead time). Covers payload/GVW/spring-axle limits, booking/CDL, delivery delay, contamination provenance `L-<order.id>-ELEV`, receipt idempotency, and year-boundary persistence.
+Technical result: Partially functional — load gate, payload/axle/frost, booking, double-booking refusal, wear/fuel/repair, fire/spill, provenance and settlement are source-verified with live callers; trailer-cleanout history and duplicate-receipt ordering remain convention-guarded (Medium/Low).
+
+Economic result: Partially functional — handling fees, fuel/labor/repair, refusal/discount, resale/collateral haircut and NAV post through persisted truth; residual laundering risk only via the two convention-guarded seams above.
 
 ## Run identity
 
-- Seeds: 1, 2, 3 (standard ruleset; 730-day horizon for carryover rows; realism_v1 for zoned/grid-specific drift and buffers where applicable)
-- Opening: standard opening scenario; observability full; livestock detail herd; perturbation baseline; difficulty standard; stance pragmatist
-- Runtime probe: NOT re-probed (no authorized fixed-seed public-dispatcher probe; no call hashes to record)
-- Evidence classes used: source-verified, committed-artifact, historical (no runtime-probed claims in this audit)
+seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days (730-day carryover view where noted), realism spot-checks; runtime NOT re-probed (source-only).
 
-## Overall verdict: Partially functional
+Evidence classes: **source-verified** (traced to live source symbols/callers), **committed-artifact** (repo baseline/config), **historical** (prior audits, not current proof). Runtime: **not re-probed** — no dispatcher probe, no tests, lint, typecheck, `lat check`, full checks, or providers.
 
-- Technical support: Partially functional — load gate, payload/axle, booking/CDL, fuel/wear, provenance receipt and repair paths are source-verified with live callers; truck/trailer fire and crash/spill-contained cleanup seams are helper-only or absent and recorded as gaps.
-- Economic result: Partially functional — handling fees, fuel/repair, penalties and NAV settlement post through integer ledger paths; crash/spill liability pricing is partial.
+## Gate summary
 
-## Gate verdicts
+| Gate | Verdict |
+|---|---|
+| 01 Triggerable and reachable | PASS |
+| 02 Immediate and stateful | PASS |
+| 03 Progressive and bounded | PASS |
+| 04 Propagating | PASS |
+| 05 Persistent | PARTIAL |
+| 06 Observable and actionable | PASS |
+| 07 Recoverable at real cost | PASS |
+| 08 Valued and refused correctly | PARTIAL |
+| 09 Settled and durable | PARTIAL |
+| 10 Repeatable and economical | PASS |
 
-| Gate | Verdict | File |
-|---|---|---|
-| Gate 01 | triggerable-and-reachable | [Partially functional](gate-01-triggerable-and-reachable.md) |
-| Gate 02 | immediate-and-stateful | [Partially functional](gate-02-immediate-and-stateful.md) |
-| Gate 03 | progressive-and-bounded | [Partially functional](gate-03-progressive-and-bounded.md) |
-| Gate 04 | propagating | [Partially functional](gate-04-propagating.md) |
-| Gate 05 | persistent | [Partially functional](gate-05-persistent.md) |
-| Gate 06 | observable-and-actionable | [Partially functional](gate-06-observable-and-actionable.md) |
-| Gate 07 | recoverable-at-real-cost | [Partially functional](gate-07-recoverable-at-real-cost.md) |
-| Gate 08 | valued-and-refused-correctly | [Partially functional](gate-08-valued-and-refused-correctly.md) |
-| Gate 09 | settled-and-durable | [Partially functional](gate-09-settled-and-durable.md) |
-| Gate 10 | repeatable-and-economical | [Partially functional](gate-10-repeatable-and-economical.md) |
+## Map
 
-## Links
+- [Gate 1 — Triggerable and reachable](./gate-01-triggerable-and-reachable.md)
+- [Gate 2 — Immediate and stateful](./gate-02-immediate-and-stateful.md)
+- [Gate 3 — Progressive and bounded](./gate-03-progressive-and-bounded.md)
+- [Gate 4 — Propagating](./gate-04-propagating.md)
+- [Gate 5 — Persistent](./gate-05-persistent.md)
+- [Gate 6 — Observable and actionable](./gate-06-observable-and-actionable.md)
+- [Gate 7 — Recoverable at real cost](./gate-07-recoverable-at-real-cost.md)
+- [Gate 8 — Valued and refused correctly](./gate-08-valued-and-refused-correctly.md)
+- [Gate 9 — Settled and durable](./gate-09-settled-and-durable.md)
+- [Gate 10 — Repeatable and economical](./gate-10-repeatable-and-economical.md)
+- [Causal-chain matrix](./causal-chain-matrix.md)
+- [Findings and fixes](./findings-and-fixes.md)
+- [Verification](./verification.md)
 
-- [Causal-chain matrix](causal-chain-matrix.md)
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
-
-## Caveats
-
-- Source-only: a source-derived gap establishes a defect or impossibility but no runtime success is claimed.
-- A helper, constant, warning or schema without a live caller is recorded as MISSING, never as implemented behavior.
-- Dynamic purchased-unit instance ids come from persisted state; catalog ids above are the opening-asset anchors.
+Caveats: source-only; no runtime behavior is claimed. Helper/constant/notice without a live caller is not counted as implemented. Prior `prompt_results/` treated as historical.

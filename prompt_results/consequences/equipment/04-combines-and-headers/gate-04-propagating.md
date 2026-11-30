@@ -1,20 +1,19 @@
-# Gate 04 — propagating
+# Gate 4 — Propagating (combines and headers)
 
-Propagating — consequences reach affected neighbors, cohorts, fields, shared facilities, workers, equipment, buyers and liabilities through the real coupling path.
+Real paths reach the paired header/combine, trucks, bins/dryer, lots, crops, workers, contractors and shared harvest capacity.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Harvest + unload + haul coupling across combine/header/truck/bin/dryer | `unload_grain` + haul work orders |
-| Registration/availability predicate | Working-header resolution binds paired header to combine | `src/farmbench/engine/machinery-system.ts#workingHeaderMachineId` |
-| Handler | Combine loss applier + harvest-to-inventory fan out to lots/storage | `src/farmbench/engine/machinery-system.ts#applyCombineLoss`; `src/farmbench/engine/harvest.ts#harvestToInventory` |
-| Engine mutation | Stone bruise/dockage, moisture coupling, mycotoxin risk spread into storage | `src/farmbench/engine/soil-grading.ts#stoneBruiseDockagePct`; `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` |
-| Scheduler/Night caller | Shared crew/capacity consumption starves parallel harvest/haul when header fails | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` |
-| Persisted state | Lots, bins/dryer fills, truck slots, worker/contractor assignments | lot + storage + capacity state |
-| Observation/alert | Storage-heating, contamination and capacity-starvation observations | storage/capacity alerts |
-| Recovery action | Second truck, custom harvest, dry/aerate, dispose | cross-entity recovery |
-| Buyer/disposal gate | Mixed/contaminated lots gated at every outlet | `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
-| Ledger/NAV settlement | Each spread effect posts once (loss, drying, haul fee) | once-only spread postings |
+| Public tool/action | Combine plus header bound to one harvest order; either stops it | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` pairing stamp |
+| Registration/availability | Working-machine and working-header resolution gate dispatch | `src/farmbench/engine/machinery-system.ts#workingMachineId` (local), `#workingHeaderMachineId` (local) |
+| Handler | Header mismatch evaluated per crop at order build | `src/farmbench/engine/harvest.ts#headerMismatchAtOrder`, `src/farmbench/engine/application-constraints.ts#headerCompatibilityForCrop` |
+| Engine mutation | Harvest completion fans out to lots, storage and ledger | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` |
+| Scheduler/Night caller | Orders advance/complete; carry-over auto-resumes paused harvest | `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder` (committed-artifact), `#completeWorkOrder` (committed-artifact), `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` |
+| Persisted state | Storage capacity and occupancy gate unload across structures | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `#storedQuantityInStructure` |
+| Observation/alert | Operator qualification gates harvest operators | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` |
+| Recovery action | Custom hire replaces lost harvest capacity inside window | `src/farmbench/engine/shop.ts#quoteCustomHireReplacement`, `src/farmbench/engine/scheduler/work-orders.ts#customHireWindowAvailable` |
+| Buyer/disposal gate | Forage price factor shows cross-enterprise coupling pattern | `src/farmbench/engine/harvest.ts#foragePriceFactor` (committed-artifact) |
+| Ledger/NAV settlement | Lot creation, fuel, repair and drying post to ledger/NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: Holds.
+Evidence class: source-verified.

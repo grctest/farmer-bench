@@ -1,23 +1,19 @@
-# Gate 3 — Progressive and bounded (planters/seeding)
+# Gate 3 — Progressive and bounded (planters and seeding)
 
-Seed error, emergence loss, wear, fuel, compaction and breakdown worsen under explicit clamps and integer settlement; no instant arbitrary reset exists.
+Seed error, emergence loss, wear, fuel, compaction and breakdown worsen under explicit clamps and integer settlement.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Repeated planting with a lapsed `planter` debit re-applies the full error stack every order | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
-| Registration/availability predicate | `calibrationOverdue('planter', ordinal, now)` lapses by ordinal arithmetic (never-calibrated = overdue day one) | `src/farmbench/engine/calibration.ts#calibrationOverdue`, `#UNCALIBRATED_SEED_ERROR_PCT` |
-| Handler | 12% seed error squared into emergence penalty (`min(1, e^2)`); 8% planter fuel uplift stacked and capped at 1.0 total | `src/farmbench/engine/calibration.ts#planterSeedErrorPct`, `#unevenEmergencePenaltyPct`, `#UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT`, `#calibrationFuelUpliftPct` |
-| Engine mutation | `calibratedPlantingYieldFactor` (late/early penalty), `crustingEmergenceLossFraction` (rain x texture), `replantTriggered`, void `FINAL_PLANTING_VOID_FACTOR = 0.7` | `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor`, `#crustingEmergenceLossFraction`, `#replantTriggered`, `#FINAL_PLANTING_VOID_FACTOR` |
-| Scheduler/Night caller | Wear/breakdown progress per tick via `breakdownHazard`/`rollBreakdown` with condition/hour/neglect/cold inputs | `src/farmbench/engine/machinery.ts#breakdownHazard`, `#rollBreakdown` |
-| Persisted state | Wet planting compounds compaction (survives seasons); missed windows void establishment toward 0.7x | `src/farmbench/engine/soil-grading.ts#compactionUplift` |
-| Observation/alert | Escalating lateness/stand-loss alerts precede the void/replant thresholds | `src/farmbench/tools/work-order-planning.ts#plantingWindowDeadlines` |
-| Recovery action | Recalibration zeroes only future error; replant pays full seed/cash/labour again with no refund of the failed stand | `src/farmbench/engine/timing-curves.ts#replantTriggered` |
-| Buyer/disposal gate | `repairValueGainCents` bounds healing; resale tracks worn condition monotonically | `src/farmbench/engine/machinery.ts#repairValueGainCents` |
-| Ledger/NAV settlement | Integer-cent seed/fuel/repair postings; downtime and parts delays bound in days | `src/farmbench/engine/machinery.ts#repairPartsDelayDays`, `#repairDowntimeDays` |
+| Public tool/action | Uncalibrated planter adds bounded 12 pct seed error | `src/farmbench/engine/calibration.ts#UNCALIBRATED_SEED_ERROR_PCT`, `#planterSeedErrorPct` |
+| Registration/availability | Uncalibrated planter fuel uplift 8 pct; combine/sprayer uplifts separate | `src/farmbench/engine/calibration.ts#UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT`, `#calibrationFuelUpliftPct` |
+| Handler | Emergence penalty is a bounded function of seed error | `src/farmbench/engine/calibration.ts#unevenEmergencePenaltyPct`, `#seedRateErrorPct` |
+| Engine mutation | Breakdown hazard scales with condition/hours/neglect/cold | `src/farmbench/engine/machinery.ts#breakdownHazard`, `#rollBreakdown`, `#machineryNeglectUpliftPct` |
+| Scheduler/Night caller | Late planting voids yield by bounded 0.7 factor; replant gated | `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR`, `#replantTriggered`, `#calibratedPlantingYieldFactor` |
+| Persisted state | Crusting loss fraction and soil-temp gate bound cold/wet emergence | `src/farmbench/engine/timing-curves.ts#crustingEmergenceLossFraction`, `#calibratedPlantingSoilTempGate` |
+| Observation/alert | Overdue calibration/service flags derive from persisted ordinals | `src/farmbench/engine/calibration.ts#calibrationOverdue`, `src/farmbench/engine/machinery.ts#machineServiceOverdue` |
+| Recovery action | Repair quotes, parts delays, downtime days bounded integers | `src/farmbench/engine/machinery.ts#repairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays` |
+| Buyer/disposal gate | Fire cleanup 4,500c fixed; spill quote/share bounded | `src/farmbench/engine/emergency-response.ts#MACHINE_FIRE_CLEANUP_COST_CENTS`, `src/farmbench/engine/machinery.ts#machineSpillCleanupQuoteCents`, `#machineSpillSpreadShare` |
+| Ledger/NAV settlement | Repair nets gain vs cost; NAV deterministic | `src/farmbench/engine/machinery.ts#repairValueGainCents`, `#repairNetNavCents`, `src/farmbench/engine/scoring.ts#computeNav` |
 
-Miscalibration causes persistent uneven emergence and yield loss (not a one-tick blip);
-breakdown hazard, fuel waste and compaction all grow with continued neglect under caps.
-
-Verdict: **Fully functional**
-
-Evidence class: source-verified
+Verdict: Holds.
+Evidence class: source-verified.

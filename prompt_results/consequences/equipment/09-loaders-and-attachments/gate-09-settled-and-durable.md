@@ -1,22 +1,19 @@
-# Gate 9 — Settled and durable (loaders/attachments)
+# Gate 9 — Settled and durable
 
-Fuel, repair, labor, violations, cash, receivables, liabilities and NAV post once and survive snapshots, replay and year rollover; construct effects are stamp-guarded against double application.
+Fuel, repair, labor, violation, asset, crop, cash, receivable, liability and NAV effects post once and survive replay and year rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | All charging tools route through the ledger; duplicate submissions re-hit the same idempotency stamps | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` |
-| Registration/availability predicate | `lastConstructWorkOrderId`/`lastConstructMachineId` equality guards re-application; storm/flood events apply once per event | `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` (lines 871-872, 937, 973) |
-| Handler | Single canonical construct writer per asset kind | `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`, `#applyInfrastructureConstruction` |
-| Engine mutation | Ledger entries appended once per effect; NAV recomputed from persisted state, never accumulated by event replay | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun` |
-| Scheduler/Night caller | `runTick` folds Night effects once; retry/reflection paths re-check stamps | `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Ledger, cash, receivables, liabilities, asset/machine/field state all snapshot-persisted | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
-| Observation/alert | Settlement readouts (`scoreFarmRun`) reflect posted entries only | `src/farmbench/engine/scoring.ts#scoreFarmRun` |
-| Recovery action | Repair/rework post their own entries once; no double-charge or double-heal path found | `src/farmbench/engine/shop.ts#completeRepairJob` |
-| Buyer/disposal gate | Sale proceeds settle once through `auctionSettlement` into the same ledger | `src/farmbench/engine/machinery.ts#auctionSettlement` |
-| Ledger/NAV settlement | This gate's subject: exactly-once posting under duplicate hooks and replay, verified by stamp guards + invariant checks | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Public tool/action | All mutations flow through validated tool invocations | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` |
+| Registration/availability | Duplicate completion hooks guarded by idempotency stamps | `src/farmbench/engine/infrastructure-assets.ts#applyInfrastructureConstruction` |
+| Handler | Ledger posts are keyed and single-applied | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Engine mutation | Fire damage stamped per event id, no double debit | `src/farmbench/engine/machinery.ts#applyMachineFireDamage` |
+| Scheduler/Night caller | Spill settlement uses per-spill `onceKey` | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` |
+| Persisted state | Storm/flood event stamps prevent double condition charge | `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` |
+| Observation/alert | Settlement visible in rebuilt observations | `src/farmbench/engine/observe.ts#buildObservation` |
+| Recovery | Recovery charges post once alongside condition gain | `src/farmbench/engine/shop.ts#completeRepairJob` |
+| Buyer/disposal | Auction settlement posts once per disposal | `src/farmbench/engine/machinery.ts#auctionSettlement` |
+| Ledger/NAV settlement | Invariants asserted after every tick | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
 
-No double-pay, double-remove, double-score or duplicate-liability path was found in the traced seams.
-
-Verdict: **Fully functional**
-
+Verdict: Pass
 Evidence class: source-verified

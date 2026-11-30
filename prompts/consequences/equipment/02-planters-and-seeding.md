@@ -10,6 +10,7 @@ Audit what follows neglected, delayed, miscalibrated, misconfigured, contaminate
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for year-boundary claims and `realism_v1` for zone/grid-specific paths.
 5. Runtime behavior is **not re-probed** unless a minimal fixed-seed public-dispatcher probe has explicit operator authorization. Record exact calls/hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -35,6 +36,7 @@ Verify definitions and callers; these anchors are not findings by themselves.
 - Wear/failure: `src/farmbench/engine/machinery.ts#applyMachineWear`, `#breakdownHazard`, `#machineGrounded`, `#machineWorkRateFactor`, `#machineHoursUntilService`, `#machineServiceOverdue`, `#machineFuelBurnL`, `#fuelBurnAgainstReserve`, `#coldStartFailureRisk`, `#machineColdExposureLossPct`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#applyCalibrationConsequences`.
 - Repair/value: `src/farmbench/engine/machinery.ts#repairMachine`, `#repairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#machineSaleQuoteCents`, `#auctionSettlement`; `src/farmbench/engine/shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`.
 - Scheduler/ledger/NAV: `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`, `#operatorQualifiedForOperation`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
+- Seed, fouling, fire, spill and hire hardening: `src/farmbench/engine/crop-completion.ts#seedLotExitGate`; `src/farmbench/engine/state/foundation-seams.ts#SeedLotContaminationKind`; `src/farmbench/tools/registry/machinery-logistics.ts#cleanImplementToolEntry`, `#implementFoulingPct`; `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`, `#settleMachineFireLoss`, `#settleMachineSpills`; `src/farmbench/engine/machinery.ts#recordMachineSpill`, `#cleanMachineSpill`; `src/farmbench/engine/shop.ts#quoteCustomHireReplacement`; `src/farmbench/engine/scheduler/work-orders.ts#customHireWindowAvailable`.
 
 ## 4. Numbered causal chain
 
@@ -74,7 +76,7 @@ For every gate record public tool/action and schema, registration/availability p
 
 - Service planter and tractor hour/odometer clocks; prove implements and power units share the real working-hour path.
 - Calibrate `planter` and tractor `tyres`; verify `calibrationDays` ordinals drive seed error, fuel and wear, not just a status label.
-- Clean meters, discs, cup/openers, seed boxes and fertilizer contact parts; trace contamination removal and rinsate/cleanup cost or report the missing seam.
+- Clean meters, discs, cup/openers, seed boxes and fertilizer contact parts; verify `cleanImplementToolEntry`/`implementFoulingPct` refusal, cost posting, idempotency and history preservation rather than asserting a missing seam.
 - Winterize residual water/chemicals, lubricate/lay up, protect electronics and prove thaw/readiness before spring binding.
 - Audit `schedule_maintenance`, shop parts/bays, `repair_machine`, `lay_up_machine` and `draw_machine_from_layup`.
 
@@ -85,8 +87,8 @@ For every gate record public tool/action and schema, registration/availability p
 | Breakdown | Fail a meter, row unit, hydraulic component, tractor or planter drive; verify order pause, downtime and paired-unit gating. |
 | Misuse | Plant too early/cold, too deep, at wrong population, into saturated soil, with excessive ballast or outside the crop window. |
 | Wrong configuration | Underpowered tractor, wrong seed plate/attachment/options, missing `configure` stamps, wrong downforce or implement weight. |
-| Contamination | Mix contaminated/expired seed, dirty fertilizer or prior-crop residue; trace stand loss, lot identity and buyer refusal. |
-| Fire | Trace machine/seed/fertilizer fire paths to actual asset, inventory, structure and worker consequences; report absent paths. |
+| Contamination | Verify contaminated/expired seed via `seedLotExitGate`/`SeedLotContaminationKind` and dirty fertilizer or prior-crop residue; trace stand loss, lot identity and buyer refusal. |
+| Fire | Verify the implemented fire path (`rollMachineFireIgnition` → `applyMachineFireDamage` → `settleMachineFireCleanup`): refusal path, idempotent cleanup, cost posting and history preservation; do not assert absence. |
 | Spill | Trace seed/fertilizer/hydraulic spill, containment, cleanup cost and soil/water spread; fuel burn is not proof of a spill. |
 | Structural | Break a toolbar, row unit, coupler, tyre or drive; verify condition, safe gating, downtime and repair cost. |
 | Safety | Test qualification, fatigue/injury, PPE, PTO/ pinch-point and repair exposure; verify incident and availability effects. |
@@ -118,6 +120,8 @@ Prove or refute: miscalibration causes persistent uneven emergence and yield los
 | P1 | Calibrate, clean and correctly configure before planting | Better population/emergence and lower fuel/wear for a real upkeep cost. |
 | P2 | Repair with parts and reseed/replant promptly | Bounded paid recovery changes outcome without minting seed, crop or cash. |
 | P3 | Winterize and lay up, then return next season | Lower cold damage and valid capacity return with no phantom slot. |
+| N8 | Force fire ignition and spill, then foul an implement | Fire/spill refusal, cleanup cost, fouling refusal and idempotent history post once. |
+| P4 | Clean a fouled planter and hire within window | Paid cleanout clears `implementFoulingPct` refusal; `customHireWindowAvailable` preserves the window without minting capacity. |
 
 Every finding must include its own positive/negative pair with exact calls and state/ledger/NAV assertions.
 

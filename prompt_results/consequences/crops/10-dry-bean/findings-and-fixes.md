@@ -1,66 +1,46 @@
 # Findings and fixes — dry bean
 
-## Critical
+## Severity-ranked findings
 
-None source-verified as Critical in this source-only audit.
+### F-DB-01 — Medium — 22% severe-moisture gate and splits/foreign-material dock lack a bean-explicit refusal table
+- File/symbol: `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (generic moisture/grade path; no `dry_bean`-named refusal matrix).
+- Caller chain: sale tools → `settledLotPriceCents` → `buildSettlementTicket`; DON path via `donAdjustedMycotoxinRisk`.
+- Persisted before/after: wet/split lot persists with generic dock; bean-specific refusal threshold not persisted.
+- Ledger/NAV effect: dock posts but bean-severity pricing may be understated.
+- Evidence class: source-verified (absence confirmed by grep: no `dryBean*Refusal*`/`DRY_BEAN_MOISTURE*` gate symbol).
+- Fix: add a bean-explicit moisture/splits refusal matrix consumed by `settledLotPriceCents` before ticket build; persist the refusal reason on the lot.
+- Positive regression (P): harvest at target moisture and dry below 35 C → no refusal; assert grade, fuel/shrink cost, NAV.
+- Negative regression (N): harvest above 22% and hold hot → bean refusal/dock identical at `spot_elevator`, `coop_contract`, `food_hub`; assert ticket cents.
 
-## High
+### F-DB-02 — Low — Unharvested-residue state is implicit (no bean-named horizon marker)
+- File/symbol: `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` (generic resume only).
+- Caller chain: rollover → `autoResumeDecision` → next-season field state.
+- Persisted before/after: shattered stand persists generically; cause not named.
+- Ledger/NAV effect: none direct; diagnostic friction.
+- Evidence class: source-verified.
+- Fix: persist an `unharvested_dry_bean` horizon marker on field history; surface in `observe-alerts`.
+- Positive regression (P): timely harvest → no marker; assert clean history.
+- Negative regression (N): omit harvest past `DRY_BEAN_SHATTER_DEADLINE_DAY` → marker present next season; assert marker + shatter loss.
 
-### DB-H1 — 35 C drying-air ceiling for dry beans unenforced (cap is 60 C)
-- Severity: High
-- Finding: Prompt requires drying air below 35 C; source exposes `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C` = 60 with `effectiveDryingAirTempC` / `heatDamageShare` generic helpers and no 35 C consumer for `dry_bean`.
-- Fix: Add `DRY_BEAN_MAX_DRYING_AIR_TEMP_C = 35` and enforce in `dryGrainLot`/`planDryerBatch` with bounded `heatDamageShare`; surface in pre-sale risk view.
-- Positive regression: Dry below 35 C preserves grade with real fuel/shrink cost.
-- Negative regression: Run air above 35 C; heat damage posts once and grade docks everywhere.
+### F-DB-03 — Low — Bean fungicide spray window alert is generic, not bean-bound
+- File/symbol: `src/farmbench/engine/pests.ts#sclerotiniaDiseasePressure` (generic pressure; no bean-window alert).
+- Caller chain: `observe-alerts` surfaces pressure; no bean-specific window deadline.
+- Persisted before/after: pressure persists; window urgency not persisted.
+- Ledger/NAV effect: none direct; mistimed spray risk.
+- Evidence class: source-verified.
+- Fix: add a bean-bound fungicide-window alert naming field id, deadline and enabling spray tool.
+- Positive regression (P): timely spray → lower `sclerotiniaTimingGrade` penalty; assert grade and spray cost.
+- Negative regression (N): skip window after sunflower → full timing penalty at every buyer; assert grade dock.
 
-### DB-H2 — No dry-bean-specific pod-shatter timer
-- Severity: High
-- Finding: Skipped-harvest consequence relies on generic `src/farmbench/engine/timing-curves.ts#shatterLossFactor`; no `dry_bean` pod-shatter clock ties Oct 20 standing pods to integer lb loss and next-year field memory.
-- Fix: Add bean shatter curve keyed to days past Oct 20 with clamp + integer lb settlement and residue state.
-- Positive regression: Timely harvest avoids shatter loss.
-- Negative regression: Omit harvest past Oct 20; shatter loss and consequential field persist into next year.
+## Resolved since prior audit
 
-### DB-H3 — Sclerotinia spray window not bean-specific
-- Severity: High
-- Finding: Sunflower→dry-bean spread uses generic `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`; no Sclerotinia fungicide-timing gate links spray omission to bean grade/buyer refusal.
-- Fix: Add Sclerotinia host group + spray-window factor consumed by `harvestQualityOverlay` and `maltingBarleyQuality`-style bean grade path.
-- Positive regression: Clean rotation + timely spray lowers pressure and preserves grade.
-- Negative regression: Follow sunflower and skip window; pressure downgrades lot at every buyer.
-
-## Medium
-
-### DB-M1 — 22% severe-moisture and splits/FM dock lack bean refusal table
-- Severity: Medium
-- Finding: Wet-lot path uses generic `safeStorageMoisture` / `mycotoxinRiskIndex` / `GRADE_DISCOUNTS`; no `dry_bean` 22% gate or splits/foreign-material dock table consumed by all outlets.
-- Fix: Publish bean moisture/splits/FM discount rows and wire through `settledLotPriceCents` → settlement ticket.
-- Positive regression: Harvest at target moisture earns higher grade.
-- Negative regression: Harvest above 22% wet; dock/refusal at every outlet.
-
-### DB-M2 — Overheat recovery is generic only
-- Severity: Medium
-- Finding: `heatDamageShare` / `dryingHeatDamageApplies` exist but no bean-specific recondition bound ties heat damage to residual dock.
-- Fix: Clamp bean heat-damage recovery to one bounded step with residual discount.
-- Positive regression: Correct drying preserves value.
-- Negative regression: Overheat then recondition; residual dock remains, no free restoration.
-
-## Low
-
-### DB-L1 — Unharvested-residue state implicit
-- Severity: Low
-- Finding: Year-boundary field memory relies on generic stand/history; no explicit `dry_bean` residue flag aids agent diagnosis.
-- Fix: Persist explicit residue flag surfaced in observation with enabling tool.
-- Positive regression: Harvested field shows clean residue.
-- Negative regression: Skipped harvest shows residue into next year.
+- Prior DB-H1 (35 C ceiling unenforced, cap 60 C): **resolved** — `src/farmbench/engine/drying.ts#DRY_BEAN_MAX_DRYING_AIR_TEMP_C` with `maxDryingAirTempCForCrop` exists; overheat flows into `cropHeatDamageShare`.
+- Prior DB-H2 (no pod-shatter timer): **resolved** — `src/farmbench/engine/crop-quality.ts#DRY_BEAN_SHATTER_DEADLINE_DAY` plus `dryBeanPodShatterLb`, called from `src/farmbench/engine/crop-completion-harvest.ts` and `src/farmbench/engine/observe-alerts.ts`.
+- Prior DB-H3 (Sclerotinia window not bean-specific): **resolved as wired-generic** — `sclerotiniaTimingGrade` is live in `crop-completion-harvest.ts`; bean-bound alert remains as F-DB-03.
+- Prior DB-M2 (overheat recovery generic only): **resolved** — `clampDryBeanHeatRecovery` is bean-named and consumed in `src/farmbench/engine/drying.ts`.
 
 ## Verified as current (not findings)
 
-- `dry_bean` catalog id, May 15–Jun 20 window, 1,100 GDD 10/30 C, `storage_sensitive` — `src/farmbench/catalog/data/crops/dry_bean.json`, `src/farmbench/catalog/schemas.ts#CROP_IDS`.
-- `calibratedPlantingYieldFactor`, `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR`, `soilTemperatureGate`, `crustingEmergenceLossFraction` — `src/farmbench/engine/timing-curves.ts`.
-- `createCropStand`, `stageForStandGdd`, `advanceStandDayWithClimate` — `src/farmbench/engine/phenology.ts`.
-- `rotationPathogenPressure`, `advanceStoredCropQuality`, `grainGradeAfterStorageDays`, `harvestQualityOverlay` — `src/farmbench/engine/crop-quality.ts`.
-- `safeStorageMoisture`, `estimateDrying`, `planDryerBatch`, `grainNightShrinkLoss`, `mycotoxinRiskIndex`, `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`, `effectiveGradeForLot` — `src/farmbench/engine/drying.ts`.
-- `advanceWetHoldingClocks`, `binSpoilageLossBu`, `binMixingSpoilageShare`, `siloHeatingRisk` — `src/farmbench/engine/storage-logistics.ts`.
-- `harvestToInventory`, `drydownMoisture`, `moistureDiscountCents` — `src/farmbench/engine/harvest.ts`.
-- `GRADE_DISCOUNTS`, `settledLotPriceCents`, `contractFallbackPriceCents`, `contractSaleRefusal` — `src/farmbench/engine/market-sale-paths.ts`.
-- `contaminationDowngrade` — `src/farmbench/engine/specialty-contracts.ts`; `CONTRACT_FALLBACK_FACTOR`, `contractSettlementMode` — `src/farmbench/engine/timing-curves.ts`.
-- `TOOL_REGISTRY`, `availableToolsForState`, `exportToolSchemas`, `validateToolArgs`, `invokeTool`, `runTick`, `buildObservation`, `postLedgerEntry`, `computeNav`, `assertStateInvariants` — tools/runner/engine/scoring seams.
+- Catalog windows/GDD/flags match `src/farmbench/catalog/data/crops/dry_bean.json`.
+- `rotationPathogenPressure`, `mycotoxinRiskIndex`, `donAdjustedMycotoxinRisk`, `binSpoilageLossBu`, `binMixingSpoilageShare`, `siloHeatingRisk`, `advanceWetHoldingClocks` all live with callers.
+- `GRADE_DISCOUNTS` → `settledLotPriceCents` → `buildSettlementTicket` is the single valuation path at every outlet.

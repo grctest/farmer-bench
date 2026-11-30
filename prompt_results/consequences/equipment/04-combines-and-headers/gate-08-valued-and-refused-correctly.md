@@ -1,20 +1,19 @@
-# Gate 08 — valued-and-refused-correctly
+# Gate 8 — Valued and refused correctly (combines and headers)
 
-Valued and refused correctly — every sale, processing, donation, disposal and collateral path consumes the same persisted condition, grade and safety truth.
+Grain outlets plus combine/header sale and collateral consume the same quality, contamination, safety and condition truth; no caller upgrade works.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Grain outlets (elevator, contracts, direct) + equipment sale/auction/collateral | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Registration/availability predicate | Outlets read effective grade/contamination/safety/condition; caller grade/price ignored | `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
-| Handler | Cracked/wet/contaminated lots docked or refused uniformly | uniform dockage/refusal |
-| Engine mutation | MISSING — prior-crop grain-path cleanout time/verification helper with live harvest caller not verified; contamination persists via lot quality rather than a dedicated cleanout record | MISSING — grain-path cleanout record helper |
-| Scheduler/Night caller | N/A — valuation at sale time | sale-time gate |
-| Persisted state | Lot quality + machine condition persisted to valuation | lot + machine state |
-| Observation/alert | Dockage/refusal observations explain cause | valuation observations |
-| Recovery action | Cleaning one path does not launder other lots (lot-scoped quality) | lot-scoped recovery |
-| Buyer/disposal gate | Relabel, lot split/merge, alternate buyer, donation/feed diversion, insurance/salvage, forced sale and ownership transfer consume the same gate | anti-laundering gate |
-| Ledger/NAV settlement | Proceeds/collateral settle once; forced-liquidation NAV reflects condition | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Public tool/action | Sale/auction consume condition quote, not caller price | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents`, `#auctionSettlement` |
+| Registration/availability | Wrong header/crop refused at order build | `src/farmbench/engine/harvest.ts#headerMismatchAtOrder` (`IMPLEMENT_INCOMPATIBLE` pattern) |
+| Handler | Rotor/cracked loss and dockage enter the lot deterministically | `src/farmbench/engine/harvest.ts#combineLossFromSettings`, `src/farmbench/engine/machinery.ts#crackedGrainDockPct` |
+| Engine mutation | Lot ids deterministic; loss-applied flag blocks duplicate dockage | `src/farmbench/engine/harvest.ts#harvestToInventory`, `#hasCombineLossApplied` |
+| Scheduler/Night caller | Grounded/broken machines cannot be rebound | `src/farmbench/engine/machinery.ts#machineGrounded`, `#headerBreakageHazard` |
+| Persisted state | Lot grade and mycotoxin risk persist into sale | `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `#mycotoxinRiskIndex` |
+| Observation/alert | Settled lot price discloses dockage before outlet commitment | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
+| Recovery action | Repair gain/net keep post-repair price honest | `src/farmbench/engine/machinery.ts#repairValueGainCents`, `#repairNetNavCents` |
+| Buyer/disposal gate | Co-stored clean lots may not inherit heating risk explicitly | MISSING — verified cross-lot heating-contagion coupling (see F-C4) |
+| Ledger/NAV settlement | Forced liquidation uses persisted truth | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: Partially holds — outlets consume persisted lot/condition truth and no laundering path was found, but cross-lot heating contagion inside one structure is partial (see F-C4).
+Evidence class: source-verified.

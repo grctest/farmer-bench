@@ -1,19 +1,19 @@
-# Gate 2 — Immediate and stateful (honey bees)
+# Gate 2 — Immediate and stateful
 
-The first material bee omission mutates persisted colony, mite, feed, queen, taint, contract or lot state.
+The first material effect of every bee omission changes persisted colony, contract, lot, notice, or liability state.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Omission is expressed by skipping `manage_bees action=feed/treat/requeen`, by `place`/`reposition` to a spray-adjacent yard, or by `accept_contract` without delivery; schemas come from `exportToolSchemas`. | `src/farmbench/tools/registry.ts#exportToolSchemas`; `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries`; `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts` |
-| Registration/availability predicate | `establish` requires catalog, cap 30 and cash; `splitGate` requires queenright, ≥10,000 population, health ≥50, no withdrawal, ≥5 kg syrup and season; `contractBloomSpray` requires a real applied spray order. | `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBeesCore`; `src/farmbench/engine/apiary-gates.ts#splitGate`, `#contractBloomSpray`, `#SPLIT_MIN_HEALTH_PCT` |
-| Handler | `manageBeesFeed` updates syrup reserve and feed ETA; `manageBeesTreat` stamps a dose and `honeyWithdrawalUntilTick`; `manageBeesRequeue` stamps `queenStatus` and recovery ticks. | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesFeed`, `#manageBeesTreat`, `#manageBeesRequeue` |
-| Engine mutation | `updateColony` returns a new colony with population rounded, mite level clamped to ≤1 and health debited 0.5 when `miteLevel > MITE_HEALTH_DEBIT_THRESHOLD`; `settleApiaryWinterAndStorage` debits winter feed deficit and smoke taint. | `src/farmbench/engine/bees.ts#updateColony`, `#MITE_HEALTH_DEBIT_PER_TICK`; `src/farmbench/engine/bees-mite-constants.ts#MITE_HEALTH_DEBIT_THRESHOLD`; `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage` |
-| Scheduler/Night caller | `createApiarySystem.run` calls `updateColony` and `settleApiaryWinterAndStorage` each tick and resolves pollination contracts at season end. | `src/farmbench/engine/bees.ts#createApiarySystem` |
-| Persisted state | `ColonyState` fields, `ApiaryState.queenStatus/placement/valueCents`, `MiteTreatmentState`, `honeyWithdrawalUntilTick`, `smokeTaintPct`, `storedGrade`, `forageDearthTicks`, `ApiaryPollinationContract`. | `src/farmbench/engine/bees.ts#ColonyState`, `#ApiaryState`, `#MiteTreatmentState`, `#ApiaryPollinationContract` |
-| Observation/alert | `apiaryAlerts` and `get_apiary_quality` expose the mutated health/mite/queen/withdrawal immediately after the Night run. | `src/farmbench/engine/bees.ts#apiaryAlerts`; `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` |
-| Recovery action | Feed, treat within withdrawal, requeen, split, reposition and `clean_storage` change the persisted seam and charge a cost. | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesTreat`, `#manageBeesCleanStorage` |
-| Buyer/disposal gate | `honeyTradeBlocked` refuses honey while `honeyWithdrawalUntilTick > clock.ticks`; `honeyGradeFromHiveState` derives grade from persisted moisture/purity/residue/taint/health. | `src/farmbench/tools/livestock/registry-apiary-harvest.ts#honeyTradeBlocked`; `src/farmbench/engine/apiary-quality.ts#honeyGradeFromHiveState` |
-| Ledger/NAV settlement | `postLedgerEntry` posts establish/feed/treatment; `computeNav` reads `honeyGradeCents` from persisted grade via `HONEY_GRADE_BOOK_CENTS`. | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#environmentalQualityBreakdown` |
+| Public tool/action + schema | Withheld syrup, skipped treatment, ignored queen, spray-adjacent placement, smoke/wet storage | `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` |
+| Registration/availability predicate | Split, harvest, and contract actions validate queen, population, health, withdrawal, syrup, and season | `src/farmbench/engine/apiary-gates.ts#splitGate` |
+| Handler | Mite debit applies only above threshold; recovery +1 at or below; mite clamped to 1 | `src/farmbench/engine/bees.ts#updateColony`; `src/farmbench/engine/bees-mite-constants.ts#MITE_HEALTH_DEBIT_THRESHOLD` |
+| Engine mutation | Immediate health, population, mite, feed, queen, taint, and contract mutations | `src/farmbench/engine/bees.ts#MITE_HEALTH_DEBIT_PER_TICK`; `src/farmbench/engine/apiary-quality.ts#smokeHoneyTaintRisk` |
+| Scheduler/Night caller | Night tick is the settlement authority; projections never credit births, deaths, or sales | `src/farmbench/engine/bees.ts#updateColony` |
+| Persisted state | Colony health/population/mite/syrup/queen/withdrawal plus honey lots and high-water mark | `src/farmbench/engine/bees.ts#ColonyState` |
+| Observation/alert | Mite-above-threshold, starvation, queenless, drift, taint, and winter-risk readouts name the fix | `src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection` |
+| Recovery action | Feed, treat, requeen, reposition, and clean storage mutate the same persisted fields | `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBeesCore` |
+| Buyer/disposal gate | Caller grade, standing, and price marks ignored; state-derived gates rule | `src/farmbench/engine/apiary-quality.ts#honeyGrade` |
+| Ledger/NAV settlement | No advisory projection posts to production, inventory, quality, or cash | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-Verdict: Fully functional
+Verdict: Pass
 Evidence class: source-verified

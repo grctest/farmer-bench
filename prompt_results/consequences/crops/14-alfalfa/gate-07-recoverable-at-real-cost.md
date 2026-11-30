@@ -1,19 +1,20 @@
-# Gate 7 — Recoverable at real cost (alfalfa)
+# Gate 07 — Recoverable at real cost
 
-Re-seed, re-cut, re-condition, divert and terminate-and-rotate are reachable, bounded and charged once without free full-value restoration.
+Re-seed, re-cut, re-condition, divert or terminate-and-rotate are reachable, bounded and charged once.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Re-seed, cut, bale-condition, sale-diversion and terminate verbs accept the affected ids. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Recovery verbs share the standard availability predicates; no free-recovery bypass. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | `invokeTool` routes recovery orders through the same validated handlers, including `terminateIntercrop`. | `src/farmbench/runner/dispatcher.ts#invokeTool`, `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Engine mutation | Re-seed rewrites establishment with fresh cost; re-cut and re-condition act on persisted lots without restoring lost seasons. | `src/farmbench/engine/timing-curves.ts#replantTriggered`, `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality` |
-| Scheduler/Night caller | Completion hook settles recovery once; duplicate completion is idempotent. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
-| Persisted state | Residual damage (lost cuttings, thinned stand, aged value) remains after recovery. | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor` |
-| Observation/alert | Post-recovery alerts reflect the residual, not the original, state. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Terminate-and-rotate ends the stand for a labour charge; `COVER_TERMINATION_CROP_IDS` includes `alfalfa`. | `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Buyer/disposal gate | Diverted lots settle through the fallback/feed path at grade truth. | `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` |
-| Ledger/NAV settlement | Seed, lime, cutting, baling, freight and tare/shrink charges post once; no free value restoration. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` |
+| Late seeding into cold fall (plant_crop) — gate focus: paid recovery | source-verified — establishment factor prices poor root reserves | `src/farmbench/engine/crop-quality.ts#alfalfaEstablishmentFactor` |
+| Cutting / baling loop | source-verified — forage cutter loop owns cut quality | `src/farmbench/engine/forage.ts` + catalog `forage_cutter` |
+| Stand-age decay | source-verified — 8%/yr decay to 0.65 floor | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor` |
+| Forage quality | source-verified — age/cut/rain degrade persisted grade | `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality` |
+| Wet-bale refusal gate | source-verified — above-22% bales refuse at sale | `src/farmbench/engine/forage.ts#haySiloHeatingRisk` + `#forageLotSaleBlockReason` (`WET_BALING_COMBUSTION_RISK`), shares `storage-logistics.ts#siloHeatingRisk` predicate |
+| Mycotoxin / moisture pricing | source-verified — live callers in sale, logistics and observe paths | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` via `tools/registry/market-channels.ts`, `logistics.ts`, `markets-tool-sell-spot.ts`, `observe-views.ts` |
+| Rotation legacy | source-verified — +2% quality credit to eligible successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Stand value | source-verified — perennial value decays with age | `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents` |
+| Termination path | source-verified — alfalfa in termination set | `src/farmbench/tools/registry-work-orders.ts#COVER_TERMINATION_CROP_IDS` covers `alfalfa`; `intercropping.ts#terminateIntercrop` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
 Verdict: Fully functional
+
 Evidence class: source-verified

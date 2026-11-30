@@ -1,20 +1,19 @@
-# Gate 04 — Propagating (dry bean)
+# Gate 4 — Propagating (dry bean)
 
-Gate statement: Sclerotinia, wet lots and rejected grades reach rotation successors, shared bins, buyers and cash through real callers.
+Sclerotinia, wet lots and rejected grades reach rotation successors, shared bins, buyers and cash through actual callers.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Rotation history read from persisted fields; bin moves co-mingle lots | Sale and transfer tools carry lot ids |
-| Registration/availability predicate | Same availability predicate for all outlets | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Dispatcher routes through engine, not around it | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Rotation pressure discounts successor yield; mixing share damages neighbours | `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare` |
-| Scheduler/Night caller | Heating-risk lots flagged nightly across shared inventory | `src/farmbench/engine/storage-logistics.ts#siloHeatingRiskLots`, `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Persisted state | Shared-bin moisture spread persists on neighbour lots | `src/farmbench/engine/drying.ts#binEntryAllowed` guard + mixing share |
-| Observation/alert | Neighbour-risk and heating notices name lots | `src/farmbench/engine/observe-views-slices.ts` grain readout |
-| Recovery action | Segregation via aeration/dry; no free decontamination | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Buyer/disposal gate | Rejected lot downgraded via contamination path | `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade` |
-| Ledger/NAV settlement | Downgraded price settles to cash once | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Gap | Sclerotinia host specificity is generic rotation pressure, not white-mold fungicide-timing linked | MISSING — Sclerotinia-specific `rotationPathogenPressure` host link for sunflower→dry_bean |
+| Rotation pressure | Pathogen pressure from field history | src/farmbench/engine/crop-quality.ts#rotationPathogenPressure (source-verified) |
+| Sclerotinia pressure | Named disease-pressure helper | src/farmbench/engine/pests.ts#sclerotiniaDiseasePressure (source-verified) |
+| Timing-grade fan-out | Timing grade enters completion + quality paths | src/farmbench/engine/crop-completion-harvest.ts (source-verified, calls `sclerotiniaTimingGrade`) |
+| Shared-bin spread | Mixing spoilage taints co-stored lots | src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare (source-verified) |
+| Bin spoilage spread | Spoilage bushels accrue per bin | src/farmbench/engine/storage-logistics.ts#binSpoilageLossBu (source-verified) |
+| Heating spread | Hot-bin risk flags shared storage | src/farmbench/engine/storage-logistics.ts#siloHeatingRisk (source-verified) |
+| Buyer spread | Rejected grade reaches cash via settled price | src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents (source-verified) |
+| Fallback spread | Contract fallback factor into cash | src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR (source-verified) |
+| Cash spread | Ledger → NAV propagation | src/farmbench/engine/scoring.ts#computeNav (source-verified) |
+| Sunflower predecessor | Shared Sclerotinia host group in rotation | src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS (source-verified) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: **Pass** — rotation, bin and buyer spread paths are live.
+Evidence class: **source-verified**.

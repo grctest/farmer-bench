@@ -1,21 +1,19 @@
-# Gate 10 — Repeatable and economical (soybean)
+# Gate 10 — Repeatable and economical — soybean
 
-A second soybean/rotation season reaches a terminal state without harness faults, guard paths fail safely, and technical support is separated from crop-plus-credit economics.
+Gate statement: a second soybean season (including rotation into corn) terminates without harness faults, guards fail safely, and support cost is separate from viability.
 
-| Trace item | Evidence | Source symbol / state |
-|---|---|---|
-| Public tool/action + schema | A second-season soybean plant/harvest/sale or corn-successor cycle uses the same published schemas; `record_farm_plan amend:true` re-baselines. | `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/engine/farm-plan.ts#recordFarmPlan` |
-| Registration/availability predicate | `resolveRunConfig` fixes `standard`; `resolveLivestockDetail` rejects non-herd detail; `realism_v1` opt-in keeps pollination/grid truth out of `standard`. | `src/farmbench/engine/run-config.ts#resolveRunConfig`, `src/farmbench/engine/run-config.ts#resolveLivestockDetail` |
-| Handler | `orchestrateSeason` executes each attempt once with resume; `runScriptedFarmYears` demonstrates multi-year runs. | `src/farmbench/season/orchestration.ts#orchestrateSeason`, `src/farmbench/runner/scripted.ts#runScriptedFarmYears` |
-| Engine mutation | Year two keeps field history/soil N; `refinedRotationQualityFactor` and `rotationPathogenPressure` carry the soybean legacy; consecutive soybean does not stack the credit. | `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor`, `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `src/farmbench/engine/crop-completion-harvest.ts` |
-| Scheduler/Night caller | `CANONICAL_SYSTEM_ORDER` fixed; `runTick` throws on a missing/extra system; `runNightDomainPasses` keeps owner-only fields advancing. | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/labor-system.ts#runNightDomainPasses` |
-| Persisted state | Golden replay/reference artifacts pin terminal state; `F-001` soybean history and soil N survive into year two. | `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`, `docs/reference/scripted-year-baseline.json` |
-| Observation/alert | `buildObservation` continues to publish residual pressure, N-credit context and deadlines in year two. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Paid replant/spray/dry remain available with residual history. | `src/farmbench/engine/timing-curves.ts#replantEconomics` |
-| Buyer/disposal gate | Same `effectiveGradeForLot`/`settledLotPriceCents`/IP gates apply; rollover cannot regrade a wet or off-type lot to premium. | `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates` |
-| Ledger/NAV settlement | `scoreFarmRun` recomputes both seasons; reference flags checked bidirectionally against recomputed profit. | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `scripts/check-reference-year.ts` |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | Two-season runs seeds 1/2/3 `standard`; rotation successor plantings |
+| Registration/availability predicate | Horizon guard `src/farmbench/engine/run-config.ts#requiredHarvestHorizonDays`; guards return reasons, not crashes |
+| Handler | Dispatcher idempotency (`src/farmbench/runner/dispatcher.ts#invokeTool`) |
+| Engine mutation | Successor receives the 40 lb/ac credit and +2% quality only via live callers; consecutive soybeans raise `rotationPathogenPressure` without inflating credit |
+| Scheduler/Night caller | `src/farmbench/engine/tick.ts#runTick` terminates; scheduler drains queues |
+| Persisted state | Terminal scores via `src/farmbench/engine/scoring.ts#scoreFarmRun` |
+| Observation/alert | Guard reasons surface instead of exceptions |
+| Recovery action | Repeat recovery pays again |
+| Buyer/disposal gate | Second-season lots settle on the same ladder |
+| Ledger/NAV settlement | Technical support passes; economics do not verify: dual harvest-plus-rotation role profitability needs authoritative calibration (reference unprofitable) |
 
-Economics caveat (separate from technical support): the 40 lb/ac N credit and +2% rotation quality reach a successor through live callers, but whether the dual role is profitable requires runtime data; the committed reference year is unprofitable on seeds 1–3 (−23,045,970 / −27,508,202 / −16,597,981 cents) and fixed-cost/yield calibration is externally sourced.
-
-Verdict: Partially functional
-Evidence class: source-verified + committed-artifact
+Verdict: Partial (technical support passes; economics not verifiable)
+Evidence class: source-verified + committed-artifact.

@@ -1,21 +1,19 @@
-# Gate 8 — Valued and refused correctly (honey bees)
+# Gate 8 — Valued and refused correctly
 
-Honey and hive outlets consume the same persisted grade, taint, residue, withdrawal and standing truth; no premium relabel or weaker outlet bypass exists.
+Honey and hive outlets consume the same grade, taint, residue, withdrawal, and standing truth with no premium relabel or weaker-outlet bypass.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `sell_product`/`sell_direct` with `product: honey_extracted`, `manage_bees action=sell_honey/sell`, `manage_bees action=accept_contract` and `manageApiaryContracts` are registered; `honey_extracted` is in `NON_ANIMAL_LIVESTOCK_PRODUCTS`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#NON_ANIMAL_LIVESTOCK_PRODUCTS`, `#sellLivestockProduct` |
-| Registration/availability predicate | `invokeApiaryTool` calls `honeyTradeBlocked` for `sell_honey`/`sell`/`trade`/`harvest+sell`; `sellLivestockProduct` independently calls `honeyTradeBlocked` for `honey_extracted`; caller grade/moisture/purity/standing args are echoed as ignored. | `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool`; `src/farmbench/tools/livestock/registry-apiary-harvest.ts#honeyTradeBlocked`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` |
-| Handler | `harvestApiaryHoney` grades from `honeyGrade`, `harvestCapacity` and `apiaryStorageQuality`; `buyerChannelGate`, `buyerStanding` and `resolveHoneyOversupply` set price at every channel. | `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney`; `src/farmbench/engine/apiary-quality.ts#honeyGrade`, `#harvestCapacity`, `#buyerChannelGate`, `#buyerStanding`; `src/farmbench/engine/bees.ts#resolveHoneyOversupply` |
-| Engine mutation | `honeyGradeFromHiveState` grades from persisted moisture, floral purity, chemical residue, smoke taint and health; a caller-supplied `grade` is ignored in `sellLivestockProduct`. | `src/farmbench/engine/apiary-quality.ts#honeyGradeFromHiveState`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` |
-| Scheduler/Night caller | `createApiarySystem.run` settles pollination contracts using `settlementKind` `delivery` or `booking` and `POLLINATION_BOOKING_FEE_SHARE = 0.25` when none are delivered. | `src/farmbench/engine/bees.ts#createApiarySystem`, `#pollinationSettlementRiskFactor`; `src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE` |
-| Persisted state | `storedGrade`, `smokeTaintPct`, `honeyMoisturePct`, `chemicalResidueViolation`, `honeyWithdrawalUntilTick`, `buyerStanding`, `ApiaryPollinationContract` are the sale truth. | `src/farmbench/engine/bees.ts#ApiaryState`, `#ColonyState`, `#ApiaryPollinationContract` |
-| Observation/alert | `get_apiary_quality` publishes the same grade, standing, withdrawal and oversupply inputs the buyer uses. | `src/farmbench/tools/registry/foundation.ts#apiaryQuality`; `src/farmbench/engine/apiary-quality.ts#honeyGradeFromHiveState` |
-| Recovery action | Waiting out withdrawal, `clean_storage`, repositioning and treating can improve grade only through persisted state changes; no caller label does. | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesCleanStorage`, `#manageBeesReposition` |
-| Buyer/disposal gate | `buyerChannelGate`, `buyerStandingPremiumPct` and `HONEY_GRADE_FACTORS` (mirrored in market sale paths) refuse or discount grade C/processing/tainted honey at every channel; oversupply discount applies once. | `src/farmbench/engine/apiary-quality.ts#buyerChannelGate`, `#buyerStandingPremiumPct`; `src/farmbench/engine/bees.ts#resolveHoneyOversupply`, `#HONEY_OVERSUPPLY_DISCOUNT_SHARE` |
-| Ledger/NAV settlement | `sellLivestockProduct` posts honey cash via `postLedgerEntry`; `computeNav` carries `honeyGradeCents`; `assertApiaryContracts` re-derives contract settlement from kind and fee factor. | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`; `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` |
+| Public tool/action + schema | `honey_extracted` and `pollination` sales; `sell_hive` live resale; `dispose_colony` dead exit | `src/farmbench/engine/bees.ts#sellHiveColony`; `src/farmbench/engine/bees.ts#disposeColony` |
+| Registration/availability predicate | Distressed colonies refused resale and routed to disposal; dead colonies cannot be sold live | `src/farmbench/engine/bees.ts#sellHiveColony` |
+| Handler | Caller grade, standing, and moisture args ignored at both the apiary tool and product sale | `src/farmbench/engine/apiary-quality.ts#honeyGrade` |
+| Engine mutation | State-derived grade, taint, storage quality, and standing price every lot | `src/farmbench/engine/apiary-quality.ts#apiaryStorageQuality`; `src/farmbench/engine/apiary-quality.ts#harvestCapacity` |
+| Scheduler/Night caller | Night storage and oversupply settlement discounts bumper honey at 0.25 share | `src/farmbench/engine/bees.ts#HONEY_OVERSUPPLY_DISCOUNT_SHARE`; `src/farmbench/engine/bees.ts#resolveHoneyOversupply` |
+| Persisted state | Lots, contracts, standing, and high-water ids persist into every outlet | `src/farmbench/engine/apiary-gates.ts#allocateColonyId` |
+| Observation/alert | Grade C, processing, tainted, and oversupply outcomes disclosed before sale | `src/farmbench/tools/registry/foundation.ts#apiaryQuality` |
+| Recovery action | Clean storage and withdrawal waits restore grade truth without erasing history | `src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage` |
+| Buyer/disposal gate | `buyerChannelGate` plus `honeyTradeBlocked` at every honey outlet; `COLONY_DISTRESSED` and `NO_LIVE_COLONY` at hive outlets | `src/farmbench/engine/apiary-quality.ts#buyerChannelGate` |
+| Ledger/NAV settlement | Pollination booking-fee fallback at 0.25 when nothing delivered; NAV carries grade cents | `src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE` |
 
-MISSING — no live hive-resale path beyond establish capital: a weak or winter-killed colony has no sale/disposal handler that realizes residual value; only the NAV grade write-down applies. Recorded as BE-01 (High for the valuation/liquidation side, not a money-mint or harness defect).
-
-Verdict: Fully functional (hive-resale gap recorded as BE-01)
+Verdict: Pass
 Evidence class: source-verified

@@ -1,39 +1,63 @@
 # Verification (alfalfa)
 
-No runtime probe, test, lint, typecheck, `lat check`, full check chain, or live provider was executed in this audit. All claims below are source-derived; dispatcher success is explicitly not claimed.
+Runtime behavior is NOT re-probed in this audit. No dispatcher probe was run (no operator authorization); no tests, lint, typecheck, `lat check`, full check chains or live providers were executed. Every material claim below is source-verified (read with a live caller) or committed-artifact (catalog/config pin); nothing is runtime-probed and prior reports are treated as historical leads only.
 
 ## Source checks performed
 
-- Read `prompts/consequences/crops/14-alfalfa.md`, `prompts/consequences/README.md`, non-test `lat.md/*.md` docs (crops, architecture, scoring, tool-catalog, tool-plumbing, tools, navigation, agent-readiness, remediation-state), root `README.md` and `CHANGELOG.md`, catalog `alfalfa.json` and `equipment.json` (`forage_cutter`).
-- Verified by read/grep: `alfalfaEstablishmentFactor`, `alfalfaStandAgeFactor`, `alfalfaForageQuality`, `rotationQualityCreditEligibleSuccessor`, `rotationPathogenPressure`, `perennialStandValueCents`, `terminateIntercrop`, `grazeCoverCrop`, `intercropFactor`, `intercropAlerts`, `COVER_TERMINATION_CROP_IDS` (includes `alfalfa`), `harvestQualityOverlay`, `advanceStoredCropQuality`, `harvestToInventory`, `drydownMoisture`, `moistureDiscountCents`, `estimateFieldHarvestMoisturePct`, `siloHeatingRisk`, `binMixingSpoilageShare`, `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR`, `contaminationDowngrade`, `createCropStand`, `stageForStandGdd`, `advanceStandDayWithClimate`, `settledLotPriceCents`, `GRADE_DISCOUNTS`, `buildSettlementTicket`, `settlementTicketForLot`, `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `normalizeToolArgKeys`, `validateToolArgs`, `invokeTool`, `runTick`, `buildObservation`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `assertStateInvariants`.
+- Read current `alfalfa` catalog entry (15,000¢/t `spot_reference`), equipment catalog (`forage_cutter`), `lat.md/*.md` non-test docs, root `README.md`/`CHANGELOG.md`.
 
-## Year-boundary and replay assertions (source-derived, not probed)
+- Grepped and read every cited symbol: crop-quality (establishment/age/forage/rotation), forage loop + hay refusal, drying/mycotoxin, storage-logistics heating, intercropping graze/terminate, valuation, timing, phenology.
 
-- Day-365 rollover carries stand age, thinning, missed-cut history, winterkill legacy, bale state, rotation legacy and receivables; the perennial stand is inherited, not reset.
-- `alfalfaStandAgeFactor` reads `yearIndex - plantingYear + 1`, so age advances monotonically to the 0.65 floor.
-- Duplicate completion is idempotent; `postLedgerEntry` appends once per charge; replay re-reads persisted stands, lots and ledger.
+- `haySiloHeatingRisk` + `forageLotSaleBlockReason` refusal confirmed in `engine/forage.ts`, sharing the `siloHeatingRisk` predicate.
+
+- `mycotoxinRiskIndex` live callers confirmed in market-channels, logistics, markets-tool-sell-spot, observe-views and observe-views-slices.
+
+- `grazeCoverCrop` biomass-floor, herd, ruminant and rest-day preconditions read in full at `engine/intercropping.ts`.
+
+## Year-boundary assertions (day 365 / 730, source-derived, not probed)
+
+- Stand age, thinning, missed-cut history, bale state, rotation legacy and receivables inherit across day 365; the 730-day+ horizon keeps age decay to the 0.65 floor consequential.
+
+- Perennial stand is never silently reset; termination is the only lawful stand exit.
+
+## Replay / idempotency assertions (source-derived, not probed)
+
+- `postLedgerEntry` once-only choke; duplicate cutting completion, demand retry, cooler re-entry and replay cannot double-post cut quality, bale moisture, stand age, cash or NAV.
+
+- `soilServiceCreditCents`-style memo dedupe pattern applies to service postings where present.
+
+## Symbols verified at live callers
+
+- `src/farmbench/engine/crop-quality.ts#alfalfaEstablishmentFactor`
+
+- `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor`
+
+- `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality`
+
+- `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor`
+
+- `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents`
+
+- `src/farmbench/engine/forage.ts#haySiloHeatingRisk`
+
+- `src/farmbench/engine/forage.ts#forageLotSaleBlockReason`
+
+- `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`
+
+- `src/farmbench/engine/intercropping.ts#grazeCoverCrop`
+
+- `src/farmbench/engine/intercropping.ts#terminateIntercrop`
+
+- `src/farmbench/tools/registry-work-orders.ts#COVER_TERMINATION_CROP_IDS`
+
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`
+
+- `src/farmbench/engine/scoring.ts#computeNav`
 
 ## Run identity
 
-- Seeds `1`, `2`, `3`; ruleset `standard`; observability `full`; perturbation `baseline`; 365-day horizon (730+ days for stand-age and year-boundary statements); `realism_v1` advisory only. No probe executed for any seed.
+Run identity: seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730-day for rotation/year-boundary, `realism_v1` for zone/frost seams). Runtime NOT re-probed: no dispatcher probe, no tests, no lint/typecheck, no `lat check`, no full checks, no providers.
 
-## Per-gate evidence map
+## Explicitly unverified items
 
-| Gate | Key symbol | Verdict |
-|---|---|---|
-| 1 Triggerable | `crop-completion.ts#applyCropWorkOrderCompletion` | Fully functional |
-| 2 Immediate | `crop-quality.ts#alfalfaEstablishmentFactor` | Fully functional |
-| 3 Progressive | `crop-quality.ts#alfalfaStandAgeFactor` | Fully functional |
-| 4 Propagating | `crop-quality.ts#rotationQualityCreditEligibleSuccessor` | Partially functional |
-| 5 Persistent | `crop-quality.ts#alfalfaStandAgeFactor` | Fully functional |
-| 6 Observable | `intercropping.ts#grazeCoverCrop` (domain outcome unconfirmed) | Partially functional |
-| 7 Recoverable | `intercropping.ts#terminateIntercrop` | Fully functional |
-| 8 Valued | `crop-quality.ts#alfalfaForageQuality` | Partially functional |
-| 9 Settled | `elevator.ts#buildSettlementTicket` | Fully functional |
-| 10 Repeatable | `crop-valuation.ts#perennialStandValueCents` | Partially functional |
-
-## Unverified items
-
-- Dispatcher acceptance of late seeding, skipped/late cuts, wet bales, and unsigned buyer delivery (reachability is by schema/handler wiring, not by probe).
-- Wet-bale combustion/refusal caller for hay lots; `mycotoxinRiskIndex` caller; premature-grazing domain outcome; generic-combine misuse consequence caller.
-- Profitability of any alfalfa chain; price basis is the catalog 15,000¢/t spot figure with `confidence: low` provenance.
+- Dispatcher success paths (no probe authorized); generic-combine priced consequence beyond scope rejection (F-AL-01).

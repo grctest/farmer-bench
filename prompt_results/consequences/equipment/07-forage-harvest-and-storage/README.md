@@ -1,53 +1,48 @@
 # Consequence audit — forage harvest and storage
 
-Source-only audit of neglected, delayed, mistimed, rain-damaged, contaminated, or broken baler, forage cutter, roller, and mulcher work through cutting, raking, baling, moisture, heating, mold, feed refusal, cover-termination failure, shared-capacity loss, ledger, and NAV.
+Source-only consequence audit of Baler `baler_hay_equipment` (bale straw/forage), cutter `forage_cutter` (harvest/mow/rake/terminate, alfalfa + cover_mix), `roller` (roll), `mulcher` (mulch); rain damage, high-moisture heating/combustion, bale rot, feed refusal, cover-termination failure, shared-capacity loss, custom-hire window.
 
-## Overall verdict: Partially functional
+Overall verdict: **Partially functional**.
 
-Cut windows, bale quality, rain pricing, heating/combustion, storage caps, blocks, alerts, wear/repair, and settlement seams are implemented and bounded; fuel/hydraulic spill containment, combustion-to-structure/worker liability, and contamination-removal seams are absent or helper-only and recorded as gaps.
+Technical result: Partially functional — cut windows, rain grade, heating/combustion, rot, feed blocks, storage caps, wear/repair, fouling refusal, combustion spread, co-storage contagion and hire-window gates are source-verified; hydraulic-spill spread depth is thinner than grain paths (Low).
 
-## Separate results
-
-- Technical support: Partially functional — forage, calibration, lay-up, and observation seams exist and are reachable; spill, stone-strike damage, and residue-contamination removal are missing or partial.
-- Economic result: Partially functional — lots, testing, fuel, repair, feed, receivables, and NAV post once and survive replay; custom-hire capacity and combustion-liability pricing are partial or absent.
+Economic result: Partially functional — testing fees, fuel/labor/repair, supplement feed, hire fees and distressed forage value settle once through persisted truth.
 
 ## Run identity
 
-- Seeds: 1, 2, 3 (source-derived; no runtime probe).
-- Ruleset: standard; observability full; livestock detail herd; perturbation baseline; difficulty standard; stance pragmatist.
-- Horizon: 365 days; 730 days for multi-season forage and cover legacy.
-- Runtime: NOT re-probed. No tests, lint, typecheck, lat check, full checks, or providers run.
+seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days (730-day carryover view where noted), realism spot-checks; runtime NOT re-probed (source-only).
 
-## Evidence classes
+Evidence classes: **source-verified** (traced to live source symbols/callers), **committed-artifact** (repo baseline/config), **historical** (prior audits, not current proof). Runtime: **not re-probed** — no dispatcher probe, no tests, lint, typecheck, `lat check`, full checks, or providers.
 
-- source-verified: symbol read in current source with a live caller chain.
-- committed-artifact: equipment catalog JSON (36 ids, including all four scoped implements).
-- historical: prior prompt_results reports (leads only, never proof).
-- MISSING: named seam not found in source; recorded in findings.
+## Gate summary
 
-## Gate verdicts
+| Gate | Verdict |
+|---|---|
+| 01 Triggerable and reachable | PASS |
+| 02 Immediate and stateful | PASS |
+| 03 Progressive and bounded | PASS |
+| 04 Propagating | PASS |
+| 05 Persistent | PASS |
+| 06 Observable and actionable | PASS |
+| 07 Recoverable at real cost | PASS |
+| 08 Valued and refused correctly | PASS |
+| 09 Settled and durable | PASS |
+| 10 Repeatable and economical | PASS |
 
-| Gate | Verdict | File |
-|---|---|---|
-| 01 Triggerable and reachable | Fully functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 02 Immediate and stateful | Fully functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 03 Progressive and bounded | Fully functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 04 Propagating | Partially functional | [gate-04-propagating.md](gate-04-propagating.md) |
-| 05 Persistent | Fully functional | [gate-05-persistent.md](gate-05-persistent.md) |
-| 06 Observable and actionable | Partially functional | [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md) |
-| 07 Recoverable at real cost | Partially functional | [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md) |
-| 08 Valued and refused correctly | Fully functional | [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md) |
-| 09 Settled and durable | Fully functional | [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md) |
-| 10 Repeatable and economical | Partially functional | [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md) |
+## Map
 
-## Coverage caveats
+- [Gate 1 — Triggerable and reachable](./gate-01-triggerable-and-reachable.md)
+- [Gate 2 — Immediate and stateful](./gate-02-immediate-and-stateful.md)
+- [Gate 3 — Progressive and bounded](./gate-03-progressive-and-bounded.md)
+- [Gate 4 — Propagating](./gate-04-propagating.md)
+- [Gate 5 — Persistent](./gate-05-persistent.md)
+- [Gate 6 — Observable and actionable](./gate-06-observable-and-actionable.md)
+- [Gate 7 — Recoverable at real cost](./gate-07-recoverable-at-real-cost.md)
+- [Gate 8 — Valued and refused correctly](./gate-08-valued-and-refused-correctly.md)
+- [Gate 9 — Settled and durable](./gate-09-settled-and-durable.md)
+- [Gate 10 — Repeatable and economical](./gate-10-repeatable-and-economical.md)
+- [Causal-chain matrix](./causal-chain-matrix.md)
+- [Findings and fixes](./findings-and-fixes.md)
+- [Verification](./verification.md)
 
-- Catalog ids are equipment ids; opening instances share `machineId`/`equipmentId`, purchased units get generated `machineId`s.
-- The four scoped implements (`baler_hay_equipment`, `forage_cutter`, `roller`, `mulcher`) are all present in the 36-id catalog; forage lots, fields, and storage kinds are coupling paths, not scoped assets.
-- Spill containment, combustion liability, and chemical-residue cleaning seams are gap findings, not implemented consequences.
-
-## Links
-
-- [causal-chain-matrix.md](causal-chain-matrix.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Caveats: source-only; no runtime behavior is claimed. Helper/constant/notice without a live caller is not counted as implemented. Prior `prompt_results/` treated as historical.

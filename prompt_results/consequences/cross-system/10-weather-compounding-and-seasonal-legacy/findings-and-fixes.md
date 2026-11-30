@@ -1,60 +1,71 @@
-# Findings and fixes — weather compounding and seasonal legacy
+# Findings and fixes
 
-## Critical
+Fresh source-only analysis of weather compounding and seasonal legacy. Prior reports treated as historical leads.
 
-None. No state corruption, harness crash, money mint, or core-loop blocker was established from current source.
+## 10-F1 — Compounding is emergent; no explicit weakened-state amplifier exists
 
-## High
+Severity: Medium
 
-None. All required settlement, refusal, and persistence seams have live callers.
+Exact file/symbol: `src/farmbench/engine/weather-compound-disasters.ts#compoundDisasterSchedule`
 
-## Medium
+Caller chain and gap: Compound campaigns schedule sequential steps (derecho then flood, hail then wind then replant) and each step settles against already-weakened state, but no explicit weakened-state multiplier was verified: the extra loss comes only from each function reading lower health, not from a compounding factor. Severe sequences may therefore under-price compounding.
 
-### F10-01 — Compounding is emergent; no explicit weakened-state amplifier exists
+Ledger/NAV effect: Yield and quality loss still post, but the snowball excess over two independent hazards is implicit rather than guaranteed.
 
-Finding: sequential hazards compound only because each step settles against already-degraded soil/water/stand state in `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` (called from `src/farmbench/engine/agronomy.ts`). No symbol multiplies second-hazard loss by prior damage, so heat-then-flood severity rests on per-step clamps rather than an explicit compounding bound.
+Fix: Document the emergent-compounding position with a worked two-step example, or add a bounded weakened-state factor consumed by hailDamageForField and related settlers with integer settlement.
 
-Fix: document the emergent-compounding invariant at the `settleFieldWeatherAndSoil` definition and add a paired regression: heat-then-flood loss strictly exceeds each single-hazard loss on the same seed, with no heal between steps.
+Positive regression: Run heat then flood on one field versus each alone; combined loss is shown to exceed the sum with the factor traced to a symbol.
 
-- Positive regression: timely drainage between steps reduces the second-step loss while preserving residual damage.
-- Negative regression: heat then flood on the same field compounds; replay reproduces the identical loss.
+Negative regression: Run a single mild step; no amplifier fires and settlement matches the single-hazard baseline.
 
-### F10-02 — Sub-field swath fidelity is realism-gated
+## 10-F2 — Forecast misuse relies on advisory typing, not a verified mutation guard
 
-Finding: `src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay` resolves swath geometry through `src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs`, the live helper for the `realism_v1` grid tick. Under the standard ruleset, hail resolves at field level via `src/farmbench/engine/weather.ts#hailSwathIntensity` and `src/farmbench/engine/weather.ts#hailDamageForField` (caller: `src/farmbench/engine/agronomy.ts`), so neighbouring-subfield differentiation in the matrix is thinner outside `realism_v1`.
+Severity: Low
 
-Fix: note the ruleset dependency in the field-weather docs; add a regression asserting field-level hail loss under `standard` and cell-level divergence under `realism_v1` on the same seed.
+Exact file/symbol: `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence`
 
-- Positive regression: `realism_v1` swath spares upwind cells while damaging downwind cells.
-- Negative regression: `standard` hail on one field never alters a neighbouring field's stamps.
+Caller chain and gap: Forecast outputs carry confidence intervals and advisory labeling, and settlement paths read dailyWeather rather than forecast values, but no central assertion that forecast outputs cannot enter a mutation path was verified; the guarantee is conventional (separate read paths) rather than enforced.
 
-## Low
+Ledger/NAV effect: No mis-settlement observed in traced paths; risk is future wiring error.
 
-### F10-03 — Forecast misuse relies on advisory typing, not a mutation guard
+Fix: Add a documented invariant or assertion that forecast-typed values never flow into postLedgerEntry-adjacent mutations, with a regression probe reading forecast then settling.
 
-Finding: `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence` and `src/farmbench/engine/weather.ts#forecastIntervalCoverage` are consumed by read tools (`src/farmbench/tools/registry/info-economy.ts`) with no settlement caller. Nothing in the type system prevents an agent from acting as if a provisional forecast already settled; correctness rests on the agent reading intervals as advisory.
+Positive regression: Read forecast then settle the day; settlement matches executed weather, not the provisional forecast.
 
-Fix: label forecast returns as provisional in the tool schema description and add a regression where a forecast-as-fact plan produces no state mutation before the signal resolves.
+Negative regression: Attempt to settle directly from a forecast value; the path is rejected or ignored.
 
-- Positive regression: acting after the signal resolves settles normally.
-- Negative regression: acting on the provisional forecast alone mutates nothing.
+## Resolved since prior audit
 
-### F10-04 — Dual frost-gate definitions risk drift
+### F10-04 (prior) Dual frost-gate definitions risk drift — resolved
 
-Finding: frost refusal lives in both `src/farmbench/engine/weather.ts#frostHarvestGate` and `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`, with tool callers in `src/farmbench/tools/registry-work-order-harvest.ts` and `src/farmbench/tools/registry/work-orders.ts`. Two authorities for one refusal can drift.
+Resolved. src/farmbench/engine/weather.ts#assertFrostHarvestGateParity pins parity between the canonical frostHarvestGate and the field-level frostHarvestGateForField delegate in water-operations.ts; any fork fails loudly instead of drifting silently.
 
-Fix: make one a thin delegate of the other and add a parity regression asserting identical verdicts across temperature bands.
+### F10-02 (prior) Sub-field swath fidelity is realism-gated — resolved
 
-- Positive regression: frost-sensitive work is refused identically through both paths.
-- Negative regression: no caller can obtain a pass from one path after a refuse from the other.
+Resolved as far as source wiring allows. src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay resolves day swaths on the spatial grid, consumed by grid-tick settlement and hailDamageForField; hailSwathIntensity differentiates hit versus spared fields. Residual realism-gating is a scope caveat, not an open defect.
+
+### Compaction advisory versus carryover split — resolved
+
+Resolved. src/farmbench/engine/soil-grading.ts#DEEP_COMPACTION_CARRYOVER_ID with DEEP_COMPACTION_ENABLING_TOOL drives persisted deepCompactionCarryoverAlerts, while COMPACTION_PROJECTION_ID stays advisory-only and is excluded from settlement.
 
 ## Verified as current (not findings)
 
-- Seeded weather authority with validation: `src/farmbench/engine/weather.ts#dailyWeather`, `#validateDailyWeather`, `#weatherForStateRead`, `#weatherForRunDay`.
-- Compound campaigns with ordered steps and no inter-step reset: `src/farmbench/engine/weather-compound-disasters.ts#COMPOUND_DISASTER_CAMPAIGNS`, `#compoundDisasterSchedule`, `#activeCompoundDisasters`, consumed by `src/farmbench/engine/events.ts`.
-- Field settlement wiring tile, pipe, ponding, and winterisation: `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` calling `#stormTileBlowoutProbability`, `#applyTileBlowout`, `#burstPipeOutcome`, `#winterisationStatus`, `#pondDepthMmForField`.
-- Soil/water bounds: `src/farmbench/engine/soil.ts#updateSoilWithFlux`, `#isTrafficable`, `#phosphorusPotassiumRunoffKgHa`.
-- Livestock thermal bands with live tick callers: `src/farmbench/engine/livestock-depth.ts#HEAT_DANGER_THI`, `#COLD_DANGER_WINDCHILL_C`, via `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor` and `src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction`.
-- Pest and rotation legacy: `src/farmbench/engine/pests.ts#advancePestPressure`, `#pestPressureIncidentView`; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#rotationWeedPressure`, `#yearsSinceCrop`.
-- Perennial multi-year asset memory: `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor`, `#recordBlockYield`, `#removeBlock` (tool-reachable via `src/farmbench/tools/registry/perennial-blocks.ts`).
-- Grade and settlement integrity: `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`, `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/facade.ts#stateHash`, `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`.
+- Seed/day-keyed deterministic weather — `src/farmbench/engine/weather.ts#dailyWeather`
+
+- Compound campaign scheduling — `src/farmbench/engine/weather-compound-disasters.ts#compoundDisasterSchedule`
+
+- Field weather plus soil settlement — `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`
+
+- Frost gate parity assertion — `src/farmbench/engine/weather.ts#assertFrostHarvestGateParity`
+
+- Swath geometry on spatial grid — `src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay`
+
+- Tile blowout and pipe-burst records — `src/farmbench/engine/tile-drainage.ts#applyTileBlowout`
+
+- Pest and rotation legacy — `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`
+
+- Perennial block yield history — `src/farmbench/engine/perennial-blocks.ts#recordBlockYield`
+
+- Advisory-only forecast intervals — `src/farmbench/engine/weather.ts#forecastIntervalCoverage`
+
+- Work-window trafficability gate — `src/farmbench/engine/work-windows.ts#workWindowGate`

@@ -1,49 +1,42 @@
-# Consequence audit — feedlot cattle (`02-feedlot-cattle`)
+# Consequence audit — feedlot cattle — consequence audit (source-only, fresh analysis)
 
-## Overall verdict
+Scope: Catalog id `feedlot` (audit alias `beef_feedlot`; 0-60 head; pen housing; 10 kg feed / 40 L water per head/day; 4-6 mo cycle; products `graded-carcass`, `manure`). CFO anchors `facility_beef_confinement_barn` / `facility_beef_open_lot`. Opening `LIVESTOCK` seeds only layer `H-001`; a feedlot herd is bought via `buy_livestock`.
 
-**Partially functional.** The audited `src/` implements a live feedlot chain: `SPECIES_RATIONS`/`evaluateRation` and `rationSwitchPenalty` price incomplete mixes and abrupt phase changes, `assessBunkSpace`/`sizeWater` constrain intake, `stockWaterOutage` gates water work, `heatIntakeFactor`/`mitigateThermalLoad` price thermal load, `penConditionBand` reflects bedding, density reaches `overstockingMortalityUplift` and `herdWelfare`, nightly `advanceHerdDisease` (plus `advanceAnimalsSeir` at finer detail) spreads respiratory disease, and `beefCarcassGradeForHerd` plus `processorDeliveryAcceptance` downgrade or refuse a sick, thin or withdrawn load. It does not implement a posted, charged manure-removal cycle (`manureHandlingEconomics` is pure and unposted), has no animal-fire consequence, hides the live `processor_queue` action from the advertised enum, and leaves the compounding disposal clock disabled under `standard`. All verdicts are source-derived; no runtime was probed.
+Overall verdict: **Partially functional**
 
-## Technical-support result
+Technical-support result: **Partially functional** — ration/water/thermal/pen/manure/BRD/withdrawal/queue chain is triggerable, stateful, observable, payable, and slot-gated; pen-wide SEIR is aggregate-only under herd detail, disposal compounding is opt-in only, and no animal fire consequence exists.
 
-Technical support is **partially functional**: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs` → `invokeTool` reaches `buy_livestock`, `manage_livestock`, `manage_herd_work`, `manage_predation` and `send_to_processing`, and the Night chain writes persisted health, weight, disease and pen state. The missing seams above are source-verified gaps, not harness crashes.
+Economic result: **Partially functional** — carcass grade, late-sale discount, slot-ledger refusal, and residue/safety blocks price the load correctly at processing; residual gaps (opt-in disposal, unpriced fire) understate liability, never mint value.
 
-## Economic result
+Run identity: seeds `1`, `2`, `3`; ruleset `standard`; observability `full`; livestock detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon 365 days (730 days for carry-over rows). Runtime NOT re-probed: no tests, lint, typecheck, `lat check`, full checks, or providers executed. Evidence is source-verified by grep/read only.
 
-Economic viability is **not verifiable from a source-only audit**. Source arithmetic proves a ration gap lowers grade, a density penalty lowers welfare, a miss withdrawal blocks processing and a refused load posts no cash. It cannot prove any seed's profitability or that a second batch terminates cleanly in a dispatched run.
-
-## Run identity
-
-- Seeds: `1`, `2`, `3` recorded as identity only; not replayed.
-- Ruleset: `standard`; `realism_v1` relevant only to `advanceDisposalCompounding` and zoned `penManureZoneSpread`.
-- Opening scenario/detail: full observability, `herd` livestock detail, baseline perturbation, standard difficulty, pragmatist stance. Opening `LIVESTOCK` contains only `H-001` layer, so a `feedlot` herd must be bought via `buy_livestock` and its generated `herd.id` recorded (audit alias `beef_feedlot` is not a catalog id).
-- Horizon: 365 days; 730 days for next-batch carry-over.
-- Runtime: **not re-probed** — no dispatcher probe, tests, lint, typecheck, `lat check`, full check chain or providers.
-
-## Evidence classes
-
-- **source-verified** — claim traced to an actual exported symbol and live caller in current `src/`.
-- **committed-artifact** — catalog values and constants read from shipped files without execution.
-- **historical** — prior report text; none used as current proof.
-- **runtime-probed** — none. Advisory growth projections are never credited as settlement.
+Evidence classes: **source-verified** (symbol found with a live caller via grep/read); **committed-artifact** (checked-in prior report or lat text, not live proof); **historical** (prior-wave claim, superseded unless re-verified); no **runtime-probed** claims in this audit.
 
 ## Gate verdicts
 
-| Gate | Verdict | Document |
+| Gate | Name | Verdict |
 |---|---|---|
-| 1 Triggerable and reachable | Fully functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 2 Immediate and stateful | Fully functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 3 Progressive and bounded | Fully functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 4 Propagating | Partially functional | [gate-04](gate-04-propagating.md) |
-| 5 Persistent | Fully functional | [gate-05](gate-05-persistent.md) |
-| 6 Observable and actionable | Partially functional | [gate-06](gate-06-observable-and-actionable.md) |
-| 7 Recoverable at real cost | Partially functional | [gate-07](gate-07-recoverable-at-real-cost.md) |
-| 8 Valued and refused correctly | Fully functional | [gate-08](gate-08-valued-and-refused-correctly.md) |
-| 9 Settled and durable | Fully functional | [gate-09](gate-09-settled-and-durable.md) |
-| 10 Repeatable and economical | Partially functional | [gate-10](gate-10-repeatable-and-economical.md) |
+| 1 | Triggerable and reachable | PASS |
+| 2 | Immediate and stateful | PASS |
+| 3 | Progressive and bounded | PASS |
+| 4 | Propagating | PARTIAL |
+| 5 | Persistent | PASS |
+| 6 | Observable and actionable | PASS |
+| 7 | Recoverable at real cost | PASS |
+| 8 | Valued and refused correctly | PASS |
+| 9 | Settled and durable | PASS |
+| 10 | Repeatable and economical | PASS |
 
-## Supporting documents
+## Deliverables
 
-- [Causal-chain matrix](causal-chain-matrix.md)
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md) — one row per scenario with the required 11-column header.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked current findings plus resolved-since-prior-audit.
+- [verification.md](verification.md) — source checks, year-boundary/replay assertions, non-re-probe statement.
+- Gate files `gate-01` through `gate-10` — per-gate trace tables with verdict and evidence class.
+
+## Coverage caveats
+
+- Source-only: no runtime probe was authorized, so every claim below is source-verified, committed-artifact, or historical — never runtime-probed.
+- Default identity is `standard` ruleset, `herd` detail; `realism_v1`-only draws and opt-in flags are recorded as coverage limits, not runtime successes.
+- Absent or helper-only seams are recorded as gap findings, never as passing consequences.
+- Prior `prompt_results/` audits for this slug are historical leads only; current status was re-established from live callers.

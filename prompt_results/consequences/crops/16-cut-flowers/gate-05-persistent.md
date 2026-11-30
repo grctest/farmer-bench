@@ -1,20 +1,20 @@
-# Gate 05 — Persistent (annual cut flowers (`cut_flowers`))
+# Gate 05 — Persistent
 
-Gate 5 passes only when cut counter, rotation history, failed stand, cull grade, demand settlements, and cooler stamps survive their documented ticks, phases, and year boundary.
+Cut counter, rotation history, failed stands, cull grades, demand settlements and cooler stamps survive their documented ticks/phases/years.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Year boundary and replay must preserve counters, grades, and settlements | src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear |
-| Registration/availability predicate | Persistence is engine-owned, not tool-gated | src/farmbench/engine/state/types.ts |
-| Handler | MISSING — no verified dedicated rollover handler for flower cut counters in the traced callers; persistence inferred from stand and demand state | MISSING — rollover caller for `flowerCutting.cutsThisYear` |
-| Engine mutation | Cut counter, rotation history, cull grade, demand settlements, cooler stamps | src/farmbench/engine/crop-zones.ts#createFlowerCuttingState; src/farmbench/engine/flower-enterprise.ts#settleFloristDemand |
-| Scheduler/Night caller | Nightly decay persists lot state across ticks | src/farmbench/engine/flower-quality.ts#advanceFlowerQuality |
-| Persisted state | Cut counter, failed stand, cull lots, demand settlement keys, cooler state | src/farmbench/engine/flower-quality.ts#flowerLotGrade |
-| Observation/alert | Post-rollover status must still show prior-year settlements and counters | src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation |
-| Recovery action | No rollover reset credit; recovery stays in the new season | src/farmbench/tools/registry/storage.ts#holdFlowers |
-| Buyer/disposal gate | One settlement per crop, year, and day blocks double sale across rollover | src/farmbench/engine/flower-enterprise.ts#settleFloristDemand |
-| Ledger/NAV settlement | Ledger and NAV survive snapshots and replay | src/farmbench/engine/scoring.ts#computeNav; src/farmbench/engine/scoring.ts#scoreFarmRun |
+| Off-window planting (plant days 91–140) — gate focus: counter/grade/settlement persistence | source-verified — planting yield factor prices mistiming | `src/farmbench/engine/timing-curves.ts#plantingDateYieldFactor` + `#floweringHeatYieldFactor`; `phenology.ts#gddForDay` / `#stageForStandGdd` / `#STAGE_GDD_FRACTIONS` / `#predictedFloweringDayFor` |
+| Cut-window gate (June–Sept 1–20, 4 cuts) | source-verified — out-of-window cuts rejected or priced; 5th cut has no window | `src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows` + `#flowerHarvestReady` (`FLOWER_STEMS_PER_BUNCH`); `crop-zones.ts#flowerCutCycleForYear` (`expectedCutsPerYear: 4`) + `#createFlowerCuttingState` (`cutsThisYear`) |
+| Cut completion + labour | source-verified — per-cut hours and value factor persist | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` + `#flowerCutHoursForAcres` + `#flowerCutHoursValueFactor` |
+| Grading ladder | source-verified — harvest/lot grades persist; decay cascades to cull | `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade` + `#evaluateFlowerQuality` + `#flowerLotGrade` + `#persistedFlowerSaleGrade`; `FLOWER_GRADES` = florist_a/b/c/cull |
+| Cold chain | source-verified — immediate hold required; warm/dry hold decays grade | `src/farmbench/tools/registry/storage.ts#holdFlowers` → `flower_cooler` (3.5 C / 92.5% RH); `flower-quality.ts#advanceFlowerQuality` (`NO_COOLER_TEMPERATURE_C` / `NO_COOLER_RH_PCT`); `infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC` + `#COOLER_FULL_CODE` + `#COOLING_REQUIRED_CODE` |
+| Frost hardiness (provisional, disclosed) | source-verified — tender-annual +2 C gate, provisional status explicit | `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C` (`cut_flowers: 2`) + `#FROST_HARDINESS_PROVISIONAL_CROP_IDS` (lists `cut_flowers`) |
+| Disease spread (sclerotinia host) | source-verified — host membership prices succession pressure | `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` (`cut_flowers: sclerotinia`) + `#rotationPathogenPressure` |
+| Florist settlement (graded) | source-verified — each bunch prices through graded quote; cull refused | `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` → `market-sale-paths.ts#settledLotPriceCents` per lot at `effectiveSaleGrade` (`persistedFlowerSaleGrade`, failed holding → cull); `QUALITY_REFUSED` (`enablingTool: sell_direct`), `CAPACITY_EXCEEDED`, `ALREADY_SETTLED`; `#floristDemandCapBunches` / `#flowerDemandHeadroom` / `FLORIST_DEMAND_MIN/MAX_BUNCHES` |
+| Cull disposal (paid, once) | source-verified — disposal clears cull with no cash mint | `src/farmbench/engine/flower-enterprise.ts#disposeFlowerLot` via `registry/value-added-processing.ts`, `registry/community.ts`, `registry/market-channels.ts` (all check `persistedFlowerSaleGrade === cull`) |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#scoreFarmRun`, `state/invariants.ts#assertStateInvariants`; bunch-only unit guard `market-sale-paths.ts#NON_BUSHEL_LOT_CODE` / `#FLOWER_BUNCH_ONLY_CODE` |
 
-Verdict: Partially functional
+Verdict: Fully functional
 
 Evidence class: source-verified

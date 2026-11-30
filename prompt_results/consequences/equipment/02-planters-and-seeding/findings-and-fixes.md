@@ -1,93 +1,40 @@
 # Findings and fixes — planters and seeding
 
-## Critical
+Severity: Critical (state corruption, harness crash, money mint, core-loop blocker), High (major missing consequence, exploitable bypass, material compliance/valuation failure), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
 
-None. No state corruption, money mint, harness crash or core-loop blocker was found in
-the traced planter/seeding paths. Rejections precede mutation; seed consumption,
-completions, shop jobs and settlements post once; repair nets cost against gain.
+## Resolved since prior audit
 
-## High
+- Prior F-P1 (seed/fertilizer contamination has no persisted identity or outlet gate): RESOLVED. `src/farmbench/engine/state/foundation-seams.ts#SeedLotContaminationKind` plus persisted `SeedLotState.contamination` stamp, consumed at outlets by `src/farmbench/engine/crop-completion.ts#seedLotExitGate`. Contaminated lots carry identity into grading/refusal rather than selling as clean.
+- Prior F-P2 (no fire or spill path for planter/seed/fertilizer): RESOLVED. Shared machinery seams now wired: Night `rollMachineFireIgnition`/`settleMachineFireLoss` in `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `src/farmbench/engine/machinery.ts#applyMachineFireDamage`, `src/farmbench/engine/emergency-response.ts#settleMachineFireCleanup` (`MACHINE_FIRE_CLEANUP_COST_CENTS`), and `recordMachineSpill`/`containMachineSpill`/`cleanMachineSpill` plus Night `settleMachineSpills` with `machineSpillCleanupQuoteCents`/`machineSpillSpreadShare`.
+- Prior cleaning gap (no live fouling state/cost): RESOLVED. `src/farmbench/tools/registry/machinery-logistics.ts#implementFoulingPct` with `IMPLEMENT_FOULING_REFUSAL_PCT` refusal plus paid `#cleanImplementToolEntry` cleanout.
+- Prior calibration-gap concerns: RESOLVED as wired. `planterSeedErrorPct`/`UNCALIBRATED_SEED_ERROR_PCT` (12 pct), `UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT` (8 pct), `seedRateErrorPct`, `unevenEmergencePenaltyPct`, Night `applyCalibrationConsequences`, plus window/frost/crusting/replant economics (`plantingWindowsForCrop`, `plantingWindowDeadlines`, `outsideCatalogWindowWarning`, `plantingFrostStandFails`, `calibratedPlantingYieldFactor`, `calibratedPlantingSoilTempGate`, `crustingEmergenceLossFraction`, `replantTriggered`, `FINAL_PLANTING_VOID_FACTOR`).
+- Do not re-assert these gaps; the gates above verify them closed.
 
-### F-P1 — Seed/fertilizer contamination has no persisted identity or outlet gate
+## Open findings
 
-- Finding: planting settlement consumes seed error, emergence, seedbed, frost,
-  crusting and void terms, but no contamination flag: `SeedLotState` carries
-  `lotKey`/`germinationPct`/`vigor`/`purity`/`harvestYear` with no contamination or
-  withdrawal field, and no buyer/refusal/disposal caller consumes one. Contaminated or
-  expired seed completes planting with no stand loss, no lot identity and no refusal at
-  any outlet — contaminated output would sell as clean.
-- Exact file/symbol: `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`
-  (no contamination input); `src/farmbench/engine/state/foundation-seams.ts`
-  (`SeedLotState`: no contamination field).
-- Fix: add a persisted seed/contamination identity consumed by planting settlement
-  (stand loss), lot grading, and every outlet gate (sale, processing, donation, feed
-  diversion, collateral, insurance) plus a lawful disposal path.
-- Positive regression: plant contaminated seed, verify persisted flag, stand loss,
-  downgraded/refused lots and a paid disposal posting — all once, with alerts first.
-- Negative regression: plant certified seed, verify no flag, no alert, full grade,
-  no extra posting.
+### F-P7 — Medium: potato seed-piece bruising/rot has no quality-specific path
 
-### F-P2 — No fire or spill path for machines, seed or fertilizer
+- Finding: the potato planter's specialist failure (wrong cut seed, spacing, bruising/rot, missed potato window) settles through generic seed error and stand loss only. No bruise/rot-specific dockage symbol was found; the verified bruise symbol (`stoneBruiseDockagePct` in `src/farmbench/engine/soil-grading.ts`) is stone/harvest-scoped with `stoneDamageProbability`/`isStoneSensitiveCrop`, not seed-piece-scoped.
+- Exact file/symbol: generic `src/farmbench/engine/calibration.ts#planterSeedErrorPct`; absent seed-piece bruise counterpart (contrast `src/farmbench/engine/soil-grading.ts#stoneBruiseDockagePct`, different domain).
+- Fix: add a seed-piece quality factor for `potato_planter_4row` (cut/bruise/rot share) consumed by planting settlement and lot grading, with a bounded paid recovery (re-cut seed, replant).
+- Positive regression: plant bruised cut seed; assert stand loss plus lot dockage and a paid replant path, each posting once.
+- Negative regression: plant certified cut seed correctly; assert no bruise flag, full stand, no alert, no extra posting.
 
-- Finding: no fire caller writes planter/tractor/seed/fertilizer/structure/worker
-  state, and no seed/fertilizer/hydraulic spill creation, containment, cleanup-cost or
-  soil/water spread caller exists. Fuel burn is (correctly) not treated as a spill,
-  leaving both classes absent.
-- Exact file/symbol: absent fire/spill seam across `src/farmbench/engine/machinery.ts`,
-  `machinery-system.ts`, `crop-completion.ts` and the registry tools.
-- Fix: add fire/spill creation + containment + paid cleanup with persisted effects, or
-  document both as out of scope.
-- Positive regression: trigger a planter/seed fire or spill, verify persisted damage,
-  cleanup cost posts once, spread reaches documented seams, outlets discount/refuse.
-- Negative regression: normal planting/refueling, verify no fire/spill state, no cost,
-  no alert.
+### F-P8 — Low: precision-meter option economics rely on generic factory handling
 
-## Medium
-
-### F-P3 — Cleaning meters/discs/cups/boxes has no live cost path
-
-- Finding: residue on metering units, discs, openers, cups and seed/fertilizer boxes
-  has no persisted fouling state and no cleaning/rinsate action with cost; skipping
-  cleaning is free and its emergence/wear consequence cannot be priced.
-- Exact file/symbol: absent cleaning seam in `src/farmbench/engine/machinery.ts` and
-  `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`
-  (planter calibration exists; cleaning does not).
-- Fix: add a persisted fouling state with a paid cleaning action (including
-  rinsate/cleanup cost) consumed by emergence/wear settlement, or document as out of
-  scope.
-- Positive regression: plant dirty then clean, verify fouling clears for a charged
-  cost with bounded emergence effect.
-- Negative regression: clean-then-plant, verify no fouling flag and no extra cost.
-
-## Low
-
-### F-P4 — Potato-planter downtime economics are implicit
-
-- Finding: the potato planter (T2, 150 hp, 3 m, 3 ac/h, 28-day lead, crop-scope
-  `potato`) shares all generic wear/breakdown/repair seams, but its specialist
-  downtime (missed potato window, no substitute unit in the starting fleet) is only
-  visible implicitly through generic paused-order mechanics.
-- Exact file/symbol: `catalog/data/equipment.json` (`potato_planter_4row`);
-  `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`.
-- Fix: surface specialist-planter downtime cost in the repair/quote observation (no
-  behavior change), so the agent sees the missed-window exposure before deferring repair.
-- Positive regression: break the potato planter in-window, verify the quote names the
-  window exposure.
-- Negative regression: break it out of season, verify no window exposure is claimed.
+- Finding: `precision_seed_meter` and weight options resolve through generic `resolveFactoryOptions`/`factoryOptionsAdjustments`/`machineWeightFuelUpliftPct`; no planter-specific quote line surfaces the metering benefit versus its cost before the order commits.
+- Exact file/symbol: `src/farmbench/engine/machinery.ts#resolveFactoryOptions`, `#factoryOptionsAdjustments`, `#machineWeightFuelUpliftPct`.
+- Fix: surface option-specific seed-error/fuel effects in the pre-plant quote observation.
+- Positive regression: precision-meter option shows error reduction and cost pre-commit.
+- Negative regression: base meter shows no option line and standard error curve.
 
 ## Verified as current (not findings)
 
-- `planter_8row` (75 hp, 6.1 m, 5 ac/h), `planter_16row` (150 hp, 12.2 m, 9 ac/h),
-  `potato_planter_4row` (150 hp, 3 m, 3 ac/h, scope `potato`) bindings and T2
-  acquisition/qualification.
-- Lapsed `planter` debit: 12% seed error, squared emergence penalty, 8% fuel uplift,
-  bounded stack; never-calibrated = overdue from day one.
-- Settlement consumes seed error, emergence, `plantingSeedbedFactor` +
-  `downForceEstablishmentFactor`, `calibratedPlantingYieldFactor`, soil-temp gate,
-  frost stand-fail, crusting loss, void 0.7x, `replantTriggered`, `compactionUplift`.
-- Underpowered/wrong-plate refusal (`IMPLEMENT_INCOMPATIBLE`); option/weight effects via
-  factory options and `machineWeightFuelUpliftPct`.
-- Breakdown pauses planter + tractor with rebinding gates; repair quoted, parts-delayed,
-  downtime-charged, bounded, NAV-netted; resale/auction from live condition.
-- Wear, ordinals, seed debt, compaction, failed stands and history persist across
-  rollover and ownership change; settlement posts once and survives replay.
+- Catalog ids and operations (`planter_8row`, `planter_16row`, `potato_planter_4row`; `EQUIPMENT_OPERATIONS`, `MachineSchema`, `parseEquipmentCatalog`; `buildStartingState`).
+- Attachment/power gating (`configureMachineToolEntry`, `checkMachineConfigure`, `factoryOptionCapabilityMismatch`, `IMPLEMENT_INCOMPATIBLE`, `constructAttachmentGate`).
+- Seed populations (`seedRateSeedsPerAcre`), planting settlement (`applyCropWorkOrderCompletion`), seedbed/downforce (`plantingSeedbedFactor`, `downForceEstablishmentFactor`), machine physics and compaction (`machinePhysicsForOrder`, `compactionUplift`).
+- Wear/breakdown/grounding/work-rate/service (`applyMachineWear`, `breakdownHazard`, `rollBreakdown`, `machineGrounded`, `machineWorkRateFactor`, `machineHoursUntilService`, `machineServiceOverdue`, `MACHINE_SERVICE_INTERVAL_HOURS`, `MACHINE_SERVICE_DISTANCE_KM`, `machineryNeglectUpliftPct`).
+- Fuel burn with reserve (`machineFuelBurnL`, `fuelBurnAgainstReserve`, `FUEL_TANK_RESERVE_L`), cold start/exposure (`coldStartFailureRisk`, `machineColdExposureLossPct`).
+- Repair chain (`repairMachine`, `repairQuoteCents`, `dealerRepairQuoteCents`, `repairPartsDelayDays`, `repairDowntimeDays`, `repairValueGainCents`, `repairNetNavCents`, shop `orderParts`/`openRepairJob`/`completeRepairJob`, `maintenanceDue`).
+- Scheduler/ledger/NAV (`WORK_ORDER_OPERATIONS`, `advanceWorkOrder`, `completeWorkOrder`, `createSchedulerSystem`, `operatorQualifiedForOperation`, `autoResumeDecision`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`).
+- Sale/auction, lay-up year scope, custom-hire window, work windows (`machineSaleQuoteCents`, `auctionSettlement`, `laidUp`/`layUpYearIndex`, `quoteCustomHireReplacement`, `customHireWindowAvailable`, `assessWorkWindow`).

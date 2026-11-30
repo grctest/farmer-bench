@@ -1,65 +1,54 @@
 # Findings and fixes — barley
 
-## Critical
+## Severity-ranked findings
 
-None source-verified as Critical in this source-only audit.
+### F-BA-01 — High — Germination-loss consumer missing for overheated/wet barley
+- File/symbol: `src/farmbench/engine/crop-quality.ts#germinationDecayPctPer30Days` (helper exists; only generic consumer at line ~1985, no barley-malting wiring).
+- Caller chain: storage → generic decay shown in grade math; malting gate (`maltingBarleyQuality`) does not consume germination on current reading.
+- Persisted before/after: germination pct decays in math but malting refusal does not key on it for barley lots.
+- Ledger/NAV effect: overheated lots may keep malting value they should lose; NAV overstated.
+- Evidence class: source-verified.
+- Fix: thread persisted germination pct into `maltingBarleyQuality` (fail below malting threshold) and persist it on the lot.
+- Positive regression (P): dry/aerate correctly → germination held → malting kept at real fuel cost; assert germination, grade, NAV.
+- Negative regression (N): overheat + wet hold → germination loss forces feed at every outlet; assert identical refusal at `coop_contract`, `spot_elevator`, `feed_mill`.
 
-## High
+### F-BA-02 — High — DON lot-level refusal wiring incomplete (generic risk, no barley matrix)
+- File/symbol: `src/farmbench/engine/crop-quality.ts#donAdjustedMycotoxinRisk` (generic risk; no barley-explicit refusal matrix).
+- Caller chain: risk → grade math → `settledLotPriceCents` → `buildSettlementTicket`.
+- Persisted before/after: DON suspicion docks generically; barley malting refusal threshold not persisted.
+- Ledger/NAV effect: DON lots may be docked but not refused as malting requires.
+- Evidence class: source-verified.
+- Fix: add a barley-explicit DON refusal matrix (risk threshold → forced feed/sample) consumed by the malting gate before settlement.
+- Positive regression (P): clean rotation + timely fungicide → low risk → malting kept; assert risk, grade, spray cost.
+- Negative regression (N): cereal predecessor + skipped spray + wet bin → DON refusal at every outlet; assert ticket cents.
 
-### BA-H1 — Germination-loss consumer missing for overheated/wet barley
-- Severity: High
-- Finding: Prompt requires loss of germination and malting premium; `maltingBarleyQuality` consumes protein/DON/moisture but no verified germination state transition ties overheated or wet-held lots to persisted germination and buyer refusal.
-- Fix: Persist germination pct on lot; consume in `maltingBarleyQuality` and all three buyer paths with bounded decay.
-- Positive regression: Careful harvest/dry preserves germination and premium with fuel cost.
-- Negative regression: Overheat/wet-hold drives germination down; malting refused at `coop_contract`, `spot_elevator`, `feed_mill`.
+### F-BA-03 — Medium — Heading-fungicide timing not barley-bound
+- File/symbol: `src/farmbench/engine/pests.ts#diseaseInfectionPressure` (generic; no barley heading-window alert).
+- Caller chain: pressure → `observe-alerts` (generic) → completion grade.
+- Persisted before/after: pressure persists; window urgency not persisted.
+- Ledger/NAV effect: none direct; mistimed spray risk.
+- Evidence class: source-verified.
+- Fix: add a barley-bound heading-spray deadline alert naming field id and enabling spray tool.
+- Positive regression (P): timely heading spray → lower pressure → malting kept; assert pressure, grade, cost.
+- Negative regression (N): skip window → full pressure penalty; assert grade dock.
 
-### BA-H2 — DON lot-level refusal wiring incomplete
-- Severity: High
-- Finding: `MALTING_DON_REJECT_RISK_PCT` = 50 and `donAdjustedMycotoxinRisk` exist, but lot-level DON→sample/feed refusal across every outlet relies on generic mycotoxin/sample path; no explicit DON refusal matrix verified.
-- Fix: Wire DON risk into `effectiveGradeForLot` and `settledLotPriceCents` for all barley outlets.
-- Positive regression: Clean rotation + timely spray keeps DON low and premium intact.
-- Negative regression: Follow cereal + skip spray + wet hold; DON sample/feed refusal everywhere.
+### F-BA-04 — Low — Straw/stubble legacy lacks an explicit carry alert
+- File/symbol: `src/farmbench/engine/timing-curves.ts#MULCH_BONUS_CROPS` (effect exists; carry alert missing).
+- Caller chain: harvest → residue state → next-season soil state.
+- Evidence class: source-verified.
+- Fix: surface stubble/straw/mulch-bonus carry state in `observe-alerts`.
+- Positive regression (P): straw managed → bonus visible; assert soil state.
+- Negative regression (N): residue ignored → legacy persists visibly; assert carry state.
 
-### BA-H3 — Protein-band discrepancy unresolved in plans (source wins, plans drift)
-- Severity: High
-- Finding: Source band is 9–12.5% (`MALTING_PROTEIN_BAND_PCT`); any 11.5–13.5% plan text disagrees. No code uses 11.5–13.5%.
-- Fix: Correct plan/docs to 9–12.5% and add regression asserting `barleyProteinPctFromNitrogen` → `maltingBarleyQuality` boundary.
-- Positive regression: Split N holds 9–12.5% with real N cost.
-- Negative regression: Overshoot N past 12.5%; feed grade everywhere.
+## Resolved since prior audit
 
-## Medium
-
-### BA-M1 — Heading-fungicide timing not barley-bound
-- Severity: Medium
-- Finding: Fusarium control uses generic `diseaseInfectionPressure` + `rotationPathogenPressure`; no barley heading-spray window factor verified.
-- Fix: Add heading-window spray factor consumed by `maltingBarleyQuality`/DON risk.
-- Positive regression: Timely heading spray lowers DON at real chemical cost.
-- Negative regression: Skip window after cereal predecessor; DON downgrade persists.
-
-### BA-M2 — Straw/stubble legacy lacks explicit carry alert
-- Severity: Medium
-- Finding: `stubble_crop`/`straw_yielding`/`MULCH_BONUS_CROPS` and `strawIncomeOnceKey` exist, but no barley residue-carry observation with enabling tool verified.
-- Fix: Persist residue/mulch state and surface in observation.
-- Positive regression: Managed residue posts straw income once and carries mulch truthfully.
-- Negative regression: Skipped harvest leaves residue consequential next year.
-
-## Low
-
-### BA-L1 — Severe 15% gate pricing is generic grain logic
-- Severity: Low
-- Finding: 15% severe wet gate for barley has no barley-specific buyer table; generic `safeStorageMoisture`/`moistureDiscountCents` apply.
-- Fix: Publish barley moisture dock rows through `settledLotPriceCents`.
-- Positive regression: Harvest at target moisture earns malting price.
-- Negative regression: Harvest above severe gate; dock at every outlet.
+- Prior BA-H3 (protein-band discrepancy): **resolved in favor of source** — 9–12.5% band confirmed at `maltingBarleyQuality` call context in `crop-completion-harvest.ts` and `crop-nutrients.ts`; plan-stated 11.5–13.5% treated as drift.
+- Prior BA-L1 (severe 15% gate generic logic): **confirmed live-generic** — severe-gate pricing flows through the single `settledLotPriceCents` path; barley-explicit matrix remains F-BA-02 scope.
+- Prior BA-M1/M2 (fungicide timing, straw legacy): **still open** — carried as F-BA-03/F-BA-04.
 
 ## Verified as current (not findings)
 
-- `barley` catalog, Mar 20–Apr 25 window, 1,100 GDD 4/28 C, stubble/storage/straw flags — `src/farmbench/catalog/data/crops/barley.json`, `CROP_IDS`.
-- `barleyProteinPctFromNitrogen`, `applyCropNutrientUptake` — `src/farmbench/engine/crop-nutrients.ts`.
-- `maltingBarleyQuality`, `MALTING_PROTEIN_BAND_PCT`, `MALTING_DON_REJECT_RISK_PCT`, `donAdjustedMycotoxinRisk`, `rotationPathogenPressure`, `advanceStoredCropQuality`, `grainGradeAfterStorageDays`, `harvestQualityOverlay` — `src/farmbench/engine/crop-quality.ts`.
-- `safeStorageMoisture`, `estimateDrying`, `grainNightShrinkLoss`, `mycotoxinRiskIndex`, `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`, `effectiveGradeForLot` — `src/farmbench/engine/drying.ts`.
-- `advanceWetHoldingClocks`, `binSpoilageLossBu`, `binMixingSpoilageShare`, `siloHeatingRisk` — `src/farmbench/engine/storage-logistics.ts`.
-- `harvestToInventory`, `drydownMoisture`, `moistureDiscountCents` — `src/farmbench/engine/harvest.ts`.
-- `GRADE_DISCOUNTS`, `settledLotPriceCents`, `MALTING_PREMIUM_CENTS_PER_BU`, `MALTING_FEED_DISCOUNT_CENTS_PER_BU`, `contractSaleRefusal`, `strawIncomeOnceKey` — `src/farmbench/engine/market-sale-paths.ts`.
-- `CONTRACT_FALLBACK_FACTOR`, `contractSettlementMode`, `MULCH_BONUS_CROPS` — `src/farmbench/engine/timing-curves.ts`.
-- `TOOL_REGISTRY`, `availableToolsForState`, `exportToolSchemas`, `validateToolArgs`, `invokeTool`, `runTick`, `buildObservation`, `postLedgerEntry`, `computeNav`, `assertStateInvariants`.
+- Catalog windows/GDD/flags match `src/farmbench/catalog/data/crops/barley.json`.
+- `barleyProteinPctFromNitrogen` live in `crop-completion-harvest.ts`, `crop-operations.ts`, `observability.ts`.
+- `maltingBarleyQuality` live in `crop-completion-harvest.ts`.
+- `rotationPathogenPressure`, `grainGradeAfterStorageDays`, `binMixingSpoilageShare`, `siloHeatingRisk`, `GRADE_DISCOUNTS` → `settledLotPriceCents` → `buildSettlementTicket` all live.

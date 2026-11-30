@@ -10,6 +10,7 @@ Audit what happens after a cover mix is planted too late or into a poor seedbed,
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat seeds `2` and `3`; use a 730-day horizon for weed-seedbank and year-boundary legacy and `realism_v1` for zone/frost seams.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions.
+7. Prior `prompt_results/` are historical only; `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each old finding resolved (with implementing symbol) or still-open.
 
 ## 2. Scope and per-entity coverage matrix
 
@@ -29,10 +30,10 @@ Decide explicitly for every row: immediate damage, delayed degradation, propagat
 These are trace starting points, not conclusions. Verify definitions and every caller in current source.
 
 - Catalog and identity: `src/farmbench/catalog/data/crops/cover_mix.json`; `src/farmbench/catalog/crops.ts#findCropDefinition`; `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`; `src/farmbench/catalog/grain-handling.ts` (no moisture/sale path for `cover_crop`).
-- Interseeding and termination: `src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES`, `#terminateIntercrop`, `#grazeCoverCrop`, `#intercropFactor`, `#intercropAlerts`; `src/farmbench/tools/registry/intercropping.ts`; `src/farmbench/tools/registry-work-orders.ts` (`COVER_TERMINATION_CROP_IDS`); `src/farmbench/tools/registry-work-order-planting.ts` (`plant_intercrop`).
+- Interseeding and termination: `src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES`, `#terminateIntercrop`, `#grazeCoverCrop`, `#intercropFactor`, `#intercropAlerts`; `src/farmbench/tools/registry/intercropping.ts`; `src/farmbench/tools/registry-work-orders.ts` (`COVER_TERMINATION_CROP_IDS`); `src/farmbench/tools/registry-work-order-planting.ts` (`plant_intercrop`); `src/farmbench/catalog/schemas.ts#isCatalogCropId` (null-price guard).
 - Soil legacy: `src/farmbench/engine/soil.ts#coverCropNitrogenCredit`, `#advanceWeedSeedbank`; `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor`, `#rotationPathogenPressure`; `src/farmbench/engine/scoring.ts#soilServiceCreditCents`; `src/farmbench/engine/state/field-state.ts` (`weedSeedbank`); `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#waterStressFactor`.
 - Stand and timing: `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#soilTemperatureGate`, `#calibratedPlantingYieldFactor`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`, `#CRUSTING_EMERGENCE`, `#crustingEmergenceLossFraction`, `#replantTriggered`, `#replantEconomics`; `src/farmbench/engine/phenology.ts#createCropStand`, `#stageForStandGdd`, `#advanceStandDayWithClimate`.
-- No-sale and settlement: `src/farmbench/engine/harvest.ts#harvestToInventory`; `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`, `#settledLotPriceCents`; `src/farmbench/engine/elevator.ts#buildSettlementTicket`; `src/farmbench/engine/food-safety.ts#traceabilityComplete`; `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- No-sale and settlement: `src/farmbench/engine/harvest.ts#harvestToInventory`; `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/elevator.ts#buildSettlementTicket`; `src/farmbench/engine/food-safety.ts#traceabilityComplete`; `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
 ## 4. Numbered causal-chain method
 
@@ -77,9 +78,9 @@ For each gate record public tool/action and schema, registration/availability pr
 | Wrong planting window | Seed before Sep 1 or after Oct 5; verify poor establishment, low biomass and reduced N/weed service. |
 | No termination | Simply leave the mix standing into spring; verify it remains consequential, sets seed and delays the follower. |
 | Late termination | Terminate after seed set; verify `advanceWeedSeedbank` escape and a reduced or lost service credit. |
-| Premature grazing | Graze before biomass exists; verify no N credit and a live domain-gate check, reporting the no-herd seam as a gap. |
+| Premature grazing | Graze before biomass exists via `grazeCoverCrop`; verify the live domain-gate preconditions deny N credit without biomass/herd rather than granting it. |
 | Residue removal | Remove rather than return biomass; verify N/mineralisation and weed-pressure effects are lost. |
-| Attempted sale | Route a cover-mix lot through `settledLotPriceCents`/`buildSettlementTicket`; verify no cash mint anywhere. |
+| Attempted sale | Route a cover-mix lot through `settledLotPriceCents`/`buildSettlementTicket`; verify the `isCatalogCropId` null-price guard pays no cash anywhere. |
 
 ### Delayed degradation and spread
 
@@ -104,8 +105,8 @@ At day 365/year rollover, verify no silent reset of an unterminated stand, `weed
 | N1 | Seed late into a poor seedbed | Establishment/biomass consequences reduce the service legacy; no silent reset. |
 | N2 | Simply never terminate the mix | Stand persists and sets seed into next year; weed seedbank rises and planting is delayed. |
 | N3 | Terminate after seed set | `advanceWeedSeedbank` escape reduces the follower's weed-pressure benefit. |
-| N4 | Graze before biomass or remove residue | N credit and quality/weed effects are lost rather than silently granted. |
-| N5 | Attempt to sell or donate a cover-mix lot | No outlet pays cash; no lot is minted; no fallback factor applies. |
+| N4 | Graze before biomass or remove residue | `grazeCoverCrop` preconditions deny the N credit; quality/weed effects are lost rather than silently granted. |
+| N5 | Attempt to sell or donate a cover-mix lot | `isCatalogCropId` null-price guard pays no cash; no lot is minted; no fallback factor applies. |
 | N6 | Carry an unterminated stand and seedbank across year rollover | No silent healing; next-season field legacy and reduced credit remain. |
 | N7 | Late-terminate and re-seed as recovery | Bounded paid recovery changes outcome once without granting full free credit. |
 | P1 | Interseed on time with the correct blend | Full biomass and N/weed service for a real seed and labour cost. |

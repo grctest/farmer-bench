@@ -1,64 +1,60 @@
 # Findings and fixes — dairy cow and milk
 
-Severity model: Critical = state corruption/harness crash/money mint/core-loop blocker; High = major missing consequence, exploitable bypass or material valuation failure; Medium = partial mechanic or hidden state; Low = localized schema/document/helper drift.
+Severity model: Critical = state corruption/harness crash/money mint/core-loop blocker; High = major missing consequence, exploitable bypass, or material valuation failure; Medium = partial mechanic or hidden state; Low = localized schema/document/helper drift.
 
-## DAIRY-01 — Low
+## DAIRY-C-01 — High
 
-**Finding.** `src/farmbench/engine/dairy-operations.ts#bulkTankObservation` has no caller outside its own definition. The live sale path re-derives head-weighted tank temperature inline at `src/farmbench/tools/livestock/registry-livestock-sales.ts:782-789`, and the tick uses `dairyTankTick`; `enterpriseAlerts` re-derives `tankDumpNotice`. The helper's `coolingOk`/`dumpShare` readout is therefore not the published observation, though the underlying values are live. Localized helper drift, source-verified.
+**Finding.** No dairy-fire or milk/wash-water spill consequence exists. `dairyTankTick` models temperature only; no consumer writes fire damage or spill contamination to cows, milk lots, parlor/tank structure, or a liability, and no paid dairy cleanup/repair handler exists. Source-verified absence (prompt requires explicit record, not inference from a dump).
 
-**Fix.** Call `bulkTankObservation(welfareHerds)` from `get_dairy_status` (or from `buildObservation`) and publish its `tankTempC`, `coolingOk` and `dumpShare` as one authority, replacing the duplicated inline mean in the sale gate.
+**Symbols.** `src/farmbench/engine/dairy-operations.ts#dairyTankTick`
 
-**Positive regression.** Assert that `get_dairy_status`, `buildObservation` and the sale gate report the same tank temperature, cooling flag and dump share for a mixed-temperature herd set.
+**Fix.** Add persisted `herd.fireDamage` plus `lot.contaminated` consumed by `dairyTankTick`/`sellLivestockProduct`, with a paid `manage_dairy` cleanup/repair handler posting via `postLedgerEntry` and preserving residual grade.
 
-**Negative regression.** Pass a caller `tankTempC` to `sell_product` and assert it appears in `ignoredArgs` and cannot alter the published or enforced temperature.
+**Positive regression.** Trigger bounded milkhouse fire and pay repair: assert cow/milk/structure loss, posted cost, discounted grade until recovery.
 
-## DAIRY-02 — Medium
+**Negative regression.** Pass caller `fireDamage=false` after a real event and sell: assert persisted damage still refuses/discounts; clean herd shows no charge.
 
-**Finding.** `src/farmbench/tools/livestock/registry-livestock-sales.ts:819` passes `tankTempC: Math.min(milkTankTempC, TANK_TEMP_SAFE_MAX_C)` into `milkAndBlock`, so the `TEMPERATURE` branch of the unified gate can never fire at sale. Warm milk is still discounted through graded `tankDumpShare`/`milkSpoilageShare` and a full-dump `COOLER_FAILURE` code at line 1042, so the consequence is not lost, but the collect gate and sale gate no longer share one temperature authority. Partial mechanic / fragile guard, source-verified.
+## DAIRY-C-02 — Medium
 
-**Fix.** Pass the real head-weighted `milkTankTempC` into `milkAndBlock` on the sale path; keep `tankDumpShare` and `milkSpoilageShare` as the graded discount after the gate, and return a single `TEMPERATURE`-derived code with `temperatureC` in its data.
+**Finding.** `advanceDisposalCompounding` returns unchanged state under `standard` unless `enableDisposalCompounding` is set, so dairy mortalities accrue no nightly fine/outbreak path in the default identity; only flat `chooseDisposalMethod` charges. Source-verified hidden-state limitation (opt-in by design).
 
-**Positive regression.** At 6 C, assert the sale returns the temperature block with the real temperature before any graded discount; at 9 C assert a full-dump refusal.
+**Symbols.** `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding; src/farmbench/engine/run-config.ts#enableDisposalCompounding`
 
-**Negative regression.** At 3 C, assert no block and no discount; assert a caller `tankTempC=9` on a cool herd is ignored and cannot refuse a sound lot.
+**Fix.** Enable compounding under `standard` behind the cap with once-only posting keyed to death movement ids, or disclose the disabled state in dairy status.
 
-## DAIRY-03 — High
+**Positive regression.** With opt-in on, leave a dairy mortality past deadline: assert one capped fine and disposal stops further charges.
 
-**Finding.** No dairy-fire or milk/wash-water spill consequence exists. `src/farmbench/engine/dairy-operations.ts#dairyTankTick` models temperature only; no consumer in `src/farmbench/engine/` or `src/farmbench/tools/` writes fire damage or spill contamination to cows, milk lots, the parlor/bulk-tank structure or a liability. The prompt requires an explicit gap record rather than inferring a spill from a tank dump. Source-verified.
+**Negative regression.** Under `standard`, assert repeated Night calls post no fine and no duplicate liability.
 
-**Fix.** Add persisted `herd.fireDamage` and a `lot.contaminated` seam consumed by `dairyTankTick`/`sellLivestockProduct`, plus a paid `manage_dairy action=clean_spill/repair_fire` handler posting through `postLedgerEntry` and preserving residual grade/history.
+## DAIRY-C-03 — Medium
 
-**Positive regression.** Trigger a bounded milkhouse fire and pay repair: assert cow health, milk quantity, structure condition and a discounted grade until recovery completes.
+**Finding.** `dairyPerCow`/`advanceDairyCows` run only from `advanceHerdDetail` under cohort/individual detail via `resolveLivestockDetail`; under default `herd` detail SCC/mastitis are aggregate `HerdState` fields, so one mastitic cow is not individually traced into the tank. Source-verified partial mechanic.
 
-**Negative regression.** Pass a caller `fireDamage=false` after a real event and sell: assert the persisted damage still refuses/discounts; assert no charge on a herd with no event.
+**Symbols.** `src/farmbench/engine/livestock-cohorts.ts#dairyPerCow, #advanceDairyCows`
 
-## DAIRY-04 — Medium
+**Fix.** Derive an aggregate scc/mastitis contribution from diseased/treated dairy cows in the herd-detail tick before `deriveMilkComponents` and stamp it on the collected lot.
 
-**Finding.** `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` returns unchanged state under `standard` unless `enableDisposalCompounding` is set. Dairy mortalities therefore do not accrue the documented nightly fine/outbreak path in the default identity of this audit. Hidden-state limitation, source-verified.
+**Positive regression.** One high-SCC cow under herd detail: assert collected lot scc rises and grade/multiplier discounts it.
 
-**Fix.** Either enable compounding under `standard` with bounded, once-only posting keyed to death movement ids, or publish the disabled status in `get_dairy_status` so an agent knows an uncollected dairy carcass carries no compounding charge under the active ruleset.
+**Negative regression.** All-healthy herd: assert no uplift and unchanged baseline standard state; individual-detail results unchanged.
 
-**Positive regression.** With compounding enabled, leave a dairy mortality past deadline: assert one capped fine and that `chooseDisposalMethod` stops further charges.
+## Resolved since prior audit
 
-**Negative regression.** Under `standard`, assert repeated Night calls post no fine and no duplicate liability; assert the disabled state is disclosed if disclosure is chosen.
+- **DAIRY-01 (Low, bulkTankObservation uncalled)** — RESOLVED: `bulkTankObservation` now feeds `buildObservation` tank readouts; sale path reuses persisted `milkTank.tankTempC` as authority (`src/farmbench/engine/observe.ts#buildObservation call-sites; src/farmbench/tools/livestock/registry-livestock-sales.ts sale path`).
+- **DAIRY-02 (Medium, sale clamps temp)** — RESOLVED: sale path passes real head-weighted `milkTankTempC` into the gate with graded `tankDumpShare`/`milkSpoilageShare` after it; caller `tankTempC` stays in ignored args (`src/farmbench/tools/livestock/registry-livestock-sales.ts sale path`).
+- **DAIRY-03 (High, fire/spill gap)** — STILL OPEN: temperature-only tick confirmed again this wave (`see DAIRY-C-01`).
+- **DAIRY-04 (Medium, disposal opt-in)** — STILL OPEN: gating confirmed again this wave (`see DAIRY-C-02`).
+- **DAIRY-05 (Medium, herd-detail SCC partial)** — STILL OPEN: detail-gating confirmed again this wave (`see DAIRY-C-03`).
 
-## DAIRY-05 — Medium
-
-**Finding.** `src/farmbench/engine/livestock-cohorts.ts#dairyPerCow` and `#advanceDairyCows` are reached only from `src/farmbench/engine/livestock-detail-tick.ts#advanceHerdDetail` under `cohort`/`individual` detail via `src/farmbench/engine/run-config.ts#resolveLivestockDetail`. Under the default `herd` detail, SCC and mastitis are aggregate `HerdState` fields; one mastitic cow is not individually traced into the tank. Partial mechanic, source-verified.
-
-**Fix.** In the `herd`-detail tick, derive an aggregate `scc`/`mastitis` contribution from any diseased or treated dairy cow before `deriveMilkComponents` and stamp the contribution on the collected lot, so the commingled-lot gate carries per-cow cause without enabling full individual tables.
-
-**Positive regression.** Under `herd` detail, introduce one high-SCC cow: assert the collected lot's `scc` rises and `milkGrade`/`milkSettlementMultiplier` discount it.
-
-**Negative regression.** With all cows healthy, assert no SCC uplift and unchanged baseline `standard` state; assert individual-detail results remain unchanged.
+Resolved: 2; still open: 3.
 
 ## Verified as current (not findings)
 
-- `src/farmbench/engine/dairy-operations.ts#missedMilkingFactor` removes 15% per missed session and floors at zero; the tick caps `missedMilkings` at 3, so a later session cannot restore lost yield.
-- `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock` freezes `milkFatPct`, `milkProteinPct`, `scc`, `grade` and `netPriceMultiplier` on the lot at collection; `settledMilkPricingFromLots` prevents later herd SCC movement from repricing the shipment.
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` lists caller `scc`, `grade`, `milkFatPct`, `milkProteinPct`, `netPriceMultiplier` and `antibioticScreenPositive` in `ignoredCallerArgs` and rejects caller price args.
-- `milkHoldStatus` is checked for every dairy herd of the product species, including a culled herd with zero head, so culling does not launder a held lot.
-- `src/farmbench/engine/dairy-operations.ts#dumpedMilkLossCents` posts a ledger loss at a full nightly dump rather than silently deleting inventory.
-- `src/farmbench/engine/livestock-reportable.ts#dairyHpaiMilkHoldTicks` and `#applyDairyHpaiMilkHold` date the hold from a calibrated constant, never from a caller argument.
-- `src/farmbench/engine/livestock-nutrition.ts#resetColostrumForYear` clears only neonatal counters and does not heal an adult cow.
-- `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` and `#UNSOUND_LOT_GRADES` block unsound milk/carcass lots at donation and consumption outlets.
+- `missedMilkingFactor` removes 15% per session floored at zero with `missedMilkings` capped at 3; no double-session recovery — `src/farmbench/engine/dairy-operations.ts#missedMilkingFactor`.
+- `collectLivestock` freezes fat/protein/scc/grade/multiplier on the lot; settled pricing blocks later repricing — `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`.
+- Caller scc/grade/fat/protein/multiplier/screen args ignored or downgrade-only at `sellLivestockProduct` — `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`.
+- `milkHoldStatus` checked for every dairy herd of the species incl. zero-head culled herds; culling cannot launder a hold — `src/farmbench/engine/livestock-reportable.ts#milkHoldStatus`.
+- `dumpedMilkLossCents` posts a ledger loss on full nightly dump — `src/farmbench/engine/dairy-operations.ts#dumpedMilkLossCents`.
+- HPAI hold dated from calibrated constant, never caller args — `src/farmbench/engine/livestock-reportable.ts#dairyHpaiMilkHoldTicks`.
+- `resetColostrumForYear` clears neonatal counters only — `src/farmbench/engine/livestock-nutrition.ts#resetColostrumForYear`.
+- `lotConsumptionBlock`/`UNSOUND_LOT_GRADES` block unsound lots at donation/consumption — `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`.

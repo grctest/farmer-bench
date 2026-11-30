@@ -10,6 +10,7 @@ Audit consequences of omitted, delayed, misconfigured, frozen, broken or contami
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for carryover and `realism_v1` for zone/grid-specific water drift.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls/hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Every finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and positive/negative regressions.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -35,6 +36,7 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Public gates: `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`; `src/farmbench/tools/registry/water.ts#waterToolEntries`; `src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries`.
 - Wear/failure/repair/structures: `src/farmbench/engine/machinery.ts#applyMachineWear`, `#machineFuelBurnL`, `#fuelBurnAgainstReserve`, `#machineHoursUntilService`, `#breakdownHazard`, `#repairMachine`, `#repairQuoteCents`; `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `#protectAssetsFromFlood`, `#repairInfrastructureAsset`; `src/farmbench/engine/infrastructure-service.ts#infrastructureOverdueDays`, `#infrastructureFailureCode`.
 - Settlement: `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Pump-gating, runoff, caller-input, drift and load-shedding hardening: `src/farmbench/engine/infrastructure-assets.ts#pumpDependentOrdersGate`, `#drainageRunoffStampsFor`; `src/farmbench/engine/water-rights.ts#WATER_CALLER_INPUT_HANDLING`, `#resolveWaterCallerInput`; `src/farmbench/engine/sensor-irrigation.ts#SENSOR_DRIFT_ACCRUAL_PER_DAY`, `#accrueSensorDrift`, `#recalibrateSensor`; `src/farmbench/engine/power-system.ts#POWER_LOAD_SHEDDING_MODE`.
 
 ## 4. Numbered causal chain
 
@@ -85,9 +87,9 @@ For each gate record public tool/action and schema, registration/availability pr
 | Breakdown | Fail pivot drivetrain/pump, well pump or water-system component; verify paused orders, downtime and paired-unit gating. |
 | Misuse | Over-irrigate to saturation or under-irrigate below wilting point, irrigate in the wrong window, or exceed well/water-right capacity. |
 | Wrong configuration | Stale uniformity, forged field id, wrong rate/depth, missing calibration or expired right at `assertIrrigationOrderGates`; verify rejection or priced consequence. |
-| Contamination | Contaminated water/source or dirty pivot lines reaching crops/livestock; trace persistence and refusal; report absent contamination paths explicitly. |
-| Fire | Trace pivot/power/fire to fuel, structures, crops and workers; report absent machine-fire consequence explicitly. |
-| Spill | Trace burst-pipe/over-watering spill, runoff, containment, cleanup, reporting threshold and water/soil spread; do not infer from volume alone. |
+| Contamination | Verify contaminated water/source or dirty pivot lines reaching crops/livestock with persistence and refusal via resolveWaterCallerInput/WATER_CALLER_INPUT_HANDLING; do not assert absence. |
+| Fire | Verify the implemented fire path (rollMachineFireIgnition -> applyMachineFireDamage -> settleMachineFireCleanup) with refusal/ignition gate, idempotent cleanup, cost posting and history preservation; do not assert absence. |
+| Spill | Verify burst-pipe/over-watering spill with drainageRunoffStampsFor persistence, containment, cleanup, reporting threshold and idempotency; volume alone is not proof. |
 | Structural | Break pivot span, well casing, pump, trough or water-system main; verify safe gating, condition loss and repair cost. |
 | Safety | Test operator qualification, fatigue and electrical/freeze repair exposure; verify incidents and availability consequences. |
 
@@ -116,6 +118,7 @@ Prove or refute: a missed irrigation window reduces emergence/yield; over-wateri
 | N6 | Carry burst debt, right expiry and drought damage across rollover | No silent reset or weaker-outlet laundering. |
 | N7 | Repair, then resell or pledge a damaged pivot/well/structure | Sale/collateral reflects remaining history without NAV compounding. |
 | N8 | Route drought-damaged crop to donation/another buyer | Same quality/water gate applies; no weaker-outlet laundering or cash mint. |
+| N9 | Break pump dependence and feed caller inputs on drifted sensor | pumpDependentOrdersGate refusal, resolveWaterCallerInput handling, accrueSensorDrift/recalibrateSensor cost and runoff persistence post once. |
 | P1 | Timely, correctly metered irrigation with serviced pivot | Better yield/water use for real paid upkeep. |
 | P2 | Winterize and repair a burst once | Bounded paid recovery without duplicate charge or erased freeze history. |
 | P3 | Maintain well/pump and water-system condition | Lower cascade risk to crops and livestock with a valid next-season return. |

@@ -1,24 +1,19 @@
-# Gate 5 — Persistent (strawberry)
+# Gate 05 — Persistent (strawberry)
 
-Care stamps, yield history, block age, structure condition/resale, provisional tags and unharvested status survive ticks, phases and the crop-year boundary.
+Care stamps, yield history with skipped markers, block age, structure condition/resale, provisional tags, and unharvested status survive ticks, phases, and crop-year boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | No tool clears stamps, history, age or tags except the documented once-per-year overwrite | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` |
-| Registration/availability predicate | Once-per-year guards compare `lastPruneYearIndex / lastThinYearIndex !== clock.yearIndex`; rollover never resets them | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`, `#thinFruit` |
-| Handler | `applyBlockWork` patches only the worked stamp; `recordBlockYield` appends and slices to the last 4 | `src/farmbench/engine/perennial-blocks.ts#applyBlockWork`, `#recordBlockYield` |
-| Engine mutation | Age derives from `establishedYearIndex` vs `clock.yearIndex`; unharvested years simply add no record | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor`, `#harvestBlock` |
-| Scheduler/Night caller | Alerts recompute lateness from persisted stamps each tick; next-open rolls to `yearIndex + 1` once late | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
-| Persisted state | `yieldHistory` (advisory and real kept distinct, same-kind same-year collision ignored); structure `condition`/`resaleValueCents` only move via wear/removal | `src/farmbench/engine/perennial-blocks.ts#recordBlockYield`, `#removeBlock` |
-| Observation/alert | `perennialBlockView` derives age/years-to-bearing from the clock each read — no cached value to go stale | `src/farmbench/engine/perennial-blocks.ts#perennialBlockView` |
-| Recovery action | Late care is refused (`PRECONDITION_FAILED`) rather than silently backdated; the stamp stays missing | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`, `#thinFruit` |
-| Buyer/disposal gate | Provisional tags persist on the lot from `harvestBlock` to `sellPerennialFruitLot`, including across rollover | `src/farmbench/engine/perennial-blocks.ts#harvestBlock`, `#sellPerennialFruitLot` |
-| Ledger/NAV settlement | Ledger lines are append-only; `accountBalanceCents` re-derives cash, so replay replays rather than resets | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Public tool/action and schema | Once-per-year guards key on `lastPruneYearIndex`/`lastThinYearIndex` versus clock year | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`, `#thinFruit` |
+| Registration/availability predicate | Year rollover does not clear stamps; next-year care requires the next window | `src/farmbench/engine/perennial-blocks.ts#inWindow`, year-index guards |
+| Handler | Harvest backfills skipped-year markers for bearing years with no real record | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` backfill step |
+| Engine mutation | Skipped markers persist as history entries excluded from the biennial mean | `src/farmbench/engine/perennial-blocks.ts#recordBlockSkippedYear` |
+| Scheduler/Night caller | No scheduled reset of stamps, history, age, tags, or unharvested status found | Searched scheduler/Night paths; no reset caller |
+| Persisted state | History sliced to last 4; age from establishment year; provisional tags ride the lot | `src/farmbench/engine/perennial-blocks.ts#MAX_BLOCK_YIELD_HISTORY`, `#harvestBlock` lot shape |
+| Observation/alert | Stale stamps roll into next-year alerts with `nextOpenYearIndex` set forward | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
+| Recovery action | Prune clears only the frost stamp; care history, yield history, and tags are retained | `src/farmbench/engine/perennial-blocks.ts#pruneBlock` patch shape |
+| Buyer/disposal gate | Haircut and unhaircut value re-disclosed at sale from persisted lot tags | `#sellPerennialFruitLot` provisional data payload |
+| Ledger/NAV settlement | Structure persists in NAV until removal; salvage uses worn resale, not original cost | `src/farmbench/engine/perennial-blocks.ts#removeBlock` salvage basis |
 
-At day 365/730 there is no reset of stamps, history, age, condition, provisional tags or
-unharvested status. Advisory records never consume the real harvest slot, keeping the
-biennial mean honest across years.
-
-Verdict: **Fully functional**
-
-Evidence class: source-verified
+Verdict: Fully functional
+Evidence class: source-verified, except nightly wear cited as committed-artifact (writer not independently traced).

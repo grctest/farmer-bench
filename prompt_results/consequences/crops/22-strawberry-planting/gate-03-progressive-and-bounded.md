@@ -1,24 +1,19 @@
-# Gate 3 — Progressive and bounded (strawberry)
+# Gate 03 — Progressive and bounded (strawberry)
 
-Age, unpruned, overload and biennial terms in `perennialBlockFactor` degrade quality under an explicit 0.6-1.2 clamp with integer lot settlement and no arbitrary reset.
+Age, unpruned, overload, frost-injury, and biennial terms degrade the block factor under an explicit 0.6-1.2 clamp with integer lot settlement and register-tolerance haircut.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Harvest after a neglected year reaches the factor through `harvest_perennial_block` | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` |
-| Registration/availability predicate | Bearing gate `age < bearingAgeYears -> NOT_BEARING`; strawberry bears at 1 so year-1 harvest is legal | `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` (strawberry `bearingAgeYears: 1`) |
-| Handler | `qualityFactor = perennialBlockFactor(field, clock, seed)` then quantity, grade, haircut | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` |
-| Engine mutation | Base `0.25 + age / (bearingAgeYears * 1.5)`; unpruned `x0.85`; overload `x(1 - min(0.25, (load-75) x 0.005))`; biennial `x(1 - 0.05)` when last > mean over non-advisory history (n>=2) | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` |
-| Scheduler/Night caller | Deterministic noise via `rngPhaseCoordinate` + `uniform` (0.97-1.00 band), seed-pinned | `src/farmbench/core/rng.ts#rngPhaseCoordinate`, `#uniform` |
-| Persisted state | `lastPruneYearIndex`, `cropLoadPct`, `yieldHistory` (advisory-excluded, sliced to last 4) drive the factor | `src/farmbench/engine/perennial-blocks.ts#recordBlockYield`, `#MAX_BLOCK_YIELD_HISTORY` |
-| Observation/alert | `perennialQualityFactorForField` makes care/load/biennial state observable on pure block fields | `src/farmbench/engine/perennial-blocks.ts#perennialQualityFactorForField` |
-| Recovery action | Pruning before harvest removes the `x0.85` term next year; thinning to 75 removes overload; neither erases history | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`, `#thinFruit` |
-| Buyer/disposal gate | Grade bands `US No. 1 / US No. 2 / sample` at factor 0.85 / 0.70 with value factors 1 / 0.85 / 0.65 | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` |
-| Ledger/NAV settlement | `quantityLb = max(1, round(acres x 14000 x factor x training))`; haircut `valueCents` with `max(1, ...)` floor; integer cents | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` |
+| Public tool/action and schema | Thin accepts 0-100 load; overload above 75 degrades rather than rejects | `src/farmbench/engine/perennial-blocks.ts#thinFruit` validation then factor penalty |
+| Registration/availability predicate | Late-window care rejects; degradation applies through the factor, not the gate | `src/farmbench/engine/perennial-blocks.ts#inWindow` plus `#perennialBlockFactor` |
+| Handler | Harvest computes quality factor, training-system yield, integer pounds, grade, haircut | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` |
+| Engine mutation | Factor: age base, x0.85 unpruned, overload `1-min(0.25,(load-75)x0.005)`, frost drag, biennial 0.05 | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` |
+| Scheduler/Night caller | Deterministic seeded noise `0.97+u*0.03` keeps runs reproducible within bounds | `src/farmbench/core/rng.ts#rngPhaseCoordinate`, `#uniform` |
+| Persisted state | History capped at 4; advisory and skipped entries excluded from the biennial mean | `src/farmbench/engine/perennial-blocks.ts#MAX_BLOCK_YIELD_HISTORY`, `#recordBlockYield` |
+| Observation/alert | Grade bands (No.1 at 0.85, No.2 at 0.7, sample below) disclose the degraded outcome | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` grade bands |
+| Recovery action | Paid prune restores the pruned term and clears frost drag; history never rewrites | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`, `#perennialBlockFactor` |
+| Buyer/disposal gate | Haircut `1-haircutPct/100` scales the lot; grade factors 1/0.85/0.65 scale value first | `#fastBearingProvisionalHaircutPct` via `findSource` tolerance, fallback 50 |
+| Ledger/NAV settlement | Lot quantity integer pounds minimum 1; sale value safe-integer checked | `src/farmbench/engine/perennial-blocks.ts#harvestBlock`, `#sellPerennialFruitLot` |
 
-Example: 10 ac, unpruned, load 90 — factor ~0.917 x 0.85 x (1-0.075) x noise lands near
-`sample` grade at 0.65 value factor, then the 50 percent provisional haircut. Bounded at
-every step; no path resets stamps or history for free.
-
-Verdict: **Fully functional**
-
-Evidence class: source-verified
+Verdict: Fully functional
+Evidence class: source-verified.

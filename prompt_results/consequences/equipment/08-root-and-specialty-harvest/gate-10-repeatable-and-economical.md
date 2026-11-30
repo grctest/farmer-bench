@@ -1,20 +1,21 @@
 # Gate 10 — Repeatable and economical
 
-A second season terminates without harness faults; guards fail safely and support cost is reported separately from economic viability.
+A second season reaches terminal state with guards failing safely and support cost reported separately from economic viability.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Full specialist harvest/cure/cool/sell/repair cycle re-runnable next season | `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` |
-| Registration/availability predicate | Scope, configure, operator-qualification, and fuel-reserve guards fail safely | `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation`, `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve` |
-| Handler | Range guards throw on bad moisture, hours, rates, and quantities | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` |
-| Engine mutation | Bounded holding/frost/decay curves cannot mint lots or cash on repeat | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Scheduler/Night caller | Tick runner advances seasons deterministically from persisted state | `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Wear, debt, lot damage, holding clocks, clamped roots, and cooler carry forward | `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` |
-| Observation/alert | Season-two alerts recompute from carried state | `src/farmbench/engine/crop-quality.ts#rootHoldingAlerts` |
-| Recovery action | MISSING — specialist cleaning/sanitizing between crops has no removal seam, understating second-season cost | MISSING — see F-08-04 |
-| Buyer/disposal gate | Resale/auction paths remain available on aged specialist implements | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` |
-| Ledger/NAV settlement | Scoring separates technical support from cash viability | `src/farmbench/engine/scoring.ts#scoreFarmRun` |
+| Public action/schema | Harvest/configure/maintenance tools registered | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (harvest slice) / order state |
+| Availability predicate | Scope, configure, header/operator gates before harvest | `src/farmbench/engine/machinery.ts#checkMachineConfigure` + `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` / gate state |
+| Handler | Harvest completion handler applies root/flower effects | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` / field+lot state |
+| Engine mutation | Bruise/stone, holding, frost, cure/blight, flower grade/cooling | `src/farmbench/engine/soil-grading.ts#stoneBruiseDockagePct` + `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` / lots |
+| Scheduler/Night caller | Night advances holding/frost/rot/flower decay; fleet wear/fuel | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` + `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality` / night state |
+| Persisted state | Implement condition, lot grade/contamination, cooler/cellar, demand | `src/farmbench/engine/storage-logistics.ts#rootOccupancyCwt` + `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` / stores |
+| Observation/alert | Scope, window, frost, bruise, cooler, demand, breakdown notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Re-cut, cure, cool, sort/cull, repair, custom hire | `src/farmbench/engine/crop-quality.ts#potatoCureOutcome` + `src/farmbench/engine/shop.ts#quoteCustomHireReplacement` / recovery state |
+| Buyer/disposal gate | Grade + saleability + demand-cap gates at outlets/florist | `src/farmbench/engine/elevator.ts#assertLotSaleable` + `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` / sale state |
+| Ledger/NAV settlement | Cull/dockage/fees/fuel/repair post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

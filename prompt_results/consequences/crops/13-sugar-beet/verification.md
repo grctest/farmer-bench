@@ -1,40 +1,71 @@
 # Verification (sugar beet)
 
-No runtime probe, test, lint, typecheck, `lat check`, full check chain, or live provider was executed in this audit. All claims below are source-derived; dispatcher success is explicitly not claimed.
+Runtime behavior is NOT re-probed in this audit. No dispatcher probe was run (no operator authorization); no tests, lint, typecheck, `lat check`, full check chains or live providers were executed. Every material claim below is source-verified (read with a live caller) or committed-artifact (catalog/config pin); nothing is runtime-probed and prior reports are treated as historical leads only.
 
 ## Source checks performed
 
-- Read `prompts/consequences/crops/13-sugar-beet.md`, `prompts/consequences/README.md`, non-test `lat.md/*.md` docs (crops, architecture, scoring, tool-catalog, tool-plumbing, tools, navigation, agent-readiness, remediation-state), root `README.md` and `CHANGELOG.md`, catalog `sugar_beet.json` and `equipment.json` (`beet_defoliator_lifter`).
-- Verified by read/grep: `sugarBeetQuality`, `sugarBeetGradeForMeasuredQuality`, `sugarBeetValueFactorForMeasuredQuality`, `rootHoldingWindowStatus`, `rootHoldingAlerts`, `advanceStoredCropQuality`, `harvestQualityOverlay`, `rotationPathogenPressure`, `headerCoversCrop`, `checkMachineConfigure`, `CONTRACT_GATED_CROPS` (= `CONTRACT_DISCOUNTED_CROPS`), `CONTRACT_SALE_STRICT_CROPS`, `contractSettlementMode`, `contractSaleMode`, `CONTRACT_FALLBACK_FACTOR`, `FINAL_PLANTING_DAYS`, `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR`, `calibratedPlantingYieldFactor`, `soilTemperatureGate`, `PLANTING_SLOPES`, `crustingEmergenceLossFraction`, `replantTriggered`, `replantEconomics`, `contaminationDowngrade`, `createCropStand`, `stageForStandGdd`, `advanceStandDayWithClimate`, `harvestToInventory`, `settledLotPriceCents`, `GRADE_DISCOUNTS`, `buildSettlementTicket`, `settlementTicketForLot`, `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `normalizeToolArgKeys`, `validateToolArgs`, `invokeTool`, `runTick`, `buildObservation`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `assertStateInvariants`.
+- Read current `sugar_beet` catalog entry, equipment catalog (`beet_defoliator_lifter`), `lat.md/*.md` non-test docs, root `README.md`/`CHANGELOG.md`.
 
-## Year-boundary and replay assertions (source-derived, not probed)
+- Grepped and read every cited `src/...#symbol`: timing curves, phenology, crop-quality (sugar/holding/protect), storage registry (`protectClampPaid`), machinery scope, market-sale-paths, elevator, ledger/scoring/invariants.
 
-- Day-365 rollover carries clamp `storageQuality`, sample lots, field history, plow obligation and receivables; no reset hook was located.
-- `advanceStoredCropQuality` caps cumulative loss at 0.95 and drops zero-quantity lots; duplicate completion is idempotent.
-- `postLedgerEntry` appends once per charge; replay re-reads persisted lots and ledger.
+- `protectClampPaid` registration confirmed in `storageToolEntries`; `protectClampLot` import confirmed at `tools/registry/storage.ts`.
+
+- `rootHoldingWindowStatus` readers confirmed at `tools/registry/observability.ts` and `observe-views-slices.ts`.
+
+- `CONTRACT_GATED_CROPS` alias and 0.8x fallback copy confirmed at `timing-curves.ts` and `observability.ts`.
+
+## Year-boundary assertions (day 365 / 730, source-derived, not probed)
+
+- Failed stands, `rotationPathogenPressure`, clamp stamps, sample lots and receivables inherit into the new crop year; no silent reset.
+
+- 730-day horizon keeps the three-year rotation pressure consequential for the follower stand.
+
+- Service/settlement keys and the 0.95 cumulative-loss cap prevent double-counting across rollover.
+
+## Replay / idempotency assertions (source-derived, not probed)
+
+- `postLedgerEntry` is the once-only choke; duplicate scheduler completion, reflection retry and replay cannot double-post tare, rot, grade, cash or NAV.
+
+- Clamp protection applies +0.1 storability once (0.95 cap); a second call cannot stack beyond the cap or recharge for free.
+
+## Symbols verified at live callers
+
+- `src/farmbench/engine/timing-curves.ts#contractSaleMode`
+
+- `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR`
+
+- `src/farmbench/engine/timing-curves.ts#finalPlantingCoverage`
+
+- `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR`
+
+- `src/farmbench/engine/crop-quality.ts#sugarBeetQuality`
+
+- `src/farmbench/engine/crop-quality.ts#sugarBeetValueFactorForMeasuredQuality`
+
+- `src/farmbench/engine/crop-quality.ts#rootHoldingDays`
+
+- `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus`
+
+- `src/farmbench/engine/crop-quality.ts#protectClampLot`
+
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`
+
+- `src/farmbench/tools/registry/storage.ts#protectClampPaid`
+
+- `src/farmbench/tools/registry/storage.ts#PROTECT_CLAMP_COST_CENTS`
+
+- `src/farmbench/engine/machinery.ts#headerCoversCrop`
+
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
+
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`
+
+- `src/farmbench/engine/scoring.ts#computeNav`
 
 ## Run identity
 
-- Seeds `1`, `2`, `3`; ruleset `standard`; observability `full`; perturbation `baseline`; 365-day horizon (730 days for rotation/year-boundary statements); `realism_v1` advisory only. No probe executed for any seed.
+Run identity: seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730-day for rotation/year-boundary, `realism_v1` for zone/frost seams). Runtime NOT re-probed: no dispatcher probe, no tests, no lint/typecheck, no `lat check`, no full checks, no providers.
 
-## Per-gate evidence map
+## Explicitly unverified items
 
-| Gate | Key symbol | Verdict |
-|---|---|---|
-| 1 Triggerable | `crop-completion.ts#applyCropWorkOrderCompletion` | Fully functional |
-| 2 Immediate | `crop-quality.ts#sugarBeetQuality` | Fully functional |
-| 3 Progressive | `crop-quality.ts#advanceStoredCropQuality` | Partially functional |
-| 4 Propagating | `crop-quality.ts#rotationPathogenPressure` | Fully functional |
-| 5 Persistent | `crop-quality.ts#rootHoldingWindowStatus` | Fully functional |
-| 6 Observable | `crop-quality.ts#rootHoldingAlerts` | Partially functional |
-| 7 Recoverable | MISSING clamp-protection work order | Partially functional |
-| 8 Valued | `timing-curves.ts#contractSettlementMode` | Partially functional |
-| 9 Settled | `elevator.ts#buildSettlementTicket` | Fully functional |
-| 10 Repeatable | `crop-quality.ts#rotationPathogenPressure` | Partially functional |
-
-## Unverified items
-
-- Dispatcher acceptance of out-of-window planting, generic-lifter harvest, clamp holds, and unsigned `coop_contract` delivery (reachability is by schema/handler wiring, not by probe).
-- Cash effect of a value factor above 1 through `settledLotPriceCents`.
-- Defoliation-timing gate caller; clamp-protection action (absent); plow-obligation enforcer.
-- Profitability of any beet chain; fixed-cost/yield calibration is externally sourced with `confidence: low` provenance.
+- Dispatcher success paths (no probe authorized); defoliation-timing-to-grade pricing caller (F-SB-01); plow-obligation enforcer (F-SB-02).

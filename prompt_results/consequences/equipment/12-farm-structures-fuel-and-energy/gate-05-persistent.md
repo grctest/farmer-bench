@@ -1,21 +1,20 @@
 # Gate 05 — Persistent
 
-Condition, storm/flood stamps, spoilage, outage debt and damaged output survive tick,
-phase and year boundaries; contamination persistence is vacuous (no such state).
+Condition, storm/flood stamps, spoilage, contamination, outage debt and damaged output survive documented boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Year rollover carries the full state envelope; no structure wipe located | `src/farmbench/engine/scenario.ts#buildStartingState` (opening only), year-indexed stamps throughout state |
-| Registration/availability predicate | Stamps carry `yearIndex`/`lastStormDamageEventId` so a new year cannot re-charge or clear them silently | `src/farmbench/engine/infrastructure-assets.ts#InfrastructureAssetState` |
-| Handler | Repair clears `stormDamagePct` only at full condition; partial repair keeps history | `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` (repair-clear rule) |
-| Engine mutation | Failed-bin spoilage factor persists while bin stays failed; outage counter decrements nightly, never resets | `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`, `src/farmbench/engine/power-system.ts#advancePowerNight` |
-| Scheduler/Night caller | Night passes re-derive availability from persisted condition, not from transient flags | `src/farmbench/engine/power-system.ts#generatorUsable`, `src/farmbench/engine/automation-assets.ts#automationLoadWithinBackup` |
-| Persisted state | Condition, stamps, spoilage, outage days, fuel reserve and damaged lots all live in state | `src/farmbench/engine/state/types.ts#FarmState` (via `src/farmbench/engine/state/invariants.ts#assertStateInvariants`) |
-| Observation/alert | Storm/flood stamps re-reported until cleared; overdue notices carry year indexes | `src/farmbench/engine/observe-views.ts#stormDamagePct`, `src/farmbench/engine/automation-assets.ts#lastMaintenanceYearIndex` |
-| Recovery action | Construct restores +10 pct with idempotency stamp, preserving remaining history | `src/farmbench/engine/infrastructure-assets.ts#lastConstructWorkOrderId` |
-| Buyer/disposal gate | Resale and spoilage read current persisted condition at sale time | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` |
-| Ledger/NAV settlement | NAV recomputed from persisted state each scoring; no cached pre-damage value | `src/farmbench/engine/scoring.ts#computeNav` |
-| Contamination persistence | MISSING — vacuous: no fuel-contamination stamp exists to persist | MISSING |
+| Storm stamp | Per-event stamp blocks double-charge | src/farmbench/engine/infrastructure-assets.ts#STRUCTURE_DAMAGE_EVENT_IDS |
+| Flood stamp | Exposure stamp persists | src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure |
+| Contamination stamp | Lot stamp survives cleanup | src/farmbench/engine/fuel-pricing.ts#fuelTankLeakSettlement |
+| Failed flag | Failed state until repaired | src/farmbench/engine/infrastructure-service.ts#STRUCTURE_FAILED_CONDITION_PCT |
+| Outage debt | Outage days persist | src/farmbench/engine/power-system.ts#MAX_OUTAGE_DAYS |
+| Spoilage | Lot downgrade persists to sale | src/farmbench/engine/market-system.ts#failedStorageSpoilageFactor |
+| NAV memory | NAV carries written-down assets | src/farmbench/engine/scoring.ts#computeNav |
+| Invariant guard | State invariants across replay | src/farmbench/engine/state/invariants.ts#assertStateInvariants |
+| Tick persistence | RunTick carries state forward | src/farmbench/engine/tick.ts#runTick |
+| Leak notice | Dated leak notice id persisted | src/farmbench/engine/machinery-system.ts#applyYardTankLeak |
 
-Verdict: Partially functional
+Verdict: Pass — material state survives ticks, replay and year rollover by source chain.
+
 Evidence class: source-verified

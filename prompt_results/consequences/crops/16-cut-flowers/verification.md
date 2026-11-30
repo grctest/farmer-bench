@@ -1,23 +1,73 @@
-# Verification (cut_flowers)
+# Verification (cut flowers)
 
-No runtime probe was authorized. No tests, lint, typecheck, `lat check`, full check chains, or providers were run. Runtime behaviour is not re-probed.
+Runtime behavior is NOT re-probed in this audit. No dispatcher probe was run (no operator authorization); no tests, lint, typecheck, `lat check`, full check chains or live providers were executed. Every material claim below is source-verified (read with a live caller) or committed-artifact (catalog/config pin); nothing is runtime-probed and prior reports are treated as historical leads only.
 
-## Source checks
+## Source checks performed
 
-Read the prompt file, the shared consequence contract, every non-test Markdown file directly under `lat.md`, root `README.md` and `CHANGELOG.md`, `src/farmbench/catalog/data/crops/cut_flowers.json`, `src/farmbench/catalog/crops.ts`, `src/farmbench/catalog/schemas.ts`, `src/farmbench/catalog/seed-populations.ts`, `src/farmbench/engine/varieties.ts`, `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/timing-curves.ts`, `src/farmbench/engine/flower-contract.ts`, `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/flower-quality.ts`, `src/farmbench/engine/crop-valuation.ts`, `src/farmbench/engine/bees.ts`, `src/farmbench/engine/yield.ts`, `src/farmbench/engine/crop-nutrients.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/greenhouse-climate.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/tools/registry/storage.ts`, `src/farmbench/engine/market-sale-paths.ts`, `src/farmbench/engine/flower-enterprise.ts`, `src/farmbench/tools/registry/diversification.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/ledger.ts`, and `src/farmbench/engine/scoring.ts`. Every cited `src/...#symbol` was verified by read before citation.
+- Read `src/farmbench/catalog/data/crops/cut_flowers.json`, `catalog/crops.ts`, `catalog/schemas.ts`, the flower engine (`flower-contract`, `flower-quality`, `flower-enterprise`, `crop-zones`, `crop-completion`), `lat.md/*.md` non-test docs, root `README.md`/`CHANGELOG.md`.
 
-## Symbols verified
+- Grepped and read every cited symbol; `cut_flowers` confirmed as `FLOWER_CROP_IDS` member, never a plain `CROP_ID` consumer path.
 
-`src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/catalog/schemas.ts#FLOWER_CROP_IDS`; `src/farmbench/catalog/crops.ts#loadCropCatalog`; `src/farmbench/catalog/crops.ts#findCropDefinition`; `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`; `src/farmbench/engine/varieties.ts#varietiesForCrop`; `src/farmbench/engine/phenology.ts#gddForDay`; `src/farmbench/engine/phenology.ts#stageForStandGdd`; `src/farmbench/engine/phenology.ts#predictedFloweringDayFor`; `src/farmbench/engine/timing-curves.ts#plantingDateYieldFactor`; `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor`; `src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows`; `src/farmbench/engine/flower-contract.ts#flowerHarvestReady`; `src/farmbench/engine/flower-contract.ts#FLOWER_STEMS_PER_BUNCH`; `src/farmbench/engine/flower-contract.ts#FLOWER_GRADES`; `src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear`; `src/farmbench/engine/crop-zones.ts#createFlowerCuttingState`; `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`; `src/farmbench/engine/crop-completion.ts#flowerCutHoursForAcres`; `src/farmbench/engine/crop-completion.ts#flowerCutHoursValueFactor`; `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`; `src/farmbench/engine/flower-quality.ts#evaluateFlowerQuality`; `src/farmbench/engine/flower-quality.ts#flowerLotGrade`; `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality`; `src/farmbench/engine/flower-quality.ts#NO_COOLER_TEMPERATURE_C`; `src/farmbench/engine/flower-quality.ts#NO_COOLER_RH_PCT`; `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC`; `src/farmbench/engine/infrastructure-assets.ts#COOLER_FULL_CODE`; `src/farmbench/engine/infrastructure-assets.ts#COOLING_REQUIRED_CODE`; `src/farmbench/tools/registry/storage.ts#holdFlowers`; `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`; `src/farmbench/engine/flower-enterprise.ts#floristDemandCapBunches`; `src/farmbench/engine/flower-enterprise.ts#flowerDemandHeadroom`; `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation`; `src/farmbench/engine/flower-enterprise.ts#FLORIST_DEMAND_MIN_BUNCHES`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS`; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`; `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`; `src/farmbench/engine/scoring.ts#scoreFarmRun`.
+- Frost: `FROST_CROP_HARDINESS_C` carries `cut_flowers: 2` with provisional disclosure in `FROST_HARDINESS_PROVISIONAL_CROP_IDS` — estimate stated, no threshold invented.
 
-## Year-boundary and replay assertions
+- Rotation: `ROTATION_PATHOGEN_HOST_GROUPS` maps `cut_flowers: 'sclerotinia'`; consumed by `rotationPathogenPressure`.
 
-Cut counters, cull grades, demand settlement keys, rotation history, and cooler stamps must survive the day 365 and day 730 boundaries with no silent reset. Duplicate cut completion, demand-settlement retry, cooler re-entry, reflection replay, and year rollover must not double-post bunches, revenue, or NAV. The dedicated rollover caller for the flower cut counter was not traced, so replay durability is asserted as a requirement, not as a verified caller chain.
+- Settlement: `settleFloristDemand` resolves `effectiveSaleGrade` per lot from `persistedFlowerSaleGrade` (failed holding → cull) and prices each taken bunch through `settledLotPriceCents`; book value capped at the grade-adjusted quote.
 
-## Seed and ruleset identity
+- Disposal: `disposeFlowerLot` gated on `persistedFlowerSaleGrade === 'cull'` at three registry call sites (value-added-processing, community, market-channels).
 
-Seed 1, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days; seeds 2 and 3 repeat the identity; 730 days for year-boundary claims; `realism_v1` where zone and weather seams matter.
+## Year-boundary assertions (day 365 / 730, source-derived, not probed)
 
-## Unverified items
+- Cut counter, rotation history, failed stands, cull grades, demand-settlement keys and cooler stamps survive day 365/730; no silent reset of counter, history, grades, settlements or lot decay.
 
-Frost injury curve and threshold for `cut_flowers`; rotation pressure for `cut_flowers`; cooler occupancy stamp on the minted lot; grade-sensitive florist pricing at every outlet; per-alert enabling-tool resolution; dedicated flower rollover caller; second-season economic profitability without a runtime probe.
+- The annual stand terminates; the new year requires reseed at full cost while inheriting rotation history.
+
+## Replay / idempotency assertions (source-derived, not probed)
+
+- Duplicate cut completion, demand-settlement retry (`ALREADY_SETTLED` once-per key), cooler re-entry, reflection replay and year rollover cannot double-post bunches, revenue or NAV.
+
+- Demand over-cap refused (`CAPACITY_EXCEEDED`); cull-only inventory refused (`QUALITY_REFUSED`); bushel outlets refuse bunches (`NON_BUSHEL_LOT_CODE`).
+
+## Symbols verified at live callers
+
+- `src/farmbench/catalog/schemas.ts#FLOWER_CROP_IDS`
+
+- `src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows`
+
+- `src/farmbench/engine/flower-contract.ts#flowerHarvestReady`
+
+- `src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear`
+
+- `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`
+
+- `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`
+
+- `src/farmbench/engine/flower-quality.ts#persistedFlowerSaleGrade`
+
+- `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality`
+
+- `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`
+
+- `src/farmbench/engine/water-rights.ts#FROST_HARDINESS_PROVISIONAL_CROP_IDS`
+
+- `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`
+
+- `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`
+
+- `src/farmbench/engine/flower-enterprise.ts#disposeFlowerLot`
+
+- `src/farmbench/engine/flower-enterprise.ts#floristDemandCapBunches`
+
+- `src/farmbench/tools/registry/storage.ts#holdFlowers`
+
+- `src/farmbench/engine/ledger.ts#postLedgerEntry`
+
+- `src/farmbench/engine/scoring.ts#computeNav`
+
+## Run identity
+
+Run identity: seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730-day for rotation/year-boundary, `realism_v1` for zone/frost seams). Runtime NOT re-probed: no dispatcher probe, no tests, no lint/typecheck, no `lat check`, no full checks, no providers.
+
+## Explicitly unverified items
+
+- Dispatcher success paths (no probe authorized); lot-level cooler-occupancy stamp caller (F-CF-01); dedicated rollover caller pin (F-CF-02).

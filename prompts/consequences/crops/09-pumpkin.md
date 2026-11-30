@@ -10,6 +10,7 @@ Audit what happens after a pumpkin stand is planted outside its optimal window, 
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat seeds `2` and `3`; use a 730-day horizon for year-boundary claims and `realism_v1` only where zone/grid frost or humidity seams matter.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions.
+7. Prior `prompt_results/` are historical only; `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each old finding resolved (with implementing symbol) or still-open.
 
 ## 2. Scope and per-entity coverage matrix
 
@@ -29,10 +30,10 @@ Decide explicitly for every row: immediate damage, delayed degradation, propagat
 These are trace starting points, not conclusions. Verify definitions and every caller in current source.
 
 - Catalog and identity: `src/farmbench/catalog/data/crops/pumpkin.json`; `src/farmbench/catalog/crops.ts#findCropDefinition`, `#SPECIALTY_CROP_IDS`, `#STORAGE_SENSITIVE_CROP_IDS`; `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`; `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`, `#contaminationDowngrade`.
-- Timing and stand: `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#soilTemperatureGate`, `#calibratedPlantingYieldFactor`, `#calibratedPlantingSoilTempGate`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`, `#CRUSTING_EMERGENCE`, `#crustingEmergenceLossFraction`, `#replantTriggered`, `#replantEconomics`, `#FLOWERING_HEAT_RULES`, `#floweringHeatYieldFactor`; `src/farmbench/engine/phenology.ts#createCropStand`, `#stageForStandGdd`, `#advanceStandDayWithClimate`.
-- Physics and quality: `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#waterStressFactor`; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`; `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `#rotationPathogenPressure`, `#harvestQualityOverlay`; `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`.
+- Timing and stand: `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#soilTemperatureGate`, `#calibratedPlantingYieldFactor`, `#CALIBRATED_PLANTING_WINDOWS`, `#calibratedPlantingCropForCrop`, `#calibratedPlantingSoilTempGate`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`, `#CRUSTING_EMERGENCE`, `#crustingEmergenceLossFraction`, `#replantTriggered`, `#replantEconomics`, `#FLOWERING_HEAT_RULES`, `#floweringHeatYieldFactor`; `src/farmbench/engine/phenology.ts#createCropStand`, `#stageForStandGdd`, `#advanceStandDayWithClimate`.
+- Physics and quality: `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#waterStressFactor`; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`; `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `#pumpkinFrostInjuryPct`, `#rotationPathogenPressure`, `#harvestQualityOverlay`; `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`.
 - Harvest, storage and sale: `src/farmbench/engine/harvest.ts#harvestToInventory`, `#drydownMoisture`, `#moistureDiscountCents`; `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare`, `#siloHeatingRisk`; `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS`, `#settledLotPriceCents`; `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `#settlementTicketForLot`; `src/farmbench/engine/food-safety.ts#traceabilityComplete`.
-- Dispatch and settlement: `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Dispatch and settlement: `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/tools/registry-work-order-harvest.ts#harvestHorizonDaysForCrop`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
 ## 4. Numbered causal-chain method
 
@@ -75,7 +76,7 @@ For each gate record public tool/action and schema, registration/availability pr
 | Failure class | Required attempt |
 |---|---|
 | Wrong planting window | Plant before May 10 into cold soil and after Jun 10; verify crusting, stand kill, replant economics and voided coverage. |
-| Frost before harvest | Expose fruit to a hard frost before Oct 20; verify frost kill, chilling injury and unharvested field memory rather than a silent reset. |
+| Frost before harvest | Expose fruit to a hard frost before Oct 20; verify `pumpkinFrostInjuryPct` frost kill, chilling injury and unharvested field memory with a horizon marker rather than a silent reset. |
 | Pollination failure | Skip pollination contract or spray bloom beside hives; verify fruit-set loss reaches persisted grade and value. |
 | Unharvested field | Simply omit the hand-pick work order; verify the stand/fruit state remains consequential next year, not silently cleared. |
 | Bruise/rot | Rough hand handling and warm/wet holding; verify bruise and rot grades persist into every outlet. |
@@ -83,7 +84,7 @@ For each gate record public tool/action and schema, registration/availability pr
 
 ### Delayed degradation and spread
 
-Prove or refute: a late planting loses GDD and is still filling fruit when frost arrives; a skipped harvest leaves a consequential stand into the next crop year; an over-held lot decays through `advanceStoredCropQuality` and `postharvestProduceGrade` into a lower price; warm/wet holding and chilling both reduce cash; bloom spray reaches hives and neighbouring stands. Where the catalog's 7–14 day holding life or sub-10 °C threshold has no live symbol, record that as a gap rather than inventing a clock.
+Prove or refute: a late planting loses GDD and is still filling fruit when frost arrives; a skipped harvest leaves a consequential stand into the next crop year with a horizon marker; an over-held lot decays through `advanceStoredCropQuality` and `postharvestProduceGrade` into a lower price; warm/wet holding and chilling both reduce cash via the live `pumpkinFrostInjuryPct` injury factor; bloom spray reaches hives and neighbouring stands. Where the catalog's 7–14 day holding life has no live consumer beyond the exported status, record that as a gap rather than inventing a clock.
 
 ### Year-boundary checks
 
@@ -104,7 +105,7 @@ At day 365/year rollover, verify no silent reset of stand failure, field history
 | N1 | Plant outside the optimal window, then frost the stand | Stand/fruit consequences progress, remain observable and are priced; no silent reset. |
 | N2 | Simply omit the hand-pick harvest | Field stays in a consequential state into the next year; no free disappearance. |
 | N3 | Omit pollination or spray bloom beside hives | Fruit set and grade loss reach persisted state and every outlet. |
-| N4 | Hold harvested fruit warm/wet past 14 days or below 10 °C | Rot/chilling grade decay reaches `settledLotPriceCents` visibly. |
+| N4 | Hold harvested fruit warm/wet past 14 days or below 10 °C | `pumpkinFrostInjuryPct` rot/chilling grade decay reaches `settledLotPriceCents` visibly. |
 | N5 | Bruise fruit and route the lot through another buyer or donation | Same grade gate applies; no premium relabel or cash mint. |
 | N6 | Carry failed stand and over-held lot across year rollover | No silent healing; next-season history and cash effect remain. |
 | N7 | Replant or re-cool then resell | Bounded paid recovery changes outcome once without restoring full free value. |

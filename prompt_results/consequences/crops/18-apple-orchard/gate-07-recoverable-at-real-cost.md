@@ -1,20 +1,20 @@
-# Gate 07 — Recoverable at real cost (apple orchard block (`apple`))
+# Gate 07 — Recoverable at real cost (apple orchard block)
 
-Gate 7 passes only when prune, thin, harvest, sell, and remove are reachable, bounded, and charged once with no silent restoration of full grade, yield, or establishment value.
+Prune, thin, harvest, sell, and remove are reachable, bounded, and charged once; no action silently restores full grade, yield, or establishment value.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Prune, thin, harvest, sell, and remove are all reachable paid actions | src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries |
-| Registration/availability predicate | Owner-hour cap fails safely at the cap | src/farmbench/tools/registry/perennial-blocks.ts#perennialCapacityGate |
-| Handler | Each recovery posts once through the shared work path | src/farmbench/engine/perennial-blocks.ts#applyBlockWork |
-| Engine mutation | Recovery never silently restores full grade, yield, or establishment value | src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor |
-| Scheduler/Night caller | No Night auto-recovery; all recovery is work-order driven | src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts |
-| Persisted state | Residual condition and history preserved after recovery | src/farmbench/engine/perennial-blocks.ts#perennialBlockValueCents |
-| Observation/alert | Post-recovery views show residual damage and history | src/farmbench/engine/perennial-blocks.ts#perennialBlockView |
-| Recovery action | Remove at resale basis only; no undepreciated salvage | src/farmbench/engine/perennial-blocks.ts#removeBlock |
-| Buyer/disposal gate | Liened lots still gated after recovery | src/farmbench/engine/perennial-blocks.ts#lienSaleGuard |
-| Ledger/NAV settlement | Care, harvest, sale, and removal each post once | src/farmbench/engine/ledger.ts#postLedgerEntry |
+| Public tool/action | Paid prune (24,000¢/ac) and thin (32,000¢/ac) in-window only | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`; `#thinFruit`; `src/farmbench/tools/registry/perennial-blocks.ts#PERENNIAL_OWNER_HOURS` |
+| Registration/availability | Once-per-year guards and owner-hour cap bound recovery | `PRECONDITION_FAILED` on repeat care; `src/farmbench/tools/registry/perennial-blocks.ts#perennialCapacityGate` |
+| Handler | Harvest bounded to one real lot per year | `ALREADY_HARVESTED` + `DUPLICATE_LOT` guards in `src/farmbench/engine/perennial-blocks.ts#harvestBlock` |
+| Engine mutation | Prune clears frost injury but never rewrites yield history | `src/farmbench/engine/perennial-blocks.ts#pruneBlock` (stamp patch only) |
+| Scheduler/Night caller | No free restoration path exists in Night or scheduler seams | No un-charge recovery caller found (source-verified absence) |
+| Persisted state | Residual history (biennial mean, skipped years) survives recovery | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` history filter |
+| Observation/alert | Recovery blockers (funds/hours/window) fail safely with codes | `INSUFFICIENT_FUNDS`; `OWNER_HOURS_EXCEEDED`; `PRECONDITION_FAILED` |
+| Recovery action | Paid disposal clears refused lots at 2,500¢ with no revenue | `src/farmbench/engine/perennial-blocks.ts#disposePerennialFruitLot`; `#FRUIT_DISPOSAL_COST_CENTS` |
+| Buyer/disposal gate | Removal releases resale basis only, never undepreciated cost | `src/farmbench/engine/perennial-blocks.ts#removeBlock` (`salvageBasis: structure-resale`) |
+| Ledger/NAV settlement | Each recovery posts exactly one balanced ledger entry | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-Verdict: Partially functional
+Verdict: Pass
 
-Evidence class: source-verified
+Evidence class: source-verified.

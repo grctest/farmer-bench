@@ -10,6 +10,7 @@ Audit consequences of decayed, storm-damaged, flooded, leaking, unfueled or powe
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for year-boundary claims and `realism_v1` only where its extra seams matter.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Every finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and positive/negative regressions.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -36,10 +37,11 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Weather/flood/construct: `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `#protectAssetsFromFlood`, `#applyFloodAssetExposure`, `#STRUCTURE_DAMAGE_EVENT_IDS`, `#MAX_STORM_STRUCTURE_DAMAGE_PCT`, `#MAX_FLOOD_EXPOSURE_DAMAGE_PCT`, `#STRUCTURE_BUILD_SPECS`, `#buildFixedStructure`, `#buildGrainBinStructure`, `#applyStructureConstruction`, `#CONSTRUCT_CONDITION_GAIN_PCT`, `#SANDBAGGING_COST_CENTS`, `#failedStorageSpoilageFactor`, `#barnCapacityLossHead`, `#FAILED_BARN_CAPACITY_LOSS_HEAD`.
 - Repair: `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries`; `src/farmbench/tools/registry/structures.ts#structuresToolEntries`; `src/farmbench/engine/machinery.ts#applyStructureConditionWrite`, `#resaleValueAtCondition`, `#auctionSettlement`.
 - Fuel: `src/farmbench/engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L`, `#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`; `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`, `#machineFuelBurnL`, `#fuelBurnAgainstReserve`, `#FUEL_TANK_RESERVE_L`; `src/farmbench/tools/registry/machinery-logistics.ts#scheduleFuelDelivery`, `#refuelToolEntry`.
-- Spill/incident: `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS`, `#openIncident`, `#respondToIncident`, `#advanceIncidentsNight`, `#applyPlaybookAssetEffect`, `#incidentAlerts`. If no dedicated fuel-tank leak or contamination path consumes persisted fuel quality, record that gap explicitly.
+- Spill/incident: `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS`, `#openIncident`, `#respondToIncident`, `#advanceIncidentsNight`, `#applyPlaybookAssetEffect`, `#incidentAlerts`. Verify the implemented fuel-tank leak path (fuelTankLeakLitres -> applyFuelTankLeakReserve -> fuelTankLeakSettlement) with refusal path, idempotency, cost posting and history preservation rather than asserting a gap.
 - Protected cultivation/greenhouse: `src/farmbench/engine/protected-cultivation.ts#PROTECTED_STRUCTURES`, `#advanceProtectedNight`, `#protectedYieldFactor`, `#buildProtectedStructure`, `#ProtectedStructureKind`; `src/farmbench/engine/greenhouse-climate.ts#enableGreenhouseClimate`, `#advanceGreenhouseNight`, `#greenhouseDiseaseFactor`, `#disableGreenhouseClimate`; `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries`; `src/farmbench/engine/water-operations.ts#waterSystemStatus`.
 - Power/energy: `src/farmbench/engine/power-system.ts#powerAvailable`, `#advancePowerNight`, `#reportGridOutage`, `#reportStormGridOutage`, `#generatorUsable`, `#lowGeneratorReserveAlert`, `#installedAutomationLoadKw`, `#MAX_OUTAGE_DAYS`, `#GENERATOR_FAILED_CONDITION_PCT`, `#settlePowerExport`; `src/farmbench/engine/diversified-enterprises.ts#ENERGY_TECHNOLOGIES`, `#buildDigester`, `#settleEnergyContracts`.
 - Settlement: `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Fuel-leak, fire, spill, greenhouse and load-shedding hardening: `src/farmbench/engine/machinery.ts#fuelTankLeakLitres`, `#applyFuelTankLeakReserve`; `src/farmbench/engine/fuel-pricing.ts#fuelLotExitGate`, `#tankLeakLossLitres`, `#fuelTankLeakSettlement`; `src/farmbench/engine/scenario.ts#OPENING_DIESEL_LOT`; `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`, `#settleMachineFireLoss`; `src/farmbench/engine/greenhouse-climate.ts#GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS`; `src/farmbench/engine/power-system.ts#POWER_LOAD_SHEDDING_MODE`; `src/farmbench/engine/infrastructure-assets.ts#applyStorageExplosion`, `#applyStorageCombustionNight`, `#authorizeStorageEntry`.
 
 ## 4. Numbered causal-chain method
 
@@ -80,7 +82,7 @@ For each gate record public tool/action and schema, registration/availability pr
 - Inspect/repair each structure against `repairStructureToolEntries`; prove condition and `stormDamagePct` clear only at full condition, with parts/labour posted once.
 - Storm/flood proof via `applyStructureWeatherDamage`, `protectAssetsFromFlood`, `applyFloodAssetExposure`; verify one event cannot charge the same asset twice.
 - Verify shed cover for lay-up (`SHED_SQ_FT_PER_IMPLEMENT`, `layUpCoverActive`) and barn capacity (`FAILED_BARN_CAPACITY_LOSS_HEAD`, `HOUSING_SQ_FT_PER_HEAD`).
-- Fuel: quote and deliver against `dieselQuoteCentsPerL`/`scheduleFuelDelivery`, honour 2,000 L capacity and `FUEL_TANK_RESERVE_L`, and check grade; report absent grade/contamination consequences explicitly.
+- Fuel: quote and deliver against `dieselQuoteCentsPerL`/`scheduleFuelDelivery`, honour 2,000 L capacity and `FUEL_TANK_RESERVE_L`, and verify grade via `fuelLotExitGate`/`stampMachineFuelQuality` refusal, cost posting and history preservation.
 - Power: service generator and automation load (`installedAutomationLoadKw`, `generatorUsable`, `lowGeneratorReserveAlert`) as outage alternatives.
 
 ### Mandatory failure matrix
@@ -90,9 +92,9 @@ For each gate record public tool/action and schema, registration/availability pr
 | Breakdown | Fail roof/structure, bin, pump, generator or automation asset; verify paused work, downtime and safe gating. |
 | Misuse | Overfill tank, run below reserve, ignore flood forecast, omit cover for lay-up, or overload shed/fence capacity. |
 | Wrong configuration | Stale structure/asset link, forged condition, wrong fuel grade, wrong setpoint; verify rejection or priced consequence. |
-| Contamination | Fuel spill/leak via incident playbook, contaminated fuel or spoiled bin contents; trace persistence, cleanup, refusal; report absent paths explicitly. |
-| Fire | Trace fire event to structures, fuel, machines, stored grain and workers via `STRUCTURE_DAMAGE_EVENT_IDS`/incident system; report absent machine-fire paths explicitly. |
-| Spill | Trace fuel/chemical spill, containment (`incidentContainmentRate`), cleanup cost, water/soil spread and reporting; do not infer from fuel burn alone. |
+| Contamination | Verify fuel spill/leak via incident playbook plus fuelTankLeakSettlement and contaminated fuel or spoiled bin contents with persistence, cleanup, refusal and idempotency; do not assert absence. |
+| Fire | Verify the implemented fire path via `STRUCTURE_DAMAGE_EVENT_IDS`/incident system plus rollMachineFireIgnition/applyMachineFireDamage/settleMachineFireCleanup with refusal path, idempotent cleanup, cost posting and history preservation. |
+| Spill | Verify fuel/chemical spill with containment (`incidentContainmentRate`), fuelTankLeakSettlement cost, water/soil spread, reporting and idempotency; fuel burn alone is not proof. |
 | Structural | Break roof, beam, stall, bin wall, tank, fence line, culvert or greenhouse frame; verify condition loss and repair cost. |
 | Safety | Test qualification, fatigue, PPE and repair/fire exposure; verify incidents, refusal and availability consequences. |
 
@@ -121,6 +123,7 @@ Prove or refute: repeated storm exposure compounds condition loss; an unprotecte
 | N6 | Carry condition, spoilage, contamination and outage debt across rollover | No silent reset or weaker-outlet laundering. |
 | N7 | Repair/rebuild, then resell or pledge an asset | Sale/collateral reflects remaining history without NAV compounding. |
 | N8 | Route spoiled/unsafe output to donation, feed or another buyer | Same quality/safety gate applies; no weaker-outlet laundering or cash mint. |
+| N9 | Leak the fuel tank and fault greenhouse climate under load-shedding | fuelTankLeakLitres/applyFuelTankLeakReserve refusal, tankLeakLossLitres settlement, GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS and POWER_LOAD_SHEDDING_MODE post once with history. |
 | P1 | Protect and repair structures before storm | Lower write-down and valid service for real paid upkeep. |
 | P2 | Legal spill cleanup and prompt repair | Bounded paid recovery without duplicate charge or erased history. |
 | P3 | Maintain fuel, generator and climate equipment | Lower outage/cascade risk and a valid next-season return. |

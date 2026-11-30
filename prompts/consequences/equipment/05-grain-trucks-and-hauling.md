@@ -10,6 +10,7 @@ Audit consequences of delayed, overloaded, contaminated, broken or unsafe grain 
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for delayed receivables/carryover and `realism_v1` for zoned harvest sources.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls/hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Every finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and positive/negative regressions.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -31,6 +32,7 @@ Both rows must cover source lot identity, partial loads, multiple trips, payload
 - Calibration/repair/value: `src/farmbench/engine/calibration.ts#calibrationOverdue`, `#tyreFuelUpliftPct`, `#calibrationFuelUpliftPct`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`; `src/farmbench/engine/machinery.ts#repairMachine`, `#repairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#machineSaleQuoteCents`, `#auctionSettlement`; `src/farmbench/engine/shop.ts#openRepairJob`, `#completeRepairJob`.
 - Lot provenance/quality: `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`, `#storedQuantityInStructure`; `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `#mycotoxinRiskIndex`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/finance.ts#recordCustomWorkSale` where custom hauling is used.
 - Settlement/NAV: `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
+- Truck-binding, fire, spill and fuel hardening: `src/farmbench/engine/scheduler/capacity.ts#TRUCK_DOUBLE_BOOKING_CODE`, `#truckDoubleBookingRefusal`; `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`, `#settleMachineFireLoss`, `#settleMachineSpills`; `src/farmbench/engine/machinery.ts#recordMachineSpill`, `#cleanMachineSpill`, `#fuelQualityUpliftPct`; `src/farmbench/engine/fuel-pricing.ts#fuelLotExitGate`.
 
 ## 4. Numbered causal chain
 
@@ -70,7 +72,7 @@ For each gate record public tool/action and schema, registration/availability pr
 
 - Service engine-hour and odometer clocks; calibrate `tyres`; verify fuel and wear consequences on road distance and loads.
 - Inspect tyres, brakes, hitch, trailer, auger and hydraulics; trace structural failure and safe gating.
-- Clean bed/trailer/auger between lots; prove prior-crop/chemical/feed contamination removal or report the gap.
+- Clean bed/trailer/auger between lots; verify prior-crop/chemical/feed contamination removal with refusal, cost posting and history preservation rather than asserting a gap.
 - Winterize diesel, drains, hydraulics and trailer; verify cold start/exposure and lay-up.
 - Audit fuel reserve, repair/shop parts, yard/dealer downtime, CDL/equipment qualification and alternate contractor capacity.
 
@@ -82,8 +84,8 @@ For each gate record public tool/action and schema, registration/availability pr
 | Misuse | Overload, ignore GVW/spring axle/CDL, wrong destination, insufficient delivery booking, forced winter road work. |
 | Wrong configuration | Bind non-haul equipment, wrong trailer/truck slot, caller-supplied payload/capacity or stale destination. |
 | Contamination | Dirty trailer, mixed grades/lots, wet/moldy grain, chemical/feed residue or contaminated elevator receipt. |
-| Fire | Trace truck/trailer/grain fire to asset, lot, worker and liability state; report missing paths. |
-| Spill | Trace grain/fuel/hydraulic spill, containment, cleanup, road/water/soil spread and reporting. |
+| Fire | Verify the implemented fire path (`rollMachineFireIgnition` → `applyMachineFireDamage` → `settleMachineFireCleanup`): refusal/ignition gate, idempotent cleanup, cost posting and history preservation; do not assert absence. |
+| Spill | Verify the implemented spill seam (`recordMachineSpill` → `containMachineSpill`/`cleanMachineSpill` → `settleMachineSpills`): containment, cleanup, road/water/soil spread, reporting and idempotency. |
 | Structural | Break hitch, trailer, auger, tyre or mount; verify condition, safe gating and repair cost. |
 | Safety | Test CDL/equipment qualification, fatigue/injury, PPE, loading/unloading and crash exposure; verify incidents/availability. |
 
@@ -110,6 +112,7 @@ Prove or refute: overload accelerates wear and creates compliance/safety costs; 
 | N4 | Break one truck during harvest | Shared slot loss, order pause and recovery economics are explicit. |
 | N5 | Crash/spill or structural trailer failure | Asset/lot/worker/liability consequences and cleanup reach real state. |
 | N6 | Carry wear, debt, contamination and receivables across year rollover | No silent reset, duplicate receipt or weaker-outlet laundering. |
+| N8 | Double-book the same truck slot and force fire/spill | `truckDoubleBookingRefusal`/`TRUCK_DOUBLE_BOOKING_CODE` blocks the second bind; fire/spill cleanup posts once with history. |
 | N7 | Repair, clean, resell or pledge a damaged truck | Sale/collateral reflects history without NAV compounding. |
 | P1 | Correct payload, booking, driver and route before haul | Legal, lower-risk delivery with real fuel/labor/handling cost. |
 | P2 | Prompt repair/refuel/clean and second-truck recovery | Bounded paid recovery prevents duplicate lot/fee and preserves quality truth. |

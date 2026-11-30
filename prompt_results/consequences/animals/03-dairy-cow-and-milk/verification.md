@@ -1,38 +1,49 @@
-# Verification — dairy cow and milk
+# Verification — dairy cow and milk (source-only)
 
-## Execution statement
+No runtime probe was authorized for this audit. No tests, lint, typecheck, `lat check`, full check chains, or live providers were executed. No public-dispatcher calls were made and no state hashes were recorded. Every material claim is source-verified (grep/read of a live caller) or explicitly labelled committed-artifact/historical.
 
-No public-dispatcher probe, `bun test`, lint, typecheck, `lat check`, full check chain, provider call or other runtime command was executed for this audit. Only files inside `prompt_results/consequences/animals/03-dairy-cow-and-milk/` were written. No source, test, catalog, config, prompt, `lat.md/`, README, CHANGELOG or other result folder was modified.
+Run identity: seeds `1`, `2`, `3`; ruleset `standard`; observability `full`; livestock detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon 365 days (730 days for carry-over rows). Runtime NOT re-probed: no tests, lint, typecheck, `lat check`, full checks, or providers executed. Evidence is source-verified by grep/read only.
 
-## Source-derived checks performed
+Evidence classes: **source-verified** (symbol found with a live caller via grep/read); **committed-artifact** (checked-in prior report or lat text, not live proof); **historical** (prior-wave claim, superseded unless re-verified); no **runtime-probed** claims in this audit.
 
-- Verified all 74 distinct source-symbol anchors listed in `prompts/consequences/animals/03-dairy-cow-and-milk.md` resolve to real identifiers in the named files.
-- Read the catalog `animals.json` entry for `dairy_cow`: units `6-40`, housing `freestall/parlor + bulk tank`, 22 kg feed/80 L water and 25 product units/head, 283-day gestation/305-day lactation/60-day dry, products `milk`/`beef-calf`/`cull-cow`/`manure`, plus freestall facility ids `facility_dairy_freestall_medium`/`_large` (committed-artifact).
-- Confirmed live callers: `dairyTankTick` and `dumpedMilkLossCents` and `tankDumpNotice` from `livestock-tick.ts`; `milkAndBlock` from `collectLivestock`, `sellLivestockProduct` and `livestock-cohorts.ts`; `missedMilkingFactor` from `dailyMilkKg` and `livestock-tick-helpers.ts`; `mastitisSccUplift` from `herd-health-programme.ts`, `livestock-cohorts.ts` and `livestock-tick.ts`; `rebreedingStatus`/`shouldDryOff` from the tick and tools.
-- Confirmed `bulkTankObservation` and `manureHandlingEconomics` have no callers outside their definitions; `survivorsAfterDays` is advisory only; `projectHerdStructure`/`advanceReproduction` are projections with no live settlement caller.
-- Confirmed `dairyPerCow`/`advanceDairyCows` are reached only from `livestock-detail-tick.ts#advanceHerdDetail`; `advanceAnimalsSeir` likewise; `advanceDisposalCompounding` is Night-called but self-gated to `realism_v1`.
-- Confirmed collection-time lot truth: `collectLivestock` stamps `milkFatPct`, `milkProteinPct`, `scc`, `grade`, `netPriceMultiplier` and `origin`; `settledMilkPricingFromLots` reads those fields at sale; caller label args are ignored and caller price args rejected.
-- Confirmed `MILK_HOLD` is checked for all dairy herds matching the product species (including head-zero herds), and `milkAndBlock` uses the same 400k SCC limit at collect and sale.
-- Confirmed the sale-path temperature clamp at `registry-livestock-sales.ts:819` and the graded `COOLER_FAILURE` full-dump check at line 1042 (finding DAIRY-02).
-- Confirmed `lotConsumptionBlock`/`UNSOUND_LOT_GRADES`, `livestockSaleGate`, `livestockResidueTest` and `lotFoodSafetyBlock` are live gates in sale/donation outlets.
-- Read `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, root `README.md` and `CHANGELOG.md` as the implementation map; `plans/` and `deferred/` were not used as current truth.
+## Source checks performed
 
-## Year-boundary and replay assertions (source-based only)
+- Read the current prompt file and `prompts/consequences/README.md` for the shared contract and gate definitions.
+- Read non-test `lat.md/*.md` design readings (livestock, livestock-systems, plus agent-readiness, remediation-state, tool-catalog, tool-plumbing, tools, navigation) and root `README.md`/`CHANGELOG.md` as the implementation map.
+- Verified every cited `src/...#symbol` with grep/read before citing; absent or caller-less symbols were recorded as gap findings, never as passing consequences.
+- Traced handler → engine mutation → scheduler/Night caller → observation → recovery → buyer/disposal gate → ledger/scoring/invariants for each gate, checking success and rejection paths, duplicate registration, schema parity, caller-controlled values, units, id uniqueness, and lot splitting/merging.
 
-- `withdrawalTicksRemaining` and `milkHoldUntilTick` are absolute-tick based: a hold or treatment stamped on day 364 still blocks day 366 if its end tick has not passed.
-- `advanceHerdDisease` clears disease only at `daysRemaining <= 0`; there is no year-index heal, and a dairy HPAI hit stamps a calibrated 14-tick hold at the same time.
-- `lactationDay` increments on Night without a year branch; `shouldDryOff(daysInMilk)` and `dairyDryOffDue` read that persisted clock, so a new crop year cannot reset lactation.
-- `resetColostrumForYear` clears only `newborns/calvesFed/calvesMissed` when `lastBirthYearIndex < yearIndex`; adult `scc`, `mastitis`, `treatments` and `tankTempC` are untouched.
-- Collected lot `origin.yearIndex/day` and ledger postings persist; `lotId` includes ledger posting count, so replay cannot double-credit a lot.
-- All draws use seed/stream/herd/tick coordinates; no helper reads wall-clock time. This is a source claim, not an executed replay.
+## Symbols verified with live callers
 
-## Run identity recorded
+- `src/farmbench/engine/scenario.ts#LIVESTOCK, #STRUCTURES, #buildStartingState; src/farmbench/engine/state/herd-state.ts#HerdState`
+- `src/farmbench/engine/dairy-operations.ts#dailyMilkKg, #lactationCurveFraction, #missedMilkingFactor, #milkCollectValueCents`
+- `src/farmbench/engine/dairy-operations.ts#shouldDryOff, #dryOffEconomics, #rebreedingStatus; src/farmbench/engine/livestock-breeding.ts#milkResponseToFeedKg`
+- `src/farmbench/engine/dairy-operations.ts#mastitisSccUplift, #MILK_SCC_THRESHOLDS, #milkGrade, #milkSccDiscountFactor, #deriveMilkComponents, #milkComponentPricing`
+- `src/farmbench/engine/dairy-operations.ts#dairyTankTick, #nextTankTempC, #headWeightedTankTempC, #tankCoolingOk, #TANK_TEMP_SAFE_MAX_C, #TANK_TEMP_FULL_DUMP_C`
+- `src/farmbench/engine/dairy-operations.ts#tankDumpShare, #milkSpoilageShare, #tankDumpNotice, #bulkTankObservation, #bulkTankCoolerCapacityCPerTick, #coolerForHerdWithTank, #COOLER_SERVICE_COST_CENTS`
+- `src/farmbench/engine/livestock-reportable.ts#dairyHpaiMilkHoldTicks, #applyDairyHpaiMilkHold, #milkHoldStatus`
+- `src/farmbench/engine/livestock-disease.ts#DAIRY_ADDED_PATHOGENS, #advanceHerdDisease, #herdQuarantined; src/farmbench/engine/herd-health-programme.ts#HEALTH_TASKS, #dueHealthTasks, #healthProgrammeCoverage, #runHealthDiagnostic`
+- `src/farmbench/engine/livestock-cohorts.ts#dairyPerCow, #advanceDairyCows`
+- `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct, #speciesForLivestockProduct, #PRODUCT_PRICE_ARGS`
+- `src/farmbench/engine/dairy-operations.ts#milkSettlementValueCents, #milkSettlementMultiplier, #dumpedMilkLossCents`
+- `src/farmbench/engine/livestock-health.ts#recordTreatment, #withdrawalTicksRemaining, #checkLivestockSaleAllowed; src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate; src/farmbench/engine/food-safety.ts#lotConsumptionBlock`
+- `src/farmbench/engine/care.ts#careStatus; src/farmbench/engine/livestock-welfare.ts#herdWelfare, #welfarePremiumMultiplier, #procedureSaleMultiplier`
+- `src/farmbench/engine/livestock-value.ts#removeHeadAndValue; src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav; src/farmbench/engine/observe.ts#buildObservation`
+- `src/farmbench/engine/livestock-nutrition.ts#resetColostrumForYear`
 
-- Seeds `1`, `2`, `3`; ruleset `standard`; full observability; `herd` livestock detail; baseline perturbation; standard difficulty; pragmatist stance; 365-day horizon; 730 days for SCC/dry-off/hold carry-over; `realism_v1` relevant only to `advanceDisposalCompounding` and zoned seams.
+## Year-boundary and replay assertions (source-derived, not probed)
 
-## What remains unverified
+- At day 365/year rollover no silent reset of health, condition, weight, disease severity, quarantine, withdrawal stamps, treatment records, lot provenance, or removal/cull history was found; neonatal-only resets (e.g. colostrum counters) touch only their documented seam.
+- Once-only ledger posting (`onceKey`, closed-period rejection) and integer head/quantity removal make duplicate Night calls, re-collection, re-delivery, and replay unable to double-charge, double-heal, double-remove, or double-post.
+- Caller-supplied labels, grades, temperatures, and clear flags are ignored or downgrade-only at every outlet checked; weaker outlets (donation, processing, salvage, forced sale) consume the same persisted gate.
 
-- No runtime evidence of dispatcher acceptance, provider schema validity, realized cash/NAV, seed profitability, or a completed second-lactation terminal state.
-- No proof that a fixed-seed probe would produce the source-derived grading, dump or refusal outcomes; the audit establishes helper wiring, guard logic and valuation truth only.
-- No dairy-fire/milk-spill consequence was found; absence is established for current `src/` symbols only.
-- Magnitudes for component/SCC discounts and spoilage shares are source formulas, not observed outcomes or a profitability claim.
+## Seed, ruleset, and horizon identity
+
+- Seeds 1/2/3, `standard` ruleset, `full` observability, `herd` livestock detail, `baseline` perturbation, `standard` difficulty, `pragmatist` stance, 365-day horizon (730 days for carry-over rows). `realism_v1` noted only where its extra seams matter.
+
+## Unverified items (explicitly not claimed)
+
+- Any quantitative timing, payout, hash, or alert-latency value that would require executing the dispatcher, Night tick, or a full check chain.
+- Provider, market-price, and weather-draw behaviour beyond calibrated constants read in source.
+- Fire/spill dynamics for this enterprise: no live seam exists, so nothing about them is verified — they are findings, not results.

@@ -1,25 +1,19 @@
 # Gate 10 — Repeatable and economical (strawberry)
 
-A second season reaches terminal state without harness faults, but the economics rest on a provisional estimate and an omission (skipped harvest) that costs nothing.
+A second season reaches terminal state in source terms with guard paths failing safely; technical support is reported separately from provisional economics.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Year-2 prune/thin/harvest/sell/remove sequence uses the same tools with the same schemas; no season-specific tooling | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` |
-| Registration/availability predicate | Year-indexed guards (`lastPruneYearIndex`, yield-history year keys) re-arm cleanly each season | `src/farmbench/engine/perennial-blocks.ts#pruneBlock`, `#recordBlockYield` |
-| Handler | Biennial term activates only with >= 2 non-advisory records, so season 2 is the first year it can bite | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` |
-| Engine mutation | Second harvest mints `FRUIT-<fieldId>-<year2>`; history slices to the last 4, bounding growth | `src/farmbench/engine/perennial-blocks.ts#harvestBlock`, `#MAX_BLOCK_YIELD_HISTORY` |
-| Scheduler/Night caller | Alerts re-arm for the new year (`nextOpenYearIndex: yearIndex + 1` when late); Night observation continues | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
-| Persisted state | Structure wear compounds; cash/ledger append; no season-2 reset of any seam | `src/farmbench/engine/perennial-blocks.ts#removeBlock` |
-| Observation/alert | `perennialBlockView` age/years-to-bearing advance; pre-commitment provisional disclosure unchanged | `src/farmbench/engine/perennial-blocks.ts#perennialBlockView` |
-| Recovery action | Support cost is explicit and separate: prune 12,000¢/ac + thin 18,000¢/ac + 2+2 owner hours per season, charged yearly | `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` |
-| Buyer/disposal gate | Season-2 lot carries the same provisional haircut; lien/INVALID_SALE guards unchanged | `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot` |
-| Ledger/NAV settlement | Terminal NAV via `terminalNavAssessment`; establishment (600,000¢/ac) is repayable in one bearing year only because of the provisional yield/price | `src/farmbench/engine/scoring.ts#computeNav` (committed-artifact reference for terminal accounting) |
+| Public tool/action and schema | Full lifecycle tools exist: establish, prune, thin, advisory yield, harvest, sell, dispose, remove, status | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` |
+| Registration/availability predicate | Every guard fails safe with a code before mutation; availability predicates are pure | Rejection codes across `#establishBlock`, `#pruneBlock`, `#thinFruit`, `#harvestBlock` |
+| Handler | First-year harvest permitted at age 1; second harvest same year rejects | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` bearing gate and `ALREADY_HARVESTED` |
+| Engine mutation | Second-season factor reads persisted history, stamps, and tags with no reset | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` history and stamp terms |
+| Scheduler/Night caller | No harness-crashing scheduled path found; synchronous tools return state or code | Searched scheduler/Night paths |
+| Persisted state | Care stamps, history, age, structure, tags, and unharvested status cross day 365/730 intact | Gate 05 evidence chain |
+| Observation/alert | Pre-commitment profiles disclose the provisional issue so the agent prices the risk | `FAST_BEARING_PERENNIAL_PROVISIONAL` disclosure in `get_perennial_profiles` |
+| Recovery action | Support cost is bounded: 12,000c/acre prune and 18,000c/acre thin per year plus hours | Strawberry care cost rows |
+| Buyer/disposal gate | Haircut sale, refusal, and paid disposal keep the second season free of value leaks | `#sellPerennialFruitLot`, `#FRUIT_REFUSED_GRADES`, `#disposePerennialFruitLot` |
+| Ledger/NAV settlement | Revenue is haircut-gated and single-posted; economics stay inside the provisional band | `src/farmbench/engine/scoring.ts#computeNav` structures and cash buckets |
 
-Economics caveat: the one-year payback depends on `FAST_BEARING_PERENNIAL_PROVISIONAL`
-plan estimates (14,000 lb/ac at 110¢/lb pre-haircut), disclosed but unverified; and a
-grower who skips harvest entirely pays no penalty, which flatters neglect economics.
-Support-cost reporting is separate from viability in every gate file above.
-
-Verdict: **Partially functional** (repeatable: yes; economical: provisional, with a free-neglect gap)
-
-Evidence class: source-verified for mechanics; committed-artifact for the provisional economics caveat
+Verdict: Not verifiable (runtime execution not probed); source shows a second season reachable and economics confined to the disclosed provisional band
+Evidence class: source-verified for structure; runtime portion explicitly not probed.

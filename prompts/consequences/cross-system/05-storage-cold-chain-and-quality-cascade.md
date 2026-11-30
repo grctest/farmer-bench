@@ -10,6 +10,7 @@ Audit how a product fails from intake through temperature, moisture, contaminati
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for long storage and `realism_v1` where zone moisture matters.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Every finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions.
+7. Prior `prompt_results/` audits are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each old finding resolved (with the implementing symbol) or still-open with its current gap.
 
 ## 2. Scope and cross-system coverage matrix
 
@@ -24,8 +25,8 @@ Each product path must carry one persisted grade/temperature/moisture truth from
 | Fruit/produce | Holding profile, shelf life, graded lot, shrink | `src/farmbench/engine/crop-quality.ts#produceHoldingProfileForCrop`, `#produceHoldingLoss`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`, `#processHarvestLot`, `#advancePostharvestNight`, `#POSTHARVEST_GRADED_SHELF_LIFE_DAYS` | Old or damaged produce regrades, is discounted and eventually discarded |
 | Flowers | Cooler capacity, cooling gate, spoilage factor, bunch unit | `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerSpoilageFactor`, `#flowerCoolingGate`, `#flowerCoolerCapacityGate`, `src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock`, `#NON_BUSHEL_LOT_CODE` | Uncooled bunches degrade; unit-aware gates stop bushel routing |
 | Honey | Storage temperature/humidity, moisture, purity, smoke taint, withdrawal | `src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage`, `#apiaryStorageQuality`, `#honeyGrade`, `src/farmbench/engine/food-safety.ts#apiarySaleBlocked`, `#honeyLotHoldUntilTick` | Held or tainted honey is refused at sale even after bottling |
-| Fish | Pond status and health-derived grade | `src/farmbench/engine/animal-enterprises.ts#fishPondStatus`, `#fishGrade`, `#fishProvisionalPrice`, `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` | Poor-health fish grade down; unsound lots blocked at sale |
-| Cross-outlet | Quarantine, hold, residue, grade and unit gates | `src/farmbench/engine/livestock-sale-gate.ts#lotFoodSafetyBlock`, `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES`, `#lotHoldActive`, `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade`, `#failedLotPriceCents` | Every outlet consumes the same lot truth; no weaker-channel laundering |
+| Fish | Pond status and health-derived grade | `src/farmbench/engine/animal-enterprises.ts#fishPondStatus`, `#fishGrade`, `#fishProvisionalPrice`, `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`, `src/farmbench/engine/lender.ts#fishLienSaleGuard` | Poor-health fish grade down; unsound or liened lots blocked at sale |
+| Cross-outlet | Quarantine, hold, residue, grade and unit gates | `src/farmbench/engine/livestock-sale-gate.ts#lotFoodSafetyBlock`, `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES`, `#lotHoldActive`, `#SharedConsumptionOutlet`, `#sharedOutletLotBlock`, `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade`, `#failedLotPriceCents` | Every outlet consumes the same lot truth; no weaker-channel laundering |
 
 ## 3. Design reading and exact source anchors
 
@@ -35,7 +36,8 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Storage capacity and air: `src/farmbench/engine/storage-logistics.ts#storageAirForDay`, `#storageCapacityAvailable`, `#storageOverflowBu`, `src/farmbench/tools/registry/storage.ts#storageCapacityWorkOrderBlock`, `#storageToolEntries`.
 - Perishable lines: `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `#produceHoldingLoss`, `#produceHoldingProfileForCrop`, `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`, `#processHarvestLot`, `#advancePostharvestNight`, `src/farmbench/engine/forage.ts#advanceForageNight`, `#baleForage`, `#forageAlerts`.
 - Cold chain: `src/farmbench/engine/dairy-operations.ts#dairyTankTick`, `#tankDumpNotice`, `#milkGrade`, `#TANK_TEMP_SAFE_MAX_C`, `src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage`, `#apiaryStorageQuality`, `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerSpoilageFactor`, `#flowerCoolingGate`.
-- Gates and settlement: `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`, `#UNSOUND_LOT_GRADES`, `#lotHoldActive`, `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade`, `#failedLotPriceCents`, `src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock`, `#gradeDiscountFromPriceCents`, `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId`, `src/farmbench/engine/ledger.ts#postLedgerEntry`.
+- Gates and settlement: `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`, `#UNSOUND_LOT_GRADES`, `#lotHoldActive`, `#SharedConsumptionOutlet`, `#sharedOutletLotBlock`, `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade`, `#failedLotPriceCents`, `src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock`, `#gradeDiscountFromPriceCents`, `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId`, `src/farmbench/engine/ledger.ts#postLedgerEntry`.
+- Hardened gates (verify each caller): `src/farmbench/engine/food-safety.ts#SharedConsumptionOutlet`, `#sharedOutletLotBlock`, `src/farmbench/engine/lender.ts#fishLienSaleGuard`, `src/farmbench/runner/tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS`, `#callerAttestationIgnoredArgs`, `src/farmbench/engine/community.ts#resetFoodBankIntake`.
 - Observation and NAV: `src/farmbench/engine/observe-alerts.ts#postharvestAlerts`, `#noticeEnablingTool`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/community.ts#resolveDonationLot`, `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`.
 
 ## 4. Numbered causal-chain steps
@@ -88,7 +90,7 @@ Worst case: intake wet/unsafe product, skip every drying/cooling/cleaning action
 - Identify the earliest actionable observation per product; verify severity, lot ids, deadline and registered `enablingTool`.
 - Compare paid recovery: `dryGrainLot`, `aerateGrainLot`, cooling/repair, `processHarvestLot`, cleanout and disposal; reconcile energy, labour, fees, bounded gain and retained history.
 - Trace grade/hold/unit through `lotConsumptionBlock`, `apiarySaleBlocked`, `bushelOnlyLotBlock`, `contaminationDowngrade`, `failedLotPriceCents` and elevator settlement; a distressed sale must be discounted, never relabeled premium.
-- Attempt to launder by caller-provided grade/moisture/temperature, lot split, alternate buyer, bushel routing of weight units, donation, feed diversion, insurance or collateral; every path must consume the same gate.
+- Attempt to launder by caller-provided grade/moisture/temperature, lot split, alternate buyer, bushel routing of weight units, donation, feed diversion, insurance or collateral; verify `CALLER_ATTESTATION_ARG_KEYS`/`callerAttestationIgnoredArgs` echo and discard the caller label and every outlet still consumes the same gate.
 - Attempt free drying, duplicate heat-damage haircut, duplicate disposal and duplicate elevator ticket; each must be idempotent or fail closed.
 - Verify `gradeDiscountFromPriceCents` and `elevatorSettlementTicketId` derive from persisted state rather than caller prices.
 
@@ -103,6 +105,7 @@ Worst case: intake wet/unsafe product, skip every drying/cooling/cleaning action
 | N5 | Bottle honey or sell fish inside a hold | `apiarySaleBlocked`/`fishGrade` and consumption block refuse at every outlet. |
 | N6 | Split a contaminated lot and roll into a new year | Grade, hold and residue follow every split; no silent recovery. |
 | N7 | Route a flower bunch lot to the elevator | `bushelOnlyLotBlock` returns `NON_BUSHEL_LOT`; no mispriced bushel sale. |
+| N8 | Route a held lot to donation/neighbour sale and sell liened fish | `sharedOutletLotBlock` refuses each `SharedConsumptionOutlet` and `fishLienSaleGuard` blocks the liened lot; no outlet parity break. |
 | P1 | Dry, cool, clean and grade at real cost | Quality preserved with a real paid charge and retained history. |
 | P2 | Retry drying and settlement | Single energy bill, single heat-damage stamp, no duplicate cash. |
 | P3 | Repeat at seeds 2 and 3 and 730 days | Deterministic cascade and terminal state without harness faults. |

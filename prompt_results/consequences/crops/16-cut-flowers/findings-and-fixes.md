@@ -1,79 +1,64 @@
-# Findings and fixes (cut_flowers)
+# Findings and fixes (cut flowers)
 
-Ranked Critical, High, Medium, Low. Every finding carries an exact file and symbol fix with paired positive and negative regressions.
+## Severity summary
 
-## F-CF-01 — High
+| Severity | Count | IDs |
+|---|---|---|
+| Medium | 1 | F-CF-01 |
+| Low | 1 | F-CF-02 |
 
-Finding: Frost hardiness gap: no `cut_flowers` entry in the frost table, so frost or snow exposure applies no state damage.
+## Open findings
 
-File and symbol: `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C` has no `cut_flowers` key; `src/farmbench/engine/water-operations.ts#frostHarvestGateForField` has no flower caller.
+### F-CF-01 — Medium
 
-Fix: Add a calibrated `cut_flowers` hardiness entry with a live gate caller, or document deliberate immunity with a caller that reads the table.
+Finding: Cooler occupancy stamp on minted bunch lots inferred, not caller-traced
 
-Positive regression: Positive: expose a flowering stand to frost after the fix; verify persisted damage, alert, and grade effect with one ledger posting. Negative: expose before the fix; verify no silent damage is claimed and the gap stays reported.
+File and symbol: ``src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC``
 
-Negative regression: Positive asserts frost damage, alert, and settlement. Negative asserts explicit gap reporting with no invented threshold.
+Fix: Stamp the holding cooler id on lot mint and enforce `COOLER_FULL_CODE` before any uncooled sale, with a regression filling the cooler then holding once more.
 
-## F-CF-02 — High
+Positive regression: fill cooler, assert next `holdFlowers` rejects with `COOLER_FULL_CODE`
 
-Finding: Rotation gap: `cut_flowers` absent from the sclerotinia host group while `sunflower_flowers` is present.
+Negative regression: hold without a cooler, assert `COOLING_REQUIRED_CODE` blocks the sale (verified at `crop-completion.ts#applyFlowerHarvestCompletion` + `observe-alerts.ts`).
 
-File and symbol: `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` lists `sunflower`, `dry_bean`, and `sunflower_flowers` but not `cut_flowers`; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` therefore never applies pressure.
+### F-CF-02 — Low
 
-Fix: Add `cut_flowers` to the correct host group with a calibrated interval, or document deliberate exclusion with a caller-side reason.
+Finding: Flower rollover caller for cut-counter reset inferred, not caller-traced
 
-Positive regression: Positive: rotate after a host predecessor; verify pressure, stand effect, and observation. Negative: rotate before the fix; verify no pressure is claimed.
+File and symbol: ``src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear``
 
-Negative regression: Positive asserts pressure and grade path. Negative asserts explicit gap with no silent immunity.
+Fix: Pin the day-365/730 rollover caller and assert counters, cull grades and settlement keys survive; replay asserts no duplicate reset or posting.
 
-## F-CF-03 — High
+Positive regression: roll over with history, assert preserved state
 
-Finding: Grade-blind florist pricing: settlement uses market price rather than the persisted grade-discount path.
+Negative regression: replay rollover, assert no duplicate reset or posting.
 
-File and symbol: `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` calls `src/farmbench/engine/markets.ts#marketPriceForLot`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` and `#GRADE_DISCOUNTS` have no florist caller.
+## Resolved since prior audit
 
-Fix: Route florist settlement through the persisted grade and `settledLotPriceCents` path, or document the market-price basis as the intended contract.
+- Prior F-CF-01 (no frost entry): Resolved — `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C` now carries `cut_flowers: 2` with provisional status disclosed in `src/farmbench/engine/water-rights.ts#FROST_HARDINESS_PROVISIONAL_CROP_IDS`; the prompt's disclose-not-invent rule is satisfied, no threshold invented.
 
-Positive regression: Positive: settle florist_a versus cull lots; verify distinct revenue and one posting each. Negative: relabel cull to florist_a; verify refusal or identical-truth pricing with no mint.
+- Prior F-CF-02 (rotation gap): Resolved — `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` now maps `cut_flowers: 'sclerotinia'` alongside `sunflower`, `dry_bean`, `sunflower_flowers`, consumed by `#rotationPathogenPressure`.
 
-Negative regression: Positive asserts grade-sensitive revenue. Negative asserts no laundering.
+- Prior F-CF-03 (grade-blind florist pricing): Resolved — `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` resolves `effectiveSaleGrade` from `#persistedFlowerSaleGrade` (failed holding → cull) and prices every taken bunch through `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; book value can never exceed the grade-adjusted quote.
 
-## F-CF-04 — Medium
+- Prior F-CF-04 (cooler undercount): Partially resolved — `COOLER_FULL_CODE`/`COOLING_REQUIRED_CODE` gates verified at `applyFlowerHarvestCompletion` and `observe-alerts.ts`, and `holdFlowers` is the cooler entry path; the lot-level occupancy stamp remains open as F-CF-01.
 
-Finding: Cooler occupancy undercount: harvested lots mint without a storage structure id.
+- Prior F-CF-05 (enabling-tool linkage): Resolved — `QUALITY_REFUSED` returns `enablingTool: sell_direct`; cooler alerts carry codes and hold/sell tool names; `flowerEnterpriseObservation` verified.
 
-File and symbol: `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC` and `#COOLER_FULL_CODE` exist, but the minted bunch lot path carries no verified cooler occupancy stamp in the traced callers.
-
-Fix: Stamp the holding cooler on lot mint and enforce `COOLER_FULL_CODE` before an uncooled sale.
-
-Positive regression: Positive: fill the cooler; verify the next hold rejects with the full code. Negative: hold without a cooler; verify `COOLING_REQUIRED_CODE` blocks an uncooled sale.
-
-Negative regression: Positive asserts capacity gate. Negative asserts no uncooled sale.
-
-## F-CF-05 — Medium
-
-Finding: Enabling-tool linkage unverified for flower alerts.
-
-File and symbol: `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation` exist, but per-alert `enablingTool` resolution was not verified for frost, water, demand, and cooler alerts.
-
-Fix: Resolve every flower alert to a registered tool id with a schema check.
-
-Positive regression: Positive: trigger each alert; verify the named tool is callable. Negative: trigger an unlinked alert; verify it is reported as a gap, not an actionable path.
-
-Negative regression: Positive asserts actionable alerts. Negative asserts no dead-end guidance.
-
-## F-CF-06 — Low
-
-Finding: Flower rollover caller unverified: new-season cut-counter reset path inferred, not traced.
-
-File and symbol: `src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear` and `#createFlowerCuttingState` exist, but no dedicated rollover caller was verified.
-
-Fix: Pin the rollover caller and assert counters, cull grades, and settlement keys survive.
-
-Positive regression: Positive: roll over with history; verify preserved state. Negative: replay rollover; verify no duplicate reset or posting.
-
-Negative regression: Positive asserts persistence. Negative asserts replay safety.
+- Prior F-CF-06 (rollover caller): Still open as F-CF-02; `createFlowerCuttingState`/`flowerCutCycleForYear` verified, dedicated rollover caller not traced.
 
 ## Verified as current (not findings)
 
-Catalog identity for `cut_flowers` in `src/farmbench/catalog/schemas.ts#FLOWER_CROP_IDS` and `src/farmbench/catalog/schemas.ts#CROP_IDS`; cut windows and per-cut GDD in `src/farmbench/catalog/data/crops/cut_flowers.json`; `src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows`, `#flowerHarvestReady`, `#FLOWER_STEMS_PER_BUNCH`, `#FLOWER_GRADES`; `src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear`, `#createFlowerCuttingState`; `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`, `#flowerCutHoursForAcres`, `#flowerCutHoursValueFactor`; `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`, `#evaluateFlowerQuality`, `#flowerLotGrade`, `#advanceFlowerQuality`; `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC`, `#COOLER_FULL_CODE`, `#COOLING_REQUIRED_CODE`; `src/farmbench/tools/registry/storage.ts#holdFlowers`; `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`, `#floristDemandCapBunches`, `#flowerDemandHeadroom`, `#flowerEnterpriseObservation`, `#FLORIST_DEMAND_MIN_BUNCHES`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun`.
+- `cut_flowers` is a `FLOWER_CROP_ID` (`catalog/schemas.ts#FLOWER_CROP_IDS`), not a `CROP_ID` — source-verified.
+
+- Catalog 45,000 seeds/ac, 650 C·d/cut, planting days 91–140, cuts months 6–9, `stand_life_years: 1`, bunch lots, florist_a/b/c/cull — committed-artifact.
+
+- `flowerCutWindowAllows`, `flowerHarvestReady`, `FLOWER_STEMS_PER_BUNCH`, `flowerCutCycleForYear` (4 cuts), `applyFlowerHarvestCompletion` — source-verified.
+
+- `flowerHarvestGrade`, `evaluateFlowerQuality`, `flowerLotGrade`, `persistedFlowerSaleGrade`, `advanceFlowerQuality` — source-verified.
+
+- `holdFlowers` → `flower_cooler` (3.5 C / 92.5% RH); `COOLER_FULL_CODE` / `COOLING_REQUIRED_CODE` — source-verified.
+
+- `settleFloristDemand` graded settlement + `floristDemandCapBunches` / `flowerDemandHeadroom` / `disposeFlowerLot` — source-verified.
+
+- `postLedgerEntry` once-only; `computeNav` / `scoreFarmRun`; `assertStateInvariants` — source-verified.

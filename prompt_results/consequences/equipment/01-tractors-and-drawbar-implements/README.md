@@ -1,86 +1,49 @@
-# Consequence audit — tractors and drawbar implements
+# Consequence audit — tractors and drawbar implements (fresh source-only analysis)
 
-Source-only audit of neglected, delayed, misconfigured, contaminated, broken or unsafely
-operated utility/row-crop tractors and drawbar tillage implements, traced from the
-current catalog and engine through observation, paid recovery, valuation and settlement.
+## Scope
+
+Six catalog assets: `utility_tractor_75`, `row_crop_tractor_150`, `row_crop_tractor_300`, `chisel_plow_12ft`, `field_cultivator_15ft`, `subsoiler` (see `src/farmbench/catalog/data/equipment.json`, machines list). Opening `MachineState.machineId` and `equipmentId` both equal catalog ids; purchased units receive generated `machineId` values. Shared systems (scheduler, shop, ledger/scoring, fire/spill, hire) are traced only as coupling paths.
 
 ## Overall verdict: Partially functional
 
-The core wear/fuel/breakdown/tillage loop is fully traced in source: service clocks
-(`MACHINE_SERVICE_INTERVAL_HOURS = 100`, `MACHINE_SERVICE_DISTANCE_KM = 500`) drive
-overdue, neglect uplift and grounding at `GROUNDED_CONDITION = 40`; `tyres` and
-`cultivator_depth` calibration debits bite fuel (8% and 3%) through
-`calibrationFuelUpliftPct`; reserve fuel (`FUEL_TANK_RESERVE_L = 5`) and cold start
-(`coldStartFailureRisk` on the `winterDiesel` flag) gate work; `breakdownHazard` /
-`rollBreakdown` can stop an order with `outOfService` gating rebinding; tillage writes
-`compaction`, `deepCompaction`, `rootingDepthCm`, `residueKgHa`, `weedSeedbank`,
-`seedbedQuality`, `lastTillageYearIndex/Day` via `compactionUplift` and
-`tillagePolicyFor`; repair is quoted, parts-delayed, downtime-charged and bounded via
-`repairMachine`; resale/auction consume live condition via `machineSaleQuoteCents` /
-`auctionSettlement`.
+Prior-audit fire, fuel-grade, spill and cleaning gaps now verify as wired with live Night/tool callers (see findings-and-fixes.md, Resolved since prior audit). Two narrow gaps remain open: no drawbar/shank-specific structural hazard (generic wear/breakdown path only) and thin T3/high-draft cost surfacing at quote time.
 
-## Technical-support result: Partially functional
+## Technical result: Partially functional
 
-Fully working: triggerability through public work orders and maintenance tools;
-immediate persisted mutations; bounded progressive wear/breakdown/soil damage;
-propagation to paired units, queued work, fields and shared capacity; persistence of
-condition, hours, odometer, calibration ordinals, compaction and residue; actionable
-service/calibration/grounded/breakdown alerts; paid bounded repair; single-posting
-settlement. Gaps: no live cleaning state/cost seam for residue/couplers/cooling
-surfaces; no machine-fire consequence path; no fuel/hydraulic/soil spill creation,
-containment or cost path; fuel-grade/contamination identity is not a persisted gate, so
-contamination consequences and refusal cannot bite.
+Wear, breakdown, calibration (tyre/depth), attachment gating, cold-start/exposure, fire, spill, fouling refusal, repair, lay-up, custom-hire window, sale/auction and ledger/NAV settlement all trace to live symbols with callers. Drawbar/shank structural failure has no part-specific hazard symbol (Medium); T3 qualification and ballast/weight uplift cost is easy to misread before committing draft work (Low).
 
-## Economic result: Partially functional
+## Economic result: Not verifiable
 
-Repair economics (`repairQuoteCents`, `dealerRepairQuoteCents`, `repairPartsDelayDays`,
-`repairDowntimeDays`, `repairValueGainCents`, `repairNetNavCents`), resale at live
-condition, and downgraded field output are all enforced from the same persisted truth.
-The gaps above mean some damage (dirty cooling, bad fuel grade, spills, fire) is free
-rather than priced — recorded as findings F-T1..F-T4 (High/Medium). No mint, laundering
-or double-posting path was found in the traced mechanics.
+Source-only audit. No runtime probe was run, no tests/lint/typecheck/`lat check`/providers were executed, and no sale, auction, hire or repair was executed against a live dispatcher. Economic viability claims would require a probed run and are therefore not made.
 
 ## Run identity
 
-- Seeds `1`, `2`, `3`; ruleset `standard`; opening scenario per catalog starting fleet
-  (`utility_tractor_75` cond 65/3200 h, `row_crop_tractor_150` cond 55/5800 h,
-  `chisel_plow_12ft` and `field_cultivator_15ft` cond 60; `machineId == equipmentId` at
-  opening; purchased units receive generated `machineId`s); observability `full`; herd
-  detail; baseline perturbation; standard difficulty; pragmatist stance; 365-day horizon
-  (730 for year-boundary; `realism_v1` where weather seams matter).
-- No runtime probe was performed: no tests, lint, typecheck, `lat check`, full checks,
-  providers, or dispatcher calls were executed. All claims are source-derived.
+Seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`. Horizon 365 days; 730 days for year-boundary claims. `realism_v1` noted only where zone/grid paths matter (not material here). Runtime behavior is NOT re-probed; no authorized probe was requested or run.
 
-## Evidence classes
+## Evidence classes used
 
-- **source-verified**: every material claim cites a `src/...#symbol` read in current
-  source with its caller checked.
-- **committed-artifact**: `catalog/data/equipment.json` rows, persisted state shapes.
-- **historical**: prior audit text, leads only.
-- Runtime-probed: none (explicitly not re-probed).
+- **source-verified**: symbol read in current source with a live caller traced in this pass.
+- **committed-artifact**: file/symbol present in the repo snapshot but caller chain not fully re-traced here.
+- **historical**: prior `prompt_results/` content, used only as a lead and never as proof.
+- **runtime-probed**: not used; no probing occurred.
 
-## Gate verdicts
+## Gate summary
 
-| Gate | Verdict | File |
+| Gate | Verdict | Evidence class |
 |---|---|---|
-| 1. Triggerable and reachable | Fully functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 2. Immediate and stateful | Fully functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 3. Progressive and bounded | Fully functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 4. Propagating | Fully functional | [gate-04](gate-04-propagating.md) |
-| 5. Persistent | Fully functional | [gate-05](gate-05-persistent.md) |
-| 6. Observable and actionable | Fully functional | [gate-06](gate-06-observable-and-actionable.md) |
-| 7. Recoverable at real cost | Partially functional | [gate-07](gate-07-recoverable-at-real-cost.md) |
-| 8. Valued and refused correctly | Partially functional | [gate-08](gate-08-valued-and-refused-correctly.md) |
-| 9. Settled and durable | Fully functional | [gate-09](gate-09-settled-and-durable.md) |
-| 10. Repeatable and economical | Partially functional | [gate-10](gate-10-repeatable-and-economical.md) |
+| 1. Triggerable and reachable | Holds | source-verified |
+| 2. Immediate and stateful | Holds | source-verified |
+| 3. Progressive and bounded | Holds | source-verified |
+| 4. Propagating | Holds | source-verified |
+| 5. Persistent | Holds | source-verified |
+| 6. Observable and actionable | Holds | source-verified |
+| 7. Recoverable at real cost | Partially holds (F-T6 structural granularity) | source-verified |
+| 8. Valued and refused correctly | Holds | source-verified |
+| 9. Settled and durable | Holds | source-verified |
+| 10. Repeatable and economical | Partially holds (technical only; economics not verifiable) | source-verified |
 
 ## Coverage caveats
 
-- Catalog `equipmentId` vs instance `machineId` vs `attachmentId`/`configure` stamps are
-  distinguished throughout; dynamic purchased ids come from persisted state.
-- `row_crop_tractor_300` (T3, 21-day lead), `subsoiler` (7-day lead) and other
-  non-fleet assets enter only via acquisition, so no phantom pre-delivery capacity exists.
-- Cleaning, fire, spill and fuel-contamination mechanics were not invented; each absence
-  is a recorded gap with an exact file/symbol fix.
-- Further detail: [causal-chain-matrix](causal-chain-matrix.md),
-  [findings-and-fixes](findings-and-fixes.md), [verification](verification.md).
+- Fire ignition probability (`MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY`) and spill creation are Night/system-driven; exact public trigger tools were traced via `createMachinerySystem`, not via a dedicated arson tool.
+- Fuel-grade contamination identity (`stampMachineFuelQuality`) is persisted on the machine; downstream soil/crop/water spread beyond fuel/wear uplift was not claimed.
+- Drawbar/shank/tyre structural breakage shares the generic condition/breakdown path; no part-specific hazard symbol was found.

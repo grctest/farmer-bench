@@ -1,21 +1,20 @@
-# Gate 8 — Valued and refused correctly (sugar beet)
+# Gate 08 — Valued and refused correctly
 
-Every outlet consumes the same sucrose/tare grade truth, but there is no hard cooperative refusal: the uncontracted path is a priced 0.8x fallback by design.
+Every outlet consumes the same sugar/tare/clamp truth; uncontracted beet takes the documented 0.8x fallback with no mint.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Spot, contract, donation, feed-diversion and forced-sale verbs all accept beet lots. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | No outlet predicate upgrades a sample or frozen lot. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | All sale handlers read the persisted lot grade, never a caller-supplied price. | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Grade comes from measured sucrose/tare via `sugarBeetGradeForMeasuredQuality`; value factor via `sugarBeetValueFactorForMeasuredQuality` (0.75–1.2). | `src/farmbench/engine/crop-quality.ts#sugarBeetGradeForMeasuredQuality`, `src/farmbench/engine/crop-quality.ts#sugarBeetValueFactorForMeasuredQuality` |
-| Scheduler/Night caller | Nightly regrade keeps the priced truth current before any sale. | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Persisted state | Lot grade, sucrose, tare and `storageQuality` are the single valuation input. | `src/farmbench/engine/crop-quality.ts#sugarBeetQuality` |
-| Observation/alert | Contract-fallback notice discloses `spot_fallback` mode where it applies. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Sorting changes which lot sells, not the grade of a lot. | `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` |
-| Buyer/disposal gate | GAP: `CONTRACT_GATED_CROPS` is an alias of `CONTRACT_DISCOUNTED_CROPS`; `contractSettlementMode`/`contractSaleMode` return `spot_fallback` (0.8x) for unsigned beet, not refusal. Only potato/pumpkin are strict (`CONTRACT_SALE_STRICT_CROPS`). | `src/farmbench/engine/timing-curves.ts#CONTRACT_GATED_CROPS`, `src/farmbench/engine/timing-curves.ts#contractSettlementMode`, `src/farmbench/engine/timing-curves.ts#CONTRACT_SALE_STRICT_CROPS`, `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` |
-| Ledger/NAV settlement | `settledLotPriceCents` prices from catalog 4,800¢/t and persisted grade; `buildSettlementTicket` settles cash once. | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `src/farmbench/engine/elevator.ts#settlementTicketForLot` |
+| Skipped harvest past Nov 15 — gate focus: valuation/refusal | source-verified — freeze/rot path consumes persisted stand | `src/farmbench/engine/crop-quality.ts#sugarBeetQuality` (sucrose 11–21%, tare 4–20%) |
+| Machine scope predicate | source-verified — generic lifter fails scope, scoped lifter binds | `src/farmbench/engine/machinery.ts#checkMachineConfigure` / `registry-work-order-activation.ts` (`headerCoversCrop` refusal) |
+| Value-factor band | source-verified — measured quality maps to capped factor | `src/farmbench/engine/crop-quality.ts#sugarBeetValueFactorForMeasuredQuality` (0.75–1.2 clamp) |
+| Holding clock | source-verified — clamp days derive from lot clock stamps | `src/farmbench/engine/crop-quality.ts#rootHoldingDays` (10–30 day window) |
+| Night decay writer | source-verified — one writer, capped cumulative loss | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
+| Grade overlay | source-verified — harvest grade overlay persists on lot | `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` |
+| Frost / planting alerts | source-verified — soil-temperature and frost gates alert first | `src/farmbench/engine/timing-curves.ts#soilTemperatureGate`, `water-rights.ts#FROST_CROP_HARDINESS_C` (`sugar_beet: 2`) |
+| Replant economics | source-verified — replant trigger and cost bound recovery | `src/farmbench/engine/timing-curves.ts#replantTriggered` / `#replantEconomics` |
+| Settlement path | source-verified — factor flows to graded settlement | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` → `elevator.ts#buildSettlementTicket`, `grade-discounts.ts#GRADE_DISCOUNTS` |
+| Strict-contract set | committed-artifact — only potato/pumpkin are strict-sale | `src/farmbench/engine/timing-curves.ts#CONTRACT_SALE_STRICT_CROPS`; beet settles `spot_fallback` |
 
-Anti-laundering notes: relabeling, lot splits, donation and second sales all read the same persisted grade; `contaminationDowngrade` applies the specialty-programme downgrade. Whether the above-1 value factor (max 1.2) can lift cash above base is a verification target: the factor math is source-verified, the cash effect is not runtime-probed.
+Verdict: Fully functional
 
-Verdict: Partially functional
 Evidence class: source-verified

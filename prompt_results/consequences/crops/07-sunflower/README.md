@@ -1,47 +1,47 @@
 # Consequence audit — sunflower (`sunflower`)
 
-Source-only audit of what follows neglected, delayed, mistimed, unharvested or mis-stored sunflower. No runtime probe was authorized; no test, lint, typecheck, `lat check`, full check chain or provider was run.
+Source-only consequence analysis of neglected, delayed, mistimed, unharvested, or mis-stored sunflower. Fresh analysis against current source; prior reports treated as historical leads only.
 
-## Overall verdict
+## Overall verdict: Partially functional
 
-**Partially functional.** Technical support is largely wired (pollination boost, frost stand failure, contract fallback in pounds, oilseed self-heating, storage-sensitive grade decay, settlement and NAV), but two crop-specific consequences are absent as live mutations: in-season Sclerotinia/head-rot settlement is gated to `dry_bean` only, and bird damage has no production loss symbol or harvest-report stamp. Economic viability is **not verifiable** source-only; the committed reference year is unprofitable on seeds 1/2/3.
+All major neglect chains are now technically consequential and settled in pounds: Sclerotinia/head-rot is settled in-season for sunflower (shared `dry_bean_sclerotinia` profile), bird damage accrues exposure-driven loss with a grade cap, `fs25_boosted` pollination is live, and damp-seed self-heating spoils through shared oilseed gates. Remaining gaps are Low documentation/pinning guardrails. No Critical or High findings.
 
-## Technical-support result
+## Technical-support result: Functional
 
-Live: `// @lat: [[crops#Crop development]]` GDD/phenology path, `bees.ts#pollinationFactor` with `fs25_boosted` = 0.5, `crop-completion-harvest.ts` shatter and bee-hazard settlement, `storage-logistics.ts#siloHeatingRisk` oilseed gate, `market-system.ts` night shrink and notice, `market-sale-paths.ts#settledLotPriceCents` caller-proof pricing, `elevator.ts#buildSettlementTicket`. Missing: sunflower in-season Sclerotinia branch and any bird-damage quantity/grade effect.
+In-season disease via `src/farmbench/engine/pests.ts#sclerotiniaDiseasePressure` + `src/farmbench/engine/crop-quality.ts#sclerotiniaTimingGrade` in `src/farmbench/engine/crop-completion-harvest.ts` (sunflower branch verified live); bird loss via `src/farmbench/engine/wildlife.ts#birdDamagePctForExposure` folded into harvest quantity and a US No. 2 cap at ≥20%; pollination via `src/farmbench/engine/bees.ts#pollinationSensitivity` consumed by harvest quality; storage via `safeStorageMoisture`, `mycotoxinRiskIndex`, `siloHeatingRisk`, `advanceWetHoldingClocks`, `binSpoilageLossBu`, `binMixingSpoilageShare`; settlement in pounds at 25¢/lb via `settledLotPriceCents` → `buildSettlementTicket`.
 
-## Economic result
+## Economic result: Partially functional (not verifiable as profitable)
 
-Not verifiable source-only. Catalog price is 25 cents per **pound** (`sunflower.json#base_price`) and the harvest path prices `crop.base_price.amount_cents` per lot unit, so no bushel conversion is applied; whether a 2,200 lb/ac lot clears costs after seed, N, hive, fuel and drying debits needs a runtime probe.
+Pound-based settlement (2,200 lb/ac × 25¢/lb) posts exactly once with real hive/drying costs, but catalog provenance is `confidence: low` and no committed profitable-reference artifact exists. Evidence class: committed-artifact (absence).
 
 ## Run identity
 
-Seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days; seeds `2` and `3` are the repeat identity; 730 days is used only for year-boundary claims; `realism_v1` only for pollination/head-rot weather seams. No dispatcher probe was authorized.
+Seeds 1, 2, 3; ruleset `standard`; observability `full`; livestock detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon 365 days (730 days for year-boundary claims; `realism_v1` for pollination and head-rot weather seams). Runtime behavior NOT re-probed: no dispatcher probe executed, no tests/lint/typecheck/`lat check`/full checks/providers run.
 
-## Evidence classes
+## Evidence classes used
 
-- **source-verified** — definition and a live caller were read in current `src/`.
-- **committed-artifact** — fixed-seed reference artifacts (`docs/reference/`) read as historical data only.
-- **historical** — prior `lat.md` prose and prior audits, used as leads only.
-- **runtime-probed** — none in this audit.
+`source-verified`, `committed-artifact`, `historical` (prior audits as leads only). No `runtime-probed` claims.
 
-## Gate verdicts
+## Gate summary
 
-| Gate | Verdict | Document |
+| Gate | Verdict | Key symbol |
 |---|---|---|
-| 1 Triggerable and reachable | Partially functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 2 Immediate and stateful | Partially functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 3 Progressive and bounded | Partially functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 4 Propagating | Partially functional | [gate-04](gate-04-propagating.md) |
-| 5 Persistent | Fully functional | [gate-05](gate-05-persistent.md) |
-| 6 Observable and actionable | Partially functional | [gate-06](gate-06-observable-and-actionable.md) |
-| 7 Recoverable at real cost | Partially functional | [gate-07](gate-07-recoverable-at-real-cost.md) |
-| 8 Valued and refused correctly | Fully functional | [gate-08](gate-08-valued-and-refused-correctly.md) |
-| 9 Settled and durable | Fully functional | [gate-09](gate-09-settled-and-durable.md) |
-| 10 Repeatable and economical | Partially functional | [gate-10](gate-10-repeatable-and-economical.md) |
+| 01 Triggerable and reachable | Pass | plant/harvest/spray/store/hive orders; head-rot + pollination reachable |
+| 02 Immediate and stateful | Pass | stand/head loss, pollination shortfall, lot in pounds |
+| 03 Progressive and bounded | Pass | head-rot grade, shatter/bird, self-heating, integer pounds |
+| 04 Propagating | Pass | shared Sclerotinia with dry_bean, header, bins, buyers |
+| 05 Persistent | Pass | Sclerotinia pressure, seedbank, lot condition survive boundaries |
+| 06 Observable and actionable | Pass | frost/head-rot/pollination/bird/self-heating alerts |
+| 07 Recoverable at real cost | Pass | replant/spray/hive/drying/disposal, bounded + charged |
+| 08 Valued and refused correctly | Pass | 25¢/lb pound truth; no bushel conversion |
+| 09 Settled and durable | Pass | exactly-once ledger/NAV, replay-safe |
+| 10 Repeatable and economical | Partial | two-year rotation terminates; economics externally sourced |
 
-## Supporting documents
+## Coverage caveats
 
-- [Causal-chain matrix](causal-chain-matrix.md)
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
+Sunflower identity: GDD 6.7/38/1200, plant May 1–Jun 15 (opt May 10–30), harvest Oct 1–Nov 10, 2,200 lb/ac at 25¢/lb, 22,000 seeds/ac, stand 0.9, N 50 lb/ac, flags `row_crop`/`stubble_crop`/`pollination_dependent` (`fs25_boosted`)/`storage_sensitive`, water peak seed fill, rotation interval 2. Oilseed handling verified: safe storage 8–10%, test weight band 28–32 (settlement in pounds, not bushels). `CONTRACT_GATED_CROPS` is a backward-compatible alias in `timing-curves.ts`, not `specialty-contracts.ts` (link drift only).
+
+## Links
+
+- Gates: `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
+- `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`

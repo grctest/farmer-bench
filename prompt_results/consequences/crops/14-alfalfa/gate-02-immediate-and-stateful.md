@@ -1,19 +1,20 @@
-# Gate 2 — Immediate and stateful (alfalfa)
+# Gate 02 — Immediate and stateful
 
-The first material effect of each alfalfa omission lands in persisted stand-age, establishment, cut-quality, bale-moisture, work-order, inventory or liability state.
+Each omission first mutates persisted stand age, establishment, cut quality, bale moisture, work-order, inventory or liability state.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Late seeding, skipped/late cut, wet-bale and termination orders all bind through validated schemas. | `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` |
-| Registration/availability predicate | `providerVisibleTools` exposes the verbs; no predicate blocks the failing path. | `src/farmbench/tools/registry.ts#providerVisibleTools` |
-| Handler | `invokeTool` routes to the seeding/cutting/baling/termination handler. | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | First mutation: establishment via `alfalfaEstablishmentFactor`; cut quality via `alfalfaForageQuality`; age factor via `alfalfaStandAgeFactor`; bale moisture via field-harvest moisture path. | `src/farmbench/engine/crop-quality.ts#alfalfaEstablishmentFactor`, `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality`, `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor`, `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` |
-| Scheduler/Night caller | Nightly `advanceStoredCropQuality` regrades held hay lots on the first Night after baling. | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Persisted state | Stand age, thinning, missed-cut history, lot grade/moisture and work-order status persist in `FarmState`. | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor` |
-| Observation/alert | Stand-age, winterkill, cut-window, rain and bale-moisture alerts surface the new state with `enablingTool`. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Re-seed, re-cut, re-condition, divert and terminate-and-rotate act on the same persisted records. | `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Buyer/disposal gate | Persisted grade/moisture is what `settledLotPriceCents` prices; no caller label overrides it. | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | Input charges and lot value post once through `postLedgerEntry`; NAV reads the persisted stand/lots. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` |
+| Late seeding into cold fall (plant_crop) — gate focus: stand/cut/moisture mutation | source-verified — establishment factor prices poor root reserves | `src/farmbench/engine/crop-quality.ts#alfalfaEstablishmentFactor` |
+| Cutting / baling loop | source-verified — forage cutter loop owns cut quality | `src/farmbench/engine/forage.ts` + catalog `forage_cutter` |
+| Stand-age decay | source-verified — 8%/yr decay to 0.65 floor | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor` |
+| Forage quality | source-verified — age/cut/rain degrade persisted grade | `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality` |
+| Wet-bale refusal gate | source-verified — above-22% bales refuse at sale | `src/farmbench/engine/forage.ts#haySiloHeatingRisk` + `#forageLotSaleBlockReason` (`WET_BALING_COMBUSTION_RISK`), shares `storage-logistics.ts#siloHeatingRisk` predicate |
+| Mycotoxin / moisture pricing | source-verified — live callers in sale, logistics and observe paths | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` via `tools/registry/market-channels.ts`, `logistics.ts`, `markets-tool-sell-spot.ts`, `observe-views.ts` |
+| Rotation legacy | source-verified — +2% quality credit to eligible successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Stand value | source-verified — perennial value decays with age | `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents` |
+| Termination path | source-verified — alfalfa in termination set | `src/farmbench/tools/registry-work-orders.ts#COVER_TERMINATION_CROP_IDS` covers `alfalfa`; `intercropping.ts#terminateIntercrop` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
 Verdict: Fully functional
+
 Evidence class: source-verified

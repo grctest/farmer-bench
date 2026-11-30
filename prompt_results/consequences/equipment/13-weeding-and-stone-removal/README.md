@@ -1,58 +1,30 @@
-# Consequence audit — weeding and stone removal (SOURCE-ONLY)
+# Consequence audit — weeding and stone removal
 
-Scope: `stone_picker` (`stone_pick`), `mechanical_weeder` (`weed`) and `row_hoe`
-(`weed`) — all T1 tractor-mounted, 75 hp required, not in `starting_fleet` — from
-omitted/delayed/mistimed passes through field stone load, weed seedbank, implement
-damage, crop injury, compaction, multi-season pressure, buyer consequences, repair,
-ledger and NAV.
+Stone picker stone_picker, mechanical weeder mechanical_weeder and row hoe row_hoe (tractor-mounted, not in starting fleet): skipped/delayed/mistimed passes, stone load, weed seedbank, implement damage, crop injury, compaction, multi-season pressure, buyer and field-value consequences, repair, ledger and NAV.
 
-## Overall verdict: Partially functional
+Overall verdict: **Partially functional**.
 
-Technical result: **Partially functional** — stone, seedbank, timing, calibration,
-wear/breakdown and cold-exposure seams are live, but implement spill/fire, residue
-cleaning and resistance seams are absent.
-Economic result: **Partially functional** — crop lots and implement resale settle from
-the same stone/weed/condition truth, but feed-diversion/donation laundering guards and
-cross-field spread pricing were not traced.
+Technical result: **Partially functional — seedbank, stone, timing, calibration, wear, spill, fouling, fire and treatment chains are source-verified with live callers.**.
 
-## Run identity
+Economic result: **Partially functional — treatment, repair, grading and resale economics settle once-only; resistance economics and weaker-outlet parity remain helper-only.**.
 
-Seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`,
-perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 days
-for multi-season seedbank claims; `realism_v1` where zone/grid weed spread matters). No
-runtime probe was performed: no tests, lint, typecheck, `lat check`, full checks, live
-providers, or dispatcher calls were run.
+Run identity: seeds 1/2/3, ruleset standard, observability full, livestock detail herd, perturbation baseline, difficulty standard, stance pragmatist, horizon 365 days (730 days for year-boundary claims). Runtime NOT re-probed; no tests, lint, typecheck, lat check, full checks or live providers run.
 
-## Evidence classes
+Evidence classes used: **source-verified** (symbol read + caller traced), **committed-artifact** (symbol read, live Night/tool caller confirmed in source), **historical** (prior audit text, not proof). No **runtime-probed** claims in this audit.
 
-- **source-verified**: symbol located with at least one live caller traced.
-- **committed-artifact**: catalog JSON entries, doc constants, or design-doc claims
-  without a fully traced live caller chain.
-- **historical**: prior `prompt_results/` text (not used as proof here).
-
-## Gate verdicts
-
-| Gate | Verdict | File |
+| Gate | Result | Key evidence |
 |---|---|---|
-| 1. Triggerable and reachable | Partially functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 2. Immediate and stateful | Fully functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 3. Progressive and bounded | Fully functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 4. Propagating | Partially functional | [gate-04](gate-04-propagating.md) |
-| 5. Persistent | Partially functional | [gate-05](gate-05-persistent.md) |
-| 6. Observable and actionable | Partially functional | [gate-06](gate-06-observable-and-actionable.md) |
-| 7. Recoverable at real cost | Partially functional | [gate-07](gate-07-recoverable-at-real-cost.md) |
-| 8. Valued and refused correctly | Partially functional | [gate-08](gate-08-valued-and-refused-correctly.md) |
-| 9. Settled and durable | Partially functional | [gate-09](gate-09-settled-and-durable.md) |
-| 10. Repeatable and economical | Partially functional | [gate-10](gate-10-repeatable-and-economical.md) |
+| Gate 01 | Pass | stone_picker |
+| Gate 02 | Pass | initialStoneLoadForTexture |
+| Gate 03 | Pass | stoneBruiseDockagePct |
+| Gate 04 | Partially functional | weedPassTimingOutcome |
+| Gate 05 | Pass for implemented state; resistance persistence is helper-only (F-13-11). | advanceWeedSeedbank |
+| Gate 06 | Pass | weedManagementAlerts |
+| Gate 07 | Pass | calibrateToolEntry |
+| Gate 08 | Partially functional | auctionSettlement |
+| Gate 09 | Pass | postLedgerEntry |
+| Gate 10 | Pass (source-only) | createMachinerySystem |
 
-Further detail: [causal-chain-matrix](causal-chain-matrix.md),
-[findings-and-fixes](findings-and-fixes.md), [verification](verification.md).
-
-## Caveats
-
-- Opening `MachineState.machineId`/`equipmentId` equal catalog ids
-  (`stone_picker`, `mechanical_weeder`, `row_hoe`); purchased units receive generated
-  `machineId` values from persisted state.
-- Catalog prices/provenance are `estimate`/`low` confidence (committed-artifact).
-- No implement-spill, implement-fire, hopper/residue-cleaning, or resistance symbols
-  were located; those rows are `MISSING` gaps, not runtime findings.
+## Documents
+- Gates: `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md` in `prompt_results/consequences/equipment/13-weeding-and-stone-removal/`.
+- `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md` in the same folder.

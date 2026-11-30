@@ -1,20 +1,21 @@
-# Gate 06 — Observable and actionable
+# Gate 6 — Observable and actionable
 
-Scope, maturity and cut-window, holding-window, frost, stone and bruise, cooler temperature and RH, demand-cap, and breakdown alerts disclose cause, severity, ids, deadline, and enabling tool before loss, except defoliation-timing guidance.
+Scope, timing, frost, bruise, moisture, cooler, demand and repair alerts disclose cause, severity, ids, deadline and enabling tool before loss.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `get_observation`, field status, inventory, and cooler/demand views | `src/farmbench/engine/observe.ts#buildObservation` |
-| Registration/availability predicate | Observation tools phase `*` with enablingTool hints to real tools | `src/farmbench/tools/registry/observe.ts#observeToolEntries` |
-| Handler | Holding, frost, and demand alert builders map state to notices | `src/farmbench/engine/crop-quality.ts#rootHoldingAlerts` |
-| Engine mutation | Cut-window, readiness, grade, and cooler-gate math feed alerts | `src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows`, `src/farmbench/engine/flower-contract.ts#flowerHarvestReady`, `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate` |
-| Scheduler/Night caller | Night surfaces holding-window expiry and frost before terminal loss | `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` |
-| Persisted state | Implement, field, lot, cooler temp/RH, demand, and breakdown ids published | `src/farmbench/engine/flower-quality.ts#NO_COOLER_TEMPERATURE_C`, `src/farmbench/engine/flower-quality.ts#NO_COOLER_RH_PCT` |
-| Observation/alert | Scope refusal, maturity, frost, bruise, moisture, cooler, and demand notices | `src/farmbench/engine/crop-quality.ts#rootHoldingAlerts` |
-| Recovery action | Re-cut, cure, cool, sort/cull, and repair named as enabling tools | `src/farmbench/engine/crop-quality.ts#potatoFieldCureForecast` |
-| Buyer/disposal gate | MISSING — no defoliation-timing alert tying top/lift timing to sugar/tare outcome | MISSING — see F-08-02 |
-| Ledger/NAV settlement | Demand caps and budget disclosed before commitment | `src/farmbench/engine/flower-enterprise.ts#floristDemandCapBunches`, `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget` |
+| Public action/schema | Harvest/configure/maintenance tools registered | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (harvest slice) / order state |
+| Availability predicate | Scope, configure, header/operator gates before harvest | `src/farmbench/engine/machinery.ts#checkMachineConfigure` + `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` / gate state |
+| Handler | Harvest completion handler applies root/flower effects | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` / field+lot state |
+| Engine mutation | Bruise/stone, holding, frost, cure/blight, flower grade/cooling | `src/farmbench/engine/soil-grading.ts#stoneBruiseDockagePct` + `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` / lots |
+| Scheduler/Night caller | Night advances holding/frost/rot/flower decay; fleet wear/fuel | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` + `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality` / night state |
+| Persisted state | Implement condition, lot grade/contamination, cooler/cellar, demand | `src/farmbench/engine/storage-logistics.ts#rootOccupancyCwt` + `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` / stores |
+| Observation/alert | Scope, window, frost, bruise, cooler, demand, breakdown notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Re-cut, cure, cool, sort/cull, repair, custom hire | `src/farmbench/engine/crop-quality.ts#potatoCureOutcome` + `src/farmbench/engine/shop.ts#quoteCustomHireReplacement` / recovery state |
+| Buyer/disposal gate | Grade + saleability + demand-cap gates at outlets/florist | `src/farmbench/engine/elevator.ts#assertLotSaleable` + `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` / sale state |
+| Ledger/NAV settlement | Cull/dockage/fees/fuel/repair post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

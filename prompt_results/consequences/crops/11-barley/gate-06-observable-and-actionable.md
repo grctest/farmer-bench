@@ -1,20 +1,19 @@
-# Gate 06 — Observable and actionable (barley)
+# Gate 6 — Observable and actionable (barley)
 
-Gate statement: heading, protein, disease, harvest-moisture and bin-heat alerts disclose cause, severity, ids, deadline and enabling tool in time.
+Heading, protein, disease, harvest-moisture and bin-heat alerts disclose cause, severity, ids, deadline and enabling tool in time.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Observe tools expose stands, nutrients, lots | `src/farmbench/engine/observe.ts#buildObservation` |
-| Registration/availability predicate | Observation available across phases | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Observation renders protein and risk | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Protein from N; risk from moisture/temp/hours | `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen`, `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` |
-| Scheduler/Night caller | Heating notice when heating lots exist | `src/farmbench/engine/storage-logistics.ts#siloHeatingRiskLots` |
-| Persisted state | Alerts reference lot/field ids | `src/farmbench/engine/observe-views-slices.ts` grain readout |
-| Observation/alert | Malting quality, moisture, heating alerts with enabling tool | `src/farmbench/engine/crop-quality.ts#maltingBarleyQuality`, `src/farmbench/engine/drying.ts#preSaleStorageRiskView` |
-| Recovery action | Alerts name dry/aerate/regrade tools | `src/farmbench/engine/drying.ts#estimateDrying` |
-| Buyer/disposal gate | Pre-sale view prevents surprise malting refusal | `src/farmbench/engine/drying.ts#preSaleStorageRiskView` |
-| Ledger/NAV settlement | Observe has no ledger effect | `src/farmbench/engine/ledger.ts#postLedgerEntry` (no-op) |
-| Gap | Projected-protein and Fusarium-spray-deadline alerts generic; germination alert absent | MISSING — barley germination/Fusarium-deadline enablingTool alerts |
+| Observation builder | Central assembly | src/farmbench/engine/observe.ts#buildObservation (source-verified) |
+| Alert module | Alert rules engine | src/farmbench/engine/observe-alerts.ts (source-verified) |
+| Protein visibility | Protein queryable via observability | src/farmbench/tools/registry/observability.ts (source-verified, calls `barleyProteinPctFromNitrogen`) |
+| Disease visibility | Infection pressure observable | src/farmbench/engine/pests.ts#diseaseInfectionPressure (source-verified) |
+| Moisture visibility | Drydown/moisture helpers | src/farmbench/engine/harvest.ts#drydownMoisture (source-verified) |
+| Bin-heat visibility | Heating-risk helper | src/farmbench/engine/storage-logistics.ts#siloHeatingRisk (source-verified) |
+| Holding visibility | Wet-holding clocks | src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks (source-verified) |
+| Contract visibility | Settlement mode | src/farmbench/engine/timing-curves.ts#contractSettlementMode (source-verified) |
+| Traceability | Lot traceability | src/farmbench/engine/food-safety.ts#traceabilityComplete (source-verified) |
+| Gap: heading-fungicide timing | No barley-bound heading-spray deadline alert found | MISSING — heading-fungicide alert (source-verified absence) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: **Partial pass** — core alerts live; heading-fungicide timing alert is a gap.
+Evidence class: **source-verified**.

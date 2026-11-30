@@ -1,51 +1,71 @@
-# Findings and fixes — recovery, remediation, and residual damage
+# Findings and fixes
 
-## Critical
+Fresh source-only analysis of paid recovery with residual damage. Prior reports treated as historical leads.
 
-None. No state corruption, harness crash, money mint, or core-loop blocker was established from current source.
+## 11-F1 — Missed replant window leaves no explicit persisted debit stamp
 
-## High
+Severity: Medium
 
-None. All required recovery, refusal, and once-only settlement seams have live callers.
+Exact file/symbol: `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
 
-## Medium
+Caller chain and gap: Replant restores a stand under planting-day fitness via finalPlantingCoverage, and the lost agronomic window shows up implicitly in lower yield, but no explicit missed-window liability marker was verified on the field or order. The window loss is therefore real in effect yet invisible as a persisted debit the agent can observe and price.
 
-### F11-01 — Missed replant window leaves no explicit debit stamp
+Ledger/NAV effect: Yield loss still settles, but there is no first-class stamp for audit, insurance, or NAV-breakdown attribution of the lost window.
 
-Finding: `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` resumes or replants paused orders and `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` restores the stand, but the lost agronomic window persists only implicitly through season timing (`src/farmbench/engine/phenology.ts#gddForDay`, work-order windows). No persisted window-debit stamp records that this stand started late, so the economic scar is thinner than the physical one.
+Fix: Persist a replant-window-missed marker (field id, crop year, fitness at replant) on the field history when replant occurs past the fitness threshold, and surface it in observation and settlement breakdowns.
 
-Fix: persist a late-start marker on the replanted stand (or document the implicit-timing invariant at `autoResumeDecision`) and add a regression asserting a late replant underperforms an on-time stand on the same seed with identical inputs.
+Positive regression: Replant within the window; no marker is written and yield follows the fitness curve.
 
-- Positive regression: replant within the window recovers near-full yield with honest input cost.
-- Negative regression: replant after the window closes restores the stand but the yield/settlement gap persists across replay and rollover.
+Negative regression: Replant after the window closes; the marker is written, yield is docked, and resale plus NAV reflect the scar.
 
-### F11-02 — Per-recovery retry guards are structural, not symbolized
+## 11-F2 — Storage efficacy helper has no independently verified settlement caller
 
-Finding: once-only recovery rests on job/order completion semantics (`src/farmbench/engine/shop.ts#completeRepairJob`, `src/farmbench/engine/scheduler/work-orders.ts#completeWorkOrder`), the balanced ledger (`src/farmbench/engine/ledger.ts#assertLedgerBalanced`), and snapshot dedup (`src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`). No per-action duplicate-claim guard symbol exists for treatment, cleanup, drying, or disposal retries, so a future handler could double-apply without tripping a named check.
+Severity: Low
 
-Fix: add an idempotency key or completed-state guard to each recovery completion path and a regression invoking each recovery twice, asserting the second call posts no cash and changes no state.
+Exact file/symbol: `src/farmbench/engine/sprayer-hygiene.ts#storageEfficacyFactor`
 
-- Positive regression: first recovery posts bounded gain and exact cost once.
-- Negative regression: duplicate invocation changes nothing and posts nothing.
+Caller chain and gap: cleanSprayer, disposeRinsate, recordContamination, and contaminationFactor all have live registry and settlement callers, but storageEfficacyFactor's role in a posting path was not re-verified this pass; it reads as an advisory efficacy input rather than a settled recovery factor.
 
-## Low
+Ledger/NAV effect: No mis-settlement attributed; risk is an advisory number mistaken for settled recovery.
 
-### F11-03 — Storage efficacy helper has no independent settlement caller
+Fix: Wire storageEfficacyFactor into a named settlement caller or document it as advisory-only beside the efficacy it informs.
 
-Finding: `src/farmbench/engine/sprayer-hygiene.ts#storageEfficacyFactor` folds residue and contamination into an efficacy multiplier consumed inside sprayer-hygiene calculations, but no sale or NAV path calls it directly; priced contamination flows through `src/farmbench/engine/sprayer-hygiene.ts#contaminationFactor` (registry caller verified). The helper is advisory, not a second settlement truth, which is correct but undocumented.
+Positive regression: Clean with stocked storage; contamination factor moves exactly as the settled path computes.
 
-Fix: document that `storageEfficacyFactor` is advisory and add a regression asserting sale pricing is invariant to its value given fixed `contaminationFactor` inputs.
+Negative regression: Attempt to settle recovery from the efficacy helper alone; no ledger mutation occurs.
 
-- Positive regression: cleaning the right machine clears its debit and reprices correctly.
-- Negative regression: varying only the advisory efficacy never changes a settled price.
+## Resolved since prior audit
+
+### F11-02 (prior) Per-recovery retry guards are structural, not symbolized — resolved
+
+Resolved as far as exactly-once coverage allows. Custom-work recovery is keyed by src/farmbench/engine/finance.ts#customWorkCompletionKey with src/farmbench/engine/finance.ts#isCustomWorkSettled blocking replays, and indemnity re-claims are keyed by src/farmbench/engine/insurance-engine.ts#preventedPlantingPaidKey. The residual dual-hook repair gap is re-scoped under 09-F1 rather than claimed here.
+
+### Residual NAV cap — resolved
+
+Resolved. src/farmbench/engine/scoring.ts#environmentalQualityBreakdown applies RESIDUE_NAV_PASS_CREDIT_CENTS, RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS, and RESIDUE_NAV_BUCKET_CAP_CENTS so a failed test writes value down and a passed test cannot mint uncapped credit; reputation terms settle once via applyReputationTermsToSettlement.
+
+### Withdrawal and consumption blocks — resolved
+
+Resolved. checkLivestockSaleAllowed plus herdWithdrawalActive and lotConsumptionBlock keep treated and held output out of premium outlets until the countdown clears, with history retained.
 
 ## Verified as current (not findings)
 
-- Treatment and withdrawal: `src/farmbench/engine/livestock-health.ts#recordTreatment`, `#checkLivestockSaleAllowed`; `src/farmbench/engine/livestock-husbandry.ts#drenchEfficacy`, `#RESTRICTED_PRODUCTS`; `src/farmbench/engine/food-safety.ts#herdWithdrawalActive`, `#lotConsumptionBlock`, `#apiarySaleBlocked`, `#clearApiaryResidueViolation`.
-- Cleanup: `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer`, `#disposeRinsate`, `#recordContamination`, `#contaminationFactor` (registry caller: `src/farmbench/tools/registry/sprayer-hygiene.ts`).
-- Repair: `src/farmbench/engine/machinery.ts#repairMachine`, `#repairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#repairValueGainCents`, `#repairNetNavCents`, `#machineSaleQuoteCents`; `src/farmbench/engine/shop.ts#openRepairJob`, `#completeRepairJob` (registry caller: `src/farmbench/tools/registry/shop.ts`).
-- Drying and regrade: `src/farmbench/engine/drying.ts#estimateDrying`, `#effectiveGradeForLot`; `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#gradeDiscountFromPriceCents`; `src/farmbench/engine/grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS`.
-- Replant and resume: `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder`, `#completeWorkOrder`.
-- Cull, removal, and disposal: `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`; `src/farmbench/engine/perennial-blocks.ts#removeBlock`, `#perennialBlockFactor`; `src/farmbench/engine/predation.ts#chooseDisposalMethod`, `#DISPOSAL_METHODS`; `src/farmbench/engine/waste-system.ts#deadStockCompliance`, `#wasteDutyCostCents`.
-- Residue NAV discipline: `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` with `RESIDUE_NAV_PASS_CREDIT_CENTS`, `RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS`, `RESIDUE_NAV_BUCKET_CAP_CENTS`.
-- Settlement core: `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`; `src/farmbench/engine/facade.ts#stateHash`; `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Treatment course with withdrawal — `src/farmbench/engine/livestock-health.ts#recordTreatment`
+
+- Sale blocked during withdrawal — `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed`
+
+- Sprayer cleanup with rinsate record — `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer`
+
+- Contamination debit per field — `src/farmbench/engine/sprayer-hygiene.ts#contaminationFactor`
+
+- Bounded repair with residual loss — `src/farmbench/engine/machinery.ts#repairMachine`
+
+- Drying estimate and post-dry grade — `src/farmbench/engine/drying.ts#effectiveGradeForLot`
+
+- Settled price from persisted grade — `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
+
+- Head and block removal without mint — `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`
+
+- Disposal methods with duty cost — `src/farmbench/engine/waste-system.ts#wasteDutyCostCents`
+
+- Exactly-once custom-work key — `src/farmbench/engine/finance.ts#isCustomWorkSettled`

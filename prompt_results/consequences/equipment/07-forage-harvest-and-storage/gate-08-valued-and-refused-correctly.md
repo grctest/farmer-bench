@@ -1,20 +1,21 @@
-# Gate 08 — Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-Forage lots, feed end use, and implement sale or collateral consume the same quality, moisture, safety, and condition truth.
+Forage lots, feed end use and implement sale or collateral consume the same quality, moisture, safety and condition truth.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Spot, direct, feed, and auction tools share lot and machine truth | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` |
-| Registration/availability predicate | Storage-kind gate refuses wrong-kind bales; bushel-only blocks misrouted | `src/farmbench/engine/forage-constants.ts#isForageStorageId` |
-| Handler | Sale handlers price from persisted grade and price factor, not caller labels | `src/farmbench/engine/harvest.ts#foragePriceFactor` |
-| Engine mutation | Rain grade, bale quality, and maturity factor compose the persisted value | `src/farmbench/engine/harvest.ts#forageGradeAfterRain`, `src/farmbench/engine/forage.ts#forageBaleQualityFactor`, `src/farmbench/engine/crop-quality.ts#forageMaturityFeedFactor` |
-| Scheduler/Night caller | Night rot and heating regrade lots in place before any sale | `src/farmbench/engine/forage.ts#advanceForageNight` |
-| Persisted state | Lot moisture/grade, DON-style safety flags, and machine condition | `src/farmbench/engine/forage.ts#forageLotSaleBlockReason` |
-| Observation/alert | Blocked notices explain the exact sale/feed refusal reason | `src/farmbench/engine/forage.ts#forageBaleBlockedNotice` |
-| Recovery action | Testing and storage moves change value only via persisted state | `src/farmbench/engine/forage.ts#testForageLot` |
-| Buyer/disposal gate | Sale-block and blocked-result gates apply at feed, sale, and donation paths | `src/farmbench/engine/forage.ts#forageLotSaleBlockReason`, `src/farmbench/engine/forage.ts#isForageBaleBlockedResult` |
-| Ledger/NAV settlement | Implement resale and auction haircut by condition without NAV compounding | `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` |
+| Public action/schema | Forage work-order + maintenance tools registered | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` / order state |
+| Availability predicate | Scope, capacity, configure and operator gates before work | `src/farmbench/engine/machinery.ts#checkMachineConfigure` / implement state |
+| Handler | Forage completion handler applies cut/rake/bale effects | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` / field+lot state |
+| Engine mutation | Grade, rain loss, heating, combustion, rot, cover effects | `src/farmbench/engine/forage.ts#forageBaleQualityFactor` + `src/farmbench/engine/harvest.ts#forageGradeAfterRain` / lots |
+| Scheduler/Night caller | Night advances heating/combustion/rot; fleet pass charges wear/fuel | `src/farmbench/engine/forage.ts#advanceForageNight` + `src/farmbench/engine/machinery-system.ts#createMachinerySystem` / night state |
+| Persisted state | Implement condition, lot moisture/grade, storage occupancy, feed cover | `src/farmbench/engine/forage.ts#forageCoverDays` + `FORAGE_STORAGE_CAPACITY_KG` / storage+feed |
+| Observation/alert | Window, moisture, combustion, storage, feed-cover, repair notices | `src/farmbench/engine/forage.ts#forageAlerts` / notices with enabling tool |
+| Recovery action | Re-cut, move storage, test, supplement, repair, custom hire | `src/farmbench/engine/forage.ts#testForageLot` + `src/farmbench/engine/shop.ts#quoteCustomHireReplacement` / recovery state |
+| Buyer/disposal gate | Block reason + sale block + price factor at feed/sale gates | `src/farmbench/engine/forage.ts#forageLotSaleBlockReason` + `src/farmbench/engine/harvest.ts#foragePriceFactor` / sale state |
+| Ledger/NAV settlement | Test/fuel/repair/feed/cash post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Fully functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

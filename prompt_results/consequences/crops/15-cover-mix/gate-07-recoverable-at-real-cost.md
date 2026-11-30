@@ -1,19 +1,20 @@
-# Gate 7 — Recoverable at real cost (cover mix)
+# Gate 07 — Recoverable at real cost
 
-Late termination, mowing, grazing, residue management and re-seed are reachable and charged once, but the grazing and residue-removal outcomes are only partially confirmed.
+Late termination, mowing, grazing, residue management and re-seed are reachable, bounded and charged once.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Late-terminate, mow, graze, residue and re-seed verbs accept the affected field ids. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Recovery verbs share the standard availability predicates; no free-recovery bypass. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | `invokeTool` routes recovery orders through the same validated handlers. | `src/farmbench/runner/dispatcher.ts#invokeTool`, `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Engine mutation | Late termination kills the stand with residual seed-set loss; re-seed restarts biomass with fresh cost. | `src/farmbench/engine/intercropping.ts#terminateIntercrop`, `src/farmbench/engine/soil.ts#advanceWeedSeedbank` |
-| Scheduler/Night caller | Completion hook settles recovery once; duplicate completion is idempotent. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
-| Persisted state | Residual damage (escaped seedbank, lost N/quality/weed benefit, delayed follower) remains after recovery. | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` |
-| Observation/alert | Post-recovery alerts reflect the residual, not the original, state. | `src/farmbench/engine/intercropping.ts#intercropAlerts` |
-| Recovery action | PARTIAL — premature-grazing and residue-removal loss outcomes: `grazeCoverCrop` is a verified handler but the no-N-credit forfeit caller is unconfirmed; no residue-removal settlement caller was confirmed. | `src/farmbench/engine/intercropping.ts#grazeCoverCrop` |
-| Buyer/disposal gate | No sale revenue exists to reconcile; recovery never mints a lot. | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | Seed, labour and the single service credit post once; recovery charges post once. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#soilServiceCreditCents` |
+| Late interseeding (plant_intercrop) — gate focus: paid recovery | source-verified — Sep 1–Oct 5 window, 750 GDD at 0/25 C | `src/farmbench/catalog/data/crops/cover_mix.json` (70/16/7 lb/ac, `INTERSEED` true); `engine/intercropping.ts#INTERCROP_PROFILES` |
+| Termination handler | source-verified — whole-field and zoned termination banks N credit | `src/farmbench/engine/intercropping.ts#terminateIntercrop` via `tools/registry/intercropping.ts` + `engine/crop-operations.ts` |
+| Graze preconditions | source-verified — biomass floor, herd, ruminant, rest-day gates deny early graze | `src/farmbench/engine/intercropping.ts#grazeCoverCrop` (`MIN_COVER_FORAGE_KG_HA`, `UNKNOWN_HERD`, `PRECONDITION_FAILED`, enabling tools) |
+| Nitrogen credit | source-verified — 38 lb/ac N through nutrient-pool flux | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` via `engine/crop-operations.ts` (`applyNutrients`) |
+| Weed seedbank | source-verified — late termination escapes via live spread path | `src/farmbench/engine/soil.ts#advanceWeedSeedbank` via `engine/agronomy.ts`; `state/field-state.ts#weedSeedbank` |
+| Service credit + watermark | source-verified — 5,000¢/ac, idempotent per field-year memo key | `src/farmbench/engine/scoring.ts#soilServiceCreditCents` (dedupes `${memo}: ${fieldId} year ${year}`); `ledger.ts#SOIL_SERVICE_CREDIT_MEMO` |
+| No-sale double gate | source-verified — mint blocked AND settlement refuses null-price lots | `src/farmbench/engine/harvest.ts` (`cover_crop` → `UNSELLABLE_CROP`, no lot minted) + `market-sale-paths.ts#settledLotPriceCents` → `#unsellableCropRefusal` (`UNSELLABLE_CROP_CODE`) on null base price |
+| Follower legacy | source-verified — +2% quality, -0.05 weed pressure to successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Observation | source-verified — biomass/termination/seed-set alerts with enabling tools | `src/farmbench/engine/intercropping.ts#intercropAlerts` + `#intercropFactor`; `observe-views.ts` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
-Verdict: Partially functional
+Verdict: Fully functional
+
 Evidence class: source-verified

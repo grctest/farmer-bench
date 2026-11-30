@@ -1,24 +1,19 @@
-# Gate 6 — Observable and actionable (strawberry)
+# Gate 06 — Observable and actionable (strawberry)
 
-Overdue care, windows, provisional status and enabling tools are disclosed before irreversible loss.
+Overdue prune, thin, frost injury, unharvested-bearing, and provisional-issue states disclose cause, severity, windows, affected block, and enabling tool before irreversible loss.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `get_perennial_profiles` discloses the provisional issue pre-commitment; `get_perennial_status` surfaces block state | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` |
-| Registration/availability predicate | `careWindowData` attaches `expectedWindow`, `windowOpen`, `nextOpenDay` to care successes and rejections | `src/farmbench/tools/registry/perennial-blocks.ts#careWindowData` |
-| Handler | `perennialBlockAlerts` emits `perennial:prune:<fieldId>` / `perennial:thin:<fieldId>` with lateness text | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
-| Engine mutation | Lateness via `daysPastWindow`; severity `high` when prune `late > 30`, `medium`/`low` otherwise | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
-| Scheduler/Night caller | Alerts flow into Night observation via `observe-views`; `buildObservation` carries them to the agent | `src/farmbench/engine/observe-views.ts#perennialBlockAlerts`, `src/farmbench/engine/observe.ts#buildObservation` |
-| Persisted state | Alerts derive from live stamps each tick, so a worked block stops alerting the same year | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
-| Observation/alert | Each alert names cause, affected block id, window, `nextOpenDay`/`nextOpenYearIndex` and `enablingTool` (`prune_perennial_block` / `thin_perennial_fruit`) | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
-| Recovery action | `perennialBlockView.nextTool` points at the next needed action (prune -> thin -> harvest) | `src/farmbench/engine/perennial-blocks.ts#perennialBlockView` |
-| Buyer/disposal gate | Harvest data echoes `provisional`, `provisionalConstantId`, `provisionalHaircutPct`, `provisionalUnhaircutValueCents`; sale data re-discloses them | `src/farmbench/engine/perennial-blocks.ts#harvestBlock`, `#sellPerennialFruitLot` |
-| Ledger/NAV settlement | Owner-hour disclosure (`ownerHourGate`, worked/requested hours, `end_day` as enabling tool) precedes paid care | `src/farmbench/tools/registry/perennial-blocks.ts#perennialCapacityGate` |
+| Public tool/action and schema | `get_perennial_profiles` discloses the provisional issue, haircut constant, windows, and costs | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` profiles entry |
+| Registration/availability predicate | Both status tools are read-only and mutate nothing | `get_perennial_status` and `get_perennial_profiles` invoke handlers |
+| Handler | Status handler attaches salvage, cost-vs-realizable value, and horizon flags | `get_perennial_status` invoke: `paybackBeyondHorizon`, `horizonWarning` |
+| Engine mutation | Alerts are pure views over persisted block state | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
+| Scheduler/Night caller | Alert slices flow into field status and the observation payload | `src/farmbench/engine/observe-views.ts` alert spread, `src/farmbench/engine/observe.ts#buildObservation` |
+| Persisted state | Compact block view exposes age, years-to-bearing, load, stamps, and next tool | `src/farmbench/engine/perennial-blocks.ts#perennialBlockView` |
+| Observation/alert | Prune alert id `perennial:prune:<fieldId>` with expected window, next open day, late-over-30 severity | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` prune branch |
+| Recovery action | Frost and harvest alerts name `prune_perennial_block` and `harvest_perennial_block` | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` frost/harvest branches |
+| Buyer/disposal gate | Care rejections attach `expectedWindow`, `windowOpen`, and `nextOpenDay` disclosure | `src/farmbench/tools/registry/perennial-blocks.ts#careWindowData` |
+| Ledger/NAV settlement | Payback alerts carry establishment cost and realizable value for the capital decision | `src/farmbench/engine/observe-alerts.ts#perennialPaybackAlerts` |
 
-MISSING — no alert exists for skipped harvest, frost exposure, disease or stand decline,
-because no such state exists (gaps F-C1/F-C2); the agent is therefore never warned about
-the one omission (skipped harvest) that carries no penalty.
-
-Verdict: **Fully functional** (for all implemented mechanics; missing-mechanic observability is charged to gates 4/7/8)
-
-Evidence class: source-verified
+Verdict: Fully functional
+Evidence class: source-verified.

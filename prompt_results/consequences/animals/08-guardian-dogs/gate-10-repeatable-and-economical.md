@@ -1,19 +1,19 @@
-# Gate 10 — Repeatable and economical (guardian dogs)
+# Gate 10 — Repeatable and economical
 
-A second working-dog season reaches terminal state without harness faults; guard paths fail safely and support cost is separate from viability.
+A second season and working-dog cycle reaches terminal state without harness faults; guard paths fail safely with support cost reported separately.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `TOOL_REGISTRY` builds `TOOL_BY_NAME` with a duplicate-name throw; `providerVisibleTools` hides placeholders, so a second season cannot add dog tools. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#nonPlaceholderTools` |
-| Registration/availability predicate | `assertLivestock` and `assertPredationState` validate dog head, species and guardian links each state check; `assignGuardian` caps at four protected herds per dog slot. | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock`, `#assertPredationState`; `src/farmbench/engine/predation.ts#MAX_GUARDIAN_HERDS` |
-| Handler | `buyLivestock` recomputes dog head from persisted herds; `findTool` resolves one canonical name index. | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`; `src/farmbench/tools/registry.ts#findTool` |
-| Engine mutation | `guardianWalkReduction`, `assignedGuardianReduction` and `predationRisk` are pure functions of persisted state and clock, so replay reproduces deterrence and risk. | `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction`; `src/farmbench/engine/predation.ts#assignedGuardianReduction`, `#predationRisk` |
-| Scheduler/Night caller | `createLivestockSystem`, `createLaborSystem` and `advancePhase` run in fixed order with no reset branch in the audited chain. | `src/farmbench/engine/livestock.ts#createLivestockSystem`; `src/farmbench/engine/labor-system.ts#createLaborSystem`; `src/farmbench/engine/clock.ts#advancePhase` |
-| Persisted state | A replacement dog gets a new `HerdState.id`; old walks and assignments stay on the old id, and `MAX_PREDATION_EVENTS` bounds history growth. | `src/farmbench/engine/state/herd-state.ts#HerdState`; `src/farmbench/engine/predation.ts#MAX_PREDATION_EVENTS` |
-| Observation/alert | Observation is recomputed from state each read; no hidden per-season efficacy accumulator gates the agent. | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-views.ts#buildObservationTail` |
-| Recovery action | Once-per-phase walk/claim guards and `OWNER_RECOVERY_DAYS` prevent repeated free recovery in a new season. | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`; `src/farmbench/engine/wellbeing-system.ts#OWNER_RECOVERY_DAYS` |
-| Buyer/disposal gate | Dog-sale attempts remain `INVALID_SALE` in every season; no product mint accumulates across replay. | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` |
-| Ledger/NAV settlement | `scoreFarmRun`, `computeNav` and `assertNavBreakdownReconciles` produce terminal state; technical support cost is reported separately from economic viability in the README. | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#assertNavBreakdownReconciles` |
+| Public tool/action + schema | Full buy/care/walk/yard/assign/predation/dispose/replace loop repeatable in year two | `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries`; `src/farmbench/tools/registry/predation.ts#predationToolEntries` |
+| Registration/availability predicate | Species and cap guards reject bad second-cycle inputs with codes, not crashes | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`; `src/farmbench/engine/livestock-constants.ts#WORKING_DOG_CAP` |
+| Handler | `WRONG_SPECIES`, `PRECONDITION_FAILED`, `GUARDIAN_WALK_STALE`, `INSUFFICIENT_FUNDS` fail safely | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`; `src/farmbench/engine/predation.ts#assignGuardian` |
+| Engine mutation | Bounded deterrence (0.55), capped risk (0.2), capped events (24), clamped welfare | `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction`; `src/farmbench/engine/livestock-welfare.ts#herdWelfare` |
+| Scheduler/Night caller | Multi-year Night ticks apply the same settlement without silent resets | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Persisted state | Second-cycle dogs start clean; prior liabilities and history persist separately | `src/farmbench/engine/state/herd-state.ts#HerdState` |
+| Observation/alert | Owner availability, slip, and injury rates bound support load per cycle | `src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing`; `src/farmbench/engine/wellbeing-system.ts#isOwnerUnavailable` |
+| Recovery action | Technical support (walks, yard repair, controls) costed separately from livestock revenue | `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES`; `src/farmbench/engine/predation.ts#PREDATOR_CONTROLS` |
+| Buyer/disposal gate | No dog product means no second-cycle valuation exploit exists | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Ledger/NAV settlement | Repeated cycles post independently; replay-safe NAV with no compounding | `src/farmbench/engine/scoring.ts#computeNav` |
 
-Verdict: Partially functional — harness/crash guards and refusal paths are source-verified, but the missing yard repair (GD-01), frozen yard-water flag (GD-02), absent dog fire/spill mutation (GD-03) and absent dog-bite liability (GD-04) keep full economic repeatability unverified.
+Verdict: Pass
 Evidence class: source-verified

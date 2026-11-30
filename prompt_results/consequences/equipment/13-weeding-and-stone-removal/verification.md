@@ -1,65 +1,62 @@
 # Verification — weeding and stone removal
 
-No runtime behavior was re-probed. No tests, lint, typecheck, `lat check`, full check
-chains, live providers, or public-dispatcher calls were executed; no fixed-seed probe
-was authorized. Every claim below is a source check.
+Runtime behavior was NOT re-probed. No tests, lint, typecheck, `lat check`, full check chains or live providers
+were run. No public-dispatcher probe was authorized. All claims are source-derived only; source derivation proves
+seam structure, never dispatcher-path success.
 
 ## Source checks performed
 
-- Read the prompt, `prompts/consequences/README.md` (10 gates, matrix columns,
-  anti-disappearance/anti-laundering rules), root `README.md`/`CHANGELOG.md` headers,
-  and sampled `lat.md/` design docs (`navigation.md`, `machinery-labor.md`).
-- Read the equipment catalog, weed/stone and field-operation implementation before
-  consulting any prior audit.
-- Verified each cited `src/...#symbol` with directory-level content search and read
-  the defining and calling sites; only real ids/symbols are cited.
+- Read the current prompt file, `prompts/consequences/README.md`, every non-test Markdown file directly under
+  `lat.md/`, plus root `README.md` and `CHANGELOG.md` for the implementation map.
+- Read current `src/farmbench/catalog/data/equipment.json` (ids verified at lines for stone_picker, mechanical_weeder,
+  row_hoe), `src/farmbench/engine/soil-grading.ts`, `src/farmbench/engine/application-constraints.ts`,
+  `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/pests.ts`,
+  `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/crop-operations.ts`,
+  `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/tillage-policy.ts`,
+  `src/farmbench/engine/calibration.ts`, `src/farmbench/engine/machinery.ts`,
+  `src/farmbench/engine/machinery-system.ts` and registries `machinery-logistics`, `machinery-repair`,
+  `registry-work-order-activation`.
+- Grep-verified every cited `src/...#symbol`: all resolve except the two open findings (resistance/cross-field
+  callers, weaker-outlet parity callers).
 
-## Symbols verified (live caller traced)
+## Symbols verified (definition + caller where stated)
 
-`EQUIPMENT_OPERATIONS`, `parseEquipmentCatalog`, `stone_picker`/`mechanical_weeder`/
-`row_hoe` catalog rows, `stone_pick`/`weed` scheduler operations,
-`initialStoneLoadForTexture`, `stoneDamageProbability`, `stoneBruiseRiskPct`,
-`stoneBruiseDockagePct`, `stoneQualityFactor`, `stoneCeilingByCrop`,
-`STONE_SENSITIVE_CROPS`, `isStoneSensitiveCrop`, `stoneDockageSensitivityForCrop`,
-`compactionUplift`, `mechanicalSeedbankAfter`, `weedSeedBankEntryAfterControl`,
-`weedPassTimingOutcome`, `weedToolForOrder`, `weedToolDecision`,
-`weedSeedBaseReturn`, `weedStageFromSeedbank`, `advanceWeedSeedbank`,
-`projectWeedSeedbank`, `rotationWeedPressure`, `weedSpeciesTreatmentChargeCents`,
-`weedManagementAlerts`, `applyFieldOperationCompletion`, `machinePhysicsForOrder`,
-`applyCropWorkOrderCompletion`, `tillagePolicySettlement`, `CALIBRATION_KINDS`,
-`CALIBRATION_INTERVAL_DAYS`, `calibrationOverdue`, `applyMachineWear`,
-`weatherWearMultiplier`, `breakdownHazard`, `machineGrounded`, `GROUNDED_CONDITION`,
-`machineWorkRateFactor`, `machineHoursUntilService`, `coldStartFailureRisk`,
-`machineColdExposureLossPct`, `repairMachine`, `repairQuoteCents`,
-`repairDowntimeDays`, `createMachinerySystem`, `runScheduledMaintenance` (internal
-caller), `applyMachineLayUp`, `layUpCoverActive` (module-private, live caller),
-`MACHINE_LAY_UP_COST_CENTS`, `repairToolEntries`, `repairMachine` tool entries,
-`calibrate_equipment`, `lay_up_machine`, `get_machinery_status`, `get_upkeep`,
-`resaleValueAtCondition`, `auctionSettlement`, `buildObservation`, `runTick`,
-`postLedgerEntry`, `computeNav`, `scoreFarmRun`, `forcedLiquidationNav`,
-`assertStateInvariants`.
+`EQUIPMENT_OPERATIONS`, `MachineSchema`, `parseEquipmentCatalog`, `initialStoneLoadForTexture`,
+`stoneDamageProbability`, `stoneBruiseRiskPct`, `stoneBruiseDockagePct`, `stoneQualityFactor`,
+`stoneCeilingByCrop`, `STONE_CEILING_BY_CROP`, `STONE_SENSITIVE_CROPS`, `isStoneSensitiveCrop`,
+`stoneDockageSensitivityForCrop`, `compactionUplift`, `mechanicalSeedbankAfter` (crop-operations caller),
+`weedSeedBankEntryAfterControl`, `weedPassTimingOutcome` (crop-operations + activation callers),
+`weedToolForOrder`, `weedToolDecision`, `weedSeedBaseReturn`, `weedStageFromSeedbank`,
+`RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS` (definition only), `resistanceStampAfterPass` (definition only),
+`crossFieldResistanceUplift` (definition only), `advanceWeedSeedbank`, `projectWeedSeedbank`,
+`rotationWeedPressure`, `weedSpeciesTreatmentChargeCents`, `weedManagementAlerts`,
+`applyFieldOperationCompletion`, `machinePhysicsForOrder`, `applyCropWorkOrderCompletion`,
+`tillagePolicySettlement`, `CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS`, `calibrationOverdue`,
+`applyMachineWear`, `weatherWearMultiplier`, `breakdownHazard`, `machineGrounded`, `GROUNDED_CONDITION`,
+`machineWorkRateFactor`, `machineFuelBurnL`, `machineHoursUntilService`, `coldStartFailureRisk`,
+`machineColdExposureLossPct`, `repairMachine`, `repairQuoteCents`, `repairDowntimeDays`,
+`resaleValueAtCondition`, `auctionSettlement`, `createMachinerySystem`, `runScheduledMaintenance` (Night caller),
+`applyMachineLayUp` (Night caller), `rollMachineFireIgnition`, `settleMachineFireLoss`, `settleMachineSpills`
+(Night caller), `recordMachineSpill`, `cleanMachineSpill`, `cleanImplementToolEntry`, `implementFoulingPct`,
+`implementCleaningGate`, `IMPLEMENT_FOULING_REFUSAL_PCT`, `calibrateToolEntry`, `repairToolEntries`,
+`buildObservation`, `runTick`, `postLedgerEntry`, `computeNav`, `scoreFarmRun`, `assertStateInvariants`.
 
 ## Year-boundary and replay assertions (source-derived)
 
-- Stone load, seedbank, compaction, wear, debt and damaged lots persist in state with
-  no reset located; multi-season pressure threads through `projectWeedSeedbank` and
-  rotation history.
-- Completion writes are clamped assigns; repair quotes use a full-condition basis;
-  replay safety additionally rests on dispatcher idempotency (design-doc
-  committed-artifact).
+- `advanceWeedSeedbank`/`projectWeedSeedbank` carry seedbank across season boundaries; `rotationWeedPressure`
+  carries per-field history; no reset writer was located.
+- Stone load, compaction, wear, debt and downgraded output persist by the same fields across the boundary.
+- Completion, treatment, repair and spill/fire settlements carry once-only shapes guarded by invariants.
+- Structural readings only, not runtime proofs.
 
-## Seed and ruleset identity
+## Run identity
 
-Seeds 1/2/3, `standard` ruleset, observability `full`, herd detail, `baseline`
-perturbation, `standard` difficulty, `pragmatist` stance, 365-day horizon (730 days for
-multi-season claims; `realism_v1` where zone/grid spread matters). Runtime not
-re-probed, so seed-indexed outcomes are asserted only as designed behavior.
+Seeds 1/2/3, standard ruleset, full observability, herd detail, baseline perturbation, standard difficulty,
+pragmatist stance, 365-day horizon (730 days for multi-season seedbank claims). No authorized probe.
 
-## Unverified items
+## Explicitly unverified
 
-- Any runtime success, price level, or timing outcome (no probe authorized).
-- Explicit wet/frozen refusal for `stone_pick` (not located; recorded in gate 01).
-- Implement spill/fire, hopper/residue cleaning, resistance, cross-field spread, and
-  donation/feed laundering guards (symbols absent; findings F-13-01–04, not seams).
-- `tillageFuelMultiplier` / `compactionYieldFactor` anchors (no matching export;
-  finding F-13-05).
+- Runtime success of any dispatcher path (not probed).
+- Callers of `resistanceStampAfterPass`/`crossFieldResistanceUplift` (F-13-11).
+- Weaker-outlet parity callers for downgraded lots (F-13-12).
+- Numeric bounds beyond quoted clamps; behavior under retry/replay storms.

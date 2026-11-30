@@ -10,6 +10,7 @@ Audit the consequences of neglected, overstocked, underfed, drought-curtailed, b
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat seeds `2` and `3`; use 730 days for year-boundary pond carry-over and `realism_v1` where weather/drought seams matter.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, the full check chain or live providers.
 6. For each finding record: exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, proposed fix, and paired positive/negative regression scenarios.
+7. Prior `prompt_results/` audits are historical. Produce a `Resolved since prior audit` subsection in `findings-and-fixes.md` naming each previously-reported finding as resolved (with implementing symbol) or still-open with current evidence.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -19,9 +20,9 @@ Audit the consequences of neglected, overstocked, underfed, drought-curtailed, b
 |---|---|---|---|
 | Pond `POND-<yearIndex>-<n>` | `buildFishPond`, `FishPondState`, structure condition/resale | Owned field, acres, installed year/day, `POND_CAPITAL_CENTS_PER_ACRE`, pond limit | Capital loss, field unavailable, duplicate pond, carry-over condition |
 | Stocked pond `fingerlings` | `stockFishPond`, `fishPondStatus` | `MAX_FINGERLINGS_PER_ACRE`, feed cost, season `POND_SEASON_START_DAY`/`END_DAY` | Overstocking cap, out-of-season, already stocked, insufficient funds |
-| Water and oxygen seam | `pondWaterDeliveredL`, `POND_WATER_L_PER_ACRE_DAY`, `waterShortagePct` | Drought curtailment, wells/rights, delivered litres | Water shortage stress, hot/dry weather; report oxygen/aeration gap if absent |
-| Health and mortality | `advanceAquacultureNight`, `FISH_DAILY_MORTALITY_RATE`, `POND_MORTALITY_DISPOSAL_CENTS_PER_FISH` | `careForFishPond`, ration `plan`/`under`/`over`, health clamps | Starvation/feeding failure, disease gap, mortality debt, `survivalPct` floor |
-| Fish lot `productId: 'fish'` | `harvestFishPond`, `sellFish`, `FISH_GRADE_MULTIPLIER`, `fishGrade` | Harvest work order, grade thresholds, `fishProvisionalPrice` | Unsaleable/dead fish, grade C discount, harvest/sell refusal, no buyer gate |
+| Water and oxygen seam | `pondWaterDeliveredL`, `POND_WATER_L_PER_ACRE_DAY`, `waterShortagePct` | Drought curtailment, wells/rights, delivered litres | Water shortage stress, hot/dry weather, low-oxygen alerts via `pondOxygenPct`/`POND_OXYGEN_ALERT_PCT`, paid aeration via `aerateFishPond` |
+| Health and mortality | `advanceAquacultureNight`, `FISH_DAILY_MORTALITY_RATE`, `POND_MORTALITY_DISPOSAL_CENTS_PER_FISH` | `careForFishPond`, ration `plan`/`under`/`over`, health clamps | Starvation/feeding failure, disease pressure via `pondDiseasePressure`/`POND_DISEASE_ALERT_PCT`, paid treatment via `treatFishPond`, mortality debt, `survivalPct` floor |
+| Fish lot `productId: 'fish'` | `harvestFishPond`, `sellFish`, `FISH_GRADE_MULTIPLIER`, `fishGrade` | Harvest work order, grade thresholds, `fishProvisionalPrice` | Unsaleable/dead fish, grade C discount, harvest/sell refusal, lien guard via `fishLienSaleGuard` (do not transfer the honey buyer gate to fish) |
 
 Do not mark any row complete until every applicable failure has an explicit verdict for immediate damage, delayed degradation, propagation, persistence, observation, paid recovery, valuation/refusal and settlement.
 
@@ -30,11 +31,11 @@ Do not mark any row complete until every applicable failure has an explicit verd
 These are trace starting points, not conclusions. Verify definitions and every caller in current source.
 
 - Enterprise identity: `src/farmbench/catalog/schemas.ts#ANIMAL_IDS`, `#ClosedAnimalIdSchema` (explicitly rejects `fish` as an animal id); `src/farmbench/catalog/animals.ts#parseAnimalCatalog`. Confirm `fish` appears only as an enterprise/product id and work-order `cropId`.
-- Pond state and constants: `src/farmbench/engine/animal-enterprises.ts#FishPondState`, `#AquacultureState`, `#POND_CAPITAL_CENTS_PER_ACRE`, `#FINGERLING_COST_CENTS`, `#FISH_FEED_CENTS_PER_FINGERLING`, `#FISH_GROWTH_DAYS`, `#FISH_LB_PER_FINGERLING`, `#FISH_CENTS_PER_LB`, `#FISH_PROVISIONAL_PRICE`, `#fishProvisionalPrice`, `#MAX_FISH_PONDS`, `#MAX_FINGERLINGS_PER_ACRE`, `#FISH_DAILY_MORTALITY_RATE`, `#POND_WATER_L_PER_ACRE_DAY`, `#POND_CARE_COST_CENTS`, `#POND_MORTALITY_DISPOSAL_CENTS_PER_FISH`, `#POND_RESIDUE_LB_PER_FISH`, `#FISH_GRADE_HEALTH_THRESHOLDS`.
-- Build/stock/care: `src/farmbench/engine/animal-enterprises.ts#buildFishPond`, `#stockFishPond`, `#careForFishPond`, `#pondActionInSeason`, `#pondWaterDeliveredL`, `#pondDroughtSeverity`.
+- Pond state and constants: `src/farmbench/engine/animal-enterprises.ts#FishPondState`, `#AquacultureState`, `#POND_CAPITAL_CENTS_PER_ACRE`, `#FINGERLING_COST_CENTS`, `#FISH_FEED_CENTS_PER_FINGERLING`, `#FISH_GROWTH_DAYS`, `#FISH_LB_PER_FINGERLING`, `#FISH_CENTS_PER_LB`, `#FISH_PROVISIONAL_PRICE`, `#fishProvisionalPrice`, `#MAX_FISH_PONDS`, `#MAX_FINGERLINGS_PER_ACRE`, `#FISH_DAILY_MORTALITY_RATE`, `#POND_WATER_L_PER_ACRE_DAY`, `#POND_CARE_COST_CENTS`, `#POND_AERATE_COST_CENTS`, `#POND_OXYGEN_ALERT_PCT`, `#POND_DISEASE_ALERT_PCT`, `#POND_MORTALITY_DISPOSAL_CENTS_PER_FISH`, `#POND_RESIDUE_LB_PER_FISH`, `#FISH_GRADE_HEALTH_THRESHOLDS`.
+- Build/stock/care: `src/farmbench/engine/animal-enterprises.ts#buildFishPond`, `#stockFishPond`, `#careForFishPond`, `#pondActionInSeason`, `#pondWaterDeliveredL`, `#pondDroughtSeverity`, `#pondOxygenPct`, `#pondDiseasePressure`, `#aerateFishPond`, `#treatFishPond`, `#repairFishPond`.
 - Night settlement: `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight`, `#fishGrade`, `#fishPondStatus`, `#createFishHarvestWorkOrder`, `#harvestFishPond`, `#sellFish`.
 - Public tools: `src/farmbench/tools/registry/crop-animal-expansion.ts` (`build_fish_pond`, `stock_fish_pond`, `harvest_fish_pond`, `sell_fish`, `get_fish_pond_status`, `manage_fish_pond`); `src/farmbench/tools/registry/crop-animal-expansion.ts` dispatchers call `careForFishPond` with `ration`.
-- Pricing and sale path: `src/farmbench/engine/animal-enterprises.ts#FISH_GRADE_MULTIPLIER`, `#FISH_GRADE_MULTIPLIERS`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#GRADE_MULTIPLIERS` (distinct from the fish table), `#buyerChannelGate` in `src/farmbench/engine/apiary-quality.ts` only for honey — do not transfer it to fish.
+- Pricing and sale path: `src/farmbench/engine/animal-enterprises.ts#FISH_GRADE_MULTIPLIER`, `#FISH_GRADE_MULTIPLIERS`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#GRADE_MULTIPLIERS` (distinct from the fish table); `src/farmbench/engine/lender.ts#fishLienSaleGuard` (implemented fish sale guard); `src/farmbench/engine/species-husbandry.ts#fishSpillContainmentQuote` (spill containment quote); `#buyerChannelGate` in `src/farmbench/engine/apiary-quality.ts` only for honey — do not transfer it to fish.
 - Settlement: `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
 
 ## 4. Numbered causal-chain method
@@ -48,7 +49,7 @@ For every scenario, write the chain in this order:
 5. **Spread** — trace the real coupling to the field/structure, water sources, weather, harvest work orders, inventory lots, buyers and shared labor/cash.
 6. **Persistence** — prove what survives the next tick, phase and crop-year boundary, including pond condition, residue, past stocking year, water stamps and mortality disposal debt.
 7. **Observation** — identify the first status/notice disclosing cause, severity, affected ids, deadline and enabling recovery before irreversible loss.
-8. **Recovery** — identify the reachable paid action (`manage_fish_pond` care, ration correction, wait for water, rebuild/replace) with bounded gain and residual damage; prove retries cannot double-charge or double-heal.
+8. **Recovery** — identify the reachable paid action (`manage_fish_pond` care, ration correction, `aerateFishPond`, `treatFishPond`, `repairFishPond`, wait for water, rebuild/replace) with bounded gain and residual damage; prove retries cannot double-charge or double-heal.
 9. **Value and refusal** — trace grade from `fishGrade`/`FISH_GRADE_MULTIPLIER` through `harvestFishPond` and `sellFish`; show dead, unsaleable, immature or grade C stock discounted or refused.
 10. **Settlement** — reconcile fingerling/feed/care/disposal cash, inventory removal, liabilities and NAV exactly once across duplicate completion hooks and replay.
 11. **Bypass attempts** — try relabeling a fish lot as another product, alternate buyer, donation, feed diversion, processing, insurance, salvage, forced sale or ownership transfer as alternate exits.
@@ -78,7 +79,7 @@ For each gate record the public tool/action and schema, registration and availab
 - Build ponds only on owned, available fields under `MAX_FISH_PONDS`; prove capital and structure value settlement.
 - Stock under `MAX_FINGERLINGS_PER_ACRE` within the published season; prove feed/fingerling cost and overstocking refusal.
 - Care with `manage_fish_pond` at `POND_CARE_COST_CENTS` and track `ration`; prove `under`/`over` effects on growth and health clamps.
-- Verify water delivered against `POND_WATER_L_PER_ACRE_DAY`, drought curtailment and `waterShortagePct`; report any dissolved-oxygen/aeration seam only if a live caller exists.
+- Verify water delivered against `POND_WATER_L_PER_ACRE_DAY`, drought curtailment and `waterShortagePct`; verify the dissolved-oxygen gate through `pondOxygenPct`, `POND_OXYGEN_ALERT_PCT` and paid `aerateFishPond` recovery at `POND_AERATE_COST_CENTS`, with refusal/recovery path and history preservation — not a free reset.
 - Audit `fishProvisionalPrice` binding, harvest work orders and grade thresholds as alternatives to distressed sale.
 
 ### Mandatory failure matrix
@@ -89,10 +90,10 @@ For each gate record the public tool/action and schema, registration and availab
 | Misuse | Overstock beyond cap, set ration `over`/`under`, stock or harvest out of season, or skip care; trace health, survival and growth consequences. |
 | Wrong configuration | Bind a harvest order to the wrong field/status, set caller-supplied grade/price, or stock a non-integer count; verify coded refusal. |
 | Contamination | Introduce chemical/feed residue or dead stock into a lot; trace persistence and refusal rather than caller relabeling. |
-| Oxygen/aeration / water quality | Check for a dissolved-oxygen or aeration state field; if none exists, record the gap explicitly and use `waterShortagePct`/hot-dry stress only as the verified proxy. |
+| Oxygen/aeration / water quality | Verify `pondOxygenPct` alerts at `POND_OXYGEN_ALERT_PCT` and paid `aerateFishPond` recovery; prove the oxygen readout, alert and aeration stamp persist and a caller label cannot clear them. |
 | Fire | Trace fire to pond structure/feed/worker state; if no pond-fire consequence exists, record the gap explicitly. |
-| Spill | Trace feed/chemical spill into pond water, containment, cleanup cost and water/field spread; do not infer a spill from feed cost alone. |
-| Structural/disease | Break pond structure or attempt to model disease; if no explicit fish-disease state exists, report the gap and audit only the health/mortality path. |
+| Spill | Trace feed/chemical spill into pond water, containment via `fishSpillContainmentQuote`, cleanup cost and water/field spread; do not infer a spill from feed cost alone. |
+| Structural/disease | Break pond structure and verify `repairFishPond` paid recovery with bounded effect; verify the disease path through `pondDiseasePressure`/`POND_DISEASE_ALERT_PCT` and paid `treatFishPond` — not a free heal. |
 
 ### Delayed degradation and spread
 
@@ -107,7 +108,7 @@ At day 365/year rollover, verify no silent reset of pond condition/resale value,
 - Identify earliest actionable observation from `fishPondStatus`, `get_fish_pond_status` and notices for water shortage, mortality, health, care due and harvest ready. Record `enablingTool` and whether it resolves.
 - Compare care/ration correction, water wait, rebuild and replacement. Reconcile cash, labor, feed, disposal and health/growth gain.
 - Trace `honey` never: fish lots use `FISH_GRADE_MULTIPLIER` and `settledLotPriceCents`; `sellFish` refuses `DEAD_FISH_NOT_SALEABLE`, `INSUFFICIENT_INVENTORY`, `INVALID_QUANTITY`. Test dead, grade C, immature and oversold lots; verify no other buyer gate is invented.
-- Check buyer refusal: if no dedicated fish buyer/processor gate exists beyond `sellFish`, report the gap explicitly rather than inventing one; do not transfer the honey `buyerChannelGate` to fish.
+- Check buyer refusal through the implemented gate: verify `fishLienSaleGuard` alongside `sellFish` (`DEAD_FISH_NOT_SALEABLE`, `INSUFFICIENT_INVENTORY`, `INVALID_QUANTITY`) with refusal path, idempotency and history preservation; do not transfer the honey `buyerChannelGate` to fish.
 - Attempt to erase grade/dead-stock history by relabel, alternate product/buyer, donation/feed diversion, processing, insurance, salvage, forced sale or ownership transfer. Every outlet must consume the same gate or a documented lawful fallback.
 - Verify duplicate care, harvest work-order completion, sale and replay cannot double-post feed cost, disposal, lot removal or NAV.
 
@@ -122,6 +123,7 @@ At day 365/year rollover, verify no silent reset of pond condition/resale value,
 | N5 | Sell dead or unsaleable fish | `DEAD_FISH_NOT_SALEABLE` refusal; no cash mint or relabel bypass. |
 | N6 | Carry pond, grade and mortality debt across rollover | No silent healing; carry-over harvest respects the season gate. |
 | N7 | Relabel a grade C lot and sell at another outlet | Same fish grade multiplier applies; no premium mint or NAV compounding. |
+| N8 | Let oxygen crash and disease pressure breach its alert | `POND_OXYGEN_ALERT_PCT`/`POND_DISEASE_ALERT_PCT` fire; `aerateFishPond`/`treatFishPond` recover at paid, bounded cost; the alerts and stamps persist. |
 | P1 | Stock in season at cap with `ration: 'plan'` and timely care | Healthy growth, real fingerling/feed/care cost. |
 | P2 | Correct ration and care before harvest | Bounded paid recovery preserves grade truth and avoids wider loss. |
 | P3 | Maintain pond structure and carry-over water across years | Valid next-season pond without phantom stock or reset grade. |
@@ -131,7 +133,7 @@ Every finding must include its own positive/negative pair with exact public call
 ## 9. Scope guardrails
 
 - Audit only fish ponds, their water/feed/growth/mortality seam and strictly coupled fields, work orders, inventory and buyers; do not turn this into a general crop, finance or weather audit.
-- `fish` is NOT an `ANIMAL_ID`: do not invent animal ids, species, oxygen/disease fields, fire/spill paths, grades, buyer gates or honey-style transfer rules. Generated pond ids and `FISH-<pondId>-<year>-<day>` lot ids must come from persisted state.
+- `fish` is NOT an `ANIMAL_ID`: do not invent animal ids, species, grades or honey-style transfer rules. Dissolved oxygen, fish disease and the fish sale guard are implemented (`pondOxygenPct`, `pondDiseasePressure`, `fishLienSaleGuard`): verify each gate's refusal path, idempotency and history preservation; report any remaining seam as a gap. Generated pond ids and `FISH-<pondId>-<year>-<day>` lot ids must come from persisted state.
 - If a mechanic is absent (dissolved oxygen, fish disease, dedicated fish buyer), report the gap explicitly; do not infer it from water delivery, health decline or honey gates.
 - Distinguish `FISH_GRADE_MULTIPLIER` from general `GRADE_MULTIPLIERS`, and enterprise product `fish` from any catalog animal id.
 - Do not count helpers, notices or capabilities as live without callers, or use old plans/prior audits as current proof.

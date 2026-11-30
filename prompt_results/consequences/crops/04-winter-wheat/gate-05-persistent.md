@@ -1,19 +1,19 @@
-# Gate 5 — Persistent (winter wheat)
+# Gate 05 — Persistent — winter_wheat
 
-Stand stage, failed stands, chill hours, seedbank, pathogen pressure, grain/straw lot condition and debts survive the Day-365 boundary and later years.
+Gate statement: stand stage, vernalization hours, failed stands, seedbank, pathogen pressure, lot condition, and debts survive the day-365 boundary and later years.
 
-| Trace item | Evidence | Source symbol / state |
-|---|---|---|
-| Public tool/action + schema | Persistence is passive: no public tool deletes stands, chill, seedbank, pressure, lots or ledger at rollover. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | No rollover predicate clears wheat state; `runTick` carries `yearIndex` forward (`previous.day === 365 ? yearIndex + 1`). | `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` |
-| Handler | Rollover is a clock increment, not a completion handler; nothing in `applyCropWorkOrderCompletion` fires at day 365. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
-| Engine mutation | `advanceCropStandTick` rolls `day`/`yearIndex` without resetting stage, GDD, or chill; quality history is appended, not cleared. | `src/farmbench/engine/phenology.ts#advanceCropStandTick` |
-| Scheduler/Night caller | Night close + `assertStateInvariants` validate quantities at the boundary; no healing pass exists. | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Stand stage/GDD, `vernalizationHours`, failed-stand record, compaction, `weedSeedbank`, pathogen pressure, lot moisture/grade, autumn ledger entries all survive day 365; MISSING — a committed 730-day replay artifact proving the Jul 5–20 year-two harvest settles exactly once is absent and recorded in findings. | `src/farmbench/engine/phenology.ts#stageForStandGdd`, `src/farmbench/engine/soil.ts#advanceWeedSeedbank` |
-| Observation/alert | Post-boundary `buildObservation` still reports the carried stand/lot/liability state with the same ids. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Debts and field history remain actionable (replant is autumn-only; a failed autumn stand cannot be spring-cured). | `src/farmbench/engine/timing-curves.ts#replantTriggered` |
-| Buyer/disposal gate | Lots carried across the boundary keep grade/moisture/DON; sale reads the carried truth. | `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
-| Ledger/NAV settlement | Autumn costs stay posted in year one; revenue posts in year two; snapshot reload deduplicates `(run_id, tick, state_hash)` so no double-post. | `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | 730-day runs; snapshot reload across day 365; committed `docs/reference/consequence-wheat-730d-baseline.json` |
+| Registration/availability predicate | Horizon guard `src/farmbench/engine/run-config.ts#requiredHarvestHorizonDays`; no reset at 365 |
+| Handler | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` (order-id-keyed) |
+| Engine mutation | `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` carries stage + chill across the boundary; `src/farmbench/engine/soil.ts#advanceWeedSeedbank`; autumn ledger rows persist |
+| Scheduler/Night caller | `src/farmbench/engine/tick.ts#runTick` year rollover; `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` keeps work-order truth |
+| Persisted state | Stand stage, `vernalizationHours`, compaction, seedbank, pathogen history, lot condition, receivables/liabilities — byte-identical across reload per the baseline artifact |
+| Observation/alert | `src/farmbench/engine/observe.ts#buildObservation` reports the same stand/chill/ledger on both sides |
+| Recovery action | Post-boundary inputs pay again; no free healing at 365 |
+| Buyer/disposal gate | Prior lots keep grade; no rollover upgrade |
+| Ledger/NAV settlement | Autumn costs + summer revenue post once on opposite sides of the boundary; replay-identical (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: Pass
+Evidence class: source-verified + committed-artifact.

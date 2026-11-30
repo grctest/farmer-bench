@@ -1,19 +1,20 @@
-# Gate 9 — Settled and durable (sugar beet)
+# Gate 09 — Settled and durable
 
-Seed, N, fuel, clamp, freight, sale, receivable, liability and NAV post once and survive snapshots, replay and rollover.
+Seed, N, fuel, clamp, freight, sale, receivable, liability and NAV post once and survive replay and rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | All charging verbs validate args before any mutation. | `src/farmbench/runner/tool-validation.ts#validateToolArgs` |
-| Registration/availability predicate | Duplicate submissions are deduplicated at the work-order layer. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Single completion entry `applyCropWorkOrderCompletion` settles each order. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
-| Engine mutation | Harvest lots created once via `harvestToInventory` with tare shrink applied. | `src/farmbench/engine/harvest.ts#harvestToInventory`, `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` |
-| Scheduler/Night caller | Duplicate scheduler completion and reflection retry are idempotent; the nightly writer caps cumulative loss at 0.95. | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Persisted state | Inventory, clamp `storageQuality`, receivables and liabilities persist across replay. | `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` |
-| Observation/alert | Settlement notices reference ticket ids, not mutable projections. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Recovery charges post once alongside the original input charges. | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
-| Buyer/disposal gate | `buildSettlementTicket`/`settlementTicketForLot` net each lot once. | `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `src/farmbench/engine/elevator.ts#settlementTicketForLot` |
-| Ledger/NAV settlement | `postLedgerEntry` appends once; `computeNav` and `forcedLiquidationNav` read persisted truth; invariants hold. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/scoring.ts#forcedLiquidationNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Late planting (plant_crop, day 150) — gate focus: settlement durability | source-verified — day-150 attempt enters completion path | `src/farmbench/engine/timing-curves.ts#finalPlantingCoverage` / `FINAL_PLANTING_DAYS` |
+| Availability predicate | source-verified — machine/crop scope predicate gates binding | `src/farmbench/engine/machinery.ts#headerCoversCrop` + `src/farmbench/tools/registry/machinery-configure.ts` |
+| Harvest completion handler | source-verified — harvest completion prices contract mode | `src/farmbench/engine/crop-completion-harvest.ts` / `contractCovered ? 1 : CONTRACT_FALLBACK_FACTOR` |
+| Engine mutation | source-verified — stand GDD/stage advances per climate day | `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` |
+| Scheduler / Night caller | source-verified — nightly stored-quality writer, single choke | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (0.95 cumulative-loss cap) |
+| Persisted state | source-verified — stand, lot, clamp and work-order rows mutate | field `cropStand`, `InventoryLotState`, clamp lot `storageQuality` |
+| Observation / alert | source-verified — clamp window alert names enabling tool | `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` + `rootHoldingAlerts` (`enablingTool: sell_spot`) |
+| Recovery action | source-verified — paid clamp protection, bounded once-only | `src/farmbench/tools/registry/storage.ts#protectClampPaid` (`PROTECT_CLAMP_COST_CENTS` 1,200) consumes `crop-quality.ts#protectClampLot` (+0.1 storability, 0.95 cap) |
+| Buyer / disposal gate | source-verified — priced 0.8x fallback, no hard gate, no mint | `src/farmbench/engine/timing-curves.ts#contractSaleMode` / `#CONTRACT_FALLBACK_FACTOR` (0.8); `CONTRACT_GATED_CROPS` is an alias of `#CONTRACT_DISCOUNTED_CROPS` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV, invariant gate | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants`; dispatch `TOOL_REGISTRY` → `providerVisibleTools` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → `runTick` → `buildObservation` |
 
 Verdict: Fully functional
+
 Evidence class: source-verified

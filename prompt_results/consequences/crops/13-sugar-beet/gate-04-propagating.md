@@ -1,19 +1,20 @@
-# Gate 4 — Propagating (sugar beet)
+# Gate 04 — Propagating
 
-Frost, rot, high-tare and rejected-grade effects reach clamp neighbours, follower fields and cash through real callers.
+Frost/rot, high-tare lots and rejected grades reach clamp neighbours, feed buyers and cash through live callers.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Harvest, store and multi-lot sale orders move affected lots through public verbs. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | No predicate quarantines a degraded lot from its neighbours or buyers. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | `invokeTool` routes store/sale calls holding multiple lot ids. | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Nightly regrading applies per-lot; rotation pathogen pressure propagates to follower crops; tare shrink via overlay. | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` |
-| Scheduler/Night caller | `createAgronomySystem` and the storage Night pass spread frost/rot across held lots each tick. | `src/farmbench/engine/agronomy.ts#createAgronomySystem` |
-| Persisted state | Each clamp lot keeps its own `storageQuality`; field history records the beet year for the 3-year rotation. | `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` |
-| Observation/alert | Per-lot holding alerts identify which clamp lots breached the window. | `src/farmbench/engine/crop-quality.ts#rootHoldingAlerts` |
-| Recovery action | Sorting/diversion removes the bad lot without healing neighbours. | `src/farmbench/engine/elevator.ts#buildSettlementTicket` |
-| Buyer/disposal gate | Rejected lots fall to the 0.8x spot fallback or feed diversion at the same grade truth. | `src/farmbench/engine/timing-curves.ts#contractSettlementMode`, `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` |
-| Ledger/NAV settlement | Each lot settles independently; NAV aggregates without cross-subsidy. | `src/farmbench/engine/scoring.ts#computeNav` |
+| Skipped harvest past Nov 15 — gate focus: cross-lot spread | source-verified — freeze/rot path consumes persisted stand | `src/farmbench/engine/crop-quality.ts#sugarBeetQuality` (sucrose 11–21%, tare 4–20%) |
+| Machine scope predicate | source-verified — generic lifter fails scope, scoped lifter binds | `src/farmbench/engine/machinery.ts#checkMachineConfigure` / `registry-work-order-activation.ts` (`headerCoversCrop` refusal) |
+| Value-factor band | source-verified — measured quality maps to capped factor | `src/farmbench/engine/crop-quality.ts#sugarBeetValueFactorForMeasuredQuality` (0.75–1.2 clamp) |
+| Holding clock | source-verified — clamp days derive from lot clock stamps | `src/farmbench/engine/crop-quality.ts#rootHoldingDays` (10–30 day window) |
+| Night decay writer | source-verified — one writer, capped cumulative loss | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
+| Grade overlay | source-verified — harvest grade overlay persists on lot | `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` |
+| Frost / planting alerts | source-verified — soil-temperature and frost gates alert first | `src/farmbench/engine/timing-curves.ts#soilTemperatureGate`, `water-rights.ts#FROST_CROP_HARDINESS_C` (`sugar_beet: 2`) |
+| Replant economics | source-verified — replant trigger and cost bound recovery | `src/farmbench/engine/timing-curves.ts#replantTriggered` / `#replantEconomics` |
+| Settlement path | source-verified — factor flows to graded settlement | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` → `elevator.ts#buildSettlementTicket`, `grade-discounts.ts#GRADE_DISCOUNTS` |
+| Strict-contract set | committed-artifact — only potato/pumpkin are strict-sale | `src/farmbench/engine/timing-curves.ts#CONTRACT_SALE_STRICT_CROPS`; beet settles `spot_fallback` |
 
 Verdict: Fully functional
+
 Evidence class: source-verified

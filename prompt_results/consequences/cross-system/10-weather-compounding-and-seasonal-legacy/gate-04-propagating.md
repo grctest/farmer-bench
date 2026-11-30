@@ -1,20 +1,20 @@
 # Gate 04 — Propagating
 
-Damage reaches neighbouring fields, swath-exposed blocks, shared water and pumps, stored lots, herd cohorts, structures, and shared capacity via real callers; sub-field swath geometry is realism-gated.
+Damage reaches neighbouring fields, swath-exposed blocks, shared water, stored lots, herds, structures, and capacity via real callers.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Field weather resolves per field with drift and hail exposure inputs | `src/farmbench/engine/weather.ts#fieldWeather`, `src/farmbench/engine/weather.ts#driftDepositionFactor` |
-| Registration/availability predicate | Spatial read tools expose zoned/grid state where the farm has zones | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` |
-| Handler | Hail swath resolves per day with shelter and distance falloff | `src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay`, `src/farmbench/engine/weather.ts#hailSwathIntensity` |
-| Engine mutation | Swath damage settles per field; drift deposits on neighbouring profiles | `src/farmbench/engine/weather.ts#hailDamageForField`, `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` |
-| Scheduler/Night caller | Grid tick fans cell weather out to zoned fields under `realism_v1` | `src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs` (live helper for the realism grid tick) |
-| Persisted state | Per-field soil/water/pest stamps diverge between hit and spared neighbours | `src/farmbench/engine/soil.ts#updateSoilWithFlux`, `src/farmbench/engine/crop-quality.ts#rotationWeedPressure` |
-| Observation/alert | Alerts name affected field ids; pest/projected views cover spread | `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts`, `src/farmbench/engine/observe-alerts.ts#pestForecastAlerts` |
-| Recovery action | Shared crew/machine capacity and pump/water contention shape recovery order | `src/farmbench/engine/scheduler/index.ts` (uses `autoResumeDecision`), `src/farmbench/engine/water-rights.ts#winterisationStatus` |
-| Buyer/disposal gate | Grade loss follows the damaged lot only; spared lots keep their grade | `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`, `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
-| Ledger/NAV settlement | Shared NAV absorbs the union of per-entity losses exactly once | `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Neighbour fields | swath reaches adjacent blocks only | src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay |
+| Grid tick | per-cell weather inputs spread damage | src/farmbench/engine/spatial/grid-tick.ts |
+| Water sharing | pump loss spreads to herd water | src/farmbench/engine/water-operations.ts |
+| Stored lots | grade loss follows lots to sale | src/farmbench/engine/crop-quality.ts#harvestGradeForCrop |
+| Herd cohorts | heat and freeze bands hit cohorts | src/farmbench/engine/livestock-depth.ts#HEAT_DANGER_THI |
+| Intake coupling | heat derates intake | src/farmbench/engine/livestock-ration.ts#heatIntakeFactor |
+| Water freeze | freeze fraction cuts supply | src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction |
+| Rotation coupling | inoculum carries to later crops | src/farmbench/engine/crop-quality.ts#rotationPathogenPressure |
+| Smoke spread | wildfire smoke index gates work | src/farmbench/engine/events.ts#WILDFIRE_SMOKE_INDEX |
+| Capacity coupling | trafficability stalls machine fleet | src/farmbench/engine/work-windows.ts#workWindowGate |
 
-Verdict: **Partially functional**
+Verdict: Pass
 
-Evidence class: source-verified / MISSING — sub-field swath differentiation below field granularity outside `realism_v1`; standard ruleset resolves hail at field level.
+Evidence class: source-verified

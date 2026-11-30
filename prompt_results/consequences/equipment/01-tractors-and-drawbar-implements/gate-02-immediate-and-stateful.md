@@ -1,24 +1,19 @@
-# Gate 2 — Immediate and stateful (tractors/tillage)
+# Gate 2 — Immediate and stateful (tractors and drawbar implements)
 
-The first material effect of every reachable failure changes persisted machine, work-order, soil, fuel, safety or liability state.
+The first material effect of neglect, misuse or failure mutates persisted machine, work-order, soil or liability state rather than a transient label.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `till` order on chisel/cultivator/subsoiler; `calibrate_equipment`; maintenance and repair tools | `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` |
-| Registration/availability predicate | `checkMachineConfigure` rejects incompatible power-unit/implement pairs before any mutation | `src/farmbench/engine/machinery.ts#checkMachineConfigure` (`IMPLEMENT_INCOMPATIBLE`) |
-| Handler | Machinery tick applies wear, fuel burn, cold exposure, breakdown rolls to the working units | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` |
-| Engine mutation | `applyMachineWear` (condition/hours), `machineFuelBurnL` + `fuelBurnAgainstReserve` (tank vs 5 L reserve), `machineColdExposureLossPct` | `src/farmbench/engine/machinery.ts#applyMachineWear`, `#fuelBurnAgainstReserve`, `#machineColdExposureLossPct`, `#FUEL_TANK_RESERVE_L` |
-| Scheduler/Night caller | Breakdown pauses the order (`rollBreakdown`); `machineGrounded` (cond < 40) stops progress at rate 0 | `src/farmbench/engine/machinery.ts#rollBreakdown`, `#machineGrounded`, `#machineWorkRateFactor`, `#GROUNDED_CONDITION` |
-| Persisted state | Condition, engine hours, odometer, fuel litres; field `compaction`, `deepCompaction`, `rootingDepthCm`, `residueKgHa`, `weedSeedbank`, `seedbedQuality`, `lastTillageYearIndex/Day` | `src/farmbench/engine/soil-grading.ts#compactionUplift`, `src/farmbench/engine/tillage-policy.ts#tillagePolicyFor` |
-| Observation/alert | Reserve warning at 5 L; cold-exposure loss; grounded/breakdown status with `repair_machine` enabling tool | `src/farmbench/engine/machinery-system.ts` (reserve/cold alerts), `src/farmbench/engine/observe-alerts.ts` |
-| Recovery action | Same-tick recovery tools mutate the same persisted fields (condition via repair, fuel via refill, stamps via calibration) | `src/farmbench/engine/machinery.ts#repairMachine` |
-| Buyer/disposal gate | Condition loss immediately reprices `machineSaleQuoteCents` | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` |
-| Ledger/NAV settlement | Fuel burn and repair post cash/liability lines once per completion hook | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Public tool/action | Field operation completion writes tillage/soil effects at completion | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` |
+| Registration/availability | Tillage policy and compaction uplift read live field state | `src/farmbench/engine/tillage-policy.ts#tillagePolicyFor`, `src/farmbench/engine/soil-grading.ts#compactionUplift` |
+| Handler | Machine physics resolves power/weight/option uplift per order | `src/farmbench/engine/crop-operations.ts#machinePhysicsForOrder`, `src/farmbench/engine/machinery.ts#machineWeightFuelUpliftPct` |
+| Engine mutation | Fire damage writes condition/downtime; spill records contamination | `src/farmbench/engine/machinery.ts#applyMachineFireDamage`, `#recordMachineSpill` |
+| Scheduler/Night caller | Night settles fire loss and spills once per tick | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (`settleMachineFireLoss`, `settleMachineSpills`) |
+| Persisted state | Field compaction, residue, seedbed, weed seedbank, last-tillage stamps persist | `FieldState.compaction`, `deepCompaction`, `rootingDepthCm`, `residueKgHa`, `seedbedQuality`, `lastTillageYearIndex`, `lastTillageDay` |
+| Observation/alert | Fouling refusal blocks dispatch at threshold with explicit pct | `src/farmbench/tools/registry/machinery-logistics.ts#implementFoulingPct`, `#IMPLEMENT_FOULING_REFUSAL_PCT` |
+| Recovery action | Contain/clean spill transitions persisted spill state | `src/farmbench/engine/machinery.ts#containMachineSpill`, `#cleanMachineSpill` |
+| Buyer/disposal gate | Fuel-grade stamp persists and uplifts burn/wear | `src/farmbench/engine/machinery.ts#stampMachineFuelQuality`, `#fuelQualityUpliftPct` |
+| Ledger/NAV settlement | Fuel burn against reserve mutates litres with 5 L reserve floor | `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve`, `#machineFuelBurnL`, `#FUEL_TANK_RESERVE_L` |
 
-MISSING — cleaning residue from points/shanks/rollers/couplers/cooling surfaces has no
-persisted dirt state or cost path; fire has no machine/structure/worker mutation; spills
-have no creation/containment/cost mutation (gaps F-T1..F-T3).
-
-Verdict: **Fully functional** (for all implemented mechanics; missing-mechanic statefulness is charged to gates 7/8)
-
-Evidence class: source-verified
+Verdict: Holds.
+Evidence class: source-verified.

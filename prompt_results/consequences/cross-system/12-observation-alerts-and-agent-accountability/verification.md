@@ -1,35 +1,40 @@
-# Verification — observation, alerts, and agent accountability (source-only)
+# Verification
 
-Explicit statement: runtime was NOT re-probed. No tests, lint, typecheck, lat check, full check chains, or live providers were run. No public-dispatcher probe was authorized, so no fixed-seed observation payloads, hashes, or terminal NAV values are claimed. Every verdict here is structural (definition plus live caller), never a runtime-success claim.
+No runtime was re-probed. No tests, lint, typecheck, `lat check`, full checks, or live providers were run. All claims below are source-derived from current checked-in source; prior `prompt_results/` reports were treated as historical leads only.
 
-Source checks performed:
+Run identity: seeds 1/2/3, standard ruleset, full observability, herd detail, baseline perturbation, standard difficulty, pragmatist stance, 365-day horizon (730-day for year-boundary/debt/legacy claims), no runtime probe, no tests/lint/typecheck/lat-check/providers.
 
-- Confirmed observation exports and callers: buildObservation, observationDelta, buildBriefing in src/farmbench/engine/observe.ts; domainObservationAlerts consumed by observe.ts; fieldDecisionProjection, herdDecisionProjection, pestForecastAlerts, postharvestAlerts, perennialPaybackAlerts, valueAddedAlerts, weedManagementAlerts, environmentalReadinessAlerts, labourComplianceObservation, noticeEnablingTool, namedDeadlines in src/farmbench/engine/observe-alerts.ts.
-- Confirmed enabling-tool integrity exports and validating callers: parseToolReference, installRegisteredToolNames, validateRegisteredToolReference, isRegisteredToolReference in src/farmbench/engine/enabling-tool-integrity.ts, with callers in observe.ts, observe-views.ts, observe-alerts.ts, zone-observability.ts, profit-opportunities.ts, and registry tools including animal-care.ts, foundation.ts, and observability.ts.
-- Confirmed tool codes, registry, dispatch, bounding, prompt, read-tool, and validity symbols listed under Verified as current in findings-and-fixes.md.
-- Read lat.md/remediation-state.md (severity-first slice, dedup, truncation floor, result bounding, notice cap, session floor), lat.md/tool-catalog.md (registry assembly and read-tool orders), plus the shared consequence contract in prompts/consequences/README.md.
+## Source checks performed
 
-Symbols verified (definition plus at least one live caller each): buildObservation, observationDelta, buildBriefing, domainObservationAlerts, fieldDecisionProjection, herdDecisionProjection, pestForecastAlerts, postharvestAlerts, perennialPaybackAlerts, valueAddedAlerts, weedManagementAlerts, environmentalReadinessAlerts, labourComplianceObservation, noticeEnablingTool, namedDeadlines, parseToolReference, installRegisteredToolNames, validateRegisteredToolReference, isRegisteredToolReference, DOMAIN_REJECTION_CODES, isDomainRejectionCode, canonicalToolCode, requireToolResultCode, TOOL_REGISTRY, providerVisibleTools, availableToolsForState, exportToolSchemas, validateToolArgs, normalizeToolArgKeys, invokeTool, boundToolResultData, estimateJsonBytes, decisionCriticalPreview, MAX_CRITICAL_RESULT_PREVIEW_CHARS, buildDayPrompt, runProviderDay, observabilityToolEntries, w3ReadToolEntries, promptParityGate, assertSeedDisclosure, capabilityEnforcementReport, capabilityMatrix, evaluateValidityGates, validityReleaseReport, evaluatePublicationGate, uniqueNoticeId, postLedgerEntry, computeNav, stateHash, writeSnapshotImpl.
+- Read observation, alert, registry, dispatcher, provider-prompt, and validity engines before consulting prior reports.
+- Traced TOOL_REGISTRY through providerVisibleTools, availableToolsForState, exportToolSchemas, validateToolArgs, normalizeToolArgKeys, and invokeTool to engine mutation and back to observation.
+- Confirmed assertRegisteredToolsInstalled is called at registry construction and session boot, with a Strict variant for session paths.
+- Confirmed selectPromptAlerts ranking, truncatePromptToFloor deadline floor, boundToolResultData critical previews, and uniqueNoticeId dedup all have live callers.
 
-Year-boundary and replay assertions (structural, not executed): named deadlines, severities, and enabling tools survive day 365 for their documented duration, dedupe by uniqueNoticeId, and retire without phantom reappearance once the underlying state clears; buildObservation, buildDayPrompt, and computeNav read the same persisted facts in the new year; duplicate dispatch and reflection retry reuse identical commits, so no double-post of recovery cash, notices, or NAV.
+## Symbols verified against live callers
 
-Run identity: seeds 1, 2, 3; ruleset standard; observability full (with noisy, delayed, missing considered for truncation); livestock detail herd; perturbation baseline; difficulty standard; stance pragmatist; 365 days (730 days for long deadlines and legacy).
+- `src/farmbench/engine/observe.ts#buildObservation`
+- `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`
+- `src/farmbench/engine/observe-alerts.ts#namedDeadlines`
+- `src/farmbench/engine/enabling-tool-integrity.ts#assertRegisteredToolsInstalled`
+- `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict`
+- `src/farmbench/engine/enabling-tool-integrity.ts#installRegisteredToolNames`
+- `src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES`
+- `src/farmbench/tools/tool-codes.ts#isDomainRejectionCode`
+- `src/farmbench/providers/prompt.ts#selectPromptAlerts`
+- `src/farmbench/providers/prompt.ts#truncatePromptToFloor`
+- `src/farmbench/providers/prompt.ts#buildDayPrompt`
+- `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData`
+- `src/farmbench/core/ids.ts#uniqueNoticeId`
+- `src/farmbench/validity/disclosure.ts#promptParityGate`
 
-Unverified items (not claimed): exact truncation-floor constants beyond the committed-artifact description (8 critical alerts, 8 nearest deadlines, 200 tool names, newest-25 notices); rendered prompt bytes on any busy day; provider behavior under noisy, delayed, or missing observability; terminal disclosure state of any 730-day run.
+## Year-boundary and replay assertions
 
-### Caller index (per gate, handler-level)
+- Named deadlines, notice severities, and enabling tools survive day 365 for their documented duration, are deduplicated by uniqueNoticeId, and do not reappear as phantom warnings after the underlying state clears.
+- buildObservation, buildDayPrompt, and computeNav agree on the same persisted facts across the boundary; frost-gate round-trip parity holds in the new year.
 
-- G01: read tools (`observabilityToolEntries`, `w3ReadToolEntries`) -> `invokeTool` -> `buildObservation`; prompt via `buildDayPrompt`/`runProviderDay`.
-- G02: `buildObservationContext`/`buildObservationTail` assemble post-mutation truth; `observationDelta` carries change.
-- G03: severity-ranked `buildDayPrompt` slice; `boundToolResultData` fronts critical previews; `uniqueNoticeId` dedupes.
-- G04: `fieldDecisionProjection`/`herdDecisionProjection` enumerate affected ids; zone-observability fans out per zone.
-- G05: deadlines persist with tools to resolution; truncation floor retains critical items; no phantom reappearance after clearing.
-- G06: `domainObservationAlerts` + `namedDeadlines` + `noticeEnablingTool`; refs validated by `validateRegisteredToolReference`.
-- G07: hinted tool resolves in `providerVisibleTools`, validates via `validateToolArgs`, mutates once, posts once.
-- G08: `DOMAIN_REJECTION_CODES` keeps refusals retryable; sale/disposal gates bind persisted flags either way.
-- G09: `postLedgerEntry` + `stateHash` + `writeSnapshotImpl` + `uniqueNoticeId` + validity release gates reconcile once.
-- G10: `capabilityEnforcementReport`/`capabilityMatrix` and `promptParityGate`/`assertSeedDisclosure` measure disclosure per run.
+## Explicitly unverified this pass
 
-### Seed and ruleset notes
-
-Seeds 1, 2, and 3 vary damage draws and ids while the observation, truncation, and settlement paths stay fixed. Observability `full` covers all rows; `noisy`, `delayed`, and `missing` are considered for the truncation and bypass rows. The `standard` ruleset covers every row. The 730-day horizon is required for deadline-carry and legacy rows.
+- Live provider rendering of any prompt slice (no runtime probe or provider call authorized).
+- Exact reduced-observability slice contents under noisy, delayed, or missing modes (ranking and floor logic read, not executed).
+- capabilityEnforcementReport and validityReleaseReport caller chains (prompt-cited; re-trace deferred this pass).

@@ -10,6 +10,7 @@ Audit whether a farm failure is represented by persisted, stamped, replay-stable
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for carryover and `realism_v1` only where zone/grid seams matter.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Every finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions.
+7. Prior `prompt_results/` audits are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each old finding resolved (with the implementing symbol) or still-open with its current gap.
 
 ## 2. Scope and cross-system coverage matrix
 
@@ -38,6 +39,7 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Public tool contract: `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`, `#providerVisibleTools`, `#exportToolSchemas`, `#findTool`, `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`.
 - Progression and spread: `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`, `src/farmbench/engine/care.ts#careStatus`, `#herdIsNeglected`, `src/farmbench/engine/scheduler/work-orders.ts#WorkOrderState`, `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`.
 - Observation and settlement: `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `#namedDeadlines`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`, `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun`, `#bankruptcyReason`, `src/farmbench/validity/gates.ts#validityReleaseReport`.
+- Hardened gates (verify each caller): `src/farmbench/runner/tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS`, `#callerAttestationIgnoredArgs`, `src/farmbench/engine/care.ts#careTaskClaimedThisTick`, `#careTaskClaimedThisDay`, `src/farmbench/engine/scheduler/carry-over.ts#cancelParityKindForOrder`, `src/farmbench/engine/food-safety.ts#SharedConsumptionOutlet`, `#sharedOutletLotBlock`, `src/farmbench/engine/enabling-tool-integrity.ts#assertRegisteredToolsInstalled`, `#validateRegisteredToolReferenceStrict`, `src/farmbench/engine/finance.ts#customWorkCompletionKey`, `#isCustomWorkSettled`, `src/farmbench/engine/weather.ts#assertFrostHarvestGateParity`.
 
 ## 4. Numbered causal-chain steps
 
@@ -91,7 +93,7 @@ Record worst-case: omit every care/cleanup/repair action, then sell, donate and 
 - Trace `lotConsumptionBlock` and `livestockSaleGate` through spot, elevator, direct, specialty, processing, donation and collateral; a held, withdrawn, condemned or out-of-grade lot must be refused or discounted at every outlet.
 - Attempt to clear damage by relabeling, calling `drain`/`end_phase`, splitting a lot, replacing a herd, transferring ownership, donating, feeding, insuring or pledging. None may restore premium value.
 - Attempt free recovery, duplicate treatment, duplicate drying, duplicate cleaning and duplicate completion posting; each must be idempotent or fail closed.
-- Verify caller-supplied grade, moisture, health, price or safety attestation cannot override persisted authorities.
+- Verify `CALLER_ATTESTATION_ARG_KEYS`/`callerAttestationIgnoredArgs` echo and discard caller-supplied grade, moisture, health, price or safety attestation; persisted authorities win and the ignored-args list is observable.
 
 ## 8. Positive and negative regression scenarios
 
@@ -103,6 +105,8 @@ Record worst-case: omit every care/cleanup/repair action, then sell, donate and 
 | N4 | Pause an order past the auto-cancel threshold | `autoResumeDecision` cancels rather than silently completing or carrying phantom work. |
 | N5 | Split a contaminated lot and roll into a new crop year | Cause, grade, hold and residue truth follow every split; no premium laundering. |
 | N6 | Carry unpaid obligation and damaged field across day 365 | Liability and soil severity persist; no silent reset or duplicate post. |
+| N7 | Supply caller grade/attestation on sale, care or treatment | `callerAttestationIgnoredArgs` echoes ignored keys; persisted grade/hold governs. |
+| N8 | Retry a settled custom-work completion or treatment claim | `customWorkCompletionKey`/`isCustomWorkSettled` and `careTaskClaimedThisTick` enforce exactly-once; no double cash or double heal. |
 | P1 | Perform timely care, drying and cleanup with real costs | Severity stays bounded and value is preserved without minting cash. |
 | P2 | Pay for treatment/drying then retry the action | Recovery applies once, history remains, cash/NAV charge once. |
 | P3 | Run the same chain at seeds 2 and 3 and 730 days | Deterministic persistence; terminal state without harness faults. |

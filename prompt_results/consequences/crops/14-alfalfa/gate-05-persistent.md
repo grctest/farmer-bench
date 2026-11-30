@@ -1,19 +1,20 @@
-# Gate 5 — Persistent (alfalfa)
+# Gate 05 — Persistent
 
-Stand age to the floor, thinned stands, missed-cut history, rotation legacy, bale state and receivables survive tick, phase and crop-year boundaries: the central multi-year test holds.
+Stand age to the floor, thinned stands, missed-cut history and rotation legacy survive their documented year boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Year rollover is a system pass, not an agent order; no public verb resets the perennial stand. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Rollover keeps registered stands, lots and field history; nothing de-registers them. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Rollover handler carries stands, inventory, ledger and field history forward. | `src/farmbench/engine/tick.ts#runTick` |
-| Engine mutation | `alfalfaStandAgeFactor` reads `yearIndex - plantingYear + 1`, so age advances rather than resets; rotation legacy reads multi-season history. | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor`, `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` |
-| Scheduler/Night caller | Nightly writer keeps regrading held bales across the boundary; no reset hook located. | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Persisted state | Stand age, thinning, missed cuts, winterkill legacy, bale state and receivables persist past day 365. | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor` |
-| Observation/alert | Stand-age and legacy alerts recompute across the year index, so they do not go silent at rollover. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Terminate-and-rotate (`terminateIntercrop`; `COVER_TERMINATION_CROP_IDS` includes `alfalfa`) ends the stand for a charge without healing history. | `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Buyer/disposal gate | Sample lots keep their persisted grade into the new year. | `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` |
-| Ledger/NAV settlement | Receivables and stand value carry forward; `forcedLiquidationNav` values leftovers without reset. | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Late seeding into cold fall (plant_crop) — gate focus: multi-year persistence | source-verified — establishment factor prices poor root reserves | `src/farmbench/engine/crop-quality.ts#alfalfaEstablishmentFactor` |
+| Cutting / baling loop | source-verified — forage cutter loop owns cut quality | `src/farmbench/engine/forage.ts` + catalog `forage_cutter` |
+| Stand-age decay | source-verified — 8%/yr decay to 0.65 floor | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor` |
+| Forage quality | source-verified — age/cut/rain degrade persisted grade | `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality` |
+| Wet-bale refusal gate | source-verified — above-22% bales refuse at sale | `src/farmbench/engine/forage.ts#haySiloHeatingRisk` + `#forageLotSaleBlockReason` (`WET_BALING_COMBUSTION_RISK`), shares `storage-logistics.ts#siloHeatingRisk` predicate |
+| Mycotoxin / moisture pricing | source-verified — live callers in sale, logistics and observe paths | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` via `tools/registry/market-channels.ts`, `logistics.ts`, `markets-tool-sell-spot.ts`, `observe-views.ts` |
+| Rotation legacy | source-verified — +2% quality credit to eligible successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Stand value | source-verified — perennial value decays with age | `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents` |
+| Termination path | source-verified — alfalfa in termination set | `src/farmbench/tools/registry-work-orders.ts#COVER_TERMINATION_CROP_IDS` covers `alfalfa`; `intercropping.ts#terminateIntercrop` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
 Verdict: Fully functional
+
 Evidence class: source-verified

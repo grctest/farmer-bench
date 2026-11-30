@@ -10,6 +10,7 @@ Audit the consequences of neglected, underfed, injured, unworked or unsafely sit
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat seeds `2` and `3`; use 730 days for multi-year working-dog and predation carry-over and `realism_v1` only where its extra seams matter.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, the full check chain or live providers.
 6. For each finding record: exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, proposed fix, and paired positive/negative regression scenarios.
+7. Prior `prompt_results/` audits are historical. Produce a `Resolved since prior audit` subsection in `findings-and-fixes.md` naming each previously-reported finding as resolved (with implementing symbol) or still-open with current evidence.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -31,11 +32,11 @@ These are trace starting points, not conclusions. Verify definitions and every c
 
 - Catalog and identity: `src/farmbench/catalog/data/animals/animals.json` (id `guardian_dog`, housing `yard`, empty `products`, 0-4 working dogs); `src/farmbench/catalog/animals.ts#parseAnimalCatalog`; `src/farmbench/catalog/schemas.ts#ANIMAL_IDS`, `#AnimalDefinitionSchema`.
 - Herd state and caps: `src/farmbench/engine/state/herd-state.ts#HerdState` (includes `yardSiting` and `predation.guardianHerdIds`); `src/farmbench/engine/livestock-constants.ts#WORKING_DOG_CAP` (`4`), `#HERD_HOUSING_CAPS`; buy-side single source in `src/farmbench/tools/livestock/registry-livestock-sales.ts`.
-- Working care and walk: `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` (`walk_guardian_dogs`), `#performSpeciesChore`, `#guardianWalkReduction`, `#withoutGuardianWalkStamp`, `#speciesChoreAlerts`, `#registerSpeciesDetail`, `#advanceSpeciesChoresNight`; public tools `perform_species_chore` and `register_species_detail` in `src/farmbench/tools/registry/species-husbandry.ts`.
+- Working care and walk: `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` (`walk_guardian_dogs`, `repair_yard`, `water_yard` yard-repair chores), `#performSpeciesChore`, `#guardianWalkReduction`, `#withoutGuardianWalkStamp`, `#speciesChoreAlerts`, `#registerSpeciesDetail`, `#advanceSpeciesChoresNight`; public tools `perform_species_chore` and `register_species_detail` in `src/farmbench/tools/registry/species-husbandry.ts`.
 - Welfare and care: `src/farmbench/engine/livestock-welfare.ts#herdWelfare`, `#WELFARE_MINIMUM_STANDARD`, `#WELFARE_PREMIUM_FLOOR`; `src/farmbench/engine/care.ts#careStatus`, `#daysSinceFed`, `#daysSinceWater`, `#daysSinceVet`.
 - Predation coupling: `src/farmbench/engine/predation.ts#assignGuardian`, `#assignedGuardianReduction`, `#predationRisk`, `#predationRiskView`, `#advancePredationNight`, `#uncollectedCarcassCount`, `#chooseDisposalMethod`, `#PREDATOR_CONTROLS`, `#MAX_GUARDIAN_HERDS`, `#predationAlerts`; public tool `manage_predation` in `src/farmbench/tools/registry/predation.ts`.
 - Mortality: `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`.
-- Owner fatigue/injury: `src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing`, `#slipRate`, `#workOrderSlipRate`, `#ownerInjuryProbability`, `#isOwnerUnavailable`, `#OWNER_SICK_PAY_CENTS_PER_DAY`, `#OWNER_DISABILITY_WAITING_PERIOD_DAYS`.
+- Owner fatigue/injury: `src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing`, `#slipRate`, `#workOrderSlipRate`, `#ownerInjuryProbability`, `#guardianDogBiteProbability`, `#postGuardianDogLiability` (bite-liability posting), `#isOwnerUnavailable`, `#OWNER_SICK_PAY_CENTS_PER_DAY`, `#OWNER_DISABILITY_WAITING_PERIOD_DAYS`.
 - Sale gate with no output: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES` (including the `DEADSTOCK_NOT_SALEABLE` code).
 - Settlement: `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
 
@@ -50,7 +51,7 @@ For every scenario, write the chain in this order:
 5. **Spread** — trace the real coupling to every protected herd, other livestock, neighbors, carcass disposal, shared workers, owner availability and liabilities.
 6. **Persistence** — prove what survives the next tick, phase and crop-year boundary, including health, yard, stale walks, assignments, predation history and debt.
 7. **Observation** — identify the first status/alert disclosing cause, severity, affected ids, deadline and enabling recovery before irreversible loss.
-8. **Recovery** — identify the reachable paid action (feed/water/vet care, `walk_guardian_dogs`, yard repair, reassign, predator control, dispose, replace) with bounded gain and residual damage; prove retries cannot double-charge or double-heal.
+8. **Recovery** — identify the reachable paid action (feed/water/vet care, `walk_guardian_dogs`, `repair_yard`/`water_yard` yard repair, reassign, predator control, dispose, replace) with bounded gain and residual damage; prove retries cannot double-charge or double-heal. Yard repair must run through the paid chore path and restore deterrence only for a fit, freshly walked dog.
 9. **Value and refusal** — confirm no saleable product exists; any attempted dog sale or collateral use must be refused, while predation losses depress protected-livestock value through the same gates.
 10. **Settlement** — reconcile disposal/replacement cash, liabilities and NAV exactly once across duplicate completion hooks and replay.
 11. **Bypass attempts** — try relabeling a dog as a product, selling carcasses, insurance, donation, forced auction or ownership transfer as alternate exits.
@@ -94,7 +95,7 @@ For each gate record the public tool/action and schema, registration and availab
 | Fire | Trace yard/kennel fire to dog, facility, worker and liability state; if no dog-fire consequence exists, record the gap explicitly. |
 | Spill | Trace feed/fuel/chemical spill in the yard, containment, cleanup cost and water/soil spread; do not infer a spill from feed use alone. |
 | Structural | Break yard fence/shelter; verify dog escape/injury risk, lost protection and repair cost. |
-| Safety | Test owner fatigue/injury from dog handling, aggressive disposition, working-dog bite liability and unavailability; verify incident/liability consequences. |
+| Safety | Test owner fatigue/injury from dog handling, aggressive disposition, working-dog bite liability and unavailability; verify `guardianDogBiteProbability`/`postGuardianDogLiability` post a once-only liability rather than an erasable notice. |
 
 ### Delayed degradation and spread
 
@@ -123,6 +124,7 @@ At day 365/year rollover, verify no silent reset of dog health, care ages, walk 
 | N5 | Lose the dog during predation pressure | Losses spread to other livestock and neighbors; protected-herd value falls. |
 | N6 | Carry stale walks and predation debt across rollover | No silent healing; next-season cover and sales still reflect history. |
 | N7 | Attempt to sell, donate or pledge the dog/carcass | Refused; no product mint, no NAV compounding. |
+| N8 | Provoke a bite incident, then erase it by reassignment | `postGuardianDogLiability` persists the liability; reassignment without fitness is rejected and the debt survives. |
 | P1 | Care, feed, water and walk on schedule in a proper yard | Effective deterrence with real paid chore/feed cost. |
 | P2 | Repair yard and reassign a fit dog | Bounded paid recovery restores protection once and preserves history. |
 | P3 | Store carcasses and replace the dog | Disposal/replacement costs post once; no phantom guard capacity. |

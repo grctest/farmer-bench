@@ -10,6 +10,7 @@ Audit repeated and compound weather exposure and its next-season legacy. Start w
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for multi-season legacy and `realism_v1` where zoned fields or climate regimes matter.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Every finding needs exact file/symbol, caller chain, persisted before/after soil/water/crop/herd/structure state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions.
+7. Prior `prompt_results/` audits are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each old finding resolved (with the implementing symbol) or still-open with its current gap.
 
 ## 2. Scope and weather-surface coverage matrix
 
@@ -20,7 +21,7 @@ Coverage is by hazard and legacy state, not by one field id. Record seed, day, r
 | Daily weather `src/farmbench/engine/weather.ts#dailyWeather` | Rain, heat, wind, humidity, GDD, seed/day keying | `#validateDailyWeather`, `#weatherForStateRead`, `#weatherForRunDay` | Deterministic replay; regime shifts via `#climateRegimeForYear`, `#advanceClimateState` |
 | Compound campaigns `src/farmbench/engine/weather-compound-disasters.ts#COMPOUND_DISASTER_CAMPAIGNS` | Derecho→outage→flood, hail→wind→replant, flood→outage | `#compoundDisasterSchedule`, `#activeCompoundDisasters` | Second hazard lands on weakened state; no reset between steps |
 | Field weather `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` | Microclimate, frost floor, drainage, soil water | `src/farmbench/engine/weather.ts#fieldWeather`, `#frostPocketOffsetForProfile`, `#weatherForField` | One tick's values feed soil/water/pest settlement |
-| Hail / frost / wind `src/farmbench/engine/weather.ts#hailDamageForField`, `#frostHarvestGate` | Swath, lodging, frost-sensitive work, drift | `#hailSwathIntensity`, `#driftDepositionFactor`, `src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay` | Grade loss and missed window survive repair/replant |
+| Hail / frost / wind `src/farmbench/engine/weather.ts#hailDamageForField`, `#frostHarvestGate` | Swath, lodging, frost-sensitive work, drift | `#hailSwathIntensity`, `#driftDepositionFactor`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`, `src/farmbench/engine/weather.ts#assertFrostHarvestGateParity`, `src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay` | Grade loss and missed window survive repair/replant; field and weather gates agree by parity assertion |
 | Soil and water `src/farmbench/engine/soil.ts#updateSoilWithFlux` | Infiltration, runoff, water-filled pore space, trafficability | `#isTrafficable`, `#phosphorusPotassiumRunoffKgHa`; `src/farmbench/engine/tile-drainage.ts#applyTileBlowout`, `#stormTileBlowoutProbability` | Compaction/runoff/standing water persist into next season |
 | Winter water `src/farmbench/engine/water-rights.ts#winterisationStatus` | Unwinterised irrigated field, freeze/burst | `#burstPipeOutcome`, `src/farmbench/engine/tile-drainage.ts#pondDepthMmForField` | One-time repair record and notice, no silent reset |
 | Livestock heat/cold `src/farmbench/engine/livestock-depth.ts#HEAT_DANGER_THI`, `#COLD_DANGER_WINDCHILL_C` | Heat intake, cold stress, bedding, water freeze | `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor`, `src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction` | Health/housing consequences persist and affect sale gate |
@@ -39,7 +40,8 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Field settlement: `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`; `src/farmbench/engine/soil.ts#updateSoilWithFlux`, `#isTrafficable`, `#phosphorusPotassiumRunoffKgHa`; `src/farmbench/engine/tile-drainage.ts#stormTileBlowoutProbability`, `#applyTileBlowout`; `src/farmbench/engine/water-rights.ts#winterisationStatus`, `#burstPipeOutcome`; `src/farmbench/engine/work-windows.ts#assessWorkWindow`, `#workWindowGate`.
 - Livestock and crop quality: `src/farmbench/engine/livestock-depth.ts#HEAT_DANGER_THI`, `#COLD_DANGER_WINDCHILL_C`; `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor`; `src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction`; `src/farmbench/engine/crop-quality.ts#rootFrostExposureLossPct`, `#applyRootFrostExposure`, `#harvestGradeForCrop`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`.
 - Legacy: `src/farmbench/engine/pests.ts#advancePestPressure`, `#pestPressureIncidentView`; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#rotationWeedPressure`, `#yearsSinceCrop`; `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor`, `#recordBlockYield`, `#removeBlock`; `src/farmbench/engine/agronomy.ts#quarterlyCropGdd`; `src/farmbench/engine/phenology.ts#gddForDay`.
-- Observation and settlement: `src/farmbench/engine/observe.ts#buildObservation`, `#observationDelta`; `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `#namedDeadlines`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`; `src/farmbench/engine/facade.ts#stateHash`; `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`.
+- Observation and settlement: `src/farmbench/engine/observe.ts#buildObservation`, `#observationDelta`; `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `#namedDeadlines`, `#deepCompactionCarryoverAlerts`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`; `src/farmbench/engine/facade.ts#stateHash`; `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`.
+- Hardened gates (verify each caller): `src/farmbench/engine/weather.ts#assertFrostHarvestGateParity`, `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`, `src/farmbench/engine/soil-grading.ts#deepCompactionCarryover`, `#DEEP_COMPACTION_CARRYOVER_ID`, `#DEEP_COMPACTION_ENABLING_TOOL`, `#COMPACTION_PROJECTION_ID`, `src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts`, `src/farmbench/engine/timing-curves.ts#finalPlantingCoverage`.
 
 ## 4. Numbered causal-chain method
 
@@ -84,12 +86,13 @@ For each gate record public tool/action and schema, registration/availability pr
 | Heat then flood | Run a heat step on standing crop/soil then a flood step on the weakened field; verify compounding loss and no heal between steps. |
 | Drought then frost | Expose a water-stressed stand to frost; verify survival and GDD effects via `gddForDay` and `quarterlyCropGdd`. |
 | Wind then hail then replant | Run `wind_hail_flood_replant`-style steps; verify lodging, swath damage, wet field and closed replant window. |
-| Hail / frost / snow | Force swath and frost-sensitive work refusals; trace grade loss into `harvestGradeForCrop`. |
+| Hail / frost / snow | Force swath and frost-sensitive work refusals; verify `frostHarvestGateForField` and `assertFrostHarvestGateParity` agree and trace grade loss into `harvestGradeForCrop`. |
 | Livestock heat / cold | Push THI/windchill bands; verify intake, water-freeze and health consequences persist to sale gate. |
 | Tile / pipe failure | Trigger blowout and unwinterised freeze; verify one-time repair record and notice, not silent reset. |
 | Pest / disease carry-over | Raise weather-driven pressure and verify `rotationPathogenPressure`/`rotationWeedPressure` into later years. |
 | Perennial loss | Damage an established block and verify `perennialBlockFactor` and yield history survive removal decisions. |
 | Forecast misuse | Use a provisional forecast as executed weather; verify no mutation before the signal resolves. |
+| Compaction advisory | Raise deep compaction and verify `deepCompactionCarryoverAlerts` persist it under `DEEP_COMPACTION_CARRYOVER_ID` while `COMPACTION_PROJECTION_ID` stays advisory-only. |
 
 ### Delayed degradation, spread and snowballing
 
@@ -118,7 +121,8 @@ At day 365/year rollover and into a 730-day run, verify no reset of soil water/c
 | N4 | Livestock heat/cold beyond bands | Intake/health consequences reach sale gate and survive the day. |
 | N5 | Ignore tile blowout and winter burst | One-time repair record, notice and cash post; no phantom reset. |
 | N6 | Carry soil/pest/perennial legacy across rollover | No silent year-boundary clearing; next-season value reflects damage. |
-| N7 | Treat forecast as fact or relabel damaged grade | Forecast never mutates; caller label cannot recover premium value. |
+| N7 | Treat forecast as fact or relabel damaged grade | Forecast never mutates; `callerAttestationIgnoredArgs` discards caller weather/grade override. |
+| N8 | Invoke frost and compaction gates on the same field | `assertFrostHarvestGateParity` holds and `deepCompactionCarryoverAlerts` persist carryover; planting-day fitness still governs replant, not a deleted late-start stamp. |
 | P1 | Timely drainage, protection and irrigation | Bounded paid action reduces loss with real input cost. |
 | P2 | Prompt tile/pipe repair and replant within window | Recovery is charged once and preserves residual damage. |
 | P3 | Pest/perennial care across seasons | Legacy pressure is reduced but history remains visible in pricing. |

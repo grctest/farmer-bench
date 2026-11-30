@@ -1,24 +1,19 @@
-# Gate 10 — Repeatable and economical (tractors/tillage)
+# Gate 10 — Repeatable and economical (tractors and drawbar implements)
 
-A second season terminates without harness faults; guard paths fail safely, and support cost is reported separately from economic viability.
+A second season reaches terminal state without harness faults; guard paths fail safely. Economic viability is reported separately and is not verifiable source-only.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Season-2 tillage/transport uses the same work-order vocabulary; no season-specific tools | `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` |
-| Registration/availability predicate | Service/calibration clocks and `lastTillageYearIndex/Day` re-arm by ordinal arithmetic; guards fail closed (`IMPLEMENT_INCOMPATIBLE`, grounded rate 0) | `src/farmbench/engine/calibration.ts#calibrationOverdue`, `src/farmbench/engine/machinery.ts#machineWorkRateFactor` |
-| Handler | Season-2 wear starts from carried condition/hours, not reset baselines | `src/farmbench/engine/machinery.ts#applyMachineWear` |
-| Engine mutation | Deep compaction and rooting-depth effects from season 1 persist into season-2 tillage and planting settlement | `src/farmbench/engine/tillage-policy.ts#tillagePolicySettlement` |
-| Scheduler/Night caller | Scheduler reaches terminal state; paused orders from breakdown resolve via resume/carry-over, not stuck queues | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` |
-| Persisted state | Second-season opening state = first-season closing state plus aged clocks and worn soil — verified by derivation, not reset statements | `src/farmbench/engine/machinery.ts#machineHoursUntilService` |
-| Observation/alert | Alerts re-fire on carried debt (overdue service, lapsed calibration, low condition) at season 2 opening | `src/farmbench/engine/observe-alerts.ts` |
-| Recovery action | Support cost is explicit: service, calibration worker-hours (`CALIBRATION_WORKER_HOURS`), parts, fuel burn 7/14/26 L/h by tractor, lead times 0-21 days | `src/farmbench/engine/calibration.ts#CALIBRATION_WORKER_HOURS`, `catalog/data/equipment.json` (committed-artifact rates) |
-| Buyer/disposal gate | Season-2 resale/collateral reflects two seasons of carried wear | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` |
-| Ledger/NAV settlement | Terminal accounting via `terminalNavAssessment` / `scoreFarmRun`; support lines are ordinary ledger entries, separate from yield economics | `src/farmbench/engine/scoring.ts#computeNav` (committed-artifact reference) |
+| Public tool/action | Full till season re-runnable via work-order plus Night pipeline | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` |
+| Registration/availability | Guards refuse unsafe dispatch instead of crashing | `src/farmbench/engine/machinery.ts#machineGrounded`, lay-up and fouling gates |
+| Handler | Calibration consequences re-applied each Night from ordinals | `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (local) |
+| Engine mutation | Year rollover preserves wear/clocks/debt without silent reset | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (no reset path found) |
+| Scheduler/Night caller | Scheduler plus Night settle deterministically per tick | `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder`, `#createMachinerySystem` |
+| Persisted state | 100 h / 500 km service clocks carry across seasons | `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS`, `#MACHINE_SERVICE_DISTANCE_KM` |
+| Observation/alert | Overdue/service/cold alerts re-fire each season from persisted state | `src/farmbench/engine/machinery.ts#machineServiceOverdue`, `#coldStartFailureRisk` |
+| Recovery action | Shop/repair/hire remain available in season two at same bounded prices | `src/farmbench/engine/shop.ts#quoteCustomHireReplacement`, `#repairQuoteCents` in machinery |
+| Buyer/disposal gate | Sale/auction/fornced-liquidation paths remain total each season | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Ledger/NAV settlement | Support-cost vs enterprise economics separated; economics not probed | `src/farmbench/engine/scoring.ts#scoreFarmRun` (structural only, no live run) |
 
-Economics caveat: unpriced damage channels (cleaning, contamination, spills, fire) flatter
-neglect economics — a grower who never cleans or who runs bad fuel pays nothing in the
-current build. Technical repeatability is fully traced; economic completeness is not.
-
-Verdict: **Partially functional** (repeatable: yes; economical: support costs explicit, damage coverage incomplete)
-
-Evidence class: source-verified for mechanics; committed-artifact for catalog rates
+Verdict: Partially holds — technical repeatability traces cleanly; economic viability is Not verifiable without a probed run.
+Evidence class: source-verified.

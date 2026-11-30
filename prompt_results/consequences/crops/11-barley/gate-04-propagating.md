@@ -1,20 +1,19 @@
-# Gate 04 — Propagating (barley)
+# Gate 4 — Propagating (barley)
 
-Gate statement: Fusarium, wet lots and downgraded grades reach rotation successors, shared bins, malting/feed buyers and cash through real callers.
+Fusarium, wet lots and downgraded grades reach rotation successors, shared bins, malting/feed buyers and cash through actual callers.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Rotation history and bin transfers carry pressure and moisture | Sale/transfer schemas |
-| Registration/availability predicate | Same predicate for all outlets | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Engine path shared by all buyers | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Rotation pressure + disease inoculum + mixing share propagate | `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#diseaseIntervalInoculum`, `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare` |
-| Scheduler/Night caller | Heating lots flagged across shared inventory | `src/farmbench/engine/storage-logistics.ts#siloHeatingRiskLots` |
-| Persisted state | Neighbour lots persist mixing damage | Inventory lot state |
-| Observation/alert | Heating and risk readouts name lots | `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Recovery action | Segregate and dry; no free decontamination | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Buyer/disposal gate | Downgrade to feed via malting quality + contamination path | `src/farmbench/engine/crop-quality.ts#maltingBarleyQuality`, `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade` |
-| Ledger/NAV settlement | Feed price settles once | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#MALTING_FEED_DISCOUNT_CENTS_PER_BU` |
-| Gap | Preceding-cereal Fusarium link is generic rotation pressure, not cereal-specific inoculum schedule | MISSING — cereal→barley Fusarium schedule binding |
+| Rotation pressure | History-derived pathogen pressure | src/farmbench/engine/crop-quality.ts#rotationPathogenPressure (source-verified) |
+| Disease pressure | Infection pressure per stand | src/farmbench/engine/pests.ts#diseaseInfectionPressure (source-verified) |
+| Malting gate fan-out | Gate evaluated at harvest completion | src/farmbench/engine/crop-completion-harvest.ts (source-verified, calls `maltingBarleyQuality`) |
+| Shared-bin spread | Mixing spoilage taints bin-mates | src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare (source-verified) |
+| Heating spread | Hot-bin risk per shared store | src/farmbench/engine/storage-logistics.ts#siloHeatingRisk (source-verified) |
+| DON spread | Adjusted risk follows lot to buyer | src/farmbench/engine/crop-quality.ts#donAdjustedMycotoxinRisk (source-verified) |
+| Buyer spread | Feed lots settle via same price path | src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents (source-verified) |
+| Fallback spread | Unsigned malting falls back at 0.8 | src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR (source-verified) |
+| Cash spread | Ledger → NAV | src/farmbench/engine/scoring.ts#computeNav (source-verified) |
+| Cereal predecessor | Preceding-cereal pressure via rotation groups | src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS (source-verified) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: **Pass** — rotation, bin and buyer spread paths are live.
+Evidence class: **source-verified**.

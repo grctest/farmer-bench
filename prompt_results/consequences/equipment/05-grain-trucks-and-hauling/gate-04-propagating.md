@@ -1,20 +1,21 @@
-# Gate 04 — propagating
+# Gate 4 — Propagating
 
-Propagating — consequences reach affected neighbors, cohorts, fields, shared facilities, workers, equipment, buyers and liabilities through the real coupling path.
+Consequences propagate through real coupling to source storage, combine, the other truck, elevator/buyer, lots, workers, roads and shared slots.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Haul coupling across combine/bin, second truck, elevator/buyer, roads/entrances | haul + unload_grain chain |
-| Registration/availability predicate | Truck-slot capacity: either truck down removes a real shared slot | capacity slot model (`capacityResourcesForState`) |
-| Handler | One truck failure pauses orders and rebinds to second truck/contractor | pause + rebind handler |
-| Engine mutation | Source-lot consumption, received-lot creation, storage fill, road/entrance wear | `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`; `#storedQuantityInStructure` |
-| Scheduler/Night caller | Scheduler slot loss starves combine/bin/elevator capacity explicitly | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` |
-| Persisted state | Source + received lot ids, elevator tickets, road/entrance state, shared slots | multi-entity state |
-| Observation/alert | Slot-loss, entrance-failure and elevator-receipt observations | propagation alerts |
-| Recovery action | Alternate truck/custom haul, rebook, dry/dispose | `src/farmbench/engine/finance.ts#recordCustomWorkSale` |
-| Buyer/disposal gate | Contamination follows `L-<order.id>-ELEV` provenance into every buyer settlement | provenance gate |
-| Ledger/NAV settlement | Each spread posting once (haul fee, custom-haul revenue, dockage) | once-only spread postings |
+| Public action/schema | haul/booking/maintenance tools registered; schemas validated | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` / haul order state |
+| Availability predicate | Serviceable truck + CDL/qualification gate before bind | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` / truck slot state |
+| Handler | Work-order handler routes haul/transport/binding | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` / order state |
+| Engine mutation | Load gate, distance basis, settlement effects | `src/farmbench/engine/crop-haul.ts#haulLoadGate` + `#recordedHaulDistanceKmBasis` / persisted order+lot |
+| Scheduler/Night caller | Capacity + fleet Night pass charge road km, fuel, wear, fire/spill | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` + `#roadHaulBurnL` / fleet state |
+| Persisted state | Truck condition/fuel, order, `L-<order.id>-ELEV` lot, elevator receipt | `src/farmbench/engine/elevator.ts#truckLoadsForBushels` / inventory lots |
+| Observation/alert | Payload/axle/CDL, breakdown, delivery, lot-quality notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Split load, repair, refuel, clean, rebook, second truck/hire | `src/farmbench/engine/machinery.ts#repairMachine` + `src/farmbench/engine/shop.ts#openRepairJob` / shop state |
+| Buyer/disposal gate | Elevator receipt + grade/quality gate; resale/collateral quote | `src/farmbench/engine/elevator.ts#assertLotSaleable` + `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` / sale state |
+| Ledger/NAV settlement | Fee, fuel, labor, receivables, NAV post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

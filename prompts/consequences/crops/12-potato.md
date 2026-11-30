@@ -10,6 +10,7 @@ Audit what happens after potatoes are planted outside their window, are left unh
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat seeds `2` and `3`; use a 730-day horizon for rotation/pathogen and year-boundary claims and `realism_v1` for zone/weather seams.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions.
+7. Prior `prompt_results/` are historical only; `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each old finding resolved (with implementing symbol) or still-open.
 
 ## 2. Scope and per-entity coverage matrix
 
@@ -30,8 +31,8 @@ Decide explicitly for every row: immediate damage, delayed degradation, propagat
 These are trace starting points, not conclusions. Verify definitions and every caller in current source.
 
 - Catalog and identity: `src/farmbench/catalog/data/crops/potato.json`; `src/farmbench/catalog/data/equipment.json`; `src/farmbench/catalog/crops.ts#findCropDefinition`, `#SPECIALTY_CROP_IDS`; `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`; `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`, `#contaminationDowngrade`.
-- Timing and stand: `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#soilTemperatureGate`, `#calibratedPlantingYieldFactor`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`, `#CRUSTING_EMERGENCE`, `#crustingEmergenceLossFraction`, `#replantTriggered`, `#replantEconomics`, `#CONTRACT_GATED_CROPS`, `#contractSettlementMode`, `#CONTRACT_FALLBACK_FACTOR`; `src/farmbench/engine/phenology.ts#createCropStand`, `#stageForStandGdd`, `#advanceStandDayWithClimate`.
-- Blight, cure and grade: `src/farmbench/engine/crop-quality.ts#potatoBlightPressure`, `#potatoCureOutcome`, `#rotationPathogenPressure`, `#advanceStoredCropQuality`, `#harvestQualityOverlay`; `src/farmbench/engine/pests.ts#diseaseInfectionPressure`; `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#waterStressFactor`; `src/farmbench/engine/machinery.ts#headerCoversCrop`, `#checkMachineConfigure`.
+- Timing and stand: `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#soilTemperatureGate`, `#calibratedPlantingYieldFactor`, `#CALIBRATED_PLANTING_WINDOWS`, `#calibratedPlantingCropForCrop`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`, `#CRUSTING_EMERGENCE`, `#crustingEmergenceLossFraction`, `#replantTriggered`, `#replantEconomics`, `#CONTRACT_GATED_CROPS`, `#contractSettlementMode`, `#CONTRACT_FALLBACK_FACTOR`; `src/farmbench/engine/phenology.ts#createCropStand`, `#stageForStandGdd`, `#advanceStandDayWithClimate`.
+- Blight, cure and grade: `src/farmbench/engine/crop-quality.ts#potatoBlightPressure`, `#solanaceousSuccessorPressure`, `#potatoCureOutcome`, `#rootHoldingDays`, `#germinationDecayPctPer30Days`, `#rotationPathogenPressure`, `#advanceStoredCropQuality`, `#harvestQualityOverlay`; `src/farmbench/engine/pests.ts#diseaseInfectionPressure`; `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#waterStressFactor`; `src/farmbench/engine/machinery.ts#headerCoversCrop`, `#checkMachineConfigure`.
 - Harvest, storage and sale: `src/farmbench/engine/harvest.ts#harvestToInventory`, `#drydownMoisture`, `#moistureDiscountCents`; `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`; `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare`, `#siloHeatingRisk`; `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS`, `#settledLotPriceCents`; `src/farmbench/engine/elevator.ts#buildSettlementTicket`; `src/farmbench/engine/food-safety.ts#traceabilityComplete`.
 - Dispatch and settlement: `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
@@ -84,7 +85,7 @@ For each gate record public tool/action and schema, registration/availability pr
 
 ### Delayed degradation and spread
 
-Prove or refute: late planting leaves tubers bulking when blight or frost arrives; skipped harvest leaves a consequential stand into the next year; a missed blight window raises field and lot pressure; rough handling drives US No.1 toward No.2/sample; poor cure and warm cellar decay storability into lower cash; the next-season plow is required rather than optional. Where the 7–14 day holding life or 4–10 °C storage band has no live consumer, record that as a gap.
+Prove or refute: late planting leaves tubers bulking when blight or frost arrives; skipped harvest leaves a consequential stand with a horizon marker into the next year; a missed blight window raises field and lot pressure via `solanaceousSuccessorPressure`; rough handling drives US No.1 toward No.2/sample; poor cure and warm cellar decay storability via `rootHoldingDays` and `germinationDecayPctPer30Days` into lower cash; the next-season plow is required rather than optional.
 
 ### Year-boundary checks
 
@@ -106,7 +107,7 @@ At day 365/year rollover, verify no silent reset of failed stand, rotation press
 | N2 | Simply omit harvest of a mature potato crop | Blight/frost/rot and field state persist into the next year; no free disappearance. |
 | N3 | Use a generic digger and bruise tubers | Scope/grade consequences reach persisted storability and every outlet. |
 | N4 | Skip cure or hold a lot warm/wet | `potatoCureOutcome` and per-30-day storability decay reach `settledLotPriceCents`. |
-| N5 | Follow solanaceous crop and skip blight sprays | Blight pressure propagates into field, lot and refusal at every buyer. |
+| N5 | Follow solanaceous crop and skip blight sprays | `solanaceousSuccessorPressure` and `potatoBlightPressure` propagate into field, lot and refusal at every buyer. |
 | N6 | Carry rotation pressure and a sample lot across year rollover | No silent healing; next-season plow and field consequence remain. |
 | N7 | Re-cure/sort then resell | Bounded paid recovery changes outcome once without restoring free full value. |
 | P1 | Plant on time with the scoped planter and timely blight sprays | Better stand/grade with real seed, spray and machine cost. |

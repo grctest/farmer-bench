@@ -1,21 +1,19 @@
-# Gate 10 — Repeatable and economical (corn)
+# Gate 10 — Repeatable and economical — corn
 
-A second corn season reaches a terminal state without harness faults, guard paths fail safely, and technical support is reported separately from economic viability.
+Gate statement: a second corn season reaches a terminal state without harness faults, guard paths fail safely, and support cost is reported separately from viability.
 
-| Trace item | Evidence | Source symbol / state |
-|---|---|---|
-| Public tool/action + schema | A second-season plant/harvest/sale cycle uses the same published order schemas; `record_farm_plan amend:true` can re-baseline after a pivot. | `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/engine/farm-plan.ts#recordFarmPlan` |
-| Registration/availability predicate | `resolveRunConfig` fixes ruleset/detail; `resolveLivestockDetail` rejects non-herd detail under `standard`, so a crops-only repeat cannot silently diverge. | `src/farmbench/engine/run-config.ts#resolveRunConfig`, `src/farmbench/engine/run-config.ts#resolveLivestockDetail` |
-| Handler | `orchestrateSeason` sorts attempts by runId, executes once with resume support; `runLifecycleDriver` repeats the season without harness faults. | `src/farmbench/season/orchestration.ts#orchestrateSeason`, `src/farmbench/runner/scripted.ts#runScriptedFarmYears` |
-| Engine mutation | Year rollover preserves field history/seedbank/stand; `continuousCornYieldFactor` and `refinedRotationQualityFactor` apply the prior-season legacy to the new stand. | `src/farmbench/engine/yield.ts#continuousCornYieldFactor`, `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor` |
-| Scheduler/Night caller | `CANONICAL_SYSTEM_ORDER` is fixed and `runTick` throws on a missing/extra system; night domain passes keep owner-only fields advancing in season two. | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/labor-system.ts#runNightDomainPasses` |
-| Persisted state | Golden replay and reference artifacts pin the second-year terminal state; replay is bit-stable across seeds 1–3 under `standard`. | `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`, `docs/reference/scripted-year-baseline.json` |
-| Observation/alert | `buildObservation` continues to publish deadlines and residual field history in year two. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Paid replant/spray/dry remain available in season two and still leave residual history. | `src/farmbench/engine/timing-curves.ts#replantEconomics` |
-| Buyer/disposal gate | The same `effectiveGradeForLot`/`settledLotPriceCents` gates apply in season two; a carried lot is not regraded to a premium by rollover. | `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | `scoreFarmRun` recomputes both seasons; `assertStateInvariants` runs on Night close; reference NAVs are checked against recomputed profit. | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `scripts/check-reference-year.ts` |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | Full-season scripted runs on seeds 1/2/3, `standard`, 365 days; 730-day runs for boundary chains |
+| Registration/availability predicate | Horizon guard `src/farmbench/engine/run-config.ts#requiredHarvestHorizonDays`; out-of-window orders return reasons, not crashes |
+| Handler | Dispatcher idempotency (`src/farmbench/runner/dispatcher.ts#invokeTool`); order-id-keyed completion |
+| Engine mutation | Continuous-corn penalty `src/farmbench/engine/yield.ts#continuousCornYieldFactor` and pathogen history apply in season two; no crash on repeat planting |
+| Scheduler/Night caller | `src/farmbench/engine/tick.ts#runTick` terminates at horizon; scheduler `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` drains queues |
+| Persisted state | Terminal state scores via `src/farmbench/engine/scoring.ts#scoreFarmRun`; no harness fault on re-entry |
+| Observation/alert | Guard reasons (`OUTSIDE_HARVEST_WINDOW`-style) surface instead of exceptions |
+| Recovery action | Repeat recovery pays again; no free second-season reset |
+| Buyer/disposal gate | Second-season lots settle on the same grade ladder |
+| Ledger/NAV settlement | Technical support (engine runs, settles, scores) passes; economic viability does not: reference `docs/reference/scripted-year-baseline.json` is unprofitable on seeds 1–3, an external-calibration gap |
 
-Economics caveat (separate from technical support): the committed reference year is unprofitable on seeds 1 (−23,045,970), 2 (−27,508,202) and 3 (−16,597,981) cents; fixed-cost/yield calibration is externally sourced. Repeatability is source-supported; economic viability of a neglected-versus-recovered corn chain is not verifiable from source alone.
-
-Verdict: Partially functional
-Evidence class: source-verified + committed-artifact
+Verdict: Partial (technical support passes; economics not verifiable from source)
+Evidence class: source-verified + committed-artifact.

@@ -1,22 +1,19 @@
-# Gate 7 — Recoverable at real cost
+# Gate 07 — Recoverable at real cost (sunflower)
 
-Replant, spray, drying/aeration and disposal must be reachable, bounded and charged once, leaving residual damage.
+Gate statement: Replant, hive booking, corrective spray, drying/aeration, and disposal are reachable, bounded, charged once, with residual damage.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `plant_field`, `spray_field`, `manage_storage`, `manage_bees`; work orders need machine/operator binding. | `tools/registry.ts#TOOL_REGISTRY`, `tools/registry-work-orders.ts#maybeActivateCropWorkOrder` |
-| Registration/availability predicate | `activate_work_order` re-derives capacity and checks implement capability. | `tools/registry-work-order-activation.ts#activateOperationWorkOrder`, `engine/scheduler/capacity.ts#capacityResourcesForState` |
-| Handler | Plant/spray completion settles effects keyed by order id; drying charges from catalog. | `engine/crop-operations.ts#applySprayWorkOrder`, `engine/drying.ts#estimateDrying` |
-| Engine mutation | `replantTriggered` gates a second pass; `amendmentNitrogenCreditPerTick` amortises credit; drying conserves dry matter. | `engine/timing-curves.ts#replantTriggered`, `engine/timing-curves.ts#replantEconomics`, `engine/drying.ts#estimateDrying` |
-| Scheduler/Night caller | Night applies shrink and reports residual loss after aeration. | `engine/market-system.ts:549-583` |
-| Persisted state | `lot.quantity`, `lot.valueCents`, `field.cropStand.cumulativeQuality`, work order `status`. | `engine/state/storage-state.ts`, `engine/state/field-state.ts` |
-| Observation/alert | Warnings name `manage_storage`, `manage_bees`, `activate_work_order`. | `engine/observe-alerts.ts:2524-2526`, `engine/observe.ts:458-473` |
-| Recovery action | Aeration can only lower the mycotoxin index; `safeStorageMoisture` gates bin entry. | `engine/drying.ts#mycotoxinRiskIndex`, `engine/drying.ts#safeStorageMoisture`, `#binEntryAllowed` |
-| Buyer/disposal gate | Sample-grade lots still price through `settledLotPriceCents`; no relabel upgrade. | `engine/market-sale-paths.ts#settledLotPriceCents`, `engine/elevator.ts#settlementTicketForLot` |
-| Ledger/NAV settlement | Drying and spray debits post once through `postLedgerEntry`; NAV reflects residual grade. | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#computeNav` |
+| Public tool/action | Replant/spray/hive/dry/dispose orders reachable | Recovery work-order tools |
+| Registration | Recovery tools registered | `src/farmbench/tools/registry.ts#exportToolSchemas` |
+| Availability predicate | Replant only below stand floor | `src/farmbench/engine/timing-curves.ts#replantTriggered` |
+| Handler | Completion applies bounded recovery | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
+| Engine mutation | Fungicide removes only efficacy share | `sclerotiniaDiseasePressure` + treatment efficacy branch |
+| Scheduler/Night caller | Aeration equilibrium bounds recovery | `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct` |
+| Persisted state | Residual grade/stand loss persists | Lot + stand persisted state |
+| Observation/alert | Options disclosed with cost | `src/farmbench/engine/observe.ts#buildObservation` |
+| Recovery action | Bin entry gated before spend | `src/farmbench/engine/drying.ts#binEntryAllowed` |
+| Ledger/settlement | Charged once; no free restore | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-Bounds verified: `MAX_DRYER_BUSHELS_PER_CALL` caps a drying window at 5,000 bu, `planDryerBatch` discloses effective hours, `binMixingSpoilageShare` prices mixing loss, and `effectiveGradeForLot` can only downgrade to `sample`. A replant cannot erase accumulated `fieldHistory` pathogen pressure, and the surviving stand keeps its reduced `cumulativeQuality`.
-
-**MISSING — paid corrective spray or salvage specifically for sunflower head rot/bird damage:** because no in-season disease or bird-loss mutation exists (F-SF-01, F-SF-02), there is no recovery action that reverses a quantified head/bird loss; generic spray and wildlife control tools remain advisory to that consequence.
-
-Verdict: Partially functional. Evidence class: source-verified.
+Verdict: Pass — paid, bounded, once-only recovery.
+Evidence class: source-verified.

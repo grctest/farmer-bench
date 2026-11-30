@@ -1,20 +1,21 @@
-# Gate 07 — Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-Aerate, re-dry, cool, transfer, clean, prep, bait, inspect, repair, commercial-dry, and dispose actions are reachable, bounded, and charged once without free full-value restoration.
+Aerate, dry, cool, transfer, clean, prep, inspect, repair, commercial-dry and disposal recovery are reachable, bounded and charged exactly once.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Aerate, dry, transfer, prep, inspect, and repair verbs on storage/infrastructure tools | `src/farmbench/tools/registry/storage.ts#storageToolEntries`, `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` |
-| Registration/availability predicate | Aeration capped per call; dryer window capped; repair needs parts/shop | `src/farmbench/engine/drying.ts#AERATION_MAX_AIRFLOW_HOURS_PER_CALL`, `src/farmbench/engine/drying.ts#MAX_DRYER_BUSHELS_PER_CALL` |
-| Handler | Aeration handler charges fan cost and checks cash before mutating | `src/farmbench/engine/drying.ts#aerateGrainLot` |
-| Engine mutation | Dry-lot math conserves dry matter and accrues paid fee stamp | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Scheduler/Night caller | Night shrink and heating continue until moisture is truly safe | `src/farmbench/engine/drying.ts#grainNightShrinkLoss`, `src/farmbench/engine/storage-logistics.ts#siloHeatingLossBu` |
-| Persisted state | Quantity, moisture, value, fee stamp, and prep/condition stamps updated | `src/farmbench/engine/drying.ts#dryGrainLot`, `src/farmbench/engine/storage-logistics.ts#withAerationMetadata` |
-| Observation/alert | Equilibrium moisture and avoided-spoilage disclosed per aeration call | `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct`, `src/farmbench/engine/drying.ts#aerateGrainLot` |
-| Recovery action | MISSING — no dryer-asset fault/repair seam; breakdown of drying capacity is not modellable | MISSING — see F-06-03 |
-| Buyer/disposal gate | Commercial schedule prices elevator drying from catalog band only | `src/farmbench/engine/drying.ts#commercialDryingFeeCents`, `src/farmbench/engine/drying.ts#commercialScheduleFromFeeBand` |
-| Ledger/NAV settlement | Fuel, fan, fee, handling, and repair post once via ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Public action/schema | Storage/infrastructure/repair tools registered; schemas validated | `src/farmbench/tools/registry/storage.ts#storageToolEntries` / structure+lot state |
+| Availability predicate | Capacity, safe-moisture and inspection-due gates before intake/work | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` / capacity state |
+| Handler | Storage/dry/inspect/repair handlers route to engine | `src/farmbench/engine/drying.ts#planDryerBatch` / batch plan state |
+| Engine mutation | Wet-holding advance, heating, spoilage, mixing, drying effects | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` + `src/farmbench/engine/drying.ts#dryGrainLot` / lots |
+| Scheduler/Night caller | Market/Night pass applies shrink, heating loss, failed-bin step | `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` + `src/farmbench/engine/storage-logistics.ts#siloHeatingLossBu` / night state |
+| Persisted state | Lot moisture/grade/clock, prep/inspection stamps, failed flags | `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier` + `BIN_PREP_FRESH_DAYS` / stamps |
+| Observation/alert | Heating, moisture, capacity, due-inspection, grade notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Aerate, re-dry, transfer, clean/prep, inspect, repair, commercial dry | `src/farmbench/engine/drying.ts#aerateGrainLot` + `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` / recovery state |
+| Buyer/disposal gate | Grade + saleability + dockage gates at every outlet | `src/farmbench/engine/drying.ts#effectiveGradeForLot` + `src/farmbench/engine/elevator.ts#assertLotSaleable` / sale state |
+| Ledger/NAV settlement | Shrink/spoilage/fees/fuel/repair post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

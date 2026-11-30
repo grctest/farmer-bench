@@ -1,20 +1,20 @@
 # Gate 05 — Persistent
 
-Soil, water, pest, rotation, perennial, herd, and repair stamps survive ticks, phases, and crop-year rollover; nothing resets silently at day 365.
+Soil, water, pest, perennial, and repair-record stamps survive ticks, phases, and crop-year boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Day/seed-keyed reads reproduce the same persisted legacy on replay | `src/farmbench/engine/weather.ts#weatherForRunDay`, `src/farmbench/engine/weather.ts#dailyWeather` |
-| Registration/availability predicate | Climate regime sequence is a pure function of seed and year index | `src/farmbench/engine/weather.ts#climateRegimeForYear`, `src/farmbench/engine/calibrated-weather.ts#coherentRegimeSequence` |
-| Handler | Rollover re-reads persisted soil/pest/perennial state instead of reseeding it | `src/farmbench/engine/agronomy.ts` (settle + pest + GDD callers) |
-| Engine mutation | Pest pressure, rotation inoculum, and perennial yield history carry over | `src/farmbench/engine/pests.ts#advancePestPressure`, `src/farmbench/engine/crop-quality.ts#yearsSinceCrop` |
-| Scheduler/Night caller | Phase and year boundaries advance the clock without clearing damage stamps | `src/farmbench/engine/weather.ts#advanceClimateState`, `src/farmbench/engine/phenology.ts#gddForDay` |
-| Persisted state | Compaction, runoff, ponding, tile/pipe repair records, and yield history endure | `src/farmbench/engine/tile-drainage.ts#applyTileBlowout`, `src/farmbench/engine/perennial-blocks.ts#recordBlockYield` |
-| Observation/alert | Perennial and pest alerts read the same carried history the settlement uses | `src/farmbench/engine/observe-alerts.ts#perennialPaybackAlerts`, `src/farmbench/engine/observe-alerts.ts#pestForecastAlerts` |
-| Recovery action | Thermal and water consequences persist in herd condition to the sale gate | `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor`, `src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction` |
-| Buyer/disposal gate | Perennial factor and rotation pressures price legacy damage next season | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor`, `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` |
-| Ledger/NAV settlement | Snapshots, hashes, and NAV reconcile the same legacy after rollover and replay | `src/farmbench/engine/facade.ts#stateHash`, `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` |
+| Soil water | moisture and compaction survive ticks | src/farmbench/engine/soil.ts#updateSoilWithFlux |
+| Compaction carryover | deep compaction persists by id | src/farmbench/engine/soil-grading.ts#deepCompactionCarryover |
+| Carryover alert | alert id persists across seasons | src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts |
+| Rotation memory | years-since-crop drives pressure | src/farmbench/engine/crop-quality.ts#yearsSinceCrop |
+| Pathogen carry | pressure persists into later years | src/farmbench/engine/crop-quality.ts#rotationPathogenPressure |
+| Weed carry | weed pressure persists by rotation | src/farmbench/engine/crop-quality.ts#rotationWeedPressure |
+| Perennial history | yield history survives removal choice | src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor |
+| Repair records | tile and pipe repairs recorded once | src/farmbench/engine/tile-drainage.ts#applyTileBlowout |
+| Pipe record | burst record not silently reset | src/farmbench/engine/water-rights.ts#burstPipeOutcome |
+| NAV memory | legacy value priced in new year | src/farmbench/engine/scoring.ts#computeNav |
 
-Verdict: **Fully functional**
+Verdict: Pass
 
 Evidence class: source-verified

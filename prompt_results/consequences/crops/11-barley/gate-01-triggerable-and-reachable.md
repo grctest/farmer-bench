@@ -1,21 +1,19 @@
-# Gate 01 — Triggerable and reachable (barley)
+# Gate 1 — Triggerable and reachable (barley)
 
-Gate statement: every barley omission and failure is reachable through a public planting, fertiliser, harvest, drying or sale path, not a flag alone.
+Public planting, fertiliser, harvest, drying and sale paths can reach every omission and failure; the malting flag alone does not count.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Plant, fertilise, harvest, dry/aerate, sell tools registered | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#exportToolSchemas` |
-| Registration/availability predicate | Phase-gated availability | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Validated dispatch to handler | `src/farmbench/runner/dispatcher.ts#invokeTool`, `src/farmbench/runner/tool-validation.ts#validateToolArgs` |
-| Engine mutation | Planting yield factor, soil-temp gate, N uptake to protein | `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor`, `#soilTemperatureGate`, `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen`, `#applyCropNutrientUptake` |
-| Scheduler/Night caller | Tick advances stands, wet clocks, shrink | `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` |
-| Persisted state | Stand, N applied, lot moisture persist | `src/farmbench/engine/phenology.ts#createCropStand` |
-| Observation/alert | Observation surfaces stands and lots | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Re-dry, aerate, regrade to feed reachable | `src/farmbench/engine/drying.ts#dryGrainLot`, `#aerateGrainLot`, `#estimateDrying` |
-| Buyer/disposal gate | Malting/feed gates at every outlet | `src/farmbench/engine/crop-quality.ts#maltingBarleyQuality`, `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | Inputs and sales post to ledger/NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` |
-| Barley trigger | Catalog window and flags verified | `src/farmbench/catalog/data/crops/barley.json` (committed-artifact) |
-| Gap | Heading-fungicide timing tool binding generic only | MISSING — barley heading-spray window binding |
+| Public planting action | `plant_field` registered | src/farmbench/tools/registry.ts#TOOL_REGISTRY (source-verified) |
+| Dispatcher path | Single dispatch entry | src/farmbench/runner/dispatcher.ts#invokeTool (source-verified) |
+| Catalog identity | `barley`, Mar 20–Apr 25, optimum Mar 25–Apr 10, stubble/straw flags | src/farmbench/catalog/data/crops/barley.json (committed-artifact) |
+| Fertiliser action | N application reaches protein response | src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen (source-verified) |
+| Window enforcement | Calibrated windows + yield factor | src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor (source-verified) |
+| Harvest action | `harvest_field` + horizon days | src/farmbench/tools/registry-work-order-harvest.ts#harvestHorizonDaysForCrop (source-verified) |
+| Drying action | Dryer batch planning live | src/farmbench/engine/drying.ts#estimateDrying (source-verified) |
+| Storage action | Wet-holding clocks advancable | src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks (source-verified) |
+| Sale actions | Malting/feed outlets call settled price | src/farmbench/tools/registry/markets.ts (source-verified) |
+| Availability predicate | State-gated tool visibility | src/farmbench/tools/registry.ts#availableToolsForState (source-verified) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: **Pass** — every omission/failure is reachable through a public path.
+Evidence class: **source-verified**.

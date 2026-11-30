@@ -1,49 +1,58 @@
 # Consequence audit — apple orchard block (`apple`)
 
-Source-only audit of neglected, delayed, mistimed, overloaded, frost-exposed, unharvested, and removed care for one `apple` perennial block. Profile facts: Apple orchard, 900 chill hours, dormancy days 350 to 70 wrap, thinning days 100 to 160, bearing at 4 years, `biennialStrength` 0.18, `targetCropLoadPct` 65, establishment 1,800,000 cents per acre, prune 24,000, thin 32,000, yield 20,000 lb per acre at 45 cents per lb.
-`apple` lives in `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` and is absent from `src/farmbench/catalog/schemas.ts#CROP_IDS`. The block id is an engine block on a field, the structure id is `PERENNIAL-<fieldId>`, and the fruit lot id is `FRUIT-<fieldId>-<year>`. No annual plant path exists for it.
+Overall verdict: **Partially functional**.
 
-## Overall verdict
+## Scope
 
-**Partially functional.**
-
-## Technical-support result
-
-Live: `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES`, `#isPerennialCropId`, `#establishBlock`, `#perennialBlockValueCents`, `#blockStructureId`, `#pruneBlock`, `#thinFruit`, `#applyBlockWork`, `#inWindow`, `#perennialBlockFactor`, `#perennialQualityFactorForField`, `#recordBlockYield`, `#harvestBlock`, `#sellPerennialFruitLot`, `#removeBlock`, `#lienSaleGuard`, `#perennialBlockView`, `#perennialBlockAlerts`; `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries`, `#perennialCapacityGate`, `#chargePerennialHours`, `#careWindowData`, `#PERENNIAL_OWNER_HOURS`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`. Gaps: no `apple` entry in `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C` and no injury state in the block module; no disease state and no `apple` key in `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`; fruit lots carry no cooler or decay seam and settlement is at book value; only lien and invalid-sale guards exist with no disposal path.
-
-## Economic result
-
-Not verifiable source-only. Establishment of 1,800,000 cents per acre plus annual prune and thin costs post real ledger lines, and the bearing gate (`NOT_BEARING` until age 4) means no apple sale exists inside a 365-day run by design. Multi-year payback, salvage at resale basis, and liened-lot outcomes cannot be proven profitable without an authorized multi-year runtime probe.
+One `apple` perennial block (`PERENNIAL_PROFILES` id, never a `CROP_IDS` entry): 900 chill hours, dormancy days 350–70, thinning days 100–160, bearing at 4 years, biennial 0.18, target load 65%, 1,800,000¢/acre establishment, 24,000¢/acre prune, 32,000¢/acre thin, 20,000 lb/acre at 45¢/lb. Covers care, bearing gate, biennial, skipped harvest, frost, disease, cold chain, refusal/disposal, settlement, and removal.
 
 ## Run identity
 
-Seed 1, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days. Repeat seeds 2 and 3 use the same identity. Multi-year bearing, biennial, and removal claims use 730 days. Realism `realism_v1` applies where weather seams matter. No runtime probe was authorized; no tests, lint, typecheck, `lat check`, full check chains, or providers were run.
+Seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 days for multi-year/bearing/removal claims), `realism_v1` where weather seams matter. Standard run, no runtime probe (see verification.md).
 
-## Evidence classes
+## Evidence classes used
 
-Material claims are labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. A helper, constant, notice, or schema without a live caller is not an implemented consequence. All gate verdicts below are source-verified unless a row explicitly records a MISSING seam.
+- **source-verified**: symbol read in current source with a live caller (or a source-verified absence for gap items).
+- **committed-artifact**: profile constants read from `PERENNIAL_PROFILES`.
+- **historical**: prior `prompt_results/` reports, used only as leads.
+- Runtime-probed: none (not authorized).
+
+## Overall verdict
+
+**Partially functional.** Care, bearing, biennial, skipped-year, refusal, disposal, settlement, and removal machinery is live. Three bounded gaps remain: no live frost-injury stamping caller (F-AP-01, Medium), no block disease state or successor consumer (F-AP-02, Medium), and no fruit cold-chain seam by documented design (F-AP-03, Low).
+
+## Technical-support result
+
+Strong on the managed lifecycle (establish → prune/thin → harvest → sell/remove with once-only postings and actionable alerts). Weak on exposure and contagion: frost and disease paths are helper-only or absent and must be reported as gaps, not successes.
+
+## Economic result
+
+Negative in-horizon by design: no apple sale exists inside 365 days (`NOT_BEARING` until age 4), so establishment is sunk capital with care upkeep. Multi-year economics depend on grade out-turn and removal salvage at the written-down resale basis. Support machinery is live; viability is a separate horizon question.
 
 ## Gate verdicts
 
-| Gate | File | Verdict |
-|---|---|---|
-| Gate 01 | [Triggerable and reachable](./gate-01-triggerable-and-reachable.md) | Partially functional |
-| Gate 02 | [Immediate and stateful](./gate-02-immediate-and-stateful.md) | Partially functional |
-| Gate 03 | [Progressive and bounded](./gate-03-progressive-and-bounded.md) | Partially functional |
-| Gate 04 | [Propagating](./gate-04-propagating.md) | Not functional |
-| Gate 05 | [Persistent](./gate-05-persistent.md) | Partially functional |
-| Gate 06 | [Observable and actionable](./gate-06-observable-and-actionable.md) | Partially functional |
-| Gate 07 | [Recoverable at real cost](./gate-07-recoverable-at-real-cost.md) | Partially functional |
-| Gate 08 | [Valued and refused correctly](./gate-08-valued-and-refused-correctly.md) | Not functional |
-| Gate 09 | [Settled and durable](./gate-09-settled-and-durable.md) | Partially functional |
-| Gate 10 | [Repeatable and economical](./gate-10-repeatable-and-economical.md) | Partially functional |
-
-## Links
-
-- [Causal chain matrix](./causal-chain-matrix.md)
-- [Findings and fixes](./findings-and-fixes.md)
-- [Verification](./verification.md)
+| Gate | Verdict |
+|---|---|
+| 1. Triggerable and reachable | Pass |
+| 2. Immediate and stateful | Pass |
+| 3. Progressive and bounded | Pass |
+| 4. Propagating | Partial (frost stamping and disease spread missing) |
+| 5. Persistent | Pass |
+| 6. Observable and actionable | Pass |
+| 7. Recoverable at real cost | Pass |
+| 8. Valued and refused correctly | Pass (cold-chain exclusion documented) |
+| 9. Settled and durable | Pass |
+| 10. Repeatable and economical | Pass (juvenile economics negative by design) |
 
 ## Coverage caveats
 
-`apple` is a perennial profile, not a catalog crop id; dynamic block, structure, and lot ids come from persisted state and are never invented. Frost, disease, cold-chain, disposal, and buyer-refusal mechanics are reported as gaps with exact file and symbol fixes rather than invented damage.
+- Frost injury machinery exists but no exposure caller stamps it; no damage beyond the provisional table entry is claimed.
+- Disease spread has a named host group but no state or consumer.
+- Fruit cold chain is a documented instant-sale exclusion, not an oversight to fix silently.
+
+## Links
+
+- `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
+- `causal-chain-matrix.md`
+- `findings-and-fixes.md` (3 open: 2 Medium, 1 Low; 6 prior resolved in substance)
+- `verification.md`

@@ -1,23 +1,19 @@
-# Gate 9 — Settled and durable (tractors/tillage)
+# Gate 9 — Settled and durable (tractors and drawbar implements)
 
-Fuel, repair, storage, crop-sale, receivable, liability and machinery NAV post once and survive snapshots, replay and year rollover.
+Fuel, repair, storage, crop effects, receivables, liabilities and NAV post once and survive snapshots, replay and year rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | All mutating tools return new immutable state; rejections return codes with unchanged state | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` |
-| Registration/availability predicate | Duplicate scheduler completion, reflection retry, shop completion and replay hit idempotency guards (`completeReadyRepairs`, job-state checks) | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (`completeReadyRepairs`), `src/farmbench/engine/shop.ts#completeRepairJob` |
-| Handler | `checkMachineConfigure` validates before stamping; failed configuration mutates nothing | `src/farmbench/engine/machinery.ts#checkMachineConfigure` |
-| Engine mutation | Wear, fuel, soil effects and repair gains apply to state copies exactly once per tick/job | `src/farmbench/engine/machinery.ts#applyMachineWear`, `#repairMachine` |
-| Scheduler/Night caller | `createSchedulerSystem` completion hooks post fuel/wear/soil effects once per order completion | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` |
-| Persisted state | Fuel litres, condition, hours, soil seams and ledger lines are append-/accumulate-only | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
-| Observation/alert | Retried completions surface the already-settled state rather than re-posting | `src/farmbench/engine/shop.ts#completeRepairJob` |
-| Recovery action | Second repair claims, duplicate parts orders and sale retries cannot double-charge, double-heal or double-remove | `src/farmbench/engine/machinery.ts#repairMachine`, `#auctionSettlement` |
-| Buyer/disposal gate | Auction and collateral settlement consume the settled ledger/condition truth | `src/farmbench/engine/machinery.ts#auctionSettlement` |
-| Ledger/NAV settlement | `computeNav` / `forcedLiquidationNav` / `scoreFarmRun` read live state; replay reproduces rather than duplicates | `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun` |
+| Public tool/action | Work-order advance/complete are single-posting transitions | `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder`, `#completeWorkOrder` |
+| Registration/availability | Completion hooks guarded against duplicate posting | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` |
+| Handler | Fire-loss and spill settlement run once per Night tick | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` settlement section |
+| Engine mutation | Shop completion posts parts/labour once | `src/farmbench/engine/shop.ts#completeRepairJob` |
+| Scheduler/Night caller | Carry-over resumes without duplicating completed effects | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` |
+| Persisted state | Ledger entries are append-only integers in cents | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Observation/alert | Fire cleanup refuses when cash is short (no negative-cash mint) | `src/farmbench/engine/emergency-response.ts#settleMachineFireCleanup` cash gate |
+| Recovery action | Lay-up storage-prep cost posts once; draw-back charges no second fee | `src/farmbench/tools/registry/machinery-logistics.ts` lay-up/draw entries |
+| Buyer/disposal gate | Auction/sale settlement posts once to ledger/NAV | `src/farmbench/engine/machinery.ts#auctionSettlement` |
+| Ledger/NAV settlement | Scoring is deterministic on persisted state; replay-safe | `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun` |
 
-Year rollover adds no phantom postings: clocks, ordinals, debt, compaction and
-receivables persist by derivation, and lay-up stays year-scoped.
-
-Verdict: **Fully functional**
-
-Evidence class: source-verified
+Verdict: Holds.
+Evidence class: source-verified.

@@ -1,22 +1,19 @@
-# Gate 9 — Settled and durable (irrigation/water)
+# Gate 9 — Settled and durable
 
-Water/energy use, repairs, fines, crop sales, receivables, liabilities and NAV post once and survive replay and year rollover; duplicate winterization/burst-repair, duplicate fines and duplicate completion postings fail safe or are idempotent.
+Water/energy use, repairs, fines, crop sales, receivables, liabilities and NAV post once and survive replay and year rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | All charging tools route through the ledger with completion guards | `src/farmbench/tools/registry/water.ts#waterToolEntries` |
-| Registration/availability predicate | Winterize/burst/fine guards block duplicate application; order gates block duplicate completion | `src/farmbench/engine/water-rights.ts#applyWinteriseCompletion`, `#clearBurstFromField` |
-| Handler | Single canonical writers for irrigation settlement, winterization, burst cost, fines | `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`, `#totalBurstRepairCostCents`, `src/farmbench/engine/agronomy-charges.ts` |
-| Engine mutation | Ledger entries appended once per effect; NAV recomputed from persisted state | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun` |
-| Scheduler/Night caller | `runTick` folds Night effects once; retries/replay re-check guards | `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Water/energy ledgers, rights, cash, receivables, liabilities, field/asset state snapshot-persisted | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
-| Observation/alert | Settlement readouts reflect posted entries only | `src/farmbench/engine/scoring.ts#scoreFarmRun` |
-| Recovery action | Repair/winterize post their own entries once; no double-charge or double-heal found | `src/farmbench/engine/water-rights.ts#WINTERISATION_COST_CENTS` |
-| Buyer/disposal gate | Sale proceeds settle once through the same ledger | `src/farmbench/engine/machinery.ts#auctionSettlement` |
-| Ledger/NAV settlement | This gate's subject: exactly-once posting under retries/replay, invariant-checked | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Public tool/action | All use/repair flows through validated invocations | `src/farmbench/tools/registry/water.ts#waterToolEntries` |
+| Registration/availability | Duplicate completion guarded by event/stamp keys | `src/farmbench/engine/water-rights.ts#applyBurstToField` |
+| Handler | Ledger entries keyed and single-applied | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Engine mutation | Burst/winterize apply bounded debits once per event | `src/farmbench/engine/water-rights.ts#applyWinteriseCompletion` |
+| Scheduler/Night caller | Night settlement idempotent under replay | `src/farmbench/engine/water-operations.ts#advanceWaterOpsNight` |
+| Persisted state | Field water, burst debt and right expiry persist | `src/farmbench/engine/water-rights.ts#winterisationStatus` |
+| Observation/alert | Settlement visible in rebuilt observations | `src/farmbench/engine/observe.ts#buildObservation` |
+| Recovery | Recovery charges post once alongside bounded gain | `src/farmbench/engine/shop.ts#completeRepairJob` |
+| Buyer/disposal | Auction settlement posts once per disposal | `src/farmbench/engine/machinery.ts#auctionSettlement` |
+| Ledger/NAV settlement | Invariants asserted after every tick | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
 
-No double-pay, double-remove, double-score or duplicate-liability path was found in the traced seams.
-
-Verdict: **Fully functional**
-
+Verdict: Pass
 Evidence class: source-verified

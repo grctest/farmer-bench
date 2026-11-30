@@ -1,19 +1,18 @@
-# Gate 4 — Propagating
+# Gate 04 — Propagating
 
 The cause reaches another entity only through a real persisted coupling field and a live reader.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Movement, sale, storage tools carry source ids | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Availability does not block id-carried spread | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Handlers stamp origin ids on lots and movements | `src/farmbench/engine/livestock-movements.ts#movementEvasionFromHerd` |
-| Engine mutation | Health episodes and lot provenance written at source | `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState` |
-| Scheduler/Night caller | Disease advance and mortality run on Night | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` |
-| Persisted state | Source herd/origin ids on lots; movements on herds | `src/farmbench/engine/state/storage-state.ts#InventoryLotState`, `src/farmbench/engine/state/herd-state.ts#HerdState` |
-| Observation/alert | Projections resolve neighbours via persisted ids | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` |
-| Recovery action | Treatment scoped to episode/herd | `src/farmbench/engine/herd-health-programme.ts#recordTreatment` |
-| Buyer/disposal gate | Same provenance read at every outlet | `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` |
-| Ledger/NAV settlement | Spread losses post once to ledger/NAV | `src/farmbench/engine/scoring.ts#computeNav` |
+| Public action | Movement without paperwork is a reachable trigger | `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill` |
+| Schema | Movement records carry persisted herd/premises ids | `src/farmbench/engine/livestock-movements.ts#movementEvasionFromHerd` |
+| Registration | Sale gate is the shared authority across outlets | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Handler | Evasion fine posts through the gate path | `src/farmbench/engine/livestock-sale-gate.ts#UNREPORTED_MOVEMENT_EVASION_FINE_CENTS` |
+| Engine mutation | Standstill derived from persisted movement truth | `src/farmbench/engine/livestock-reportable.ts#standstillStatus` |
+| Scheduler caller | Queued orders share crew/machine capacity | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` |
+| Persisted state | Lot keeps source-herd linkage for tracing | `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` |
+| Observation | Community chain resolves neighbour ids | `src/farmbench/engine/community.ts#nearestSensitiveNeighbour` |
+| Buyer gate | Neighbour/standing block read at sale | `src/farmbench/engine/community.ts#neighbourSaleBlock` |
+| Settlement | Terms multiplier prices the propagated loss | `src/farmbench/engine/community.ts#communityTermsMultiplier` |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

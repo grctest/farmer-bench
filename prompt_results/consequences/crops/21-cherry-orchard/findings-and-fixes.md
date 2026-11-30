@@ -1,79 +1,122 @@
-# Findings and fixes (`cherry`)
+# Findings and fixes (cherry)
 
-Ranked Critical, High, Medium, Low. Every finding carries an exact file and symbol fix with paired positive and negative regressions.
+## Open findings
 
-## F-CH-01 — High
+### F-CH-01 — Medium: winter-injury exposure has no reachable writer
 
-Finding: Frost and winter-injury gap: no `cherry` entry in the frost table and no injury state in the block module.
+Finding: `cherry` now owns a hardiness entry (-2 C, provisional), the block owns a
+persisted `frostInjuryPct` stamp consumed by the factor with a paid prune recovery
+and a frost alert, but no public tool or Night/scheduler caller writes the stamp,
+and `frostHarvestGateForField` reads only annual `cropStand`, so a pure block field
+is always ungated. Exposure is consequence-free at runtime reachability level.
 
-File and symbol: `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C` has no `cherry` key; `src/farmbench/engine/perennial-blocks.ts` has no injury field; `src/farmbench/engine/water-operations.ts#frostHarvestGateForField` reads only `cropStand` and has no block caller.
+Exact file/symbol: `src/farmbench/engine/water-rights.ts#FROST_CROP_HARDINESS_C`
+(cherry entry present); `src/farmbench/engine/perennial-blocks.ts#recordBlockWinterInjury`
+(no caller outside its module); `src/farmbench/engine/water-operations.ts#frostHarvestGateForField`
+(`cropStand`-only read); `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor`
+frost-drag term and `#pruneBlock` recovery patch (implemented but untriggered).
 
-Fix: Add a calibrated hardiness entry with a live injury state and a block-level gate caller, or document deliberate immunity with a caller that reads the table.
+Caller chain: none — searched tools, scheduler, and Night paths contain no writer.
+Persisted before/after: no change on exposure. Ledger/NAV effect: none.
 
-Positive regression: expose a block to frost after the fix; verify persisted injury, alert, and factor effect with one ledger posting.
+Fix: add a block-level frost gate caller that reads `FROST_CROP_HARDINESS_C` for the
+block crop id and writes `recordBlockWinterInjury` from weather/Night, or document
+deliberate immunity with a caller that reads the table. Keep the prune recovery.
 
-Negative regression: expose before the fix; verify no damage is claimed and the gap stays reported.
+Positive regression: expose a block below -2 C after the fix; verify injury stamp,
+factor drag, frost alert naming `prune_perennial_block`, and single prune recovery
+posting clearing the stamp.
 
-## F-CH-02 — High
+Negative regression: keep a block above hardiness; verify no stamp, no alert, no
+ledger movement, factor unchanged.
 
-Finding: Disease carry-over gap: no disease state and no `cherry` rotation host group.
+### F-CH-02 — Medium: no block-level disease state; only the successor map entry exists
 
-File and symbol: `src/farmbench/engine/perennial-blocks.ts` has no disease field; `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` has no `cherry` key; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` never consumes cherry.
+Finding: cherry now maps to the `orchard_replant` host group, so successor annual
+crops price replant pressure, but `perennial-blocks.ts` carries no disease or stand
+field and no block-to-block or block-to-factor disease coupling exists. Moving work
+from a diseased block to a healthy one changes nothing on the blocks.
 
-Fix: Add a block disease state with a calibrated host-group entry, or document deliberate exclusion.
+Exact file/symbol: `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`
+(cherry entry present); `src/farmbench/engine/perennial-blocks.ts` (absent
+disease/stand seam); `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`
+(no block caller).
 
-Positive regression: move disease between blocks after the fix; verify pressure, factor effect, and observation.
+Fix: add a persisted block health field consumed by `perennialBlockFactor` with a
+priced removal/replant exit, or document deliberate exclusion with a caller-side reason.
 
-Negative regression: attempt spread before the fix; verify no spread is claimed.
+Positive regression: carry disease into a successor after the fix; verify pressure,
+factor effect, and an enabling-tool alert.
 
-## F-CH-03 — High
+Negative regression: clean succession today; verify host-group pressure prices only
+the annual successor and block factors stay unchanged.
 
-Finding: Skipped harvest leaves no penalty: a bearing year with no harvest records no lot, no yield history entry, and no factor consequence.
+### F-CH-03 — Low: no cold-chain or holding-time seam for harvested fruit
 
-File and symbol: `src/farmbench/engine/perennial-blocks.ts#harvestBlock` and `#recordBlockYield` create history only on harvest; `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` reads only recorded history.
+Finding: fruit lots carry quantity, grade, and value but no cooler or time fields;
+`sellPerennialFruitLot` settles at book value regardless of holding delay. Held fruit
+never loses value. The engine comment documents instant sale as the design, shared
+with flower bunch lots that do gate through cooler codes.
 
-Fix: Record an explicit unharvested-year marker that the biennial and age logic consumes, or document the no-penalty design with a caller-side reason.
+Exact file/symbol: `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot`
+(book-value settlement, no cooler read); `InventoryLotState` provisional extension
+(no time/temperature fields).
 
-Positive regression: skip harvest after the fix; verify the marker, next-year factor effect, and alert.
+Fix: add a persisted holding-time/cooler seam consumed at sale (downgrade or
+spoilage write-down with an enabling alert), or keep instant sale as the documented
+and disclosed design.
 
-Negative regression: skip harvest before the fix; verify the block persists as an asset with the missing-penalty gap reported.
+Positive regression: hold a lot warm past the threshold after the fix; verify
+downgrade posts once with an alert beforehand.
 
-## F-CH-04 — High
+Negative regression: prompt sale today; verify full book value with one posting.
 
-Finding: Buyer refusal, cold-chain, and disposal gap: only lien and invalid-sale guards exist; low-grade lots have no refusal or disposal path and fruit has no cold chain.
+## Resolved since prior audit
 
-File and symbol: `src/farmbench/engine/perennial-blocks.ts#lienSaleGuard` and `#sellPerennialFruitLot` settle at book value; no disposal tool or cold-chain seam exists for `FRUIT-<fieldId>-<year>` lots.
+Prior F-CH-01 (frost table and injury state absent): substantially resolved. The
+`cherry` hardiness entry, provisional disclosure, `frostInjuryPct` stamp, factor
+drag, frost alert, and prune recovery now exist. Residual reachability gap remains
+as new F-CH-01 above.
 
-Fix: Add a quality-refusal gate at every outlet plus a paid disposal path, and either add a cooler seam or document ambient fruit handling.
+Prior F-CH-02 (no cherry host group): narrowed. The `orchard_replant` entry now
+exists. Residual block-state gap remains as new F-CH-02 above.
 
-Positive regression: present a low-grade lot after the fix; verify refusal or discount and paid disposal with one posting.
+Prior F-CH-03 (skipped harvest leaves no marker): resolved by
+`src/farmbench/engine/perennial-blocks.ts#recordBlockSkippedYear` with harvest-time
+backfill, biennial exclusion, and the `perennial:harvest:<fieldId>` alert.
 
-Negative regression: present before the fix; verify book-value settlement is disclosed as the gap with no mint.
+Prior F-CH-04 (no refusal or disposal path): resolved by
+`src/farmbench/engine/perennial-blocks.ts#FRUIT_REFUSED_GRADES`,
+`#FRUIT_QUALITY_REFUSAL_CODE`, `#disposePerennialFruitLot`, and
+`#FRUIT_DISPOSAL_COST_CENTS` alongside lien and invalid-sale guards. Only the
+cold-chain portion stays open as new F-CH-03.
 
-## F-CH-05 — Medium
+Prior F-CH-05 (advisory inflation risk): verified contained.
+`src/farmbench/engine/perennial-blocks.ts#recordBlockYield` excludes advisory and
+skipped entries from the biennial mean and never consumes the real harvest slot;
+`record_block_yield` forces advisory true with a 0-1 range guard.
 
-Finding: Advisory yield inflation risk if advisory observations were ever consumed as production.
-
-File and symbol: `src/farmbench/engine/perennial-blocks.ts#recordBlockYield` separates advisory records from the biennial mean; `record_block_yield` forces advisory true.
-
-Fix: Keep the advisory exclusion with a regression that attempts inflation through `record_block_yield`.
-
-Positive regression: record advisory yield; verify the biennial mean is unchanged and no lot is created.
-
-Negative regression: attempt a real harvest record twice; verify the second record collides with no double lot.
-
-## F-CH-06 — Low
-
-Finding: Salvage-claim drift risk at removal if resale basis were confused with undepreciated establishment cost.
-
-File and symbol: `src/farmbench/engine/perennial-blocks.ts#removeBlock` releases at resale basis; `src/farmbench/engine/perennial-blocks.ts#perennialBlockValueCents` carries wear.
-
-Fix: Keep the resale-basis release with a removal-retry regression.
-
-Positive regression: remove a block; verify one salvage release and preserved history.
-
-Negative regression: retry removal; verify no second release and no NAV compounding.
+Prior F-CH-06 (salvage basis risk): verified contained.
+`src/farmbench/engine/perennial-blocks.ts#removeBlock` salvages the worn structure
+resale only (`salvageBasis: structure-resale`); `blockStructureId` is now exported.
 
 ## Verified as current (not findings)
 
-Perennial identity in `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` with `cherry` absent from `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/engine/perennial-blocks.ts#isPerennialCropId`, `#establishBlock`, `#perennialBlockValueCents`, `#blockStructureId`, `#pruneBlock`, `#thinFruit`, `#applyBlockWork`, `#inWindow`, `#perennialBlockFactor`, `#perennialQualityFactorForField`, `#recordBlockYield`, `#harvestBlock`, `#sellPerennialFruitLot`, `#removeBlock`, `#lienSaleGuard`, `#perennialBlockView`, `#perennialBlockAlerts`; `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries`, `#perennialCapacityGate`, `#chargePerennialHours`, `#careWindowData`, `#PERENNIAL_OWNER_HOURS`; `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`.
+Perennial identity: `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES`
+cherry row with `src/farmbench/engine/perennial-blocks.ts#isPerennialCropId`, absent
+from `src/farmbench/catalog/schemas.ts#CROP_IDS`. Establishment, valuation, and
+structure: `#establishBlock`, `#perennialBlockValueCents`, `#blockStructureId`.
+Care: `#pruneBlock`, `#thinFruit`, `#applyBlockWork`, `#inWindow`,
+`src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries`,
+`#perennialCapacityGate`, `#chargePerennialHours`, `#careWindowData`,
+`#PERENNIAL_OWNER_HOURS`. Yield and harvest: `#perennialBlockFactor`,
+`#perennialQualityFactorForField`, `#recordBlockYield`, `#harvestBlock`,
+`#fastBearingProvisionalHaircutPct` (defined; cherry lots carry zero haircut).
+Sale and removal: `#sellPerennialFruitLot`, `#lienSaleGuard`,
+`#disposePerennialFruitLot`, `#removeBlock`. Settlement:
+`src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`,
+`src/farmbench/engine/ledger.ts#postLedgerEntry`,
+`src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`.
+Observation: `#perennialBlockView`, `#perennialBlockAlerts`,
+`get_perennial_status`, `get_perennial_profiles`,
+`src/farmbench/engine/observe.ts#buildObservation`.

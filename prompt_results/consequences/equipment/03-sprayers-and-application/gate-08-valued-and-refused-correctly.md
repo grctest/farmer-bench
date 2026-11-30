@@ -1,20 +1,19 @@
-# Gate 08 — valued-and-refused-correctly
+# Gate 8 — Valued and refused correctly (sprayers and application)
 
-Valued and refused correctly — every sale, processing, donation, disposal and collateral path consumes the same persisted condition, grade and safety truth.
+Every crop, product and asset outlet consumes the same residue, grade, safety and condition truth; no caller label or weaker outlet launders it.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Crop sale/disposal outlets; sprayer sale/auction/collateral | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/machinery.ts#auctionSettlement` |
-| Registration/availability predicate | Outlets read persisted residue/grade/safety/condition — no caller grade/price override | caller-override refusal |
-| Handler | Settlement prices from effective grade with contamination/efficacy multipliers | `src/farmbench/engine/sprayer-hygiene.ts#contaminationFactor`; `#sprayEfficacyMultiplier`; `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
-| Engine mutation | MISSING — buyer refusal for residue-contaminated lots is dockage/grade-driven; no dedicated sprayer-residue REFUSAL code path analogous to harvest mismatch gates was verified | MISSING — residue-specific refusal code |
-| Scheduler/Night caller | N/A — valuation at sale/disposal time, not scheduler | sale-time gate |
-| Persisted state | Lot residue/contamination and machine condition persisted to valuation | lot + machine state |
-| Observation/alert | Grade/dockage observations explain discount cause | valuation observations |
-| Recovery action | Cleaning one sprayer does not erase another machine/field contamination (per-machine/field register) | `src/farmbench/engine/sprayer-hygiene.ts#registerSprayer` scoping |
-| Buyer/disposal gate | Alternate buyer, donation, feed diversion, custom spraying, insurance, salvage and ownership-transfer attempts consume the same gate | anti-laundering gate |
-| Ledger/NAV settlement | Sale proceeds and collateral value settle once into cash/receivables/NAV | `src/farmbench/engine/scoring.ts#computeNav`; `#forcedLiquidationNav` |
+| Public tool/action | Sale/auction consume condition quote, not caller price | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents`, `#auctionSettlement` |
+| Registration/availability | Label and tank-mix refusals precede any priced bypass | `src/farmbench/engine/application-constraints.ts#checkApplicationLabel` |
+| Handler | Fouling-style refusal pattern blocks dirty dispatch | `src/farmbench/tools/registry/machinery-logistics.ts#implementFoulingPct` (shared refusal pattern) |
+| Engine mutation | Residue/efficacy persist into lot grading via multipliers | `src/farmbench/engine/sprayer-hygiene.ts#sprayEfficacyMultiplier`, `#storageEfficacyFactor` |
+| Scheduler/Night caller | Grounded machines cannot be rebound | `src/farmbench/engine/machinery.ts#machineGrounded` |
+| Persisted state | Contamination factor persists per hygiene record | `src/farmbench/engine/sprayer-hygiene.ts#contaminationFactor` (committed-artifact) |
+| Observation/alert | Exit-grade pattern discloses dockage before outlet commitment | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (committed-artifact), `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
+| Recovery action | Repair gain/net keep post-recovery price honest | `src/farmbench/engine/machinery.ts#repairValueGainCents`, `#repairNetNavCents` |
+| Buyer/disposal gate | Severe-residue handling rides grade/dockage; dedicated refusal code not verified | MISSING — dedicated residue REFUSAL code (see F-S4) |
+| Ledger/NAV settlement | Forced liquidation uses persisted truth | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: Partially holds — outlets consume persisted truth and no laundering path was found, but severe residue resolves through dockage rather than a dedicated refusal gate (see F-S4).
+Evidence class: source-verified.

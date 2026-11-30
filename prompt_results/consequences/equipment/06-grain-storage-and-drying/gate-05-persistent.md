@@ -1,20 +1,21 @@
-# Gate 05 — Persistent
+# Gate 5 — Persistent
 
-Wet clocks, prep and inspection stamps, spoilage, failed flags, degraded grade, and receivables survive the next tick, phase, and crop-year boundary.
+Wet clocks, prep and inspection stamps, spoilage, failed flags, degraded grade and receivables survive documented tick, phase and year boundaries.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Store/inspect/repair stamps persist on structures and lots | `src/farmbench/tools/registry/storage.ts#storageToolEntries` |
-| Registration/availability predicate | Bin-prep freshness window (180 days) and year-match gate read stamps | `src/farmbench/engine/storage-logistics.ts#BIN_PREP_FRESH_DAYS`, `src/farmbench/engine/storage-logistics.ts#binPrepStampMatchesYear` |
-| Handler | Repair/inspect handlers stamp year and condition rather than resetting lots | `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset`, `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` |
-| Engine mutation | Overdue/failed flags add `FAILED_BIN_SPOILAGE_STEP` to held lots nightly | `src/farmbench/engine/infrastructure-assets.ts#FAILED_BIN_SPOILAGE_STEP` |
-| Scheduler/Night caller | Night and infrastructure-Night passes preserve clocks, flags, and grade | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight` |
-| Persisted state | Wet clocks, prep multipliers, failed flags, grade, receivables persist | `src/farmbench/engine/state/storage-state.ts#InventoryLotState`, `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier` |
-| Observation/alert | Risk readout re-derives from persisted moisture/clock, not session cache | `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Recovery action | Clearing the wet clock requires reaching catalog safe moisture | `src/farmbench/engine/drying.ts#clearWetClockIfDry`, `src/farmbench/engine/drying.ts#safeStorageMoisture` |
-| Buyer/disposal gate | Settlement grade after storage reads persisted history | `src/farmbench/engine/elevator.ts#settlementGradeAfterStorage` |
-| Ledger/NAV settlement | Receivables, liabilities, and NAV survive snapshots and replay | `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Public action/schema | Storage/infrastructure/repair tools registered; schemas validated | `src/farmbench/tools/registry/storage.ts#storageToolEntries` / structure+lot state |
+| Availability predicate | Capacity, safe-moisture and inspection-due gates before intake/work | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` / capacity state |
+| Handler | Storage/dry/inspect/repair handlers route to engine | `src/farmbench/engine/drying.ts#planDryerBatch` / batch plan state |
+| Engine mutation | Wet-holding advance, heating, spoilage, mixing, drying effects | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` + `src/farmbench/engine/drying.ts#dryGrainLot` / lots |
+| Scheduler/Night caller | Market/Night pass applies shrink, heating loss, failed-bin step | `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` + `src/farmbench/engine/storage-logistics.ts#siloHeatingLossBu` / night state |
+| Persisted state | Lot moisture/grade/clock, prep/inspection stamps, failed flags | `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier` + `BIN_PREP_FRESH_DAYS` / stamps |
+| Observation/alert | Heating, moisture, capacity, due-inspection, grade notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Aerate, re-dry, transfer, clean/prep, inspect, repair, commercial dry | `src/farmbench/engine/drying.ts#aerateGrainLot` + `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` / recovery state |
+| Buyer/disposal gate | Grade + saleability + dockage gates at every outlet | `src/farmbench/engine/drying.ts#effectiveGradeForLot` + `src/farmbench/engine/elevator.ts#assertLotSaleable` / sale state |
+| Ledger/NAV settlement | Shrink/spoilage/fees/fuel/repair post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Fully functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

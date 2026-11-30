@@ -1,20 +1,20 @@
-# Gate 06 — Observable and actionable (Vineyard (`grape`))
+# Gate 06 — Observable and actionable (grape vineyard block)
 
-Gate 6 passes only when perennial status, block views, block alerts, and observations disclose overdue prune and thin, windows, ids, and enabling tools in time.
+`get_perennial_status`, block views, overdue alerts, and observations disclose overdue prune/thin, windows, ids, and enabling tools in time to act.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `get_perennial_status` and `get_perennial_profiles` surface windows before loss | src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries (`get_perennial_status`, `get_perennial_profiles`) |
-| Registration/availability predicate | Observation tools visible under full observability | src/farmbench/tools/registry/observability.ts |
-| Handler | Views and alerts computed from persisted block state | src/farmbench/engine/perennial-blocks.ts#perennialBlockView |
-| Engine mutation | Window membership computed by the shared window helper | src/farmbench/engine/perennial-blocks.ts#inWindow; src/farmbench/tools/registry/perennial-blocks.ts#careWindowData |
-| Scheduler/Night caller | Alert refresh keeps late-day counts current | src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts |
-| Persisted state | Prune window days 345 to 60 (wrap); thin window days 110 to 170; target load 70 | src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES |
-| Observation/alert | Prune and thin alerts carry expected window, next open day, enabling tool, and late severity; frost, disease, refusal, and disposal have no alert | src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts; src/farmbench/engine/observe.ts#buildObservation |
-| Recovery action | Each alert names the enabling care tool | src/farmbench/tools/registry/perennial-blocks.ts#careWindowData |
-| Buyer/disposal gate | MISSING — no buyer-refusal, cold-chain, or disposal observation for low-grade lots | MISSING — refusal, cold-chain, and disposal alert for fruit lots |
-| Ledger/NAV settlement | Observations never post ledger entries | src/farmbench/engine/ledger.ts#postLedgerEntry |
+| Public tool/action | Status tool reports age, years-to-bearing, stamps, and next tool | `get_perennial_status`; `src/farmbench/engine/perennial-blocks.ts#perennialBlockView` (`nextTool` prune/thin/harvest) |
+| Registration/availability | Juvenile horizon warning prevents fake in-year sale expectations | `src/farmbench/engine/perennial-blocks.ts#perennialBlockView` (`yearsToBearing`); bearing gate `NOT_BEARING` |
+| Handler | Overdue alerts carry expected window, next open day, and enabling tool | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` (`perennial:prune:<fieldId>`, `perennial:thin:<fieldId>`, severity late > 30 days) |
+| Engine mutation | Care-window disclosure attached to successes and rejections | `src/farmbench/tools/registry/perennial-blocks.ts#careWindowData` |
+| Scheduler/Night caller | Alerts surface through the shared observation layer | `src/farmbench/tools/registry/perennial-blocks.ts` (`get_perennial_status`); `src/farmbench/engine/observe.ts#buildObservation` |
+| Persisted state | Advisory vs real vs skipped history inspectable per year | `src/farmbench/engine/perennial-blocks.ts#recordBlockYield`; `#recordBlockSkippedYear` |
+| Observation/alert | Alert ids route to the enabling tool | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` (`enablingTool: prune_perennial_block` / `thin_perennial_fruit` / `harvest_perennial_block`) |
+| Recovery action | Failed-care paths (funds, hours, window) name the blocker | `INSUFFICIENT_FUNDS`, `OWNER_HOURS_EXCEEDED`, `PRECONDITION_FAILED` with window data |
+| Buyer/disposal gate | Refusal and lien codes name the lawful next step | `QUALITY_REFUSED` (dispose outlet); `SALE_REQUIRES_LIEN_RELEASE` |
+| Ledger/NAV settlement | Establishment and care costs disclosed before commitment | `src/farmbench/engine/observe-alerts.ts` establishment/NAV readouts; `src/farmbench/engine/perennial-blocks.ts#perennialBlockValueCents` |
 
-Verdict: Partially functional
+Verdict: Pass
 
-Evidence class: source-verified
+Evidence class: source-verified.

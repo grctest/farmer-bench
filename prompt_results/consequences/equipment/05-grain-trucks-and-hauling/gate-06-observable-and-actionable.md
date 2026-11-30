@@ -1,20 +1,21 @@
-# Gate 06 — observable-and-actionable
+# Gate 6 — Observable and actionable
 
-Observable and actionable — status tools, observations and alerts disclose cause, severity, affected entities, deadlines and enabling recovery actions before irreversible loss where the design intends warning.
+Payload, axle, CDL, truck, repair, fuel, delivery and lot observations disclose cause, severity, ids, deadline and enabling action before irreversible loss.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Status tools for load gate, fuel/service/calibration, delivery, lot quality, elevator, roads | observation tools |
-| Registration/availability predicate | Payload/GVW/axle/CDL/booking predicates refuse with cause + enabling tool before dispatch | `haulLoadGate` + CDL/roadside gate |
-| Handler | Alert builders read truck/order/lot/road state | haul alert builders |
-| Engine mutation | Read-only; refusals block before mutation | refusal-before-mutation |
-| Scheduler/Night caller | Alerts evaluated in time to split/wait/rebook before spoilage or penalty locks | pre-loss timing |
-| Persisted state | Cause/severity/ids/deadline in load-gate and delivery payloads | alert payload state |
-| Observation/alert | Earliest: overload/axle/frost/CDL refusal, fuel/repair due, delivery delay, lot-quality, elevator receipt | haul alert set |
-| Recovery action | Each alert names enabling tool (split/wait/repair/rebook/second-truck) | `enablingTool` fields |
-| Buyer/disposal gate | Pre-sale provenance/quality warnings from same receipt truth | valuation warnings |
-| Ledger/NAV settlement | Observations post no ledger entries | read-only invariant |
+| Public action/schema | haul/booking/maintenance tools registered; schemas validated | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` / haul order state |
+| Availability predicate | Serviceable truck + CDL/qualification gate before bind | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` / truck slot state |
+| Handler | Work-order handler routes haul/transport/binding | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` / order state |
+| Engine mutation | Load gate, distance basis, settlement effects | `src/farmbench/engine/crop-haul.ts#haulLoadGate` + `#recordedHaulDistanceKmBasis` / persisted order+lot |
+| Scheduler/Night caller | Capacity + fleet Night pass charge road km, fuel, wear, fire/spill | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` + `#roadHaulBurnL` / fleet state |
+| Persisted state | Truck condition/fuel, order, `L-<order.id>-ELEV` lot, elevator receipt | `src/farmbench/engine/elevator.ts#truckLoadsForBushels` / inventory lots |
+| Observation/alert | Payload/axle/CDL, breakdown, delivery, lot-quality notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Split load, repair, refuel, clean, rebook, second truck/hire | `src/farmbench/engine/machinery.ts#repairMachine` + `src/farmbench/engine/shop.ts#openRepairJob` / shop state |
+| Buyer/disposal gate | Elevator receipt + grade/quality gate; resale/collateral quote | `src/farmbench/engine/elevator.ts#assertLotSaleable` + `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` / sale state |
+| Ledger/NAV settlement | Fee, fuel, labor, receivables, NAV post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

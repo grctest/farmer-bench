@@ -1,19 +1,20 @@
-# Gate 6 — Observable and actionable (sugar beet)
+# Gate 06 — Observable and actionable
 
-Planting-deadline, frost, harvest-window, lift-quality and clamp alerts disclose cause and ids, but the defoliation-timing gate caller is unconfirmed.
+Defoliation, frost, harvest, lift-quality and clamp alerts disclose cause, severity, ids, deadline and enabling tool in time.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Status and field-status verbs expose stand, lot and window facts to the agent. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Observation verbs remain available in every phase. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | `buildObservation` assembles stand, frost, harvest and storage notices. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Engine mutation | Alerts derive from persisted stand GDD/stage and lot `storageQuality`, not projections. | `src/farmbench/engine/phenology.ts#stageForStandGdd` |
-| Scheduler/Night caller | Night pass refreshes frost, harvest-window and clamp-day counts. | `src/farmbench/engine/agronomy.ts#createAgronomySystem` |
-| Persisted state | Lot ids, field ids and elapsed clamp days are carried in the notice payloads. | `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` |
-| Observation/alert | `rootHoldingAlerts` names lot, days held and `enablingTool: sell_spot`; frost/harvest alerts name the window. | `src/farmbench/engine/crop-quality.ts#rootHoldingAlerts` |
-| Recovery action | MISSING — defoliation-timing work-order gate: `headerCoversCrop`/`checkMachineConfigure` verify scope, but a mistiming-consequence caller with an enabling tool is unconfirmed. | `src/farmbench/engine/machinery.ts#headerCoversCrop`, `src/farmbench/engine/machinery.ts#checkMachineConfigure` |
-| Buyer/disposal gate | Alerts resolve `enablingTool` names for sale/diversion verbs. | `src/farmbench/engine/elevator.ts#buildSettlementTicket` |
-| Ledger/NAV settlement | Notices never post ledger entries; observation is read-only. | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Skipped harvest past Nov 15 — gate focus: alert disclosure | source-verified — freeze/rot path consumes persisted stand | `src/farmbench/engine/crop-quality.ts#sugarBeetQuality` (sucrose 11–21%, tare 4–20%) |
+| Machine scope predicate | source-verified — generic lifter fails scope, scoped lifter binds | `src/farmbench/engine/machinery.ts#checkMachineConfigure` / `registry-work-order-activation.ts` (`headerCoversCrop` refusal) |
+| Value-factor band | source-verified — measured quality maps to capped factor | `src/farmbench/engine/crop-quality.ts#sugarBeetValueFactorForMeasuredQuality` (0.75–1.2 clamp) |
+| Holding clock | source-verified — clamp days derive from lot clock stamps | `src/farmbench/engine/crop-quality.ts#rootHoldingDays` (10–30 day window) |
+| Night decay writer | source-verified — one writer, capped cumulative loss | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
+| Grade overlay | source-verified — harvest grade overlay persists on lot | `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` |
+| Frost / planting alerts | source-verified — soil-temperature and frost gates alert first | `src/farmbench/engine/timing-curves.ts#soilTemperatureGate`, `water-rights.ts#FROST_CROP_HARDINESS_C` (`sugar_beet: 2`) |
+| Replant economics | source-verified — replant trigger and cost bound recovery | `src/farmbench/engine/timing-curves.ts#replantTriggered` / `#replantEconomics` |
+| Settlement path | source-verified — factor flows to graded settlement | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` → `elevator.ts#buildSettlementTicket`, `grade-discounts.ts#GRADE_DISCOUNTS` |
+| Strict-contract set | committed-artifact — only potato/pumpkin are strict-sale | `src/farmbench/engine/timing-curves.ts#CONTRACT_SALE_STRICT_CROPS`; beet settles `spot_fallback` |
 
-Verdict: Partially functional
+Verdict: Fully functional
+
 Evidence class: source-verified

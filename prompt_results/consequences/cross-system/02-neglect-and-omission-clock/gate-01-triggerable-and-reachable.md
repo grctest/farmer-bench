@@ -1,19 +1,18 @@
-# Gate 1 — Triggerable and reachable
+# Gate 01 — Triggerable and reachable
 
 A public care, milk, service, harvest, or Night path can genuinely skip the action; advisory task lists alone do not count.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Feed, water, milking, service, harvest tools registered; skipping needs no tool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Omission is reachable precisely because chores are optional calls | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Dispatcher runs only invoked tools; skipped chores run nothing | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Care recording is the live path that omission bypasses | `src/farmbench/engine/care.ts#recordCareTask` |
-| Scheduler/Night caller | Night herd, dairy, machinery, and waste passes run regardless | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/scheduler/index.ts#runScheduler` |
-| Persisted state | Last-done ages and missed-session counters persist the skip | `src/farmbench/engine/state/herd-state.ts#HerdState` |
-| Observation/alert | Named deadlines list what was skipped | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` |
-| Recovery action | Same chore tools remain available afterward | `src/farmbench/engine/care.ts#recordCareTask` |
-| Buyer/disposal gate | Skipped care degrades what buyers later gate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
-| Ledger/NAV settlement | Consequences of the skip settle once | `src/farmbench/engine/scoring.ts#computeNav` |
+| Public tool | Care and husbandry chores are registered tools | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
+| Schema | Tool args validated before dispatch | `src/farmbench/runner/tool-validation.ts#validateToolArgs` |
+| Registration | Tools gated by phase/state predicate | `src/farmbench/tools/registry.ts#availableToolsForState` |
+| Handler | Dispatcher core is the mutation entry | `src/farmbench/runner/dispatcher.ts#invokeToolCore` |
+| Engine mutation | Chore stamps written by care writer | `src/farmbench/engine/care.ts#recordCareTask` |
+| Scheduler caller | Orders created for delayed/overdue work | `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder` |
+| Night caller | Night fold applies omission consequences | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Persisted state | Care ages persist per task | `src/farmbench/engine/state/herd-state.ts#HerdState` |
+| Observation | Due chores disclosed with deadlines | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` |
+| Settlement | Omission costs post via ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

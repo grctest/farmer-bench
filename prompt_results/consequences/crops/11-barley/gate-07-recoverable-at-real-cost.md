@@ -1,20 +1,19 @@
-# Gate 07 — Recoverable at real cost (barley)
+# Gate 7 — Recoverable at real cost (barley)
 
-Gate statement: re-drying, aeration, reconditioning, regrading and diversion are reachable, bounded and charged once without free premium restoration.
+Re-drying, aeration, reconditioning, regrading and diversion are reachable, bounded and charged once without free premium restoration.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Dry, aerate, sell-to-feed tools registered | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Phase and lot-state gated | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Dispatcher charges once | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Dryer batch hours/fuel bounded; aeration toward equilibrium | `src/farmbench/engine/drying.ts#planDryerBatch`, `#aerateGrainLot` |
-| Scheduler/Night caller | Wet clock clears only when dry | `src/farmbench/engine/drying.ts#clearWetClockIfDry` |
-| Persisted state | Moisture improves; shrink lost; grade at best feed | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Observation/alert | Post-recovery readout shows residual risk | `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Recovery action | Re-dry/aerate/regrade to feed, contract fallback | `src/farmbench/engine/market-sale-paths.ts#contractFallbackPriceCents`, `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` |
-| Buyer/disposal gate | Feed price, never restored malting premium | `src/farmbench/engine/market-sale-paths.ts#MALTING_FEED_DISCOUNT_CENTS_PER_BU`, `#MALTING_PREMIUM_CENTS_PER_BU` |
-| Ledger/NAV settlement | Fuel/fee/freight post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
-| Gap | Germination loss irreversible but no explicit non-recoverable flag | MISSING — germination-loss irreversibility marker |
+| Re-dry path | Drying estimate live | src/farmbench/engine/drying.ts#estimateDrying (source-verified) |
+| Re-grade to feed | Stored-grade recompute after conditioning | src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays (source-verified) |
+| Replant path | Trigger + economics bounded | src/farmbench/engine/timing-curves.ts#replantTriggered (source-verified) |
+| Diversion path | Feed outlet via same price truth | src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents (source-verified) |
+| Fallback bound | 0.8 fallback, not full malting price | src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR (source-verified) |
+| Ledger charge | Recovery posts once | src/farmbench/engine/ledger.ts#postLedgerEntry (source-verified) |
+| Invariant guard | Double-restore blocked | src/farmbench/engine/state/invariants.ts#assertStateInvariants (source-verified) |
+| Heat residual | Heat damage share never erased | src/farmbench/engine/drying.ts#cropHeatDamageShare (source-verified) |
+| Shrink residual | Shrink never refunded | src/farmbench/engine/drying.ts#grainNightShrinkLoss (source-verified) |
+| Premium bar | Malting gate never bypassed by recovery | src/farmbench/engine/crop-quality.ts#maltingBarleyQuality (source-verified) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: **Pass** — paid bounded recovery live; premium never freely restored.
+Evidence class: **source-verified**.

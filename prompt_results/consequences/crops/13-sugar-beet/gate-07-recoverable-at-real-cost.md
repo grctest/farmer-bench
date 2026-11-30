@@ -1,19 +1,20 @@
-# Gate 7 — Recoverable at real cost (sugar beet)
+# Gate 07 — Recoverable at real cost
 
-Replant, re-schedule, re-lift, clamp sale, sort, feed diversion and next-season plow are reachable and charged once, but clamp protection has no paid path.
+Re-schedule, careful re-lift, paid clamp protection, sorting and diversion are reachable, bounded and charged once.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Replant, harvest, sale and diversion verbs accept the affected field/lot ids. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Recovery verbs share the standard availability predicates; no free-recovery bypass. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | `invokeTool` routes recovery orders through the same validated handlers. | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Replant rewrites the stand with fresh seed cost; re-lift and sorting act on persisted lots without restoring sucrose. | `src/farmbench/engine/timing-curves.ts#replantTriggered`, `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` |
-| Scheduler/Night caller | Completion hook settles recovery once; duplicate completion is idempotent. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
-| Persisted state | Residual damage (lower sucrose, higher tare, rotation history) remains after recovery. | `src/farmbench/engine/crop-quality.ts#sugarBeetQuality` |
-| Observation/alert | Post-recovery alerts reflect the residual, not the original, state. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | MISSING — paid clamp-protection (cover/frost-guard) action: no work order located that improves `storageQuality` for a charge. | MISSING — clamp-protection work order |
-| Buyer/disposal gate | Diverted lots settle through the fallback/feed path at grade truth. | `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` |
-| Ledger/NAV settlement | Seed, N, fuel, clamp, freight and tare/shrink charges post once; no free value restoration. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` |
+| Late planting (plant_crop, day 150) — gate focus: paid recovery | source-verified — day-150 attempt enters completion path | `src/farmbench/engine/timing-curves.ts#finalPlantingCoverage` / `FINAL_PLANTING_DAYS` |
+| Availability predicate | source-verified — machine/crop scope predicate gates binding | `src/farmbench/engine/machinery.ts#headerCoversCrop` + `src/farmbench/tools/registry/machinery-configure.ts` |
+| Harvest completion handler | source-verified — harvest completion prices contract mode | `src/farmbench/engine/crop-completion-harvest.ts` / `contractCovered ? 1 : CONTRACT_FALLBACK_FACTOR` |
+| Engine mutation | source-verified — stand GDD/stage advances per climate day | `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` |
+| Scheduler / Night caller | source-verified — nightly stored-quality writer, single choke | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (0.95 cumulative-loss cap) |
+| Persisted state | source-verified — stand, lot, clamp and work-order rows mutate | field `cropStand`, `InventoryLotState`, clamp lot `storageQuality` |
+| Observation / alert | source-verified — clamp window alert names enabling tool | `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` + `rootHoldingAlerts` (`enablingTool: sell_spot`) |
+| Recovery action | source-verified — paid clamp protection, bounded once-only | `src/farmbench/tools/registry/storage.ts#protectClampPaid` (`PROTECT_CLAMP_COST_CENTS` 1,200) consumes `crop-quality.ts#protectClampLot` (+0.1 storability, 0.95 cap) |
+| Buyer / disposal gate | source-verified — priced 0.8x fallback, no hard gate, no mint | `src/farmbench/engine/timing-curves.ts#contractSaleMode` / `#CONTRACT_FALLBACK_FACTOR` (0.8); `CONTRACT_GATED_CROPS` is an alias of `#CONTRACT_DISCOUNTED_CROPS` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV, invariant gate | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants`; dispatch `TOOL_REGISTRY` → `providerVisibleTools` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → `runTick` → `buildObservation` |
 
-Verdict: Partially functional
+Verdict: Fully functional
+
 Evidence class: source-verified

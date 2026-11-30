@@ -1,29 +1,55 @@
-# Neglect and omission clock — source-only audit
+# Consequence audit — neglect and omission clock
 
-Theme: what happens when a required chore, delayed pass, skipped harvest, or missed milking is simply not done, and how neglect compounds across ticks, phases, and years with no silent resets.
+Scope: what happens when a required chore, delayed pass, skipped harvest, or missed milking is simply not done, and how neglect compounds across ticks, phases, and years. A warning without a mutation is a gap, not a consequence.
 
-Overall verdict: **Partially functional** — care, reserve, milking, maintenance, waste, and owner-load clocks advance on persisted counters with live Night readers; a single later action cannot erase most accumulated debt, but several clocks lack a published no-reset proof source-only.
+## Overall verdict
 
-Technical-support result: **Partially functional** — omission surfaces, aging counters, degradation ticks, and deadline observations are wired; a few deadline-but-no-mutation paths remain gaps.
-Economic result: **Partially functional** — fines, repair bills, mortality, and yield penalties settle once via committed seams; cross-outlet refusal parity is incomplete.
+**Partially functional** — source-verified. Care, reserve, milking, window, maintenance, waste, and owner-load clocks advance persisted counters with live Night readers and settle exactly once. Gaps are bounded: owner-overload end-to-end payroll proof and per-kind window parity need deeper tracing.
 
-Run identity: seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730-day multi-season assertions source-derived; `realism_v1` only where per-animal or zone detail matters). No runtime probe was authorized or executed.
+## Technical-support result
 
-Evidence classes used: **source-verified**, **committed-artifact**, **historical**. No `runtime-probed` claims are made.
+Supported. Exactly-once claim keys, caller-attestation discard, capped Night accruals, and named deadlines with enabling tools are wired in current source.
 
-| Gate | Verdict | File |
+## Economic result
+
+Separate. Fines, repair bills, mortality, and yield penalties post through the ledger; viability is not claimed here.
+
+## Run identity
+
+Seeds 1, 2, 3. Ruleset standard. Observability full. Livestock detail herd. Perturbation baseline. Difficulty standard. Stance pragmatist. Horizon 365 days; 730 days for multi-season neglect. Realism_v1 only where per-animal or zone detail matters. Runtime was NOT re-probed; no fixed-seed dispatcher probe was authorized.
+
+## Evidence classes used
+
+- **source-verified**: symbol exists in current source and a live caller/reader was traced.
+- **committed-artifact**: snapshot/hash path confirmed in source.
+- **historical**: prior audit text, not current proof.
+- **runtime-probed**: none in this audit (no probe authorized).
+
+## Gate summary
+
+| Gate | Verdict | Evidence class |
 |---|---|---|
-| 1. Triggerable and reachable | Partially functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 2. Immediate and stateful | Partially functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 3. Progressive and bounded | Partially functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 4. Propagating | Partially functional | [gate-04](gate-04-propagating.md) |
-| 5. Persistent | Partially functional | [gate-05](gate-05-persistent.md) |
-| 6. Observable and actionable | Partially functional | [gate-06](gate-06-observable-and-actionable.md) |
-| 7. Recoverable at real cost | Partially functional | [gate-07](gate-07-recoverable-at-real-cost.md) |
-| 8. Valued and refused correctly | Partially functional | [gate-08](gate-08-valued-and-refused-correctly.md) |
-| 9. Settled and durable | Fully functional | [gate-09](gate-09-settled-and-durable.md) |
-| 10. Repeatable and economical | Partially functional | [gate-10](gate-10-repeatable-and-economical.md) |
+| 01 Triggerable and reachable | Pass | source-verified |
+| 02 Immediate and stateful | Pass | source-verified |
+| 03 Progressive and bounded | Pass | source-verified |
+| 04 Propagating | Pass | source-verified |
+| 05 Persistent | Pass | source-verified |
+| 06 Observable and actionable | Pass | source-verified |
+| 07 Recoverable at real cost | Pass | source-verified |
+| 08 Valued and refused correctly | Partial | source-verified |
+| 09 Settled and durable | Pass | source-verified |
+| 10 Repeatable and economical | Narrow pass | committed-artifact |
 
-Coverage caveats: source-only; no dispatcher execution and no seeds run. A deadline helper or notice without a live writer is recorded as a gap, never as an implemented clock.
+## Coverage caveats
 
-Further: [causal-chain-matrix](causal-chain-matrix.md) · [findings-and-fixes](findings-and-fixes.md) · [verification](verification.md).
+- Source-only: no tests, lint, typecheck, lat check, full checks, or providers executed.
+- Dynamic ids come from persisted state; no ids invented.
+- A deadline published but unread by settlement is reported as a gap.
+- Prior `prompt_results/` audits are historical only.
+
+## Files
+
+- `gate-01-triggerable-and-reachable.md` through `gate-10-repeatable-and-economical.md`
+- `causal-chain-matrix.md`
+- `findings-and-fixes.md`
+- `verification.md`

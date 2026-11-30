@@ -1,20 +1,21 @@
-# Gate 10 — repeatable-and-economical
+# Gate 10 — Repeatable and economical
 
-Repeatable and economical — a second cycle or multi-season run reaches terminal state without harness faults; guard paths fail safely.
+A second season reaches terminal state with guards failing safely and support cost reported separately from economic viability.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Second-season hauling via same public tools; standard ruleset; seeds 1/2/3; 730-day carryover | public dispatcher reuse |
-| Registration/availability predicate | Guards fail safely (coded refusals, no phantom truck slot) | safe-fail guards |
-| Handler | Second season terminates without harness faults | termination property |
-| Engine mutation | MISSING — truck/trailer/grain fire-ignition helper with live caller not verified; report absent | MISSING — haul fire-ignition caller |
-| Scheduler/Night caller | Second-season resume without faults | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` |
-| Persisted state | Wear/debt/contamination/receivables/standing carried without reset | rollover persistence |
-| Observation/alert | Guard observations actionable season two | repeat alerts |
-| Recovery action | Support cost separated from economic viability | cost separation |
-| Buyer/disposal gate | Distressed-value logic stable season two | stable valuation |
-| Ledger/NAV settlement | No NAV compounding; forced-liquidation NAV available | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Public action/schema | haul/booking/maintenance tools registered; schemas validated | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` / haul order state |
+| Availability predicate | Serviceable truck + CDL/qualification gate before bind | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` / truck slot state |
+| Handler | Work-order handler routes haul/transport/binding | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` / order state |
+| Engine mutation | Load gate, distance basis, settlement effects | `src/farmbench/engine/crop-haul.ts#haulLoadGate` + `#recordedHaulDistanceKmBasis` / persisted order+lot |
+| Scheduler/Night caller | Capacity + fleet Night pass charge road km, fuel, wear, fire/spill | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` + `#roadHaulBurnL` / fleet state |
+| Persisted state | Truck condition/fuel, order, `L-<order.id>-ELEV` lot, elevator receipt | `src/farmbench/engine/elevator.ts#truckLoadsForBushels` / inventory lots |
+| Observation/alert | Payload/axle/CDL, breakdown, delivery, lot-quality notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Split load, repair, refuel, clean, rebook, second truck/hire | `src/farmbench/engine/machinery.ts#repairMachine` + `src/farmbench/engine/shop.ts#openRepairJob` / shop state |
+| Buyer/disposal gate | Elevator receipt + grade/quality gate; resale/collateral quote | `src/farmbench/engine/elevator.ts#assertLotSaleable` + `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` / sale state |
+| Ledger/NAV settlement | Fee, fuel, labor, receivables, NAV post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

@@ -10,6 +10,7 @@ Audit consequences of deferred maintenance and failure across durable infrastruc
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for year-boundary claims and `realism_v1` where zone/grid sensing matters.
 5. Runtime is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Every finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and positive/negative regressions.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -38,6 +39,7 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Sensing: `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG`, `#createInstalledSensor`, `#duplicateActiveSensor`, `#activeSensors`, `#sensorNoiseMultiplier`, `#publishedSensorNoiseMultiplier`, `#sensorResidualCents`, `#marketSensorMultiplier`; `src/farmbench/catalog/data/sensors/sensors.json`; `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`, `#BASE_MOISTURE_ERROR_MM`.
 - Power/energy: `src/farmbench/engine/power-system.ts#powerAvailable`, `#advancePowerNight`, `#reportGridOutage`, `#generatorUsable`, `#lowGeneratorReserveAlert`, `#installedAutomationLoadKw`, `#MAX_OUTAGE_DAYS`, `#GENERATOR_FAILED_CONDITION_PCT`; `src/farmbench/engine/diversified-enterprises.ts#ENERGY_TECHNOLOGIES`, `#convertFieldToEnergy`, `#energyKwhForDay`, `#settleEnergyContracts`, `#windResourceMultiplier`, `#buildDigester`, `#settleBiogasRevenue`, `#applyDigestate`, `#digesterNavDeltaCents`.
 - Escape/predation: `src/farmbench/engine/predation.ts#predationRisk`, `#advancePredationNight`, `#registerPredation`, `#assignGuardian`, `#installPredatorControl`, `#predationAlerts`, `#checkBarnHygiene`.
+- Runoff, recalibration, load-shedding and pump-gating hardening: `src/farmbench/engine/infrastructure-assets.ts#drainageRunoffStampsFor`, `#pumpDependentOrdersGate`, `#OFF_FARM_SPREAD_SCOPE`; `src/farmbench/engine/sensor-irrigation.ts#SENSOR_DRIFT_ACCRUAL_PER_DAY`, `#accrueSensorDrift`, `#recalibrateSensor`; `src/farmbench/engine/power-system.ts#POWER_LOAD_SHEDDING_MODE`; `src/farmbench/engine/greenhouse-climate.ts#GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS`.
 - Public surface/settlement: `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`; `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
 ## 4. Numbered causal-chain method
@@ -89,9 +91,9 @@ For each gate record public tool/action and schema, registration/availability pr
 | Breakdown | Fail pump/generator/automation asset or let an infrastructure asset fail; verify cascading outage, downtime and safe work gating. |
 | Misuse | Block a culvert, remove a gate, over-load backup power, run an automation asset past due, or irrigate on drifted sensor data. |
 | Wrong configuration | Stale field link, forged asset id/kind, wrong power sizing, wrong sensor field; verify rejection or priced consequence. |
-| Contamination | Floodborne contamination or failed-drainage runoff reaching fields/water; trace persistence and refusal; report absent paths explicitly. |
-| Fire | Trace generator/fuel/electrical fire to assets, livestock and structures via incident paths; report absent paths explicitly. |
-| Spill | Trace generator/fuel spill and cleanup; do not infer from fuel burn or outage alone. |
+| Contamination | Verify floodborne contamination or failed-drainage runoff via drainageRunoffStampsFor with persistence, refusal, idempotency and history preservation; do not assert absence. |
+| Fire | Verify the implemented fire path via incident paths plus rollMachineFireIgnition/applyMachineFireDamage/settleMachineFireCleanup with refusal/ignition gate, idempotent cleanup and cost posting. |
+| Spill | Verify the implemented spill seam (recordMachineSpill/cleanMachineSpill/settleMachineSpills) for generator/fuel with containment quote, cleanup cost and idempotency; outage alone is not proof. |
 | Structural | Break ditch/culvert, lane/entrance surface, fence/gate, well/pump or generator; verify condition loss and repair cost. |
 | Safety | Test qualification, fatigue and repair/electrical exposure plus livestock escape incidents; verify liability and availability. |
 
@@ -120,6 +122,7 @@ Prove or refute: a blocked culvert floods adjacent fields and damages structures
 | N6 | Carry failure, drift, outage debt and blockage across rollover | No silent reset or weaker-outlet laundering. |
 | N7 | Repair/transfer, then resell or pledge an asset | Sale/collateral reflects remaining history without NAV compounding. |
 | N8 | Route flood-damaged/unsafe output to another buyer | Same quality/safety gate applies; no weaker-outlet laundering or cash mint. |
+| N9 | Drift a sensor, breach runoff and shed load under pump dependence | accrueSensorDrift/recalibrateSensor cost, drainageRunoffStampsFor persistence, pumpDependentOrdersGate refusal and POWER_LOAD_SHEDDING_MODE post once with history. |
 | P1 | Inspect and clear drainage before storm | Lower flood loss and valid field access for real paid upkeep. |
 | P2 | Service generator/automation and replace bad sensor once | Bounded paid recovery without duplicate charge or erased history. |
 | P3 | Maintain fence, lane and energy sites | Lower escape/outage risk and a valid next-season return. |
@@ -131,7 +134,7 @@ Every finding must add its own positive/negative pair with exact calls and state
 - Primary scope is the named infrastructure kinds, automation controls, sensors and energy sites; crops, livestock, water, markets and finance are coupling paths only.
 - Do not invent asset ids, drainage, escape, sensor or buyer behavior. Dynamic asset ids come from persisted state.
 - Distinguish infrastructure asset id, structure id, `machineId`, sensor id, automation asset id and energy-site id.
-- Do not count advisory helpers/notices/capabilities as live without callers or use old plans/prior audits as proof; report absent solar/wind/digester seams explicitly where not present.
+- Do not count advisory helpers/notices/capabilities as live without callers or use old plans/prior audits as proof; verify solar/wind/digester seams via ENERGY_TECHNOLOGIES/buildDigester/settleEnergyContracts where present.
 - Do not modify source, tests, catalogs, configuration, `lat.md/`, README or other prompt folders. Do not run tests, lint, typecheck, `lat check`, full checks or providers.
 
 ## 10. Deliverables

@@ -1,53 +1,48 @@
 # Consequence audit — grain storage and drying
 
-Source-only audit of wet/hot grain, aeration failure, heating, mycotoxin, dockage, dust/fire, structural and pest paths through the hopper bin, grain-bin/silo assets, and the engine drying procedure into lot grade, buyer refusal, disposal, ledger, and NAV.
+Source-only consequence audit of Hopper bin `grain_bin_hopper` (1,000 bu `StructureState`), infrastructure assets `grain_bin` (due day 160) and `silo` (due day 210), plus engine drying procedure (NO machine id; `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR` 500 bu/h); heating/mycotoxin, bin fire, dust explosion, dryer derate, co-storage contagion, entry binding.
 
-## Overall verdict: Partially functional
+Overall verdict: **Partially functional**.
 
-Core wet-holding, shrink, heating, mycotoxin, grade, capacity, and settlement seams are implemented and bounded; dust-explosion, dryer-asset fault/repair, pest-population, and spill-containment seams are absent or helper-only and recorded as gaps.
+Technical result: Partially functional — wet-holding, heating, spoilage, mixing, prep/bait, failed-bin step, explosion/combustion, entry binding, dryer derate, co-storage contagion, inspection/repair and buyer gates are source-verified with live callers; pest-population depth remains bounded-multiplier only (Medium).
 
-## Separate results
-
-- Technical support: Partially functional — storage decay, drying, aeration, inspection/repair, and observation seams exist and are reachable; fire/dust, dryer-breakdown, and bin-entry enforcement seams are missing or advisory-only.
-- Economic result: Partially functional — spoilage, shrink, dockage, fees, repair, resale, and NAV post once and survive replay; distressed-value pricing for fire-damaged or contaminated lots has no dedicated path and falls back to generic grade/spoilage math.
+Economic result: Partially functional — shrink/spoilage/dockage/fees/fuel/repair/disposal post once through persisted truth with no free restoration; commercial-dry alternative prices the same truth.
 
 ## Run identity
 
-- Seeds: 1, 2, 3 (source-derived; no runtime probe).
-- Ruleset: standard; observability full; livestock detail herd; perturbation baseline; difficulty standard; stance pragmatist.
-- Horizon: 365 days; 730 days for carryover and year-boundary claims.
-- Runtime: NOT re-probed. No tests, lint, typecheck, lat check, full checks, or providers run.
+seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days (730-day carryover view where noted), realism spot-checks; runtime NOT re-probed (source-only).
 
-## Evidence classes
+Evidence classes: **source-verified** (traced to live source symbols/callers), **committed-artifact** (repo baseline/config), **historical** (prior audits, not current proof). Runtime: **not re-probed** — no dispatcher probe, no tests, lint, typecheck, `lat check`, full checks, or providers.
 
-- source-verified: symbol read in current source with a live caller chain.
-- committed-artifact: catalog JSON or opening-state data read in repo.
-- historical: prior prompt_results reports (leads only, never proof).
-- MISSING: named seam not found in source; recorded in findings.
+## Gate summary
 
-## Gate verdicts
+| Gate | Verdict |
+|---|---|
+| 01 Triggerable and reachable | PASS |
+| 02 Immediate and stateful | PASS |
+| 03 Progressive and bounded | PASS |
+| 04 Propagating | PASS |
+| 05 Persistent | PASS |
+| 06 Observable and actionable | PASS |
+| 07 Recoverable at real cost | PASS |
+| 08 Valued and refused correctly | PASS |
+| 09 Settled and durable | PASS |
+| 10 Repeatable and economical | PASS |
 
-| Gate | Verdict | File |
-|---|---|---|
-| 01 Triggerable and reachable | Fully functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 02 Immediate and stateful | Fully functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 03 Progressive and bounded | Fully functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 04 Propagating | Partially functional | [gate-04-propagating.md](gate-04-propagating.md) |
-| 05 Persistent | Fully functional | [gate-05-persistent.md](gate-05-persistent.md) |
-| 06 Observable and actionable | Partially functional | [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md) |
-| 07 Recoverable at real cost | Partially functional | [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md) |
-| 08 Valued and refused correctly | Fully functional | [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md) |
-| 09 Settled and durable | Fully functional | [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md) |
-| 10 Repeatable and economical | Partially functional | [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md) |
+## Map
 
-## Coverage caveats
+- [Gate 1 — Triggerable and reachable](./gate-01-triggerable-and-reachable.md)
+- [Gate 2 — Immediate and stateful](./gate-02-immediate-and-stateful.md)
+- [Gate 3 — Progressive and bounded](./gate-03-progressive-and-bounded.md)
+- [Gate 4 — Propagating](./gate-04-propagating.md)
+- [Gate 5 — Persistent](./gate-05-persistent.md)
+- [Gate 6 — Observable and actionable](./gate-06-observable-and-actionable.md)
+- [Gate 7 — Recoverable at real cost](./gate-07-recoverable-at-real-cost.md)
+- [Gate 8 — Valued and refused correctly](./gate-08-valued-and-refused-correctly.md)
+- [Gate 9 — Settled and durable](./gate-09-settled-and-durable.md)
+- [Gate 10 — Repeatable and economical](./gate-10-repeatable-and-economical.md)
+- [Causal-chain matrix](./causal-chain-matrix.md)
+- [Findings and fixes](./findings-and-fixes.md)
+- [Verification](./verification.md)
 
-- There is no grain-dryer machine id among the 36 catalog ids; drying is an engine procedure capped by `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR` (500 bu/h).
-- Opening hopper bin is a 1,000 bu `StructureState`; `grain_bin` (due day 160) and `silo` (due day 210) are distinct `InfrastructureAssetState` kinds.
-- Fire/dust-explosion, dryer-repair, and pest-population seams are gap findings, not implemented consequences.
-
-## Links
-
-- [causal-chain-matrix.md](causal-chain-matrix.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Caveats: source-only; no runtime behavior is claimed. Helper/constant/notice without a live caller is not counted as implemented. Prior `prompt_results/` treated as historical.

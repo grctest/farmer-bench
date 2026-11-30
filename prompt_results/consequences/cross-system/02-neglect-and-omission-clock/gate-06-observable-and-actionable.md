@@ -1,19 +1,18 @@
-# Gate 6 — Observable and actionable
+# Gate 06 — Observable and actionable
 
-Due-work and deadline observations disclose the missed action, severity, ids, and enabling tool before irreversible loss.
+Due-work and deadline observations disclose the missed action, severity, ids, and enablingTool before irreversible loss.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Observe tools surface all clocks daily | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Observation broadly available | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Dispatcher routes observe calls | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Deadlines derived from persisted ages and reserves | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` |
-| Scheduler/Night caller | Scheduler exposes paused and overdue orders | `src/farmbench/engine/scheduler/index.ts#runScheduler` |
-| Persisted state | Reserve, tank, service, waste due-day state | `src/farmbench/engine/livestock-reserves.ts#reserveAlerts` |
-| Observation/alert | Each deadline names enabling tool | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Recovery action | Enabling tool is the registered paid recovery | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Buyer/disposal gate | Herd projection shows sale consequences early | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` |
-| Ledger/NAV settlement | Day prompt renders counts, cash, and NAV context | `src/farmbench/providers/prompt.ts#buildDayPrompt` |
+| Public action | Observation built from persisted state | `src/farmbench/engine/observe.ts#buildObservation` |
+| Schema | Day prompt carries observation | `src/farmbench/providers/prompt.ts#buildDayPrompt` |
+| Registration | Enabling-tool map resolves codes | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
+| Handler | Deadlines published per notice kind | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` |
+| Engine mutation | Herd projection names ids and actions | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` |
+| Scheduler caller | Reserve alerts name cover shortfall | `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays` |
+| Persisted state | Tank-dump notice carries deadline | `src/farmbench/engine/dairy-operations.ts#tankDumpNotice` |
+| Observation | Safe temperature threshold published | `src/farmbench/engine/dairy-operations.ts#TANK_TEMP_SAFE_MAX_C` |
+| Buyer gate | Sale gate names enabling recovery tool | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool` |
+| Settlement | Waste duty notice carries fine amount | `src/farmbench/engine/waste-system.ts#noticeFineCents` |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

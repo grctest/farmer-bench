@@ -1,20 +1,19 @@
-# Gate 09 — settled-and-durable
+# Gate 9 — Settled and durable (combines and headers)
 
-Settled and durable — inventory removal, cash, receivables, liabilities and NAV post once and survive snapshots, replay and year rollover.
+Harvest lots, fuel, repair, drying/storage, sales, receivables, liabilities and NAV post once and survive replay and year rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Harvest completion + Night hooks + replay-safe settlement | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` |
-| Registration/availability predicate | `hasCombineLossApplied` + deterministic lot ids block duplicate loss/dockage | `src/farmbench/engine/harvest.ts#hasCombineLossApplied` |
-| Handler | `postHarvestLedger` posts lot/fuel/repair/drying/sales entries once | `src/farmbench/engine/crop-completion-harvest.ts#postHarvestLedger` |
-| Engine mutation | Lot creation/removal, receivables, liabilities, NAV inputs | settlement mutations |
-| Scheduler/Night caller | Dual completion/Night hook paths converge idempotently | hook convergence |
-| Persisted state | Ledger + lots + receivables survive snapshots/replay/year rollover | durable state |
-| Observation/alert | Settlement memos reference lot/order ids | settlement trace |
-| Recovery action | No double recovery postings on retry | idempotent recovery |
-| Buyer/disposal gate | Sold lots removed exactly once | once-only removal |
-| Ledger/NAV settlement | `postLedgerEntry` + `computeNav`/`scoreFarmRun` durable | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`; `#scoreFarmRun` |
+| Public tool/action | Harvest advance/complete are single-posting transitions | `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder` (committed-artifact), `#completeWorkOrder` (committed-artifact) |
+| Registration/availability | Loss-applied flag plus deterministic lot ids block duplicates | `src/farmbench/engine/harvest.ts#hasCombineLossApplied`, `#harvestToInventory` |
+| Handler | Harvest completion posts lots, ledger and post-harvest effects once | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` |
+| Engine mutation | Shop completion posts parts/labour once | `src/farmbench/engine/shop.ts#completeRepairJob` |
+| Scheduler/Night caller | Night combine-loss application skips already-settled lots | `src/farmbench/engine/machinery-system.ts#applyCombineLoss` (local; `hasCombineLossApplied` check) |
+| Persisted state | Ledger append-only integer cents | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Observation/alert | Fire cleanup cash gate prevents negative-cash mint | `src/farmbench/engine/emergency-response.ts#settleMachineFireCleanup` |
+| Recovery action | Unload/repair/dry each post once; no double settlement | `src/farmbench/tools/registry/machinery-logistics.ts#unloadGrainToolEntry` |
+| Buyer/disposal gate | Auction/sale settlement posts once | `src/farmbench/engine/machinery.ts#auctionSettlement` |
+| Ledger/NAV settlement | Deterministic scoring on persisted state | `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun` |
 
-Verdict: Fully functional
-
-Evidence class: source-verified
+Verdict: Holds.
+Evidence class: source-verified.

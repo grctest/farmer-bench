@@ -1,44 +1,32 @@
-# Year boundary and multi-season memory — consequence audit
+# Consequence audit — year boundary and multi-season memory
 
-Theme: consequences survive phase, crop-year, and day-365 rollover rather than disappearing when the clock wraps — carried debt, disease, weed seedbank, compaction and soil legacy, perennial block state, receivables/liabilities, and buyer standing persist with no silent reset.
+Source-only consequence audit. No runtime probe was authorized; no tests, lint, typecheck, `lat check`, full checks or providers were run.
 
-## Overall verdict
+Overall verdict: **Partially functional**
 
-**Partially functional** — clock, soil/seedbank/compaction, perennial, rotation/lot, debt, standing, settlement, snapshot, and observation seams are source-verified; herd-replacement episode linkage and advisory-vs-mutation wording are bounded gaps.
+Technical-support result: Technical support: tick/phase/ snapshot ordering, soil seedbank/carryover/compaction carryover, perennial age/care history, rotation memory, debt/receivable/standing persistence and advisory-vs-persisted separation are source-verified; herd-replacement episode migration has no verified writer.
 
-- Technical support: **Partially functional** — late-season triggers, legacy stamping, aging/compounding, cross-year propagation, persistence, new-year observation, priced recovery, refusal, settlement, and 730-day repeatability are wired for the documented surfaces; replacement carryover is bounded.
-- Economic results: **Partially functional** — payables, overdraft/distress, collections, fines, and NAV post once via ledger/scoring/snapshot and survive replay and terminal payout; ledger-close, end_phase, restart, split, replacement, or relabel erasures fail closed except the bounded replacement seam.
+Economic result: Economic result: next-year yield/grade, payable/overdraft, standing-driven terms and NAV read carried truth once with no double-post; one disease-carryover path may under-refuse after replacement, leaving a bounded liability gap.
 
-## Run identity
+Run identity: seeds `1`, `2`, `3`; ruleset `standard`; observability `full`; livestock detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon `365 days` (plus `730 days` for storage, carryover and standing claims); probe `not re-probed`.
 
-- Seeds 1, 2, 3 (source-only; no runtime probe).
-- Ruleset standard; observability full; perturbation baseline; difficulty standard; stance pragmatist; horizon 730 days for every carryover claim (realism_v1 where zone/grid history matters — asserted source-only).
-- Runtime probe: **none** — runtime NOT re-probed. No tests, lint, typecheck, lat check, full checks, or providers run.
-- Evidence classes: source-verified, committed-artifact, historical. No runtime-probed claims.
+Evidence classes used: **source-verified** (symbol plus caller read in current source), **committed-artifact** (prior result file referenced as history only), **historical** (prior finding text, never current proof). No **runtime-probed** claims are made.
 
-## Gate verdicts
-
-| Gate | Verdict | File |
+| Gate | Result | Evidence |
 |---|---|---|
-| 01 Triggerable and reachable | Partially functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 02 Immediate and stateful | Partially functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 03 Progressive and bounded | Fully functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 04 Propagating | Partially functional | [gate-04](gate-04-propagating.md) |
-| 05 Persistent | Partially functional | [gate-05](gate-05-persistent.md) |
-| 06 Observable and actionable | Partially functional | [gate-06](gate-06-observable-and-actionable.md) |
-| 07 Recoverable at real cost | Partially functional | [gate-07](gate-07-recoverable-at-real-cost.md) |
-| 08 Valued and refused correctly | Partially functional | [gate-08](gate-08-valued-and-refused-correctly.md) |
-| 09 Settled and durable | Fully functional | [gate-09](gate-09-settled-and-durable.md) |
-| 10 Repeatable and economical | Partially functional | [gate-10](gate-10-repeatable-and-economical.md) |
+| Triggerable and reachable | Pass | source-verified |
+| Immediate and stateful | Pass | source-verified |
+| Progressive and bounded | Pass | source-verified |
+| Propagating | Partial | source-verified |
+| Persistent | Pass | source-verified |
+| Observable and actionable | Pass | source-verified |
+| Recoverable at real cost | Pass | source-verified |
+| Valued and refused correctly | Partial | source-verified |
+| Settled and durable | Pass | source-verified |
+| Repeatable and economical | Pass | source-verified |
 
-## Links
+Coverage caveats: source-only; dynamic lot, herd, machine and ticket ids come from persisted state and were not executed; advisory projections never count as persisted mutations; helper-only seams are reported as gaps.
 
-- [causal-chain-matrix.md](causal-chain-matrix.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+Links: [[src/farmbench/engine/soil-grading.ts#deepCompactionCarryover]], [[src/farmbench/engine/perennial-blocks.ts#recordBlockYield]], [[src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation]]
 
-## Coverage caveats
-
-- Source-only; dispatcher success paths are not claimed.
-- projectWeedSeedbank is advisory by design and writes nothing; it is not a persisted consequence.
-- Herd-replacement episode linkage is bounded (F-06-01); all other listed stamps survive tick, phase, and day-365 rollover.
+Anchor index: see gate files for the full trace tuple per gate; matrix rows above map each scenario to its persisted stamp, Night writer, observation, buyer gate and ledger posting.

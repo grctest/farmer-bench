@@ -1,20 +1,20 @@
-# Gate 07 — Recoverable at real cost (ornamental sunflower cut stems (`sunflower_flowers`))
+# Gate 07 — Recoverable at real cost (ornamental sunflower)
 
-Gate 7 passes only when irrigation, nutrient, hive, reseed, re-cut, re-cool, cooler build or repair, and cull disposal are reachable, bounded, and charged once without free full-grade restoration.
+Hive hire, irrigation, N, reseed, re-cut, re-cool, cooler build/repair, and cull disposal are reachable, bounded, and charged once, without free full-grade restoration.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Irrigate, fertilize, hive hire, reseed, re-cool, cooler build or repair, cull disposal | src/farmbench/tools/registry/storage.ts#holdFlowers |
-| Registration/availability predicate | Recovery tools gated by phase and capacity like normal work | src/farmbench/tools/registry.ts#availableToolsForState |
-| Handler | Dispatcher charges each recovery exactly once | src/farmbench/runner/dispatcher.ts#invokeTool |
-| Engine mutation | Bounded grade preservation; decay history is never erased | src/farmbench/engine/flower-quality.ts#advanceFlowerQuality; src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake |
-| Scheduler/Night caller | Recovery effects apply on completion; decay resumes nightly | src/farmbench/engine/flower-quality.ts#advanceFlowerQuality |
-| Persisted state | Water, nitrogen, hive status, cooler setpoints, residual grade | src/farmbench/engine/yield.ts#WATER_STRESS_KY; src/farmbench/engine/yield.ts#nitrogenStressFactor |
-| Observation/alert | Post-recovery observation shows residual damage, not full restoration | src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation |
-| Recovery action | Cooler build or repair and regrade are paid and bounded | src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC |
-| Buyer/disposal gate | Accepted cull disposal exits without revenue | src/farmbench/engine/flower-enterprise.ts#settleFloristDemand |
-| Ledger/NAV settlement | Seed, labour, cooler energy post once; no free grade restoration | src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav |
+| Public tool/action | Hive hire, water, and nutrient applications are paid work paths | Field-work and apiary tools; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`; `src/farmbench/engine/bees.ts` |
+| Registration/availability | Cooler build posts one construction entry with published capital basis | `src/farmbench/engine/infrastructure-assets.ts#buildFlowerCoolerStructure`; `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC` |
+| Handler | Re-hold rewrites setpoints only; decayed grade is not restored | `src/farmbench/tools/registry/storage.ts#holdFlowers` (caller grade/price args ignored) |
+| Engine mutation | Cut labour booked once per crop-year-cut key | `src/farmbench/engine/labor.ts#postFlowerCutLabour` |
+| Scheduler/Night caller | Re-cooling only slows future decay; past vase-life loss persists | `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality` (monotonic downgrade) |
+| Persisted state | Failed-holding stamp follows the lot to settlement as cull | `src/farmbench/engine/infrastructure-assets.ts#flowerLotHoldingFailed` |
+| Observation/alert | Repair/due-day tracking keeps cooler recovery priced | `src/farmbench/engine/infrastructure-service.ts#infrastructureDueDay`; repair cost at 15% of build spec |
+| Recovery action | Paid per-bunch disposal clears refused stems, mints nothing | `src/farmbench/engine/flower-enterprise.ts#disposeFlowerLot` (`FLOWER_DISPOSAL_COST_CENTS_PER_BUNCH` = 25) |
+| Buyer/disposal gate | Donation/processing/forced-sale route refused lots through the same paid disposal | `src/farmbench/tools/registry/community.ts`; `src/farmbench/tools/registry/value-added-processing.ts`; `src/farmbench/tools/registry/market-channels.ts` disposal shims |
+| Ledger/NAV settlement | Each recovery posts exactly one ledger entry (losses for disposal) | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-Verdict: Partially functional
+Verdict: Pass
 
-Evidence class: source-verified
+Evidence class: source-verified.

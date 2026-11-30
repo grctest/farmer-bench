@@ -2,95 +2,92 @@
 
 ## Critical
 
-None. No state corruption, harness crash, money mint or core-loop blocker was located
-in the covered seams.
+None. No state corruption, harness crash, money mint or core-loop blocker was traced in the covered seams.
 
 ## High
 
-### F-12-01 — No fuel-quality or contamination state on diesel
-
-Severity: High.
-Finding: the opening diesel lot `L-001` (1,000 L in `fuel_tank`) carries quantity,
-unit and value only (`src/farmbench/engine/scenario.ts#buildStartingState`); no
-engine symbol stamps fuel grade or contamination, and no buyer, burn or delivery path
-reads one. `chemical_spill` in `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS`
-is a generic fixed-cost incident that never touches fuel lots, `winterDiesel` flags or
-reserves.
-Fix: add a persisted fuel-quality stamp to the diesel lot/tank, consume it in
-`src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` and
-`src/farmbench/engine/machinery.ts#machineFuelBurnL`, and gate sale/burn on it.
-Positive regression: deliver wrong-grade fuel → burn cost rises and the lot is
-discounted at settlement. Negative regression: deliver correct fuel → no stamp change,
-no extra charge, replay posts once.
-
-### F-12-02 — No fuel-tank leak path from condition to reserve
-
-Severity: High.
-Finding: nothing consumes `fuel_tank` condition into reserve loss, cleanup liability
-or outage: the only grade seam is the machine-level `winterDiesel` notice
-(`src/farmbench/engine/machinery-system.ts#applyFuelColdNotice`) and the 5 L floor
-(`src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L`).
-Fix: add a leak event/mutation from `fuel_tank` condition to reserve litres plus a
-priced containment/cleanup recovery that restores quantity but not history.
-Positive regression: storm-damaged tank leaks → reserve falls and cleanup posts.
-Negative regression: intact tank → reserve unchanged across storm nights.
+None. Prior High findings F-12-01 (fuel quality) and F-12-02 (tank leak) are superseded by implemented seams; residuals are tracked as Medium findings below.
 
 ## Medium
 
-### F-12-03 — No machine-fire consequence
+### F-12-11 — Fuel exit-gate and quality stamp lack traced outlet callers
 
 Severity: Medium.
-Finding: `fire` in `src/farmbench/engine/events.ts` damages one deterministic structure
-and `barn_fire` prices evacuation/response; no caller writes machine condition,
-fuel-reserve or stored-lot loss for burning implements.
-Fix: extend the fire pass with a bounded machine/lot write-down for exposed assets.
-Positive regression: fire with machines under a failed shed → condition loss posts.
-Negative regression: fire with protected assets → structure-only loss as today.
+Finding: `src/farmbench/engine/fuel-pricing.ts#fuelLotExitGate` (contamination refusal + winter-grade mismatch),
+`src/farmbench/engine/fuel-pricing.ts#fuelLotCollateralValueCents` (contaminated diesel pledges zero) and
+`src/farmbench/engine/machinery.ts#stampMachineFuelQuality` exist with correct refusal semantics, but no caller in
+sale, burn, collateral, custom-hire, feed-diversion or insurance paths was traced to them in this source-only pass.
+They are helper-only refusal seams until wired.
+Fix: consume `fuelLotExitGate` in `src/farmbench/engine/machinery.ts#machineFuelBurnL`,
+`src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve` and each diesel outlet, and `fuelLotCollateralValueCents`
+in the collateral path; or document the wired outlets with exact callers.
+Positive regression: burn/sell contaminated diesel → refusal with code, no state change, no charge.
+Negative regression: burn/sell clean winter diesel → allowed, single settlement, replay posts once.
+
+### F-12-12 — Tank-leak containment/cleanup cost posting lacks a traced ledger caller
+
+Severity: Medium.
+Finding: `src/farmbench/engine/fuel-pricing.ts#fuelTankLeakSettlement` computes once-only litres, containment
+(850c/L) and cleanup (1,200c/L) with restore-without-history semantics, and
+`src/farmbench/engine/machinery-system.ts#applyYardTankLeak` posts the physical quantity loss Nightly, but no caller
+posting the containment/cleanup cents through `src/farmbench/engine/ledger.ts#postLedgerEntry` with an idempotency
+key was traced.
+Fix: post both cost legs via `postLedgerEntry` keyed by tank id + year + day, preserving the contamination stamp until
+remediation.
+Positive regression: leaking tank Night → quantity falls and exactly one cost entry posts.
+Negative regression: intact tank Night → no quantity change and no cost entry across replay.
 
 ## Low
 
-### F-12-04 — Greenhouse controller fault self-clears without paid service
+### F-12-13 — `scheduleFuelDelivery` anchor is module-private, not an export
 
 Severity: Low.
-Finding: `GREENHOUSE_FAULT_DURATION_DAYS` (7) in
-`src/farmbench/engine/greenhouse-climate.ts` clears the fault automatically; the paid
-`service` action (`GREENHOUSE_SERVICE_COST_CENTS` 2,500c) is optional, so a patient
-agent can wait out a fault it should pay to fix.
-Fix: keep a residual disease-pressure or yield-debit stamp after auto-clear so waiting
-is strictly worse than servicing.
-Positive regression: service during fault → no residual debit. Negative regression:
-wait out fault → small residual debit persists on the covered stand.
+Finding: the prompt anchor `scheduleFuelDelivery` resolves to a module-private helper in
+`src/farmbench/tools/registry/machinery-logistics.ts#scheduleFuelDelivery`, consumed by the public
+`src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` path. Documentation-only anchor drift.
+Fix: correct the anchor display or re-export the helper; no behavior change.
+Positive regression: cited anchor resolves to the live seam. Negative regression: none (documentation-only).
+
+## Resolved since prior audit
+
+- F-12-01 (fuel quality, was High): RESOLVED — contamination stamp, `src/farmbench/engine/fuel-pricing.ts#fuelLotExitGate`,
+  `src/farmbench/engine/fuel-pricing.ts#fuelLotCollateralValueCents`,
+  `src/farmbench/engine/fuel-pricing.ts#tankLeakLossLitres`,
+  `src/farmbench/engine/fuel-pricing.ts#fuelTankLeakSettlement` and
+  `src/farmbench/engine/machinery.ts#stampMachineFuelQuality` now exist; residual outlet wiring is tracked as F-12-11.
+- F-12-02 (tank leak, was High): RESOLVED — `src/farmbench/engine/machinery.ts#fuelTankLeakLitres`,
+  `src/farmbench/engine/machinery.ts#applyFuelTankLeakReserve` and Night caller
+  `src/farmbench/engine/machinery-system.ts#applyYardTankLeak` implement the condition-to-reserve path with
+  idempotency guard and value-proportional lot write-down.
+- F-12-03 (machine fire, was Medium): RESOLVED — `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`,
+  `src/farmbench/engine/machinery.ts#applyMachineFireDamage`,
+  `src/farmbench/engine/machinery-system.ts#settleMachineFireLoss` and
+  `src/farmbench/engine/emergency-response.ts#settleMachineFireCleanup` implement ignition, damage, loss and
+  once-per-fire cleanup with a refusal path.
+- F-12-04 (greenhouse fault self-clear, was Low): RESOLVED —
+  `src/farmbench/engine/greenhouse-climate.ts#GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS` (1,500c) posts a priced
+  residual debit so waiting out a fault is strictly worse than servicing.
 
 ## Verified as current (not findings)
 
-- Storm damage with per-event idempotency stamps and 40 pct module-private clamp
-  (`src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`).
-- Flood exposure with 15 pct module-private clamp and sandbagged protection
-  (`src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure`,
-  `#protectAssetsFromFlood`, `#SANDBAGGING_COST_CENTS`).
-- Failed-bin spoilage reaching settlement
-  (`src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`,
-  `src/farmbench/engine/market-system.ts`).
-- Barn capacity loss to livestock housing (`#barnCapacityLossHead`,
-  `#FAILED_BARN_CAPACITY_LOSS_HEAD`).
-- Shed cover gating lay-up cold/storm loss (`src/farmbench/engine/machinery-system.ts#layUpCoverActive`).
-- Fuel quote, burn, reserve floor, delivery and bulk tiers
-  (`src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`,
-  `#fuelBurnAgainstReserve`, `#FUEL_TANK_RESERVE_L`,
-  `src/farmbench/engine/fuel-pricing.ts#fuelBulkDiscountRate`).
-- Gelling/reserve notices (`FUEL_GELLING_RISK`, `FUEL_RESERVE_LOW` with enabling tools).
-- Power outage, generator usability, automation load, reserve alerts
-  (`src/farmbench/engine/power-system.ts#powerAvailable`, `#generatorUsable`,
+- Storm/flood damage, stamps, clamps, sandbagging (`#applyStructureWeatherDamage`, `#applyFloodAssetExposure`,
+  `#protectAssetsFromFlood`, `#SANDBAGGING_COST_CENTS`, `#MAX_STORM_STRUCTURE_DAMAGE_PCT`,
+  `#MAX_FLOOD_EXPOSURE_DAMAGE_PCT`, `#STRUCTURE_DAMAGE_EVENT_IDS`).
+- Failed-bin spoilage at settlement (`#failedStorageSpoilageFactor` via market-system caller).
+- Barn capacity loss and shed lay-up cover (`#barnCapacityLossHead`, `#FAILED_BARN_CAPACITY_LOSS_HEAD`,
+  `#layUpCoverActive`, `#SHED_SQ_FT_PER_IMPLEMENT`, `#HOUSING_SQ_FT_PER_HEAD`).
+- Fuel quote, burn, reserve floor, bulk tiers (`#dieselQuoteCentsPerL`, `#machineFuelBurnL`, `#fuelBurnAgainstReserve`,
+  `#FUEL_TANK_RESERVE_L`, `#fuelBulkDiscountRate`, `#DIESEL_PRICE_CENTS_PER_L`).
+- Storage explosion/combustion Night chain (`#applyStorageExplosion`, `#applyStorageCombustionNight`,
+  `#authorizeStorageEntry`).
+- Protected cultivation and greenhouse climate (`#PROTECTED_STRUCTURES`, `#advanceProtectedNight`,
+  `#protectedYieldFactor`, `#enableGreenhouseClimate`, `#advanceGreenhouseNight`, `#greenhouseDiseaseFactor`,
+  `#greenhouseToolEntries`, `#POWER_LOAD_SHEDDING_MODE`).
+- Power, generator, automation load, outage, export (`#powerAvailable`, `#generatorUsable`,
   `#installedAutomationLoadKw`, `#lowGeneratorReserveAlert`, `#MAX_OUTAGE_DAYS`,
-  `#GENERATOR_FAILED_CONDITION_PCT`).
-- Protected cultivation build/advance/yield and greenhouse climate enable/advance/
-  disease/service (`src/farmbench/engine/protected-cultivation.ts`,
-  `src/farmbench/engine/greenhouse-climate.ts`).
-- Water-system status reaching the livestock tick
-  (`src/farmbench/engine/water-operations.ts#waterSystemStatus`).
-- Incident playbooks with priced actions, containment rate and non-crop-insurance link
-  (`src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS`,
-  `#incidentContainmentRate`, `src/farmbench/engine/non-crop-insurance.ts`).
-- Repair/resale/settlement/NAV chain (`#repairStructureToolEntries`,
-  `#resaleValueAtCondition`, `#auctionSettlement`, `#postLedgerEntry`, `#computeNav`,
-  `#forcedLiquidationNav`, `#assertStateInvariants`).
+  `#GENERATOR_FAILED_CONDITION_PCT`, `#settlePowerExport`, `#ENERGY_TECHNOLOGIES`, `#buildDigester`,
+  `#settleEnergyContracts`).
+- Incidents, repair, resale, settlement, NAV (`#INCIDENT_PLAYBOOKS`, `#openIncident`, `#respondToIncident`,
+  `#advanceIncidentsNight`, `#applyPlaybookAssetEffect`, `#incidentAlerts`, `#repairStructureToolEntries`,
+  `#structuresToolEntries`, `#resaleValueAtCondition`, `#auctionSettlement`, `#postLedgerEntry`, `#computeNav`,
+  `#scoreFarmRun`, `#assertStateInvariants`, `#waterSystemStatus`).

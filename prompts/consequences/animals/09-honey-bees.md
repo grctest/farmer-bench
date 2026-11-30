@@ -10,6 +10,7 @@ Audit the consequences of neglected, starved, untreated, misplaced or overexpose
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat seeds `2` and `3`; use 730 days for winter survival/carry-over and `realism_v1` where bloom/weather seams matter.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, the full check chain or live providers.
 6. For each finding record: exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, proposed fix, and paired positive/negative regression scenarios.
+7. Prior `prompt_results/` audits are historical. Produce a `Resolved since prior audit` subsection in `findings-and-fixes.md` naming each previously-reported finding as resolved (with implementing symbol) or still-open with current evidence.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -21,7 +22,7 @@ Catalog entity is `bees` (housing `apiary`, feed `sugar-syrup`, products `honey_
 | Honey lot `honey_extracted` | `harvestCapacity`, `honeyGrade`, `apiaryStorageQuality`, honey sale | Extraction labor, dry storage, smoke/chemical control | Tainted/grade C or processing honey, oversupply discount, buyer refusal |
 | Pollination contract | `manage_bees action=offers/accept_contract`, `pollinationFactor`, `contractBloomSpray` | Book colonies near bloom, spray evidence, `POLLINATION_BOOKING_FEE_SHARE` | Weak/undelivered colonies, bloom spray breach, booking-fee-only settlement |
 | Apiary yard / siting | `assessHiveSiting`, `geographyForageFactor`, `driftExposureForPlacement` | Stock-proof yard, near-bloom plan, forage/dearth, water | Pesticide drift, drought dearth, hive-stock interaction and beekeeper fallout |
-| Hive asset / value | Establish capital `hive_value_cents`, `deriveSplitReady`, `deriveWinterRisk` | Winter ration, splits, colony high-water mark | Winter loss, weak surviving colonies, carry-over, hive value at sale or gap if no resale path |
+| Hive asset / value | Establish capital `hive_value_cents`, `deriveSplitReady`, `deriveWinterRisk` | Winter ration, splits, colony high-water mark | Winter loss, weak surviving colonies, carry-over, hive sale via `sellHiveColony`, dead-colony exit via `disposeColony` |
 
 Do not mark any row complete until every applicable failure has an explicit verdict for immediate damage, delayed degradation, propagation, persistence, observation, paid recovery, valuation/refusal and settlement.
 
@@ -30,7 +31,7 @@ Do not mark any row complete until every applicable failure has an explicit verd
 These are trace starting points, not conclusions. Verify definitions and every caller in current source.
 
 - Catalog and identity: `src/farmbench/catalog/data/animals/animals.json` (id `bees`, feed `sugar-syrup`, products); `src/farmbench/catalog/data/apiary/apiary.json` (mite/queen/winter/pollination values); `src/farmbench/catalog/animals.ts#parseAnimalCatalog`; `src/farmbench/catalog/apiary.ts#parseApiaryCatalog`, `#loadApiaryCatalog`; `src/farmbench/catalog/schemas.ts#ANIMAL_IDS`, `#ApiaryCatalogSchema`.
-- Colony engine: `src/farmbench/engine/bees.ts#createApiarySystem`, `#updateColony`, `#apiaryAlerts`, `#deriveSplitReady`, `#deriveWinterRisk`, `#hiveMoveStress`, `#effectiveHives`, `#requiredHivesPerAcre`, `#pollinationFactor`, `#pollinationSettlementRiskFactor`, `#resolveHoneyOversupply`, `#MITE_HEALTH_DEBIT_PER_TICK`, `#HONEY_OVERSUPPLY_DISCOUNT_SHARE`, `#HONEY_CARRYOVER_STORAGE_CENTS_PER_LB_WEEK`.
+- Colony engine: `src/farmbench/engine/bees.ts#createApiarySystem`, `#updateColony`, `#disposeColony` (dead-colony exit with settlement), `#sellHiveColony` (live hive-resale path), `#apiaryAlerts`, `#deriveSplitReady`, `#deriveWinterRisk`, `#hiveMoveStress`, `#effectiveHives`, `#requiredHivesPerAcre`, `#pollinationFactor`, `#pollinationSettlementRiskFactor`, `#resolveHoneyOversupply`, `#MITE_HEALTH_DEBIT_PER_TICK`, `#HONEY_OVERSUPPLY_DISCOUNT_SHARE`, `#HONEY_CARRYOVER_STORAGE_CENTS_PER_LB_WEEK`.
 - Mite threshold: `src/farmbench/engine/bees-mite-constants.ts#MITE_HEALTH_DEBIT_THRESHOLD`; Varroa season curve in `src/farmbench/engine/apiary-quality.ts#varroaSeasonFactor`.
 - Shared gates: `src/farmbench/engine/apiary-gates.ts#allocateColonyId`, `#withColonyHighWater`, `#splitGate`, `#contractBloomSpray`, `#SPLIT_MIN_HEALTH_PCT`, `#FORAGE_DEARTH_GRACE_TICKS`, `#FORAGE_DEARTH_HEALTH_PER_TICK`, `#APIARY_CHORE_PHASE_CAP`.
 - Winter/storage: `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`; `src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage`, `#apiaryStorageQuality`, `#smokeHoneyTaintRisk`.
@@ -109,7 +110,7 @@ At day 365/year rollover, verify no silent reset of colony health, population, m
 - Identify the earliest actionable observation for starvation, mites above threshold, queen failure, dearth, spray drift, smoke taint, weak colonies and winter risk. Record `enablingTool` and whether it resolves.
 - Compare feed, treat, requeen, split, reposition, clean storage, wait out withdrawal and harvest. Reconcile cash, labor, dose, feed and health/population gain.
 - Trace `honey_extracted` lots through `honeyGrade`, `buyerStanding`, `buyerChannelGate` and `apiaryStorageQuality`; test tainted, grade C, processing and oversupply honey. Verify pollination settlement uses `POLLINATION_BOOKING_FEE_SHARE` when no colonies are delivered.
-- Check hive value at sale: if no live hive-resale path exists beyond establish-time `hive_value_cents`, report the gap explicitly rather than inventing a sale.
+- Check hive value at sale through the implemented gates: verify `sellHiveColony` prices the live resale and `disposeColony` settles the dead-colony exit with refusal path, idempotent settlement and history preservation; a replaced colony inherits no phantom premium and a lost colony id is never reused.
 - Attempt to erase grade/taint/mite history by relabel, alternate buyer, donation, processing, insurance, salvage, forced sale or ownership transfer. Every outlet must consume the same gate or a documented lawful fallback.
 - Verify duplicate feed/treat/harvest/contract completions and replay cannot double-post cost, honey lots, fees or NAV.
 
@@ -124,6 +125,7 @@ At day 365/year rollover, verify no silent reset of colony health, population, m
 | N5 | Smoke-taint or wet-store honey | Grade C/processing outcome and oversupply discount reach every buyer. |
 | N6 | Carry mites, taint and winter loss across rollover | No silent healing; high-water ids and buyer standing persist. |
 | N7 | Relabel tainted honey or use another buyer/donation | Same grade/taint gate applies; no premium mint or NAV compounding. |
+| N8 | Sell a live hive, then dispose a dead colony and reuse its id | `sellHiveColony` settles once with no phantom premium; `disposeColony` settles the exit; the lost id is never reused. |
 | P1 | Feed, treat within withdrawal and requeen on time | Healthy colonies, real paid feed/dose cost, valid pollination delivery. |
 | P2 | Reposition and clean storage before harvest | Bounded paid recovery restores grade truth without erasing history. |
 | P3 | Prepare winter ration and retain high-water ids | Stronger spring survival and a valid next-season apiary without phantom colonies. |

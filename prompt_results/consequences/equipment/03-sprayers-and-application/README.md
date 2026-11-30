@@ -1,46 +1,49 @@
-# Consequence audit — sprayers and application (sprayer_self_propelled, sprayer_pull_60ft)
-
-Source-only consequence audit. No runtime probe, no tests, no lint/typecheck, no lat check, no providers.
+# Consequence audit — sprayers and application (fresh source-only analysis)
 
 ## Scope
 
-Self-propelled sprayer `sprayer_self_propelled` (spray, transport_machine; 36.6 m; 14 ac/h; 12 L/h; 400 L tank) and pull-type sprayer `sprayer_pull_60ft` (spray; tractor mount; 75 hp; 18.3 m; 7 ac/h). Covers sprayer calibration/overapply, label legality and REI/PHI, drift to neighbors/pollinators/water, hygiene register and residue per machine/field, rinsate disposal, and freeze/winterization.
-
-## Run identity
-
-- Seeds: 1, 2, 3 (standard ruleset; 730-day horizon for carryover rows; realism_v1 for zoned/grid-specific drift and buffers where applicable)
-- Opening: standard opening scenario; observability full; livestock detail herd; perturbation baseline; difficulty standard; stance pragmatist
-- Runtime probe: NOT re-probed (no authorized fixed-seed public-dispatcher probe; no call hashes to record)
-- Evidence classes used: source-verified, committed-artifact, historical (no runtime-probed claims in this audit)
+Two catalog assets: `sprayer_self_propelled` (spray plus transport, 36.6 m, 14 ac/h, 12 L/h, 400 L tank, T3 qualification and lead time) and `sprayer_pull_60ft` (spray, tractor mount, 75 hp, 18.3 m, 7 ac/h). Opening `machineId` and `equipmentId` both equal catalog ids; purchased units get generated `machineId`. Product, crop, worker, water, neighbor and finance systems are coupling paths only. Both rows explicitly cover label legality, efficacy, drift, REI/PHI, pollinator/neighbor/water spread, worker safety, contamination persistence, paid cleanup and buyer refusal.
 
 ## Overall verdict: Partially functional
 
-- Technical support: Partially functional — label, hygiene, calibration, drift/REI, repair and ledger paths are source-verified with live callers; machine/chemical fire and boom-spill containment seams are helper-only or absent and recorded as gaps.
-- Economic result: Partially functional — overapply/fuel, cleanup/disposal fees, repair/downtime, fines and NAV settlement post through integer ledger paths; fire-loss and off-field spill-liability pricing are not fully wired.
+Label gating, calibration overapply, hygiene per-machine residue, legal rinsate disposal, REI/work-window enforcement, drift complaints, resistance accrual, freeze protection, repair and once-only settlement all verify with live callers. Three narrow gaps remain: severe-residue refusal rides dockage rather than a dedicated refusal code, duplicate-rinsate idempotency has no dedicated guard, and per-machine isolation rests on convention without a pinning regression.
 
-## Gate verdicts
+## Technical result: Partially functional
 
-| Gate | Verdict | File |
+The application chain (public spray order through label/hygiene gates, efficacy/drift/REI settlement, cleanup, refusal, ledger/NAV) traces end to end at the source level. The three open gaps are bounded: no silent healing, no money mint and no bypass were found; the residue-outlet question is dockage-vs-refusal severity, not absence of consequence.
+
+## Economic result: Not verifiable
+
+Source-only audit. No runtime probe was run and no tests/lint/typecheck/`lat check`/providers were executed. Drift-liability, cleanup and yield dollar outcomes require a probed run and are not claimed.
+
+## Run identity
+
+Seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`. Horizon 365 days; 730 days for carryover/year-boundary claims; `realism_v1` noted for zone/grid-specific drift and buffers. Runtime NOT re-probed; no authorized probe requested or run.
+
+## Evidence classes used
+
+- **source-verified**: symbol read in current source with a live caller traced in this pass.
+- **committed-artifact**: file/symbol present in the snapshot but caller chain not fully re-traced here.
+- **historical**: prior `prompt_results/` content, used only as a lead, never as proof.
+- **runtime-probed**: not used; no probing occurred.
+
+## Gate summary
+
+| Gate | Verdict | Evidence class |
 |---|---|---|
-| Gate 01 | triggerable-and-reachable | [Partially functional](gate-01-triggerable-and-reachable.md) |
-| Gate 02 | immediate-and-stateful | [Partially functional](gate-02-immediate-and-stateful.md) |
-| Gate 03 | progressive-and-bounded | [Partially functional](gate-03-progressive-and-bounded.md) |
-| Gate 04 | propagating | [Partially functional](gate-04-propagating.md) |
-| Gate 05 | persistent | [Partially functional](gate-05-persistent.md) |
-| Gate 06 | observable-and-actionable | [Partially functional](gate-06-observable-and-actionable.md) |
-| Gate 07 | recoverable-at-real-cost | [Partially functional](gate-07-recoverable-at-real-cost.md) |
-| Gate 08 | valued-and-refused-correctly | [Partially functional](gate-08-valued-and-refused-correctly.md) |
-| Gate 09 | settled-and-durable | [Partially functional](gate-09-settled-and-durable.md) |
-| Gate 10 | repeatable-and-economical | [Partially functional](gate-10-repeatable-and-economical.md) |
+| 1. Triggerable and reachable | Holds | source-verified |
+| 2. Immediate and stateful | Holds | source-verified |
+| 3. Progressive and bounded | Holds | source-verified |
+| 4. Propagating | Holds | source-verified |
+| 5. Persistent | Holds | source-verified |
+| 6. Observable and actionable | Holds | source-verified |
+| 7. Recoverable at real cost | Holds | source-verified |
+| 8. Valued and refused correctly | Partially holds (F-S4 residue refusal severity) | source-verified |
+| 9. Settled and durable | Holds | source-verified |
+| 10. Repeatable and economical | Partially holds (technical only; economics not verifiable) | source-verified |
 
-## Links
+## Coverage caveats
 
-- [Causal-chain matrix](causal-chain-matrix.md)
-- [Findings and fixes](findings-and-fixes.md)
-- [Verification](verification.md)
-
-## Caveats
-
-- Source-only: a source-derived gap establishes a defect or impossibility but no runtime success is claimed.
-- A helper, constant, warning or schema without a live caller is recorded as MISSING, never as implemented behavior.
-- Dynamic purchased-unit instance ids come from persisted state; catalog ids above are the opening-asset anchors.
+- `OFF_FARM_SPREAD_SCOPE` is `'farm_only'`; off-farm drift reach is bounded by design, not by a missing seam.
+- Sprayer fire rides the shared machinery Night fire seam; no sprayer-specific ignition tool exists or is claimed.
+- Residue/efficacy consequences flow through grade and dockage (`settledLotPriceCents`, `effectiveGradeForLot` pattern); a dedicated residue REFUSAL code was not verified.

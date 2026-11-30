@@ -1,19 +1,18 @@
-# Gate 3 — Progressive and bounded
+# Gate 03 — Progressive and bounded
 
 Repeated exposure compounds loss under published clamps; no unbounded snowball or instant reset.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Repeated exposure needs no repeated tool | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Compounding is time-gated | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` |
-| Handler | Night handlers compound per tick | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
-| Engine mutation | Bin spoilage and shrink accrue with bounds | `src/farmbench/engine/drying.ts#wetBinSpoilageBu`, `#grainNightShrinkLoss` |
-| Scheduler/Night caller | Breakdown hazard grows; overdue orders cancel past cap | `src/farmbench/engine/crop-completion-harvest.ts#breakdownHazard`, `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` |
-| Persisted state | Mycotoxin risk index and heat damage bounded | `src/farmbench/engine/bin-entry.ts#mycotoxinRiskIndex` |
-| Observation/alert | Escalating projections per hop | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` |
-| Recovery action | Paid breaks stop compounding; residual kept | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Buyer/disposal gate | Effective grade tracks compounded damage | `src/farmbench/engine/drying.ts#effectiveGradeForLot` |
-| Ledger/NAV settlement | Compounded losses settle as bounded integers | `src/farmbench/engine/scoring.ts#computeNav` |
+| Public action | Repeated exposure re-enters Night fold | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Schema | Void factor caps planting loss | `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` |
+| Registration | Breakdown hazard bounded by hours | `src/farmbench/engine/machinery.ts#breakdownHazard` |
+| Handler | Spoilage bounded by loss function | `src/farmbench/engine/drying.ts#wetBinSpoilageBu` |
+| Engine mutation | Mycotoxin risk indexed, not open-ended | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` |
+| Scheduler caller | Pause past cap cancels work | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` |
+| Persisted state | Weed pressure advances with carry | `src/farmbench/engine/soil.ts#advanceWeedSeedbank` |
+| Observation | Degradation disclosed per hop | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` |
+| Buyer gate | Standing-priced terms bounded | `src/farmbench/engine/community.ts#communityTermsMultiplier` |
+| Settlement | Night accrual capped per tick | `src/farmbench/engine/waste-system.ts#WASTE_NIGHT_LIABILITY_CAP_CENTS` |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

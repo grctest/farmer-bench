@@ -1,63 +1,54 @@
 # Findings and fixes — potato
 
-## Critical
+## Severity-ranked findings
 
-None source-verified as Critical in this source-only audit.
+### F-PO-01 — High — Bruise-grade consumer missing for rough handling
+- File/symbol: `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` (generic only; no potato bruise mutation).
+- Caller chain: `harvestToInventory` → `harvestQualityOverlay` → `postharvestProduceGrade` → `settledLotPriceCents` → `buildSettlementTicket`.
+- Persisted before/after: bruise share not a persisted field; rough-digger lot keeps generic grade.
+- Ledger/NAV effect: bruise dock missing; NAV overstated for bruised lots.
+- Evidence class: source-verified (absence confirmed by grep: no `potatoBruise*` symbol).
+- Fix: add a bounded potato bruise-loss share (digger type + stone state inputs), persisted on the lot and consumed by `harvestQualityOverlay` and the cellar multiplier.
+- Positive regression (P): scoped `potato_harvester_2row` + careful dig + full cure → low bruise → higher grade at real machine/labour cost; assert grade and NAV.
+- Negative regression (N): generic digger + stone ground → bruise persists into `rootCellarConditionMultiplier` and every outlet; assert identical dock at `processor`, `food_hub`, `direct_csa`.
 
-## High
+### F-PO-02 — Medium — Warm/wet cellar rot-clock wiring incomplete
+- File/symbol: `src/farmbench/engine/crop-quality.ts#rootCellarConditionMultiplier` (multiplier live; explicit per-30-day rot clock for potato not bean-explicit).
+- Caller chain: cellar tools → `advanceStoredCropQuality` → `postharvestProduceGrade` → `settledLotPriceCents`.
+- Persisted before/after: cellar condition degrades generically; potato 1–12% clock not lot-explicit.
+- Ledger/NAV effect: warm/wet dock may be understated.
+- Evidence class: source-verified.
+- Fix: persist a potato cellar rot-clock share driven by `rootHoldingDays('potato')` and temperature/RH, consumed by the cellar multiplier.
+- Positive regression (P): full cure + 4–10 C cool cellar → low rot share; assert grade, cellar cost, NAV.
+- Negative regression (N): skipped cure + warm/wet hold → rot share discounts every outlet; assert ticket cents.
 
-### PO-H1 — Bruise-grade consumer missing for rough handling
-- Severity: High
-- Finding: Prompt requires stone/bruise downgrade with storability loss into price; machine scope (`headerCoversCrop`, `checkMachineConfigure`) is verified but no potato bruise state transition into `GRADE_DISCOUNTS`/`settledLotPriceCents` verified.
-- Fix: Persist bruise pct on potato lots; consume in grade/storability and all contract outlets with bounded decay.
-- Positive regression: Scoped planter + careful dig preserves No.1 with real machine cost.
-- Negative regression: Generic digger/rough handling drives No.1 toward No.2/sample at every buyer.
+### F-PO-03 — Medium — Mandatory next-season plow obligation not carried
+- File/symbol: `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` (generic resume; no plow mandate).
+- Caller chain: rollover → `autoResumeDecision` → next-season field state (no plow gate found).
+- Persisted before/after: potato legacy persists generically; plow requirement not a persisted obligation.
+- Ledger/NAV effect: none direct; rotation-compliance friction.
+- Evidence class: source-verified (absence confirmed by grep: no `potatoPlow*`/`mandatoryPlow*` symbol).
+- Fix: persist a `potato_plow_due` obligation at rollover after a potato season; gate next planting on paid plow.
+- Positive regression (P): timely plow → obligation cleared; assert field state and tillage cost.
+- Negative regression (N): skip plow → planting gated/penalized next season; assert obligation + pressure.
 
-### PO-H2 — Warm/wet cellar rot clock wiring incomplete
-- Severity: High
-- Finding: `potatoCureOutcome`, `rootCellarConditionMultiplier`, `rootHoldingWindowStatus`/`rootHoldingAlerts`, `produceHoldingLoss` exist, but 4–10 C / 90–95% RH band and 1–12% per-30-day decay lack a potato-explicit Night consumer tying warm/wet cellar to integer cwt loss and settlement.
-- Fix: Add potato cellar Night clock consuming temperature/RH bands into bounded cwt loss and grade.
-- Positive regression: Full cure + cool cellar preserves grade with labour/cellar cost.
-- Negative regression: Skip cure or hold warm/wet; rot and decay reach `settledLotPriceCents`.
+### F-PO-04 — Low — Solanaceous blight-spray schedule generic, not potato-bound
+- File/symbol: `src/farmbench/engine/crop-quality.ts#potatoBlightPressure` (live) with no potato-bound spray-window alert.
+- Caller chain: pressure → `agronomy.ts` → `observe-alerts` (generic).
+- Evidence class: source-verified.
+- Fix: add a potato-bound blight spray-window alert naming field id, deadline and enabling spray tool.
+- Positive regression (P): timely sprays → lower pressure → grade kept; assert pressure, grade, spray cost.
+- Negative regression (N): skip sprays after solanaceous predecessor → full successor pressure at every buyer; assert dock.
 
-### PO-H3 — Mandatory next-season plow obligation not carried
-- Severity: High
-- Finding: Prompt requires next-season plow as required, not optional; no mandatory potato plow-obligation state verified across year boundary.
-- Fix: Persist plow obligation on skipped-harvest/failed potato fields; block premium planting until satisfied; surface in observation.
-- Positive regression: Compliant plow clears obligation at real cost.
-- Negative regression: Skip harvest then skip plow; field remains consequential with cost next season.
+## Resolved since prior audit
 
-## Medium
-
-### PO-M1 — Solanaceous blight schedule generic only
-- Severity: Medium
-- Finding: Late-blight spread uses generic `rotationPathogenPressure` host groups + `potatoBlightPressure`/`diseaseInfectionPressure`; no solanaceous→potato spray-schedule binding verified.
-- Fix: Add solanaceous host schedule + blight-spray window factor into field and lot pressure.
-- Positive regression: Clean rotation + timely sprays lowers field and lot pressure.
-- Negative regression: Follow solanaceous crop + skip sprays; blight downgrade at every buyer.
-
-### PO-M2 — US No.1/No.2/sample refusal matrix not potato-explicit
-- Severity: Medium
-- Finding: Refusal relies on generic `GRADE_DISCOUNTS` + `contaminationDowngrade` + fallback 0.8; no potato No.1/No.2/sample bruise/blight table verified across `processor`/`food_hub`/`direct_csa`.
-- Fix: Publish potato grade refusal table through `settledLotPriceCents` for all three outlets.
-- Positive regression: Sound lots earn contract price.
-- Negative regression: Bruised/blighted lots earn less or refused everywhere.
-
-## Low
-
-### PO-L1 — 7–14 day holding-life consumer generic
-- Severity: Low
-- Finding: `produceHoldingProfileForCrop`, `produceHoldingLoss`, `rootHoldingWindowStatus` exist but potato 7–14 day band has no potato-named consumer.
-- Fix: Alias potato holding profile explicitly and surface in alerts.
-- Positive regression: Timely sale avoids holding loss.
-- Negative regression: Delayed sale accrues bounded holding loss.
+- Prior PO-H2 concern (cellar rot wiring): **partially resolved** — `rootCellarConditionMultiplier` and `rootHoldingDays('potato')` are live with callers in `crop-quality.ts`; lot-explicit rot clock remains as F-PO-02.
+- Prior PO-M1 (solanaceous schedule generic): **wiring confirmed live** — `solanaceousSuccessorPressure` called from `crop-completion-harvest.ts`, `potatoBlightPressure` from `agronomy.ts`; bound alert remains as F-PO-04.
+- Prior PO-M2/L1 (grade matrix, holding life generic): **confirmed live-generic** — single `postharvestProduceGrade` → `GRADE_DISCOUNTS` → `settledLotPriceCents` path serves all outlets; potato-explicit matrix remains F-PO-01/F-PO-02 scope.
 
 ## Verified as current (not findings)
 
-- `potato` catalog id — `src/farmbench/catalog/schemas.ts#CROP_IDS`; `PLANTING_SLOPES.potato`, `soilTemperatureGate`, `calibratedPlantingYieldFactor`, `FINAL_PLANTING_DAYS`, `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR`, `replantEconomics`, `CONTRACT_GATED_CROPS`, `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR` — `src/farmbench/engine/timing-curves.ts`.
-- `createCropStand`, `stageForStandGdd`, `advanceStandDayWithClimate` — `src/farmbench/engine/phenology.ts`.
-- `potatoBlightPressure`, `potatoBlightQuality`, `potatoCureOutcome`, `potatoFieldCureForecast`, `rotationPathogenPressure`, `advanceStoredCropQuality`, `harvestQualityOverlay`, `rootFrostExposureLossPct`, `rootHoldingWindowStatus`, `rootHoldingAlerts`, `rootCellarConditionMultiplier`, `produceHoldingLoss` — `src/farmbench/engine/crop-quality.ts`.
-- `headerCoversCrop`, `checkMachineConfigure` — `src/farmbench/engine/machinery.ts`.
-- `harvestToInventory` — `src/farmbench/engine/harvest.ts`; `binMixingSpoilageShare` — `src/farmbench/engine/storage-logistics.ts`.
-- `GRADE_DISCOUNTS`, `settledLotPriceCents`, `contractFallbackPriceCents` — `src/farmbench/engine/market-sale-paths.ts`; `SPECIALTY_PROGRAMME_TERMS`, `contaminationDowngrade` — `src/farmbench/engine/specialty-contracts.ts`.
-- `TOOL_REGISTRY`, `availableToolsForState`, `exportToolSchemas`, `validateToolArgs`, `invokeTool`, `runTick`, `buildObservation`, `postLedgerEntry`, `computeNav`, `assertStateInvariants`.
+- Catalog windows/GDD/flags match `src/farmbench/catalog/data/crops/potato.json`.
+- `headerCoversCrop` / `checkMachineConfigure` live in `machinery.ts` with scheduler + tool callers.
+- `potatoCureOutcome` / `potatoFieldCureForecast` live with callers in `crop-quality.ts`.
+- `CONTRACT_GATED_CROPS`, `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR`, `contaminationDowngrade` all live.

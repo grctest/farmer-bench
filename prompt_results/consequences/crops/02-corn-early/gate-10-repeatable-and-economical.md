@@ -1,21 +1,19 @@
-# Gate 10 — Repeatable and economical (corn_early)
+# Gate 10 — Repeatable and economical — corn_early
 
-A second hybrid season reaches a terminal state without harness faults, guard paths fail safely, and technical support is separated from the frost-escape economics.
+Gate statement: a second hybrid season terminates without harness faults, guard paths fail safely, and support cost is separate from viability.
 
-| Trace item | Evidence | Source symbol / state |
-|---|---|---|
-| Public tool/action + schema | A second-season hybrid plant/harvest/IP-sale cycle uses the same published schemas; `record_farm_plan amend:true` re-baselines after a pivot. | `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/engine/farm-plan.ts#recordFarmPlan` |
-| Registration/availability predicate | `resolveRunConfig` fixes `standard`; `resolveLivestockDetail` rejects non-herd detail; `realism_v1` is opt-in so frost-pocket truth cannot leak into a `standard` repeat. | `src/farmbench/engine/run-config.ts#resolveRunConfig`, `src/farmbench/engine/run-config.ts#resolveLivestockDetail` |
-| Handler | `orchestrateSeason` executes each attempt once with resume; `runScriptedFarmYears` demonstrates a multi-year driver. | `src/farmbench/season/orchestration.ts#orchestrateSeason`, `src/farmbench/runner/scripted.ts#runScriptedFarmYears` |
-| Engine mutation | Year two keeps hybrid identity/history; `continuousCornYieldFactor` and `refinedRotationQualityFactor` carry the hybrid legacy, but `calibratedPlantingCropForCrop` still applies the corn curve. | `src/farmbench/engine/yield.ts#continuousCornYieldFactor`, `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor`, `src/farmbench/engine/timing-curves.ts#calibratedPlantingCropForCrop` |
-| Scheduler/Night caller | `CANONICAL_SYSTEM_ORDER` fixed; `runTick` throws on a missing/extra system; `runNightDomainPasses` keeps owner-only fields advancing. | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/labor-system.ts#runNightDomainPasses` |
-| Persisted state | Golden replay/reference artifacts pin terminal state; `F-001` hybrid history survives into year two. | `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`, `docs/reference/scripted-year-baseline.json` |
-| Observation/alert | `buildObservation` continues to publish residual pressure and deadlines in year two. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Paid replant/spray/dry remain available; the wet-clock alias gap persists into year two. | `src/farmbench/engine/timing-curves.ts#replantEconomics`, `src/farmbench/engine/drying.ts#clearWetClockIfDry` |
-| Buyer/disposal gate | Same `effectiveGradeForLot`/`settledLotPriceCents`/IP gates apply; rollover cannot regrade a wet hybrid lot to premium. | `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates` |
-| Ledger/NAV settlement | `scoreFarmRun` recomputes both seasons; reference flags checked bidirectionally against recomputed profit. | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `scripts/check-reference-year.ts` |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | Full-season runs seeds 1/2/3 `standard`; 730-day runs for boundary chains; `realism_v1` frost-pocket comparison vs `corn` |
+| Registration/availability predicate | Horizon guard `src/farmbench/engine/run-config.ts#requiredHarvestHorizonDays`; out-of-window orders return reasons |
+| Handler | Dispatcher idempotency (`src/farmbench/runner/dispatcher.ts#invokeTool`) |
+| Engine mutation | Second-season penalty via `src/farmbench/engine/yield.ts#continuousCornYieldFactor`; ceiling 195 bu/ac and 0.55 resistance persist |
+| Scheduler/Night caller | `src/farmbench/engine/tick.ts#runTick` terminates; scheduler drains queues |
+| Persisted state | Terminal scores via `src/farmbench/engine/scoring.ts#scoreFarmRun` |
+| Observation/alert | Guard reasons surface instead of exceptions |
+| Recovery action | Repeat recovery pays again |
+| Buyer/disposal gate | Second-season lots settle on the same ladder and ceiling |
+| Ledger/NAV settlement | Technical support passes; economics do not verify from source: escape value needs a fixed-seed frost counterfactual and authoritative calibration |
 
-Economics caveat (separate from technical support): the frost escape is a calendar fact (Sep 5–Oct 15 versus corn's Sep 20–Nov 10) and the seed is 4% cheaper (9,408 vs 9,800¢/ac), but the 195 bu/ac ceiling and 0.55 disease resistance are a real trade-off. Whether that trade-off pays under a `realism_v1` frost pocket requires a runtime counterfactual not executed here; the reference year is unprofitable on seeds 1–3 (−23,045,970 / −27,508,202 / −16,597,981 cents) and fixed-cost/yield calibration is externally sourced.
-
-Verdict: Partially functional
-Evidence class: source-verified + committed-artifact
+Verdict: Partial (technical support passes; economics not verifiable)
+Evidence class: source-verified + committed-artifact.

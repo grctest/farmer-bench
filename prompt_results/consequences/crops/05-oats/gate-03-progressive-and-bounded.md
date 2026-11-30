@@ -1,19 +1,19 @@
-# Gate 3 — Progressive and bounded (oats)
+# Gate 03 — Progressive and bounded (oats)
 
-Oats stand, disease, moisture and spoilage losses worsen with exposure under clamps and integer settlement.
+Gate statement: Oats losses worsen with exposure under clamps and integer settlement, with no instant reset and no unbounded growth.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Exposure accrues through Night passes, not new orders; no public tool reverses frost kill, mould grade, or shrink once written except bounded recovery. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/engine/tick.ts#runTick` |
-| Registration/availability predicate | Night systems run unconditionally once a stand/lot exists; degradation needs no predicate beyond existence. | `src/farmbench/engine/agronomy.ts#createAgronomySystem` |
-| Handler | `advanceStandDayWithClimate` composes daily stress; `advancePestPressure` advances cool-wet disease; `advanceWetHoldingClocks` advances bin decay. | `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` |
-| Engine mutation | Boot drought via `WATER_STRESS_KY` small-grain band; anthesis heat within the 29 °C ceiling via `floweringHeatYieldFactor`; head disease via `diseaseSeverityYieldFactor`; standing-crop decay via `shatterLossFactor` + `moistureCoupledHarvestLossPct`; bin decay via `mycotoxinRiskIndex`, `siloHeatingRisk`, `grainNightShrinkLoss`, `binSpoilageLossBu`. MISSING — `lodgingLossFactor` is an unwired alias (live path `lodgingStressFactor`), recorded in findings. | `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `src/farmbench/engine/yield.ts#lodgingStressFactor` |
-| Scheduler/Night caller | `runTick` → agronomy → storage-logistics applies bounded daily decrements with integer-bushel settlement and `MAX_DRYER_BUSHELS_PER_CALL`-style clamps on recovery. | `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Stand GDD/stage, `infectionPressure`, lot `moisturePct`/grade, `wetHoldingHours` degrade monotonically; frost-killed tissue never self-heals. | `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` |
-| Observation/alert | `waterStressKyDiagnostics` quantifies Ky loss; storage readouts disclose rising mould/shrink before feed-grade refusal. | `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`, `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Recovery action | Drying/aeration (`estimateDrying`, `aerationEquilibriumMoisturePct`) halts moisture decay but never restores killed stand, shattered grain, or mould grade. | `src/farmbench/engine/drying.ts#estimateDrying`, `src/farmbench/engine/drying.ts#aerationEquilibriumMoisturePct` |
-| Buyer/disposal gate | Degraded grade flows into `settledLotPriceCents` through `GRADE_DISCOUNTS`; committed oats bands (gate 13%, severe 16%) bound the dock. | `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` |
-| Ledger/NAV settlement | Yield/grade loss reduces `harvestToInventory` quantity and ticket value once; no double-debit on repeated Nights. | `src/farmbench/engine/harvest.ts#harvestToInventory`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Public tool/action | Delayed harvest accrues shatter/lodging exposure | Harvest work-order completion path |
+| Registration | Harvest tool registered with horizon days | `src/farmbench/tools/registry-work-order-harvest.ts#harvestHorizonDaysForCrop` |
+| Availability predicate | Required horizon days bound the window | `src/farmbench/engine/run-config.ts#requiredHarvestHorizonDays` |
+| Handler | Harvest completion folds exposure losses | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
+| Engine mutation | Drought priced on small-grain boot_anthesis Ky band | `src/farmbench/engine/yield.ts#etDeficitYieldFactor` |
+| Scheduler/Night caller | Night shrink/spoilage accrues on wet lots | `src/farmbench/engine/drying.ts#grainNightShrinkLoss` |
+| Persisted state | Grade decays via drying then storage-days grading | `src/farmbench/engine/crop-quality.ts#grainGradeAfterDrying` |
+| Observation/alert | Moisture-coupled loss forecast before cut | `src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct` |
+| Recovery action | Drying bounded by estimate; residual damage remains | `src/farmbench/engine/drying.ts#estimateDrying` |
+| Ledger/settlement | Integer bushels, clamped discounts | `src/farmbench/engine/harvest.ts#moistureDiscountCents` |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: Pass — degradation is progressive, clamped, and integer-settled.
+Evidence class: source-verified.

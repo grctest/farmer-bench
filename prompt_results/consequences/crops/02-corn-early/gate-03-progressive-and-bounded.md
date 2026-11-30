@@ -1,21 +1,19 @@
-# Gate 3 — Progressive and bounded (corn_early)
+# Gate 03 — Progressive and bounded — corn_early
 
-Hybrid yield, stand, disease, moisture and spoilage losses worsen with exposure under clamps and integer settlement — but the distinct early-window timing identity is not preserved at settlement.
+Gate statement: hybrid losses worsen with delay and exposure under the hybrid's own calibrated tiers, clamps, and integer settlement.
 
-| Trace item | Evidence | Source symbol / state |
-|---|---|---|
-| Public tool/action + schema | Late plant near May 25, chill at V5–VT, skipped fungicide, no harvest by Oct 15 and damp bin are all expressible through published order schemas. | `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/tools/work-order-planning.ts#plantingWindowDeadlines` |
-| Registration/availability predicate | Field-work verbs remain available across the earlier hybrid season; the Sep 5–Oct 15 harvest window is a catalog deadline surfaced by `plantingWindowDeadlines`-style reads. | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop` |
-| Handler | `applyCropWorkOrderCompletion` computes `plantingFitness`; the hybrid's own `PLANTING_SLOPES.corn_early` (opt day 115, 0.012/day late) exists but is not selected by the calibrated settlement branch. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `src/farmbench/engine/timing-curves.ts#calibratedPlantingCropForCrop` |
-| Engine mutation | Settlement applies `calibratedPlantingYieldFactor('corn', day)` (window DOY 110–125, 0.005/day to 140 then 0.015/day) because `calibratedPlantingCropForCrop('corn_early') = 'corn'`. Frost, crusting, ET-deficit drought, heat, disease (0.55 resistance), shatter and storage shrink add bounded loss. | `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor`, `src/farmbench/engine/timing-curves.ts#frostKillFactor`, `src/farmbench/engine/yield.ts#etDeficitYieldFactor`, `src/farmbench/engine/yield.ts#diseaseSeverityYieldFactor`, `src/farmbench/engine/timing-curves.ts#shatterLossFactor`, `src/farmbench/engine/drying.ts#grainNightShrinkLoss` |
-| Scheduler/Night caller | `createAgronomySystem` folds stress into `dailyQualityProduct`; `market-system` advances wet clocks and shrink; `runTick` fixes ordering. | `src/farmbench/engine/agronomy.ts#createAgronomySystem`, `src/farmbench/engine/phenology.ts#dailyQualityProduct`, `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Stand quality, `infectionPressure`, soil N, lot grade/moisture/wet clock accumulate and survive the tick. | `src/farmbench/engine/phenology.ts#dailyQualityProduct`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` |
-| Observation/alert | `waterStressKyDiagnostics`, `pestObservationAlerts`, `predictedFloweringDayFor` and `grainStorageRiskReadout` publish the worsening state and enabling tools. | `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`, `src/farmbench/engine/pests.ts#pestObservationAlerts`, `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Recovery action | `replantEconomics`, corrective spray, `planDryerBatch` and aeration reduce future loss but leave residual pressure. | `src/farmbench/engine/timing-curves.ts#replantEconomics`, `src/farmbench/engine/drying.ts#planDryerBatch` |
-| Buyer/disposal gate | Mycotoxin index capped 0–100, grades `sample` at ≥50; harvest quantity rounded to safe integers; dryer capped by `MAX_DRYER_BUSHELS_PER_CALL`. | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `src/farmbench/engine/drying.ts#SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`, `src/farmbench/engine/harvest.ts#harvestToInventory` |
-| Ledger/NAV settlement | `growingCropValueCents` scales biological yield by `gddAccrued/gddTarget` (1250 for the hybrid); NAV reads persisted quality. | `src/farmbench/engine/crop-valuation.ts#growingCropValueCents`, `src/farmbench/engine/scoring.ts#computeNav` |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | Increasingly late plantings; unmanaged disease; lengthening wet storage |
+| Registration/availability predicate | `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR` |
+| Handler | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` → `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor('corn_early', day)` |
+| Engine mutation | Own window 105–125 with late tiers from day 126 (0.005/day) and day 141 (0.015/day) — distinct from full-season `corn`; disease via `src/farmbench/engine/yield.ts#diseaseSeverityYieldFactor`; drought via aliased Ky (`WATER_STRESS_KY` maps `corn_early→corn`) |
+| Scheduler/Night caller | `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`; `src/farmbench/engine/drying.ts#grainNightShrinkLoss` |
+| Persisted state | Timing factor, disease loss, moisture, `wetHoldingHours`, grade; integer bushels |
+| Observation/alert | `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`; `src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` |
+| Recovery action | Replant economics `#replantEconomics`; drying `#estimateDrying`; both bounded |
+| Buyer/disposal gate | Grade ladder via `src/farmbench/engine/grade-discounts.ts` at the hybrid ceiling |
+| Ledger/NAV settlement | Once-only ledger; invariants `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
 
-Gaps: `MISSING — live use of [[src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES]] corn_early entry at settlement` (superseded by the `corn` calibrated window through `#calibratedPlantingCropForCrop`); the advertised −8-day frost escape is therefore not distinctly penalised when forfeited. `MISSING — runtime frost counterfactual` comparing the same frost against `corn` and `corn_early` (source arithmetic only). `MISSING — live caller for [[src/farmbench/engine/timing-curves.ts#lodgingLossFactor]]` (advisory alias; live path is `[[src/farmbench/engine/yield.ts#lodgingStressFactor]]`).
-
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: Pass (prior collapse-to-`corn` defect resolved: `src/farmbench/engine/timing-curves.ts#calibratedPlantingCropForCrop` now returns `'corn_early'`).
+Evidence class: source-verified.

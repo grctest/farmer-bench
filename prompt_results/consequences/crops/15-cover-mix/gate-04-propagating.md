@@ -1,19 +1,20 @@
-# Gate 4 — Propagating (cover mix)
+# Gate 04 — Propagating
 
-Weed escape, lost N/quality and shared labour reach follower fields and cash-equivalent credit through real callers.
+Weed escape, lost N/quality and shared labour reach follower fields and cash-equivalent credit through live callers.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Termination, grazing and follower-planting orders move effects through public verbs. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | No predicate quarantines the seedbank or legacy from the follower field. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | `invokeTool` routes terminate/graze/plant calls across the two fields. | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Weed escape via `advanceWeedSeedbank`; lost N via `coverCropNitrogenCredit` forfeit; quality via `rotationQualityCreditEligibleSuccessor`; pathogen via `rotationPathogenPressure`. | `src/farmbench/engine/soil.ts#advanceWeedSeedbank`, `src/farmbench/engine/soil.ts#coverCropNitrogenCredit`, `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor`, `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` |
-| Scheduler/Night caller | Nightly and seasonal passes carry seedbank and legacy into the follower's planting window (delayed planting). | `src/farmbench/engine/agronomy.ts#createAgronomySystem` |
-| Persisted state | Follower field inherits the 38 lb/ac N (or its loss), +2% quality (or its loss) and −0.05 weed pressure (or its reversal). | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` |
-| Observation/alert | Seed-set and follower-delay advisories identify the source field and ids. | `src/farmbench/engine/intercropping.ts#intercropAlerts` |
-| Recovery action | Late termination caps escape; mowing/grazing removes biomass without restoring lost credit. | `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Buyer/disposal gate | No buyer is involved; the credit path is `soilServiceCreditCents` only. | `src/farmbench/engine/scoring.ts#soilServiceCreditCents` |
-| Ledger/NAV settlement | Service credit and follower yield effects settle without cross-subsidy. | `src/farmbench/engine/scoring.ts#computeNav` |
+| Late interseeding (plant_intercrop) — gate focus: weed/N spread | source-verified — Sep 1–Oct 5 window, 750 GDD at 0/25 C | `src/farmbench/catalog/data/crops/cover_mix.json` (70/16/7 lb/ac, `INTERSEED` true); `engine/intercropping.ts#INTERCROP_PROFILES` |
+| Termination handler | source-verified — whole-field and zoned termination banks N credit | `src/farmbench/engine/intercropping.ts#terminateIntercrop` via `tools/registry/intercropping.ts` + `engine/crop-operations.ts` |
+| Graze preconditions | source-verified — biomass floor, herd, ruminant, rest-day gates deny early graze | `src/farmbench/engine/intercropping.ts#grazeCoverCrop` (`MIN_COVER_FORAGE_KG_HA`, `UNKNOWN_HERD`, `PRECONDITION_FAILED`, enabling tools) |
+| Nitrogen credit | source-verified — 38 lb/ac N through nutrient-pool flux | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` via `engine/crop-operations.ts` (`applyNutrients`) |
+| Weed seedbank | source-verified — late termination escapes via live spread path | `src/farmbench/engine/soil.ts#advanceWeedSeedbank` via `engine/agronomy.ts`; `state/field-state.ts#weedSeedbank` |
+| Service credit + watermark | source-verified — 5,000¢/ac, idempotent per field-year memo key | `src/farmbench/engine/scoring.ts#soilServiceCreditCents` (dedupes `${memo}: ${fieldId} year ${year}`); `ledger.ts#SOIL_SERVICE_CREDIT_MEMO` |
+| No-sale double gate | source-verified — mint blocked AND settlement refuses null-price lots | `src/farmbench/engine/harvest.ts` (`cover_crop` → `UNSELLABLE_CROP`, no lot minted) + `market-sale-paths.ts#settledLotPriceCents` → `#unsellableCropRefusal` (`UNSELLABLE_CROP_CODE`) on null base price |
+| Follower legacy | source-verified — +2% quality, -0.05 weed pressure to successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Observation | source-verified — biomass/termination/seed-set alerts with enabling tools | `src/farmbench/engine/intercropping.ts#intercropAlerts` + `#intercropFactor`; `observe-views.ts` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
 Verdict: Fully functional
+
 Evidence class: source-verified

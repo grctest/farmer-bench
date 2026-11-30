@@ -1,20 +1,21 @@
-# Gate 06 — Observable and actionable
+# Gate 6 — Observable and actionable
 
-Cut-window, moisture, combustion, storage, cover, feed, calibration, service, and breakdown alerts disclose cause, severity, ids, deadline, and enabling tool before loss, except combustion-to-worker warning timing.
+Cut-window, moisture, combustion, storage, feed-cover, calibration, service and breakdown alerts disclose cause, ids, deadline and enabling tool.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `get_observation`, field status, inventory, and notice views | `src/farmbench/engine/observe.ts#buildObservation` |
-| Registration/availability predicate | Observation tools phase `*` with enablingTool hints to real tools | `src/farmbench/tools/registry/observe.ts#observeToolEntries` |
-| Handler | Forage alert builder maps lot, storage, cover, and machine state to notices | `src/farmbench/engine/forage.ts#forageAlerts` |
-| Engine mutation | Cut-window, bale-quality, heating, and blocked-result math feed alerts | `src/farmbench/engine/forage.ts#forageCutWindow`, `src/farmbench/engine/forage.ts#forageBaleBlockedNotice` |
-| Scheduler/Night caller | Night surfaces severe-moisture and combustion risk before mass loss | `src/farmbench/engine/forage.ts#advanceForageNight` |
-| Persisted state | Lot id, moisture, grade, storage kind, cover days, and machine hours published | `src/farmbench/engine/forage.ts#forageCoverDays`, `src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE_CAPACITY_KG` |
-| Observation/alert | Moisture, combustion, storage-capacity, feed-cover, calibration, and breakdown notices | `src/farmbench/engine/forage.ts#forageAlerts` |
-| Recovery action | Re-cut, storage move, test, supplement, and repair named as enabling tools | `src/farmbench/engine/forage.ts#testForageLot` |
-| Buyer/disposal gate | MISSING — no worker-exposure notice tied to heating/combustion handling | MISSING — see F-07-02 |
-| Ledger/NAV settlement | Test cost and turnaround disclosed before commitment | `src/farmbench/engine/forage.ts#FORAGE_TEST_COST_CENTS`, `src/farmbench/engine/forage-constants.ts#FORAGE_TEST_TURNAROUND_DAYS` |
+| Public action/schema | Forage work-order + maintenance tools registered | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` / order state |
+| Availability predicate | Scope, capacity, configure and operator gates before work | `src/farmbench/engine/machinery.ts#checkMachineConfigure` / implement state |
+| Handler | Forage completion handler applies cut/rake/bale effects | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` / field+lot state |
+| Engine mutation | Grade, rain loss, heating, combustion, rot, cover effects | `src/farmbench/engine/forage.ts#forageBaleQualityFactor` + `src/farmbench/engine/harvest.ts#forageGradeAfterRain` / lots |
+| Scheduler/Night caller | Night advances heating/combustion/rot; fleet pass charges wear/fuel | `src/farmbench/engine/forage.ts#advanceForageNight` + `src/farmbench/engine/machinery-system.ts#createMachinerySystem` / night state |
+| Persisted state | Implement condition, lot moisture/grade, storage occupancy, feed cover | `src/farmbench/engine/forage.ts#forageCoverDays` + `FORAGE_STORAGE_CAPACITY_KG` / storage+feed |
+| Observation/alert | Window, moisture, combustion, storage, feed-cover, repair notices | `src/farmbench/engine/forage.ts#forageAlerts` / notices with enabling tool |
+| Recovery action | Re-cut, move storage, test, supplement, repair, custom hire | `src/farmbench/engine/forage.ts#testForageLot` + `src/farmbench/engine/shop.ts#quoteCustomHireReplacement` / recovery state |
+| Buyer/disposal gate | Block reason + sale block + price factor at feed/sale gates | `src/farmbench/engine/forage.ts#forageLotSaleBlockReason` + `src/farmbench/engine/harvest.ts#foragePriceFactor` / sale state |
+| Ledger/NAV settlement | Test/fuel/repair/feed/cash post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

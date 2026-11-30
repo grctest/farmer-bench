@@ -1,24 +1,19 @@
-# Gate 6 — Observable and actionable (tractors/tillage)
+# Gate 6 — Observable and actionable (tractors and drawbar implements)
 
-Service, calibration, fuel, grounded, breakdown, storm/cold and poor-tillage conditions disclose cause, severity, asset ids, deadlines and recovery tools in time to act.
+Status, work-order, field and shop observations disclose cause, severity, asset ids, deadline and the enabling recovery tool before irreversible loss.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `get_machinery_status`, work-order/field observations, `get_upkeep`, shop/repair status | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (committed-artifact tool surface) |
-| Registration/availability predicate | Alerts derive from live clocks/ordinals/fuel, not cached labels | `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/observe-views.ts#machineHoursUntilService` |
-| Handler | Machinery tick raises reserve (`FUEL_TANK_RESERVE_L`), cold-exposure and breakdown alerts at the point of effect | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` |
-| Engine mutation | Grounded threshold (`GROUNDED_CONDITION = 40`) warns at cond < 70 with high severity under 50 | `src/farmbench/engine/observe-alerts.ts` (grounded band), `src/farmbench/engine/machinery.ts#GROUNDED_CONDITION` |
-| Scheduler/Night caller | Breakdown pause names the paused order, both gated units, downtime and `repair_machine` as enabling tool | `src/farmbench/engine/machinery.ts#rollBreakdown` |
-| Persisted state | Tillage quality visible via `seedbedQuality`, compaction and residue on field status before planting windows close | `src/farmbench/engine/tillage-policy.ts#tillagePolicyFor` |
-| Observation/alert | `calibrationKindsForMachine` scopes the due routine per machine, so the alert names the exact kind (`tyres` vs `cultivator_depth`) | `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine`, `#calibrateToolEntry` |
-| Recovery action | Every alert carries an enabling tool (`repair_machine`, `schedule_maintenance`, `calibrate_equipment`, `draw_machine_from_layup`) that resolves the named cause | `src/farmbench/tools/registry/structures.ts` (`draw_machine_from_layup` enabling reference) |
-| Buyer/disposal gate | Pre-sale quotes (`machineSaleQuoteCents`) make the discount visible before commitment | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` |
-| Ledger/NAV settlement | Shop jobs expose parts, labour, downtime and cost before posting | `src/farmbench/engine/shop.ts#orderParts`, `#openRepairJob` |
+| Public tool/action | Machinery status exposes condition/hours/fuel/service/calibration | `src/farmbench/tools/registry/machinery.ts` (`machineryToolEntries`, status entry) |
+| Registration/availability | Cold exposure eligibility and laid-up state shape dispatch | `MachineState.winterExposureEligible`, `laidUp`, `layUpYearIndex` |
+| Handler | Cold-start risk computed from winter diesel plus freezing flag | `src/farmbench/engine/machinery.ts#coldStartFailureRisk` |
+| Engine mutation | Fouling pct observation precedes refusal at 50 pct | `src/farmbench/tools/registry/machinery-logistics.ts#implementFoulingPct`, `#IMPLEMENT_FOULING_REFUSAL_PCT` |
+| Scheduler/Night caller | Work-window assessment gates trafficability before dispatch | `src/farmbench/engine/work-windows.ts#assessWorkWindow` |
+| Persisted state | Maintenance-due derives from persisted shop/part state | `src/farmbench/engine/shop.ts#maintenanceDue` |
+| Observation/alert | Calibration overdue alerts name kind and ordinal | `src/farmbench/engine/calibration.ts#calibrationOverdue`, `#CALIBRATION_KINDS` |
+| Recovery action | Repair/machine status quotes name cost, delay and downtime | `src/farmbench/engine/machinery.ts#repairQuoteCents`, `#repairDowntimeDays`, `#repairPartsDelayDays` |
+| Buyer/disposal gate | Sale quote discloses condition-derived price before commitment | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` |
+| Ledger/NAV settlement | Observations join ledger-backed NAV without mutating it | `src/farmbench/engine/scoring.ts#computeNav` |
 
-MISSING — no alerts exist for dirty cooling surfaces, fuel contamination, spills or fire,
-because no such state exists (gaps F-T1..F-T3); the agent cannot be warned about damage
-it cannot see.
-
-Verdict: **Fully functional** (for all implemented mechanics)
-
-Evidence class: source-verified
+Verdict: Holds.
+Evidence class: source-verified.

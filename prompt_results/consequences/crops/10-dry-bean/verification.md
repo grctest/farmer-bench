@@ -1,30 +1,30 @@
-# Verification — dry bean
+# Verification — dry bean (source-only)
 
-No runtime probe, no tests, no lint, no typecheck, no `lat check`, no full check chain, no live providers. Runtime behavior is NOT re-probed.
+No runtime behavior was re-probed. No tests, lint, typecheck, `lat check`, full check chains or live providers were run. No fixed-seed public-dispatcher probe was authorized. All claims below are static-source derivations.
 
 ## Source checks performed
 
-- Read prompt `prompts/consequences/crops/10-dry-bean.md`, shared contract `prompts/consequences/README.md`, non-test `lat.md/*.md` map, root `README.md`/`CHANGELOG.md` orientation.
-- Read `src/farmbench/catalog/data/crops/dry_bean.json` (window, GDD, flags); verified `CROP_IDS` includes `dry_bean`.
-- Grep-verified every cited `src/...#symbol` before citing; helpers without live callers recorded as MISSING gaps, not passes.
-- Traced `TOOL_REGISTRY` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → `runTick` → `buildObservation` → recovery → `GRADE_DISCOUNTS`/`settledLotPriceCents`/ticket → `postLedgerEntry`/`computeNav` → `assertStateInvariants`.
+- Read current `prompts/consequences/crops/10-dry-bean.md` and `prompts/consequences/README.md`.
+- Read `lat.md/` non-test docs (implementation map) plus root `README.md`/`CHANGELOG.md` at high level.
+- Read `src/farmbench/catalog/data/crops/dry_bean.json`; confirmed window, optimum, GDD, harvest dates, `storage_sensitive` flag.
+- Grep-verified every cited `src/...#symbol` (exports plus at least one caller, or explicitly marked MISSING).
 
-## Symbols verified
+## Symbols verified (export + live caller)
 
-`findCropDefinition`, `CROP_IDS`, `seedPopulationForCrop`, `SPECIALTY_PROGRAMME_TERMS`, `contaminationDowngrade`, `PLANTING_SLOPES`, `soilTemperatureGate`, `calibratedPlantingYieldFactor`, `FINAL_PLANTING_DAYS`, `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR`, `crustingEmergenceLossFraction`, `replantTriggered`, `replantEconomics`, `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR`, `createCropStand`, `stageForStandGdd`, `advanceStandDayWithClimate`, `rotationPathogenPressure`, `advanceStoredCropQuality`, `grainGradeAfterStorageDays`, `harvestQualityOverlay`, `diseaseInfectionPressure`, `safeStorageMoisture`, `estimateDrying`, `planDryerBatch`, `grainNightShrinkLoss`, `mycotoxinRiskIndex`, `advanceWetHoldingClocks`, `binSpoilageLossBu`, `binMixingSpoilageShare`, `siloHeatingRisk`, `harvestToInventory`, `drydownMoisture`, `moistureDiscountCents`, `GRADE_DISCOUNTS`, `settledLotPriceCents`, `TOOL_REGISTRY`, `availableToolsForState`, `exportToolSchemas`, `validateToolArgs`, `invokeTool`, `runTick`, `buildObservation`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `assertStateInvariants`.
+`TOOL_REGISTRY`, `availableToolsForState`, `validateToolArgs`, `invokeTool`, `findCropDefinition`, `calibratedPlantingYieldFactor`, `CALIBRATED_PLANTING_WINDOWS`, `soilTemperatureGate`, `crustingEmergenceLossFraction`, `replantTriggered`, `replantEconomics`, `FINAL_PLANTING_VOID_FACTOR`, `createCropStand`, `advanceStandDayWithClimate`, `stageForStandGdd`, `dryBeanPodShatterLb`, `DRY_BEAN_SHATTER_DEADLINE_DAY`, `sclerotiniaTimingGrade`, `sclerotiniaDiseasePressure`, `rotationPathogenPressure`, `yearsSinceCrop`, `donAdjustedMycotoxinRisk`, `mycotoxinRiskIndex`, `safeStorageMoisture`, `estimateDrying`, `planDryerBatch`, `maxDryingAirTempCForCrop`, `DRY_BEAN_MAX_DRYING_AIR_TEMP_C`, `cropHeatDamageShare`, `clampDryBeanHeatRecovery`, `grainNightShrinkLoss`, `advanceWetHoldingClocks`, `binSpoilageLossBu`, `binMixingSpoilageShare`, `siloHeatingRisk`, `advanceStoredCropQuality`, `grainGradeAfterStorageDays`, `harvestQualityOverlay`, `harvestToInventory`, `drydownMoisture`, `moistureDiscountCents`, `GRADE_DISCOUNTS`, `settledLotPriceCents`, `buildSettlementTicket`, `CONTRACT_FALLBACK_FACTOR`, `contractSettlementMode`, `contaminationDowngrade`, `buildObservation`, `postLedgerEntry`, `computeNav`, `scoreFarmRun`, `assertStateInvariants`, `autoResumeDecision`, `runTick`, `harvestHorizonDaysForCrop`.
 
-## Year-boundary and replay assertions (source-derived)
+## Year-boundary / replay assertions (static)
 
-- Day 365/year rollover: rotation pressure (history), hot-bin moisture/hours, sample grade (`effectiveGradeForLot`), shrink/spoilage removals and receivables persist; `advanceStoredCropQuality` never heals.
-- Duplicate scheduler completion / reflection retry / replay: ledger once-keys and invariant assertion prevent double moisture, shrink, spoilage, cash and NAV posts (bean-specific hook coverage missing, recorded in findings).
+- Day-365 rollover threads through `autoResumeDecision`; rotation pressure via `yearsSinceCrop`/`rotationPathogenPressure` re-derives from persisted history.
+- Hot-bin clocks and sample grades persist on lots; no silent-heal call found.
+- Duplicate completion/replay safety rests on guarded hooks in `crop-completion-harvest.ts`; not probed at runtime.
 
-## Seed, ruleset and identity
+## Run identity
 
-- Seeds 1, 2, 3; ruleset standard; observability full; herd detail; baseline perturbation; standard difficulty; pragmatist stance; 365-day horizon (730 days for rotation/year-boundary); `realism_v1` for zone/weather.
-- No authorized dispatcher probe; no hashes to record.
+Seeds 1/2/3, standard ruleset, full observability, herd detail, baseline perturbation, standard difficulty, pragmatist stance, 365-day horizon (730-day for rotation/boundary claims). No probe hashes (none authorized).
 
-## Unverified items
+## Unverified items (not claimed)
 
-- Exact buyer price levels for `spot_elevator`/`coop_contract`/`food_hub` bean lots (source gives mechanics, not price commitments).
-- Field-id/lot-id dynamics (must come from persisted state at runtime).
-- 35 C bean dryer physics, 22% bean severe-gate pricing, Sclerotinia fungicide efficacy — absent seams, listed as findings.
+- Exact 22% gate arithmetic and splits/FM dock percentages.
+- Numerical shatter pounds and DON-risk scores for specific scenarios.
+- Dispatcher success paths and alert lead times.

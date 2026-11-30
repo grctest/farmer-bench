@@ -1,20 +1,21 @@
-# Gate 07 — recoverable-at-real-cost
+# Gate 7 — Recoverable at real cost
 
-Recoverable at real cost — treatment, cleanup, repair, drying, disposal, replacement and mitigation are reachable, bounded and charged once without erasing history.
+Load splitting, repair, refuel, clean, rebooking, second-truck and custom-hire recovery are reachable, bounded and charged exactly once.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Split loads, thaw wait, repair/refuel/clean, rebook, second truck, custom haul, dry/dispose, replace | recovery tool set |
-| Registration/availability predicate | Recovery requires a serviceable truck slot or contractor capacity + CDL qualification | `operatorQualifiedForOperation` + slot model |
-| Handler | `repairMachine` + shop parts; refuel against reserve; clean between lots; rebook destination | `src/farmbench/engine/machinery.ts#repairMachine`; `src/farmbench/engine/shop.ts#completeRepairJob` |
-| Engine mutation | Bounded once-only effects; quality truth preserved | bounded recovery |
-| Scheduler/Night caller | Downtime spans ticks; rebind pauses starving orders | scheduler pause/rebind |
-| Persisted state | Post-recovery wear/use history retained | history-preserving state |
-| Observation/alert | Repair ETA/parts, rebook confirmation, delivery reschedule | recovery alerts |
-| Recovery action | Duplicate repair/refuel/cleanout/delivery guarded idempotent or fail-safe | idempotent recovery |
-| Buyer/disposal gate | Recovered trucks/lots still carry residual history to valuation | residual-truth gate |
-| Ledger/NAV settlement | Cash/labor/parts/downtime/lot changes post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Public action/schema | haul/booking/maintenance tools registered; schemas validated | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` / haul order state |
+| Availability predicate | Serviceable truck + CDL/qualification gate before bind | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` / truck slot state |
+| Handler | Work-order handler routes haul/transport/binding | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` / order state |
+| Engine mutation | Load gate, distance basis, settlement effects | `src/farmbench/engine/crop-haul.ts#haulLoadGate` + `#recordedHaulDistanceKmBasis` / persisted order+lot |
+| Scheduler/Night caller | Capacity + fleet Night pass charge road km, fuel, wear, fire/spill | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` + `#roadHaulBurnL` / fleet state |
+| Persisted state | Truck condition/fuel, order, `L-<order.id>-ELEV` lot, elevator receipt | `src/farmbench/engine/elevator.ts#truckLoadsForBushels` / inventory lots |
+| Observation/alert | Payload/axle/CDL, breakdown, delivery, lot-quality notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Split load, repair, refuel, clean, rebook, second truck/hire | `src/farmbench/engine/machinery.ts#repairMachine` + `src/farmbench/engine/shop.ts#openRepairJob` / shop state |
+| Buyer/disposal gate | Elevator receipt + grade/quality gate; resale/collateral quote | `src/farmbench/engine/elevator.ts#assertLotSaleable` + `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` / sale state |
+| Ledger/NAV settlement | Fee, fuel, labor, receivables, NAV post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

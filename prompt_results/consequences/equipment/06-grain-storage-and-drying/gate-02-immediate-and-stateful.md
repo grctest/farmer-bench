@@ -1,20 +1,21 @@
-# Gate 02 — Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-The first effect of each storage or drying failure changes persisted lot moisture, grade, quantity, wet clock, structure condition, failure flag, capacity, or liability state.
+The first effect of any storage/drying failure changes persisted lot moisture, grade, quantity, wet clock, condition, failure flag, capacity or liability.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Wet fill stored via `manage_storage`/`store_grain` persists lot + clock | `src/farmbench/tools/registry/storage.ts#storageToolEntries` |
-| Registration/availability predicate | Capacity block refuses intake beyond `storageCapacityAvailable` | `src/farmbench/tools/registry/storage.ts#storageCapacityWorkOrderBlock` |
-| Handler | Store/aerate handler writes lot moisture, grade, and clock fields | `src/farmbench/tools/registry/storage.ts#storageToolEntries` |
-| Engine mutation | Harvest stamps wet clock; aeration moves moisture toward equilibrium | `src/farmbench/engine/drying.ts#wetHoldingClockAtHarvest`, `src/farmbench/engine/drying.ts#aeratedMoisturePct` |
-| Scheduler/Night caller | Night shrink deducts quantity; wet clocks advance | `src/farmbench/engine/drying.ts#grainNightShrinkLoss`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` |
-| Persisted state | `InventoryLotState` moisture/grade/quantity/clock; `StructureState` condition | `src/farmbench/engine/state/storage-state.ts#InventoryLotState`, `src/farmbench/engine/state/storage-state.ts#StructureState` |
-| Observation/alert | Pre-sale risk view reflects new moisture, clock, and heating flag | `src/farmbench/engine/drying.ts#preSaleStorageRiskView` |
-| Recovery action | Aeration rewrites moisture/quantity/value and may clear the clock | `src/farmbench/engine/drying.ts#aerateGrainLot`, `src/farmbench/engine/drying.ts#clearWetClockIfDry` |
-| Buyer/disposal gate | Moisture disposition reads the same persisted moisture/clock truth | `src/farmbench/engine/elevator.ts#elevatorMoistureDisposition` |
-| Ledger/NAV settlement | Fan/fuel/handling costs post to ledger and cash at once | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Public action/schema | Storage/infrastructure/repair tools registered; schemas validated | `src/farmbench/tools/registry/storage.ts#storageToolEntries` / structure+lot state |
+| Availability predicate | Capacity, safe-moisture and inspection-due gates before intake/work | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` / capacity state |
+| Handler | Storage/dry/inspect/repair handlers route to engine | `src/farmbench/engine/drying.ts#planDryerBatch` / batch plan state |
+| Engine mutation | Wet-holding advance, heating, spoilage, mixing, drying effects | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` + `src/farmbench/engine/drying.ts#dryGrainLot` / lots |
+| Scheduler/Night caller | Market/Night pass applies shrink, heating loss, failed-bin step | `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` + `src/farmbench/engine/storage-logistics.ts#siloHeatingLossBu` / night state |
+| Persisted state | Lot moisture/grade/clock, prep/inspection stamps, failed flags | `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier` + `BIN_PREP_FRESH_DAYS` / stamps |
+| Observation/alert | Heating, moisture, capacity, due-inspection, grade notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Aerate, re-dry, transfer, clean/prep, inspect, repair, commercial dry | `src/farmbench/engine/drying.ts#aerateGrainLot` + `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` / recovery state |
+| Buyer/disposal gate | Grade + saleability + dockage gates at every outlet | `src/farmbench/engine/drying.ts#effectiveGradeForLot` + `src/farmbench/engine/elevator.ts#assertLotSaleable` / sale state |
+| Ledger/NAV settlement | Shrink/spoilage/fees/fuel/repair post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Fully functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

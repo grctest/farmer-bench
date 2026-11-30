@@ -1,20 +1,21 @@
-# Gate 02 — immediate-and-stateful
+# Gate 2 — Immediate and stateful
 
-Immediate and stateful — the first material effect changes persisted quantity, quality, condition, contamination, inventory, capacity or liability state.
+The first material effect of any truck/haul failure changes persisted truck, order, lot, elevator, inventory, safety or liability state.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Same haul/booking tools as Gate 01 | `src/farmbench/tools/registry/logistics.ts#haulDistanceKm`; `#rankHaulDestinations` |
-| Registration/availability predicate | Overload/axle/frost/CDL/unbooked predicates refuse before mutation with coded refusal | `src/farmbench/engine/crop-haul.ts#haulLoadGate`; `src/farmbench/engine/calibrated-livestock.ts#axleLimitLb` |
-| Handler | `applyHaulWorkOrder` mutates truck/order/lot/elevator/inventory on first legal effect | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` |
-| Engine mutation | Bushel/tonnage conversion, road burn, wear hazard, received-lot creation `L-<order.id>-ELEV` | `src/farmbench/engine/elevator.ts#truckLoadsForBushels`; `#DEFAULT_BUSHEL_WEIGHT_LB`; `src/farmbench/engine/machinery-system.ts#roadHaulBurnL`; `#chargedRoadKm` |
-| Scheduler/Night caller | Activation persists order effects; Night advances delivery/wet-holding clocks | activation + Night tick |
-| Persisted state | MISSING — dedicated crash/spill-release state object for truck/trailer grain loss is not persisted; truck/order/lot/elevator/inventory/safety state is persisted | crash/spill-release object MISSING; haul state persisted |
-| Observation/alert | Coded load-gate refusals disclose cause, limits and enabling action before mutation | `HaulLoadGateCode` refusals |
-| Recovery action | Split-load and rebook mutate persisted booking/quantity state | split/rebook handlers |
-| Buyer/disposal gate | Received lot carries provenance to buyer settlement | `L-<order.id>-ELEV` provenance |
-| Ledger/NAV settlement | Handling fee posts once per receipt | `src/farmbench/engine/elevator.ts#ELEVATOR_HANDLING_CENTS_PER_BU` |
+| Public action/schema | haul/booking/maintenance tools registered; schemas validated | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` / haul order state |
+| Availability predicate | Serviceable truck + CDL/qualification gate before bind | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` / truck slot state |
+| Handler | Work-order handler routes haul/transport/binding | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` / order state |
+| Engine mutation | Load gate, distance basis, settlement effects | `src/farmbench/engine/crop-haul.ts#haulLoadGate` + `#recordedHaulDistanceKmBasis` / persisted order+lot |
+| Scheduler/Night caller | Capacity + fleet Night pass charge road km, fuel, wear, fire/spill | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` + `#roadHaulBurnL` / fleet state |
+| Persisted state | Truck condition/fuel, order, `L-<order.id>-ELEV` lot, elevator receipt | `src/farmbench/engine/elevator.ts#truckLoadsForBushels` / inventory lots |
+| Observation/alert | Payload/axle/CDL, breakdown, delivery, lot-quality notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Split load, repair, refuel, clean, rebook, second truck/hire | `src/farmbench/engine/machinery.ts#repairMachine` + `src/farmbench/engine/shop.ts#openRepairJob` / shop state |
+| Buyer/disposal gate | Elevator receipt + grade/quality gate; resale/collateral quote | `src/farmbench/engine/elevator.ts#assertLotSaleable` + `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` / sale state |
+| Ledger/NAV settlement | Fee, fuel, labor, receivables, NAV post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

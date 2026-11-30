@@ -1,20 +1,19 @@
-# Gate 07 — Recoverable at real cost (dry bean)
+# Gate 7 — Recoverable at real cost (dry bean)
 
-Gate statement: re-drying, aeration, reconditioning and diversion are reachable, bounded and charged once without free full-value restoration.
+Re-drying, aeration, reconditioning and diversion are reachable, bounded and charged once without free full-value restoration.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Dry, aerate and sell/divert actions registered | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Availability respects phase and lot state | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Dispatcher charges and mutates once | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Dryer batch bounds hours/fuel; aeration moves moisture toward equilibrium | `src/farmbench/engine/drying.ts#planDryerBatch`, `#dryerBatchHours`, `#dryerBatchFuelGallons`, `#aerateGrainLot` |
-| Scheduler/Night caller | Wet clock clears only when dry | `src/farmbench/engine/drying.ts#clearWetClockIfDry` |
-| Persisted state | Moisture, hours, grade updated; shrink remains lost | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Observation/alert | Post-recovery risk readout reflects residual risk | `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Recovery action | Re-dry/aerate/re-grade/feed diversion; residual dock remains | `src/farmbench/engine/drying.ts#estimateDrying`, `src/farmbench/engine/market-sale-paths.ts#contractFallbackPriceCents` |
-| Buyer/disposal gate | Downgraded lot cannot return to premium without new grade truth | `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` |
-| Ledger/NAV settlement | Fuel, fee and freight post once; no double charge | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/drying.ts#commercialDryingFeeCents` |
-| Gap | Over-dry heat damage recovery has generic heat share only | MISSING — bean-specific heat-damage recondition path |
+| Re-dry path | Drying estimate + batch planner live | src/farmbench/engine/drying.ts#estimateDrying (source-verified) |
+| Heat-recovery bound | One bounded recovery step | src/farmbench/engine/drying.ts#clampDryBeanHeatRecovery (source-verified) |
+| Recovery consumer | Recovery clamp consumed in drying flow | src/farmbench/engine/drying.ts (source-verified, calls `clampDryBeanHeatRecovery`) |
+| Replant path | Replant trigger + economics | src/farmbench/engine/timing-curves.ts#replantTriggered (source-verified) |
+| Re-grade path | Stored-grade recompute after conditioning | src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays (source-verified) |
+| Diversion path | Feed/diversion outlets live | src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents (source-verified) |
+| Ledger charge | Recovery posts once | src/farmbench/engine/ledger.ts#postLedgerEntry (source-verified) |
+| Invariant guard | Double-restore blocked | src/farmbench/engine/state/invariants.ts#assertStateInvariants (source-verified) |
+| Fallback bound | Fallback pays 0.8, not full value | src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR (source-verified) |
+| Residual damage | Heat/shatter loss never fully erased | src/farmbench/engine/drying.ts#cropHeatDamageShare (source-verified) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: **Pass** — paid bounded recovery is live with residual damage.
+Evidence class: **source-verified**.

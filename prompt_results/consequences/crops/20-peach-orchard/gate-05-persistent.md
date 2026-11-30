@@ -1,20 +1,20 @@
-# Gate 05 — Persistent (Peach orchard (`peach`))
+# Gate 05 — Persistent (peach orchard block)
 
-Gate 5 passes only when care stamps, yield history of at most four records, block age, structure condition and resale, and unharvested status survive their documented ticks, phases, and years.
+Care stamps, yield history (≤4), block age, structure condition/resale, and unharvested status survive their documented ticks, phases, and the crop-year boundary.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Rollover must preserve stamps, history, age, condition, and unharvested status | src/farmbench/engine/perennial-blocks.ts#recordBlockYield |
-| Registration/availability predicate | Persistence is engine-owned | src/farmbench/engine/state/types.ts |
-| Handler | Harvest and record handlers guard one real yield record per year | src/farmbench/engine/perennial-blocks.ts#harvestBlock |
-| Engine mutation | Care stamps, yield history of at most four, block age, structure condition and resale | src/farmbench/engine/perennial-blocks.ts#MAX_BLOCK_YIELD_HISTORY; src/farmbench/engine/perennial-blocks.ts#perennialBlockValueCents |
-| Scheduler/Night caller | Stale prune and thin stamps roll into next-year alerts; monthly wear persists on the structure | src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts; src/farmbench/engine/finance/household-night.ts#structuresWearNight |
-| Persisted state | Last prune and thin year, yield history, age, condition, unharvested status | src/farmbench/engine/perennial-blocks.ts#perennialBlockView |
-| Observation/alert | Post-rollover alerts preserve overdue state | src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts |
-| Recovery action | No rollover credit; next-year care charged fresh | src/farmbench/engine/perennial-blocks.ts#applyBlockWork |
-| Buyer/disposal gate | Unsettled lots and liens persist across the boundary | src/farmbench/engine/perennial-blocks.ts#lienSaleGuard |
-| Ledger/NAV settlement | Ledger and NAV survive snapshots, replay, and rollover | src/farmbench/engine/scoring.ts#computeNav; src/farmbench/engine/scoring.ts#forcedLiquidationNav |
+| Public tool/action | Prune/thin stamps keyed by year index persist until next year's work | `lastPruneYearIndex`, `lastThinYearIndex` in `src/farmbench/engine/perennial-blocks.ts#pruneBlock` / `#thinFruit` |
+| Registration/availability | History capped at four entries, advisory and skipped flags preserved | `src/farmbench/engine/perennial-blocks.ts#MAX_BLOCK_YIELD_HISTORY`; `#recordBlockYield` |
+| Handler | Skipped-year markers persist and survive harvest backfill exactly once | `src/farmbench/engine/perennial-blocks.ts#recordBlockSkippedYear`; `#backfillSkippedYears` |
+| Engine mutation | Skipped years excluded from biennial mean and slot by construction | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` history filter |
+| Scheduler/Night caller | Structure resale wear persists; removal releases the written-down basis | `src/farmbench/engine/perennial-blocks.ts#removeBlock` |
+| Persisted state | Block age derives from `establishedYearIndex`; no reset at day 365 | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` age term; `#perennialBlockView` |
+| Observation/alert | Stale stamps roll into next year's overdue alerts | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
+| Recovery action | Frost-injury stamp persists until a paid prune clears it | `src/farmbench/engine/perennial-blocks.ts#recordBlockWinterInjury`; `#pruneBlock` |
+| Buyer/disposal gate | Unsold lots persist as inventory; refused lots persist until disposal | `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot`; `#disposePerennialFruitLot` |
+| Ledger/NAV settlement | Ledger/NAV snapshots carry block, structure, and lot state across rollover | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav` |
 
-Verdict: Partially functional
+Verdict: Pass
 
-Evidence class: source-verified
+Evidence class: source-verified; rollover replay not runtime-probed (see verification.md).

@@ -1,19 +1,18 @@
-# Gate 9 — Settled and durable
+# Gate 09 — Settled and durable
 
 Ledger, receivables, liabilities, and NAV post once and survive snapshots, replay, and year rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Sale, payroll, obligation tools post ledger entries | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Posting tools available in their phases | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Dispatcher routes posting handlers once per call | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Single-writer ledger posting seam | `src/farmbench/engine/advanced-reproduction.ts#postLedgerEntry` |
-| Scheduler/Night caller | Uncovered obligations post on Night once | `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` |
-| Persisted state | Ledger rows and NAV inputs persisted | `src/farmbench/engine/state/nav.ts#navFor` |
-| Observation/alert | Invariants reject invalid rows on read | `src/farmbench/engine/effects.ts#assertStateInvariants` |
-| Recovery action | Terminal settlement posts on forced-liquidation basis only | `src/farmbench/season/attempt.ts#terminalSettlementPosting` |
-| Buyer/disposal gate | Refusals post nothing, so no double revenue | `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` |
-| Ledger/NAV settlement | Dual-basis NAV; snapshots hash state+ledger+events | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/persistence/run-store.ts#writeSnapshotImpl` |
+| Public action | Settlement enters only via ledger writer | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Schema | Snapshot write hashes state on commit | `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` |
+| Registration | Snapshot read validates digest before use | `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow` |
+| Handler | Invariants validated on read path | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Engine mutation | Uncovered obligations post once per event | `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` |
+| Scheduler caller | Night liability accrual capped per tick | `src/farmbench/engine/waste-system.ts#WASTE_NIGHT_LIABILITY_CAP_CENTS` |
+| Persisted state | NAV reads persisted cash/liability truth | `src/farmbench/engine/scoring.ts#computeNav` |
+| Observation | Terminal scoring reconciles full run | `src/farmbench/engine/scoring.ts#scoreFarmRun` |
+| Buyer gate | Forced-liquidation NAV absorbs distressed value | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Settlement | Bankruptcy reason derived from settled state | `src/farmbench/engine/scoring.ts#bankruptcyReason` |
 
-Verdict: **Fully functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

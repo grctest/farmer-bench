@@ -10,6 +10,7 @@ Audit the consequences of neglected, delayed, misconfigured, contaminated, broke
 4. Record the seed, ruleset, opening scenario, observability/detail level, perturbation, difficulty, stance and horizon for every evidence item. Default audit identity: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon; repeat at seeds `2` and `3`, then use a 730-day horizon for year-boundary claims and `realism_v1` only where its extra seams matter.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record the exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, the full check chain or live providers.
 6. For each finding record: exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, proposed fix, and paired positive/negative regression scenarios.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -37,6 +38,8 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Calibration: `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#calibrationOverdue`, `#cultivatorDepthFuelUpliftPct`, `#calibrationFuelUpliftPct`, `#tyreFuelUpliftPct`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#calibrationKindsForMachine`.
 - Repair and valuation: `src/farmbench/engine/machinery.ts#repairMachine`, `#repairQuoteCents`, `#dealerRepairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#repairValueGainCents`, `#repairNetNavCents`, `#machineSaleQuoteCents`, `#auctionSettlement`; `src/farmbench/engine/shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob`, `#maintenanceDue`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`.
 - Scheduler and settlement: `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS`, `#advanceWorkOrder`, `#completeWorkOrder`; `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`, `#operatorQualifiedForOperation`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
+- Fire, spill and fuel-grade hardening: `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`, `#MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY`, `#settleMachineFireLoss`, `#settleMachineSpills`, `#machineSpillCleanupQuoteCents`, `#machineSpillSpreadShare`; `src/farmbench/engine/machinery.ts#applyMachineFireDamage`, `#recordMachineSpill`, `#containMachineSpill`, `#cleanMachineSpill`, `#fuelQualityUpliftPct`, `#stampMachineFuelQuality`; `src/farmbench/engine/emergency-response.ts#machineFireRecoveryQuoteCents`, `#settleMachineFireCleanup`, `#MACHINE_FIRE_CLEANUP_COST_CENTS`.
+- Cleaning, attachment and hire hardening: `src/farmbench/tools/registry/machinery-logistics.ts#cleanImplementToolEntry`, `#implementFoulingPct`; `src/farmbench/engine/application-constraints.ts#constructAttachmentGate`, `#RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS`, `#resistanceStampAfterPass`, `#crossFieldResistanceUplift`; `src/farmbench/engine/shop.ts#quoteCustomHireReplacement`; `src/farmbench/engine/scheduler/work-orders.ts#customHireWindowAvailable`.
 
 ## 4. Numbered causal-chain method
 
@@ -78,7 +81,7 @@ For each gate record the public tool/action and schema, registration and availab
 
 - Service each tractor and implement against `MACHINE_SERVICE_INTERVAL_HOURS` and `MACHINE_SERVICE_DISTANCE_KM`; distinguish machine service from dated infrastructure inspection.
 - Calibrate tractor `tyres` and tillage `cultivator_depth`; prove the stamp is read by fuel/wear/seedbed settlement and survives the correct ordinal.
-- Clean residue from points, shanks, rollers, couplers and cooling surfaces; prove cleaning has a live state/cost path or report it as missing rather than inventing one.
+- Clean residue from points, shanks, rollers, couplers and cooling surfaces; verify `cleanImplementToolEntry`/`implementFoulingPct` refusal, idempotency, cost posting and history preservation rather than asserting a missing seam.
 - Winterize fuel and exposed implements: winter diesel, `layUpRequested`, `laidUp`, `layUpYearIndex`, shed capacity, `winterExposureEligible`, cold exposure and sprayer-freeze rules where applicable.
 - Audit preventive maintenance, shop parts, bay capacity and repair readiness as alternatives to emergency dealer repair.
 
@@ -89,9 +92,9 @@ For each gate record the public tool/action and schema, registration and availab
 | Breakdown | Force condition/hour/neglect/cold-start hazards; verify both power unit and implement can stop the same order and that `outOfService`/`readyTick` prevent rebinding. |
 | Misuse | Run the wrong implement for the operation, excessive passes/depth, saturated or frozen ground, and a traffic override; trace added wear, fuel, compaction and crop injury. |
 | Wrong configuration | Attach an underpowered or incapable implement, omit the attachment stamp, set wrong ballast/weight/tyres/depth, or switch during an active order; verify rejection or priced consequence. |
-| Contamination | Introduce wrong fuel grade, dirty hydraulic/implement residue or contaminated fuel/soil; trace persistence and refusal rather than caller relabeling. |
-| Fire | Trace event/fire paths to actual machine, fuel, structure and worker state; if no machine-fire consequence exists, record the gap explicitly. |
-| Spill | Trace fuel/hydraulic/soil spill creation, containment, cleanup cost, water/soil spread and reporting; do not infer a spill from fuel burn alone. |
+| Contamination | Verify wrong fuel grade via `stampMachineFuelQuality`/`fuelQualityUpliftPct` and dirty hydraulic/implement residue: persistence and buyer refusal rather than caller relabeling. |
+| Fire | Verify the implemented fire path (`rollMachineFireIgnition` → `applyMachineFireDamage` → `settleMachineFireLoss` → `settleMachineFireCleanup`): ignition/refusal gate, idempotent cleanup, cost posting and history preservation; do not assert absence. |
+| Spill | Verify the implemented spill seam (`recordMachineSpill` → `containMachineSpill`/`cleanMachineSpill` → `settleMachineSpills`): containment quote, cleanup cost, spread share, idempotency and history; fuel burn alone is not proof. |
 | Structural | Break a drawbar, coupler, shank, tyre or hydraulic component; verify condition loss, downtime and safe work-order gating. |
 | Safety | Test missing qualification, fatigue/injury, PPE, PTO/rollover/rock exposure and repair hazards; verify incident/liability and availability consequences. |
 
@@ -126,6 +129,8 @@ At day 365/year rollover, verify no silent reset of condition, engine hours, odo
 | P1 | Service, calibrate and configure correctly before the window | Higher work rate/quality and lower wear/fuel with a real paid upkeep cost. |
 | P2 | Repair with stocked parts and resume the paused order | Bounded paid recovery restores capacity once and preserves residual damage/history. |
 | P3 | Winterize and lay up in a serviceable shed | Reduced cold/storm loss and a valid next-season return without phantom capacity. |
+| N8 | Force fire ignition and a fuel/hydraulic spill, then contain and clean | Ignition/refusal, containment quote, cleanup cost, spread share and idempotent history post once. |
+| P4 | Clean a fouled implement and hire a replacement within window | Fouling refusal clears only on paid cleanout; `customHireWindowAvailable` preserves the window without phantom capacity. |
 
 Every finding must add its own positive and negative regression pair with exact public calls, state assertions and ledger/NAV assertions.
 

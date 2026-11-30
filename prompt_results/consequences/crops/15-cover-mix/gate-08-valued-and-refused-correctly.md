@@ -1,21 +1,20 @@
-# Gate 8 — Valued and refused correctly (cover mix)
+# Gate 08 — Valued and refused correctly
 
-No outlet can turn the null-price crop into cash; the service credit is the only settlement, but its double-claim watermark and the sale-path refusal branch are unconfirmed callers.
+No outlet turns the null-price crop into cash; the service credit is the only settlement and posts once.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Spot, donation, diversion, insurance, collateral and forced-sale verbs are reachable for attempted bypass. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | No outlet predicate mints value for a null-price crop. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Sale handlers price from catalog `base_price`; `cover_mix` pins it null (committed-artifact). | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Engine mutation | No harvest lot path for `cover_crop` exists in grain handling (`catalog/grain-handling.ts` carries no moisture/sale path for `cover_crop`). | `src/farmbench/engine/harvest.ts#harvestToInventory` |
-| Scheduler/Night caller | Nightly passes never mint lots; only the service credit posts. | `src/farmbench/engine/scoring.ts#soilServiceCreditCents` |
-| Persisted state | No saleable lot exists; the only persisted economics are the credit watermark and follower-field effects. | `src/farmbench/engine/scoring.ts#soilServiceCreditCents` |
-| Observation/alert | No buyer notices apply; `traceabilityComplete` (prompt-listed) has no confirmed cover-mix caller in this audit. | MISSING — `traceabilityComplete` cover-mix caller |
-| Recovery action | Lawful re-work posts the credit once, never a lot. | `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Buyer/disposal gate | GAP: the explicit null-price refusal branch inside `settledLotPriceCents`/`buildSettlementTicket` is unconfirmed; the no-mint claim rests on the null catalog price, not a verified gate. No fallback factor applies (`CONTRACT_FALLBACK_FACTOR` is for discounted crops; `cover_mix` is not in `CONTRACT_DISCOUNTED_CROPS`). | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `src/farmbench/engine/elevator.ts#buildSettlementTicket` |
-| Ledger/NAV settlement | `soilServiceCreditCents` is the sole cash-equivalent; watermark once-only is caller-unconfirmed (see findings). | `src/farmbench/engine/scoring.ts#soilServiceCreditCents`, `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Late interseeding (plant_intercrop) — gate focus: no-cash refusal | source-verified — Sep 1–Oct 5 window, 750 GDD at 0/25 C | `src/farmbench/catalog/data/crops/cover_mix.json` (70/16/7 lb/ac, `INTERSEED` true); `engine/intercropping.ts#INTERCROP_PROFILES` |
+| Termination handler | source-verified — whole-field and zoned termination banks N credit | `src/farmbench/engine/intercropping.ts#terminateIntercrop` via `tools/registry/intercropping.ts` + `engine/crop-operations.ts` |
+| Graze preconditions | source-verified — biomass floor, herd, ruminant, rest-day gates deny early graze | `src/farmbench/engine/intercropping.ts#grazeCoverCrop` (`MIN_COVER_FORAGE_KG_HA`, `UNKNOWN_HERD`, `PRECONDITION_FAILED`, enabling tools) |
+| Nitrogen credit | source-verified — 38 lb/ac N through nutrient-pool flux | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` via `engine/crop-operations.ts` (`applyNutrients`) |
+| Weed seedbank | source-verified — late termination escapes via live spread path | `src/farmbench/engine/soil.ts#advanceWeedSeedbank` via `engine/agronomy.ts`; `state/field-state.ts#weedSeedbank` |
+| Service credit + watermark | source-verified — 5,000¢/ac, idempotent per field-year memo key | `src/farmbench/engine/scoring.ts#soilServiceCreditCents` (dedupes `${memo}: ${fieldId} year ${year}`); `ledger.ts#SOIL_SERVICE_CREDIT_MEMO` |
+| No-sale double gate | source-verified — mint blocked AND settlement refuses null-price lots | `src/farmbench/engine/harvest.ts` (`cover_crop` → `UNSELLABLE_CROP`, no lot minted) + `market-sale-paths.ts#settledLotPriceCents` → `#unsellableCropRefusal` (`UNSELLABLE_CROP_CODE`) on null base price |
+| Follower legacy | source-verified — +2% quality, -0.05 weed pressure to successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Observation | source-verified — biomass/termination/seed-set alerts with enabling tools | `src/farmbench/engine/intercropping.ts#intercropAlerts` + `#intercropFactor`; `observe-views.ts` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
-Anti-laundering notes: attempted sale, donation, insurance, collateral and second-credit claims have no verified cash path; none was located that mints value. Year rollover must not re-issue the credit (watermark, unconfirmed caller).
+Verdict: Fully functional
 
-Verdict: Partially functional
 Evidence class: source-verified

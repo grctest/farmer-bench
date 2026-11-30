@@ -1,19 +1,18 @@
-# Gate 9 — Settled and durable
+# Gate 09 — Settled and durable
 
 Inventory, cash, receivables, liabilities, standing, and NAV post once and survive replay.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Sale, obligation, payroll, complaint tools post entries | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Posting tools available in their phases | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Dispatcher routes each posting once per call | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Single-writer ledger seam | `src/farmbench/engine/advanced-reproduction.ts#postLedgerEntry` |
-| Scheduler/Night caller | Uncovered obligations post once on Night | `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` |
-| Persisted state | Standing and payable deltas persisted | `src/farmbench/engine/community.ts#communityStandingMultiplier` |
-| Observation/alert | Invariants reject invalid rows on read | `src/farmbench/engine/effects.ts#assertStateInvariants` |
-| Recovery action | Paid breaks post once; retries idempotent | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Buyer/disposal gate | Refusals post no revenue | `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` |
-| Ledger/NAV settlement | Dual-basis NAV; terminal settlement on forced-liquidation basis | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#forcedLiquidationNav`, `#terminalSettlementPayout` |
+| Public action | Single ledger writer | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Schema | Snapshot write hashes commit | `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` |
+| Registration | Snapshot read validates digest | `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow` |
+| Handler | Invariants on read | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Engine mutation | Processor slot key blocks double-book | `src/farmbench/engine/livestock-processing.ts#processorSlotLedgerKey` |
+| Scheduler caller | Uncovered obligations post once | `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` |
+| Persisted state | Cull settlement posts once | `src/farmbench/engine/livestock-processing.ts#cullSettlementCents` |
+| Observation | Full-run scoring reconciles | `src/farmbench/engine/scoring.ts#scoreFarmRun` |
+| Buyer gate | Forced-liquidation absorbs loss | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Settlement | Bankruptcy from settled state | `src/farmbench/engine/scoring.ts#bankruptcyReason` |
 
-Verdict: **Fully functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

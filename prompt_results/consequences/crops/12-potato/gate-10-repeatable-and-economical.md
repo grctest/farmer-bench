@@ -1,20 +1,19 @@
 # Gate 10 — Repeatable and economical (potato)
 
-Gate statement: a second season with the mandatory plow terminates without harness faults and support cost is separate from viability.
+A second season with the mandatory plow terminates without harness faults; guard paths fail safely and support cost is separate from viability.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Full season via public tools over two years | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Multi-year progression allowed | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | 730-day replay supported | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Rotation pressure and final-planting void carry | `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` |
-| Scheduler/Night caller | Tick crosses year boundary | `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Field, cellar, receivables carry | Field + ledger state |
-| Observation/alert | Year-two observation shows legacy | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Replant economics bounded year two | `src/farmbench/engine/timing-curves.ts#replantEconomics` |
-| Buyer/disposal gate | Same discounts and fallback year two | `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` |
-| Ledger/NAV settlement | Forced-liquidation NAV separate | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
-| Gap | Mandatory next-season plow has no verified required-vs-optional carrier | MISSING — potato plow requirement fixture |
+| Second-season planting | Same plant path reusable | src/farmbench/tools/registry.ts#TOOL_REGISTRY (source-verified) |
+| Rotation memory | Years-since-crop gates successor | src/farmbench/engine/crop-quality.ts#yearsSinceCrop (source-verified) |
+| Window re-evaluation | Windows re-applied per season | src/farmbench/engine/timing-curves.ts#CALIBRATED_PLANTING_WINDOWS (source-verified) |
+| Stand lifecycle | Stand completes per season | src/farmbench/engine/phenology.ts#stageForStandGdd (source-verified) |
+| Rollover | Carry-over resumes work | src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision (source-verified) |
+| Guard: void factor | Late planting voided at 0.7 | src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR (source-verified) |
+| Guard: soil gate | Cold soil reduces emergence | src/farmbench/engine/timing-curves.ts#soilTemperatureGate (source-verified) |
+| Guard: machine scope | Wrong digger rejected or priced | src/farmbench/engine/machinery.ts#headerCoversCrop (source-verified) |
+| Cost separation | Inputs via ledger, viability via NAV | src/farmbench/engine/ledger.ts#postLedgerEntry (source-verified) |
+| Gap: plow mandate | Next-season plow required-ness not enforced | MISSING — plow mandate enforcement (source-verified absence) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: **Partial pass** — repeat seasons terminate; plow mandate is a gap.
+Evidence class: **source-verified**.

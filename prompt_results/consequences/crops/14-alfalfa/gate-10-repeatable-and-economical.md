@@ -1,21 +1,20 @@
-# Gate 10 — Repeatable and economical (alfalfa)
+# Gate 10 — Repeatable and economical
 
-Second and third seasons reach terminal state without harness faults, but economy is unproven and the price basis carries prompt-vs-source drift.
+A second and third season terminate without harness faults; misuse guards fail safely.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Repeat-season seed/cut/bale/terminate/sale orders use the same schemas. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#exportToolSchemas` |
-| Registration/availability predicate | Guards fail safe: late and uncontracted paths warn or fall back rather than crash. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | `invokeTool` handles repeat seasons without harness faults. | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Stand age advances toward the 0.65 floor; stand value falls via `perennialStandValueCents`. | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor`, `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents` |
-| Scheduler/Night caller | `runTick` advances repeat seasons identically; no season-index fault located. | `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Perennial stand and field history carry across all three seasons. | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor` |
-| Observation/alert | Stand-age and legacy advisories recur each season. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Terminate-and-rotate ends the trial for a charge at any season. | `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Buyer/disposal gate | Contract/fallback pricing repeats per season at current grade truth. | `src/farmbench/engine/timing-curves.ts#contractSettlementMode` |
-| Ledger/NAV settlement | Support cost and viability post separately; `scoreFarmRun` aggregates without conflation. | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/scoring.ts#computeNav` |
-
-Economy notes: support cost is tracked separately from viability by construction, but no committed profitable alfalfa reference is cited here and the prompt's 20,000¢/t figure conflicts with the catalog 15,000¢/t spot basis, so economic viability is not verifiable from source alone.
+| Late seeding into cold fall (plant_crop) — gate focus: multi-season repeat | source-verified — establishment factor prices poor root reserves | `src/farmbench/engine/crop-quality.ts#alfalfaEstablishmentFactor` |
+| Cutting / baling loop | source-verified — forage cutter loop owns cut quality | `src/farmbench/engine/forage.ts` + catalog `forage_cutter` |
+| Stand-age decay | source-verified — 8%/yr decay to 0.65 floor | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor` |
+| Forage quality | source-verified — age/cut/rain degrade persisted grade | `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality` |
+| Wet-bale refusal gate | source-verified — above-22% bales refuse at sale | `src/farmbench/engine/forage.ts#haySiloHeatingRisk` + `#forageLotSaleBlockReason` (`WET_BALING_COMBUSTION_RISK`), shares `storage-logistics.ts#siloHeatingRisk` predicate |
+| Mycotoxin / moisture pricing | source-verified — live callers in sale, logistics and observe paths | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` via `tools/registry/market-channels.ts`, `logistics.ts`, `markets-tool-sell-spot.ts`, `observe-views.ts` |
+| Rotation legacy | source-verified — +2% quality credit to eligible successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Stand value | source-verified — perennial value decays with age | `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents` |
+| Termination path | source-verified — alfalfa in termination set | `src/farmbench/tools/registry-work-orders.ts#COVER_TERMINATION_CROP_IDS` covers `alfalfa`; `intercropping.ts#terminateIntercrop` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
 Verdict: Partially functional
+
 Evidence class: source-verified

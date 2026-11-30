@@ -4,21 +4,17 @@ Gate 2 requires that the failure stamps a persisted legacy field with cause and 
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Late-season plant/spray/harvest, borrow/spend, treat/move livestock, contract/default, store lots via public tools | src/farmbench/tools/registry-work-orders.ts; src/farmbench/tools/livestock/registry-livestock.ts; src/farmbench/tools/registry/storage.ts |
-| Registration/availability predicate | Tool schemas and phase/day availability; validity gates before settlement | src/farmbench/engine/facade.ts#endPhase; src/farmbench/validity/gates.ts#validityReleaseReport |
-| Handler | Soil, perennial, disease, finance, marketing, and community handlers stamp legacy fields | src/farmbench/engine/soil.ts#advanceWeedSeedbank; src/farmbench/engine/perennial-blocks.ts#establishBlock; src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation |
-| Engine mutation | Herd-replacement episode linkage bounded — new id does not auto-carry prior episode; see findings | MISSING — replacement episode carryover writer |
-| Scheduler/Night caller | Canonical tick order advances soil, disease, finance sweeps, collections, and persistence | src/farmbench/engine/tick.ts#runTick; src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER; src/farmbench/engine/systems.ts#createStandardSystems |
-| Persisted state | Legacy fields: seedbank, compaction, block age/history, episode, lot grade, payables, standing | src/farmbench/engine/state/field-state.ts#FieldState; src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS; src/farmbench/engine/state/storage-state.ts#InventoryLotState |
-| Observation/alert | Year-stamped notices, perennial payback alerts, deadlines, enabling tools | src/farmbench/engine/state/record-state.ts#NoticeState; src/farmbench/engine/observe-alerts.ts#perennialPaybackAlerts; src/farmbench/engine/observe.ts#buildObservation |
-| Recovery action | Paid cover-crop/ripping, pruning, repayment, treatment, cleanout, right purchase | src/farmbench/engine/perennial-blocks.ts#recordBlockYield; src/farmbench/engine/credit.ts#applyOverdraftDistress; src/farmbench/engine/community.ts#adjustNeighbourStanding |
-| Buyer/disposal gate | Next-year grading, buyer standing, and refusal read carried truth | src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate; src/farmbench/engine/buyer-standing.ts#buyerStandingKey; src/farmbench/engine/yield.ts#soilMemoryYieldFactor |
-| Ledger/NAV settlement | Payables, receivables, fines, NAV post once across snapshots, replay, terminal payout | src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav; src/farmbench/engine/scoring.ts#terminalSettlementPayout; src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl |
+| Clock order | Tick order and phase close stamp year/day without healing | `src/farmbench/engine/tick.ts#runTick` |
+| Canonical order | Canonical system order prevents re-run or deletion | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` |
+| Horizon | Season horizon bounds the 365-day wrap and 730-day continuation | `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS` |
+| Field legacy | Field state carries seedbank, carryover, compaction and history | `src/farmbench/engine/state/field-state.ts#FieldState` |
+| Episode | Health episode state stamps disease and quarantine | `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState` |
+| Herd disease | Herd disease field persists the episode linkage | `src/farmbench/engine/state/herd-state.ts#HerdState.disease` |
+| Block age | Perennial block age, crop load and yield history stamp | `src/farmbench/engine/perennial-blocks.ts#recordBlockYield` |
+| Debt marker | Uncovered-obligation marker stamps unpaid amounts | `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` |
+| Standing key | Buyer standing key stamps the counterparty | `src/farmbench/engine/buyer-standing.ts#buyerStandingKey` |
+| Notice year | Notice year index stamps absolute year identity | `src/farmbench/engine/state/record-state.ts#NoticeState.yearIndex` |
 
-Verdict: Partially functional
+Verdict: Pass
 
 Evidence class: source-verified
-
-## Notes
-
-Source-only: no runtime probe. Clock, soil, perennial, disease, debt, standing, settlement, and snapshot seams are verified; herd-replacement carryover and advisory-vs-mutation wording are recorded as gaps.

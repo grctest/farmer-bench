@@ -1,21 +1,20 @@
 # Gate 7 — Recoverable at real cost (swine)
 
-Swine recovery is reachable, bounded, charged once and leaves residual history.
+Swine recovery is reachable and bounded, but there is no dedicated paid pen-density recovery tool: relief is depopulate/cull, the predation-opt-in hygiene round, or the uncalled helper.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `manage_livestock action=feed/water/treat/depopulate/minerals`, `manage_manure`, `perform_species_chore` and `send_to_processing` are registered with closed schemas via `exportToolSchemas`. | `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS`; `src/farmbench/tools/registry.ts#exportToolSchemas`; `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries` |
-| Registration/availability predicate | A care task is claimable once per phase via `careTaskClaimedThisTick`; a species chore is claimable once per phase inside `performSpeciesChore`, and duplicate registration is rejected by `registerSpeciesDetail`. | `src/farmbench/engine/care.ts#careTaskClaimedThisTick`; `src/farmbench/engine/species-husbandry.ts#registerSpeciesDetail`, `#performSpeciesChore` |
-| Handler | `recordCareTask` stamps and charges feed/water work; `recordTreatment` starts a withdrawal; `chooseDisposalMethod` selects a priced method; `cullSettlementCents` and `auctionSale` price removal. | `src/farmbench/engine/care.ts#recordCareTask`; `src/farmbench/engine/livestock-health.ts#recordTreatment`; `src/farmbench/engine/predation.ts#chooseDisposalMethod`; `src/farmbench/engine/livestock-processing.ts#cullSettlementCents`, `#auctionSale` |
-| Engine mutation | `vaccinateHerd` raises coverage by `VACCINATION_COVERAGE_PER_DOSE = 0.25` only after `VACCINATION_MIN_INTERVAL_DAYS = 30`; `clearHerdDisease` removes only the stamped disease; disposal clears carcass debt but not movement history. | `src/farmbench/engine/livestock-disease.ts#vaccinateHerd`, `#VACCINATION_COVERAGE_PER_DOSE`, `#VACCINATION_MIN_INTERVAL_DAYS`, `#clearHerdDisease`; `src/farmbench/engine/care.ts#pairedDisposalClear` |
-| Scheduler/Night caller | `settleMortality` carries debt until paid; `disposalCompoundCharge` adds bounded nightly cost to undisposed deadstock; hauling is charged through `manureHandlingEconomics`. | `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`; `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge`; `src/farmbench/engine/grazing.ts#manureHandlingEconomics` |
-| Persisted state | `HerdState` keeps procedures, treatments, movements and debt after recovery; `rationSwitchStamp` remains so the 7-day penalty is not silently waived. | `src/farmbench/engine/state/herd-state.ts#HerdState`; `src/farmbench/engine/livestock-ration.ts#rationSwitchPenalty` |
-| Observation/alert | `livestockSaleEnablingTool` names the recovery tool for each refusal; `speciesChoreAlerts` shows due piglet/finisher work. | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool`; `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts` |
-| Recovery action | Thinning below cap, feed/water repair, ration correction, vet/treat, pen cleanup and cull are all public; gain is bounded by `cullValueCents` condition factor and `cullPriceCurve` late discount. | `src/farmbench/engine/livestock-breeding.ts#cullValueCents`; `src/farmbench/engine/livestock-ration.ts#cullPriceCurve`; `src/farmbench/engine/livestock-processing.ts#cullSettlementCents` |
-| Buyer/disposal gate | A recovered pig still passes `livestockSaleGate` and `processorDeliveryAcceptance` with the persisted withdrawal/quarantine/welfare truth; `recordTreatment` withdrawal remains until `withdrawalTicksRemaining` reaches zero. | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`; `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` |
-| Ledger/NAV settlement | Feed, vet, hauling and disposal post through `postLedgerEntry`; `assertLedgerBalanced` and `reconcileNavBreakdown` guard against double-post or drift. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `src/farmbench/engine/scoring.ts#reconcileNavBreakdown` |
+| Public tool/action + schema | Feed/water repair, ration correction, vet/treat, cleanup, cull/depopulate, dispose, vaccinate | Husbandry, health, predation and sales tool schemas |
+| Registration/availability predicate | Treatment precision gates dose/route/script; withdrawal runs its clock; lethal trapping needs a permit | `src/farmbench/engine/livestock-husbandry.ts#assessTreatmentPrecision` |
+| Handler | Paid hygiene round restores bedding to 95; treatment clears disease only after withdrawal ticks | `src/farmbench/engine/predation.ts#checkBarnHygiene`, `src/farmbench/engine/livestock-disease.ts#clearHerdDisease` |
+| Engine mutation | Recovery gains bounded; condition/grade recovers only through real state, capped by residual loss | `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` |
+| Scheduler/Night caller | Night applies stamped recovery on the next tick; retries cannot double-heal or double-charge | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Persisted state | Fresh care stamps coexist with residual disease, withdrawal, debt and removal history | `src/farmbench/engine/care.ts#recordCareTask` |
+| Observation/alert | Paid rounds announced with cost; completion confirms the bounded gain | `src/farmbench/engine/observe.ts#buildObservation` |
+| Recovery action | MISSING — no paid "thin/clean pen" tool; `applyPenRemediation` (stamps `clean`, restores bedding to 95 for 3,500 cents) has no tool caller, so density relief is head-reduction or the opt-in hygiene round | `src/farmbench/engine/livestock-husbandry.ts#applyPenRemediation`, `#PEN_REMEDIATION_FEE_CENTS` |
+| Buyer/disposal gate | Recovered-but-marked pigs still face grade/withdrawal truth; recovery never launders a flag | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Ledger/NAV settlement | Each paid action posts one balanced entry; once-keys block double-charge on retry | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-MISSING — a dedicated paid "deep-clean pen" recovery action that clears density-linked welfare debt: pen cleaning exists as a care task (`PEN_CLEANING_INTERVAL_DAYS`) but no tool clears a persisted `penDensityDebt` field because none exists. Recorded as finding SW-05 (medium: partial mechanic, not state corruption).
+Verdict: **Partially functional** — treatment, cleanup, cull and disposal are paid and live, but the dedicated pen-density recovery seam is helper-only.
 
-Verdict: Fully functional (with pen-density recovery caveat recorded as SW-05)
-Evidence class: source-verified
+Evidence class: **source-verified**.

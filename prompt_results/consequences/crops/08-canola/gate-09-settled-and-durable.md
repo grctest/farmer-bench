@@ -1,20 +1,19 @@
-# Gate 9 — Settled and durable
+# Gate 09 — Settled and durable (canola)
 
-Seed, N (with no credit), hive, fuel, drying, inventory, receivables and liabilities for canola must post once and survive replay and year rollover.
+Gate statement: Seed, N (no credit), hive, fuel, drying, inventory, receivables, liabilities, and NAV post exactly once and survive replay and year rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Plant, spray, hive, storage and sale orders each carry idempotency through the dispatcher | `tools/registry.ts#TOOL_REGISTRY`, `runner/dispatcher.ts#invokeTool` |
-| Registration/availability predicate | Duplicate completion and reflection-retry guards key on order id and completion stamp | `engine/crop-completion-harvest.ts#applyHarvestCompletion` |
-| Handler | Harvest completion stamps the lot once; `harvestToInventory` mints exactly one lot | `engine/harvest.ts#harvestToInventory`, `engine/crop-completion-harvest.ts#applyHarvestCompletion` |
-| Engine mutation | 60 bu/ac ceiling scaled by the 0.65 stand and loss stack; bushel unit preserved end to end | `engine/crop-completion.ts#applyCropWorkOrderCompletion`, `catalog/data/crops/canola.json` |
-| Scheduler/Night caller | Night passes degrade and shrink lots without double-posting cash or inventory | `engine/tick.ts#runTick`, `engine/market-system.ts` |
-| Persisted state | Lots, receivables, liabilities and `fieldHistory` survive tick, phase and year boundaries | `engine/state/storage-state.ts`, `engine/state/field-state.ts` |
-| Observation/alert | Settlement ticket and NAV breakdown expose the posted amounts for audit | `engine/elevator.ts#buildSettlementTicket`, `engine/observe.ts#buildObservation` |
-| Recovery action | Charged recoveries post as separate ledger lines; never as edits to settled lots | `engine/ledger.ts#postLedgerEntry` |
-| Buyer/disposal gate | Ticket is fail-closed on missing grade/moisture/identity truth | `engine/elevator.ts#settlementTicketForLot` |
-| Ledger/NAV settlement | Single `postLedgerEntry` per economic event; `computeNav` and `scoreFarmRun` read persisted state | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#computeNav`, `engine/scoring.ts#scoreFarmRun` |
+| Public tool/action | Duplicate completion cannot double-post | Idempotent completion handler |
+| Registration | Dispatcher invokes once per call | `src/farmbench/runner/dispatcher.ts#invokeTool` |
+| Availability predicate | Retry safe | Retry/idempotency path |
+| Handler | Single-writer completion | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
+| Engine mutation | Oilseed lot minted from harvest factors | `src/farmbench/engine/harvest.ts#harvestToInventory` |
+| Scheduler/Night caller | Night effects post once per night | `src/farmbench/engine/tick.ts#runTick` |
+| Persisted state | Cash, receivables, NAV persisted | Ledger + scoring persisted state |
+| Observation/alert | Settlement observable after posting | `src/farmbench/engine/observe.ts#buildObservation` |
+| Recovery action | Disposal settles once | `src/farmbench/engine/elevator.ts#buildSettlementTicket` |
+| Ledger/settlement | Invariants assert durability | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
 
-Durability is source-verified: no silent-reset writer clears failed canola stands, seedbank, pathogen pressure, lot moisture/grade or receivables at day 365/730, and `assertStateInvariants` re-runs on persisted reads (`engine/state/invariants.ts#assertStateInvariants`).
-
-Verdict: Fully functional. Evidence class: source-verified.
+Verdict: Pass — exactly-once, replay-safe settlement.
+Evidence class: source-verified.

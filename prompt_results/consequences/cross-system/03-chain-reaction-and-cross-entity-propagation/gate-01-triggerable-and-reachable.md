@@ -1,19 +1,18 @@
-# Gate 1 — Triggerable and reachable
+# Gate 01 — Triggerable and reachable
 
 A public tool, work order, or Night path creates the local failure; narrative adjacency does not count.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Buy/move animal, harvest wet, dispatch machine, spray, irrigate tools registered | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Phase-gated availability per operation | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Dispatcher validates and invokes tool core | `src/farmbench/runner/dispatcher.ts#invokeTool`, `#validateToolArgs` |
-| Engine mutation | Disease advance, harvest intake, wear application create origins | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/machinery-system.ts#applyMachineWear` |
-| Scheduler/Night caller | Scheduler dispatches machine work; Night advances disease and grain | `src/farmbench/engine/scheduler/index.ts#runScheduler` |
-| Persisted state | Disease, wet-hours, wear, burst, complaint records own origins | `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState` |
-| Observation/alert | Origins visible in observation | `src/farmbench/engine/observe-views.ts#buildObservation` |
-| Recovery action | Treatment, drying, repair, containment tools registered | `src/farmbench/engine/herd-health-programme.ts#recordTreatment` |
-| Buyer/disposal gate | Propagated truth gated at outlets | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
-| Ledger/NAV settlement | Origin losses settle once | `src/farmbench/engine/scoring.ts#computeNav` |
+| Public tool | Husbandry and purchase tools registered | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
+| Schema | Args validated before dispatch | `src/farmbench/runner/tool-validation.ts#validateToolArgs` |
+| Registration | Phase-gated availability predicate | `src/farmbench/tools/registry.ts#availableToolsForState` |
+| Handler | Dispatcher core entry | `src/farmbench/runner/dispatcher.ts#invokeToolCore` |
+| Engine mutation | Herd tick folds origin failure | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Scheduler caller | Orders queue the downstream work | `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder` |
+| Persisted state | Episode carrier stamped at origin | `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState` |
+| Observation | Origin alert names cause and ids | `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` |
+| Buyer gate | Origin truth visible to sale gate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Settlement | Origin loss posts via ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Pass. Evidence class: source-verified.

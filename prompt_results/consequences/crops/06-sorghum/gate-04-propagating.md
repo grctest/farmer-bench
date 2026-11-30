@@ -1,19 +1,19 @@
-# Gate 4 — Propagating (sorghum)
+# Gate 04 — Propagating (sorghum)
 
-Sorghum failure reaches neighbouring fields, the following rotation crop, shared machines/crew including the corn header, bins, buyers and liabilities through real callers.
+Gate statement: Sorghum failure reaches neighbours, rotation crops, shared capacity/header, bins, buyers, and liabilities through real callers.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Spread rides Night pressure/seedbank math, shared work-order contention, and header-scope pricing; no extra order is required. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Coupling applies wherever susceptible stands share weather/pest/soil systems; header scope is decided in the catalog/activation path. | `src/farmbench/engine/pests.ts#advancePestPressure`, `src/farmbench/engine/harvest.ts#headerMismatchOutcome` |
-| Handler | `applyCropWorkOrderCompletion` writes stubble/residue and soil legacy; a wrong-header harvest prices field loss + dockage through `headerMismatchOutcome` instead of silently succeeding. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `src/farmbench/engine/harvest.ts#headerMismatchOutcome` |
-| Engine mutation | Disease via `advancePestPressure` + `diseaseInfectionPressure`; next-crop penalty via `rotationPathogenPressure`; weeds via `advanceWeedSeedbank` → `weedStageFromSeedbank`; compaction/N via `compactionUplift` + `dailyDenitrificationLossKgHa`; header economics via `headerMismatchOutcome`. | `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `src/farmbench/engine/soil.ts#advanceWeedSeedbank` |
-| Scheduler/Night caller | `runTick` advances neighbour pressure, seedbank, and bin clocks (`binMixingSpoilageShare`, `siloHeatingRisk`) nightly. | `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare` |
-| Persisted state | Neighbour `infectionPressure`, following-crop history debit, shared-bin lot grade, header-damage/repair state, and liabilities persist on their own entities. | `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk` |
-| Observation/alert | Pest/neighbour alerts, header-mismatch facts, and storage-risk readouts disclose spread with the resolving tool. | `src/farmbench/engine/pests.ts#pestObservationAlerts`, `src/farmbench/engine/drying.ts#grainStorageRiskReadout` |
-| Recovery action | Corrective spray, rotation break (sorghum/soybean/corn), weeding, aeration, correct-header rebooking — each bounded and paid. | `src/farmbench/engine/drying.ts#estimateDrying` |
-| Buyer/disposal gate | Grain buyers read the same graded truth at 450¢/bu; no header choice reprices sorghum as corn. | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | Complaint/cleanup/repair costs post once via `postLedgerEntry`; neighbour yield loss settles in the neighbour ticket. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/elevator.ts#buildSettlementTicket` |
+| Public tool/action | Shared machines/crew couple fields | Machine scheduling path |
+| Registration | Header scope decided in catalog/activation path | `src/farmbench/engine/harvest.ts#headerMismatchOutcome` |
+| Availability predicate | Wrong-header field loss + dockage priced | `src/farmbench/engine/scheduler/machine-capability.ts` header path |
+| Handler | Pest pressure advances to neighbours | `src/farmbench/engine/pests.ts#advancePestPressure` |
+| Engine mutation | Rotation pressure penalises successor | `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` |
+| Scheduler/Night caller | Seedbank/compaction advance | `src/farmbench/engine/soil.ts#advanceWeedSeedbank` |
+| Persisted state | infectionPressure, seedbank persist per field | Field/pest persisted state |
+| Observation/alert | Neighbour/header risk disclosed | `src/farmbench/engine/observe.ts#buildObservation` |
+| Recovery action | Shared spray/header capacity is a coupling cost | Work-order cost path |
+| Ledger/settlement | Bin mixing spreads spoilage | `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare` |
 
-Verdict: Fully functional
-Evidence class: source-verified
+Verdict: Pass — header, rotation, bin, and buyer coupling all live.
+Evidence class: source-verified.

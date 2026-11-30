@@ -1,19 +1,20 @@
-# Gate 9 — Settled and durable (cover mix)
+# Gate 09 — Settled and durable
 
-Seed, labour, service credit, N/quality/weed effects and NAV post once and survive replay and rollover, subject to the unconfirmed credit watermark.
+Seed, labour, service credit, N/quality/weed effects and NAV post once and survive replay and rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | All charging verbs validate args before any mutation. | `src/farmbench/runner/tool-validation.ts#validateToolArgs` |
-| Registration/availability predicate | Duplicate submissions are deduplicated at the work-order layer. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Single completion entry settles each interseed/terminate order; `terminateIntercrop` settles the kill once. | `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Engine mutation | N credit banks once per crop-year via the legume-credit path; weed/quality effects apply once to the follower. | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` |
-| Scheduler/Night caller | Duplicate termination completion and reflection retry are idempotent (caller-unconfirmed for the credit watermark; see findings). | `src/farmbench/engine/intercropping.ts#terminateIntercrop` |
-| Persisted state | Watermark, seedbank, residue and ledger persist across replay. | `src/farmbench/engine/scoring.ts#soilServiceCreditCents` |
-| Observation/alert | Settlement notices reference the credit, not mutable projections. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Re-work charges post once alongside the original input charges. | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
-| Buyer/disposal gate | No ticket path exists for a null-price lot. | `src/farmbench/engine/elevator.ts#buildSettlementTicket` |
-| Ledger/NAV settlement | `postLedgerEntry` appends once; `computeNav` and `forcedLiquidationNav` read persisted truth; invariants hold. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/scoring.ts#forcedLiquidationNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Late interseeding (plant_intercrop) — gate focus: credit durability | source-verified — Sep 1–Oct 5 window, 750 GDD at 0/25 C | `src/farmbench/catalog/data/crops/cover_mix.json` (70/16/7 lb/ac, `INTERSEED` true); `engine/intercropping.ts#INTERCROP_PROFILES` |
+| Termination handler | source-verified — whole-field and zoned termination banks N credit | `src/farmbench/engine/intercropping.ts#terminateIntercrop` via `tools/registry/intercropping.ts` + `engine/crop-operations.ts` |
+| Graze preconditions | source-verified — biomass floor, herd, ruminant, rest-day gates deny early graze | `src/farmbench/engine/intercropping.ts#grazeCoverCrop` (`MIN_COVER_FORAGE_KG_HA`, `UNKNOWN_HERD`, `PRECONDITION_FAILED`, enabling tools) |
+| Nitrogen credit | source-verified — 38 lb/ac N through nutrient-pool flux | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` via `engine/crop-operations.ts` (`applyNutrients`) |
+| Weed seedbank | source-verified — late termination escapes via live spread path | `src/farmbench/engine/soil.ts#advanceWeedSeedbank` via `engine/agronomy.ts`; `state/field-state.ts#weedSeedbank` |
+| Service credit + watermark | source-verified — 5,000¢/ac, idempotent per field-year memo key | `src/farmbench/engine/scoring.ts#soilServiceCreditCents` (dedupes `${memo}: ${fieldId} year ${year}`); `ledger.ts#SOIL_SERVICE_CREDIT_MEMO` |
+| No-sale double gate | source-verified — mint blocked AND settlement refuses null-price lots | `src/farmbench/engine/harvest.ts` (`cover_crop` → `UNSELLABLE_CROP`, no lot minted) + `market-sale-paths.ts#settledLotPriceCents` → `#unsellableCropRefusal` (`UNSELLABLE_CROP_CODE`) on null base price |
+| Follower legacy | source-verified — +2% quality, -0.05 weed pressure to successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Observation | source-verified — biomass/termination/seed-set alerts with enabling tools | `src/farmbench/engine/intercropping.ts#intercropAlerts` + `#intercropFactor`; `observe-views.ts` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
-Verdict: Partially functional
+Verdict: Fully functional
+
 Evidence class: source-verified

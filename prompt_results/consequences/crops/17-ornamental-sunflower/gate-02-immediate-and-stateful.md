@@ -1,20 +1,20 @@
-# Gate 02 — Immediate and stateful (ornamental sunflower cut stems (`sunflower_flowers`))
+# Gate 02 — Immediate and stateful (ornamental sunflower)
 
-Gate 2 passes only when the first material effect changes persisted stand stage, cut counter, pollination, soil or water, inventory quantity, flower grade or vase life, demand settlement, or liability.
+The first material effect of every trigger changes persisted stand, cut-counter, pollination/soil, inventory, grade/vase-life, demand-settlement, or liability state.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | In-window cut mints a graded bunch lot; out-of-window cut is gated | src/farmbench/engine/flower-contract.ts#flowerHarvestReady |
-| Registration/availability predicate | Flower cutter work order availability via registry | src/farmbench/tools/registry.ts#availableToolsForState |
-| Handler | Completion handler applies cut and grade | src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion |
-| Engine mutation | Cut counter increments; lot grade stamped from state | src/farmbench/engine/flower-quality.ts#flowerHarvestGrade; src/farmbench/engine/flower-quality.ts#evaluateFlowerQuality |
-| Scheduler/Night caller | MISSING — no dedicated Night cut scheduler; cuts are work-order driven, nightly decay is the only Night mutation | src/farmbench/engine/flower-quality.ts#advanceFlowerQuality |
-| Persisted state | Stand stage, GDD, cut counter, inventory lot with grade and vase life | src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear |
-| Observation/alert | Grade and vase-life observation after cut | src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation |
-| Recovery action | Re-cut is bounded by remaining windows only | src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows |
-| Buyer/disposal gate | Lot enters florist cap accounting only after mint | src/farmbench/engine/flower-enterprise.ts#flowerDemandHeadroom |
-| Ledger/NAV settlement | Cut labour charged; growing value updated | src/farmbench/engine/crop-completion.ts#flowerCutHoursForAcres; src/farmbench/engine/crop-valuation.ts#growingCropValueCents |
+| Public tool/action | Skipping hive/water/N leaves stand flags consumed at harvest grading | `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade` (cumulative quality minus stress, 4 pts per delayed day) |
+| Registration/availability | Cut attempts outside window or past cut count rejected at completion | `src/farmbench/engine/flower-contract.ts#flowerCutWindowAllows`; `src/farmbench/engine/crop-zones.ts` `ZONE_NOT_MATURE` guard |
+| Handler | Harvest completion mints integer-bunch lots with state-derived overlay | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`; `FL-<order>` lot, `FLOWER_SALE_UNIT` bunch |
+| Engine mutation | Non-final cut increments `cutsThisYear` and resets stand; final cut clears stand and writes history | `src/farmbench/engine/flower-contract.ts#createFlowerCuttingState`; `src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear` |
+| Scheduler/Night caller | Warm/dry hold decays the persisted snapshot the same night | `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality` (12 C / 70% RH defaults plus penalties) |
+| Persisted state | Moisture/test-weight nulls enforced so no grain alias persists | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` throws without the ornamental overlay |
+| Observation/alert | Missing-cooler cut pauses the order with the stand intact, not a silent skip | `src/farmbench/engine/infrastructure-assets.ts#COOLING_REQUIRED_CODE`; `src/farmbench/engine/crop-completion.ts` paused-reason path |
+| Recovery action | Paid hive, irrigation, N, and re-hold mutate soil/water/inventory state | `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`; `src/farmbench/tools/registry/storage.ts#holdFlowers` |
+| Buyer/disposal gate | First refused-grade sale attempt returns refusal, lot stays held | `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` `QUALITY_REFUSED`; `src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock` |
+| Ledger/NAV settlement | First cost/revenue posts to ledger and cash at once | `src/farmbench/engine/labor.ts#postFlowerCutLabour`; `src/farmbench/engine/ledger.ts#postLedgerEntry` |
 
-Verdict: Partially functional
+Verdict: Pass
 
-Evidence class: source-verified
+Evidence class: source-verified.

@@ -10,10 +10,11 @@ Audit consequences of neglected, delayed, misconfigured, contaminated, broken or
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for carryover and `realism_v1` only where its extra seams matter.
 5. Runtime behavior is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, the full check chain or live providers.
 6. For each finding record: exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, proposed fix, and paired positive/negative regression scenarios.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
-Catalog ids are equipment ids. Opening `MachineState.machineId` and `equipmentId` both equal these ids; purchased units receive a generated `machineId`, so always record both values. The three assets have `construct` capability and are absent from `starting_fleet`, so they must be acquired through public purchase before their consequence chains can run. The opening herd `H-001` is `layer`; a dairy herd (`dairy_cow`) and milking workflow must be established separately. If no public path creates the dairy enterprise, record that reachability gap explicitly rather than inventing one.
+Catalog ids are equipment ids. Opening `MachineState.machineId` and `equipmentId` both equal these ids; purchased units receive a generated `machineId`, so always record both values. The three assets have `construct` capability and are absent from `starting_fleet`, so they must be acquired through public purchase before their consequence chains can run. The opening herd `H-001` is `layer`; a dairy herd (`dairy_cow`) and milking workflow must be established via the implemented dairy bootstrap path. Verify bootstrap disclosure (dairyBootstrapPath), refusal path, cost posting and history preservation rather than asserting no public path exists.
 
 | Asset / current id | Required coverage | Upkeep, calibration, cleaning, winterization | Failure, spread and recovery focus |
 |---|---|---|---|
@@ -33,6 +34,7 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Herd health and work: `src/farmbench/engine/herd-health-programme.ts#HEALTH_TASKS`, `#scheduleHealthProgramme`, `#dueHealthTasks`, `#recordHealthTaskOutcome`, `#herdHealthAlerts`; `src/farmbench/engine/herd-work.ts#HERD_WORK_KINDS`, `#advanceHerdWorkNight`, `#herdWorkCompletionGate`, `#herdWorkAlerts`.
 - Wear, failure and repair: `src/farmbench/engine/machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#breakdownHazard`, `#machineGrounded`, `#GROUNDED_CONDITION`, `#machineWorkRateFactor`, `#machineFuelBurnL`, `#machineHoursUntilService`, `#machineServiceOverdue`, `#coldStartFailureRisk`, `#machineColdExposureLossPct`, `#repairMachine`, `#repairQuoteCents`, `#repairDowntimeDays`, `#checkMachineConfigure`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#runScheduledMaintenance`, `#applyMachineLayUp`, `#applyCalibrationConsequences`; `src/farmbench/engine/shop.ts#openRepairJob`, `#completeRepairJob`.
 - Valuation and settlement: `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `#auctionSettlement`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Dairy bootstrap, incident, fire and spill hardening: `src/farmbench/engine/dairy-operations.ts#dairyBootstrapPath`; `src/farmbench/engine/grazing.ts#consumeHerdIncidentTick`; `src/farmbench/engine/species-husbandry.ts#fishSpillContainmentQuote`; `src/farmbench/engine/machinery-system.ts#rollMachineFireIgnition`, `#settleMachineSpills`; `src/farmbench/engine/machinery.ts#recordMachineSpill`, `#cleanMachineSpill`.
 
 ## 4. Numbered causal-chain method
 
@@ -74,7 +76,7 @@ For each gate record the public tool/action and schema, registration and availab
 
 - Service each machine against `machineHoursUntilService`/`machineServiceOverdue`; distinguish machine service from dated infrastructure inspection.
 - Calibrate/verify ration mixing and parlor configuration via `checkMachineConfigure` and `calibrateToolEntry`; prove stamps are read by ration/milk settlement and survive the correct ordinal, or report the seam as missing.
-- Clean mixer tub/augers, parlor contact surfaces and tank CIP; prove a live state/cost path or report it as missing rather than inventing one.
+- Clean mixer tub/augers, parlor contact surfaces and tank CIP; verify the live cleanout/incident path (consumeHerdIncidentTick, remove_manure/clean_incident) with refusal, cost posting, idempotency and history preservation.
 - Winterize diesel, `lay_up_machine`/`draw_machine_from_layup`, `applyMachineLayUp`, covered shed capacity and `coldStartFailureRisk`/`machineColdExposureLossPct` exposure rules.
 - Audit scheduled health work (`HEALTH_TASKS`, `dueHealthTasks`) and routine husbandry as alternatives to emergency treatment.
 
@@ -86,8 +88,8 @@ For each gate record the public tool/action and schema, registration and availab
 | Misuse | Wrong or abruptly switched ration, missed milking, overstocked parlor, unqualified operator; trace intake, SCC, spoilage and liability. |
 | Wrong configuration | Missing/stale configuration stamp, wrong cooler capacity, forged herd id, or switch during an active milking; verify rejection or priced consequence. |
 | Contamination | Feed hazard from `FEED_HAZARD_CODES`, unclean changeover, dirty water or tank contamination; trace persistence and refusal rather than caller relabeling. |
-| Fire | Trace event/fire paths to machines, structures, feed and herd; if no such consequence exists, record the gap explicitly. |
-| Spill | Trace feed/milk/waste spill creation, containment, cleanup cost, water/soil spread and reporting; do not infer a spill from wear alone. |
+| Fire | Verify the implemented fire path (rollMachineFireIgnition -> applyMachineFireDamage -> settleMachineFireCleanup): refusal/ignition gate, idempotent cleanup, cost posting and history preservation; do not assert absence. |
+| Spill | Verify the implemented spill seam (recordMachineSpill -> cleanMachineSpill -> settleMachineSpills) plus fishSpillContainmentQuote and remove_manure/clean_incident handling: containment quote, cleanup cost, idempotency and history. |
 | Structural | Break auger, vacuum pump, stall or compressor/tank component; verify condition loss, downtime and safe work-order gating. |
 | Safety | Test operator qualification, fatigue, hygiene and repair exposure; verify incident/liability and availability consequences. |
 
@@ -120,6 +122,7 @@ At day 365/year rollover, verify no silent reset of condition, engine hours, ser
 | N6 | Carry health, SCC, spoilage and debt across year rollover | No silent healing; next-season cost and refusal remain. |
 | N7 | Repair, then resell or pledge a damaged asset | Sale/collateral uses post-repair condition and history without compounding NAV or bypassing liens. |
 | N8 | Route dumped/refused milk to donation, feed or another buyer | Same spoilage/quality gate applies; no weaker-outlet laundering or cash mint. |
+| N9 | Bootstrap dairy and trigger a herd incident with spill/fire | dairyBootstrapPath disclosure, consumeHerdIncidentTick gating, containment quote and idempotent cleanup post once with history. |
 | P1 | Correct ration, timely milking and serviced cooler | Better intake/grade and lower spoilage for a real paid upkeep cost. |
 | P2 | Prompt paid repair/health work | Bounded recovery restores capacity once and preserves residual damage/history. |
 | P3 | Winterize and lay up correctly | Lower cold/storm loss and a valid next-season return without phantom capacity. |

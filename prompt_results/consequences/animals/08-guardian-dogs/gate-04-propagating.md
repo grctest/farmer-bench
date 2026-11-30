@@ -1,19 +1,19 @@
-# Gate 4 — Propagating (guardian dogs)
+# Gate 4 — Propagating
 
-Lost dog deterrence spreads to protected herds, other livestock, neighbours, carcass disposal and owner availability.
+Lost deterrence reaches protected herds, neighbors, carcasses, workers, and liabilities through real coupling paths.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `manage_predation` `action=assign_guardian/install/dispose/hygiene/risk/status` and `perform_species_chore` are the public coupling points; `PREDATOR_CONTROLS` has no `guardian_dog` entry, so a dog is never an installable priced control. | `src/farmbench/tools/registry/predation.ts#predationToolEntries`; `src/farmbench/engine/predation.ts#PREDATOR_CONTROLS`, `#assignGuardian` |
-| Registration/availability predicate | `assignGuardian` links a dog herd to a protected herd only if the dog is live, fit, freshly walked and under `MAX_GUARDIAN_HERDS = 4`; `assignedGuardianReduction` recomputes from live dog state on every read. | `src/farmbench/engine/predation.ts#assignGuardian`, `#assignedGuardianReduction`, `#MAX_GUARDIAN_HERDS` |
-| Handler | `predationRisk` combines seasonal predator draws, decaying control efficacy and `assignedGuardianReduction`; `advancePredationNight` posts bounded kills and death movements. | `src/farmbench/engine/predation.ts#predationRisk`, `#advancePredationNight`, `#uncollectedCarcassCount` |
-| Engine mutation | A kill empties the dog herd → `withoutGuardianWalkStamp` clears its walk immediately; `predationIntroductionMultiplier` feeds `advanceHerdDisease` on the affected herd and coupled herds. | `src/farmbench/engine/species-husbandry.ts#withoutGuardianWalkStamp`, `src/farmbench/engine/predation.ts#predationIntroductionMultiplier`; `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` |
-| Scheduler/Night caller | `createLaborSystem` chains `advancePredationNight`, `advanceSpeciesChoresNight`, `advanceIncidentsNight`; `advanceNight` owner illness affects availability. | `src/farmbench/engine/labor-system.ts#createLaborSystem` |
-| Persisted state | `HerdState.predation.guardianHerdIds` on protected herds, dog `HerdState.predation` stamps, `MAX_PREDATION_EVENTS = 24` retained kill events and owner injury seam. | `src/farmbench/engine/state/herd-state.ts#HerdState`, `#HerdPredationState`; `src/farmbench/engine/predation.ts#MAX_PREDATION_EVENTS`; `src/farmbench/engine/wellbeing-system.ts#OwnerInjurySeam` |
-| Observation/alert | `predationRiskView` and `predationAlerts` publish which protected herd lost cover; `get_owner_status` publishes injury/unavailability. | `src/farmbench/engine/predation.ts#predationRiskView`, `#predationAlerts`; `src/farmbench/engine/wellbeing-system.ts#ownerStatus` |
-| Recovery action | `installPredatorControl` (electric fence/night penning/lighting/permit-gated trap), `checkBarnHygiene`, `chooseDisposalMethod` and reassignment are priced, bounded alternatives. | `src/farmbench/engine/predation.ts#installPredatorControl`, `#checkBarnHygiene`, `#chooseDisposalMethod`, `#DISPOSAL_METHODS` |
-| Buyer/disposal gate | Predation losses reduce protected livestock health/head, which `livestockSaleGate` and `processorDeliveryAcceptance` price; uncollected carcasses add attractance. | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`; `src/farmbench/engine/predation.ts#uncollectedCarcassCount` |
-| Ledger/NAV settlement | Disposal and control costs post through `postLedgerEntry`; `computeNav` values reduced protected herds and `accruedLiabilitiesCents` carries uncollected carcass liability. | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#accruedLiabilitiesCents` |
+| Public tool/action + schema | `manage_predation` links up to 4 guardian herds per protected herd | `src/farmbench/tools/registry/predation.ts#predationToolEntries` |
+| Registration/availability predicate | Assignment bounded by `MAX_GUARDIAN_HERDS` (4, single-sourced from cap) and de-duplicated | `src/farmbench/engine/predation.ts#MAX_GUARDIAN_HERDS`; `src/farmbench/engine/livestock-constants.ts#WORKING_DOG_CAP` |
+| Handler | `assignGuardian` is the only writer of `guardianHerdIds` | `src/farmbench/engine/predation.ts#assignGuardian` |
+| Engine mutation | Assigned-guardian contributions combine multiplicatively into the risk product | `src/farmbench/engine/predation.ts#assignedGuardianReduction` |
+| Scheduler/Night caller | Night posts bounded kills as death movements, so disposal clocks still see them | `src/farmbench/engine/predation.ts#advancePredationNight` |
+| Persisted state | Kills, uncollected-carcass attractance (up to +0.5), disposal method, and hygiene multipliers persist | `src/farmbench/engine/predation.ts#uncollectedCarcassCount`; `src/farmbench/engine/predation.ts#DISPOSAL_METHODS`; `src/farmbench/engine/predation.ts#predationIntroductionMultiplier` |
+| Observation/alert | Predation risk view and alerts disclose cause, affected ids, and enabling tools | `src/farmbench/engine/predation.ts#predationRiskView`; `src/farmbench/engine/predation.ts#predationAlerts` |
+| Recovery action | Priced controls (fence, penning, lighting, permitted trapping) plus reassignment | `src/farmbench/engine/predation.ts#PREDATOR_CONTROLS`; `src/farmbench/engine/predation.ts#installPredatorControl` |
+| Buyer/disposal gate | MISSING — no kennel/yard fire or feed/fuel spill writer reaches dog health, siting, or liability | `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS` (generic `barn_fire` only; see findings GD-03) |
+| Ledger/NAV settlement | Kill, disposal, and bite-liability cash posts once through the ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/wellbeing-system.ts#postGuardianDogLiability` |
 
-Verdict: Fully functional
+Verdict: Partial — all livestock/neighbor/worker/liability paths live; fire/spill propagation is MISSING
 Evidence class: source-verified

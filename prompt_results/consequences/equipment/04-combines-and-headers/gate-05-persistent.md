@@ -1,20 +1,19 @@
-# Gate 05 — persistent
+# Gate 5 — Persistent (combines and headers)
 
-Persistent — material effects survive the next tick, phase and crop-year boundary for their documented duration.
+Wear, settings, repair debt, lot grade/contamination, wet holding/spoilage and missed-window effects survive documented boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Year rollover + stored-lot retention + repair-debt carry | rollover path |
-| Registration/availability predicate | Rollover guards preserve wear/settings/debt/lot quality | rollover invariant checks |
-| Handler | Carry-over resumes queued harvest without resetting lot grade | `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` |
-| Engine mutation | Wear, settings, repair debt, lot grade/contamination and wet holding/spoilage persist | multi-season memory |
-| Scheduler/Night caller | Night/year-boundary hooks converge without duplicate loss | hook convergence + `hasCombineLossApplied` |
-| Persisted state | No reset of wear, settings, repair debt, lot grade/contamination, wet holding or lost sale value | year-boundary state |
-| Observation/alert | Carryover observations disclose residual quality/debt | rollover alerts |
-| Recovery action | Next-season clean/service retains history; no silent regrade | history-preserving recovery |
-| Buyer/disposal gate | Aged/contaminated lots gated identically after rollover | durable gate |
-| Ledger/NAV settlement | Receivables/liabilities/NAV survive rollover without recompounding | `src/farmbench/engine/scoring.ts#computeNav` durability |
+| Public tool/action | Lay-up stamps year-scoped for combines and headers | `src/farmbench/tools/registry/machinery-logistics.ts` lay-up (`laidUp`, `layUpYearIndex`) |
+| Registration/availability | Laid-up gate blocks dispatch for stamped year | `src/farmbench/tools/registry/machinery-logistics.ts` availability predicate |
+| Handler | Combine-loss-applied flag prevents duplicate loss on lots | `src/farmbench/engine/harvest.ts#hasCombineLossApplied` (consumed in `createMachinerySystem`) |
+| Engine mutation | Wear/hours accumulate with no silent reset | `src/farmbench/engine/machinery.ts#applyMachineWear` |
+| Scheduler/Night caller | Night settlement preserves loss flags and debt across ticks | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` |
+| Persisted state | Lot grade, moisture and mycotoxin risk persist in storage | `src/farmbench/engine/drying.ts#effectiveGradeForLot`, `#mycotoxinRiskIndex` |
+| Observation/alert | Calibration overdue re-derives from ordinals each season | `src/farmbench/engine/calibration.ts#calibrationOverdue` |
+| Recovery action | Shop jobs persist parts/bay state across ticks | `src/farmbench/engine/shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob`, `#maintenanceDue` |
+| Buyer/disposal gate | Settled lot price reads persisted lot truth regardless of season | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
+| Ledger/NAV settlement | Receivables/liabilities/NAV survive snapshots and replay | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun` |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: Holds.
+Evidence class: source-verified.

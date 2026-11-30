@@ -1,37 +1,33 @@
 # Findings and fixes — sorghum (`sorghum`)
 
-Severity per the shared consequence contract: Critical (state corruption / crash / money mint / core-loop blocker), High (major missing consequence / exploitable bypass / valuation failure), Medium (partial mechanic / hidden state / material friction), Low (localized schema/document/helper drift). Every finding carries an exact symbol fix and a paired negative/positive regression.
+Severity per the shared consequence contract: Critical (state corruption / crash / money mint / core-loop blocker), High (major missing consequence / exploitable bypass / valuation failure), Medium (partial mechanic / hidden state / material friction), Low (localized schema/document/helper drift). Every finding carries an exact symbol fix and paired regressions.
 
-## F-SOR-01 — High: prompt premise of "no WATER_STRESS_KY entry" is stale; the explicit entry must be the audit basis
+## F-SOR-01 — Medium: advisory aliases must not be cited as live multipliers
 
-**Finding.** The prompt directs the audit to "trace the generic fallback to its live call site" on the premise that sorghum has no Ky entry. Current source carries an explicit entry — `src/farmbench/engine/yield.ts#WATER_STRESS_KY` includes `sorghum: { overall: 0.65 }` with a comment stating the deliberately shallow hedge (below corn's 1.3 overall / 1.5 flowering), and `src/farmbench/engine/yield.ts#waterStressCropIdFor` maps `sorghum → sorghum` (not a generic grain fallback). Any prior report claiming "no drought response" or "harsh generic fallback" describes historical source, not current behavior. The live drought-hedge claim is therefore explicit and flatter than corn's — which must be what the audit verifies. Evidence class: source-verified (current) + historical (stale premise).
+**Finding.** `src/farmbench/engine/timing-curves.ts#lodgingLossFactor` has no production caller (live: `src/farmbench/engine/yield.ts#lodgingStressFactor` via `src/farmbench/engine/agronomy.ts`), and `src/farmbench/engine/yield.ts#waterStressFactor` has no production caller (live: `src/farmbench/engine/yield.ts#etDeficitYieldFactor` over the explicit sorghum 0.65 band). Current source documents both as advisory-only. Miscitation would misstate frost/drought consequence. Evidence class: source-verified.
 
-**Fix.** Update the prompt/audit basis to the explicit entry: assert `waterStressCropIdFor('sorghum') === 'sorghum'`, assert the applied Ky band equals the committed 0.65 overall, and re-run the sorghum-vs-corn hot-dry comparison against the explicit curves. Keep the "report if harsher" check as a regression tripwire, not the default expectation.
+**Fix.** Route tool-facing guides to `waterStressKyDiagnostics` and `lodgingStressFactor` as the only live readouts; add an assertion test that the aliases alone mutate nothing.
 
-**Negative regression.** Withhold water at boot on identical hot dry sites for `sorghum` and `corn` (seed 1, `standard`) and assert sorghum's `etDeficitYieldFactor` loss is flatter than corn's; if sorghum loss is equal or harsher, the finding reopens as Critical.
+**Negative regression.** Withhold water at boot + lodge a stand; assert realized loss comes only from `etDeficitYieldFactor` + `lodgingStressFactor`.
 
-**Positive regression.** Irrigate both on schedule and assert both diagnostics read zero loss with no fallback-path divergence.
+**Positive regression.** Irrigated, unlodged stand: all paths read 1 / no loss with no spurious dock.
 
-## F-SOR-02 — Medium: published lodging-loss and water-stress helpers are advisory-only
+## F-SOR-02 — Low: hedge economics need a committed multi-site artifact
 
-**Finding.** `src/farmbench/engine/timing-curves.ts#lodgingLossFactor` has no production invocation (live lodged-stand path is `src/farmbench/engine/yield.ts#lodgingStressFactor`), and `src/farmbench/engine/yield.ts#waterStressFactor` has no production caller (live drought path is `src/farmbench/engine/yield.ts#etDeficitYieldFactor` over the explicit sorghum Ky band). Treating either prompt anchor as a live multiplier would misstate frost/drought consequence. Evidence class: source-verified.
+**Finding.** The biological hedge is source-verified (explicit 0.65 vs corn 1.3/1.5), but no committed artifact proves the ordering (sorghum ahead on hot dry sites, behind on good sites) after full costs. Source-only audit cannot claim profitability. Evidence class: committed-artifact (absence).
 
-**Fix.** Mark both helpers advisory in the tool-facing crop guide and route `waterStressKyDiagnostics` as the single agent-facing drought readout; either wire `lodgingLossFactor` into harvest-loss composition with the single-writer stamp or deprecate the alias.
+**Fix.** Commit a same-seed hot-dry vs good-site sorghum/corn comparison (revenue, costs, NAV) from authoritative calibration; keep 450¢/bu vs 460¢/bu price bases exact.
 
-**Negative regression.** Lodge a sorghum stand and withhold water at boot; assert realized loss comes from `lodgingStressFactor` + `etDeficitYieldFactor` while the two aliases alone leave state unchanged.
+**Negative regression.** Recompute both sites' profit from persisted score components; a hand-edited ordering flag must fail.
 
-**Positive regression.** On an unlodged, irrigated stand assert all paths return 1 / no loss with no spurious dockage.
+**Positive regression.** After calibration, assert the hedge ordering reproduces on seeds 1–3.
 
-## F-SOR-03 — Low: sorghum-vs-corn hedge economics need a committed multi-site artifact
+## Resolved since prior audit
 
-**Finding.** The biological hedge (explicit 0.65 vs corn 1.3) is source-verified, but no committed multi-site economic artifact proves the hedge wins on hot dry sites and loses on good sites after full costs (seed, 100 vs 148 lb/ac N, fuel, drying, header). A source-only audit cannot convert the curve thesis into a profitability claim. Evidence class: committed-artifact (absence).
-
-**Fix.** Commit a same-seed hot-dry vs good-site sorghum/corn comparison artifact (revenue, costs, NAV per site) from authoritative calibration; keep loss-floor and price-basis assertions exact (450¢/bu sorghum vs 460¢/bu corn).
-
-**Negative regression.** Recompute both sites' profit from persisted score components and assert the published ordering holds; a hand-edited flag must fail the check.
-
-**Positive regression.** After authoritative calibration, assert the hedge ordering (sorghum ahead hot/dry, behind on good ground) reproduces on seeds 1–3.
+- Prior "no Ky entry / generic fallback" premise: resolved — current source carries explicit `sorghum:{overall:0.65}` in `WATER_STRESS_KY` with a drought-hedge comment, `waterStressCropIdFor` maps `sorghum → sorghum`, and `waterStressStageFor` resolves every sorghum stage to `overall`. The updated prompt's explicit-curve basis is confirmed correct.
+- Prior header-scope concern: verified resolved — `headerMismatchOutcome` prices wrong-header loss + dockage with scope decided in the catalog/activation path, consumed via the machine-capability path.
+- Prior bushel/profile concern: verified resolved — `grainHandlingCropIdFor` returns sorghum's own profile (safe 13–13.5%) and settlement uses 450¢/bu sorghum truth.
 
 ## Verified as current (not findings)
 
-Live and not to be re-reported as gaps: `src/farmbench/engine/yield.ts#WATER_STRESS_KY` (explicit `sorghum` 0.65) + `#waterStressCropIdFor` (`sorghum → sorghum`) + `#waterStressStageFor`, `src/farmbench/engine/phenology.ts#createCropStand`, `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `src/farmbench/engine/harvest.ts#harvestToInventory` (grain lot only — no `straw_yielding` flag on sorghum), `src/farmbench/engine/harvest.ts#headerMismatchOutcome` (wrong-header field loss + dockage priced, scope decided in catalog/activation path), `src/farmbench/engine/drying.ts#effectiveGradeForLot` (single sale-grade gate), `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (450¢/bu sorghum truth, no corn repricing), `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `src/farmbench/engine/pests.ts#advancePestPressure`, `src/farmbench/engine/soil.ts#advanceWeedSeedbank`, `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/runner/dispatcher.ts#invokeTool` idempotency. Committed sorghum bands (`grain-handling.json`: gate 14%, severe 18%, safe 13–13.5%, holding 24–36 h, 56 lb/bu) and catalog magnitudes (110 bu/ac, 450¢/bu, 70k seeds/ac, N 100, ceiling 38 °C) carry `confidence: low` provenance — committed estimates, not calibrated truth.
+`WATER_STRESS_KY` + `waterStressCropIdFor` + `waterStressStageFor` + `kyForCropStage`, `createCropStand`, `applyCropWorkOrderCompletion`, `harvestToInventory` (grain only), `headerMismatchOutcome`, `settledLotPriceCents`, `buildSettlementTicket`, `advanceWetHoldingClocks`, `grainNightShrinkLoss`, `advancePestPressure`, `advanceWeedSeedbank`, `rotationPathogenPressure`, `scoreFarmRun`, `computeNav`, `assertStateInvariants`, dispatcher idempotency. Catalog magnitudes (110 bu/ac, 450¢/bu, 70k seeds/ac, N 100, ceiling 38 °C) carry `confidence: low` provenance.

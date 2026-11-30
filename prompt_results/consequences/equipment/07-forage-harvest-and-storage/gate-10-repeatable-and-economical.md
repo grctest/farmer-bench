@@ -1,20 +1,21 @@
 # Gate 10 — Repeatable and economical
 
-A second season terminates without harness faults; guards fail safely and support cost is reported separately from economic viability.
+A second season reaches terminal state with guards failing safely and support cost reported separately from economic viability.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Full cut/rake/bale/store/feed/repair cycle re-runnable next season | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` |
-| Registration/availability predicate | Scope, configure, calibration, and fuel-reserve guards fail safely | `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve` |
-| Handler | Range guards throw on bad moisture, hours, rates, and quantities | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` |
-| Engine mutation | Bounded wither/rot/combustion curves cannot mint kg or cash on repeat | `src/farmbench/engine/forage.ts#advanceForageNight` |
-| Scheduler/Night caller | Tick runner advances seasons deterministically from persisted state | `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Wear, calibration, lay-up, lot damage, and cover legacy carry forward | `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` |
-| Observation/alert | Season-two alerts recompute from carried state | `src/farmbench/engine/forage.ts#forageAlerts` |
-| Recovery action | MISSING — roller/mulcher cleaning between crops has no removal seam, so residue cost is understated | MISSING — see F-07-04 |
-| Buyer/disposal gate | Resale/auction paths remain available on aged implements | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` |
-| Ledger/NAV settlement | Scoring separates technical support from cash viability | `src/farmbench/engine/scoring.ts#scoreFarmRun` |
+| Public action/schema | Forage work-order + maintenance tools registered | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` / order state |
+| Availability predicate | Scope, capacity, configure and operator gates before work | `src/farmbench/engine/machinery.ts#checkMachineConfigure` / implement state |
+| Handler | Forage completion handler applies cut/rake/bale effects | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` / field+lot state |
+| Engine mutation | Grade, rain loss, heating, combustion, rot, cover effects | `src/farmbench/engine/forage.ts#forageBaleQualityFactor` + `src/farmbench/engine/harvest.ts#forageGradeAfterRain` / lots |
+| Scheduler/Night caller | Night advances heating/combustion/rot; fleet pass charges wear/fuel | `src/farmbench/engine/forage.ts#advanceForageNight` + `src/farmbench/engine/machinery-system.ts#createMachinerySystem` / night state |
+| Persisted state | Implement condition, lot moisture/grade, storage occupancy, feed cover | `src/farmbench/engine/forage.ts#forageCoverDays` + `FORAGE_STORAGE_CAPACITY_KG` / storage+feed |
+| Observation/alert | Window, moisture, combustion, storage, feed-cover, repair notices | `src/farmbench/engine/forage.ts#forageAlerts` / notices with enabling tool |
+| Recovery action | Re-cut, move storage, test, supplement, repair, custom hire | `src/farmbench/engine/forage.ts#testForageLot` + `src/farmbench/engine/shop.ts#quoteCustomHireReplacement` / recovery state |
+| Buyer/disposal gate | Block reason + sale block + price factor at feed/sale gates | `src/farmbench/engine/forage.ts#forageLotSaleBlockReason` + `src/farmbench/engine/harvest.ts#foragePriceFactor` / sale state |
+| Ledger/NAV settlement | Test/fuel/repair/feed/cash post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

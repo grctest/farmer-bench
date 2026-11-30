@@ -1,20 +1,19 @@
-# Gate 03 — progressive-and-bounded
+# Gate 3 — Progressive and bounded (combines and headers)
 
-Progressive and bounded — elapsed time, repeated exposure or worsening conditions produce documented degradation with sane clamps, integer settlement and no instant arbitrary reset.
+Rotor/shatter/crack/stone/moisture loss, wear, fuel, downtime, spoilage and debt worsen under explicit clamps and integer settlement.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Extreme concave/fan/rotor/speed settings; stony/lodged/wet harvest; full-tank runs | harvest order with settings payload |
-| Registration/availability predicate | `COMBINE_SETTING_WINDOWS` bounds legal settings; calibration overdue uplifts fuel | `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS`; `src/farmbench/engine/calibration.ts#UNCALIBRATED_COMBINE_FUEL_UPLIFT_PCT` |
-| Handler | Loss appliers clamp rotor/shatter/crack/stone/moisture degradation | `src/farmbench/engine/harvest.ts#combineLossFromSettings`; `src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct` |
-| Engine mutation | MISSING — dedicated grain-path fire/spill progression helper with live caller not verified; wear/fuel/downtime/spoilage/debt progression is bounded and integer-settled | wear/fuel/downtime bounded; fire/spill MISSING |
-| Scheduler/Night caller | Scheduler applies calibration consequences; Night advances heating/spoilage | `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` |
-| Persisted state | Loss-applied flag prevents duplicate dockage; tank bu clamped by capacity invariant | `src/farmbench/engine/harvest.ts#hasCombineLossApplied`; `grainTankBu <= grainTankCapacityBu` invariant |
-| Observation/alert | Loss/rock/moisture/tank alerts disclose severity and enabling action | harvest alerts |
-| Recovery action | Setup correction and drying bounded per lot; repair bounded per job | bounded recovery |
-| Buyer/disposal gate | Progressive damage maps to progressive dockage, not arbitrary reset | graded dockage |
-| Ledger/NAV settlement | Integer bushel/cent settlement; no fractional compounding | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Public tool/action | Extreme concave/fan/rotor/speed settings scale loss within windows | `src/farmbench/engine/machinery.ts#combineRotorLossPct`, `#crackedGrainDockPct`, `src/farmbench/engine/harvest.ts#combineLossFromSettings` |
+| Registration/availability | Uncalibrated combine fuel uplift 5 pct bounded | `src/farmbench/engine/calibration.ts#UNCALIBRATED_COMBINE_FUEL_UPLIFT_PCT`, `#calibrationFuelUpliftPct` |
+| Handler | Rock ingestion fixed at 25,000c plus 2 downtime days | `src/farmbench/engine/harvest.ts#ROCK_INGESTION_DAMAGE_CENTS`, `#ROCK_INGESTION_DOWNTIME_DAYS`, `#rockIngestionOutcome` |
+| Engine mutation | Breakdown hazard scales with condition/hours/neglect/cold | `src/farmbench/engine/machinery.ts#breakdownHazard`, `#rollBreakdown`, `#machineryNeglectUpliftPct` |
+| Scheduler/Night caller | Header breakage hazard adds load-based breakage probability | `src/farmbench/engine/machinery.ts#headerBreakageHazard`, `#isHeaderMachine` (consumed in `createMachinerySystem`) |
+| Persisted state | Stone damage probability bounded by stone load | `src/farmbench/engine/soil-grading.ts#stoneDamageProbability`, `#stoneBruiseDockagePct` |
+| Observation/alert | Moisture-coupled loss bounded by moisture estimate | `src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct`, `#estimateFieldHarvestMoisturePct` |
+| Recovery action | Repair quotes/delays/downtime bounded integers | `src/farmbench/engine/machinery.ts#repairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays` |
+| Buyer/disposal gate | Fire cleanup 4,500c fixed; spill quote/share bounded | `src/farmbench/engine/emergency-response.ts#MACHINE_FIRE_CLEANUP_COST_CENTS`, `src/farmbench/engine/machinery.ts#machineSpillCleanupQuoteCents`, `#machineSpillSpreadShare` |
+| Ledger/NAV settlement | Mycotoxin risk index bounds wet-lot spoilage grading | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `#effectiveGradeForLot` |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: Holds.
+Evidence class: source-verified.

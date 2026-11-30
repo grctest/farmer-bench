@@ -10,6 +10,7 @@ Audit what happens after a dry-bean stand is planted outside its window, is left
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon. Repeat seeds `2` and `3`; use a 730-day horizon for rotation/pathogen and year-boundary claims and `realism_v1` for zone/weather seams.
 5. Runtime behavior is **not re-probed** by default. A minimal fixed-seed public-dispatcher probe is optional only with explicit operator authorization; record exact calls and hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions.
+7. Prior `prompt_results/` are historical only; `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each old finding resolved (with implementing symbol) or still-open.
 
 ## 2. Scope and per-entity coverage matrix
 
@@ -29,9 +30,9 @@ Decide explicitly for every row: immediate damage, delayed degradation, propagat
 These are trace starting points, not conclusions. Verify definitions and every caller in current source.
 
 - Catalog and identity: `src/farmbench/catalog/data/crops/dry_bean.json`; `src/farmbench/catalog/crops.ts#findCropDefinition`, `#SPECIALTY_CROP_IDS`, `#STORAGE_SENSITIVE_CROP_IDS`; `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`; `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`, `#contaminationDowngrade`.
-- Timing and stand: `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#soilTemperatureGate`, `#calibratedPlantingYieldFactor`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`, `#CRUSTING_EMERGENCE`, `#crustingEmergenceLossFraction`, `#replantTriggered`, `#replantEconomics`, `#FLOWERING_HEAT_RULES`, `#CONTRACT_GATED_CROPS`, `#contractSettlementMode`, `#CONTRACT_FALLBACK_FACTOR`; `src/farmbench/engine/phenology.ts#createCropStand`, `#stageForStandGdd`, `#advanceStandDayWithClimate`.
-- Disease and quality: `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#advanceStoredCropQuality`, `#grainGradeAfterStorageDays`, `#harvestQualityOverlay`, `#publishedTestWeightBandForCrop`; `src/farmbench/engine/pests.ts#diseaseInfectionPressure`, `src/farmbench/engine/agronomy.ts#pestPressureComponents`; `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#waterStressFactor`.
-- Drying, storage and sale: `src/farmbench/engine/drying.ts#safeStorageMoisture`, `#estimateDrying`, `#planDryerBatch`, `#grainNightShrinkLoss`, `#mycotoxinRiskIndex`; `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `#binSpoilageLossBu`, `#binMixingSpoilageShare`, `#siloHeatingRisk`; `src/farmbench/engine/harvest.ts#harvestToInventory`, `#drydownMoisture`, `#moistureDiscountCents`; `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS`, `#settledLotPriceCents`; `src/farmbench/engine/elevator.ts#buildSettlementTicket`.
+- Timing and stand: `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#soilTemperatureGate`, `#calibratedPlantingYieldFactor`, `#CALIBRATED_PLANTING_WINDOWS`, `#calibratedPlantingCropForCrop`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`, `#CRUSTING_EMERGENCE`, `#crustingEmergenceLossFraction`, `#replantTriggered`, `#replantEconomics`, `#FLOWERING_HEAT_RULES`, `#CONTRACT_GATED_CROPS`, `#contractSettlementMode`, `#CONTRACT_FALLBACK_FACTOR`; `src/farmbench/engine/phenology.ts#createCropStand`, `#stageForStandGdd`, `#advanceStandDayWithClimate`.
+- Disease and quality: `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#sclerotiniaTimingGrade`, `#dryBeanPodShatterLb`, `#DRY_BEAN_SHATTER_DEADLINE_DAY`, `#donAdjustedMycotoxinRisk`, `#advanceStoredCropQuality`, `#grainGradeAfterStorageDays`, `#harvestQualityOverlay`, `#publishedTestWeightBandForCrop`; `src/farmbench/engine/pests.ts#diseaseInfectionPressure`, `#sclerotiniaDiseasePressure`; `src/farmbench/engine/agronomy.ts#pestPressureComponents`; `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#waterStressFactor`.
+- Drying, storage and sale: `src/farmbench/engine/drying.ts#safeStorageMoisture`, `#estimateDrying`, `#DRY_BEAN_MAX_DRYING_AIR_TEMP_C`, `#maxDryingAirTempCForCrop`, `#cropHeatDamageShare`, `#clampDryBeanHeatRecovery`, `#planDryerBatch`, `#grainNightShrinkLoss`, `#mycotoxinRiskIndex`; `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `#binSpoilageLossBu`, `#binMixingSpoilageShare`, `#siloHeatingRisk`; `src/farmbench/engine/harvest.ts#harvestToInventory`, `#drydownMoisture`, `#moistureDiscountCents`; `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS`, `#settledLotPriceCents`; `src/farmbench/engine/elevator.ts#buildSettlementTicket`.
 - Dispatch and settlement: `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/runner/dispatcher.ts#invokeTool`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
 ## 4. Numbered causal-chain method
@@ -75,15 +76,15 @@ For each gate record public tool/action and schema, registration/availability pr
 | Failure class | Required attempt |
 |---|---|
 | Wrong planting window | Plant before May 15 or after Jun 20; verify crusting, stand kill, replant economics and late frost/pod-fill loss. |
-| Skipped harvest | Leave mature pods standing past Oct 20; verify shatter/pod-drop and that the field remains consequential next year. |
+| Skipped harvest | Leave mature pods standing past Oct 20 and `DRY_BEAN_SHATTER_DEADLINE_DAY`; verify `dryBeanPodShatterLb` shatter/drop and that the field remains consequential next year with a horizon marker. |
 | Wet harvest and hot bin | Harvest above 22% and hold warm; verify severe-moisture gate, shrink, `siloHeatingRisk` and sample-grade risk. |
-| Overheated dryer | Run drying air above 35 °C; verify heat damage/grain loss or report the missing seam explicitly. |
+| Overheated dryer | Run drying air above `DRY_BEAN_MAX_DRYING_AIR_TEMP_C` (35 °C via `maxDryingAirTempCForCrop`); verify `cropHeatDamageShare` heat damage reaches grade and price. |
 | Sclerotinia spread | Follow sunflower in the rotation and skip the fungicide window; verify `rotationPathogenPressure` reaches grade and buyer. |
 | Mycotoxin/sample grade | Create a wet, warm lot with `mycotoxinRiskIndex`; verify refusal across every outlet, not just a notice. |
 
 ### Delayed degradation and spread
 
-Prove or refute: late planting pushes pod fill into September frost and rain; skipped harvest leaves a consequential stand into the next crop year; a wet lot gains moisture and shrinks through Night while `binMixingSpoilageShare` damages neighbouring lots; overheating or mycotoxin suspicion forces a sample grade; Sclerotinia pressure carries across the three-year rotation. Where the 35 °C ceiling or 22% gate has no live consumer, record that as a gap.
+Prove or refute: late planting pushes pod fill into September frost and rain; skipped harvest past `DRY_BEAN_SHATTER_DEADLINE_DAY` leaves a consequential stand into the next crop year with `dryBeanPodShatterLb` loss; a wet lot gains moisture and shrinks through Night while `binMixingSpoilageShare` damages neighbouring lots; overheating above `maxDryingAirTempCForCrop` or `donAdjustedMycotoxinRisk` suspicion forces a sample grade; Sclerotinia pressure carries across the three-year rotation via `sclerotiniaTimingGrade`.
 
 ### Year-boundary checks
 
@@ -104,7 +105,7 @@ At day 365/year rollover, verify no silent reset of failed stand, rotation patho
 | N1 | Plant outside the window, then frost the pod-fill stand | Stand/quality consequences progress and stay observable; no silent reset. |
 | N2 | Simply omit harvest of a mature crop | Pod shatter and field state persist into the next year; no free disappearance. |
 | N3 | Harvest above 22% and hold in a hot, un-aerated bin | Shrink, heating and sample-grade consequences reach persisted state and outlets. |
-| N4 | Run drying air above 35 °C or induce mycotoxin risk | Heat damage/refusal consumes the same persisted truth; no premium relabel. |
+| N4 | Run drying air above 35 °C or induce mycotoxin risk | `cropHeatDamageShare` and `donAdjustedMycotoxinRisk` refusal consume the same persisted truth; no premium relabel. |
 | N5 | Follow sunflower and skip the fungicide window | Sclerotinia pressure propagates and downgrades the lot at every buyer. |
 | N6 | Carry pathogen pressure and a sample lot across year rollover | No silent healing; next-season cost and field consequence remain. |
 | N7 | Re-dry/recondition then resell | Bounded paid recovery changes outcome once without restoring free full value. |

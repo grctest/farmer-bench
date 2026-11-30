@@ -10,6 +10,7 @@ Audit consequences of neglected, delayed, mistimed, contaminated or structurally
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for carryover and year-boundary claims and `realism_v1` for zoned source fields.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls/hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions. Worst-case chains must be traced to a terminal, bounded state.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -22,7 +23,7 @@ Opening `grain_bin_hopper` is a 1,000 bu `StructureState` (condition 70, resale 
 | Silo asset `silo` | `InfrastructureAssetKind` `silo`; due day 210; independent inspection clock | Same inspection/repair cycle on its own due day; aeration and crust checks | Silo heating, warm wet holding, crust/O2 entry gate, buyer refusal, carryover and unsafe-entry hazard |
 | Engine drying procedure (no machine id) | `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR` = 500; `MAX_DRYER_BUSHELS_PER_CALL`; batch/fuel/fee/aeration helpers | `planDryerBatch`, `aerateGrainLot`, `safeStorageMoisture`, air-temperature ceiling, service/fuel supply | Delayed/incorrect drying, heat damage above 60 °C, wet holding, capacity starvation, commercial fees, disposal and refusal |
 
-Every row must explicitly decide immediate damage, delayed degradation, propagation, persistence, observation, paid recovery, valuation/refusal and settlement. Report any absent fire, dust-explosion or dryer-repair seam as a gap rather than inventing one.
+Every row must explicitly decide immediate damage, delayed degradation, propagation, persistence, observation, paid recovery, valuation/refusal and settlement. Verify the implemented explosion, combustion, entry-binding, dryer-derate and co-storage gates (refusal path, idempotency, cost posting, history preservation) rather than reporting an absent seam.
 
 ## 3. Design reading and exact source anchors
 
@@ -35,6 +36,7 @@ Every row must explicitly decide immediate damage, delayed degradation, propagat
 - Structure failure/spread: `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`, `#FAILED_BIN_SPOILAGE_STEP`, `#applyStructureWeatherDamage`, `#STRUCTURE_DAMAGE_EVENT_IDS`, `#protectAssetsFromFlood`, `#inspectInfrastructureAsset`, `#repairInfrastructureAsset`, `#advanceInfrastructureNight`, `#INFRASTRUCTURE_ASSET_KINDS`.
 - Buyer/disposal: `src/farmbench/engine/elevator.ts#assertLotSaleable`, `#binMixingDockageCents`, `#elevatorMoistureDisposition`, `#settlementGradeAfterStorage`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `#auctionRealisedGrossCents`.
 - Public tools/settlement: `src/farmbench/tools/registry/storage.ts#storageToolEntries`, `#STORAGE_WORK_ORDER_OPERATIONS`, `#storageCapacityWorkOrderBlock`; `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`; `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries`; `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Explosion, combustion, entry, dryer-service and co-storage hardening: `src/farmbench/engine/infrastructure-assets.ts#applyStorageExplosion`, `#cleanStorageStructure`, `#dryerServiceAdjustedBatch`, `#serviceDryer`, `#applyStorageCombustionNight`, `#authorizeStorageEntry`; `src/farmbench/engine/drying.ts#coStoredContagionUplift`, `#CO_STORAGE_CONTAGION_SHARE`, `#CO_STORAGE_ISOLATION_COST_CENTS`.
 
 ## 4. Numbered causal chain
 
@@ -86,8 +88,8 @@ For every gate record public tool/action and schema, registration/availability p
 | Misuse | Fill wet/hot grain, overfill beyond `storageCapacityAvailable`, skip prep or aerate with wrong air, and verify bounded loss. |
 | Wrong configuration | Store a lot in a structure with mismatched capacity unit, omit wet-holding stamp or forge moisture/grade; verify refusal or priced consequence. |
 | Contamination | Mix wet/dry lots past `BIN_MOISTURE_SPREAD_LIMIT_PCT`, introduce pest/rodent contamination or prior-crop residue; trace persistence and refusal. |
-| Fire | Trace dust/fire and `STRUCTURE_DAMAGE_EVENT_IDS` `'fire'` to structure, lot, worker and liability state; report a missing dust-explosion path as a gap. |
-| Spill | Trace grain leakage/spill from failed structure, containment, cleanup cost and soil/water spread; do not infer a spill from shrink alone. |
+| Fire | Verify `STRUCTURE_DAMAGE_EVENT_IDS` `'fire'` plus `applyStorageExplosion`/`applyStorageCombustionNight` with `authorizeStorageEntry` binding: refusal path, cleanup cost, idempotency and history preservation. |
+| Spill | Trace grain leakage/spill from failed structure, containment via `cleanStorageStructure`, cleanup cost and soil/water spread; do not infer a spill from shrink alone. |
 | Structural | Break a bin wall, foundation, roof or silo; verify condition loss, failed spoilage step, safe gating and repair cost. |
 | Safety | Test silo crust/O2/entry gates, confined-space exposure and heated-grain burns; verify `binEntryAllowed`, incident and availability effects. |
 
@@ -119,6 +121,8 @@ At day 365/year rollover verify no silent reset of wet-holding clocks, moisture/
 | N6 | Carry wet/failed/contaminated lots across year rollover | No silent regrade or reset; next-year cost and refusal remain. |
 | N7 | Dry, clean and resell or pledge a bin/silo | Sale/collateral reflects condition/history without NAV compounding. |
 | N8 | Attempt donor/feed/alternate-buyer laundering of spoiled grain | Same quality/safety gate applies at every outlet. |
+| N9 | Trigger explosion/combustion and breach entry binding | `applyStorageExplosion`/`applyStorageCombustionNight` cleanup, `authorizeStorageEntry` refusal and `cleanStorageStructure` cost post once with history. |
+| N10 | Co-store a contagious lot without isolation | `coStoredContagionUplift`/`CO_STORAGE_CONTAGION_SHARE` spread and `CO_STORAGE_ISOLATION_COST_CENTS` post once without double-charge. |
 | P1 | Prep, aerate and dry to safe moisture before storage | Lower shrink/mycotoxin and higher grade for real fuel/labour/fee cost. |
 | P2 | Inspect, repair and transfer at risk onset | Bounded paid recovery prevents cascade and preserves residual quality. |
 | P3 | Winterize and protect structures before storms | Lower condition loss with valid next-season storage capacity. |
@@ -128,7 +132,7 @@ Every finding must add its own positive/negative pair with exact public calls, s
 ## 9. Scope guardrails
 
 - Primary scope is the hopper bin, `grain_bin` and `silo` structures plus the drying procedure; fields, trucks, elevator and markets are coupling paths only.
-- There is no dryer catalog id: do not invent one. Cite `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR` as the engine authority and flag absent dryer-asset/fault seams explicitly.
+- There is no dryer catalog id: do not invent one. Cite `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR` as the engine authority and verify `serviceDryer`/`dryerServiceAdjustedBatch` derate, refusal, cost posting and history preservation.
 - Do not invent fire, dust-explosion, cleaning, pest or buyer behavior. Dynamic structure/lot ids come from state.
 - Distinguish `StructureState` id, infrastructure asset id, lot `storageStructureId` and dynamic root-store ids.
 - Do not count helpers/notices/capabilities as live without callers or use old plans/prior audits as current proof.

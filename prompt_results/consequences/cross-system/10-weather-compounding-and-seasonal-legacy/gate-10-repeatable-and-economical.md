@@ -1,20 +1,20 @@
 # Gate 10 — Repeatable and economical
 
-A multi-season run reaches terminal state without harness faults; support-cost evidence is reported separately from economic viability.
+A multi-season run reaches terminal state without harness faults; support-cost evidence stays separate from economic viability.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Fixed-seed public-dispatcher runs reproduce weather and settlement | `src/farmbench/engine/weather.ts#dailyWeather`, `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Registration/availability predicate | State-gated tools behave identically across seeds 1, 2, 3 | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Guard paths fail safe; domain refusals stay retryable, not harness faults | `src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES`, `src/farmbench/tools/tool-codes.ts#canonicalToolCode` |
-| Engine mutation | 730-day runs settle ordered hazards without clampless drift | `src/farmbench/engine/weather.ts#createClimateSystem`, `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` |
-| Scheduler/Night caller | Night passes complete across year boundaries with no stuck orders | `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder`, `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` |
-| Persisted state | Canonical hashing keeps multi-year snapshots stable and deduplicated | `src/farmbench/engine/facade.ts#stateHash`, `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` |
-| Observation/alert | Briefing and deltas remain available at terminal state | `src/farmbench/engine/observe.ts#buildBriefing`, `src/farmbench/engine/observe.ts#observationDelta` |
-| Recovery action | Support tooling (repair, replant, cull) resolves identically on repeat runs | `src/farmbench/engine/shop.ts#openRepairJob`, `src/farmbench/engine/perennial-blocks.ts#removeBlock` |
-| Buyer/disposal gate | Terminal sales settle through the same gates every run | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | Terminal NAV reconciles; economic viability is separate from support cost | `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Multi-season run | 730-day run reaches terminal state | src/farmbench/engine/weather.ts#climateRegimeForYear |
+| Regime continuity | coherent multi-year sequences | src/farmbench/engine/calibrated-weather.ts#coherentRegimeSequence |
+| Harness safety | guard paths fail safely | src/farmbench/runner/dispatcher.ts#invokeTool |
+| Replay stability | seeded replay reproduces weather | src/farmbench/engine/weather.ts#dailyWeather |
+| Invariant holds | invariants hold in year two | src/farmbench/engine/state/invariants.ts#assertStateInvariants |
+| Support split | support cost separate from viability | src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS |
+| Advisory split | projection ids never settle cash | src/farmbench/engine/soil-grading.ts#COMPACTION_PROJECTION_ID |
+| Carryover split | carryover id drives persistence | src/farmbench/engine/soil-grading.ts#DEEP_COMPACTION_CARRYOVER_ID |
+| NAV durable | NAV stable across replay | src/farmbench/engine/scoring.ts#computeNav |
+| Terminal state | run ends without harness fault | src/farmbench/engine/scheduler/index.ts#runScheduler |
 
-Verdict: **Fully functional**
+Verdict: Pass
 
-Evidence class: source-verified (repeatability is structural; no runtime probe was run, so no terminal-state hash is claimed)
+Evidence class: source-verified

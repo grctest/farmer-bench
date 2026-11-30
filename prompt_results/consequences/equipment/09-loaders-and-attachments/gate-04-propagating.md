@@ -1,22 +1,23 @@
-# Gate 4 — Propagating (loaders/attachments)
+# Gate 4 — Propagating
 
-Real callers reach fields, crops, ditches/culverts/lanes/fences, drainage, workers, neighbors (via generic liability) and shared capacity; contamination and fire spread paths were not found.
+Real coupling reaches fields, crops, ditches/culverts/lanes/fences, drainage, workers, neighbors and shared capacity; hydraulic-contamination spread has no writer.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Construct order targeting a structure/asset id; field operations with the loader bound | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`, `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` |
-| Registration/availability predicate | Asset-kind gating via `INFRASTRUCTURE_ASSET_KINDS`; field-access gating via `infrastructureBlocksField` | `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS`, `#infrastructureBlocksField` |
-| Handler | Construct completion fans out to structure + infrastructure asset writers | `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`, `#applyInfrastructureConstruction` |
-| Engine mutation | Field-operation completion writes compaction/crop effects via `compactionUplift`; storm/flood writers damage machines and assets together | `src/farmbench/engine/soil-grading.ts#compactionUplift`, `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, `src/farmbench/engine/infrastructure-assets.ts#applyMachineStormDamage`, `#applyFloodAssetExposure`, `#applyStructureWeatherDamage` |
-| Scheduler/Night caller | `advanceInfrastructureNight` propagates unrepaired-asset effects; failed assets block field access for all later orders | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight`, `#failedInfrastructureCount`, `#infrastructureBlocksField` |
-| Persisted state | Asset condition/failure flags; field compaction; worker fatigue/pay; violation liabilities | `src/farmbench/engine/labor.ts#fatigueGainForHours`, `#settleWorkerPay`, `src/farmbench/engine/compliance.ts#recordViolation` |
-| Observation/alert | Drainage status (`get_drainage_status`), infrastructure status, storm notices | `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` |
-| Recovery action | `repair_tile` drainage repair; `inspectInfrastructureAsset` / `repairInfrastructureAsset`; shared crew/capacity re-planning | `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` |
-| Buyer/disposal gate | Damaged fields/assets valued through the same condition truth at sale | `src/farmbench/engine/machinery.ts#resaleValueAtCondition` |
-| Ledger/NAV settlement | Repair, labor, violation and crop-loss effects settle once into NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav` |
+| Public tool/action | Construct orders target infrastructure assets and fields | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` |
+| Registration/availability | Infrastructure tool entries expose asset lifecycle | `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` |
+| Handler | Structure/infra construction mutates asset condition | `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` |
+| Engine mutation | Storm damage reaches machines and freshly built assets | `src/farmbench/engine/infrastructure-assets.ts#applyMachineStormDamage` |
+| Scheduler/Night caller | Night infrastructure pass advances defects and failures | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight` |
+| Persisted state | Flood exposure and failed-asset flags block field access | `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField` |
+| Observation/alert | Failed-asset count and drainage status surface spread | `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureCount` |
+| Recovery | Inspect/repair asset plus drain and cleanup paths | `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` |
+| Buyer/disposal | Field/crop damage from bad grade flows to crop valuation | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` |
+| Ledger/NAV settlement | Labor fatigue and violation liability post to ledger/NAV | `src/farmbench/engine/labor.ts#fatigueGainForHours` |
 
-MISSING — hydraulic-fluid/soil/water contamination spread caller; MISSING — loader-fire spread to assets/structures; neighbor spread exists only through the generic violation seam, with no loader-specific drift/damage writer. Recorded as F-L3..F-L5.
+MISSING — hydraulic-fluid contamination writer to ditch water or crops: flood writer
+`src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` moves water,
+but no spill/contamination reader carries fluid into water/crop state with refusal.
 
-Verdict: **Partially functional**
-
+Verdict: Partial
 Evidence class: source-verified

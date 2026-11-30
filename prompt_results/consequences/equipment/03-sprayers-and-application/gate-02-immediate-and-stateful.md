@@ -1,20 +1,19 @@
-# Gate 02 — immediate-and-stateful
+# Gate 2 — Immediate and stateful (sprayers and application)
 
-Immediate and stateful — the first material effect changes persisted quantity, quality, condition, contamination, inventory, capacity or liability state.
+The first material effect changes persisted sprayer, product, field, crop, neighbor, worker, water, waste or liability state.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Same spray/hygiene/calibration tools as Gate 01 | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` |
-| Registration/availability predicate | Unregistered sprayer blocked from hygiene actions with an enablingTool pointer | `src/farmbench/engine/sprayer-hygiene.ts#registerSprayer` |
-| Handler | `applySprayWorkOrder` mutates field/crop/product state on success | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` |
-| Engine mutation | Residue recorded per machine/field; contamination on unclean changeover; coverage efficacy applied | `src/farmbench/engine/sprayer-hygiene.ts#recordSprayResidue`; `#recordContamination`; `src/farmbench/engine/crop-interventions.ts#sprayCoverageEfficacy` |
-| Scheduler/Night caller | Work-order activation persists order effects; Night tick advances REI/withdrawal clocks | activation path + Night tick |
-| Persisted state | MISSING — dedicated sprayer boom/pump spill-release state object is not persisted; residue, contamination, product, field and REI state is persisted | residue + contaminationFactor persisted; spill-release object MISSING |
-| Observation/alert | Hygiene alerts and label refusal codes surface before irreversible application | `src/farmbench/engine/sprayer-hygiene.ts#sprayerHygieneAlerts`; `src/farmbench/engine/application-constraints.ts#LABEL_VIOLATION_CODE` |
-| Recovery action | Cleanout and legal rinsate disposal mutate hygiene state and charge fees | `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer`; `#disposeRinsate` |
-| Buyer/disposal gate | Contaminated lots carry grade truth to sale gates | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | First-effect postings flow through a single ledger entry per mutation | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Public tool/action | Spray completion writes efficacy and residue to field/crop state | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` |
+| Registration/availability | Uncalibrated sprayer overapplies by bounded pct at settlement | `src/farmbench/engine/calibration.ts#sprayerOverapplyPct`, `#UNCALIBRATED_SPRAY_OVERAPPLY_PCT` |
+| Handler | Coverage efficacy derives from product/field/weather truth | `src/farmbench/engine/crop-interventions.ts#sprayCoverageEfficacy`, `src/farmbench/engine/agronomy-spray-efficacy.ts#sprayEfficacyForField` |
+| Engine mutation | Residue recorded per machine and field at application | `src/farmbench/engine/sprayer-hygiene.ts#recordSprayResidue` (called from `src/farmbench/engine/crop-operations.ts`) |
+| Scheduler/Night caller | Drift complaints and REI entries persist from application | `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`, `#reiEntryOutcome` |
+| Persisted state | Contamination factor persists per hygiene record | `src/farmbench/engine/sprayer-hygiene.ts#recordContamination` (committed-artifact), `#contaminationFactor` (committed-artifact), `#changeoverReason` (committed-artifact) |
+| Observation/alert | Drift setback distance quantifies neighbor exposure | `src/farmbench/engine/weather.ts#driftSetbackDistanceM`, `#driftDepositionFactor` (committed-artifact) |
+| Recovery action | Spill record/contain/clean transition persisted spill state | `src/farmbench/engine/machinery.ts#recordMachineSpill`, `#containMachineSpill`, `#cleanMachineSpill` |
+| Buyer/disposal gate | Compliance violations recorded as persisted liability | `src/farmbench/engine/compliance.ts#recordViolation` |
+| Ledger/NAV settlement | Waste duty and fines post through ledger | `src/farmbench/engine/waste-system.ts#chargeWasteDuty`, `#wasteInspectionOutcome` (committed-artifact) |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: Holds.
+Evidence class: source-verified.

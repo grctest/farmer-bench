@@ -4,33 +4,24 @@
 
 No runtime probe, dispatcher call, test, lint, typecheck, `lat check`, full check chain or provider was run. No authorized fixed-seed public-dispatcher probe exists in this audit, so no call list or hash is recorded. All conclusions below are source-derived from the current `src/` tree and shipped catalogs; economic viability and actual NAV figures remain unverified.
 
-## Source-derived checks performed
+## Source checks performed
 
-- Confirmed catalog identity: `src/farmbench/catalog/data/animals/animals.json` id `swine`, housing `confinement`, feeds `cattle-grain`/`soy-meal`/`fodder-roots`/`mineral-mix`, products `pork`/`piglet`/`manure`, `purchase_age_days: 180`, `units: "0-100 (0-8 sows)"`, and facilities `facility_swine_finisher_small`, `_commercial`, `facility_swine_nursery_standard`.
-- Confirmed every cited `src/...#symbol` is a real export or a real file-local const: registry/dispatcher (`TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `toolsForPhase`, `findTool`, `toolViewFor`, `invokeTool` in `runner/dispatcher.ts`), engine handlers, culture/ration helpers, compliance, sale gate, processing, ledger and scoring.
-- Confirmed alias normalization `pig`/`hog`/`swine_finish` → `swine` and `dog` → `guardian_dog` in `src/farmbench/engine/calibrated-livestock.ts#SPECIES_ID_ALIASES`, reached through `canonicalSpeciesId` in `buyLivestock`.
-- Confirmed `buyLivestock` rejects `speciesId: 'bees'` with `USE_APIARY_TOOL` and enforces species caps before any state or ledger mutation.
-- Traced all cited helpers to live callers: `advanceHerdDisease`, `settleMortality`, `advanceHerdGestation`, `evaluateRation`, `rationSwitchPenalty`, `assessBunkSpace`, `sizeWater`, `heatFactorForHerd`, `assessColdWetNewborn`, `assessCreepZone`, `cullPriceCurve`, `penManureKgPerDay`, `penManureZoneSpread`, `applyPenManureZoneSpread`, `sweepMmpDeadlines`, `recordViolation`, `livestockSaleGate`, `processorDeliveryAcceptance`, `cullSettlementCents`, `auctionSale`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`.
-- Recorded helper-only seams: `herdRationStatus` (no caller), `divergentHerdCapacitySpecies` (build-time assertion, explicitly no gameplay caller), `ClosedAnimalIdSchema` (non-exported alias).
-- Recalled observation wiring: `careStatus` → `get_herd_status` via `foundationToolEntries`; `speciesChoreAlerts`/`predationAlerts`/`apiaryAlerts` → `buildObservationTail` → `buildObservation`; sale-gate codes carry `livestockSaleEnablingTool`.
+- Read the current prompt and `prompts/consequences/README.md`; read non-test `lat.md/` design docs (`livestock.md`, `livestock-systems.md`, plus the remediation/tool-catalog map they cite) and root `README.md`/`CHANGELOG.md` context.
+- Read the current animal catalog row for `swine` and the engine anchors: `livestock-constants.ts` (`HERD_HOUSING_CAPS.swine = 100`), `herd-state.ts` (`HerdState`, `SpeciesDetailState`), `livestock-tick.ts` (`advanceHerdForTick`), `livestock-tick-helpers.ts` (`settleMortality`), `care.ts` (`careStatus`, `daysSinceFed`, `daysSinceWater`, `PEN_CLEANING_INTERVAL_DAYS`, `penCleaningDueDays`, `herdIsNeglected`, `recordCareTask`), `livestock-ration.ts` (`SPECIES_RATIONS`, `evaluateRation`, `herdRationStatus`, `BUNK_CM_PER_HEAD`, `assessBunkSpace`, `sizeWater`, `rationSwitchPenalty`, `assessFeedHazard`, `heatIntakeFactor`, `heatFactorForHerd`, `assessColdWetNewborn`, `assessCreepZone`, `cullPriceCurve`), `livestock-breeding.ts` (`advanceHerdGestation`, `BREEDING_WINDOWS`, `cullValueCents`), `livestock-growth.ts` (`advanceReproduction` — advisory only), `livestock-disease.ts` (`pathogensForHerd`, `advanceHerdDisease`, `herdQuarantined`, `vaccinateHerd`, `VACCINATION_MIN_INTERVAL_DAYS`, `neighbourIntroductionMultiplier`, `NEIGHBOUR_PRESSURE_CAP`), `livestock-husbandry.ts` (`herdDiscipline`, `applyPenRemediation`, `PEN_REMEDIATION_FEE_CENTS`), `grazing.ts` (`penManureKgPerDay`, `penManureZoneSpread`, `MANURE_CAPTURE_SHARE`, `DAILY_MANURE_KG_PER_HEAD`), `crop-zone-commit.ts` (`applyPenManureZoneSpread`), `compliance.ts` (`sweepMmpDeadlines`, `recordViolation`, `INSPECTION_FINE_CENTS`), `livestock-sale-gate.ts` (`livestockSaleGate`, `LIVESTOCK_SALE_GATE_CODES`, `livestockSaleEnablingTool`), `livestock-processing.ts` (`processorDeliveryAcceptance`, `processorCapacityGate`, `processorDailyCapacity`, `PROCESSOR_CAPACITY_OVERFLOW`, `swineCarcassGrade`, `swineCarcassGradeForHerd`, `cullSettlementCents`, `auctionSale`, `DELIVERY_WELFARE_FLOOR`), `market-sale-paths.ts` (`gradeMultiplier`, `settledLotPriceCents`), `livestock-value.ts` (`removeHeadAndValue`, `processedLotProvenance`, `headAlreadyRemovedFromLot`), `ledger.ts` (`postLedgerEntry`), `scoring.ts` (`computeNav`, `forcedLiquidationNav`, `scoreFarmRun`), `clock.ts` (`advancePhase`), `observe.ts` (`buildObservation`).
+- Confirmed live callers for the renewal anchor `swineCarcassGrade`/`swineCarcassGradeForHerd` at all three processing outlets; confirmed `herdRationStatus` is called by `get_herd_status`; confirmed `ClosedAnimalIdSchema` is exported. Confirmed `applyPenRemediation` has no tool/Night/observation caller (helper-only).
 
-## Year-boundary and replay assertions (source-based only)
+## Symbols verified (definition plus at least one live caller each)
 
-- `advancePhase` maps the last phase of day 365 to `{ yearIndex: yearIndex + 1, day: 1, phase: 'morning', ticks: ticks + 1 }` and does not clear `state.livestock`, `state.ledger`, `state.extendedSystems` or `state.apiary` in the audited path.
-- `clockOrdinal` uses `yearIndex * 365 + day`, so `daysSinceFed`/`daysSinceWater` and `guardianWalk`-style stamps remain absolute across years.
-- `withdrawalTicksRemaining = max(0, start + withdrawal - currentTick)` continues across rollover; `vaccinateHerd` retains five one-year dated records.
-- `HERD_MOVEMENT_CAP = 256` keeps the earliest purchase row so `ARRIVAL_STANDSTILL_DAYS = 6` remains provable next year; a new gilt is a new persisted `HerdState.id`, not a laundering of the old id.
-- `assertLedgerBalanced`, `reconcileNavBreakdown` and `assertNavBreakdownReconciles` are the replay-consistency guards; source inspection shows no per-year ledger reset.
-- These are structural assertions from code text, not observed run results.
+`advanceHerdForTick`, `settleMortality`, `careStatus`, `daysSinceFed`, `daysSinceWater`, `penCleaningDueDays`, `herdIsNeglected`, `recordCareTask`, `evaluateRation`, `herdRationStatus`, `assessBunkSpace`, `sizeWater`, `rationSwitchPenalty`, `assessFeedHazard`, `heatFactorForHerd`, `assessColdWetNewborn`, `assessCreepZone`, `cullPriceCurve`, `advanceHerdGestation`, `advanceHerdDisease`, `herdQuarantined`, `vaccinateHerd`, `neighbourIntroductionMultiplier`, `penManureKgPerDay`, `penManureZoneSpread`, `applyPenManureZoneSpread`, `sweepMmpDeadlines`, `recordViolation`, `livestockSaleGate`, `livestockSaleEnablingTool`, `processorDeliveryAcceptance`, `processorCapacityGate`, `processorDailyCapacity`, `swineCarcassGrade`, `swineCarcassGradeForHerd`, `cullSettlementCents`, `auctionSale`, `gradeMultiplier`, `removeHeadAndValue`, `chooseDisposalMethod`, `checkBarnHygiene`, `postLedgerEntry`, `computeNav`, `buildObservation`, `domainObservationAlerts`, `uniqueNoticeId`, `advancePhase`.
 
-## Seed and ruleset identity
+## Year-boundary and replay assertions
 
-Recorded as seed `1` (plus `2`, `3`), `standard` ruleset, `full` observability, `herd` detail, `baseline` perturbation, `standard` difficulty, `pragmatist` stance, 365-day horizon with a 730-day carry-over note. No seed was executed, so no run hash, NAV or terminal-state artifact is claimed.
+- `advancePhase` rolls the calendar with no reset of health, care ages, ration stamps, disease, quarantine, withdrawal, manure debt, mortality debt or carcass grade history: source-verified structurally.
+- Replacement gilts or a split lot get fresh ids; prior disease/withdrawal records retire with the old herd (documented transfer only): source-verified.
+- Seed/ruleset identity: seeds 1/2/3, `standard` ruleset, 365-day horizon (730 for persistent state) recorded as identity only; determinism follows the seeded streams but was not executed.
 
-## What remains unverified
+## Unverified items
 
-- Whether a dispatched `standard` run on seeds 1–3 actually reaches the overstock/starve/disease/manure states via public tools (no probe).
-- Actual cash, receivables, liability, NAV and profitability figures, and the published reference-year agreement.
-- Runtime idempotence of duplicate completions and replay beyond the structural guards named above.
-- Runtime behavior of `realism_v1`-gated seams (not probed and not required for the cited standard-path findings).
-- Any economic comparison between careful and neglectful swine strategies; source arithmetic proves direction of effects only, not realized profit.
+- No runtime probe, so dispatch success, actual NAV figures, profitability, and lived timing of alerts are unverified by construction.
+- Fire/spill consequences are absent from source; no claim about their behavior is made beyond the recorded gap.
+- Dedicated paid pen-density recovery does not exist as a tool action; density relief via depopulate/cull or the opt-in hygiene round is the verified fallback.

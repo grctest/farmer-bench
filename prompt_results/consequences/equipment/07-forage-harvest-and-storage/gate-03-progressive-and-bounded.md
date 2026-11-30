@@ -1,20 +1,21 @@
-# Gate 03 — Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-Wither, rain loss, heating and rot, feed decline, wear, fuel, and debt worsen under explicit clamps and integer quantities.
+Wither, rain loss, heating, rot, feed decline, wear, fuel and debt worsen under explicit clamps with integer kilograms and cents.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Repeated exposure accrues without caller re-entry via Night | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` |
-| Registration/availability predicate | Severe-moisture threshold and combustion cap bound loss | `src/farmbench/engine/forage.ts#WET_BALING_SEVERE_MOISTURE_PCT`, `src/farmbench/engine/forage.ts#FORAGE_COMBUSTION_MAX_LOSS_SHARE` |
-| Handler | Completion handler rounds kg and cents to integers | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` |
-| Engine mutation | Wither, rain grade, bale quality, maturity feed factor all clamped | `src/farmbench/engine/forage.ts#witherGrazedForage`, `src/farmbench/engine/harvest.ts#forageGradeAfterRain`, `src/farmbench/engine/forage.ts#forageBaleQualityFactor`, `src/farmbench/engine/crop-quality.ts#forageMaturityFeedFactor` |
-| Scheduler/Night caller | Night applies heating/combustion and monthly storage rot once per pass | `src/farmbench/engine/forage.ts#advanceForageNight` |
-| Persisted state | Drought wither share per day bounded; storage capacity in kg | `src/farmbench/engine/forage.ts#DROUGHT_WITHER_SHARE_PER_DAY`, `src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE_CAPACITY_KG` |
-| Observation/alert | Alerts re-derive from worsening persisted moisture/grade/cover | `src/farmbench/engine/forage.ts#forageAlerts` |
-| Recovery action | Testing turnaround (3 days) and cost bound recovery timing | `src/farmbench/engine/forage-constants.ts#FORAGE_TEST_TURNAROUND_DAYS`, `src/farmbench/engine/forage.ts#FORAGE_TEST_COST_CENTS` |
-| Buyer/disposal gate | Grade and price factor floors stop unbounded devaluation | `src/farmbench/engine/harvest.ts#FORAGE_EARLY_PREMIUM` |
-| Ledger/NAV settlement | Wear, fuel-reserve stall, and repair downtime use bounded integer math | `src/farmbench/engine/machinery.ts#applyMachineWear`, `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve`, `src/farmbench/engine/machinery.ts#repairDowntimeDays` |
+| Public action/schema | Forage work-order + maintenance tools registered | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` / order state |
+| Availability predicate | Scope, capacity, configure and operator gates before work | `src/farmbench/engine/machinery.ts#checkMachineConfigure` / implement state |
+| Handler | Forage completion handler applies cut/rake/bale effects | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` / field+lot state |
+| Engine mutation | Grade, rain loss, heating, combustion, rot, cover effects | `src/farmbench/engine/forage.ts#forageBaleQualityFactor` + `src/farmbench/engine/harvest.ts#forageGradeAfterRain` / lots |
+| Scheduler/Night caller | Night advances heating/combustion/rot; fleet pass charges wear/fuel | `src/farmbench/engine/forage.ts#advanceForageNight` + `src/farmbench/engine/machinery-system.ts#createMachinerySystem` / night state |
+| Persisted state | Implement condition, lot moisture/grade, storage occupancy, feed cover | `src/farmbench/engine/forage.ts#forageCoverDays` + `FORAGE_STORAGE_CAPACITY_KG` / storage+feed |
+| Observation/alert | Window, moisture, combustion, storage, feed-cover, repair notices | `src/farmbench/engine/forage.ts#forageAlerts` / notices with enabling tool |
+| Recovery action | Re-cut, move storage, test, supplement, repair, custom hire | `src/farmbench/engine/forage.ts#testForageLot` + `src/farmbench/engine/shop.ts#quoteCustomHireReplacement` / recovery state |
+| Buyer/disposal gate | Block reason + sale block + price factor at feed/sale gates | `src/farmbench/engine/forage.ts#forageLotSaleBlockReason` + `src/farmbench/engine/harvest.ts#foragePriceFactor` / sale state |
+| Ledger/NAV settlement | Test/fuel/repair/feed/cash post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Fully functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

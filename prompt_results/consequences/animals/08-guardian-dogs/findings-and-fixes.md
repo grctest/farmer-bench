@@ -1,46 +1,30 @@
 # Findings and fixes — guardian dogs
 
-All findings are source-derived. None is a runtime claim.
+All findings are source-derived. None was runtime-probed.
 
-## GD-01 — High — no paid yard repair or re-siting recovery
+## GD-03 — Medium — no dog-yard fire or spill state mutation (still open)
 
-- **Finding:** `yardSiting` is written only in `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (`secured: housing === 'confined'`, `sheltered: housing === 'confined' || housingStruct !== undefined`, `water: starterWaterL > 0`). No tool in `TOOL_REGISTRY` rewrites it. A dog bought with `housing: 'range'` is permanently fail-closed in `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction`, so every `assignGuardian` is rejected with `GUARDIAN_WALK_STALE` and there is no recovery short of euthanasia/replacement.
-- **Fix:** Add a paid `manage_livestock action=repair_yard` (or `manage_predation action=site_yard`) handler that validates a housed/secure structure and charge, then rewrites `HerdState.yardSiting` through a single writer; publish it from `speciesChoreAlerts` and `get_species_status`.
-- **Positive regression:** Range-housed dog with paid secured/sheltered/watered repair → `guardianWalkReduction` becomes positive after a fresh walk and assignment succeeds.
-- **Negative regression:** Repeated repair calls in one phase cannot double-charge or raise the 0.55 ceiling; a dog still dead/unfit remains zero.
+- **Severity:** Medium
+- **Finding:** `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS` carries a generic `barn_fire` entry but no writer ties a kennel/yard fire or feed/fuel/chemical spill to dog `HerdState` health/head, `src/farmbench/engine/state/herd-state.ts#HerdState.yardSiting`, or a dog-attributed liability on the audited chain.
+- **Fix:** Add a seeded dog-yard incident handler mutating the dog herd and yard siting, posting bounded cleanup/liability via `src/farmbench/engine/ledger.ts#postLedgerEntry`, and publishing an `enablingTool` in observation.
+- **Positive regression:** Paid evacuation/cleanup on a yard fire limits dog health loss and liability, posting once.
+- **Negative regression:** Unmitigated kennel fire produces real head/health loss and failed siting that persist; no phantom guard capacity or free repair appears.
 
-## GD-02 — Medium — `yardSiting.water` frozen at purchase
+## Resolved since prior audit
 
-- **Finding:** `yardSiting.water` is set once from `starterWaterL > 0` in `buyLivestock` and never refreshed by later water care or depletion. A dog that was watered at purchase but is now dry still passes the siting branch of `guardianWalkReduction`, so the published "waterless yard fails closed" rule is only reachable at purchase.
-- **Fix:** Derive the water flag from the live water reserve/care ledger in `guardianWalkReduction` (e.g. `water: daysSinceWater(...) <= threshold`) or add a paid yard-watering chore that rewrites the flag.
-- **Positive regression:** Watered yard with fresh water care keeps full deterrence; a paid watering restores it after depletion.
-- **Negative regression:** Skipped water until the published threshold → siting fails closed and protection drops to zero with no free restore.
-
-## GD-03 — Medium — no dog-specific fire or spill state mutation
-
-- **Finding:** `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS` has a generic `barn_fire` entry (`lossPerDayCents: 45_000`) but no writer ties a kennel/yard fire or feed/fuel spill to a dog `HerdState` health/head, `yardSiting` or liability on the audited chain. The prompt asks to record this gap explicitly.
-- **Fix:** Add a seeded dog-yard incident handler mutating the dog herd and yard siting, posting bounded cleanup/liability via `postLedgerEntry` and publishing an `enablingTool` in observation.
-- **Positive regression:** Paid evacuation/cleanup limits dog health loss and liability; condition posts once.
-- **Negative regression:** Unmitigated kennel fire → real head/health loss and failed siting persist; no phantom guard capacity or free repair.
-
-## GD-04 — Medium — no dedicated working-dog bite/aggression liability
-
-- **Finding:** Owner safety is modeled generically in `src/farmbench/engine/wellbeing-system.ts#ownerInjuryProbability` and `#workOrderSlipRate`, with no dog-specific bite/aggression input. `PREDATOR_PROFILES.feral_dog` is a wild predator, not a working-dog disposition. A dog handling incident therefore cannot be attributed to the dog herd or priced as a distinct liability.
-- **Fix:** Add a disposition/bite seam on the dog `HerdState` that feeds `ownerInjuryProbability`, posts a bounded liability through `postLedgerEntry`, and is observable in `get_owner_status`.
-- **Positive regression:** Trained, healthy dog with fresh walks → low bite probability and no incident liability.
-- **Negative regression:** Aggressive/unfit dog handling → seeded incident posts once, owner availability drops and the liability persists.
+- **GD-01 (was High) — resolved:** Paid yard repair/re-siting now exists. `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` handles `repair_yard` (12000 cents, needs confined housing or assigned structure, single-writer siting rewrite) and `water_yard` (400 cents, tops reserve, refreshes the water-care stamp and siting flag), with `PRECONDITION_FAILED` guards and one-claim-per-phase idempotency.
+- **GD-02 (was Medium) — resolved:** `yardSiting.water` is no longer frozen at purchase. `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction` derives water freshness from the live care ledger plus `waterReserveL` within `GUARDIAN_WATER_FRESH_DAYS`, and `water_yard` refreshes both; a dry yard fails closed.
+- **GD-04 (was Medium) — resolved:** Working-dog bite/aggression liability now exists. `src/farmbench/engine/wellbeing-system.ts#guardianDogBiteProbability` prices bite probability from disposition and handling contacts (clamped to 0.05), and `src/farmbench/engine/wellbeing-system.ts#postGuardianDogLiability` posts the bounded liability once; the Night path consumes it via the guardian-handling injury probability and `get_owner_status` publishes it.
 
 ## Verified as current (not findings)
 
-- `guardian_dog` catalog identity: `units: "0-4 working dogs"`, `housing: "yard"`, `feed: ["cattle-grain"]`, empty `products`. No saleable output is correct by design, not a defect. Source-verified (committed catalog artifact).
-- `speciesForLivestockProduct` has no dog case; `sellLivestockProduct` returns `INVALID_SALE`/`UNKNOWN_ID` for dog-labelled ids; `PRODUCT_PRICE_ARGS` rejects caller price marks. Source-verified.
-- Cap enforcement: `HERD_CAPACITY_CAPS.guardian_dog = WORKING_DOG_CAP = 4`, `WORKING_DOG_LIMIT_EXCEEDED` on overrun; alias `dog` → `guardian_dog` in `SPECIES_ID_ALIASES`. Source-verified.
-- `guardianWalkReduction`: 0.55 ceiling, 30-day freshness, 40% health floor reaching full effect at +30 points, head factor, and fail-closed on any bad `yardSiting` flag. Source-verified.
-- `assignGuardian` validates species, live head, health ≥70, positive walk and `MAX_GUARDIAN_HERDS = 4`, with id de-duplication; `assignedGuardianReduction` combines contributions multiplicatively. Source-verified.
-- `withoutGuardianWalkStamp` is called from both `src/farmbench/engine/livestock-tick.ts` (mortality) and `src/farmbench/engine/predation.ts` (kill), so death clears deterrence immediately. Source-verified.
-- `PREDATOR_CONTROLS` prices electric fence/night penning/lighting/permit-gated trap and deliberately excludes `guardian_dog`; control efficacy decays to a 0.3 floor over 730 days. Source-verified.
-- `predationRisk` caps nightly probability at 0.2; `MAX_PREDATION_EVENTS = 24`; `DISPOSAL_METHODS` scale predation and disease exposure by render/compost/bury. Source-verified.
-- Owner wellbeing constants and paths: `advanceOwnerWellbeing`, `slipRate ≤ 0.25`, `workOrderSlipRate`, `ownerInjuryProbability ≤ 0.5`, `OWNER_SICK_PAY_CENTS_PER_DAY = 15000`, `OWNER_DISABILITY_WAITING_PERIOD_DAYS = 7`, `isOwnerUnavailable`. Source-verified.
-- Observation is live: `speciesChoreAlerts`, `predationAlerts`, `predationRiskView`, `herdWelfare`, `careStatus`, `get_owner_status` via `buildObservationTail`/`buildObservation`. Source-verified.
-- Settlement is single-path: `postLedgerEntry`, `assertLedgerBalanced`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `assertNavBreakdownReconciles`. Source-verified.
-- Year rollover via `advancePhase` clears no dog herd, walk stamp, assignment, predation event or ledger in the audited chain. Source-verified.
+- `guardian_dog` catalog identity: units 0-4 working dogs, housing `yard`, feed `cattle-grain`, empty `products`; no saleable output by design (committed artifact).
+- Cap enforcement: `src/farmbench/engine/livestock-constants.ts#WORKING_DOG_CAP` (4) with `WORKING_DOG_LIMIT_EXCEEDED`; alias `dog` to `guardian_dog` in species chores.
+- `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction`: 0.55 ceiling, 30-day freshness, 40% health floor ramping over +30 points, head factor, fail-closed yard.
+- `src/farmbench/engine/predation.ts#assignGuardian`: species, live-head, health 70, positive-walk, `MAX_GUARDIAN_HERDS` (4), de-duplication; `src/farmbench/engine/predation.ts#assignedGuardianReduction` combines multiplicatively.
+- `src/farmbench/engine/species-husbandry.ts#withoutGuardianWalkStamp` called from both `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` and `src/farmbench/engine/predation.ts#advancePredationNight`.
+- `src/farmbench/engine/predation.ts#PREDATOR_CONTROLS` priced menu excluding `guardian_dog`; efficacy decays to a 0.3 floor over 730 days; `src/farmbench/engine/predation.ts#predationRisk` caps at 0.2.
+- Owner seams: `src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing`, `#slipRate`, `#workOrderSlipRate`, `#ownerInjuryProbability`, `#isOwnerUnavailable`, sick-pay and disability constants.
+- Observation live: `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts`, `src/farmbench/engine/predation.ts#predationAlerts`, `#predationRiskView`, `src/farmbench/engine/livestock-welfare.ts#herdWelfare`, `src/farmbench/engine/care.ts#careStatus`.
+- Settlement single-path: `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
+- Year rollover clears no dog herd, walk stamp, assignment, predation event, or ledger in the audited chain.

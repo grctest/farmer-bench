@@ -1,140 +1,140 @@
 # Findings and fixes — loaders and attachments
 
-Severity order: Critical, High, Medium, Low. Every finding cites an exact file/symbol,
-caller chain, persisted before/after, ledger/NAV effect, evidence class, fix, and a
-paired positive/negative regression.
+Severity order: Critical, High, Medium, Low. Prior audit IDs (F-L1…F-L6) re-checked
+against current source; each finding cites exact file/symbol, caller chain, persisted
+before/after, ledger/NAV effect, evidence class, fix and paired regressions.
 
 ## Critical
 
-None established in the traced seams. No state corruption, harness crash, mint, or
-core-loop blocker was found in source for the loader/attachment paths.
+None established. No state corruption, harness crash, mint or core-loop blocker found.
 
 ## High
 
-### F-L1 — Intra-group wrong-attachment use is not refused and carries no consequence
+### F-L1 (still open, narrowed) — Intra-group wrong-attachment gate unwired
 
 - Severity: High.
-- Finding: `skid_loader_bucket`, `skid_loader_blade` and `skid_loader_forks` all carry
-  the single capability `construct` (`src/farmbench/catalog/data/equipment.json`,
-  committed-artifact). `src/farmbench/engine/machinery.ts#checkMachineConfigure`
-  refuses only when the implement cannot perform the operation — so forks-for-grading
-  or blade-for-lifting passes the gate at normal wear. There is no verified
-  attachment-suitability matrix or misuse multiplier downstream.
-- Caller chain: `configure_machine` ->
-  `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` ->
-  `#checkMachineConfigure` (passes) -> `createOperationWorkOrder` -> `advanceWorkOrder`
-  -> `applyMachineWear` (normal rate).
-- Persisted before/after: before — correct-attachment counterfactual; after — identical
-  condition/hours/fuel as correct use; no misuse mark persisted. Ledger/NAV effect:
-  none extra; misuse is free.
-- Evidence class: source-verified (absence established by reading the gate and finding
-  no downstream misuse reader).
-- Fix: add a per-attachment suitability table for `construct` sub-tasks (grade/dig/
-  lift/carry) in the catalog or `application-constraints.ts`, enforce it in
-  `#checkMachineConfigure` with a distinct `WRONG_ATTACHMENT` code, and persist a
-  `misuseHours` counter feeding `machineryNeglectUpliftPct`-style uplift plus a
-  misuse alert with enabling tool `configure_machine`.
-- Positive regression: bind forks to a grading construct order -> refusal (or priced
-  uplift + alert), and timely correct reconfiguration avoids the uplift.
-- Negative regression: bind forks to grading and run 30 days -> extra wear/liability
-  persists, is observable, quotes lower, and survives rollover.
+- Finding: catalog now carries per-attachment `ratedLoadT` / `suitableConstructTasks`
+  (`src/farmbench/catalog/data/equipment.json`, committed-artifact) and a suitability
+  table plus `src/farmbench/engine/application-constraints.ts#constructAttachmentGate`
+  (`WRONG_ATTACHMENT`, misuse-override uplift) exist, but no configure/work-order
+  caller invokes the gate. `#checkMachineConfigure` still refuses only genuinely
+  incapable bindings, so forks-for-grading passes at base wear.
+- Caller chain: `configureMachineToolEntry` → `#checkMachineConfigure` (passes) →
+  `advanceWorkOrder` → `#applyMachineWear` (base rate). Gate has zero callers.
+- Before/after: wrong-attachment hours persist identically to correct use. Ledger/NAV:
+  misuse is free.
+- Evidence class: source-verified (data + helper verified; absence of caller verified).
+- Fix: call `#constructAttachmentGate` in the configure/work-order validation path with
+  the work-order sub-task, persist `misuseHours` on override, feed
+  `#machineryNeglectUpliftPct`, emit a misuse alert naming `configure_machine`.
+- Positive regression: correct attachment → silent pass, base wear.
+- Negative regression: forks-for-grading booking → `WRONG_ATTACHMENT` refusal, or
+  override → +25% hours persisted, alerted, quoted lower, surviving rollover.
 
-### F-L2 — No overload-magnitude consequence
+### F-L2 (still open, narrowed) — Overload consequence unwired
 
 - Severity: High.
-- Finding: no verified symbol converts bucket overload or ignored load rating into
-  extra wear, tip/structural hazard, or liability. Wear accrues at the normal rate via
-  `src/farmbench/engine/machinery.ts#applyMachineWear`; no overload reader was found.
-- Caller chain: (none — the seam is absent).
-- Persisted before/after: overloaded vs rated loads persist identically. Ledger/NAV:
-  overload is free.
-- Evidence class: source-verified (absence).
-- Fix: persist `ratedLoadT` per attachment in the catalog, capture `actualLoadT` on the
-  work order, enforce an overload uplift in `#applyMachineWear` plus a tip-hazard roll
-  feeding `recordViolation`/availability, with an overload alert.
-- Positive regression: rated loads run at base wear with no alert.
-- Negative regression: 2x overload shifts -> uplifted wear, hazard event, violation
-  liability, discounted resale, all persisting across rollover.
+- Finding: `src/farmbench/engine/application-constraints.ts#loaderOverloadWearUpliftPct`
+  (bounded 0..1) and `#loaderTipHazardPct` exist as pure helpers with no callers; no
+  work-order field verified to carry `actualLoadT`. Overloaded lifts wear at base rate.
+- Caller chain: absent.
+- Before/after: overloaded vs rated loads persist identically. Ledger/NAV: overload free.
+- Evidence class: source-verified absence.
+- Fix: capture `actualLoadT` on the work order, refuse past `LOADER_OVERLOAD_CODE` or
+  apply the uplift in `#applyMachineWear`, roll tip hazard into
+  `#recordViolation`/availability with an overload alert.
+- Positive regression: rated loads run at base wear, no alert.
+- Negative regression: 2x overload → uplifted wear, hazard event, liability,
+  discounted resale, all persisting across rollover.
 
 ## Medium
 
-### F-L3 — No loader fuel/hydraulic fire consequence path
+### F-L5 (still open) — No hydraulic-fluid contamination path to water/crops
 
 - Severity: Medium.
-- Finding: no caller was found converting a loader fuel/hydraulic fault or fire event
-  into asset/structure/crop/worker/liability mutations. The only `fire` token in the
-  traced infra seam is a kind label, not a live consequence writer.
-- Evidence class: source-verified (absence).
-- Fix: add a fire-event writer (`applyMachineFireExposure`) reaching machine
-  condition, adjacent asset/structure condition, crop loss and worker/violation state,
-  with observation, paid cleanup/repair, and valuation coupling; or document the
-  exclusion as a design boundary.
-- Positive regression: protected parking/service -> no fire exposure.
-- Negative regression: forced fire event -> condition loss, spread, liability and
-  discounted value persist and settle once.
+- Finding: spill settlement now reaches the field (`spreadFieldId`) but no writer
+  carries hydraulic fluid into ditch water or crop quality with persistence and refusal.
+- Evidence class: source-verified absence.
+- Fix: contamination flag on field/water state set by spill/breakdown writers, consumed
+  by crop-quality and sale/refusal gates, cleared only by paid remediation.
+- Positive regression: clean operation → no flag, full grade.
+- Negative regression: burst hose → flag persists, grades/refusals bite, remediation
+  clears at cost.
 
-### F-L4 — No fuel/hydraulic spill creation, containment or cost path
+### F-L6 (still open, narrowed) — Loader safety gate unwired
 
 - Severity: Medium.
-- Finding: no spill-state creator, containment action, cleanup cost, soil/water spread
-  writer, or reporting hook was found for loader fuel/hydraulics in the traced seams.
-- Evidence class: source-verified (absence).
-- Fix: add spill state + `contain_spill`/`clean_spill` actions with cost, spread via
-  existing flood/soil writers, and a reporting hook; wire to observation and refusal.
-- Positive regression: intact hydraulics -> no spill state or cost.
-- Negative regression: burst hose during construct -> spill state, cleanup charge,
-  soil/crop spread and settlement, all once-only.
+- Finding: `src/farmbench/engine/labor.ts#loaderOperatorSafetyGate` (training /
+  condition / overload → availability + `injuryRiskPct`) exists with no verified
+  caller; exposure still flows only through generic `#fatigueGainForHours` /
+  `#recordViolation`.
+- Evidence class: source-verified (helper verified, caller absent).
+- Fix: call the gate at loader dispatch; persist injury/unavailability on failure with
+  an alert naming training/repair recovery.
+- Positive regression: qualified rested operator + rated load → available, base risk.
+- Negative regression: untrained/fatigued + overload → incident, unavailability,
+  liability, discounted capacity, all persisting.
 
-### F-L5 — No hydraulic-fluid contamination path to water/crops
-
-- Severity: Medium.
-- Finding: no writer carries hydraulic fluid into ditch water or crops with persistence
-  and refusal. Soil/water spread exists for flood (`#applyFloodAssetExposure`) but no
-  contamination reader was found.
-- Evidence class: source-verified (absence).
-- Fix: add a contamination flag on field/water state set by spill/breakdown writers,
-  consumed by crop-quality and sale/refusal gates, cleared only by paid remediation.
-- Positive regression: clean operation -> no flag, full grade.
-- Negative regression: contamination event -> flag persists, grades/refusals bite,
-  remediation clears at cost.
-
-### F-L6 — Loader-specific safety incidents have no dedicated writer
+### F-L7 (new) — Fire-cleanup settlement helper-only
 
 - Severity: Medium.
-- Finding: rollover, overload-tip, utility-strike and qualification/fatigue/PPE
-  exposure for loader work flow only through generic
-  `src/farmbench/engine/labor.ts#fatigueGainForHours` and
-  `src/farmbench/engine/compliance.ts#recordViolation`. No loader-specific incident
-  writer gating availability was found.
+- Finding: ignition and damage are live (`rollMachineFireIgnition` →
+  `src/farmbench/engine/machinery.ts#applyMachineFireDamage` via Night and
+  `src/farmbench/engine/events.ts`), but
+  `src/farmbench/engine/emergency-response.ts#settleMachineFireCleanup` has no caller,
+  so paid cleanup settlement is unwired.
 - Evidence class: source-verified.
-- Fix: add a loader safety-incident writer (qualification check + tip/rollover hazard
-  on overload/slope) setting injury/unavailability and liability, with alerts naming
-  training/repair recovery.
-- Positive regression: qualified rested operator + rated load -> no incident.
-- Negative regression: unqualified/fatigued + overload -> incident, unavailability,
-  liability and discounted capacity persist.
+- Fix: call the cleanup settler from the Night/emergency path with a per-fire
+  `onceKey`, posting cost once and marking history.
+- Positive regression: protected parking/service → no fire, no charge.
+- Negative regression: fire event → damage + one cleanup charge + history, settled once.
+
+### F-L8 (new) — Custom-hire replacement quote helper-only
+
+- Severity: Low (filed here for severity order; rank Low).
+- Finding: `src/farmbench/engine/shop.ts#quoteCustomHireReplacement` and
+  `src/farmbench/engine/scheduler/work-orders.ts#customHireWindowAvailable` have no
+  verified callers, so the repair-vs-replace alternative is advisory.
+- Evidence class: source-verified absence of caller.
+- Fix: surface the quote in the repair decision tool with window availability, or
+  document as intentional.
+- Positive regression: serviced fleet → quote unused.
+- Negative regression: grounded loader mid-season → quote names window and cost.
 
 ## Low
 
-None. Schema/helper drift in the traced loader seams was not material enough to rank.
+None beyond F-L8. No material schema/helper drift in the traced loader seams.
+
+## Resolved since prior audit
+
+- Prior F-L3 (no fire path) → RESOLVED: Night ignition roll plus catalog fire-event
+  path both converge on `src/farmbench/engine/machinery.ts#applyMachineFireDamage`
+  (`src/farmbench/engine/machinery-system.ts#createMachinerySystem`,
+  `src/farmbench/engine/events.ts`), with condition/downtime/NAV coupling and
+  per-event stamps.
+- Prior F-L4 (no spill path) → RESOLVED: `src/farmbench/engine/machinery.ts#recordMachineSpill` /
+  `#containMachineSpill` / `#cleanMachineSpill` plus Night
+  `settleMachineSpills` in `src/farmbench/engine/machinery-system.ts#createMachinerySystem`
+  (per-spill `onceKey`, `spreadFieldId`, operator exposure, paid cleanup, idempotent
+  clean). Narrowed remainder (fluid→water/crop contamination) continues as F-L5.
+- Prior F-L1/F-L2/F-L6 → NOT resolved, narrowed to wiring gaps (data + pure helpers
+  added since prior audit; live callers still missing).
+- Prior F-L5 → continues as F-L5 (unchanged).
 
 ## Verified as current (not findings)
 
-- V-L1: `construct` capability on all four ids; loader fuel 5 L/h with 70 L tank and
-  null attachment tanks (shared fuel path) — catalog rows + `#machineFuelBurnL` /
-  `#fuelBurnAgainstReserve`.
-- V-L2: `IMPLEMENT_INCOMPATIBLE` refusal for genuinely incapable/underpowered binding
-  — `#checkMachineConfigure` via `#configureMachineToolEntry`.
-- V-L3: durable construct effects with `lastConstructWorkOrderId`/
-  `lastConstructMachineId` idempotency — `#applyStructureConstruction` /
-  `#applyInfrastructureConstruction`.
-- V-L4: wear/fuel/cold/breakdown/grounding/maintenance/lay-up loop —
-  `#createMachinerySystem` family.
-- V-L5: storm/flood writers reaching machines and assets —
-  `#applyStructureWeatherDamage` / `#applyMachineStormDamage` /
-  `#applyFloodAssetExposure`.
-- V-L6: quoted, parts-delayed, downtime-charged repair + shop jobs + condition-based
-  resale/auction — `#repairMachine` family, `#resaleValueAtCondition`,
-  `#auctionSettlement`.
-- V-L7: single-posting settlement under replay with invariant checks —
-  `#postLedgerEntry`, `#computeNav`, `#assertStateInvariants`.
+- V-L1: `construct` on all four ids; loader fuel 5 L/h, 70 L tank, null attachment
+  tanks (shared fuel path) — catalog rows + `#machineFuelBurnL` / `#fuelBurnAgainstReserve`.
+- V-L2: `IMPLEMENT_INCOMPATIBLE` refusal for incapable/underpowered binding —
+  `#checkMachineConfigure` via `#configureMachineToolEntry`.
+- V-L3: durable construct effects with `lastConstructWorkOrderId` /
+  `lastConstructMachineId` — `#applyStructureConstruction` / `#applyInfrastructureConstruction`.
+- V-L4: wear/fuel/cold/breakdown/grounding/maintenance/lay-up loop — `#createMachinerySystem` family.
+- V-L5: storm/flood writers reaching machines and assets — `#applyStructureWeatherDamage` /
+  `#applyMachineStormDamage` / `#applyFloodAssetExposure`.
+- V-L6: quoted, parts-delayed, downtime-charged repair + shop jobs + condition resale/auction —
+  `#repairMachine` family, `#resaleValueAtCondition`, `#auctionSettlement`.
+- V-L7: single-posting settlement under replay with invariants — `#postLedgerEntry`,
+  `#computeNav`, `#assertStateInvariants`.
+- V-L8 (new): catalog `ratedLoadT` / `suitableConstructTasks` + `ATTACHMENT_CONSTRUCT_SUITABILITY`
+  data layer present as committed-artifact (behavior pending wiring).

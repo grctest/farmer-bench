@@ -1,37 +1,49 @@
-# Verification — layer hens and eggs
+# Verification — layer hens and eggs (source-only)
 
-## Execution limits
+No runtime probe was authorized for this audit. No tests, lint, typecheck, `lat check`, full check chains, or live providers were executed. No public-dispatcher calls were made and no state hashes were recorded. Every material claim is source-verified (grep/read of a live caller) or explicitly labelled committed-artifact/historical.
 
-No runtime probe was run. No dispatcher call was authorized. No tests, lint, typecheck, `lat check`, full check chain or live provider was executed. Nothing was written outside `prompt_results/consequences/animals/04-layer-hens-and-eggs/`. All results are **source-verified** or **committed-artifact**; no claim is labelled `runtime-probed`.
+Run identity: seeds `1`, `2`, `3`; ruleset `standard`; observability `full`; livestock detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon 365 days (730 days for carry-over rows). Runtime NOT re-probed: no tests, lint, typecheck, `lat check`, full checks, or providers executed. Evidence is source-verified by grep/read only.
 
-## Source-derived checks performed
+Evidence classes: **source-verified** (symbol found with a live caller via grep/read); **committed-artifact** (checked-in prior report or lat text, not live proof); **historical** (prior-wave claim, superseded unless re-verified); no **runtime-probed** claims in this audit.
 
-- Read `prompts/consequences/animals/04-layer-hens-and-eggs.md` and `prompts/consequences/README.md` for the ten-gate contract, matrix columns and anti-disappearance/anti-laundering rules.
-- Read `lat.md/livestock.md`, `lat.md/livestock-systems.md`, root `README.md` and `CHANGELOG.md`; checked `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `navigation.md` as the implementation map. `plans/` and `deferred/` were not used as current truth.
-- Verified every cited `src/...#symbol` by grep/read before use. Confirmed that `LIVESTOCK` and `STRUCTURES` are module-level `const`s in `src/farmbench/engine/scenario.ts`, and that `assess_copper_risk` is a registered tool name in `src/farmbench/tools/registry/w3-read-tools.ts` rather than an exported helper.
-- Traced the public chain `TOOL_REGISTRY` → `exportToolSchemas`/`providerVisibleTools` → `availableToolsForState` → tool handler → engine mutation → Night caller → observation → recovery → sale gate → `postLedgerEntry`/`computeNav`/`forcedLiquidationNav`.
-- Confirmed Night call sites: `createLaborSystem` in `src/farmbench/engine/labor-system.ts` calls `advanceHatcheryNight`, `advanceLayerProgramNight`, `advancePredationNight` and `advanceSpeciesChoresNight`; `disposalCompoundingNight` in `src/farmbench/engine/finance/lifecycle-night.ts` calls `advanceDisposalCompounding`; `advanceHerdForTick` calls `advanceHerdDisease` and settles mortality through `settleMortality`.
-- Confirmed observation wiring: `src/farmbench/engine/observe.ts#buildObservation` merges `domainObservationAlerts`, `src/farmbench/engine/observe-views.ts#buildObservationTail` and `src/farmbench/engine/observe.ts#observationPoultryNextActions`; `speciesChoreAlerts`, `poultryAlerts` and `poultryNextActions` all carry herd/batch ids and enabling tools.
-- Confirmed catalog truth: `layer` is `60 starter, cap 1,500`, feed `0.11 kg`, water `0.25 L`, `0.85` product units, products `eggs`/`spent-hens`/`manure`; prices are `eggs 320c/dozen`, `spent-hens 150c/head`; facility `facility_layer_cagefree_barn`.
-- Confirmed the absence of any egg cold-chain, storage-age or time-based grade-decay symbol, and the absence of a layer coop fire/spill state path, by searching engine and tool sources.
+## Source checks performed
 
-## Year-boundary and replay assertions (source-based only)
+- Read the current prompt file and `prompts/consequences/README.md` for the shared contract and gate definitions.
+- Read non-test `lat.md/*.md` design readings (livestock, livestock-systems, plus agent-readiness, remediation-state, tool-catalog, tool-plumbing, tools, navigation) and root `README.md`/`CHANGELOG.md` as the implementation map.
+- Verified every cited `src/...#symbol` with grep/read before citing; absent or caller-less symbols were recorded as gap findings, never as passing consequences.
+- Traced handler → engine mutation → scheduler/Night caller → observation → recovery → buyer/disposal gate → ledger/scoring/invariants for each gate, checking success and rejection paths, duplicate registration, schema parity, caller-controlled values, units, id uniqueness, and lot splitting/merging.
 
-- `src/farmbench/engine/species-husbandry.ts#choreOrdinal` encodes `yearIndex * 365 + day`; all chore stamps and interval checks use this absolute ordinal, so a day-365 rollover cannot make a litter or brooder deadline vanish.
-- `src/farmbench/engine/poultry.ts#layerAgeFactor`, `#advanceLayerProgramNight` and `#advanceHatcheryNight` compute age from `placementYearIndex`/`Day` and `setYearIndex`/`Day`; molt stamps are cleared only after `MOLT_RECOVERY_DAYS = 45` absolute days.
-- `HerdState.disease`, `quarantineUntilDay`, `treatments`, `movements` and `SpeciesDetailState` have no year-index reset branch in `advanceHerdForTick`, `advanceSpeciesChoresNight` or `createLaborSystem`.
-- `src/farmbench/engine/ledger.ts#postLedgerEntry` enforces `onceKey` dedupe and closed-period rejection; `src/farmbench/engine/livestock-sale-gate.ts#postEvasionFine` marks `livestockEvasionFines[movementId]` so an unreported-move fine posts once across replay.
-- The "new lay year cannot launder a refused lot" assertion is **vacuously true**, not demonstrated: no time-based egg grade field exists (finding L-2). The `eggShellQualityMultiplier` fallback-to-1 behavior (finding L-3) is the only cross-cycle grade escape found.
+## Symbols verified with live callers
 
-## Seed and ruleset identity
+- `src/farmbench/engine/scenario.ts#LIVESTOCK, #buildStartingState; src/farmbench/engine/state/herd-state.ts#HerdState, #PoultryBatchState`
+- `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES, #registerSpeciesDetail, #performSpeciesChore, #advanceSpeciesChoresNight, #speciesChoreAlerts`
+- `src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares, #hungerTierForShare, #thirstTierForShare, #conditionDrift; src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS, #evaluateRation, #sizeWater`
+- `src/farmbench/engine/poultry.ts#registerPoultryCycle, #advanceLayerProgramNight, #layerProductionFactor, #layerLayMultiplier, #startForcedMolt, #MOLT_COST_CENTS, #LAY_LIGHT_HOURS_MIN`
+- `src/farmbench/engine/species-husbandry.ts#performSpeciesChore, #eggChoreGrade (private settler)`
+- `src/farmbench/engine/species-husbandry.ts#EGG_SAFE_STORAGE_TEMP_C + cold-chain sweep in #advanceSpeciesChoresNight`
+- `src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS; src/farmbench/engine/housing.ts#eggPremiumMultiplierFor, #checkHousingCapacity, #HOUSING_FULL`
+- `src/farmbench/engine/livestock-disease.ts#HERD_PATHOGENS, #POULTRY_HPAI_ANNUAL_RISK, #POULTRY_HPAI_SPECIES, #advanceHerdDisease, #vaccinateHerd, #herdQuarantined`
+- `src/farmbench/engine/livestock-reportable.ts#REPORTABLE_STANDSTILL_DAYS, #insideControlZone, #orderStandstill, #depopulationPlan, #DEPOPULATION_INDEMNITY_RATE`
+- `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate, #movementEvasionFromHerd, #IGNORED_MOVEMENT_CLEAR_FLAGS`
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts#eggShellQualityMultiplier, #eggLotShellMultiplier, #eggHousingPremiumMultiplier, #sellLivestockProduct`
+- `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts; src/farmbench/tools/registry/poultry.ts#poultryToolEntries; src/farmbench/engine/livestock-value.ts#removeHeadAndValue`
+- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate, #LIVESTOCK_SALE_GATE_CODES; src/farmbench/engine/food-safety.ts#lotConsumptionBlock, #UNSOUND_LOT_GRADES`
+- `src/farmbench/engine/observe-alerts.ts#domainObservationAlerts; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/poultry.ts#poultryAlerts, #poultryNextActions`
+- `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav, #forcedLiquidationNav, #scoreFarmRun`
+- `src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays`
 
-- Seeds `1`, `2`, `3` recorded; none replayed. Ruleset `standard`; observability `full`; livestock detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon 365 days, with 730 days noted for lay-cycle and year-boundary claims.
-- `realism_v1` is referenced only to identify the natural HPAI draw gate behind `poultryHpaiDrawEnabled`; no `realism_v1` run was performed.
-- Housing cap 1,500 and sentinel cap 250 bound per-bird claims; all numeric examples use the 60-head opening flock `H-001`.
+## Year-boundary and replay assertions (source-derived, not probed)
 
-## Remains unverified
+- At day 365/year rollover no silent reset of health, condition, weight, disease severity, quarantine, withdrawal stamps, treatment records, lot provenance, or removal/cull history was found; neonatal-only resets (e.g. colostrum counters) touch only their documented seam.
+- Once-only ledger posting (`onceKey`, closed-period rejection) and integer head/quantity removal make duplicate Night calls, re-collection, re-delivery, and replay unable to double-charge, double-heal, double-remove, or double-post.
+- Caller-supplied labels, grades, temperatures, and clear flags are ignored or downgrade-only at every outlet checked; weaker outlets (donation, processing, salvage, forced sale) consume the same persisted gate.
 
-- Whether any dispatched run on seeds 1–3 reaches profitability, collects eggs on schedule, or preserves shell quality through a full lay cycle.
-- Whether the chore-collection NAV inflation in L-1 is realized in a scored run: no dispatcher probe was run, and the traceability block may prevent cash settlement even though lot `valueCents` feeds inventory valuation.
-- Whether a real HPAI control zone resolves distance for a specific premises layout; `persistedZoneDistanceMiles` returns `undefined` unless a premises/movement row links the herds.
-- Runtime behavior of duplicate collection, duplicate depopulation and duplicate sale hooks; only the source-level `onceKey`, day-stamp and head-removal guards were checked.
+## Seed, ruleset, and horizon identity
+
+- Seeds 1/2/3, `standard` ruleset, `full` observability, `herd` livestock detail, `baseline` perturbation, `standard` difficulty, `pragmatist` stance, 365-day horizon (730 days for carry-over rows). `realism_v1` noted only where its extra seams matter.
+
+## Unverified items (explicitly not claimed)
+
+- Any quantitative timing, payout, hash, or alert-latency value that would require executing the dispatcher, Night tick, or a full check chain.
+- Provider, market-price, and weather-draw behaviour beyond calibrated constants read in source.
+- Fire/spill dynamics for this enterprise: no live seam exists, so nothing about them is verified — they are findings, not results.

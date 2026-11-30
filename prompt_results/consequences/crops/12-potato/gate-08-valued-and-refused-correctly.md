@@ -1,20 +1,19 @@
-# Gate 08 — Valued and refused correctly (potato)
+# Gate 8 — Valued and refused correctly (potato)
 
-Gate statement: every contract/specialty outlet consumes the same grade, blight and storability truth with no caller-label upgrade.
+Every contract/specialty outlet consumes the same grade, blight and storability truth; no caller label upgrades a sample lot.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Sale schema carries lot id | `src/farmbench/tools/registry.ts#exportToolSchemas` |
-| Registration/availability predicate | Contract-gated crops require contract mode | `src/farmbench/engine/timing-curves.ts#contractSettlementMode`, `#CONTRACT_GATED_CROPS` |
-| Handler | Sale resolves persisted lot | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Cure/storability and blight quality set persisted grade | `src/farmbench/engine/crop-quality.ts#potatoCureOutcome`, `#potatoBlightQuality`, `#potatoFieldCureForecast` |
-| Scheduler/Night caller | Stored-quality advance already downgraded lot | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Persisted state | Grade, blight, storability persist | Lot state |
-| Observation/alert | Pre-sale risk warns | Pre-sale risk view |
-| Recovery action | Fallback at 0.8 factor, never premium | `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` |
-| Buyer/disposal gate | Discounts → settlement at processor, food-hub, CSA | `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS`, `#settledLotPriceCents`, `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` |
-| Ledger/NAV settlement | Ticket posts once | Settlement ticket path |
-| Gap | US No.1/No.2/sample bruise/blight refusal matrix not potato-explicit across all outlets | MISSING — potato No.1/No.2/sample refusal matrix |
+| Produce grade | Grade from persisted lot | src/farmbench/engine/postharvest.ts#postharvestProduceGrade (source-verified) |
+| Grade discounts | Canonical discount table | src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS (source-verified) |
+| Settled price | Single price function | src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents (source-verified) |
+| Settlement ticket | Ticket from settled price | src/farmbench/engine/elevator.ts#buildSettlementTicket (source-verified) |
+| Contract gate | Gated-crops enumeration | src/farmbench/engine/timing-curves.ts#CONTRACT_GATED_CROPS (source-verified) |
+| Fallback | Unsigned lots at 0.8 | src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR (source-verified) |
+| Mode helper | Contract vs fallback mode | src/farmbench/engine/timing-curves.ts#contractSettlementMode (source-verified) |
+| Downgrade | Contamination downgrade live | src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade (source-verified) |
+| Cure into price | Cure ladder feeds storability/grade | src/farmbench/engine/crop-quality.ts#potatoCureOutcome (source-verified) |
+| Gap: US grade matrix | No potato-explicit No.1/No.2/sample matrix found | MISSING — US grade refusal matrix (source-verified absence) |
 
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: **Partial pass** — one truth everywhere; potato-explicit grade matrix is a gap.
+Evidence class: **source-verified**.

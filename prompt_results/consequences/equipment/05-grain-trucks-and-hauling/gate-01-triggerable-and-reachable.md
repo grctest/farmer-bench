@@ -1,20 +1,21 @@
-# Gate 01 — triggerable-and-reachable
+# Gate 1 — Triggerable and reachable
 
-Triggerable and reachable — the omission, delay, overload, contamination, weather exposure or failure can actually occur through public tools, work orders, scheduler/Night systems or persisted state.
+Public haul, booking, maintenance and Night paths reach every delay, overload, contamination, road, breakdown, crash/spill and safety case for both grain trucks.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Haul work orders; logistics booking; market-channel booking; maintenance/Night paths | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries`; `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` |
-| Registration/availability predicate | Haul load gate codes + CDL/roadside + compliance verdicts gate dispatch | `src/farmbench/engine/crop-haul.ts#haulLoadGate`; `#HaulLoadGateCode` |
-| Handler | `applyHaulWorkOrder` settles load, distance, handling fee and receipt | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` |
-| Engine mutation | Payload/GVW/axle check, frost-restriction check, distance basis, bushel-to-load conversion | `src/farmbench/engine/elevator.ts#TRUCK_PAYLOAD_SHORT_TONS`; `src/farmbench/engine/calibrated-livestock.ts#axleLimitLb`; `#springFrostRestrictionsActive`; `src/farmbench/engine/crop-haul.ts#recordedHaulDistanceKmBasis` |
-| Scheduler/Night caller | Scheduler haul/transport_machine dispatch + operator qualification + capacity slots | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`; `#operatorQualifiedForOperation`; `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` |
-| Persisted state | Truck ids (machineId + equipmentId), condition/fuel/service, source lot, destination booking, received `L-<order.id>-ELEV` lot | truck + order + `L-<order.id>-ELEV` receipt state |
-| Observation/alert | Load-gate refusals, fuel/service/calibration, breakdown, delivery, lot-quality, road/entrance observations | haul/delivery/road observations with `enablingTool` |
-| Recovery action | Split load, thaw wait, repair/refuel/clean, rebook, second truck, custom haul, dry/dispose | `src/farmbench/engine/machinery.ts#repairMachine`; `src/farmbench/engine/shop.ts#openRepairJob` |
-| Buyer/disposal gate | Elevator receipt + grain sale gates + truck `machineSaleQuoteCents`/auction/collateral | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` |
-| Ledger/NAV settlement | Lot transfer, handling fees, cash/receivables/liabilities post once; NAV recomputed | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav` |
+| Public action/schema | haul/booking/maintenance tools registered; schemas validated | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` / haul order state |
+| Availability predicate | Serviceable truck + CDL/qualification gate before bind | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` / truck slot state |
+| Handler | Work-order handler routes haul/transport/binding | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` / order state |
+| Engine mutation | Load gate, distance basis, settlement effects | `src/farmbench/engine/crop-haul.ts#haulLoadGate` + `#recordedHaulDistanceKmBasis` / persisted order+lot |
+| Scheduler/Night caller | Capacity + fleet Night pass charge road km, fuel, wear, fire/spill | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` + `#roadHaulBurnL` / fleet state |
+| Persisted state | Truck condition/fuel, order, `L-<order.id>-ELEV` lot, elevator receipt | `src/farmbench/engine/elevator.ts#truckLoadsForBushels` / inventory lots |
+| Observation/alert | Payload/axle/CDL, breakdown, delivery, lot-quality notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Split load, repair, refuel, clean, rebook, second truck/hire | `src/farmbench/engine/machinery.ts#repairMachine` + `src/farmbench/engine/shop.ts#openRepairJob` / shop state |
+| Buyer/disposal gate | Elevator receipt + grade/quality gate; resale/collateral quote | `src/farmbench/engine/elevator.ts#assertLotSaleable` + `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` / sale state |
+| Ledger/NAV settlement | Fee, fuel, labor, receivables, NAV post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

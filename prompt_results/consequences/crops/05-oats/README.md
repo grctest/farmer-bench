@@ -1,49 +1,47 @@
-# Consequence audit — oats (`oats`): source-only analysis
+# Consequence audit — oats (`oats`)
 
-## Overall verdict
+Source-only consequence analysis of neglected, delayed, mistimed, unharvested, or mis-stored oats. Fresh analysis against current source; prior reports treated as historical leads only.
 
-**Partially functional.** The `oats` consequence chain is wired from public plant/spray/harvest/store orders through 32 lb/bu bushel-accounted stand mutation, nightly degradation, observation, paid recovery, a shared sale-grade gate, and ledger/NAV settlement. The wiring is **source-verified**; dispatcher success is **not runtime-probed**. Genuine source gaps keep the verdict below fully functional: the published lodging alias `src/farmbench/engine/timing-curves.ts#lodgingLossFactor` has no live settlement caller (the live path is `src/farmbench/engine/yield.ts#lodgingStressFactor`), and the legacy helper `src/farmbench/engine/yield.ts#waterStressFactor` is advisory-only (the live path is `src/farmbench/engine/yield.ts#etDeficitYieldFactor` over `src/farmbench/engine/yield.ts#WATER_STRESS_KY`). Economic viability is not established: fixed-cost/yield calibration is externally sourced.
+## Overall verdict: Partially functional
 
-## Technical-support result (separate from economics)
+Core neglect chains (early frost at boot, drought at boot, wet harvest, damp-bin mould, never harvesting) mutate persisted state, spread through real callers, survive boundaries, and settle through one grade/price truth. Two advisory-alias guardrails remain open (Low). No Critical or High findings.
 
-Technically supported: triggerability (including the 2.5 bu/ac bushel-debited seed path on plant and replant), immediate state mutation with the 32 lb/bu basis preserved, progressive frost/Ky/shatter/mould decay under clamps, propagation through rotation/seedbank/companion paths, persistence across tick/year, observation with enabling tools, paid bounded recovery with residual damage, one shared grade/mould-safety gate at every outlet, and once-only ledger/NAV posting. Technical support is established by source wiring only, not by a runtime probe.
+## Technical-support result: Functional (core chains live)
 
-## Economic result (separate from technical support)
+Plant/replant debit 2.5 bu/ac on the 32 lb/bu basis via `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`; stand/frost via `src/farmbench/tools/work-order-planning.ts#plantingFrostStandFails` and `src/farmbench/engine/timing-curves.ts#frostKillFactor`; drought via `src/farmbench/engine/yield.ts#etDeficitYieldFactor` over `src/farmbench/engine/yield.ts#WATER_STRESS_KY` (small-grain `boot_anthesis` 1.3) surfaced by `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`; harvest via `src/farmbench/engine/harvest.ts#harvestToInventory` (grain plus at-most-one straw lot; nurse-crop termination mints no grain); storage via `src/farmbench/engine/drying.ts#binEntryAllowed`, `#mycotoxinRiskIndex`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`, `#binSpoilageLossBu`, `#binMixingSpoilageShare`; settlement via `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` into `src/farmbench/engine/elevator.ts#buildSettlementTicket`; durability via `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
 
-Not verifiable from source alone. `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` and `src/farmbench/engine/elevator.ts#buildSettlementTicket` derive payable price from catalog (90 bu/ac ceiling, 400¢/bu spot reference, oats grain-handling profile — not a 56/60 lb/bu default) and persisted lot truth, so low-test-weight, wet and mouldy lots cannot mint cash; but whether a neglected or recovered oats chain is profitable depends on externally sourced fixed-cost/yield calibration. All magnitudes carry `confidence: low` provenance and are reported as estimates.
+## Economic result: Partially functional (not verifiable as profitable)
+
+The 90 bu/ac ceiling at 400¢/bu, 2.5 bu/ac seed cost, and drying/spoilage docks all post exactly once, but catalog provenance is `confidence: low` throughout and no committed profitable-reference artifact exists. A source-only audit cannot convert a technically complete chain into a profitability claim. Evidence class: committed-artifact.
 
 ## Run identity
 
-- Prompt: `prompts/consequences/crops/05-oats.md`; result folder `prompt_results/consequences/crops/05-oats/`.
-- Seeds re-checked in source: `1`, `2`, `3`. No runtime probe executed for any seed.
-- Ruleset: `standard` (legacy whole-field path). `realism_v1` considered only for cool-site and wet-harvest seams and noted as advisory.
-- Opening scenario: `src/farmbench/engine/scenario.ts#buildStartingState`, field `F-001` (40 ac), catalog `oats` stand; observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days; 730 days used for year-boundary statements.
-- Catalog truth: `catalog/data/crops/oats.json` — GDD 4.4/29/1100, no vernalization; plant Mar 20–Apr 25 (opt Apr 1–15), harvest Jul 5–25, `year_offset: 0`; 90 bu/ac, 400¢/bu; seed 2.5 bu/ac, 0.85 stand; N reference 60 lb/ac; water peak `boot`; flags `stubble_crop`/`storage_sensitive`/`straw_yielding`. Grain-handling (committed-artifact): test weight 32 lb/bu, drying gate 13%, severe 16%, safe 12–13%, holding 120–168 h.
+Seeds 1, 2, 3; ruleset `standard`; observability `full`; livestock detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon 365 days (730 days for year-boundary claims; `realism_v1` for cool-site and wet-harvest seams). Runtime behavior NOT re-probed: no dispatcher probe executed, no tests/lint/typecheck/`lat check`/full checks/providers run.
 
 ## Evidence classes used
 
-- `source-verified` — a definition and its live caller chain were read in current `src/`.
-- `committed-artifact` — a value pinned in a catalog JSON (e.g. 32 lb/bu basis, 2.5 bu/ac rate, grain-handling bands).
-- `historical` — prior audits / plans used only as leads, never as current status.
-- `runtime-probed` — none in this audit; no dispatcher probe was authorized.
+`source-verified` (read + caller-checked in current source), `committed-artifact` (catalog/JSON thresholds), `historical` (prior audits, used as leads only). No `runtime-probed` claims are made.
 
-## Gate verdicts
+## Gate summary
 
-| Gate | File | Verdict | Evidence class |
-|---|---|---|---|
-| 1 Triggerable and reachable | [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md) | Fully functional | source-verified |
-| 2 Immediate and stateful | [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md) | Fully functional | source-verified |
-| 3 Progressive and bounded | [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md) | Partially functional | source-verified |
-| 4 Propagating | [gate-04-propagating.md](gate-04-propagating.md) | Fully functional | source-verified |
-| 5 Persistent | [gate-05-persistent.md](gate-05-persistent.md) | Fully functional | source-verified |
-| 6 Observable and actionable | [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md) | Fully functional | source-verified |
-| 7 Recoverable at real cost | [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md) | Fully functional | source-verified |
-| 8 Valued and refused correctly | [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md) | Fully functional | source-verified + committed-artifact |
-| 9 Settled and durable | [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md) | Fully functional | source-verified |
-| 10 Repeatable and economical | [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md) | Partially functional | source-verified + committed-artifact |
+| Gate | Verdict | Key symbol |
+|---|---|---|
+| 01 Triggerable and reachable | Pass | `registry-work-order-planting` plant/harvest/store tools |
+| 02 Immediate and stateful | Pass | `harvestToInventory`, `seedPopulationForCrop` |
+| 03 Progressive and bounded | Pass | `etDeficitYieldFactor`, `grainNightShrinkLoss` |
+| 04 Propagating | Pass | `rotationPathogenPressure`, `advancePestPressure` |
+| 05 Persistent | Pass | `advanceWeedSeedbank`, lot moisture/grade |
+| 06 Observable and actionable | Pass | `buildObservation`, frost/drought/mould alerts |
+| 07 Recoverable at real cost | Pass | `estimateDrying`, replant/spray/disposal |
+| 08 Valued and refused correctly | Pass | `settledLotPriceCents`, `buildSettlementTicket` |
+| 09 Settled and durable | Pass | `postLedgerEntry`, `computeNav`, `assertStateInvariants` |
+| 10 Repeatable and economical | Partial | second season terminates; economics externally sourced |
 
-## Supporting documents
+## Coverage caveats
 
-- [causal-chain-matrix.md](causal-chain-matrix.md) — eleven scenario rows with the exact shared-contract columns.
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked gaps with exact symbol fixes and paired regressions.
-- [verification.md](verification.md) — explicit no-runtime-probe statement, symbols verified, replay/year-boundary assertions, and what remains unverified.
+Oats identity: GDD 4.4/29/1100, plant Mar 20–Apr 25 (opt Apr 1–15), harvest Jul 5–25, 90 bu/ac at 400¢/bu, seed 2.5 bu/ac, stand 0.85, N 60 lb/ac, flags `stubble_crop`/`storage_sensitive`/`straw_yielding`, water peak boot. Grain-handling profile verified: test weight 32 lb/bu, safe storage 12–13%. Advisory aliases (`waterStressFactor`, `lodgingLossFactor`) are documented advisory-only in current source and are not live multipliers. Nurse-crop comparison confirms termination mints no phantom grain/straw lot.
+
+## Links
+
+- Gates: `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
+- `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`

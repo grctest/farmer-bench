@@ -1,23 +1,19 @@
-# Gate 5 — Persistent (planters/seeding)
+# Gate 5 — Persistent (planters and seeding)
 
-Wear, hours, calibration, seed debt, compaction, failed stands and crop-year history survive ticks, phases and the crop-year rollover.
+Wear, hours, calibration, seed debt, compaction, failed stands and crop-year history survive their documented boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | No calibration, sale, transfer, donation or rollover tool clears wear, ordinals, debt, compaction or stand failure | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` |
-| Registration/availability predicate | `calibrationOverdue` lapses by ordinal vs interval (planter 365 d); rollover advances ordinals, never resets them | `src/farmbench/engine/calibration.ts#calibrationOverdue`, `#CALIBRATION_INTERVAL_DAYS` |
-| Handler | `applyCalibrationConsequences` applies the overdue debit to active work each tick from persisted ordinals | `src/farmbench/engine/machinery-system.ts` (`applyCalibrationConsequences`) |
-| Engine mutation | Wet-planting compaction and crusting losses write season-persistent field state; failed stands stay failed until replanted | `src/farmbench/engine/soil-grading.ts#compactionUplift`, `src/farmbench/engine/timing-curves.ts#replantTriggered` |
-| Scheduler/Night caller | Lay-up/winterization is year-scoped; thaw/readiness restores capacity without phantom slots | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` |
-| Persisted state | Engine hours, odometer, last-service clocks, calibration ordinals, seed debt, compaction, receivables | `src/farmbench/engine/machinery.ts#machineHoursUntilService`, `#machineServiceOverdue` |
-| Observation/alert | Post-rollover alerts recompute from carried clocks/ordinals/stands, so season-2 neglect is visible at opening | `src/farmbench/engine/observe-alerts.ts` |
-| Recovery action | Repair preserves residual wear/history; recalibration clears future debits only | `src/farmbench/engine/machinery.ts#repairMachine` |
-| Buyer/disposal gate | Transfers, donations, forced sales and collateral carry wear/debt/stand truth; no reset on ownership change | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents`, `#auctionSettlement` |
-| Ledger/NAV settlement | Unpaid repairs, seed debt and receivables persist as ledger/liability state into the next year | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Public tool/action | Lay-up stamps year-scoped; sprayer drain seam shares the pattern | `src/farmbench/tools/registry/machinery-logistics.ts` lay-up; `src/farmbench/engine/sprayer-hygiene.ts#drainSprayerForLayUp` |
+| Registration/availability | Laid-up gate blocks dispatch for stamped year | `src/farmbench/tools/registry/machinery-logistics.ts` availability predicate (`laidUp`, `layUpYearIndex`) |
+| Handler | No silent reset in Night calibration/fire/spill settlement | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` |
+| Engine mutation | Wear/hours accumulate monotonically | `src/farmbench/engine/machinery.ts#applyMachineWear` |
+| Scheduler/Night caller | Ready repairs complete on tick; out-of-service persists until then | `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` (local) |
+| Persisted state | Seed-lot contamination and failed-stand history persist on the lot/record | `src/farmbench/engine/state/foundation-seams.ts#SeedLotContaminationKind`, `src/farmbench/engine/timing-curves.ts#replantTriggered` |
+| Observation/alert | Calibration overdue re-derives from ordinals each season | `src/farmbench/engine/calibration.ts#calibrationOverdue`, `#CALIBRATION_KINDS` |
+| Recovery action | Shop jobs persist parts/bay state across ticks | `src/farmbench/engine/shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob`, `#maintenanceDue` |
+| Buyer/disposal gate | Exit gate reads persisted lot truth regardless of season | `src/farmbench/engine/crop-completion.ts#seedLotExitGate` |
+| Ledger/NAV settlement | Liabilities/receivables/NAV survive snapshots and replay | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun` |
 
-At rollover there is no reset of hours, service/calibration ordinals, seed debt,
-compaction, stand failure, contamination (none exists to persist) or receivables.
-
-Verdict: **Fully functional**
-
-Evidence class: source-verified
+Verdict: Holds.
+Evidence class: source-verified.

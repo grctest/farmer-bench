@@ -1,20 +1,20 @@
-# Gate 03 — Progressive and bounded (apple orchard block (`apple`))
+# Gate 03 — Progressive and bounded (apple orchard block)
 
-Gate 3 passes only when age, unpruned, overload, and biennial terms in the block factor worsen under the explicit 0.6 to 1.2 clamp with integer lot settlement and no arbitrary reset.
+Age, unpruned, overload, frost-injury, and biennial terms in `perennialBlockFactor` worsen under an explicit 0.6–1.2 clamp with integer lot quantities; nothing resets arbitrarily.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Missed prune, overload, and biennial history degrade the factor | src/farmbench/engine/perennial-blocks.ts#harvestBlock |
-| Registration/availability predicate | No extra registration; arithmetic is engine-owned | src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor |
-| Handler | Harvest computes the bounded factor at settlement | src/farmbench/engine/perennial-blocks.ts#harvestBlock |
-| Engine mutation | Unpruned factor 0.85, overload factor 1 minus min(0.25, (load minus 65) times 0.005), biennial factor 1 minus 0.18, clamped 0.6 to 1.2 | src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor |
-| Scheduler/Night caller | Age advances by year index; no nightly compounding | src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor |
-| Persisted state | Integer lot quantity; advisory records excluded from the biennial mean | src/farmbench/engine/perennial-blocks.ts#recordBlockYield; src/farmbench/engine/perennial-blocks.ts#MAX_BLOCK_YIELD_HISTORY |
-| Observation/alert | Quality factor observable through the block view wrapper | src/farmbench/engine/perennial-blocks.ts#perennialQualityFactorForField |
-| Recovery action | Bounded recovery never restores full grade for free | src/farmbench/engine/perennial-blocks.ts#applyBlockWork |
-| Buyer/disposal gate | Degraded factor flows to lot grade and value | src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot |
-| Ledger/NAV settlement | No ledger reset; degradation carries no credit | src/farmbench/engine/ledger.ts#postLedgerEntry |
+| Public tool/action | Missed prune prices ×0.85 at the next harvest | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` (`lastPruneYearIndex !== yearIndex` → ×0.85) |
+| Registration/availability | Overload above 65% prices ×(1 − min(0.25, (load−65)×0.005)) | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` (target `targetCropLoadPct: 65`) |
+| Handler | Biennial ×(1 − 0.18) only when last year exceeds the non-advisory, non-skipped mean | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` (`biennialStrength: 0.18`) |
+| Engine mutation | Frost injury drags up to ×0.5 until a paid prune clears it | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` (`frostInjuryPct` term) |
+| Scheduler/Night caller | Age term accrues toward bearing; juvenile years cannot monetise | `factor = 0.25 + age / (bearing × 1.5)`; `NOT_BEARING` until age 4 |
+| Persisted state | Whole factor clamped 0.6–1.2 with deterministic rounding | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` (`Math.round(...×1000)/1000`) |
+| Observation/alert | Grade follows the factor (≥0.85 US No. 1; ≥0.7 US No. 2; else sample) | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` grade ladder |
+| Recovery action | Thin back to target removes future overload penalty; history still drags biennial mean | `src/farmbench/engine/perennial-blocks.ts#thinFruit`; `#recordBlockYield` |
+| Buyer/disposal gate | Integer pounds, integer cents; non-positive value sales rejected | `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot` (`INVALID_SALE` guards) |
+| Ledger/NAV settlement | Grade factor (1 / 0.85 / 0.65) bounds lot book value before any sale | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` (`gradeFactor`) |
 
-Verdict: Partially functional
+Verdict: Pass
 
-Evidence class: source-verified
+Evidence class: source-verified.

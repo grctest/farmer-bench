@@ -1,31 +1,30 @@
-# Verification — potato
+# Verification — potato (source-only)
 
-No runtime probe, no tests, no lint, no typecheck, no `lat check`, no full check chain, no live providers. Runtime behavior is NOT re-probed.
+No runtime behavior was re-probed. No tests, lint, typecheck, `lat check`, full check chains or live providers were run. No fixed-seed public-dispatcher probe was authorized. All claims below are static-source derivations.
 
 ## Source checks performed
 
-- Read prompt `prompts/consequences/crops/12-potato.md`, shared contract `prompts/consequences/README.md`, non-test `lat.md/*.md` map, root `README.md`/`CHANGELOG.md` orientation.
-- Attempted `src/farmbench/catalog/data/crops/potato.json` (transient I/O error); verified `potato` via `CROP_IDS` and `PLANTING_SLOPES.potato`; window/GDD per prompt treated as committed-artifact pending re-read.
-- Grep-verified every cited `src/...#symbol`; helpers without live callers recorded as MISSING gaps.
-- Traced `TOOL_REGISTRY` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → handler → engine → `runTick` → `buildObservation` → recovery → `GRADE_DISCOUNTS`/`settledLotPriceCents`/ticket → `postLedgerEntry`/`computeNav` → `assertStateInvariants`.
+- Read current `prompts/consequences/crops/12-potato.md` and `prompts/consequences/README.md`.
+- Read `lat.md/` non-test docs (implementation map) plus root `README.md`/`CHANGELOG.md` at high level.
+- Read `src/farmbench/catalog/data/crops/potato.json` and `src/farmbench/catalog/data/equipment.json`; confirmed window, optimum, GDD, harvest dates, scoped planter/harvester ids.
+- Grep-verified every cited `src/...#symbol` (exports plus at least one caller, or explicitly marked MISSING).
 
-## Symbols verified
+## Symbols verified (export + live caller)
 
-`CROP_IDS`, `PLANTING_SLOPES`, `soilTemperatureGate`, `calibratedPlantingYieldFactor`, `FINAL_PLANTING_DAYS`, `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR`, `replantEconomics`, `CONTRACT_GATED_CROPS`, `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR`, `createCropStand`, `stageForStandGdd`, `advanceStandDayWithClimate`, `potatoBlightPressure`, `potatoBlightQuality`, `potatoCureOutcome`, `potatoFieldCureForecast`, `rotationPathogenPressure`, `advanceStoredCropQuality`, `harvestQualityOverlay`, `rootFrostExposureLossPct`, `rootHoldingWindowStatus`, `rootHoldingAlerts`, `rootCellarConditionMultiplier`, `produceHoldingLoss`, `headerCoversCrop`, `checkMachineConfigure`, `harvestToInventory`, `binMixingSpoilageShare`, `GRADE_DISCOUNTS`, `settledLotPriceCents`, `contractFallbackPriceCents`, `SPECIALTY_PROGRAMME_TERMS`, `contaminationDowngrade`, `TOOL_REGISTRY`, `availableToolsForState`, `exportToolSchemas`, `validateToolArgs`, `invokeTool`, `runTick`, `buildObservation`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`, `assertStateInvariants`.
+`TOOL_REGISTRY`, `availableToolsForState`, `validateToolArgs`, `invokeTool`, `findCropDefinition`, `calibratedPlantingYieldFactor`, `CALIBRATED_PLANTING_WINDOWS`, `soilTemperatureGate`, `crustingEmergenceLossFraction`, `replantTriggered`, `replantEconomics`, `FINAL_PLANTING_VOID_FACTOR`, `CONTRACT_GATED_CROPS`, `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR`, `createCropStand`, `advanceStandDayWithClimate`, `stageForStandGdd`, `potatoBlightPressure`, `solanaceousSuccessorPressure`, `potatoCureOutcome`, `potatoFieldCureForecast`, `rootHoldingDays`, `rootCellarConditionMultiplier`, `rootFrostExposureLossPct`, `rotationPathogenPressure`, `yearsSinceCrop`, `advanceStoredCropQuality`, `harvestQualityOverlay`, `headerCoversCrop`, `checkMachineConfigure`, `harvestToInventory`, `drydownMoisture`, `moistureDiscountCents`, `postharvestProduceGrade`, `GRADE_DISCOUNTS`, `settledLotPriceCents`, `buildSettlementTicket`, `contaminationDowngrade`, `traceabilityComplete`, `binMixingSpoilageShare`, `siloHeatingRisk`, `buildObservation`, `postLedgerEntry`, `computeNav`, `scoreFarmRun`, `assertStateInvariants`, `autoResumeDecision`, `runTick`, `harvestHorizonDaysForCrop`.
 
-## Year-boundary and replay assertions (source-derived)
+## Year-boundary / replay assertions (static)
 
-- Day 365 rollover: failed stands, rotation pressure, cure/cellar state, sample lots and receivables persist; no silent heal; stored quality never improves.
-- Retry/replay: once-keys and invariant checks prevent double seed/capacity, grade, rot, cash and NAV posts (potato-specific cure/cellar hook proof missing, recorded as finding).
+- Day-365 rollover threads through `autoResumeDecision`; rotation pressure re-derives from persisted history.
+- Cure/cellar state and sample lots persist; no silent-heal call found (plow mandate separately a gap).
+- Duplicate completion/replay safety rests on guarded hooks in `crop-completion-harvest.ts`; not probed at runtime.
 
-## Seed, ruleset and identity
+## Run identity
 
-- Seeds 1, 2, 3; ruleset standard; observability full; herd detail; baseline perturbation; standard difficulty; pragmatist stance; 365-day horizon (730 days for rotation/year-boundary); `realism_v1` for zone/weather.
-- No authorized dispatcher probe; no hashes to record.
+Seeds 1/2/3, standard ruleset, full observability, herd detail, baseline perturbation, standard difficulty, pragmatist stance, 365-day horizon (730-day for rotation/boundary claims). No probe hashes (none authorized).
 
-## Unverified items
+## Unverified items (not claimed)
 
-- Exact processor/food-hub/CSA price levels (mechanics verified, commitments not).
-- Field/lot/machine id dynamics from persisted state.
-- Bruise curve, cellar temperature/RH efficacy, plow-obligation enforcement — absent or generic seams listed as findings.
-- `potato.json` byte re-read pending (transient I/O error); does not affect verdict because id and slopes verified elsewhere.
+- Exact blight-pressure values and cure-ladder percentages for specific scenarios.
+- Numerical per-30-day storability decay for specific lots.
+- Dispatcher success paths and alert lead times.

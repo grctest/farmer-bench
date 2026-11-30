@@ -1,45 +1,39 @@
-# Findings and fixes
+# Findings and fixes — combines and headers
 
-Ranked Critical, then High, Medium, Low.
+Severity: Critical (state corruption, harness crash, money mint, core-loop blocker), High (major missing consequence, exploitable bypass, material compliance/valuation failure), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
 
-## F-01 — High
+## Resolved since prior audit
 
-- Finding: Combine/header/grain fire consequence has no verified live ignition caller. Wear/repair/cold-exposure paths exist, but no verified machine/grain/structure fire helper mutates asset/lot/worker/liability state for combines/headers.
-- Fix (exact file/symbol): `src/farmbench/engine/machinery.ts` or emergency-response (add harvest fire-ignition caller) + wire to failure path
-- Positive regression: Serviced combine in safe conditions harvests without fire.
-- Negative regression: Inject header spark fault on `combine_class9`; assert asset/lot/worker/liability mutation + loss posting + NAV drop once.
+- Prior F-01 (combine/header/grain fire has no live ignition caller): RESOLVED. Night `rollMachineFireIgnition` under `MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY` (0.02) in `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `src/farmbench/engine/machinery.ts#applyMachineFireDamage`, local `settleMachineFireLoss`, and `src/farmbench/engine/emergency-response.ts#settleMachineFireCleanup` with `machineFireRecoveryQuoteCents` and `MACHINE_FIRE_CLEANUP_COST_CENTS` (4,500c). Applies to combines/headers as machines with idempotent history and cash gating.
+- Prior F-03 (tank-full starvation ordering under duplicate completion/Night replay): RESOLVED as wired. `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` plus `#storedQuantityInStructure`, public `src/farmbench/tools/registry/machinery-logistics.ts#unloadGrainToolEntry`, deterministic `src/farmbench/engine/harvest.ts#harvestToInventory` lots, and `src/farmbench/engine/harvest.ts#hasCombineLossApplied` consumed in Night `applyCombineLoss` so replay skips settled lots.
+- Prior F-05 (header-hour clocks / header-only breakage): RESOLVED. Headers receive shared progressed hours and now carry a part-specific hazard: `src/farmbench/engine/machinery.ts#headerBreakageHazard` with `#isHeaderMachine`, consumed in `createMachinerySystem`, distinct from the generic `rollBreakdown` path.
+- Prior calibration/repair/sale gaps: RESOLVED as wired. `calibrationOverdue`/`UNCALIBRATED_COMBINE_FUEL_UPLIFT_PCT`/`calibrationFuelUpliftPct` with Night `applyCalibrationConsequences`; `combineRotorLossPct`/`crackedGrainDockPct`/`combineLossFromSettings`/`hasCombineLossApplied` with Night `applyCombineLoss`; `rockIngestionOutcome`/`ROCK_INGESTION_DAMAGE_CENTS`/`ROCK_INGESTION_DOWNTIME_DAYS`/`applyHarvestDowntime`; `estimateFieldHarvestMoisturePct`/`moistureCoupledHarvestLossPct`; `stoneBruiseDockagePct`/`stoneDamageProbability`/`isStoneSensitiveCrop`; full repair chain and shop jobs; `machineSaleQuoteCents`/`auctionSettlement`/`forcedLiquidationNav`.
+- Do not re-assert these gaps; the gates above verify them closed.
 
-## F-02 — High
+## Open findings
 
-- Finding: Prior-crop grain-path cleanout record is helper-only or absent: no verified cleanout helper with a live harvest caller records cutterbar/auger/elevator/tank cleaning between crops, so specialty-cleanout time is not enforced in state.
-- Fix (exact file/symbol): `src/farmbench/engine/harvest.ts` or machinery-system (add grain-path cleanout record + caller in harvest completion)
-- Positive regression: Cleaned path preserves specialty grade.
-- Negative regression: Harvest soybean after corn without cleanout; assert contamination persists to lot + dockage at every outlet.
+### F-C4 — Medium: wet-grain cross-lot heating contagion inside one structure is partial (carried, narrowed)
 
-## F-03 — Medium
+- Finding: wet-lot risk is modeled (`mycotoxinRiskIndex`, `effectiveGradeForLot`), but explicit coupling by which a heating wet lot degrades adjacent clean lots in the same bin was not verified; adjacent clean lots may not inherit risk without a documented rule.
+- Exact file/symbol: `src/farmbench/engine/drying.ts#mycotoxinRiskIndex`, `#effectiveGradeForLot`; MISSING — verified co-storage contagion coupling rule.
+- Fix: document or enforce the co-storage coupling rule (shared-structure heating spread vs documented isolation).
+- Positive regression: dried lot stored alone keeps grade with no heating flag.
+- Negative regression: store wet plus clean lots in one bin; assert heating observation and grade consequence on both, or assert documented isolation with no silent spread.
 
-- Finding: Tank-full starvation relies on the machine-capability full-tank predicate plus invariants; under dual completion/Night hook replay the pause-vs-duplicate-unload ordering is convention-guarded rather than single-helper-guarded.
-- Fix (exact file/symbol): `src/farmbench/engine/scheduler/machine-capability.ts` + `crop-completion-harvest.ts` (pin single tank-gate helper + replay test)
-- Positive regression: Prompt unload resumes harvest.
-- Negative regression: Replay completion + Night hook at full tank; assert exactly one lot posting and one pause, no duplicate unload.
+### F-C2 — Low: grain-path cleanout between crops has no harvest-specific record (carried, narrowed)
 
-## F-04 — Medium
-
-- Finding: Wet-grain heating/mycotoxin spread into co-stored lots is modeled via `mycotoxinRiskIndex`/`effectiveGradeForLot`, but cross-lot heating contagion inside one structure is partial; adjacent clean lots may not inherit risk without explicit coupling.
-- Fix (exact file/symbol): `src/farmbench/engine/drying.ts` (document or enforce co-storage coupling rule)
-- Positive regression: Dried lot stores safely.
-- Negative regression: Store wet + clean lots in one bin; assert heating observation + grade consequence on both or documented isolation.
-
-## F-05 — Low
-
-- Finding: Header-hour clocks: the header receives progressed hours via the shared machinery path, but independent header-only breakage probability is thinner than combine breakage; the header-specific wear curve is a minor gap.
-- Fix (exact file/symbol): `src/farmbench/engine/machinery.ts` (expose header wear curve or document shared-clock intent)
-- Positive regression: Serviced header completes season.
-- Negative regression: Run header-only wear scenario; assert independent breakage/condition path or documented shared behavior.
+- Finding: cutterbar/auger/elevator/tank cleanout between crops rides the generic implement-fouling seam (`implementFoulingPct`, `cleanImplementToolEntry`); no harvest-specific cleanout record with specialty-cleanout time was verified, so the time/grade consequence is generic rather than crop-pair-specific.
+- Exact file/symbol: `src/farmbench/tools/registry/machinery-logistics.ts#implementFoulingPct`, `#cleanImplementToolEntry`; MISSING — verified harvest-specific grain-path cleanout record and caller in harvest completion.
+- Fix: add a grain-path cleanout record consumed by `applyHarvestCompletion`, or document generic-seam intent.
+- Positive regression: cleaned path preserves specialty grade with bounded cleanout cost.
+- Negative regression: harvest soybean after corn without cleanout; assert contamination persists to the lot plus dockage at every outlet.
 
 ## Verified as current (not findings)
 
-- Header compatibility (`headerCoversCrop`, `headerCompatibilityForCrop`, `headerMismatchAtOrder/Outcome`, `HEADER_MISMATCH_LOSS_PCT`, `HEADER_MISMATCH_DOCKAGE_RATE`) and pairing (`workingHeaderMachineId`, `configuredHeaderId`) verified with live harvest callers.
-- Rotor/cracked settings (`COMBINE_SETTING_WINDOWS`, `combineRotorLossPct`, `crackedGrainDockPct`, `combineLossFromSettings`, `hasCombineLossApplied`) and rock path (`rockIngestionOutcome`, `ROCK_INGESTION_DAMAGE_CENTS`, `ROCK_INGESTION_DOWNTIME_DAYS`, `stoneBruiseDockagePct`) verified present.
-- Tank gating (`grainTankBu`/`grainTankCapacityBu`, `storageCapacityAvailable`, `unloadGrainToolEntry`) and moisture coupling (`estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `effectiveGradeForLot`, `mycotoxinRiskIndex`) verified with live callers.
-- Repair/value/settlement (`repairMachine`, `repairQuoteCents`, `repairDowntimeDays`, `repairPartsDelayDays`, `orderParts`/`openRepairJob`/`completeRepairJob`, `machineSaleQuoteCents`, `auctionSettlement`, `postHarvestLedger`, `postLedgerEntry`, `computeNav`/`forcedLiquidationNav`/`scoreFarmRun`) verified present.
+- Catalog ids and scopes (`combine_class7`, `combine_class9`, `grain_header_20ft`, `corn_header_8row`; `EQUIPMENT_OPERATIONS`, `MachineSchema`, `parseEquipmentCatalog`; `buildStartingState`).
+- Pairing and compatibility (`configureMachineToolEntry`, `checkMachineConfigure`, `headerCoversCrop`, `headerCompatibilityForCrop`, `headerMismatchAtOrder`, `constructAttachmentGate`, `IMPLEMENT_INCOMPATIBLE`).
+- Harvest settlement (`applyHarvestCompletion`, `postHarvestLedger` pattern, `combineLossFromSettings`, `hasCombineLossApplied`, `harvestToInventory`, `applyHarvestDowntime`, rock constants, moisture pair, stone trio, `settledLotPriceCents`, `effectiveGradeForLot`).
+- Tank and storage (`unloadGrainToolEntry`, `storageCapacityAvailable`, `storedQuantityInStructure`, `grainTankCapacityBu`/`grainTankBu`, `storageStructureId`).
+- Wear/breakdown/cold (`applyMachineWear`, `breakdownHazard`, `rollBreakdown`, `machineGrounded`, `machineWorkRateFactor`, `machineHoursUntilService`, `machineServiceOverdue`, intervals, `machineryNeglectUpliftPct`, `machineFuelBurnL`, `fuelBurnAgainstReserve`, `FUEL_TANK_RESERVE_L`, `coldStartFailureRisk`, `machineColdExposureLossPct`).
+- Fire/spill (`MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY`, `rollMachineFireIgnition`, `settleMachineFireLoss`, `settleMachineSpills`, `applyMachineFireDamage`, `recordMachineSpill`, `containMachineSpill`, `cleanMachineSpill`, `machineSpillCleanupQuoteCents`, `machineSpillSpreadShare`, `settleMachineFireCleanup`, `machineFireRecoveryQuoteCents`, `MACHINE_FIRE_CLEANUP_COST_CENTS`).
+- Repair/shop/scheduler/ledger/NAV (full repair chain, `orderParts`/`openRepairJob`/`completeRepairJob`/`maintenanceDue`, scheduler trio plus `operatorQualifiedForOperation`/`autoResumeDecision`/`customHireWindowAvailable`/`quoteCustomHireReplacement`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `machineSaleQuoteCents`, `auctionSettlement`, lay-up year scope, `assessWorkWindow`).

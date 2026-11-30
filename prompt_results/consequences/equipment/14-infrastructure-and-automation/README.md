@@ -1,60 +1,30 @@
-# Consequence audit — infrastructure and automation (SOURCE-ONLY)
+# Consequence audit — infrastructure and automation
 
-Scope: infrastructure kinds (`ditch`, `culvert`, `lane`, `field_entrance`, `fence`,
-`gate`, `barn`, `silo`, `grain_bin`, `well`, `pump`, `generator`, `flower_cooler`),
-automation controls, sensors, and energy sites (`solar`, `wind`, digester) — from
-deferred maintenance through blockage, escape, trafficability loss, cascade, drift,
-shortfall, compliance, refusal, valuation and year persistence.
+Ditch, culvert, lane, field entrance, fence, gate, well, pump, generator, automation controls (auto_feeder, robotic_milker, irrigation_controller and others), sensors (soil_moisture_probe, farm_weather_station, yield_monitor) and energy sites (solar, wind, digester): blocked drainage, escape/predation, trafficability loss, cascading utility failure, sensor drift, energy shortfall, compliance, refusal, valuation and year persistence.
 
-## Overall verdict: Partially functional
+Overall verdict: **Partially functional**.
 
-Technical result: **Partially functional** — inspection/repair, drainage, field-gating,
-predation, power/generator, automation lifecycle, sensing and energy settlement are
-live, but runoff-contamination, sensor-recalibration, energy-shortfall load-shedding
-and generator-specific spill/fire seams are absent.
-Economic result: **Partially functional** — asset resale, maintenance debt, energy
-revenue and decommission liability settle from persisted state, but flood-damaged
-output has no traced same-gate refusal at every outlet.
+Technical result: **Partially functional — infrastructure, drainage, predation, pump, power, automation, sensor-advice and energy chains are source-verified with live callers.**.
 
-## Run identity
+Economic result: **Partially functional — repair, maintenance, energy and resale economics settle once-only; runoff refusal and drift-recalibration economics remain helper-only.**.
 
-Seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`,
-perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 days
-for year-boundary claims; `realism_v1` where zone/grid sensing matters). No runtime
-probe was performed: no tests, lint, typecheck, `lat check`, full checks, live
-providers, or dispatcher calls were run.
+Run identity: seeds 1/2/3, ruleset standard, observability full, livestock detail herd, perturbation baseline, difficulty standard, stance pragmatist, horizon 365 days (730 days for year-boundary claims). Runtime NOT re-probed; no tests, lint, typecheck, lat check, full checks or live providers run.
 
-## Evidence classes
+Evidence classes used: **source-verified** (symbol read + caller traced), **committed-artifact** (symbol read, live Night/tool caller confirmed in source), **historical** (prior audit text, not proof). No **runtime-probed** claims in this audit.
 
-- **source-verified**: symbol located with at least one live caller traced.
-- **committed-artifact**: catalog JSON, playbook labels, or design-doc claims without
-  a fully traced live caller chain.
-- **historical**: prior `prompt_results/` text (not used as proof here).
-
-## Gate verdicts
-
-| Gate | Verdict | File |
+| Gate | Result | Key evidence |
 |---|---|---|
-| 1. Triggerable and reachable | Partially functional | [gate-01](gate-01-triggerable-and-reachable.md) |
-| 2. Immediate and stateful | Fully functional | [gate-02](gate-02-immediate-and-stateful.md) |
-| 3. Progressive and bounded | Fully functional | [gate-03](gate-03-progressive-and-bounded.md) |
-| 4. Propagating | Partially functional | [gate-04](gate-04-propagating.md) |
-| 5. Persistent | Partially functional | [gate-05](gate-05-persistent.md) |
-| 6. Observable and actionable | Partially functional | [gate-06](gate-06-observable-and-actionable.md) |
-| 7. Recoverable at real cost | Partially functional | [gate-07](gate-07-recoverable-at-real-cost.md) |
-| 8. Valued and refused correctly | Partially functional | [gate-08](gate-08-valued-and-refused-correctly.md) |
-| 9. Settled and durable | Fully functional | [gate-09](gate-09-settled-and-durable.md) |
-| 10. Repeatable and economical | Partially functional | [gate-10](gate-10-repeatable-and-economical.md) |
+| Gate 01 | Pass | addInfrastructureAsset |
+| Gate 02 | Pass | repairInfrastructureAsset |
+| Gate 03 | Pass | STRUCTURE_FAILED_CONDITION_PCT |
+| Gate 04 | Partially functional | infrastructureFieldGate |
+| Gate 05 | Pass for implemented state; runoff/drift caller wiring is tracked in F-14-11/F-14-12. | failedInfrastructureKinds |
+| Gate 06 | Pass | infrastructureOverdueDays |
+| Gate 07 | Partially functional | inspectInfrastructureAsset |
+| Gate 08 | Partially functional | infrastructureAssetNavCents |
+| Gate 09 | Pass | postLedgerEntry |
+| Gate 10 | Pass (source-only) | runNightAutomations |
 
-Further detail: [causal-chain-matrix](causal-chain-matrix.md),
-[findings-and-fixes](findings-and-fixes.md), [verification](verification.md).
-
-## Caveats
-
-- Infrastructure asset ids are caller/persisted ids, not catalog machine ids; the
-  `barn`/`silo`/`grain_bin` kinds are distinct from scenario `STRUCTURES` entries.
-- Automation assets, sensors and energy sites are separate state models with their own
-  lifecycles; they are not conflated here.
-- Runoff-contamination, sensor-recalibration, load-shedding-order and
-  generator-specific spill/fire symbols were not located; those rows are `MISSING`
-  gaps, not runtime findings.
+## Documents
+- Gates: `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md` in `prompt_results/consequences/equipment/14-infrastructure-and-automation/`.
+- `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md` in the same folder.

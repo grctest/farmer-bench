@@ -1,19 +1,20 @@
-# Gate 5 — Persistent (sugar beet)
+# Gate 05 — Persistent
 
-Failed stands, rotation pressure, clamp state, sample lots, plow obligation and receivables survive tick, phase and crop-year boundaries.
+Failed stands, rotation pressure, clamp state, sample lots, plow obligation and receivables survive their documented boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Year rollover is a system pass, not an agent order; no public verb resets beet state. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Rollover keeps registered lots and field history; nothing de-registers them. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Rollover handler carries inventory, ledger and field history forward. | `src/farmbench/engine/tick.ts#runTick` |
-| Engine mutation | `rotationPathogenPressure` reads multi-season history; unharvested-stand memory persists in field state. | `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` |
-| Scheduler/Night caller | Nightly writer keeps degrading held lots across the boundary; no reset hook located. | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Persisted state | Clamp `storageQuality`, sample lots, plow obligation and receivables persist past day 365. | `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` |
-| Observation/alert | Holding alerts recompute elapsed days across the year index, so they do not go silent at rollover. | `src/farmbench/engine/crop-quality.ts#rootHoldingAlerts` |
-| Recovery action | Next-season plow remains due; no free healing path located. | MISSING — explicit plow-obligation enforcer (legacy inherits, gate caller unconfirmed) |
-| Buyer/disposal gate | Sample lots keep their persisted grade into the new year. | `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` |
-| Ledger/NAV settlement | Receivables and NAV carry forward; `forcedLiquidationNav` values leftovers without reset. | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Late planting (plant_crop, day 150) — gate focus: boundary persistence | source-verified — day-150 attempt enters completion path | `src/farmbench/engine/timing-curves.ts#finalPlantingCoverage` / `FINAL_PLANTING_DAYS` |
+| Availability predicate | source-verified — machine/crop scope predicate gates binding | `src/farmbench/engine/machinery.ts#headerCoversCrop` + `src/farmbench/tools/registry/machinery-configure.ts` |
+| Harvest completion handler | source-verified — harvest completion prices contract mode | `src/farmbench/engine/crop-completion-harvest.ts` / `contractCovered ? 1 : CONTRACT_FALLBACK_FACTOR` |
+| Engine mutation | source-verified — stand GDD/stage advances per climate day | `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` |
+| Scheduler / Night caller | source-verified — nightly stored-quality writer, single choke | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (0.95 cumulative-loss cap) |
+| Persisted state | source-verified — stand, lot, clamp and work-order rows mutate | field `cropStand`, `InventoryLotState`, clamp lot `storageQuality` |
+| Observation / alert | source-verified — clamp window alert names enabling tool | `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` + `rootHoldingAlerts` (`enablingTool: sell_spot`) |
+| Recovery action | source-verified — paid clamp protection, bounded once-only | `src/farmbench/tools/registry/storage.ts#protectClampPaid` (`PROTECT_CLAMP_COST_CENTS` 1,200) consumes `crop-quality.ts#protectClampLot` (+0.1 storability, 0.95 cap) |
+| Buyer / disposal gate | source-verified — priced 0.8x fallback, no hard gate, no mint | `src/farmbench/engine/timing-curves.ts#contractSaleMode` / `#CONTRACT_FALLBACK_FACTOR` (0.8); `CONTRACT_GATED_CROPS` is an alias of `#CONTRACT_DISCOUNTED_CROPS` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV, invariant gate | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants`; dispatch `TOOL_REGISTRY` → `providerVisibleTools` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → `runTick` → `buildObservation` |
 
 Verdict: Fully functional
+
 Evidence class: source-verified

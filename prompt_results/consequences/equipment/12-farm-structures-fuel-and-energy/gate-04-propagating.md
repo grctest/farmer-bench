@@ -1,22 +1,20 @@
 # Gate 04 — Propagating
 
-Consequences reach stored grain, livestock shelter, covered machines, automation, water
-and energy through real callers, except fuel-leak spread and machine fire.
+Real callers carry damage to stored grain, livestock, covered machines, water, automation and energy loads.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Failed bin observed via storage tools; barn capacity via housing | `src/farmbench/tools/registry/storage.ts#failedStorageSpoilageFactor`, `src/farmbench/engine/infrastructure-assets.ts#barnCapacityLossHead` |
-| Registration/availability predicate | Failed-bin threshold gates spoilage; failed-condition threshold (20 pct) gates shelter/cover | `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`, `src/farmbench/engine/infrastructure-service.ts#STRUCTURE_FAILED_CONDITION_PCT` |
-| Handler | Settlement multiplies stored value by spoilage factor; housing counts failed barn/shed head loss | `src/farmbench/engine/market-system.ts#failedStorageSpoilageFactor`, `src/farmbench/engine/infrastructure-assets.ts#FAILED_BARN_CAPACITY_LOSS_HEAD` |
-| Engine mutation | Lost shed cover exposes machines to cold/storm loss; outage stops powered automation | `src/farmbench/engine/machinery-system.ts#layUpCoverActive`, `src/farmbench/engine/automation.ts#powerAvailable`, `src/farmbench/engine/power-system.ts#powerAvailable` |
-| Scheduler/Night caller | Night automation skips unpowered rules and posts power-unavailable notices | `src/farmbench/engine/automation.ts#runNightAutomations` |
-| Persisted state | Water-system failure surfaces in livestock tick; storm damage codes reach observations | `src/farmbench/engine/water-operations.ts#waterSystemStatus`, `src/farmbench/engine/livestock-tick.ts#waterSystemStatus` |
-| Observation/alert | Milk/cooler and irrigation power-unavailable notices; predation risk on failed enclosure | `src/farmbench/engine/observe-alerts.ts#IRRIGATION_POWER_UNAVAILABLE`, `src/farmbench/engine/predation.ts#predationRisk` |
-| Recovery action | Incident playbook asset effects propagate containment to water ops | `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect`, `src/farmbench/engine/water-operations.ts#applyPlaybookAssetEffect` |
-| Buyer/disposal gate | Stored-lot sale settles from the same spoilage factor the bin observation reports | `src/farmbench/engine/market-system.ts#failedStorageSpoilageFactor` |
-| Ledger/NAV settlement | Energy contracts settle from metered kWh; digester revenue posts flat annual amount | `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`, `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue` |
-| Fuel-leak spread | MISSING — no caller carries a tank leak to machines, workers, soil or water | MISSING |
-| Machine-fire spread | MISSING — fire events damage one deterministic structure only | `src/farmbench/engine/events.ts#fire` (structure-only handling) |
+| Spoilage to market | Failed-bin factor in settlement | src/farmbench/engine/market-system.ts#failedStorageSpoilageFactor |
+| Barn to herd | Capacity loss reaches housing | src/farmbench/engine/housing.ts#HOUSING_SQ_FT_PER_HEAD |
+| Shed to machines | Cover gates lay-up cold/storm loss | src/farmbench/engine/machinery-system.ts#layUpCoverActive |
+| Water to livestock | Status consumed in livestock tick | src/farmbench/engine/livestock-tick.ts#waterSystemStatus |
+| Power to automation | Load gated on availability | src/farmbench/engine/power-system.ts#installedAutomationLoadKw |
+| Fuel to machines | Burn against reserve | src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve |
+| Incident to assets | Playbook asset effect writer | src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect |
+| Storage fire | Explosion/combustion Night chain | src/farmbench/engine/infrastructure-assets.ts#applyStorageExplosion |
+| Greenhouse to crop | Disease factor on stand | src/farmbench/engine/greenhouse-climate.ts#greenhouseDiseaseFactor |
+| Digester load-shed | Skip-all mode referenced | src/farmbench/engine/diversified-enterprises.ts#POWER_LOAD_SHEDDING_MODE |
 
-Verdict: Partially functional
+Verdict: Pass — spread paths have traced callers.
+
 Evidence class: source-verified

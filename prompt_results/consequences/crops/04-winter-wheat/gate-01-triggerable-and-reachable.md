@@ -1,21 +1,19 @@
-# Gate 1 — Triggerable and reachable (winter wheat)
+# Gate 01 — Triggerable and reachable — winter_wheat
 
-A public plant, spray, harvest or store work order, or a Night weather/storage pass, can reach each winter-wheat omission on a 730-day horizon; helpers alone do not count.
+Gate statement: every wheat omission, chill shortfall, winterkill, spray miss, and storage failure is reachable through a public tool or Night path in a 730-day run.
 
-| Trace item | Evidence | Source symbol / state |
-|---|---|---|
-| Public tool/action + schema | `TOOL_REGISTRY` exposes plant/spray/fertilize/harvest/store verbs; `exportToolSchemas` publishes schemas. Plant orders accept `cropId` validated against `CROP_IDS`, which contains `winter_wheat`. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `src/farmbench/tools/registry.ts#exportToolSchemas`, `src/farmbench/catalog/schemas.ts#CROP_IDS` |
-| Registration/availability predicate | `availableToolsForState` filters by phase/domain; field-work verbs are registered in `fieldWorkToolEntries` and stay visible whenever the field domain is active (standard opening `F-001`). No wheat-specific hide predicate. | `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` |
-| Handler | `plant_field` creates a work order; a paid/bound order is gated by `isBoundWorkOrder`. A Sep 20–Oct 5 late plant and a pre-Oct 5 freeze exposure are committable; warnings are advisory. | `src/farmbench/tools/registry-work-order-planting.ts#isBoundWorkOrder`, `src/farmbench/tools/work-order-planning.ts#outsideCatalogWindowWarning`, `src/farmbench/tools/work-order-planning.ts#plantingFrostStandFails` |
-| Engine mutation | Completion writes `cropStand` (`cropId winter_wheat`, `vernalizationHours`, GDD/stage, plantDay) via `applyCropWorkOrderCompletion`; vernalization gate is enforced at staging, not at order refusal. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `src/farmbench/engine/phenology.ts#createCropStand` |
-| Scheduler/Night caller | `createSchedulerSystem` fires completion; nightly agronomy advances chill/GDD and `runTick` orders the systems; `dailyWeather` supplies autumn chill and winterkill exposure. | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/weather.ts#dailyWeather` |
-| Persisted state | `F-001.cropStand` (`vernalizationHours`, `vernalizationIncluded=true`) mutates; `plantingWindowsForCrop` / `plantingWindowDeadlines` derive Aug 25–Oct 5 from the catalog. | `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop`, `src/farmbench/tools/work-order-planning.ts#plantingWindowDeadlines` |
-| Observation/alert | `outsideCatalogWindowWarning` is non-blocking with `enablingTool`; chill/stand state is readable via `vernalizationProgress` through observability before winter. | `src/farmbench/tools/work-order-planning.ts#outsideCatalogWindowWarning`, `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | `replant:true` retriggers planting; `replantTriggered` + `replantEconomics` price the second pass (autumn replant only; spring replant cannot cure a missed vernalization year). | `src/farmbench/engine/timing-curves.ts#replantTriggered`, `src/farmbench/engine/timing-curves.ts#replantEconomics` |
-| Buyer/disposal gate | Not reached at trigger time; grain/straw sale later consumes the lot through `settledLotPriceCents`. | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
-| Ledger/NAV settlement | Seed/fertilizer charge at order binding; `assertStateInvariants` validates at Night close; `computeNav` marks the growing stand via `growingCropValueCents`. | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/crop-valuation.ts#growingCropValueCents` |
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | `plant_field`, `harvest_field` (`src/farmbench/tools/registry.ts#TOOL_REGISTRY`); spray, storage, sale tools |
+| Registration/availability predicate | `src/farmbench/tools/registry.ts#availableToolsForState`; autumn window `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop` (Aug 25–Oct 5); year-one harvest attempts return `OUTSIDE_HARVEST_WINDOW` with `requiredHarvestHorizonDays` |
+| Handler | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`; harvest guard in `src/farmbench/tools/registry-work-order-harvest.ts` (`#harvestHorizonDaysForCrop`) |
+| Engine mutation | `src/farmbench/engine/phenology.ts#createCropStand` with `vernalizationHours`; chill via `src/farmbench/engine/phenology.ts#vernalizationProgress` against `#VERNALIZATION_REQUIRED_CHILLING_HOURS` (600 h) |
+| Scheduler/Night caller | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`; `src/farmbench/engine/tick.ts#runTick` (730-day horizon) |
+| Persisted state | Autumn stand, chill hours, work orders, year-two grain + at-most-one straw lot |
+| Observation/alert | `src/farmbench/engine/observe.ts#buildObservation` (vernalization readout via `vernalizationSatisfied` in observability); `#plantingFrostStandFails` |
+| Recovery action | Replant, Feekes-timed spray, drying/aeration, disposal |
+| Buyer/disposal gate | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/elevator.ts#buildSettlementTicket` |
+| Ledger/NAV settlement | Autumn costs year one, revenue year two (`src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`) |
 
-Reachability notes: late plant, warm-autumn chill failure, missed Feekes 10.5.1 spray, winterkill, unharvested stand past Jul 20 (year two), and damp-bin entry are all committable on a 730-day horizon. The cross-year harvest leg is unreachable on a 365-day horizon by construction (F-WW-01).
-
-Verdict: Partially functional
-Evidence class: source-verified
+Verdict: Pass (730-day qualified; 365-day harvest unreachable by design — see F-WW-01)
+Evidence class: source-verified + committed-artifact.

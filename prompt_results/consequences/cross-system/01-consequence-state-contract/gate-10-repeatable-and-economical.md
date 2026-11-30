@@ -4,16 +4,15 @@ A second cycle or 730-day run terminates without harness faults; support cost is
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Same tool set across cycles; no cycle-specific tools | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | Phase gating repeats per year deterministically | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` |
-| Handler | Dispatcher deterministic per seed (source-derived, not run) | `src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Canonical system order fixed; extensions additive | `src/farmbench/engine/facade.ts#createStandardSystems` |
-| Scheduler/Night caller | Scheduler and Night loops bounded per tick | `src/farmbench/engine/scheduler/index.ts#runScheduler` |
-| Persisted state | Canonical hashing stable; absent keys omitted | `src/farmbench/core/canonical.ts#canonicalHash` |
-| Observation/alert | Validity report gates publication eligibility | `src/farmbench/validity/gates.ts#validityReleaseReport` |
-| Recovery action | Recovery costs priced per event, comparable across seeds | `src/farmbench/engine/drying.ts#dryGrainLot` |
-| Buyer/disposal gate | Gate codes stable across cycles | `src/farmbench/engine/livestock-sale-gate.ts#LIVESTOCK_SALE_GATE_CODES` |
-| Ledger/NAV settlement | Scoring versioned by policy hash | `src/farmbench/engine/scoring.ts#SCORING_POLICY_HASH` |
+| Public action | Tick runner is deterministic in fixed order | `src/farmbench/engine/tick.ts#runTick` |
+| Schema | Canonical order pins Night sequencing | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` |
+| Registration | Standard systems assembled identically | `src/farmbench/engine/systems.ts#createStandardSystems` |
+| Handler | Phase close path is the single boundary | `src/farmbench/engine/facade.ts#endPhase` |
+| Engine mutation | State hash pins each commit | `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` |
+| Scheduler caller | Scheduler system runs from same seed state | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` |
+| Persisted state | Invariants hold across replay | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Observation | Scoring terminates on settled state | `src/farmbench/engine/scoring.ts#scoreFarmRun` |
+| Buyer gate | Liquidation basis stable across repeats | `src/farmbench/engine/scoring.ts#forcedLiquidationNav` |
+| Settlement | MISSING — no executed 730-day replay in this audit | MISSING — executed replay hash |
 
-Verdict: **Partially functional**
-Evidence class: source-verified
+Verdict: Narrow pass. Structure supports replay; execution is explicitly not claimed source-only. Evidence class: committed-artifact.

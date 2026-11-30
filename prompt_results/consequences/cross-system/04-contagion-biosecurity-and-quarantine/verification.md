@@ -1,9 +1,28 @@
 # Verification — contagion, biosecurity and quarantine
 
-- Runtime: **NOT re-probed**. No tests, lint, typecheck, `lat check`, full check chains, or providers were run. No public-dispatcher probe was authorized. All claims below are source-derived.
-- Source checks: read the prompt file, `prompts/consequences/README.md` (10 gates, matrix columns, anti-disappearance/anti-laundering rules), non-test `lat.md/*.md` docs, root `README.md`/`CHANGELOG.md` map, and the source anchors listed in the prompt; verified every cited `src/...#symbol` with grep/read before citing.
-- Symbols verified (existence + live caller unless noted as gap): `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState`, `src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_DISEASE_RESPONSE`, `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd`, `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`, `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`, `src/farmbench/engine/livestock-movements.ts#movementEvasionFromHerd`, `src/farmbench/engine/livestock-health.ts#recordTreatment`, `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining`, `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `src/farmbench/engine/livestock-sale-gate.ts#LIVESTOCK_SALE_GATE_CODES`, `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`, `src/farmbench/engine/food-safety.ts#apiarySaleBlocked`, `src/farmbench/engine/waste-system.ts#deadStockDeadlineHours`, `src/farmbench/engine/waste-system.ts#chargeWasteDuty`, `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`, `src/farmbench/engine/livestock-processing.ts#cullSettlementCents`, `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`.
-- Helper-only (no live caller found): `src/farmbench/engine/waste-system.ts#wasteInspectionOutcome`; equipment-residue-to-episode writer (MISSING).
-- Year-boundary/replay assertions (source-derived, not probed): episode `startedYearIndex`/quarantine/withdrawal/hold stamps are absolute-clock fields read after day 365 by `saleGateForHerd`/`livestockSaleGate`/`lotConsumptionBlock`; `settleMortality` and `postLedgerEntry` are idempotent single-post writers; snapshot/replay preserves the same truth; no silent heal on rollover except the bounded herd-replacement linkage in F-04-03.
-- Seed/ruleset identity: seeds 1/2/3, standard ruleset, full observability, herd detail, baseline perturbation, standard difficulty, pragmatist stance, 365-day horizon (730-day and individual/cohort detail asserted source-only).
-- Unverified items: actual dispatcher success/failure, timing of Night progression in ticks, exact fine/charge cents, duplicate-post behavior under retry storms, and 730-day terminal state — all require an authorized probe and are not claimed.
+No runtime was re-probed. No tests, lint, typecheck, `lat check`, full checks, or live providers were executed. All claims are source-derived or committed-artifact; none are runtime-probed.
+
+## Source checks performed
+
+- Read the current prompt file and `prompts/consequences/README.md`.
+- Read non-test `lat.md/*.md` docs plus root `README.md` and `CHANGELOG.md` for the implementation map.
+- Traced health, movement, sale-gate, food-safety, apiary, waste, processor, observation, and settlement seams.
+- Verified every cited `src/...#symbol` with source search; only existing symbols are cited. Missing items are labeled MISSING.
+
+## Symbols verified (selection)
+
+`state/foundation-seams.ts#HealthEpisodeState`, `state/herd-state.ts#HerdState`, `calibrated-livestock.ts#CALIBRATED_DISEASE_RESPONSE`, `care.ts#careStatus`, `#recordHerdDiagnostic`, `livestock-tick.ts#advanceHerdForTick`, `livestock-tick-helpers.ts#settleMortality`, `livestock-cohorts.ts#saleGateForHerd`, `livestock-husbandry.ts#arrivalStandstill`, `livestock-movements.ts#movementEvasionFromHerd`, `livestock-reportable.ts#standstillStatus`, `livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`, `#livestockSaleEnablingTool`, `#lotFoodSafetyBlock`, `#livestockResidueTest`, `#livestockLotWithdrawalBlock`, `#UNREPORTED_MOVEMENT_EVASION_FINE_CENTS`, `livestock-health.ts#recordTreatment`, `#withdrawalTicksRemaining`, `#checkLivestockSaleAllowed`, `food-safety.ts#herdWithdrawalActive`, `#matchingWithdrawalActive`, `#residueTestOutcome`, `#RESIDUE_TEST_FINE_CENTS`, `#traceabilityComplete`, `#lotConsumptionBlock`, `#UNSOUND_LOT_GRADES`, `#lotHoldActive`, `#SharedConsumptionOutlet`, `#sharedOutletLotBlock`, `#apiarySaleBlocked`, `#honeyLotHoldUntilTick`, `apiary-quality.ts#honeyGrade`, `livestock-processing.ts#processorCapacityGate`, `#processorDeliveryAcceptance`, `#processorSlotLedgerKey`, `#beefCarcassGrade`, `#meatChickenGrade`, `#cullSettlementCents`, `waste-system.ts#deadStockDeadlineHours`, `#chargeWasteDuty`, `#wasteInspectionOutcome`, `#noticeFineCents`, `observe-alerts.ts#herdDecisionProjection`, `#noticeEnablingTool`, `observe.ts#buildObservation`, `ledger.ts#postLedgerEntry`, `scoring.ts#computeNav`, `#scoreFarmRun`, `state/invariants.ts#assertStateInvariants`.
+
+## Year-boundary and replay assertions (source-derived, not executed)
+
+- Episode, quarantine, standstill, withdrawal, hold, and residue stamps carry absolute year ordinals and survive tick, phase, and day-365 rollover by snapshot construction.
+- Pen-level pressure stays inside its own pen by cohort gating; herd-wide rollup settles head loss once.
+- Idempotency keys (`careTaskClaimedThisTick/Day`, `processorSlotLedgerKey`, capped Night accruals) block double-post on retry by construction; no executed retry hash is claimed.
+
+## Run identity
+
+Seeds 1, 2, 3; standard ruleset; full observability; herd detail (individual/cohort for pen-level spread); baseline perturbation; standard difficulty; pragmatist stance; 365-day horizon (730 for pen-level spread and carryover). No probe authorized; no hashes to record.
+
+## Explicitly unverified
+
+- Executed dispatcher behavior at any seed; equipment/material-to-episode writing; waste-inspection outcome wiring; herd-replacement stamp migration; 730-day outbreak terminal states. Recorded as gaps, not passes.

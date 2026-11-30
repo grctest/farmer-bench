@@ -1,28 +1,20 @@
 # Gate 04 — Propagating
 
-A refusal or spill reaches sibling lots, the herd, food-bank intake, neighbours, water and soil, processor capacity, insurance markers and NAV through actual callers.
+Gate 4 requires that a refusal or spill reaches siblings, herd, intake, neighbours, capacity and NAV via real callers.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | A refused lot, a spill and uncollected carcass beside siblings, the herd, the food bank and water | `src/farmbench/engine/waste-system.ts#wasteStandingHit; src/farmbench/engine/predation.ts#uncollectedCarcassCount; src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` |
-| Registration/availability predicate | TOOL_REGISTRY assembles waste, predation, community, processing and insurance entries; availableToolsForState filters by phase and enterprise | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | validateToolArgs plus normalizeToolArgKeys, then invokeTool dispatches to the domain handler | `src/farmbench/runner/tool-validation.ts#validateToolArgs; src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Hold, residue, traceability, carcass and duty mutations with lot-hold, traceability and duty-cost enforcement | `src/farmbench/engine/food-safety.ts#lotHoldActive; src/farmbench/engine/food-safety.ts#traceabilityComplete; src/farmbench/engine/waste-system.ts#wasteDutyCostCents; src/farmbench/engine/waste-system.ts#deadStockCompliance` |
-| Scheduler/Night caller | The Night tick advances collection, spill, dead-stock, inspection and duty outcomes; intake cap resets on schedule | `src/farmbench/engine/waste-system.ts#advanceWasteNightTick; src/farmbench/engine/waste-system.ts#wasteInspectionOutcome; src/farmbench/engine/community.ts#resetFoodBankIntake` |
-| Persisted state | Lot grade and hold, residue and withdrawal, waste markers, claim keys, standing and liabilities | `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES; src/farmbench/engine/food-safety.ts#herdWithdrawalActive; src/farmbench/engine/state/community-state.ts#FOOD_BANK_DAILY_INTAKE_CAP_UNITS` |
-| Observation/alert | Status and notice views disclose cause, severity, ids, the carcass deadline and the enabling disposal before any gift, spill fine or deadline passes | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#namedDeadlines` |
-| Recovery action | Test, regrade, render, compost, bury, removal and compliance are reachable and charged once with no premium restore | `src/farmbench/engine/predation.ts#DISPOSAL_METHODS; src/farmbench/engine/predation.ts#chooseDisposalMethod` |
-| Buyer/disposal gate | Donation and neighbour gates consume the same safety truth; processing removes head and value once; insurance caps recovery and collateral is guarded | `src/farmbench/engine/community.ts#neighbourSaleBlock; src/farmbench/engine/livestock-value.ts#removeHeadAndValue; src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents; src/farmbench/engine/lender.ts#lienSaleGuard` |
-| Ledger/NAV settlement | Removal, receipts, fines, disposal costs, indemnity, liabilities and NAV post once; the ledger is balanced and invariants are asserted | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/ledger.ts#assertLedgerBalanced; src/farmbench/engine/scoring.ts#computeNav` |
+| Sibling lots | An unsound stamp reaches sibling lots via shared ids | `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` |
+| Herd | A condemnation reaches the herd and next sale gate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Food bank | A refusal reaches the food-bank intake seam | `src/farmbench/engine/community.ts#neighbourSaleBlock` |
+| Neighbours | Standing and multiplier reach neighbour terms | `src/farmbench/engine/community.ts#communityStandingMultiplier` |
+| Processor | A carcass grade reaches processor capacity and finished goods | `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` |
+| Insurance | A loss reaches claim keys and indemnity markers | `src/farmbench/engine/non-crop-insurance.ts#resolveNonCropLoss` |
+| Water/soil | A reportable spill reaches water and soil; Night spread caller is thin | MISSING — `spill-to-water Night spread posting caller` |
+| Predation | Uncollected carcasses raise predation and disease factors | `src/farmbench/engine/predation.ts#predationAlerts` |
+| Head/value2 | Condemned head follows once-only removal | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` |
+| NAV3 | All spreads settle into shared NAV | `src/farmbench/engine/scoring.ts#computeNav` |
 
-Verdict: Partially functional
+Verdict: Partial
 
 Evidence class: source-verified
-
-## Caller-chain notes
-
-- Donation, neighbour sale, feed diversion, salvage, insurance and collateral outlets re-read the same hold, residue, soundness and withdrawal truth; no weaker outlet bypasses the gate.
-- Disposal posts once through `src/farmbench/engine/ledger.ts#postLedgerEntry` and head removal occurs once through `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`.
-- Donation receipts are keyed by `src/farmbench/engine/community.ts#deriveDonationTransferId` and bounded by `src/farmbench/engine/state/invariants-community.ts#assertFoodBankIntake`.
-
-Evidence class: source-verified (appendix); no runtime probe.

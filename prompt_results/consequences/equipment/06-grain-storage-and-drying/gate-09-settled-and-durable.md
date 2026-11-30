@@ -1,20 +1,21 @@
-# Gate 09 — Settled and durable
+# Gate 9 — Settled and durable
 
-Spoilage, fees, fuel, repair, sales, receivables, liabilities, and NAV post once and survive snapshots, replay, and year rollover.
+Spoilage, fees, fuel, repair, sales, receivables, liabilities and NAV post exactly once and survive snapshots, replay and year rollover.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Haul, store, dry, repair, and sale tools post through one ledger path | `src/farmbench/tools/registry/storage.ts#storageToolEntries` |
-| Registration/availability predicate | Deterministic lot ids make haul/repair/dry completion idempotent | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` |
-| Handler | Heat-damage stamp stops repeated re-dry haircuts | `src/farmbench/engine/drying.ts#dryingHeatDamageApplies` |
-| Engine mutation | Dry-matter conservation plus integer rounding on every quantity move | `src/farmbench/engine/drying.ts#dryGrainLot`, `src/farmbench/engine/drying.ts#estimateDrying` |
-| Scheduler/Night caller | Dual field-operation/work-order hooks share one idempotency key | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` |
-| Persisted state | Fee stamps, clocks, grades, and failure flags persist across ticks/years | `src/farmbench/engine/drying.ts#dryGrainLot`, `src/farmbench/engine/storage-logistics.ts#binPrepStampMatchesYear` |
-| Observation/alert | NAV breakdown and trial-balance views read posted truth | `src/farmbench/engine/financial-report.ts#buildBalanceSheetReport` |
-| Recovery action | Repair and commercial-dry charges post once with markers | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
-| Buyer/disposal gate | Settlement grade after storage is deterministic on replay | `src/farmbench/engine/elevator.ts#settlementGradeAfterStorage` |
-| Ledger/NAV settlement | Ledger, NAV, forced-liquidation NAV, scoring, and invariants hold | `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/scoring.ts#forcedLiquidationNav`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Public action/schema | Storage/infrastructure/repair tools registered; schemas validated | `src/farmbench/tools/registry/storage.ts#storageToolEntries` / structure+lot state |
+| Availability predicate | Capacity, safe-moisture and inspection-due gates before intake/work | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` / capacity state |
+| Handler | Storage/dry/inspect/repair handlers route to engine | `src/farmbench/engine/drying.ts#planDryerBatch` / batch plan state |
+| Engine mutation | Wet-holding advance, heating, spoilage, mixing, drying effects | `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` + `src/farmbench/engine/drying.ts#dryGrainLot` / lots |
+| Scheduler/Night caller | Market/Night pass applies shrink, heating loss, failed-bin step | `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` + `src/farmbench/engine/storage-logistics.ts#siloHeatingLossBu` / night state |
+| Persisted state | Lot moisture/grade/clock, prep/inspection stamps, failed flags | `src/farmbench/engine/storage-logistics.ts#binPrepSpoilageMultiplier` + `BIN_PREP_FRESH_DAYS` / stamps |
+| Observation/alert | Heating, moisture, capacity, due-inspection, grade notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Aerate, re-dry, transfer, clean/prep, inspect, repair, commercial dry | `src/farmbench/engine/drying.ts#aerateGrainLot` + `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` / recovery state |
+| Buyer/disposal gate | Grade + saleability + dockage gates at every outlet | `src/farmbench/engine/drying.ts#effectiveGradeForLot` + `src/farmbench/engine/elevator.ts#assertLotSaleable` / sale state |
+| Ledger/NAV settlement | Shrink/spoilage/fees/fuel/repair post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Fully functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

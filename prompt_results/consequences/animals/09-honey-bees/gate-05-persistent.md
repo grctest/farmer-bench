@@ -1,21 +1,19 @@
-# Gate 5 — Persistent (honey bees)
+# Gate 5 — Persistent
 
-Mite load, taint, grade, winter survival, `B-<n>` high-water ids, contract history and buyer standing survive ticks, phases and the day-365 boundary.
+Mite load, taint, grade, winter loss, high-water ids, contracts, and buyer standing survive ticks, phases, and year boundaries.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | `end_day` advances time; `get_apiary_quality` and `manage_bees action=inspect/forage/standing` read persisted colony and contract state; no public "reset apiary" tool exists. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`; `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` |
-| Registration/availability predicate | `allocateColonyId` takes `max(live ids, apiaryColonyHighWater) + 1` so a winter-lost high id is never reused; `withColonyHighWater` persists the mark on establish/split. | `src/farmbench/engine/apiary-gates.ts#allocateColonyId`, `#withColonyHighWater` |
-| Handler | `manageBeesCore establish` persists the high-water mark with the new colony and posts the establishment ledger; `manageBeesSplit` and winter loss keep prior colony history. | `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBeesCore`; `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesSplit` |
-| Engine mutation | `settleApiaryWinterAndStorage` assesses the accumulated deficit at day 365 and the nectar-season start, clearing the deficit only after assessment; `updateColony` carries mite/health forward each tick. | `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`; `src/farmbench/engine/bees.ts#updateColony` |
-| Scheduler/Night caller | `createApiarySystem.run` runs each tick and `advancePhase` rolls the year without clearing `state.apiary`, `state.apiaryContracts` or `state.extendedSystems`. | `src/farmbench/engine/bees.ts#createApiarySystem`; `src/farmbench/engine/clock.ts#advancePhase` |
-| Persisted state | `ColonyState` id, health, population, mite, `honeyWithdrawalUntilTick`, `ApiaryState.storedGrade`, `buyerStanding`, `ApiaryPollinationContract`, `chainAudit`, `apiaryColonyHighWater`. | `src/farmbench/engine/bees.ts#ColonyState`, `#ApiaryState`, `#ApiaryPollinationContract`; `src/farmbench/engine/apiary-gates.ts#withColonyHighWater` |
-| Observation/alert | `get_apiary_quality` still reports last-season grade, standing, split blockers and winter risk after rollover; `apiaryAlerts` persists. | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`; `src/farmbench/engine/bees.ts#apiaryAlerts` |
-| Recovery action | A replacement colony is a new `B-<n>` id with a fresh high-water mark; it inherits no premium grade from a lost colony. | `src/farmbench/engine/apiary-gates.ts#allocateColonyId`; `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBeesCore` |
-| Buyer/disposal gate | Honey lots still carry `storedGrade`, taint and withdrawal across the boundary; `honeyGradeFromHiveState` and `honeyTradeBlocked` read them. | `src/farmbench/engine/apiary-quality.ts#honeyGradeFromHiveState`; `src/farmbench/tools/livestock/registry-apiary-harvest.ts#honeyTradeBlocked` |
-| Ledger/NAV settlement | Ledger and contract history persist; `computeNav` re-derives `honeyGradeCents` from the stored grade and `assertApiaryContracts` validates settlement kind/fee factor on replay. | `src/farmbench/engine/scoring.ts#computeNav`, `#environmentalQualityBreakdown`; `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` |
+| Public tool/action + schema | No public tool clears mites, taint, grade, or history except paid treatment and clean storage | `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` |
+| Registration/availability predicate | Harvest-after-withdrawal enforced; split refuses withdrawn colonies | `src/farmbench/engine/apiary-gates.ts#splitGate` |
+| Handler | Disposal and resale retire the colony id while retaining the high-water mark | `src/farmbench/engine/bees.ts#disposeColony`; `src/farmbench/engine/bees.ts#sellHiveColony` |
+| Engine mutation | High-water mark stored on extended state; lost ids never reused | `src/farmbench/engine/apiary-gates.ts#withColonyHighWater` |
+| Scheduler/Night caller | Winter settlement carries mite, starvation, taint, and storage state into spring | `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage` |
+| Persisted state | `apiaryColonyHighWater`, colony seams, honey lots, contracts, and standing persist | `src/farmbench/engine/apiary-gates.ts#allocateColonyId` |
+| Observation/alert | Rollover readouts still show mite, taint, winter risk, and standing | `src/farmbench/tools/registry/foundation.ts#apiaryQuality` |
+| Recovery action | Replaced colonies inherit no phantom premium; weak survivors stay weak | `src/farmbench/engine/bees.ts#sellHiveColony` |
+| Buyer/disposal gate | Grade and standing gates read the same persisted truth after rollover | `src/farmbench/engine/apiary-quality.ts#honeyGrade`; `src/farmbench/engine/apiary-quality.ts#buyerStanding` |
+| Ledger/NAV settlement | Contract history and NAV survive snapshots, replay, and year rollover | `src/farmbench/engine/scoring.ts#computeNav` |
 
-MISSING — a live apiary-fire/spill colony mutation: `createApiarySystem` reads the `wildfire_smoke` event into a smoke index (so smoke taint and forage suppression are live), but no writer ties an apiary fire or syrup/treatment spill to colony health/population, yard state or a liability. Recorded as finding BE-03.
-
-Verdict: Fully functional (fire/spill gap recorded as BE-03)
+Verdict: Pass
 Evidence class: source-verified

@@ -1,19 +1,20 @@
-# Gate 9 — Settled and durable (alfalfa)
+# Gate 09 — Settled and durable
 
-Seed, lime, cutting, baling, freight, sale, receivable, liability and NAV post once and survive snapshots, replay and rollover.
+Seed, lime, cutting, baling, freight, sale, receivable, liability and NAV post once and survive replay and rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | All charging verbs validate args before any mutation. | `src/farmbench/runner/tool-validation.ts#validateToolArgs` |
-| Registration/availability predicate | Duplicate submissions are deduplicated at the work-order layer. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Single completion entry `applyCropWorkOrderCompletion` settles each order. | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
-| Engine mutation | Cutting lots created once via `harvestToInventory` with grade/moisture stamped. | `src/farmbench/engine/harvest.ts#harvestToInventory` |
-| Scheduler/Night caller | Duplicate scheduler completion and reflection retry are idempotent; the nightly writer caps cumulative loss at 0.95. | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Persisted state | Stand age, cut history, bale state, receivables and liabilities persist across replay. | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor` |
-| Observation/alert | Settlement notices reference ticket ids, not mutable projections. | `src/farmbench/engine/observe.ts#buildObservation` |
-| Recovery action | Recovery charges post once alongside the original input charges. | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
-| Buyer/disposal gate | `buildSettlementTicket`/`settlementTicketForLot` net each cutting lot once. | `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `src/farmbench/engine/elevator.ts#settlementTicketForLot` |
-| Ledger/NAV settlement | `postLedgerEntry` appends once; `computeNav` and `forcedLiquidationNav` read persisted truth; invariants hold. | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/scoring.ts#forcedLiquidationNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Late seeding into cold fall (plant_crop) — gate focus: settlement durability | source-verified — establishment factor prices poor root reserves | `src/farmbench/engine/crop-quality.ts#alfalfaEstablishmentFactor` |
+| Cutting / baling loop | source-verified — forage cutter loop owns cut quality | `src/farmbench/engine/forage.ts` + catalog `forage_cutter` |
+| Stand-age decay | source-verified — 8%/yr decay to 0.65 floor | `src/farmbench/engine/crop-quality.ts#alfalfaStandAgeFactor` |
+| Forage quality | source-verified — age/cut/rain degrade persisted grade | `src/farmbench/engine/crop-quality.ts#alfalfaForageQuality` |
+| Wet-bale refusal gate | source-verified — above-22% bales refuse at sale | `src/farmbench/engine/forage.ts#haySiloHeatingRisk` + `#forageLotSaleBlockReason` (`WET_BALING_COMBUSTION_RISK`), shares `storage-logistics.ts#siloHeatingRisk` predicate |
+| Mycotoxin / moisture pricing | source-verified — live callers in sale, logistics and observe paths | `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` via `tools/registry/market-channels.ts`, `logistics.ts`, `markets-tool-sell-spot.ts`, `observe-views.ts` |
+| Rotation legacy | source-verified — +2% quality credit to eligible successor | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor` + `#rotationPathogenPressure` |
+| Stand value | source-verified — perennial value decays with age | `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents` |
+| Termination path | source-verified — alfalfa in termination set | `src/farmbench/tools/registry-work-orders.ts#COVER_TERMINATION_CROP_IDS` covers `alfalfa`; `intercropping.ts#terminateIntercrop` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants` |
 
 Verdict: Fully functional
+
 Evidence class: source-verified

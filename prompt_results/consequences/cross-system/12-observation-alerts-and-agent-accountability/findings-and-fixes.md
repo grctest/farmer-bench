@@ -1,52 +1,71 @@
-# Findings and fixes — observation, alerts, and agent accountability
+# Findings and fixes
 
-## Critical
+Fresh source-only analysis of observation and accountability. Prior reports treated as historical leads.
 
-None. No state corruption, harness crash, money mint, or core-loop blocker was established from current source.
+## 12-F1 — Beyond-floor truncation drops warnings with counts only
 
-## High
+Severity: Medium
 
-None. All required disclosure, refusal-coding, dedup, and settlement seams have live callers.
+Exact file/symbol: `src/farmbench/providers/prompt.ts#truncatePromptToFloor`
 
-## Medium
+Caller chain and gap: selectPromptAlerts ranks critical alerts and nearest deadlines first and truncatePromptToFloor guarantees a deadline floor, but content beyond the floor is summarized by counts. An enabling tool attached to a dropped non-floor alert may therefore be invisible in the slice even though the alert text was generated. The floor protects deadlines, not every enabling tool.
 
-### F12-01 — Enabling-tool validation depends on install ordering, not enforcement
+Ledger/NAV effect: No mis-settlement; risk is a correct agent lacking the advertised remedy for a real but sub-floor warning.
 
-Finding: validateRegisteredToolReference flags unregistered names as UNKNOWN_TOOL, and installRegisteredToolNames publishes the known set (src/farmbench/engine/enabling-tool-integrity.ts). Callers in observe.ts, observe-views.ts, observe-alerts.ts, zone-observability.ts, and profit-opportunities.ts validate at read time. If any path validates before installation, live hints would falsely flag UNKNOWN_TOOL (or EMPTY_REFERENCE), turning a correct hint into a dead one. Ordering is conventional, not type-enforced.
+Fix: Retain enabling-tool references for dropped critical-or-higher alerts alongside the counts, or expose a spillover pointer the agent can page with a read tool.
 
-Fix: assert installation at session boot (fail closed if uninstalled) or thread the installed set through the observation context so validation cannot run against an empty registry. Add a regression emitting an alert before and after install, asserting resolution only after install.
+Positive regression: Build a busy day at full observability; every critical alert keeps cause, ids, deadline, and resolving tool in the slice.
 
-- Positive regression: installed hints resolve in providerVisibleTools and invoke with the advertised schema.
-- Negative regression: pre-install validation flags UNKNOWN_TOOL and the boot assertion refuses to serve observations until installed.
+Negative regression: Build a busy day at reduced observability; dropped alerts leave counts, and the missing enabling tools are recorded as an accountability gap, not claimed present.
 
-### F12-02 — Beyond-floor truncation drops warnings with counts only
+## 12-F2 — Duplicate-notice safety rests on caller id discipline, not a central registry
 
-Finding: buildDayPrompt (src/farmbench/providers/prompt.ts) keeps the highest-severity alerts, deduplicates by id, fronts enabling tools in the 200-name slice, and truncates to a floor of 8 critical alerts and 8 nearest deadlines with newest-25 notices (committed-artifact in lat.md/remediation-state.md Agent observability). On a sufficiently busy day under reduced observability, material lower-severity warnings fall outside the floor and only dropped counts report them, so an agent can miss a warning it could have acted on.
+Severity: Low
 
-Fix: extend the overflow marker with the dropped warnings' affected ids and nearest deadlines (or raise the floor for deadline-bearing alerts), and add a busy-day regression asserting every deadline-bearing alert survives the slice.
+Exact file/symbol: `src/farmbench/core/ids.ts#uniqueNoticeId`
 
-- Positive regression: busy-day slice retains all deadline-bearing alerts with enabling tools leading.
-- Negative regression: reduced-observability run still surfaces the nearest deadline before it passes.
+Caller chain and gap: uniqueNoticeId dedupes against the existing notice list and is used consistently across engines, but two different id strings for the same underlying event would still double-post. No central event-to-notice registry was verified; correctness depends on every caller choosing stable ids.
 
-## Low
+Ledger/NAV effect: No double-posting verified in traced paths; risk is a future caller minting a fresh id per tick.
 
-### F12-03 — Stray wtmp duplicate of the integrity module risks anchor drift
+Fix: Document the stable-id convention beside uniqueNoticeId and add a regression that re-emits the same event twice expecting a single notice.
 
-Finding: src/farmbench/engine/enabling-tool-integrity.ts.wtmp sits beside src/farmbench/engine/enabling-tool-integrity.ts. Any future edit applied to the .wtmp copy instead of the live module would silently diverge from the validated path, and anchor references could point at the wrong file.
+Positive regression: Re-emit the same settlement event twice; one notice exists with one id.
 
-Fix: remove the .wtmp copy or move it out of the engine tree, and add a repo-hygiene check rejecting .wtmp files under src/.
+Negative regression: Emit with a fresh id per tick; the resulting duplicate is flagged as a caller bug by the convention test.
 
-- Positive regression: integrity imports resolve to exactly one module file.
-- Negative regression: a stray duplicate under src/ fails the hygiene check.
+## Resolved since prior audit
+
+### F12-01 (prior) Enabling-tool validation depends on install ordering — resolved
+
+Resolved. src/farmbench/engine/enabling-tool-integrity.ts#assertRegisteredToolsInstalled fails closed when the registry is not installed, installRegisteredToolNames is called at tool registry construction and session boot, and session plus observation paths can use validateRegisteredToolReferenceStrict which flags UNKNOWN_TOOL and EMPTY_REFERENCE. The legacy pass-through validateRegisteredToolReference remains only for bare fixtures.
+
+### Domain refusal handling — resolved
+
+Resolved. src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES with isDomainRejectionCode, canonicalToolCode, and requireToolResultCode keeps registered domain refusals retryable (rejected, not harness-aborted) through dispatcher handling.
+
+### Result bounding and prompt parity — resolved
+
+Resolved. boundToolResultData with estimateJsonBytes fronts critical previews under MAX_CRITICAL_RESULT_PREVIEW_CHARS, and src/farmbench/validity/disclosure.ts#promptParityGate measures prompt-versus-engine disclosure instead of self-attesting it.
 
 ## Verified as current (not findings)
 
-- Observation core: observe.ts buildObservation, observationDelta, buildBriefing.
-- Alert aggregate and projections: observe-alerts.ts domainObservationAlerts, fieldDecisionProjection, herdDecisionProjection, pestForecastAlerts, postharvestAlerts, perennialPaybackAlerts, valueAddedAlerts, weedManagementAlerts, environmentalReadinessAlerts, labourComplianceObservation, noticeEnablingTool, namedDeadlines.
-- Enabling-tool integrity: enabling-tool-integrity.ts parseToolReference, installRegisteredToolNames, validateRegisteredToolReference, isRegisteredToolReference (callers verified in observe, observe-views, observe-alerts, zone-observability, profit-opportunities, and registry tools).
-- Tool result codes: tool-codes.ts DOMAIN_REJECTION_CODES, isDomainRejectionCode, canonicalToolCode, requireToolResultCode.
-- Registry and dispatch: registry.ts TOOL_REGISTRY, providerVisibleTools, availableToolsForState, exportToolSchemas; tool-validation.ts validateToolArgs; registry-types.ts normalizeToolArgKeys; dispatcher.ts invokeTool.
-- Bounding and prompt surface: dispatcher-transcript.ts boundToolResultData, estimateJsonBytes, decisionCriticalPreview; limits.ts MAX_CRITICAL_RESULT_PREVIEW_CHARS; prompt.ts buildDayPrompt; session.ts runProviderDay.
-- Read tools: observability.ts observabilityToolEntries; w3-read-tools.ts w3ReadToolEntries.
-- Validity and release: disclosure.ts promptParityGate, assertSeedDisclosure; capabilities.ts capabilityEnforcementReport, capabilityMatrix; gates.ts evaluateValidityGates, validityReleaseReport; publish-gate.ts evaluatePublicationGate.
-- Settlement identity: ids.ts uniqueNoticeId; facade.ts stateHash; snapshot-storage.ts writeSnapshotImpl; scoring.ts computeNav.
+- Observation core with delta — `src/farmbench/engine/observe.ts#buildObservation`
+
+- Enabling-tool fail-closed install — `src/farmbench/engine/enabling-tool-integrity.ts#assertRegisteredToolsInstalled`
+
+- Strict tool-reference validation — `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict`
+
+- Alert ranking plus deadline floor — `src/farmbench/providers/prompt.ts#selectPromptAlerts`
+
+- Truncation floor — `src/farmbench/providers/prompt.ts#truncatePromptToFloor`
+
+- Critical preview bounding — `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData`
+
+- Unique notice ids — `src/farmbench/core/ids.ts#uniqueNoticeId`
+
+- Prompt parity measurement — `src/farmbench/validity/disclosure.ts#promptParityGate`
+
+- Frost gate round-trip parity — `src/farmbench/engine/weather.ts#assertFrostHarvestGateParity`
+
+- Retryable domain refusals — `src/farmbench/tools/tool-codes.ts#isDomainRejectionCode`

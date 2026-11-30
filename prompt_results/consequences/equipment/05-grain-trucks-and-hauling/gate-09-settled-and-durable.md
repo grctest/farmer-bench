@@ -1,20 +1,21 @@
-# Gate 09 — settled-and-durable
+# Gate 9 — Settled and durable
 
-Settled and durable — inventory removal, cash, receivables, liabilities and NAV post once and survive snapshots, replay and year rollover.
+Lot transfer, fees, cash, receivables, liabilities and NAV post exactly once and survive snapshots, replay and year rollover.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Dual completion hooks + reflection + replay-safe settlement | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` completion path |
-| Registration/availability predicate | Deterministic `L-<order.id>-ELEV` + handling-fee guards block duplicate lot/ticket/fee | deterministic receipt + fee guard |
-| Handler | Lot transfer, fees, cash/receivables/liabilities in one settlement unit | settlement handler |
-| Engine mutation | Source-lot decrement, received-lot creation, fee posting | settlement mutations |
-| Scheduler/Night caller | Dual scheduler hooks + reflection converge idempotently | hook convergence |
-| Persisted state | Ledger + lots + tickets + receivables survive snapshots/replay/rollover | durable state |
-| Observation/alert | Receipt/ticket observations reference deterministic ids | settlement trace |
-| Recovery action | No double recovery postings on retry | idempotent recovery |
-| Buyer/disposal gate | Sold lots removed exactly once from inventory | once-only removal |
-| Ledger/NAV settlement | `postLedgerEntry` + `computeNav`/`scoreFarmRun` durable | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav` |
+| Public action/schema | haul/booking/maintenance tools registered; schemas validated | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` / haul order state |
+| Availability predicate | Serviceable truck + CDL/qualification gate before bind | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` / truck slot state |
+| Handler | Work-order handler routes haul/transport/binding | `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` / order state |
+| Engine mutation | Load gate, distance basis, settlement effects | `src/farmbench/engine/crop-haul.ts#haulLoadGate` + `#recordedHaulDistanceKmBasis` / persisted order+lot |
+| Scheduler/Night caller | Capacity + fleet Night pass charge road km, fuel, wear, fire/spill | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` + `#roadHaulBurnL` / fleet state |
+| Persisted state | Truck condition/fuel, order, `L-<order.id>-ELEV` lot, elevator receipt | `src/farmbench/engine/elevator.ts#truckLoadsForBushels` / inventory lots |
+| Observation/alert | Payload/axle/CDL, breakdown, delivery, lot-quality notices | `src/farmbench/engine/observe.ts#buildObservation` / notices with enabling tool |
+| Recovery action | Split load, repair, refuel, clean, rebook, second truck/hire | `src/farmbench/engine/machinery.ts#repairMachine` + `src/farmbench/engine/shop.ts#openRepairJob` / shop state |
+| Buyer/disposal gate | Elevator receipt + grade/quality gate; resale/collateral quote | `src/farmbench/engine/elevator.ts#assertLotSaleable` + `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` / sale state |
+| Ledger/NAV settlement | Fee, fuel, labor, receivables, NAV post once | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Partially functional
-
-Evidence class: source-verified
+Verdict: PARTIAL — see findings F-05-01/F-05-02 for the convention-guarded residual.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

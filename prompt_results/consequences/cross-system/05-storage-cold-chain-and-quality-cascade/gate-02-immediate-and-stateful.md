@@ -1,24 +1,20 @@
 # Gate 02 — Immediate and stateful
 
-Gate 2 requires that the first failure stamps persisted moisture, temperature, grade, hold, contamination, or quantity on the lot.
+Gate 2 requires that the first material effect changes persisted moisture, temperature, grade, hold, contamination or quantity.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Store/dry/cool/collect/harvest tools: grain store+dry, milk collect, egg collect, bale forage, harvest produce, flower cut, honey bottle, fish harvest | src/farmbench/tools/registry/storage.ts; src/farmbench/tools/livestock/registry-livestock.ts; src/farmbench/tools/registry/logistics.ts |
-| Registration/availability predicate | Storage capacity/air gates, cooler capacity/cooling gates, bin-entry and work-order blocks | src/farmbench/engine/storage-logistics.ts#storageAirForDay; src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate; src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate |
-| Handler | Drying, dairy, forage, postharvest, apiary, and market-channel handlers | src/farmbench/engine/drying.ts#dryGrainLot; src/farmbench/engine/dairy-operations.ts#dairyTankTick; src/farmbench/engine/forage.ts#baleForage |
-| Engine mutation | Wet-hour/moisture/temperature/contamination/hold/grade stamping; nightly shrink/spoilage/quality drift | src/farmbench/engine/drying.ts#wetBinSpoilageBu; src/farmbench/engine/drying.ts#grainNightShrinkLoss; src/farmbench/engine/drying.ts#mycotoxinRiskIndex; src/farmbench/engine/crop-quality.ts#produceHoldingLoss |
-| Scheduler/Night caller | Night systems advance grain shrink, produce holding, forage spoilage, honey storage, tank ticks | src/farmbench/engine/postharvest.ts#advancePostharvestNight; src/farmbench/engine/forage.ts#advanceForageNight; src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage; src/farmbench/engine/dairy-operations.ts#dairyTankTick |
-| Persisted state | One lot truth: grade/moisture/temperature/hold/source ids across splits | src/farmbench/engine/state/storage-state.ts#InventoryLotState; src/farmbench/engine/state/herd-state.ts#HerdState |
-| Observation/alert | Storage, cold-chain, produce, forage, and honey alerts with lot ids and deadlines | src/farmbench/engine/observe-alerts.ts#postharvestAlerts; src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/dairy-operations.ts#tankDumpNotice |
-| Recovery action | Paid drying, aeration, cooling/repair, cleaning, regrading, repackaging, disposal | src/farmbench/engine/drying.ts#dryGrainLot; src/farmbench/engine/drying.ts#aerateGrainLot; src/farmbench/engine/postharvest.ts#processHarvestLot |
-| Buyer/disposal gate | Grade/hold/unit gates across spot, elevator, direct, specialty, processing, feed, donation | src/farmbench/engine/food-safety.ts#lotConsumptionBlock; src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock; src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade; src/farmbench/engine/elevator.ts#elevatorSettlementTicketId |
-| Ledger/NAV settlement | Lot removal, drying/energy bills, cash/receivables, NAV post once | src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav; src/farmbench/engine/drying.ts#storageValueCents |
+| Wet grain stamp | Wet intake stamps wet hours and moisture on the lot | `src/farmbench/engine/bin-entry.ts#wetHoldingHours` |
+| Moisture truth | Moisture pct persists on the inventory lot | `src/farmbench/engine/state/storage-state.ts#InventoryLotState.moisturePct` |
+| Milk tank state | Tank temperature and pickup misses persist | `src/farmbench/engine/dairy-operations.ts#dairyTankTick` |
+| Tank threshold | Safe max temperature constant gates warm milk | `src/farmbench/engine/dairy-operations.ts#TANK_TEMP_SAFE_MAX_C` |
+| Honey hold | Hold-until tick stamps the honey lot | `src/farmbench/engine/food-safety.ts#honeyLotHoldUntilTick` |
+| Forage lot | Curing moisture and storage class stamp the bale | `src/farmbench/engine/forage.ts#baleForage` |
+| Produce grade | Postharvest grade stamps the harvested lot | `src/farmbench/engine/postharvest.ts#postharvestProduceGrade` |
+| Fish grade | Pond status derives the fish grade | `src/farmbench/engine/animal-enterprises.ts#fishGrade` |
+| Hold active | Hold flag readable by every gate | `src/farmbench/engine/food-safety.ts#lotHoldActive` |
+| Unsound set | Unsound grade set defines refusal membership | `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES` |
 
-Verdict: Fully functional
+Verdict: Pass
 
 Evidence class: source-verified
-
-## Notes
-
-Source-only: no runtime probe. Wet/heat/contamination writers and buyer refusal gates are verified; fish-grade outlet coverage and honey-taint wording are recorded as gaps in findings.

@@ -1,20 +1,20 @@
-# Gate 09 — Settled and durable (ornamental sunflower cut stems (`sunflower_flowers`))
+# Gate 09 — Settled and durable (ornamental sunflower)
 
-Gate 9 passes only when seed, labour, cooler energy, lot removal, cash, receivables, and NAV post exactly once and survive snapshots, replay, and year rollover.
+Hive, seed, labour, cooler energy, lot removal, cash, receivables, and NAV post once and survive snapshots, replay, and year rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Care, cut, hold, sale, and disposal each settle financially | src/farmbench/tools/registry/storage.ts#holdFlowers |
-| Registration/availability predicate | Idempotency keys guard duplicate completion and retry | src/farmbench/runner/dispatcher.ts#invokeTool |
-| Handler | Duplicate cut completion and demand retry must not double-post | src/farmbench/engine/flower-enterprise.ts#settleFloristDemand |
-| Engine mutation | Lot removal is integer bunches with safe rounding | src/farmbench/engine/flower-contract.ts#FLOWER_STEMS_PER_BUNCH |
-| Scheduler/Night caller | Night settlement ordering preserved across replay | src/farmbench/engine/flower-quality.ts#advanceFlowerQuality |
-| Persisted state | Inventory removal, cash, receivables, NAV | src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity |
-| Observation/alert | Post-settlement views reconcile bunches, cash, and NAV | src/farmbench/engine/observe.ts#buildObservation |
-| Recovery action | No recovery path may re-mint removed bunches | src/farmbench/tools/registry/storage.ts#holdFlowers |
-| Buyer/disposal gate | Single settlement key per crop, year, and day | src/farmbench/engine/flower-enterprise.ts#settleFloristDemand |
-| Ledger/NAV settlement | Ledger lines and NAV survive snapshots, replay, and rollover | src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav |
+| Public tool/action | Florist settlement guarded once per day-key against duplicates | `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` (`onceKey` → `ALREADY_SETTLED`) |
+| Registration/availability | Demand cap enforced before any posting | `src/farmbench/engine/flower-enterprise.ts#floristDemandCapBunches`; `CAPACITY_EXCEEDED` before inventory scan |
+| Handler | Harvest completion mints one `FL-<order>` lot with integer bunches | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` |
+| Engine mutation | Partial takes remove exactly the taken bunches; leftovers rewritten to cull once | `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` (taken-by-lot map, single rewrite) |
+| Scheduler/Night caller | No Night path re-posts revenue; decay only downgrades lots | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (no ledger move) |
+| Persisted state | Lot removal via quantity consumption on sale and disposal | `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` |
+| Observation/alert | Settlement records accumulate with crop/year/day keys for audit | `src/farmbench/engine/flower-enterprise.ts#flowerDemandRolloverSnapshot` |
+| Recovery action | Disposal consumes exactly the disposed bunches with one loss posting | `src/farmbench/engine/flower-enterprise.ts#disposeFlowerLot` |
+| Buyer/disposal gate | Duplicate lot, zero/negative, and non-bunch disposal attempts rejected | `src/farmbench/engine/flower-enterprise.ts#disposeFlowerLot` (`NO_SUCH_LOT`, `VALIDATION_ERROR`) |
+| Ledger/NAV settlement | Cash/NAV recomputed from ledger balances; no double-post on retry | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav` |
 
-Verdict: Partially functional
+Verdict: Pass
 
-Evidence class: source-verified
+Evidence class: source-verified; replay durability not runtime-probed (see verification.md).

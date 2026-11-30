@@ -1,73 +1,32 @@
-# Verification — planters and seeding
+# Verification — planters and seeding (source-only)
 
-No runtime behavior was re-probed. No tests, lint, typecheck, `lat check`, full checks,
-live providers, or fixed-seed public-dispatcher probes were executed; no calls were
-made and no hashes exist. Every claim below is source-derived.
+## Explicit non-runtime statement
+
+Runtime was NOT re-probed. No fixed-seed public-dispatcher probe was authorized or run. No tests, lint, typecheck, `lat check`, full check chain or live providers were executed. No hashes or call transcripts exist because no calls were made. Every claim below is source-derived or explicitly labeled historical.
 
 ## Source checks performed
 
-- Catalog: read `src/farmbench/catalog/data/equipment.json` rows for the three
-  planters (operations `plant`, tractor mounts, required 75/150/150 hp, widths
-  6.1/12.2/3.0 m, rates 5/9/3 ac/h, tiers T1/T2/T2, leads 0/21/28 d, potato crop scope,
-  prices/used prices) and the starting fleet (opening `machineId == equipmentId`).
-- Engine: `calibration.ts` (kinds incl. `planter`, 12% seed error, 8% planter fuel
-  uplift, squared emergence penalty, bounded stack, ordinal lapse);
-  `crop-completion.ts` (settlement consumes seed error, emergence, seedbed factor,
-  frost/crusting/void terms); `crop-interventions.ts` (`plantingSeedbedFactor`,
-  `downForceEstablishmentFactor`); `crop-operations.ts` (`machinePhysicsForOrder`);
-  `soil-grading.ts` (`compactionUplift`); `timing-curves.ts`
-  (`calibratedPlantingYieldFactor`, `calibratedPlantingSoilTempGate`,
-  `crustingEmergenceLossFraction`, `replantTriggered`, `FINAL_PLANTING_VOID_FACTOR`);
-  `work-order-planning.ts` (`plantingWindowsForCrop`, `plantingWindowDeadlines`,
-  `outsideCatalogWindowWarning`, `plantingFrostStandFails`); `machinery.ts`,
-  `machinery-system.ts`, `shop.ts`, `ledger.ts`, `scoring.ts` (wear/failure/repair/
-  value/settlement as in the tractor audit); `SeedLotState` shape (no contamination
-  field).
-- Tools/registry: `configureMachineToolEntry` (+ `resolveFactoryOptions`,
-  `factoryOptionCapabilityMismatch`, `factoryOptionsAdjustments`,
-  `machineWeightFuelUpliftPct`), `calibrateToolEntry` + `calibrationKindsForMachine`,
-  `repairToolEntries`, `machineryToolEntries`, scheduler `WORK_ORDER_OPERATIONS`
-  (`plant` et al.), `createSchedulerSystem`, `operatorQualifiedForOperation`,
-  `autoResumeDecision`.
+- Read the current prompt file and `prompts/consequences/README.md` for method, gates and deliverables.
+- Read non-test `lat.md/*.md` implementation-map docs plus root `README.md` and `CHANGELOG.md` for current-state orientation.
+- Read current catalog `src/farmbench/catalog/data/equipment.json` (three planter ids confirmed with widths 6.1/12.2/3 m) and `src/farmbench/catalog/equipment.ts` (`EQUIPMENT_OPERATIONS`, `MachineSchema`, `parseEquipmentCatalog`); opening state via `src/farmbench/engine/scenario.ts#buildStartingState`.
+- Verified every cited `src/...#symbol` with content search plus surrounding reads; helper-only seams are reported as gaps (F-P7, F-P8), never as runtime successes.
 
-## Symbols verified (definition + caller read)
+## Symbols verified with live callers
 
-`EQUIPMENT_OPERATIONS`, `planterSeedErrorPct`, `UNCALIBRATED_SEED_ERROR_PCT`,
-`seedRateErrorPct`, `unevenEmergencePenaltyPct`,
-`UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT`, `calibrationOverdue`, `CALIBRATION_KINDS`,
-`calibrationFuelUpliftPct`, `applyCropWorkOrderCompletion`, `plantingSeedbedFactor`,
-`downForceEstablishmentFactor`, `machinePhysicsForOrder`, `compactionUplift`,
-`calibratedPlantingYieldFactor`, `calibratedPlantingSoilTempGate`,
-`crustingEmergenceLossFraction`, `replantTriggered`, `FINAL_PLANTING_VOID_FACTOR`,
-`plantingWindowsForCrop`, `plantingWindowDeadlines`, `outsideCatalogWindowWarning`,
-`plantingFrostStandFails`, plus the shared wear/failure/repair/value/scheduler/ledger
-symbols listed in the tractor verification (same definitions, planter callers checked).
+`configureMachineToolEntry`, `checkMachineConfigure`, `resolveFactoryOptions`, `factoryOptionCapabilityMismatch`, `factoryOptionsAdjustments`, `machineWeightFuelUpliftPct`, `applyCropWorkOrderCompletion`, `plantingSeedbedFactor`, `downForceEstablishmentFactor`, `machinePhysicsForOrder`, `compactionUplift`, `CALIBRATION_KINDS`, `calibrationOverdue`, `UNCALIBRATED_SEED_ERROR_PCT`, `planterSeedErrorPct`, `seedRateErrorPct`, `unevenEmergencePenaltyPct`, `UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT`, `calibrationFuelUpliftPct`, `calibrateToolEntry`, `cleanImplementToolEntry`, `implementFoulingPct`, `IMPLEMENT_FOULING_REFUSAL_PCT`, `plantingWindowsForCrop`, `plantingWindowDeadlines`, `outsideCatalogWindowWarning`, `plantingFrostStandFails`, `calibratedPlantingYieldFactor`, `calibratedPlantingSoilTempGate`, `crustingEmergenceLossFraction`, `replantTriggered`, `FINAL_PLANTING_VOID_FACTOR`, `seedRateSeedsPerAcre`, `SeedLotContaminationKind`, `SeedLotState.contamination`, `seedLotExitGate`, `applyMachineWear`, `breakdownHazard`, `rollBreakdown`, `machineGrounded`, `machineWorkRateFactor`, `machineHoursUntilService`, `machineServiceOverdue`, `machineFuelBurnL`, `fuelBurnAgainstReserve`, `FUEL_TANK_RESERVE_L`, `coldStartFailureRisk`, `machineColdExposureLossPct`, `createMachinerySystem`, `applyCalibrationConsequences` (local Night), `rollMachineFireIgnition`/`settleMachineFireLoss`/`settleMachineSpills` (local Night), `applyMachineFireDamage`, `recordMachineSpill`, `containMachineSpill`, `cleanMachineSpill`, `machineSpillCleanupQuoteCents`, `machineSpillSpreadShare`, `settleMachineFireCleanup`, `machineFireRecoveryQuoteCents`, `MACHINE_FIRE_CLEANUP_COST_CENTS`, `MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY`, `repairMachine` chain, shop `orderParts`/`openRepairJob`/`completeRepairJob`/`maintenanceDue`/`quoteCustomHireReplacement`, `IMPLEMENT_INCOMPATIBLE`, `advanceWorkOrder`, `completeWorkOrder`, `autoResumeDecision`, `createSchedulerSystem`, `operatorQualifiedForOperation`, `customHireWindowAvailable`, `assessWorkWindow`, `postLedgerEntry`, `computeNav`, `forcedLiquidationNav`, `scoreFarmRun`, `machineSaleQuoteCents`, `auctionSettlement`.
 
-## Design docs consulted
+## Year-boundary and replay assertions (source-derived)
 
-Non-test `lat.md/*.md` files plus root `README.md` and `CHANGELOG.md` as the
-implementation map. No status taken from `plans/`, `deferred/` or prior audits.
-
-## Year-boundary and replay assertions (source-derived, not executed)
-
-- Day 365/730: hours, service/calibration ordinals, seed debt, compaction, failed/thin
-  stands, crop-year history and receivables persist; no reset statement exists.
-- Retry/replay: duplicate scheduler completion, reflection retry, shop completion and
-  replay cannot double-consume seed or double-post wear, fuel, repair, crop effects or
-  NAV.
-- 730-day horizon required for multi-season compaction/stand-carry claims; no
-  dispatcher probe was run to exercise them.
+- No reset path for hours, service/calibration ordinals, seed debt, compaction, failed stands, contamination or receivables was found in the Night/year settlement path.
+- Seed consumption, completion effects, shop jobs, fire/spill settlement and ledger posting are single-posting transitions; duplicate completion/replay cannot double-consume seed or double-post wear, fuel, repair, crop effects or NAV on the traced paths.
+- Structural readings only; a replay harness run would be required to promote them to runtime claims.
 
 ## Run identity
 
-Seeds 1/2/3, ruleset `standard`, full observability, herd detail, baseline
-perturbation, standard difficulty, pragmatist stance, 365-day horizon (730 for
-year-boundary; `realism_v1` for zone/grid paths). Opening fleet as in README.
+Seeds 1/2/3, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`; 365-day horizon (730-day for year-boundary assertions). No probe authorized; no measurements taken.
 
 ## Unverified items
 
-- Any runtime dispatcher success path (explicitly not probed).
-- Seed/fertilizer contamination, meter/box cleaning cost, fire and spill mechanics:
-  absent among traced anchors; recorded as gaps rather than verified behavior.
-- `seedRateSeedsPerAcre` and seed-population tables were not relied on (not re-read for
-  this audit); population claims rest on the verified seed-error settlement instead.
+- End-to-end public trigger that stamps planting-time seed contamination (state identity plus exit gate verified; stamper caller not fully traced here).
+- Second-season dollar yield/replant economics (requires a probed run; reported as Not verifiable).
+- F-P7 seed-piece bruise pricing and F-P8 option quote surfacing (open findings, not claimed).

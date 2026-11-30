@@ -1,20 +1,19 @@
-# Gate 04 — Propagating (Cherry orchard (`cherry`))
+# Gate 04 — Propagating (cherry)
 
-Gate 4 passes only when effects reach the NAV structure, owner-hour and labour capacity, other blocks, fruit lots, lien holders, and successor field use through real callers.
+Damage reaches the NAV structure, owner-hour capacity, fruit lots, lien holders, and successor crops; block-to-block disease and block-level frost gating have no live coupling.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Block neglect couples to structures, labour, lots, and liens | src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries |
-| Registration/availability predicate | Owner-hour cap shared across blocks | src/farmbench/tools/registry/perennial-blocks.ts#perennialCapacityGate |
-| Handler | Capacity and lien handlers carry the coupling | src/farmbench/tools/registry/perennial-blocks.ts#chargePerennialHours; src/farmbench/engine/perennial-blocks.ts#lienSaleGuard |
-| Engine mutation | MISSING — no disease state in the block module and no `cherry` rotation host group, so no biological spread path | MISSING — disease state in src/farmbench/engine/perennial-blocks.ts; `cherry` absent from src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS |
-| Scheduler/Night caller | Monthly structure wear propagates to NAV; no frost or pathogen Night caller for blocks | src/farmbench/engine/finance/household-night.ts#structuresWearNight |
-| Persisted state | NAV structure, shared labour cap, other blocks, fruit lots, liens | src/farmbench/engine/perennial-blocks.ts#blockStructureId |
-| Observation/alert | Alerts name the affected block but cannot name a disease or frost path | src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts |
-| Recovery action | Remove releases salvage at resale basis only | src/farmbench/engine/perennial-blocks.ts#removeBlock |
-| Buyer/disposal gate | Lien guard propagates encumbrance to sale | src/farmbench/engine/perennial-blocks.ts#lienSaleGuard |
-| Ledger/NAV settlement | Shared costs post once; no compounding across blocks | src/farmbench/engine/scoring.ts#computeNav |
+| Public tool/action and schema | Establishment creates a `PERENNIAL-<fieldId>` NAV structure; removal releases it | `src/farmbench/engine/perennial-blocks.ts#blockStructureId`, `#establishBlock`, `#removeBlock` |
+| Registration/availability predicate | Owner-hour cap couples every paid action to the shared daily labour pool | `src/farmbench/tools/registry/perennial-blocks.ts#perennialCapacityGate`, `#PERENNIAL_OWNER_HOURS` |
+| Handler | Sale checks the lien guard so encumbered lots cannot settle past the lender | `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot`, `#lienSaleGuard` |
+| Engine mutation | Quality factor flows into lot quantity, grade, and book value in one chain | `src/farmbench/engine/perennial-blocks.ts#harvestBlock` |
+| Scheduler/Night caller | No scheduler/Night fan-out to other blocks, lots, or fields found in searched paths | Absent coupling recorded as F-CH-01/F-CH-02 |
+| Persisted state | Successor rotations read the `orchard_replant` host group for cherry | `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` cherry entry |
+| Observation/alert | Frost, prune, thin, and harvest alerts name the affected field id and enabling tool | `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` |
+| Recovery action | Removal frees the field record and converts the worn structure to cash | `src/farmbench/engine/perennial-blocks.ts#removeBlock` |
+| Buyer/disposal gate | Flower bunch lots are blocked from the fruit outlet by the shared bushel-only gate | `src/farmbench/engine/perennial-blocks.ts#FRUIT_FLOWER_LOT_CODE` |
+| Ledger/NAV settlement | Structures aggregate into NAV; forced liquidation uses the same structures bucket | `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav` |
 
-Verdict: Not functional
-
-Evidence class: source-verified
+Verdict: Partially functional
+Evidence class: source-verified; disease-spread and frost-gate coupling gaps are source-verified absent-callers.

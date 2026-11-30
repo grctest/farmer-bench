@@ -1,47 +1,44 @@
 # Findings and fixes — oats (`oats`)
 
-Severity per the shared consequence contract: Critical (state corruption / crash / money mint / core-loop blocker), High (major missing consequence / exploitable bypass / valuation failure), Medium (partial mechanic / hidden state / material friction), Low (localized schema/document/helper drift). Every finding carries an exact symbol fix and a paired negative/positive regression.
+Severity per the shared consequence contract: Critical (state corruption / crash / money mint / core-loop blocker), High (major missing consequence / exploitable bypass / valuation failure), Medium (partial mechanic / hidden state / material friction), Low (localized schema/document/helper drift). Every finding carries an exact symbol fix and paired regressions.
 
-## F-OATS-01 — Medium: published lodging-loss curve is not a live settlement path
+## F-OATS-01 — Low: lodging-loss alias remains advisory-only (guardrail)
 
-**Finding.** `src/farmbench/engine/timing-curves.ts#lodgingLossFactor` is exported but has no production invocation for oats. The live lodged-stand loss is `src/farmbench/engine/yield.ts#lodgingStressFactor` through the agronomy-to-harvest settlement path. An audit that reads the prompt's `lodgingLossFactor` anchor alone would credit a consequence that never mutates a lot. Evidence class: source-verified.
+**Finding.** `src/farmbench/engine/timing-curves.ts#lodgingLossFactor` has no production caller; live lodged-stand loss is `src/farmbench/engine/yield.ts#lodgingStressFactor` in the agronomy-to-harvest pass. Current source now annotates this explicitly (`timing-curves.ts` comment routes live loss to `lodgingStressFactor`; `agronomy.ts` consumes it), so the risk is miscitation, not missing consequence. Evidence class: source-verified.
 
-**Fix.** Either wire `lodgingLossFactor` into the harvest-loss composition with the same single-writer stamp used for `combineLossFromSettings`, or deprecate the alias explicitly and route all observability to `lodgingStressFactor` so the two never disagree.
+**Fix.** Keep the alias but add a catalog-assertion test that a lodged oats stand loses yield only through `lodgingStressFactor` and that calling `lodgingLossFactor` alone mutates nothing; fail if harvest settlement ever routes through the alias.
 
-**Negative regression.** Create a lodged oats stand (lodging pct > 0) with a dry harvest; assert the realized lot is reduced by the live `lodgingStressFactor` path and that calling `lodgingLossFactor` alone changes no persisted state.
+**Negative regression.** Lodge an oats stand, call `lodgingLossFactor` alone, and assert no persisted stand/lot/NAV change.
 
-**Positive regression.** On an unlodged stand (lodging pct = 0), assert both paths return 1 / no loss and no spurious dockage is posted.
+**Positive regression.** Lodge the same stand through a full tick-to-harvest pass and assert the realized lot is reduced via `lodgingStressFactor` with no spurious extra dock.
 
-## F-OATS-02 — Medium: legacy water-stress helper is advisory-only
+## F-OATS-02 — Low: legacy water-stress helper remains advisory-only (guardrail)
 
-**Finding.** `src/farmbench/engine/yield.ts#waterStressFactor` has no production caller; the live boot-stage drought effect is `src/farmbench/engine/yield.ts#etDeficitYieldFactor` using `src/farmbench/engine/yield.ts#WATER_STRESS_KY` (small-grain `boot_anthesis` band), surfaced via `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`. Treating the prompt's `waterStressFactor` anchor as a live multiplier would double-count or misattribute drought consequence. Evidence class: source-verified.
+**Finding.** `src/farmbench/engine/yield.ts#waterStressFactor` has no production caller; live boot-stage drought is `src/farmbench/engine/yield.ts#etDeficitYieldFactor` over `src/farmbench/engine/yield.ts#WATER_STRESS_KY` (small-grain `boot_anthesis`), surfaced via `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`. Source now documents the helper as advisory-only. Evidence class: source-verified.
 
-**Fix.** Keep the helper but mark it advisory in the tool-facing crop guide and route `waterStressKyDiagnostics` as the single agent-facing drought readout; do not add it as a second yield multiplier.
+**Fix.** Route the tool-facing crop guide to `waterStressKyDiagnostics` as the single agent-facing drought readout; never add `waterStressFactor` as a second multiplier.
 
-**Negative regression.** Withhold water at boot and assert loss is produced by `etDeficitYieldFactor` while `waterStressFactor` alone leaves state unchanged.
+**Negative regression.** Withhold water at boot and assert loss comes from `etDeficitYieldFactor` while `waterStressFactor` alone leaves state unchanged.
 
-**Positive regression.** Irrigate on schedule and assert diagnostic loss is zero and no double-counted stress is applied.
+**Positive regression.** Irrigate on schedule and assert diagnostics read zero with no double-counted stress.
 
-## F-OATS-03 — Low: bushel-weight routing must stay oats-pinned at every call site
+## F-OATS-03 — Low: 32 lb/bu basis needs a pinning test at every call site
 
-**Finding.** The 32 lb/bu basis is correct in committed artifacts (`grain-handling.json` oats profile; `SEED_BUSHEL_CROP` maps `oats → oats`; `seedPopulationForCrop` bridges 2.5 bu/ac to seed count), but a future call site could silently substitute a 56/60 lb/bu default. No live mis-routing was found in current source — this is a guardrail gap, not a live defect. Evidence class: source-verified + committed-artifact.
+**Finding.** The 32 lb/bu basis is correct in committed artifacts (`BUSHEL_WEIGHT_POUNDS.oats = 32` in `src/farmbench/core/units.ts`; `SEED_BUSHEL_CROP` maps `oats → oats`; `seedPopulationForCrop` bridges 2.5 bu/ac; grain-handling oats profile pins test weight 32 lb/bu with safe storage 12–13%). No live mis-routing found — guardrail gap, not live defect. Evidence class: source-verified + committed-artifact.
 
-**Fix.** Add a catalog-assertion test pinning oats seed debit, lot test weight, and settlement basis to 32 lb/bu at plant, replant, harvest, and sale; fail on any default substitution.
+**Fix.** Add a catalog-assertion test pinning oats seed debit, lot test weight, and settlement basis to 32 lb/bu at plant, replant, harvest, and sale; fail on any 56/60 lb/bu default substitution.
 
-**Negative regression.** Debit 2.5 bu/ac of oats seed and assert the seed-count bridge uses 32 lb/bu, not 56/60.
+**Negative regression.** Debit 2.5 bu/ac oats seed and assert the seed-count bridge uses 32 lb/bu.
 
-**Positive regression.** Settle a sound oats lot and assert the ticket uses the oats profile (gate 13%, 400¢/bu reference), not corn's 56 lb/bu profile.
+**Positive regression.** Settle a sound oats lot and assert the ticket uses the oats profile (400¢/bu reference), not corn's 56 lb/bu profile.
 
-## F-OATS-04 — Low: economic viability is externally sourced
+## Resolved since prior audit
 
-**Finding.** No committed profitable oats reference was found, and fixed-cost/yield calibration is externally sourced. A source-only audit cannot turn a technically complete oats chain into a profitable strategy. Evidence class: committed-artifact.
-
-**Fix.** Supply calibrated fixed-cost and yield inputs from an authoritative economic source and commit a reference artifact; keep the profitability flag derived from recomputed score components.
-
-**Negative regression.** Recompute profit from persisted score components and assert the published flags still hold; a hand-set `true` must fail the check.
-
-**Positive regression.** After authoritative calibration is supplied, assert the flag flips only where recomputed profit clears the one-cent floor on all three seeds.
+- Prior lodging-alias and water-helper findings: resolved-by-annotation — current source explicitly marks `lodgingLossFactor`/`waterStressFactor` advisory and routes live loss through `lodgingStressFactor`/`etDeficitYieldFactor` (`src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/timing-curves.ts`). Retained above as Low guardrails only.
+- Prior bushel-routing concern: verified resolved — `SEED_BUSHEL_CROP` maps `oats → oats`, `BUSHEL_WEIGHT_POUNDS.oats = 32`, and the oats grain-handling profile pins 32 lb/bu.
+- Prior nurse-crop phantom-lot concern: verified resolved — `harvestToInventory` mints grain plus at-most-one straw lot only for harvested stands; termination mints nothing.
+- Prior economic-viability flag: remains open by design (see F-OATS-04 in prior numbering) — no committed profitable reference; not re-reported as a defect here beyond gate 10.
 
 ## Verified as current (not findings)
 
-Live and not to be re-reported as gaps: `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` + `#SEED_BUSHEL_CROP` (oats→oats), `src/farmbench/engine/harvest.ts#harvestToInventory` (grain + at-most-one straw lot; nurse-crop termination mints no grain lot), `src/farmbench/engine/drying.ts#effectiveGradeForLot` (single sale-grade gate at all outlets), `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `src/farmbench/engine/drying.ts#estimateDrying` + `#aerationEquilibriumMoisturePct` + `#binEntryAllowed`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` + `#binSpoilageLossBu` + `#binMixingSpoilageShare`, `src/farmbench/engine/pests.ts#advancePestPressure`, `src/farmbench/engine/soil.ts#advanceWeedSeedbank`, `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/runner/dispatcher.ts#invokeTool` idempotency. Committed oats bands (gate 13%, severe 16%, safe 12–13%, holding 120–168 h, 32 lb/bu) and catalog magnitudes (90 bu/ac, 400¢/bu, 2.5 bu/ac, N 60) carry `confidence: low` provenance — committed estimates, not calibrated truth.
+`src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`, `src/farmbench/engine/harvest.ts#harvestToInventory`, `src/farmbench/engine/drying.ts#estimateDrying` + `#binEntryAllowed` + `#mycotoxinRiskIndex` + `#grainNightShrinkLoss`, `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` + `#binSpoilageLossBu` + `#binMixingSpoilageShare`, `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `src/farmbench/engine/pests.ts#advancePestPressure`, `src/farmbench/engine/soil.ts#advanceWeedSeedbank`, `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `src/farmbench/engine/scoring.ts#scoreFarmRun` + `#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, dispatcher idempotency. Catalog magnitudes (90 bu/ac, 400¢/bu, 2.5 bu/ac, N 60) carry `confidence: low` provenance — committed estimates, not calibrated truth.

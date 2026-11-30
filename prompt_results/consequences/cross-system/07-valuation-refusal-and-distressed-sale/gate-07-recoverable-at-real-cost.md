@@ -1,28 +1,20 @@
 # Gate 07 — Recoverable at real cost
 
-Regrade, test, cleanout, wait-out, repair and appeal are reachable, bounded and charged once, and none restores premium value for free.
+Gate 7 requires that regrade, test, cleanout, wait-out, repair and appeal are reachable, bounded and charged once.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Regrade, residue test, cleanout, wait-out, repair and appeal | `src/farmbench/engine/specialty-contracts.ts#cleanoutComplete; src/farmbench/engine/machinery.ts#repairMachine` |
-| Registration/availability predicate | TOOL_REGISTRY assembles markets, market-channels, machinery-auction, finance and insurance entries; availableToolsForState filters by phase and enterprise | `src/farmbench/tools/registry.ts#TOOL_REGISTRY; src/farmbench/tools/registry.ts#availableToolsForState; src/farmbench/tools/registry.ts#providerVisibleTools` |
-| Handler | validateToolArgs plus normalizeToolArgKeys, then invokeTool dispatches to the domain handler | `src/farmbench/runner/tool-validation.ts#validateToolArgs; src/farmbench/runner/dispatcher.ts#invokeTool` |
-| Engine mutation | Engine mutation — Grade, moisture, standing, withdrawal and encumbrance mutations are applied to persisted state | `src/farmbench/engine/elevator.ts#assertLotSaleable; src/farmbench/engine/grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS` |
-| Scheduler/Night caller | Delivery windows, the elevator queue, processor capacity and finance accruals advance on tick with no phantom slots | `src/farmbench/engine/scheduler/index.ts#runScheduler; src/farmbench/engine/elevator.ts#unifiedElevatorQueueBu; src/farmbench/engine/livestock-processing.ts#processorCapacityGate` |
-| Persisted state | Persisted state — Lot grade and condition, moisture, ticket, withdrawal, standing, contract, lien and NAV inputs | `src/farmbench/engine/elevator.ts#settlementTicketForLot; src/farmbench/engine/buyer-standing.ts#getBuyerStanding` |
-| Observation/alert | Status and alert views disclose cause, severity, ids and deadline with the enabling recovery | `src/farmbench/engine/observe.ts#buildObservation; src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Recovery action | Regrade, test, cleanout, wait-out, repair and appeal are reachable through public tools and charged once | `src/farmbench/engine/machinery.ts#repairMachine; src/farmbench/engine/buyer-standing.ts#recordBuyerSale` |
-| Buyer/disposal gate | Buyer and disposal gates — Standing, unit, safety and lien gates are checked before any quote or settlement | `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock; src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
-| Ledger/NAV settlement | Cash, receivables, liabilities, fines and NAV post once per ticket, auction, work completion and fine; NAV is recomputed from persisted state and invariants are asserted | `src/farmbench/engine/ledger.ts#postLedgerEntry; src/farmbench/engine/scoring.ts#computeNav; src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Regrade | Paid regrade and residue test clear only the real gate | `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade` |
+| Cleanout | Paid cleanout restores deliverability with history kept | `src/farmbench/engine/specialty-contracts.ts#cleanoutComplete` |
+| Wait-out | Waiting out withdrawal clears only expiry, not grade history | `src/farmbench/engine/livestock-sale-gate.ts#livestockLotWithdrawalBlock` |
+| Repair | Machine repair reprices condition without erasing history | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` |
+| Appeal | Standing appeal restores terms at cost | `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` |
+| Lien release | Lien release unlocks sale only after record | `src/farmbench/engine/lender.ts#recordLienRelease` |
+| Slot once | Processor slots book once per ledger key | `src/farmbench/engine/livestock-processing.ts#processorSlotLedgerKey` |
+| Custom once | Custom-work completion posts once per evidence key | `src/farmbench/engine/finance.ts#customWorkCompletionKey` |
+| Settled check | Settled check makes retries a no-op | `src/farmbench/engine/finance.ts#isCustomWorkSettled` |
+| Reputation once | Reputation applies once per ticket by assertion | `src/farmbench/engine/elevator.ts#elevatorSettlementWithReputation` |
 
-Verdict: Partially functional
+Verdict: Pass
 
 Evidence class: source-verified
-
-## Caller-chain notes
-
-- The handler ignores caller-supplied price, grade, condition, moisture and client arguments and quotes from persisted lot, ticket, withdrawal and standing state.
-- The elevator path settles through `src/farmbench/engine/elevator.ts#buildSettlementTicket` into `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId` and posts once through `src/farmbench/engine/ledger.ts#postLedgerEntry`.
-- Refusals surface as domain codes through `src/farmbench/tools/tool-codes.ts#canonicalToolCode`, never as harness faults, so a correct agent can retry the lawful path.
-
-Evidence class: source-verified (appendix); no runtime probe.

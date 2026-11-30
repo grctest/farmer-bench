@@ -1,20 +1,21 @@
-# Gate 05 — Persistent
+# Gate 5 — Persistent
 
-Wear, lot moisture and grade, combustion and rot loss, cover failure, weed escape, and feed debt survive documented tick, phase, and crop-year boundaries.
+Wear, lot moisture and grade, combustion and rot loss, cover failure, weed legacy and feed debt survive documented tick, phase and year boundaries.
+
+## Trace
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Service, calibration, lay-up, and repair stamps persist on machines | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` |
-| Registration/availability predicate | Calibration overdue and service-overdue read persisted stamps | `src/farmbench/engine/calibration.ts#calibrationOverdue`, `src/farmbench/engine/machinery.ts#machineServiceOverdue` |
-| Handler | Night machinery pass carries wear, fuel, cold exposure, and lay-up forward | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` |
-| Engine mutation | Wither, heating, and rot deduct persisted kg; grades regrade in place | `src/farmbench/engine/forage.ts#advanceForageNight`, `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Scheduler/Night caller | Tick runner preserves lots, storage, debt, and cover legacy across years | `src/farmbench/engine/tick.ts#runTick` |
-| Persisted state | Machine hours/condition, lot moisture/grade, storage stamps, receivables | `src/farmbench/engine/machinery.ts#machineHoursUntilService`, `src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE` |
-| Observation/alert | Next-season alerts recompute from carried wear, grade, and cover state | `src/farmbench/engine/forage.ts#forageAlerts` |
-| Recovery action | Cold-exposure loss and lay-up readiness gate next-season capacity | `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` |
-| Buyer/disposal gate | Blocked lots stay blocked across rollover; no silent regrade | `src/farmbench/engine/forage.ts#isForageBaleBlockedResult` |
-| Ledger/NAV settlement | Liabilities, receivables, and NAV survive snapshots and replay | `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Public action/schema | Forage work-order + maintenance tools registered | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` / order state |
+| Availability predicate | Scope, capacity, configure and operator gates before work | `src/farmbench/engine/machinery.ts#checkMachineConfigure` / implement state |
+| Handler | Forage completion handler applies cut/rake/bale effects | `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` / field+lot state |
+| Engine mutation | Grade, rain loss, heating, combustion, rot, cover effects | `src/farmbench/engine/forage.ts#forageBaleQualityFactor` + `src/farmbench/engine/harvest.ts#forageGradeAfterRain` / lots |
+| Scheduler/Night caller | Night advances heating/combustion/rot; fleet pass charges wear/fuel | `src/farmbench/engine/forage.ts#advanceForageNight` + `src/farmbench/engine/machinery-system.ts#createMachinerySystem` / night state |
+| Persisted state | Implement condition, lot moisture/grade, storage occupancy, feed cover | `src/farmbench/engine/forage.ts#forageCoverDays` + `FORAGE_STORAGE_CAPACITY_KG` / storage+feed |
+| Observation/alert | Window, moisture, combustion, storage, feed-cover, repair notices | `src/farmbench/engine/forage.ts#forageAlerts` / notices with enabling tool |
+| Recovery action | Re-cut, move storage, test, supplement, repair, custom hire | `src/farmbench/engine/forage.ts#testForageLot` + `src/farmbench/engine/shop.ts#quoteCustomHireReplacement` / recovery state |
+| Buyer/disposal gate | Block reason + sale block + price factor at feed/sale gates | `src/farmbench/engine/forage.ts#forageLotSaleBlockReason` + `src/farmbench/engine/harvest.ts#foragePriceFactor` / sale state |
+| Ledger/NAV settlement | Test/fuel/repair/feed/cash post once; NAV reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry` + `src/farmbench/engine/scoring.ts#computeNav` / ledger+NAV |
 
-Verdict: Fully functional
-
-Evidence class: source-verified
+Verdict: PASS.
+Evidence class: source-verified (no runtime probe; no tests/lint/typecheck/lat-check run).

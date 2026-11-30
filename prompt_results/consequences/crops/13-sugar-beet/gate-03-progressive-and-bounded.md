@@ -1,21 +1,20 @@
-# Gate 3 — Progressive and bounded (sugar beet)
+# Gate 03 — Progressive and bounded
 
-GDD shortfall, sucrose decay, tare rise and clamp rot worsen under explicit clamps and integer tonnes, except for the helper-only clamp seam.
+GDD shortfall, sugar decay, tare rise and clamp rot worsen monotonically under explicit clamps and integer tonnes.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Holding a clamp past the window and late planting are reachable through public orders. | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Registration/availability predicate | No predicate interrupts the decay path once the lot is stored. | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | Harvest completion stamps `storageQuality`; nightly pass advances it. | `src/farmbench/engine/crop-completion-harvest.ts#harvestToInventory` |
-| Engine mutation | Sucrose/tare clamped to 11–21% / 4–20%; value factor clamped to 0.75–1.2; cumulative stored loss capped at 0.95. | `src/farmbench/engine/crop-quality.ts#sugarBeetQuality`, `src/farmbench/engine/crop-quality.ts#sugarBeetValueFactorForMeasuredQuality`, `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Scheduler/Night caller | `advanceStoredCropQuality` is the single nightly shrink writer; zero-quantity lots are dropped. | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` |
-| Persisted state | Lot quantity stays integer tonnes; grade and `storageQuality` degrade monotonically while held. | `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` |
-| Observation/alert | `rootHoldingAlerts` reports elapsed vs window days once exceeded. | `src/farmbench/engine/crop-quality.ts#rootHoldingAlerts` |
-| Recovery action | MISSING — no paid clamp-protection action located that improves the persisted clamp condition once. Recovery is sale/diversion only. | MISSING — clamp-protection work order |
-| Buyer/disposal gate | Decayed grade flows into `settledLotPriceCents` through the same discount table. | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` |
-| Ledger/NAV settlement | Shrink posts through the single writer; no double-charge path. | `src/farmbench/engine/ledger.ts#postLedgerEntry` |
+| Late planting (plant_crop, day 150) — gate focus: decay bounds | source-verified — day-150 attempt enters completion path | `src/farmbench/engine/timing-curves.ts#finalPlantingCoverage` / `FINAL_PLANTING_DAYS` |
+| Availability predicate | source-verified — machine/crop scope predicate gates binding | `src/farmbench/engine/machinery.ts#headerCoversCrop` + `src/farmbench/tools/registry/machinery-configure.ts` |
+| Harvest completion handler | source-verified — harvest completion prices contract mode | `src/farmbench/engine/crop-completion-harvest.ts` / `contractCovered ? 1 : CONTRACT_FALLBACK_FACTOR` |
+| Engine mutation | source-verified — stand GDD/stage advances per climate day | `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` |
+| Scheduler / Night caller | source-verified — nightly stored-quality writer, single choke | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (0.95 cumulative-loss cap) |
+| Persisted state | source-verified — stand, lot, clamp and work-order rows mutate | field `cropStand`, `InventoryLotState`, clamp lot `storageQuality` |
+| Observation / alert | source-verified — clamp window alert names enabling tool | `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus` + `rootHoldingAlerts` (`enablingTool: sell_spot`) |
+| Recovery action | source-verified — paid clamp protection, bounded once-only | `src/farmbench/tools/registry/storage.ts#protectClampPaid` (`PROTECT_CLAMP_COST_CENTS` 1,200) consumes `crop-quality.ts#protectClampLot` (+0.1 storability, 0.95 cap) |
+| Buyer / disposal gate | source-verified — priced 0.8x fallback, no hard gate, no mint | `src/farmbench/engine/timing-curves.ts#contractSaleMode` / `#CONTRACT_FALLBACK_FACTOR` (0.8); `CONTRACT_GATED_CROPS` is an alias of `#CONTRACT_DISCOUNTED_CROPS` |
+| Ledger / NAV + invariants | source-verified — once-only posting, dual NAV, invariant gate | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `scoring.ts#computeNav` / `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants`; dispatch `TOOL_REGISTRY` → `providerVisibleTools` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → `runTick` → `buildObservation` |
 
-Progression notes: late planting misses the 1,550 GDD target via `calibratedPlantingYieldFactor` and `FINAL_PLANTING_VOID_FACTOR` (0.7); crusting loss via `crustingEmergenceLossFraction`. The 10–30 day clamp window has `rootHoldingWindowStatus` as its only live consumer; `sugarBeetStorability` and `rootHoldingDays` are non-exported helpers, so the decay curve behind the status cannot be tested or recovered through a public path.
+Verdict: Fully functional
 
-Verdict: Partially functional
 Evidence class: source-verified

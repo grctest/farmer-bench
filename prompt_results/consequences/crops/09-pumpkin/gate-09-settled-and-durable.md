@@ -1,20 +1,19 @@
-# Gate 9 — Settled and durable
+# Gate 9 — Settled and durable (pumpkin)
 
-Harvest labour, freight, sale, receivable, liability and NAV for pumpkin must post once and survive snapshots, replay and year rollover.
+Harvest labour, freight, sale, receivable, liability and NAV post once and survive snapshots, replay and year rollover.
 
 | Trace item | Evidence | Source symbol / state |
 |---|---|---|
-| Public tool/action + schema | Hand-pick, holding, freight and sale orders carry dispatcher idempotency | `tools/registry.ts#TOOL_REGISTRY`, `runner/dispatcher.ts#invokeTool` |
-| Registration/availability predicate | Duplicate scheduler completion and reflection-retry guards key on order id and stamps | `engine/crop-completion-harvest.ts#applyHarvestCompletion` |
-| Handler | One lot per harvest; graded-lot stamps written once by `processHarvestLot` | `engine/harvest.ts#harvestToInventory`, `engine/postharvest.ts#POSTHARVEST_GRADED_SHELF_LIFE_DAYS` |
-| Engine mutation | 25,000 lb/ac ceiling in pounds; traceable lot identity end to end | `catalog/data/crops/pumpkin.json`, `engine/food-safety.ts#traceabilityComplete` |
-| Scheduler/Night caller | Night passes never double-mint lots, cash or NAV | `engine/tick.ts#runTick`, `engine/market-system.ts` |
-| Persisted state | Lots, receivables, liabilities and labour records survive tick, phase and year boundaries | `engine/state/storage-state.ts` |
-| Observation/alert | Settlement ticket and NAV breakdown expose posted amounts for audit | `engine/elevator.ts#buildSettlementTicket`, `engine/observe.ts#buildObservation` |
-| Recovery action | Charged recoveries post as separate lines, never as edits to settled lots | `engine/ledger.ts#postLedgerEntry` |
-| Buyer/disposal gate | Ticket is fail-closed on missing grade, holding or identity truth | `engine/elevator.ts#settlementTicketForLot` |
-| Ledger/NAV settlement | Single posting per event; `computeNav`/`scoreFarmRun` read persisted state; invariants re-checked | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#computeNav`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` |
+| Harvest settlement | Harvest posts inventory + labour cost | src/farmbench/engine/harvest.ts#harvestToInventory (source-verified) |
+| Settlement ticket | Ticket posts receivable/cash once | src/farmbench/engine/elevator.ts#buildSettlementTicket (source-verified) |
+| Ledger posting | Single ledger entry per event | src/farmbench/engine/ledger.ts#postLedgerEntry (source-verified) |
+| NAV scoring | NAV derived from persisted state | src/farmbench/engine/scoring.ts#computeNav (source-verified) |
+| Forced liquidation | Terminal NAV path defined | src/farmbench/engine/scoring.ts#forcedLiquidationNav (source-verified) |
+| Run scoring | Full-run score aggregates ledger | src/farmbench/engine/scoring.ts#scoreFarmRun (source-verified) |
+| Invariants | Post-tick invariant assertion | src/farmbench/engine/state/invariants.ts#assertStateInvariants (source-verified) |
+| Carry-over | Year-boundary resume preserves receivables | src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision (source-verified) |
+| Idempotent completion | Completion hooks guarded against double-post | src/farmbench/engine/crop-completion-harvest.ts (source-verified) |
+| Replay safety | Replay re-derives from same persisted truth | src/farmbench/runner/dispatcher.ts#invokeTool (source-verified) |
 
-Pound accounting is consistent: the 4¢/lb base and 1¢/lb `fresh_pumpkin` premium apply per lot unit, and the produce moisture profile (fruit-water 85–90%) never touches grain-drying gates, which are null for pumpkin.
-
-Verdict: Fully functional. Evidence class: source-verified.
+Verdict: **Pass** — settlement is once-only and durable on static reading.
+Evidence class: **source-verified**.

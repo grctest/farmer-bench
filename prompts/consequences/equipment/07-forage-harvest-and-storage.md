@@ -10,6 +10,7 @@ Audit consequences of neglected, delayed, mistimed, weather-damaged, contaminate
 4. Record seed, ruleset, opening scenario, observability/detail, perturbation, difficulty, stance and horizon. Default: seed `1`, `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days. Repeat seeds `2` and `3`; use 730 days for multi-season forage/cover legacy and `realism_v1` for zoned fields.
 5. Runtime is **not re-probed** unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. Record exact calls/hashes if authorized. Do not run tests, lint, typecheck, `lat check`, full checks or live providers.
 6. Each finding needs exact file/symbol, caller chain, persisted before/after state, ledger/NAV effect, evidence class, severity, exact fix and paired positive/negative regressions. Worst-case chains must reach a bounded terminal state.
+7. Prior `prompt_results/` are historical only. `findings-and-fixes.md` must carry a "Resolved since prior audit" subsection naming each prior finding as resolved (with implementing source symbol) or still-open with current evidence; do not re-assert a gap that a verified new gate now closes.
 
 ## 2. Scope and per-asset coverage matrix
 
@@ -34,6 +35,7 @@ Every row must explicitly decide immediate damage, delayed degradation, propagat
 - Wear/failure/repair: `src/farmbench/engine/machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#breakdownHazard`, `#machineGrounded`, `#machineWorkRateFactor`, `#machineHoursUntilService`, `#machineServiceOverdue`, `#machineFuelBurnL`, `#fuelBurnAgainstReserve`, `#FUEL_TANK_RESERVE_L`, `#coldStartFailureRisk`, `#machineColdExposureLossPct`, `#checkMachineConfigure`, `#repairMachine`, `#repairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#workingMachineId`, `#applyCalibrationConsequences`, `#runScheduledMaintenance`, `#applyMachineLayUp`.
 - Calibration/configuration: `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#calibrationOverdue`; `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#layUpToolEntry`, `#drawMachineFromLayupToolEntry`.
 - Settlement/disposal: `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `#auctionRealisedGrossCents`; `src/farmbench/engine/elevator.ts#assertLotSaleable`; `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- Combustion-spread, co-storage and hire hardening: `src/farmbench/engine/infrastructure-assets.ts#applyStorageCombustionNight`, `#cleanStorageStructure`, `#authorizeStorageEntry`; `src/farmbench/engine/drying.ts#coStoredContagionUplift`, `#CO_STORAGE_CONTAGION_SHARE`, `#CO_STORAGE_ISOLATION_COST_CENTS`; `src/farmbench/engine/shop.ts#quoteCustomHireReplacement`; `src/farmbench/engine/scheduler/work-orders.ts#customHireWindowAvailable`.
 
 ## 4. Numbered causal chain
 
@@ -73,7 +75,7 @@ For every gate record public tool/action and schema, registration/availability p
 
 - Service tractor and implement hour/odometer clocks; prove `applyMachineWear` and `workingMachineId` progress both power unit and implement.
 - Calibrate tractor `tyres` and relevant implement kinds; verify stamps drive fuel/work-rate/settlement, not just a status label.
-- Clean cutterbar, pickup, drum, knotter and mulcher teeth between crops; trace prior-crop/chemical contamination removal or report the missing seam.
+- Clean cutterbar, pickup, drum, knotter and mulcher teeth between crops; verify prior-crop/chemical contamination removal with refusal, cost posting and history preservation rather than asserting a missing seam.
 - Dry-store and winterize implements; verify `coldStartFailureRisk`, `machineColdExposureLossPct`, lay-up codes and next-season readiness.
 - Audit `manage_forage` capacity, `FORAGE_STORAGE_CAPACITY_KG`, shop parts/bays, `repair_machine` and custom-hire capacity as alternatives.
 
@@ -85,7 +87,7 @@ For every gate record public tool/action and schema, registration/availability p
 | Misuse | Cut after rain, bale above severe moisture, mulch wrong residue, run excessive passes or ignore the cut window. |
 | Wrong configuration | Bind a non-forage implement, use out-of-scope crop, omit `configure`/attachment stamps or use stale calibration. |
 | Contamination | Mix moldy/heat-damaged bales, chemical drift residue or soil into lots; trace persist and feed/buyer refusal. |
-| Fire | Trace high-moisture bale heating/spontaneous combustion through `FORAGE_COMBUSTION_MAX_LOSS_SHARE` to lot, structure, worker and liability state; report absent seams. |
+| Fire | Verify high-moisture bale heating/spontaneous combustion through `FORAGE_COMBUSTION_MAX_LOSS_SHARE` and `applyStorageCombustionNight` to lot, structure, worker and liability state with idempotent cleanup and history. |
 | Spill | Trace fuel/hydraulic spill during mowing/baling, containment, cleanup cost and soil/water spread; fuel burn alone is not a spill. |
 | Structural | Break cutterbar, drum, knotter, roller or mount; verify condition, safe gating, downtime and repair cost. |
 | Safety | Test qualification, fatigue/injury, PPE, PTO/pinch points, mulcher stone throw and bale-handling exposure; verify incident/availability. |
@@ -120,6 +122,8 @@ At day 365/year rollover verify no reset of wear, hours, calibration, repair deb
 | P1 | Cut/rake/bale in window and store dry | Higher grade/feed value and lower loss for real upkeep cost. |
 | P2 | Test, move storage and repair promptly | Bounded paid recovery changes outcome without minting forage or cash. |
 | P3 | Clean and winterize implements | Lower weather/cold loss and valid next-season capacity. |
+| N8 | Trigger combustion spread and co-stored contagion | `applyStorageCombustionNight`/`coStoredContagionUplift` spread, `cleanStorageStructure` cost and isolation post once with history. |
+| P4 | Hire a replacement within window after breakdown | `customHireWindowAvailable`/`quoteCustomHireReplacement` preserves the cut window without phantom capacity. |
 
 Every finding must include its own positive/negative pair with exact calls and state/ledger/NAV assertions.
 
