@@ -542,11 +542,11 @@ export interface ResumeDecisionContext {
  *
  * Late-start invariant: a replanted stand persists its late start in
  * `plantingDay`/`plantingYear`, and the yield/settlement scar flows through
- * planting fitness and the remaining GDD window (see
- * `replantLateStartStamp` in engine/crop-operations.ts, timed via
- * `gddForDay`). No separate debit is posted because the canonical
- * fitness/GDD pricing already carries it, so the scar survives replay and
- * rollover through persisted state alone.
+ * the persisted `plantingFitness` and the remaining GDD window. No separate
+ * day/GDD debit object is persisted or posted because canonical spec 24
+ * section 7 prices lateness solely through `plantingFitness` (a second debit
+ * would double-count), so the scar survives replay and rollover through
+ * persisted state alone.
  */
 export function autoResumeDecision(
   order: WorkOrderState,

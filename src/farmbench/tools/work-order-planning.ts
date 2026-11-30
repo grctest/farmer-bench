@@ -232,6 +232,20 @@ export function plantingWindowsForCrop(
   };
 }
 
+/** Calibrated late-tier suffix for warnings, with the replant advice tool. */
+function calibratedLateTierSuffix(cropId: string): string | null {
+  const calibrated = calibratedPlantingCropForCrop(cropId);
+  if (calibrated === null) return null;
+  const tiers = CALIBRATED_PLANTING_WINDOWS[calibrated].lateTiers.map((tier) => {
+    const start = runDayFromJanDayOfYear(tier.startDay);
+    const end =
+      tier.endDay === null ? '+' : String(runDayFromJanDayOfYear(tier.endDay));
+    return `late_${start}-${end}:${tier.lossPerDay}/day`;
+  });
+  if (tiers.length === 0) return null;
+  return `calibrated_late_tiers:${tiers.join(',')};enablingTool:get_replant_advice`;
+}
+
 /** Non-blocking catalog-window warning that cites the converted run days. */
 export function outsideCatalogWindowWarning(input: {
   readonly catalogCrop: CropCatalog['crops'][number] | undefined;
@@ -252,7 +266,9 @@ export function outsideCatalogWindowWarning(input: {
         input.day >= harvest.startDay &&
         input.day <= harvest.endDay;
   if (inside) return null;
-  return `outside_catalog_window:${input.kind}:${crop.id}:day_${input.day}:plant_${planting.startDay}-${planting.endDay}${harvest === null ? '' : `:harvest_${harvest.startDay}-${harvest.endDay}`}`;
+  const base = `outside_catalog_window:${input.kind}:${crop.id}:day_${input.day}:plant_${planting.startDay}-${planting.endDay}${harvest === null ? '' : `:harvest_${harvest.startDay}-${harvest.endDay}`}`;
+  const tierSuffix = calibratedLateTierSuffix(crop.id);
+  return tierSuffix === null ? base : `${base};${tierSuffix}`;
 }
 
 function cropIdsForField(
@@ -296,6 +312,8 @@ export function plantingWindowDeadlines(
         daysUntil: window.finalPlantingRunDay - state.clock.day,
         amountCents: null,
         enablingTool: 'plant_field',
+        lateTiers: window.lateTiers,
+        replantTool: 'get_replant_advice',
       });
     }
   }

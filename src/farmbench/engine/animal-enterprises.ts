@@ -11,6 +11,7 @@ import { recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { workerAvailable } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { fleeceConditionGrade } from './livestock-husbandry.ts';
 import {
   AQUACULTURE_SEASON_CHAIN,
   POND_SEASON_END_DAY,
@@ -27,20 +28,20 @@ export const WOOL_CENTS_PER_LB = 113;
 export const KG_PER_LB = 0.45359237;
 
 /**
- * Wool clip grade from the fleece state the flock already carries. Health is
- * the persisted consequence of strike and prolonged heat, so a healthy clip
- * grades A, a 70-85% flockgrades B and a sick flock grades C. The published
- * grade discounts then pay a worse clip less at sale instead of every clip
- * silently earning the full A price.
+ * Wool clip grade from the fleece state the flock already carries. Delegates
+ * to `fleeceConditionGrade` so the clip pays `min(health, fleece)`: a
+ * moisture-tainted or unshorn (stale) fleece caps the grade at B/C even when
+ * health alone reads A. Moisture taint is passed as false here because wet
+ * exposure already degrades the persisted health input; passing true as well
+ * would double-count the same weather. Sale paths read the stamped lot grade
+ * (see `shearWool` below), so no sale-side re-grade is needed.
  */
 export function woolGradeForHerd(
   herd: FarmState['livestock'][number],
-  _clock: SimClock,
+  clock: SimClock,
 ): 'A' | 'B' | 'C' {
-  const health = herd.healthPct ?? 100;
-  if (health >= 85) return 'A';
-  if (health >= 70) return 'B';
-  return 'C';
+  const ordinal = clock.yearIndex * 365 + clock.day;
+  return fleeceConditionGrade(herd, ordinal, false);
 }
 
 /** Published aquaculture economics (provisional). */

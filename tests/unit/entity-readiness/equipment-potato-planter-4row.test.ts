@@ -4,6 +4,7 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { requireSeedInventoryForPlantOrder } from '../../../src/farmbench/engine/input-market.ts';
+import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
 import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
 import { fieldDecisionProjection } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
@@ -264,6 +265,22 @@ describe('PP4-08 potato nitrogen reference is agent-visible', () => {
 describe('PP4-09 late new-machine orders are refused before cash moves', () => {
   async function readySession(day: number) {
     const run = await createRun({ seed: SEED });
+    // Ledger-consistent capitalisation: the invariant requires ledger cash to
+    // equal finance cash, so post the top-up through the ledger instead of
+    // mutating finance.cashCents alone (which trips INVARIANT_VIOLATION).
+    const targetCashCents = 20_000_000;
+    const deltaCents = targetCashCents - run.state.finance.cashCents;
+    const ledger =
+      deltaCents > 0
+        ? postLedgerEntry(run.state.ledger, run.state.clock, 'Test capitalisation', [
+            { accountId: 'cash', direction: 'debit', amountCents: deltaCents },
+            {
+              accountId: 'owner_equity',
+              direction: 'credit',
+              amountCents: deltaCents,
+            },
+          ])
+        : run.state.ledger;
     const state: State = {
       ...run.state,
       clock: { ...run.state.clock, day },
@@ -271,7 +288,8 @@ describe('PP4-09 late new-machine orders are refused before cash moves', () => {
         ...run.state.machinery,
         operatorQualifiedTiers: ['T2'],
       },
-      finance: { ...run.state.finance, cashCents: 20_000_000 },
+      finance: { ...run.state.finance, cashCents: targetCashCents },
+      ledger,
     };
     return { ...run, state };
   }

@@ -28,6 +28,7 @@ import {
 } from './water-rights.ts';
 import {
   dailyWeather,
+  assertFrostHarvestGateParity,
   type FrostHarvestGate,
   frostHarvestGate,
 } from './weather.ts';
@@ -714,12 +715,20 @@ export function frostHarvestGateForField(
       warnings: [],
     };
   }
-  return frostHarvestGate({
+  const protectedBufferC = frostBufferC(field);
+  const candidate = frostHarvestGate({
     cropId,
     ...(forecastMinC === undefined ? {} : { forecastMinC }),
     ...(override === undefined ? {} : { override }),
-    protectedBufferC: frostBufferC(field),
+    protectedBufferC,
   });
+  assertFrostHarvestGateParity(candidate, {
+    cropId,
+    ...(forecastMinC === undefined ? {} : { forecastMinC }),
+    ...(override === undefined ? {} : { override }),
+    protectedBufferC,
+  });
+  return candidate;
 }
 
 export function applyReplantFieldCompletion(

@@ -69,7 +69,11 @@ import {
 } from '../../engine/livestock-depth.ts';
 import { replacementTargetForHerd } from '../../engine/livestock-genetics.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
-import { beddingDryFor } from '../../engine/livestock-husbandry.ts';
+import {
+  beddingDryFor,
+  disposalCompoundingPreview,
+} from '../../engine/livestock-husbandry.ts';
+import { neighbourIntroductionMultiplier } from '../../engine/livestock-disease.ts';
 import {
   defaultPremisesId,
   movementPage,
@@ -84,6 +88,7 @@ import {
   assessBunkSpace,
   assessColdWetNewborn,
   broilerPhaseReadout,
+  herdRationStatus,
 } from '../../engine/livestock-ration.ts';
 import { standstillStatus } from '../../engine/livestock-reportable.ts';
 import {
@@ -361,6 +366,32 @@ function herdStatus(
         herd.treatments ?? [],
         state.clock.ticks,
       );
+      // Read-only disease/ration/disposal status: pure helpers, no mutation.
+      const clockOrdinal = state.clock.yearIndex * 365 + state.clock.day;
+      const neighbourPressure = neighbourIntroductionMultiplier(
+        herd,
+        state.livestock,
+        {
+          seed: context?.seed ?? state.configId,
+          day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+          phase: state.clock.phase,
+        },
+      );
+      const disposalPreview = disposalCompoundingPreview(herd, clockOrdinal);
+      const rationStatus = herdRationStatus({
+        herdId: herd.id,
+        speciesId: herd.speciesId,
+        fedComponents: herd.feedLot?.components ?? [],
+        feedReserveKg,
+        feedReserveValueCents,
+        waterReserveL,
+        tMinC,
+        heatedWater: waterHeated,
+        dailyFeedKg: animal?.daily_feed_kg_per_head ?? 0,
+        dailyWaterL: animal?.daily_water_l_per_head ?? 0,
+        head: herd.head,
+      });
       const base = {
         herdId: herd.id,
         speciesId: herd.speciesId,
@@ -390,6 +421,9 @@ function herdStatus(
           head: herd.head,
         }),
         standstill: standstillStatus(herd),
+        neighbourIntroductionMultiplier: neighbourPressure,
+        disposalCompoundingPreview: disposalPreview,
+        herdRationStatus: rationStatus,
         withdrawal: {
           active: !saleEligibility.allowed,
           ticksRemaining: saleEligibility.withdrawalTicksRemaining,

@@ -54,7 +54,7 @@ Paused or overdue orders carry forward with bounded auto-cancel and explicit res
 
 `MACHINE_HOLD_DAYS` is 5 and `AUTO_CANCEL_PAUSED_DAYS` is 21; `isPastAutoCancelThreshold` is the single comparator shared by the night stale-cancel path and `autoResumeDecision`, so a pause of exactly 21 days always cancels and the read/mutate paths cannot disagree by a day. The overdue bump cap is 7 one-per-night visibility boosts, not a runaway priority. `ResumeConditions` is a closed set — `min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`, `smoke_index_max` — and unknown keys are rejected. Decision order matters: past-cap or closed window cancels, operator pauses hold, smoke/lightning/trafficability hold with an enabling tool, unmet gates or a missing operator hold, and only then does the order resume.
 
-Cancelled-order kind comes only from [[src/farmbench/engine/scheduler/carry-over.ts#cancelParityKindForOrder]] with a single 21-day threshold shared by the night path and the resume check, and late replant timing persists through [[src/farmbench/engine/crop-operations.ts#replantLateStartStamp]].
+Cancelled-order kind comes only from [[src/farmbench/engine/scheduler/carry-over.ts#cancelParityKindForOrder]] with a single 21-day threshold shared by the night path and the resume check, and late replant timing persists through the planting-day stamp and planting fitness read at [[src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion]].
 
 ## Standing night automations
 

@@ -178,7 +178,9 @@ describe('SB-02 the beet lifter is an owned binding requirement', () => {
     ({
       id: 'WO-SB',
       operation: 'harvest',
-      fieldId: 'F-SB-CAPABILITY',
+      // Use the real starting field so soil temperature resolves (10 C)
+      // instead of falling back to the freezing calendar band for day 1.
+      fieldId: 'F-001',
       effectData: { kind: 'harvest_crop', cropId },
     }) as unknown as WorkOrderState;
   const machineWith = (equipmentId: string) =>

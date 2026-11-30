@@ -72,6 +72,7 @@ import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
   appendHerdMovement,
   defaultPremisesId,
+  migrateHerdHealthStamps,
 } from '../../engine/livestock-movements.ts';
 import {
   meatChickenGrade,
@@ -100,6 +101,7 @@ import {
   asRecord,
   numberArg,
   stringArg,
+  stringArgAny,
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
@@ -1481,6 +1483,87 @@ export function quarantineHerd(
   };
 }
 
+/**
+ * Carries a retired herd's health stamps onto its replacement-herd record.
+ * Withdrawal courses are re-keyed to the replacement id (absolute
+ * startedTick/withdrawalTicks preserved) because the sale gate scopes
+ * treatments by owning group; disease/quarantine markers copy verbatim unless
+ * a veterinary clearance breaks them. Idempotent: when the replacement
+ * already carries every outstanding stamp, it is returned unchanged so a
+ * retry migrates nothing twice.
+ */
+function migrateRetiredHerdStamps(
+  retired: HerdState | undefined,
+  replacement: HerdState,
+  clock: {
+    readonly currentTick: number;
+    readonly clockOrdinal: number;
+    readonly veterinaryCleared: boolean;
+  },
+): HerdState {
+  if (retired === undefined || retired.id === replacement.id) return replacement;
+  const outstanding = (retired.treatments ?? []).filter(
+    (treatment) =>
+      Number.isSafeInteger(treatment.startedTick) &&
+      Number.isSafeInteger(treatment.withdrawalTicks) &&
+      treatment.startedTick + treatment.withdrawalTicks > clock.currentTick,
+  );
+  const carried = new Set(
+    (replacement.treatments ?? []).map(
+      (treatment) =>
+        `${treatment.startedTick}:${treatment.withdrawalTicks}:${treatment.product}`,
+    ),
+  );
+  const quarantineUntilDay =
+    retired.quarantineUntilDay !== undefined &&
+    Number.isSafeInteger(retired.quarantineUntilDay) &&
+    (retired.quarantineUntilDay as number) > clock.clockOrdinal
+      ? (retired.quarantineUntilDay as number)
+      : undefined;
+  const alreadyCarried =
+    outstanding.every((treatment) =>
+      carried.has(
+        `${treatment.startedTick}:${treatment.withdrawalTicks}:${treatment.product}`,
+      ),
+    ) &&
+    (clock.veterinaryCleared ||
+      retired.disease === undefined ||
+      replacement.disease === retired.disease) &&
+    (quarantineUntilDay === undefined ||
+      replacement.quarantineUntilDay === quarantineUntilDay) &&
+    (retired.evasionMarker === undefined ||
+      replacement.evasionMarker === retired.evasionMarker) &&
+    (retired.materialVectorEpisodeIds === undefined ||
+      replacement.materialVectorEpisodeIds === retired.materialVectorEpisodeIds);
+  if (alreadyCarried) return replacement;
+  // Re-key withdrawal ownership to the replacement id before migrating: the
+  // sale gate reads treatments by owning group, so verbatim group ids from a
+  // retired herd would be silently skipped at sale time.
+  const rekeyed: HerdState = {
+    ...retired,
+    ...(retired.treatments === undefined
+      ? {}
+      : {
+          treatments: retired.treatments.map((treatment) => {
+            const prefix = `TRT-${retired.id}-${treatment.startedTick}`;
+            const suffix = treatment.id.startsWith(prefix)
+              ? treatment.id.slice(prefix.length)
+              : '';
+            return {
+              ...treatment,
+              id: `TRT-${replacement.id}-${treatment.startedTick}${suffix}`,
+              groupId: replacement.id,
+            };
+          }),
+        }),
+  };
+  return migrateHerdHealthStamps(rekeyed, replacement, {
+    currentTick: clock.currentTick,
+    clockOrdinal: clock.clockOrdinal,
+    veterinaryCleared: clock.veterinaryCleared,
+  });
+}
+
 /** Buys a new herd or adds head to the livestock enterprise, enforcing housing caps. */
 export function buyLivestock(
   state: FarmState,
@@ -1701,6 +1784,44 @@ export function buyLivestock(
   const existingIndex = state.livestock.findIndex(
     (h) => h.speciesId === speciesId,
   );
+  // Herd replacement: an optional retired-herd id carries its active health
+  // stamps onto the new replacement id. Withdrawals always carry (residue
+  // cannot be cleared by paperwork); a veterinary clearance breaks only
+  // disease/quarantine. Unknown or cross-species ids fail closed.
+  const replacesHerdId = stringArgAny(
+    input,
+    'replacesHerdId',
+    'retiredHerdId',
+    'replacedHerdId',
+    'replaces_herd_id',
+  );
+  const retiredHerd =
+    replacesHerdId === ''
+      ? undefined
+      : state.livestock.find((herd) => herd.id === replacesHerdId);
+  if (replacesHerdId !== '' && retiredHerd === undefined) {
+    return {
+      state,
+      code: 'UNKNOWN_ID',
+      data: { herdId: replacesHerdId, reason: 'replaces herd not found' },
+    };
+  }
+  if (retiredHerd !== undefined && retiredHerd.speciesId !== speciesId) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        herdId: replacesHerdId,
+        speciesId,
+        retiredSpeciesId: retiredHerd.speciesId,
+        reason: 'replaces herd species mismatch',
+      },
+    };
+  }
+  const veterinaryCleared =
+    input['veterinaryCleared'] === true ||
+    input['vetCleared'] === true ||
+    input['veterinary_cleared'] === true;
   const ledger = postLedgerEntry(
     state.ledger,
     state.clock,
@@ -1832,6 +1953,29 @@ export function buyLivestock(
         note: 'livestock purchase',
       }),
     ];
+  }
+  // Restocked enterprises inherit the retired herd's stamps on the id the new
+  // stock joins (existing herd or fresh replacement id), so a herd swap cannot
+  // shed an active quarantine, withdrawal or disease hold. Same-herd restocks
+  // are vacuous; the helper's idempotency guard makes retries no-ops.
+  const replacementIndex = livestock.findIndex((herd) => herd.id === herdId);
+  const replacementHerd = livestock[replacementIndex];
+  if (
+    retiredHerd !== undefined &&
+    replacementHerd !== undefined &&
+    replacementHerd.id !== retiredHerd.id
+  ) {
+    const retiredSource = retiredHerd;
+    const migratedTo = replacementHerd;
+    livestock = livestock.map((herd, position) =>
+      position === replacementIndex
+        ? migrateRetiredHerdStamps(retiredSource, migratedTo, {
+            currentTick: state.clock.ticks,
+            clockOrdinal: state.clock.yearIndex * 365 + state.clock.day,
+            veterinaryCleared,
+          })
+        : herd,
+    );
   }
   let genetics = state.genetics;
   const { bornYearIndex, bornDay } = purchaseBirthDate(

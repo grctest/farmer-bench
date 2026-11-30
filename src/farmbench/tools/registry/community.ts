@@ -52,6 +52,14 @@ import {
   elevatorScaleShrink,
 } from '../../engine/elevator.ts';
 import { lotConsumptionBlock } from '../../engine/food-safety.ts';
+import { isFlowerLot } from '../../engine/flower-contract.ts';
+import { disposeFlowerLot } from '../../engine/flower-enterprise.ts';
+import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
+import {
+  disposePerennialFruitLot,
+  FRUIT_REFUSED_GRADES,
+  isPerennialCropId,
+} from '../../engine/perennial-blocks.ts';
 import { rentRenegotiationDeadline } from '../../engine/lease-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { deliveryMissKey } from '../../engine/market-system.ts';
@@ -201,6 +209,46 @@ function applyCashLedger(
 interface DonationRejection {
   readonly code: string;
   readonly data: Record<string, unknown>;
+}
+
+/**
+ * Paid disposal exit for quality-refused fruit/flower lots at donation.
+ * Purpose: refused lots cannot be donated for standing; they exit through the
+ * single costed losses posting (2,500c fruit, 25c per bunch flowers) with no
+ * minting. Idempotent: a missing lot returns NO_SUCH_LOT with no second charge.
+ */
+function disposeRefusedLotForDonation(
+  state: FarmState,
+  lotId: string,
+):
+  | { readonly ok: true; readonly state: FarmState; readonly data: Record<string, unknown> }
+  | { readonly ok: false; readonly code: string }
+  | null {
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) return null;
+  if (
+    isPerennialCropId(lot.productId) &&
+    FRUIT_REFUSED_GRADES.includes(lot.grade ?? '')
+  ) {
+    const disposed = disposePerennialFruitLot(state, lot.id, state.clock);
+    if (!disposed.ok) return { ok: false as const, code: disposed.code };
+    return {
+      ok: true as const,
+      state: disposed.state,
+      data: { ...disposed.data, disposal: true, outlet: 'donation' },
+    };
+  }
+  if (isFlowerLot(lot) && persistedFlowerSaleGrade(lot) === 'cull') {
+    const bunches = Math.max(1, Math.min(lot.quantity, Math.floor(lot.quantity)));
+    const disposed = disposeFlowerLot(state, lot.id, bunches);
+    if (!disposed.ok) return { ok: false as const, code: disposed.code };
+    return {
+      ok: true as const,
+      state: disposed.state,
+      data: { ...disposed.data, disposal: true, outlet: 'donation' },
+    };
+  }
+  return null;
 }
 
 /**
@@ -1337,6 +1385,12 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
               code: 'INSUFFICIENT_INVENTORY',
               data: { productId, lotId, quantity },
             };
+          }
+          const refusedDisposal = disposeRefusedLotForDonation(state, lot.id);
+          if (refusedDisposal !== null) {
+            return refusedDisposal.ok
+              ? { state: refusedDisposal.state, code: 'OK', data: refusedDisposal.data }
+              : { state, code: refusedDisposal.code, data: { lotId: lot.id } };
           }
           const transferId = deriveDonationTransferId(
             state,

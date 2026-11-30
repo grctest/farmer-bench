@@ -110,7 +110,7 @@ const PROMPT_TEMPLATE_LINES = [
   'Evening-only tools: sell_spot, schedule_maintenance.',
   'Field orders bind machine_id and operator; without both they stay proposed and never run.',
   'A paused "machine breakdown" order needs repair_machine then activate_work_order.',
-  'Plant inside the crop window; a freeze forecast needs frostOverride on planting.',
+  'Plant inside the crop window (calibrated late tiers apply past the optimum; see get_replant_advice); a freeze forecast needs frostOverride on planting.',
   'Reflection blocks end_phase; call end_day or reflect to resume farming.',
   'Batch reads in one calls array; every round is charged (morning allows 5).',
   'sell_spot requires crop === lot.productId; pass lotId and scheduleHaul to settle a specific graded lot. The sale price is engine-quoted from the market and any caller priceCents is ignored.',

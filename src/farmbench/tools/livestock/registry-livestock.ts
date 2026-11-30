@@ -52,7 +52,12 @@ import {
 } from '../../engine/livestock-depth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import { stockWaterOutage } from '../../engine/livestock-husbandry.ts';
-import { appendHerdMovement } from '../../engine/livestock-movements.ts';
+import {
+  appendHerdMovement,
+  appendMaterialVectorEpisode,
+  materialVectorEpisodeIdFor,
+  resolveMaterialVectorExposure,
+} from '../../engine/livestock-movements.ts';
 import {
   applyCopperPoisoning,
   assessCopperPoisoning,
@@ -886,7 +891,28 @@ function feedLivestock(
           },
         }),
   };
-  let cared = recordCareTask(next, _herdId, 'feed');
+  // Unclean changeover: when the lot just moved onto the herd reads as a
+  // material vector from persisted state, materialize the farm-level episode
+  // (idempotent on the material-lot id) so the sale gate's 14-day
+  // fresh-marker quarantine block reads confirmed truth, not just the marker.
+  const fedHerd = livestock[index];
+  if (fedHerd === undefined) throw new TypeError('herd index out of range');
+  const materialExposure = resolveMaterialVectorExposure({
+    herd: fedHerd,
+    inventory,
+    amountKgPerHead: quantityKg,
+  });
+  const settled =
+    materialExposure === null
+      ? next
+      : appendMaterialVectorEpisode(next, {
+          herdId: _herdId,
+          materialLotId: materialExposure.materialLotId,
+          pathogen: materialExposure.pathogen,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        });
+  let cared = recordCareTask(settled, _herdId, 'feed');
   if (copperAssessment?.poisoned === true) {
     const caredIndex = cared.livestock.findIndex(
       (candidate) => candidate.id === _herdId,
@@ -975,6 +1001,16 @@ function feedLivestock(
         : {}),
       moldRisk,
       feedSafetyAssay: lotAssay,
+      ...(materialExposure === null
+        ? {}
+        : {
+            materialVectorEpisodeId: materialVectorEpisodeIdFor(
+              materialExposure.materialLotId,
+              state.clock.yearIndex,
+              state.clock.day,
+            ),
+            materialVectorPathogen: materialExposure.pathogen,
+          }),
       ...(input['moldRisk'] !== undefined && input['moldRisk'] !== moldRisk
         ? { ignoredArgs: ['moldRisk'] }
         : {}),

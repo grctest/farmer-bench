@@ -64,7 +64,6 @@ import {
   COVER_MIX_FULL_BIOMASS_KG_HA,
   type CropStand,
   coverMixBiomassKgHa,
-  gddForDay,
 } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
@@ -250,67 +249,6 @@ export function advanceCrustLossAccumulator(
 /** Crop-year ordinal for cross-season pass ordering. */
 export function cropOrdinal(yearIndex: number, day: number): number {
   return yearIndex * 365 + day;
-}
-
-/** Persisted late-start/window-debit stamp shape for a replanted stand. */
-export interface ReplantLateStartStamp {
-  readonly replantLateStartDay: number;
-  readonly replantLateStartYearIndex: number;
-  /** Whole days past the final planting date (0 when on time). */
-  readonly windowDebitDays: number;
-  /** GDD debit for the late window at the stand's own base temperature. */
-  readonly gddDebit: number;
-}
-
-/**
- * Computes the late-start/window-debit stamp for a replanted stand. Timing
- * uses `gddForDay` so the debit shares the phenology calibration; values are
- * whole days and rounded GDD with explicit clamps. Pure; the caller persists
- * the returned stamp on the replanted stand so the yield/settlement scar
- * survives replay and rollover.
- */
-export function replantLateStartStamp(input: {
-  readonly completedDay: number;
-  readonly completedYearIndex: number;
-  readonly finalPlantingDay: number;
-  readonly baseTempC: number;
-  readonly tMinC: number;
-  readonly tMaxC: number;
-}): ReplantLateStartStamp {
-  if (
-    !Number.isSafeInteger(input.completedDay) ||
-    input.completedDay < 1 ||
-    input.completedDay > 365
-  ) {
-    throw new RangeError('replant completion day must be within 1..365');
-  }
-  if (
-    !Number.isSafeInteger(input.completedYearIndex) ||
-    input.completedYearIndex < 0
-  ) {
-    throw new RangeError('replant completion year must be non-negative');
-  }
-  if (!Number.isFinite(input.finalPlantingDay)) {
-    throw new RangeError('final planting day must be finite');
-  }
-  const windowDebitDays = Math.max(
-    0,
-    Math.floor(input.completedDay) - Math.floor(input.finalPlantingDay),
-  );
-  const gddDebit =
-    Math.round(
-      Math.max(
-        0,
-        gddForDay(input.baseTempC, input.tMinC, input.tMaxC) *
-          windowDebitDays,
-      ) * 100,
-    ) / 100;
-  return {
-    replantLateStartDay: input.completedDay,
-    replantLateStartYearIndex: input.completedYearIndex,
-    windowDebitDays,
-    gddDebit,
-  };
 }
 
 /**

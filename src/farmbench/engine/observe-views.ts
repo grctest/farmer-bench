@@ -108,7 +108,7 @@ import {
   alfalfaStandAgeFactor,
   potatoFieldCureForecast,
 } from './crop-quality.ts';
-import { tankDumpShare } from './dairy-operations.ts';
+import { bulkTankObservation } from './dairy-operations.ts';
 import {
   FOREMAN_BLOCKED_OPERATIONS,
   FOREMAN_SPAN_OF_CONTROL,
@@ -2602,7 +2602,7 @@ function projectHerdBlocks(
             return {
               coolerWorking: cooler?.working ?? true,
               coolerCapacityCPerTick: cooler?.capacityCPerTick ?? 0,
-              dumpShare: tankDumpShare(herd.tankTempC ?? 3),
+              dumpShare: bulkTankObservation([herd]).dumpShare,
             };
           })()
         : {}),
@@ -2623,7 +2623,9 @@ function projectHerdBlocks(
       droughtForageFactor: droughtForageFactor(
         droughtActiveForState(state, clock),
       ),
-      ...(herd.tankTempC === undefined ? {} : { tankTempC: herd.tankTempC }),
+      ...(herd.tankTempC === undefined
+        ? {}
+        : { tankTempC: bulkTankObservation([herd]).tankTempC }),
       ...(todayWeather === undefined
         ? {}
         : (() => {
@@ -3614,7 +3616,7 @@ export function buildObservationTail(
         milkingsDue: due,
         milkingsDone: done,
         milkingsMissed: Math.max(0, due - done),
-        tankTempC: herd.tankTempC ?? 3,
+        tankTempC: bulkTankObservation([herd]).tankTempC,
         scc: herd.scc ?? null,
         withdrawalTicks,
         qualifiedCrew: qualifiedCrew.length,

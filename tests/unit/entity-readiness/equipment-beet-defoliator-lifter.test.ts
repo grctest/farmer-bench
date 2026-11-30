@@ -101,7 +101,9 @@ function harvestOrder(
   return {
     id: 'WO-BDL',
     operation: 'harvest',
-    fieldId: 'F-1',
+    // Use the real starting field so soil temperature resolves (10 C) instead
+    // of falling back to the freezing calendar band for an unknown field.
+    fieldId: 'F-001',
     acres: 10,
     status: 'proposed',
     createdTick: 0,

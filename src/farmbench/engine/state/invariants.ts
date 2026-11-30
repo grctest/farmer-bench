@@ -49,6 +49,7 @@ import { assertSoilState } from '../soil.ts';
 import { assertSoilTestRecord } from '../soil-test.ts';
 import { assertSuccessionState } from '../succession.ts';
 import { assertAdvancedSystemsState } from './invariants-advanced-systems.ts';
+import { assertStandingReloadRoundTrip } from './invariants-standing-reload.ts';
 import {
   assertCareLedgers,
   assertCommunity,
@@ -178,6 +179,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertCommunityEquipmentLoans(state);
   assertFoodBankIntake(state);
   assertReputation(state);
+  assertStandingReloadRoundTrip(state);
   assertSubscriptions(state);
   assertForageState(state);
   assertConsultationState(state);

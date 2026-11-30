@@ -1,6 +1,14 @@
 /** Tools for capital processing lines and value-added batches. */
 // @lat: [[crop-operations#Value-added processing]]
-import { FLOWER_SALE_UNIT } from '../../engine/flower-contract.ts';
+import { FLOWER_SALE_UNIT, isFlowerLot } from '../../engine/flower-contract.ts';
+import { disposeFlowerLot } from '../../engine/flower-enterprise.ts';
+import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
+import {
+  disposePerennialFruitLot,
+  FRUIT_REFUSED_GRADES,
+  isPerennialCropId,
+} from '../../engine/perennial-blocks.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   buildProcessingLine,
   finishedGoodPriceCentsPerKg,
@@ -13,6 +21,50 @@ import {
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+
+/**
+ * Paid disposal exit for quality-refused fruit/flower lots at processing.
+ * Purpose: refused lots cannot be processed into finished goods; they exit
+ * through the single costed losses posting (2,500c fruit, 25c per bunch)
+ * with no minting. Idempotent: missing lot returns NO_SUCH_LOT.
+ */
+function disposeRefusedLotForProcessing(
+  state: FarmState,
+  lotId: string,
+):
+  | { readonly ok: true; readonly state: FarmState; readonly data: Record<string, unknown> }
+  | { readonly ok: false; readonly code: string }
+  | null {
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) return null;
+  if (
+    isPerennialCropId(lot.productId) &&
+    FRUIT_REFUSED_GRADES.includes(lot.grade ?? '')
+  ) {
+    const disposed = disposePerennialFruitLot(state, lot.id, state.clock);
+    if (!disposed.ok) return { ok: false as const, code: disposed.code };
+    return {
+      ok: true as const,
+      state: disposed.state,
+      data: { ...disposed.data, disposal: true, outlet: 'processing' },
+    };
+  }
+  if (
+    isFlowerLot(lot) &&
+    lot.unit === FLOWER_SALE_UNIT &&
+    persistedFlowerSaleGrade(lot) === 'cull'
+  ) {
+    const bunches = Math.max(1, Math.min(lot.quantity, Math.floor(lot.quantity)));
+    const disposed = disposeFlowerLot(state, lot.id, bunches);
+    if (!disposed.ok) return { ok: false as const, code: disposed.code };
+    return {
+      ok: true as const,
+      state: disposed.state,
+      data: { ...disposed.data, disposal: true, outlet: 'processing' },
+    };
+  }
+  return null;
+}
 
 /** Tool entries for the value-added processing surface. */
 export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
@@ -51,6 +103,12 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const lineId = stringArgAny(input, 'lineId', 'line_id');
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
+        const refusedDisposal = disposeRefusedLotForProcessing(state, lotId);
+        if (refusedDisposal !== null) {
+          return refusedDisposal.ok
+            ? { state: refusedDisposal.state, code: 'OK', data: refusedDisposal.data }
+            : { state, code: refusedDisposal.code, data: { lineId, lotId } };
+        }
         const packaged = input['packaged'] === true;
         const result = processValueAddedBatch(
           state,

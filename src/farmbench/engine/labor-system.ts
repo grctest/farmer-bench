@@ -77,7 +77,10 @@ import {
   heatInjuryFactor,
   safetyIncidentRate,
 } from './safety-system.ts';
-import { advanceSpeciesChoresNight } from './species-husbandry.ts';
+import {
+  advanceHerdIncidentsNight,
+  advanceSpeciesChoresNight,
+} from './species-husbandry.ts';
 import type { FarmState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
 import {
@@ -835,6 +838,7 @@ function runNightDomainPasses(
   next = advanceWaterOpsNight(next, clock, seed);
   next = advanceHerdWorkNight(next, clock, seed);
   next = advanceSpeciesChoresNight(next, clock);
+  next = advanceHerdIncidentsNight(next, clock);
   next = settleDueContractorBookings(
     next,
     clock,

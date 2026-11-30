@@ -12,6 +12,7 @@ import type { SimClock } from './clock.ts';
 import { herdHousingSeams } from './housing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
+import { postGuardianDogLiability } from './wellbeing-system.ts';
 import { layerProductionFactor } from './poultry.ts';
 import type { SpeciesDetailState } from './state/herd-state.ts';
 import type {
@@ -1105,7 +1106,57 @@ export function advanceHerdIncidentsNight(
     };
   });
   if (!changed) return state;
-  return { ...state, livestock };
+  let next: FarmState = { ...state, livestock };
+  // Guardian-dog bite liability: a handled guardian incident that settles
+  // tonight posts one bounded liability via the helper. Read-only
+  // `get_owner_status` never posts; this Night settlement path does, once.
+  for (const herd of state.livestock) {
+    if (herd.incident === undefined) continue;
+    if (herd.speciesId !== 'guardian_dog' && herd.speciesId !== 'dog') continue;
+    const settled = next.livestock.find(
+      (candidate) => candidate.id === herd.id,
+    );
+    if (settled === undefined || settled.incident !== undefined) continue;
+    if (!guardianHandledFresh(herd, clock)) continue;
+    const stamp = `NOTICE-GUARDIAN-LIABILITY-${herd.id}-${clock.yearIndex}-${clock.day}`;
+    if (next.notices.some((notice) => notice.id === stamp)) continue;
+    const posted = postGuardianDogLiability(next, clock, 1);
+    if (posted.liabilityCents <= 0) continue;
+    next = {
+      ...posted.state,
+      notices: [
+        ...posted.state.notices,
+        {
+          id: stamp,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'GUARDIAN_LIABILITY',
+          message: `Guardian-dog handling liability settled on ${herd.id}: ${posted.liabilityCents}c`,
+        },
+      ],
+    };
+  }
+  return next;
+}
+
+/**
+ * True when a guardian-dog herd was handled within the fresh-walk window.
+ * Purpose: the liability above fires only for dogs the owner actually
+ * handled, read from the persisted walk stamp the paid chore writes.
+ * Owner: species husbandry. Sync: window matches GUARDIAN_WALK_FRESH_DAYS.
+ */
+function guardianHandledFresh(
+  herd: HerdState,
+  clock: SimClock,
+): boolean {
+  if ((herd.head ?? 0) <= 0) return false;
+  const year = herd.speciesDetail?.lastGuardianWalkYearIndex;
+  const day = herd.speciesDetail?.lastGuardianWalkDay;
+  if (year === undefined || day === undefined) return false;
+  if (!Number.isSafeInteger(year) || !Number.isSafeInteger(day)) return false;
+  const age = clock.yearIndex * 365 + clock.day - (year * 365 + day);
+  return age >= 0 && age <= GUARDIAN_WALK_FRESH_DAYS;
 }
 
 /** Provisional fish spill-containment charge (integer cents, POND_TREAT basis). */

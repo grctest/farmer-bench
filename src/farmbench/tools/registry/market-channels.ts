@@ -41,6 +41,8 @@ import {
 } from '../../engine/drying.ts';
 import { assertLotSaleable } from '../../engine/elevator.ts';
 import { isFlowerCropId, isFlowerLot } from '../../engine/flower-contract.ts';
+import { disposeFlowerLot } from '../../engine/flower-enterprise.ts';
+import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
 import {
   apiarySaleBlocked,
   honeyResidueViolationActive,
@@ -49,6 +51,11 @@ import {
 import { flowerCoolingGate } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import {
+  disposePerennialFruitLot,
+  FRUIT_REFUSED_GRADES,
+  isPerennialCropId,
+} from '../../engine/perennial-blocks.ts';
 import {
   bushelOnlyLotBlock,
   settledLotPriceCents,
@@ -135,6 +142,46 @@ function directSaleEffectiveGrade(
 }
 
 // @lat: [[tool-catalog#Tool catalog#Markets and logistics]]
+/**
+ * Paid disposal exit for quality-refused fruit/flower lots at forced sale.
+ * Purpose: refused lots cannot settle for cash here; they exit through the
+ * single costed losses posting (2,500c fruit, 25c per bunch) with no minting.
+ * Idempotent: a missing lot returns NO_SUCH_LOT with no second charge.
+ */
+function disposeRefusedLotForForcedSale(
+  state: FarmState,
+  lotId: string,
+):
+  | { readonly ok: true; readonly state: FarmState; readonly data: Record<string, unknown> }
+  | { readonly ok: false; readonly code: string }
+  | null {
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) return null;
+  if (
+    isPerennialCropId(lot.productId) &&
+    FRUIT_REFUSED_GRADES.includes(lot.grade ?? '')
+  ) {
+    const disposed = disposePerennialFruitLot(state, lot.id, state.clock);
+    if (!disposed.ok) return { ok: false as const, code: disposed.code };
+    return {
+      ok: true as const,
+      state: disposed.state,
+      data: { ...disposed.data, disposal: true, outlet: 'forced_sale' },
+    };
+  }
+  if (isFlowerLot(lot) && persistedFlowerSaleGrade(lot) === 'cull') {
+    const bunches = Math.max(1, Math.min(lot.quantity, Math.floor(lot.quantity)));
+    const disposed = disposeFlowerLot(state, lot.id, bunches);
+    if (!disposed.ok) return { ok: false as const, code: disposed.code };
+    return {
+      ok: true as const,
+      state: disposed.state,
+      data: { ...disposed.data, disposal: true, outlet: 'forced_sale' },
+    };
+  }
+  return null;
+}
+
 /** Shared market channels tool entries constant used across market channels calculations. */
 export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -553,6 +600,24 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         const eligibleLots = matchingLots.filter(gradeAccepted);
         const lot = requestedLot ?? eligibleLots[0];
         if (lot === undefined) {
+          const refusedCandidate = matchingLots.find(
+            (candidate) =>
+              (isPerennialCropId(candidate.productId) &&
+                FRUIT_REFUSED_GRADES.includes(candidate.grade ?? '')) ||
+              (isFlowerLot(candidate) &&
+                persistedFlowerSaleGrade(candidate) === 'cull'),
+          );
+          if (refusedCandidate !== undefined) {
+            const refusedDisposal = disposeRefusedLotForForcedSale(
+              state,
+              refusedCandidate.id,
+            );
+            if (refusedDisposal !== null) {
+              return refusedDisposal.ok
+                ? { state: refusedDisposal.state, code: 'OK', data: refusedDisposal.data }
+                : { state, code: refusedDisposal.code, data: { lotId: refusedCandidate.id } };
+            }
+          }
           const available = state.inventory
             .filter((candidate) => candidate.productId === crop)
             .reduce((total, candidate) => total + candidate.quantity, 0);
@@ -592,6 +657,12 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           }
         }
         if (!gradeAccepted(lot)) {
+          const refusedDisposal = disposeRefusedLotForForcedSale(state, lot.id);
+          if (refusedDisposal !== null) {
+            return refusedDisposal.ok
+              ? { state: refusedDisposal.state, code: 'OK', data: refusedDisposal.data }
+              : { state, code: refusedDisposal.code, data: { lotId: lot.id } };
+          }
           return {
             state,
             code: 'UNACCEPTED_GRADE',

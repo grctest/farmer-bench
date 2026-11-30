@@ -1,6 +1,9 @@
 /** Builds the canonical tool catalog and exposes lookup, phase filtering, and schema export. */
 import { hasDomain } from '../engine/active-domains.ts';
-import { installRegisteredToolNames } from '../engine/enabling-tool-integrity.ts';
+import {
+  assertRegisteredToolsInstalled,
+  installRegisteredToolNames,
+} from '../engine/enabling-tool-integrity.ts';
 import { externalLaborAllowed } from '../engine/labour-management.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { withDryRunEntries } from './dry-run.ts';
@@ -658,6 +661,8 @@ const ENV_ALIAS_TOOLS: ReadonlyMap<string, ToolDefinition> = (() => {
 
 // Publishes the live provider-visible name set for enabling-tool validation.
 installRegisteredToolNames(nonPlaceholderTools());
+// Fail closed at install time so an empty registry can never validate silently.
+assertRegisteredToolsInstalled('tool registry construction');
 
 /**
  * Immutable phase index (`'*'` tools belong to every phase). Reflection is a

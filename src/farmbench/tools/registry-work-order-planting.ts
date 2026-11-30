@@ -68,6 +68,7 @@ import {
 } from '../engine/varieties.ts';
 import { frostPlantingGate } from '../engine/water-rights.ts';
 import { dailyWeather } from '../engine/weather.ts';
+import { requiredHarvestHorizonDays } from '../engine/run-config.ts';
 import {
   headlineSkips,
   mixedFieldNotice,
@@ -91,6 +92,7 @@ import {
   plantingFrostStandFails,
   plantingWindowsForCrop,
 } from './work-order-planning.ts';
+import { harvestHorizonDaysForCrop } from './registry-work-order-harvest.ts';
 
 /**
  * Seed is charged only when the persisted order actually holds a slot. A
@@ -1409,6 +1411,15 @@ export function createPlantingWorkOrder(
     cropId: crop.id,
     seedCostCents,
   });
+  const harvestYearOffset =
+    crop.harvest.kind === 'date_range'
+      ? (crop.harvest.year_offset ?? 0)
+      : 0;
+  const requiredHorizonDays = requiredHarvestHorizonDays(
+    crop.id,
+    harvestYearOffset,
+  );
+  const horizonDays = harvestHorizonDaysForCrop(crop.id, harvestYearOffset);
   return {
     ...settledResult,
     state: posted,
@@ -1434,6 +1445,10 @@ export function createPlantingWorkOrder(
       ...(ignoredForecast ? { ignoredArgs: ['forecastMinC'] } : {}),
       predictedSeedQuality,
       plantingWindow: plantingWindowsForCrop(crop.id, crop),
+      requiredHorizonDays,
+      horizonDays,
+      harvestYearOffset,
+      requiresMultiYear: horizonDays > 365,
       ...(crop.planting.fs25_reference_seed_rate === null
         ? {}
         : {
@@ -1713,12 +1728,24 @@ function createZonedPlantingWorkOrder(
     scope.mode === 'whole' && heteroNow
       ? [mixedFieldNotice(fieldId, 'plant', ordered)]
       : [];
+  const zoneHarvestYearOffset =
+    crop.harvest.kind === 'date_range'
+      ? (crop.harvest.year_offset ?? 0)
+      : 0;
   return {
     ...result,
     state: posted,
     data: {
       ...asRecord(result.data),
       seedCostCents,
+      requiredHorizonDays: requiredHarvestHorizonDays(
+        crop.id,
+        zoneHarvestYearOffset,
+      ),
+      horizonDays: harvestHorizonDaysForCrop(crop.id, zoneHarvestYearOffset),
+      harvestYearOffset: zoneHarvestYearOffset,
+      requiresMultiYear:
+        harvestHorizonDaysForCrop(crop.id, zoneHarvestYearOffset) > 365,
       zoneResults: ordered,
       ...(notice.length > 0 ? { notices: notice } : {}),
     },

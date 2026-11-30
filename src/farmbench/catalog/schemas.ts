@@ -345,7 +345,7 @@ export const AnimalIdSchema = Type.Union(
  * catalog/tool assignments stay assignable while runtime validation rejects
  * out-of-catalog ids such as `fish`.
  */
-const ClosedAnimalIdSchema = AnimalIdSchema as unknown as TString;
+export const ClosedAnimalIdSchema = AnimalIdSchema as unknown as TString;
 
 /** TypeBox schema validating the manure facility definition section of the catalog. */
 export const ManureFacilityDefinitionSchema = Type.Object(

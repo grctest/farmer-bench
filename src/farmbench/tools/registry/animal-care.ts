@@ -20,6 +20,7 @@ import {
 import { findNeighbour } from '../../engine/community.ts';
 import {
   BULK_TANK_CAPACITY_L,
+  bulkTankObservation,
   bulkTankServiceable,
   COOL_TANK_COST_CENTS,
   COOLER_SERVICE_COST_CENTS,
@@ -28,7 +29,6 @@ import {
   requiredCoolerCapacityCPerTick,
   servicedCoolerCapacityCPerTick,
   TANK_TEMP_TARGET_C,
-  tankDumpShare,
 } from '../../engine/dairy-operations.ts';
 import { validateRegisteredToolReference } from '../../engine/enabling-tool-integrity.ts';
 import { vaccineEfficacy } from '../../engine/herd-work.ts';
@@ -1753,7 +1753,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
         });
-        const tankTempC = herd.tankTempC ?? TANK_TEMP_TARGET_C;
+        // Single temperature authority: bulkTankObservation owns tankTempC and
+        // dumpShare (same source as the sale gate); never re-derive a mean here.
+        const milkTank = bulkTankObservation([herd]);
+        const tankTempC = milkTank.tankTempC;
         const ambientC = weatherForRunDay({
           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
           climate: state.climate,
@@ -1894,7 +1897,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               ambientC,
               requiredCapacityCPerTick,
               holdsTarget: cooler.capacityCPerTick >= requiredCapacityCPerTick,
-              dumpShare: tankDumpShare(tankTempC),
+              dumpShare: milkTank.dumpShare,
               ...(() => {
                 const hold = milkHoldStatus(herd, state.clock.ticks);
                 return {

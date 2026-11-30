@@ -9,6 +9,7 @@ import {
   oilseedLbPerBushel,
   produceHoldingLoss,
   produceHoldingProfileForCrop,
+  protectClampLot,
 } from '../../engine/crop-quality.ts';
 import {
   aerateGrainLot,
@@ -39,7 +40,7 @@ import {
   flowerCoolerLoadBunches,
   flowerCoolingGate,
 } from '../../engine/infrastructure-assets.ts';
-import { postLedgerEntry } from '../../engine/ledger.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
 import type {
   InventoryStorageQualityState,
@@ -112,6 +113,69 @@ export function storageCapacityWorkOrderBlock(
 }
 
 const AERATION_FAN_COST_CENTS_PER_HOUR = 120;
+
+/** Paid clamp-protection charge (cents, integer). Posts once per protect_clamp call. */
+export const PROTECT_CLAMP_COST_CENTS = 1_200;
+
+/**
+ * Paid clamp-protection exit for root lots.
+ * Purpose: consumes the pure protectClampLot (+0.1 storability to 0.95 cap,
+ * clampCondition protected) with one costed ledger posting and no minting.
+ * Idempotent: an already-protected lot returns PRECONDITION_FAILED with no
+ * second charge; unprotected clamps otherwise decay monotonically at Night.
+ */
+function protectClampPaid(
+  state: FarmState,
+  input: Record<string, unknown>,
+  action: string,
+): ToolInvocationResult {
+  const lotId = stringArg(input, 'lotId');
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) {
+    return { state, code: 'VALIDATION_ERROR', data: { lotId, reason: 'inventory lot must exist' } };
+  }
+  const quality = lot.storageQuality;
+  if (quality === undefined || quality.storability === undefined) {
+    return { state, code: 'NO_ROOT_QUALITY', data: { lotId, reason: 'lot has no curing/storability record' } };
+  }
+  if (quality.clampCondition === 'protected') {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: { lotId, reason: 'clamp already protected', enablingTool: 'configure_root_store' },
+    };
+  }
+  const costCents = Math.max(1, Math.min(10_000, Math.round(PROTECT_CLAMP_COST_CENTS)));
+  if (!Number.isSafeInteger(costCents) || costCents <= 0) {
+    return { state, code: 'VALIDATION_ERROR', data: { lotId, costCents } };
+  }
+  if (state.finance.cashCents < costCents) {
+    return { state, code: 'INSUFFICIENT_FUNDS', data: { lotId, requiredCents: costCents } };
+  }
+  const protectedLot = protectClampLot(lot);
+  const ledger = postLedgerEntry(state.ledger, state.clock, `Protect clamp ${lotId}`, [
+    { accountId: 'storage', direction: 'debit', amountCents: costCents },
+    { accountId: 'cash', direction: 'credit', amountCents: costCents },
+  ]);
+  return {
+    state: {
+      ...state,
+      inventory: state.inventory.map((candidate) =>
+        candidate.id === lotId ? protectedLot : candidate,
+      ),
+      ledger,
+      finance: { ...state.finance, cashCents: accountBalanceCents(ledger, 'cash') },
+    },
+    code: 'OK',
+    data: {
+      action,
+      lotId,
+      costCents,
+      storability: protectedLot.storageQuality?.storability ?? null,
+      clampCondition: 'protected',
+    },
+  };
+}
 
 /** Defensive daily weather read used by the storage/aeration controls. */
 function storageWeather(
@@ -1604,6 +1668,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (action === 'hold_flowers') {
           return holdFlowers(state, input, action);
+        }
+        if (action === 'protect_clamp') {
+          return protectClampPaid(state, input, action);
         }
         if (action === 'move') {
           return moveStorageLot(state, input, action, context);

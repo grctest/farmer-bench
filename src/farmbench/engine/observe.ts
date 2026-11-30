@@ -32,6 +32,7 @@ import {
   retainedMarginCents,
 } from './coop.ts';
 import { rootHoldingAlerts } from './crop-quality.ts';
+import { bulkTankObservation } from './dairy-operations.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
 import { type FarmPlan, latestFarmPlan } from './farm-plan.ts';
 import {
@@ -291,9 +292,7 @@ function v6ObservationViews(state: FarmState, seed?: string) {
       )
       .map((herd) => ({
         herdId: herd.id,
-        tankTempC:
-          (herd as unknown as { readonly tankTempC?: number }).tankTempC ??
-          null,
+        tankTempC: bulkTankObservation([herd]).tankTempC,
       })),
     apiaryGrades: state.apiary.map((colony) => ({
       id: colony.colony.id,
@@ -541,9 +540,7 @@ function v6ObservationViews(state: FarmState, seed?: string) {
       )
       .map((herd) => ({
         herdId: herd.id,
-        tankTempC:
-          (herd as unknown as { readonly tankTempC?: number }).tankTempC ??
-          null,
+        tankTempC: bulkTankObservation([herd]).tankTempC,
         sccScore:
           farmWelfare(state).herds.find((report) => report.herdId === herd.id)
             ?.sccScore ?? null,
@@ -1422,6 +1419,14 @@ export interface DeadlineObservation {
   readonly amountCents: number | null;
   /** Tool that can act on this deadline, when one applies. */
   readonly enablingTool?: string;
+  /** Calibrated late-planting tiers in run days, when published for the crop. */
+  readonly lateTiers?: readonly {
+    readonly startRunDay: number;
+    readonly endRunDay: number | null;
+    readonly lossPerDay: number;
+  }[];
+  /** Replant advice tool for late-window stands, when tiers apply. */
+  readonly replantTool?: string;
 }
 
 /** Structured day posting observation exchanged between observe callers. */

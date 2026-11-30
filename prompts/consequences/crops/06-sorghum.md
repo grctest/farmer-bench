@@ -1,6 +1,6 @@
 # Consequence audit — sorghum
 
-Audit what follows neglected, delayed, mistimed, unharvested or mis-stored `sorghum`. This heat-tolerant drought hedge has the catalog's highest 38 °C ceiling and **no explicit `WATER_STRESS_KY` entry**, so the audit must trace the generic fallback to its live call site and verify that late frost, grain moisture and storage are consequential rather than assumed.
+Audit what follows neglected, delayed, mistimed, unharvested or mis-stored `sorghum`. This heat-tolerant drought hedge has the catalog's highest 38 °C ceiling and an explicit `WATER_STRESS_KY` entry `sorghum:{overall:0.65}`, so the audit must trace the explicit curve to its live call site and verify the drought-hedge comparison against corn's 1.3, and that late frost, grain moisture and storage are consequential rather than assumed.
 
 ## 1. Evidence contract and run identity
 
@@ -17,7 +17,7 @@ Catalog ids are crop ids. Record field id, `cropStand.cropId` and lot `cropId` s
 
 | Crop / current id | Identity and catalog flags (source-verified) | Neglect/failure focus | Coupling and comparison |
 |---|---|---|---|
-| Sorghum `sorghum` | GDD 10/38/1300, no vernalization; plant May 15–Jul 5 (opt May 25–Jun 20), harvest Sep 15–Oct 31; 110 bu/ac ceiling, 450¢/bu; 70,000 seeds/ac, 0.85 stand; N reference 100 lb/ac; flags `stubble_crop`, `storage_sensitive`; water peak boot; **no `WATER_STRESS_KY` entry** | Out-of-window planting then frost in the Oct tail; drought via generic fallback; heat above the ceiling; wet grain at harvest; never harvesting; damp bin | Corn-header scope; comparison against `corn` defines the drought-hedge role |
+| Sorghum `sorghum` | GDD 10/38/1300, no vernalization; plant May 15–Jul 5 (opt May 25–Jun 20), harvest Sep 15–Oct 31; 110 bu/ac ceiling, 450¢/bu; 70,000 seeds/ac, 0.85 stand; N reference 100 lb/ac; flags `stubble_crop`, `storage_sensitive`; water peak boot; explicit `WATER_STRESS_KY` `sorghum:{overall:0.65}` | Out-of-window planting then frost in the Oct tail; drought via explicit 0.65 curve vs corn's 1.3; heat above the ceiling; wet grain at harvest; never harvesting; damp bin | Corn-header scope; comparison against `corn` defines the drought-hedge role |
 | Field corn `corn` | 30 °C ceiling, explicit Ky curve, 460¢/bu | Control: sorghum must out-perform corn on hot dry sites and lose to it on good sites | `#WATER_STRESS_KY`, `#continuousCornYieldFactor` |
 | Soybean `soybean` | Rotation partner | Following-crop rotation and stubble legacy | `#rotationPathogenPressure` |
 
@@ -25,7 +25,7 @@ Mark no row complete until it has an explicit verdict for immediate damage, dela
 
 ## 3. Design reading and verified source anchors
 
-These are trace starting points, not conclusions. Verify definitions and every caller in current source, especially the missing-Ky fallback.
+These are trace starting points, not conclusions. Verify definitions and every caller in current source, especially the explicit-Ky curve vs corn's 1.3.
 
 - Catalog and opening: `src/farmbench/catalog/data/crops/sorghum.json`; `src/farmbench/catalog/crops.ts#loadCropCatalog`, `#findCropDefinition`, `#STORAGE_SENSITIVE_CROP_IDS`; `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`; `src/farmbench/catalog/grain-handling.ts`; `src/farmbench/engine/scenario.ts#buildStartingState`.
 - Window, stand and stress: `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop`, `#plantingWindowDeadlines`, `#outsideCatalogWindowWarning`, `#plantingFrostStandFails`; `src/farmbench/tools/registry-work-order-planting.ts`; `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#plantingDateYieldFactor`, `#calibratedPlantingYieldFactor`, `#soilTemperatureGate`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR`, `#crustingEmergenceLossFraction`, `#replantTriggered`, `#replantEconomics`, `#frostKillFactor`, `#floweringHeatYieldFactor`, `#MULCH_BONUS_CROPS`; `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#waterStressFactor`, `#nitrogenStressFactor`, `#diseaseSeverityYieldFactor`, `#hailDamageFactor`; `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`, `#etWaterQualityCounterfactual`; `src/farmbench/engine/phenology.ts#createCropStand`, `#gddForDay`, `#stageForStandGdd`, `#advanceStandDayWithClimate`, `#predictedFloweringDayFor`; `src/farmbench/engine/weather.ts#dailyWeather`, `#fieldWeatherProfileForField`.

@@ -127,9 +127,11 @@ describe('sheep entity-readiness — SH-02 / SH-03 purchase caps', () => {
 });
 
 describe('sheep entity-readiness — SH-04 wool grade', () => {
-  test('positive: healthy clip grades A and earns the full published price', () => {
+  test('positive: healthy clip grades B and earns the B-discounted price', () => {
     const clock = clockAtTick(1);
-    expect(woolGradeForHerd(sheepHerd({ healthPct: 95 }), clock)).toBe('A');
+    // By design woolGradeForHerd folds fleeceConditionGrade (= min(health,
+    // fleece)): a never-shorn flock reads fleece B, capping a healthy clip at B.
+    expect(woolGradeForHerd(sheepHerd({ healthPct: 95 }), clock)).toBe('B');
     const result = shearWool(
       stateWith(sheepHerd({ healthPct: 95 })),
       'H-SHEEP',
@@ -140,8 +142,11 @@ describe('sheep entity-readiness — SH-04 wool grade', () => {
     const lot = result.state.inventory.find(
       (item) => item.productId === 'wool',
     );
-    expect(lot?.grade).toBe('A');
-    expect((lot?.valueCents ?? 0) / (lot?.quantity ?? 1)).toBeCloseTo(113, 0);
+    expect(lot?.grade).toBe('B');
+    expect((lot?.valueCents ?? 0) / (lot?.quantity ?? 1)).toBeCloseTo(
+      113 * 0.9,
+      0,
+    );
   });
 
   test('negative: sick or strike-exposed flock grades C and earns less', () => {

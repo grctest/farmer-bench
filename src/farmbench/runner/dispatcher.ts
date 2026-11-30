@@ -16,6 +16,7 @@ import {
 } from '../core/errors.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { activeDomains, hasDomain } from '../engine/active-domains.ts';
+import { assertRegisteredToolsInstalled } from '../engine/enabling-tool-integrity.ts';
 import {
   advancePhase,
   isInteractivePhase,
@@ -419,6 +420,7 @@ export function createSession(
   persistence?: SessionPersistence,
   options: SessionOptions = {},
 ): ToolSession {
+  assertRegisteredToolsInstalled('session boot');
   assertNoCatalogReferences(run.state, run.catalog);
   const extended = run.state.extendedSystems;
   let sessionRun = run;
