@@ -61,6 +61,7 @@ import {
 import { COUNTERPARTY } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { spotSaleFrictionCents } from '../../engine/transaction-friction.ts';
+import { resolveDroughtOutlets } from '../../engine/water-rights.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import {
   asRecord,
@@ -809,10 +810,17 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
+          const droughtOutletAdvisory = resolveDroughtOutlets(
+            state,
+            state.clock,
+            lot === undefined ? {} : { sale: lot },
+            typeof context?.seed === 'string' ? context.seed : undefined,
+          );
           return {
             state: soldState,
             code: 'OK',
             data: {
+              droughtOutletAdvisory,
               priceCentsPerUnit: unitPrice,
               marketQuoteUnit:
                 lotUnit !== undefined && lotUnit !== 'bu' ? lotUnit : 'bu',

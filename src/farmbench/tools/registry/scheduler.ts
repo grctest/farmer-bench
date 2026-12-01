@@ -94,6 +94,7 @@ import {
   createFertilizerWorkOrder,
   createOperationWorkOrder,
 } from '../registry-work-orders.ts';
+import { sprayBillPricing } from '../work-order-planning.ts';
 import {
   missingRecordFindings,
   priceMissingRecord,
@@ -251,6 +252,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             phase: state.clock.phase,
+            sprayBillPricing: sprayBillPricing(state),
             windowHours: capacity.windowHours,
             crewHours: Math.max(
               0,

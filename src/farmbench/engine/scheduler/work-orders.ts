@@ -775,7 +775,11 @@ const ACRES_TO_SQM = 4046.8564224;
 export const WORK_ORDER_MASK_CELL_CAP = 100_000;
 /** Shared work order mask run cap constant used across work orders calculations. */
 export const WORK_ORDER_MASK_RUN_CAP = 512;
-/** Widened run-coordinate bound for true cell masks (permille bands use ≤100). */
+/**
+ * Run-coordinate cap for stored coverage runs (permille bands use ≤100).
+ * Grid synthesis keeps the `WORK_ORDER_MASK_CELL_CAP` cell bound; stored runs
+ * with wider column coordinates stay valid under the legacy-tolerant guard.
+ */
 export const MAX_COVERAGE_COLS = Math.floor(
   Math.sqrt(WORK_ORDER_MASK_CELL_CAP),
 );
@@ -851,7 +855,6 @@ export function coverageGridForOrder(
     return null;
   const grid = createGridRef(order.fieldId, widthM, lengthM, cellM);
   if (grid.cells > WORK_ORDER_MASK_CELL_CAP) return null;
-  if (grid.cols > MAX_COVERAGE_COLS) return null;
   return grid;
 }
 
@@ -1239,7 +1242,10 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
       run.r1 <= run.r0 ||
       run.c0 < 0 ||
       run.c1 <= run.c0 ||
-      run.c1 > MAX_COVERAGE_COLS
+      run.c1 >
+        (run.c1 <= MAX_COVERAGE_COLS
+          ? MAX_COVERAGE_COLS
+          : WORK_ORDER_MASK_CELL_CAP)
     ) {
       throw new RangeError('coverage runs must be valid non-empty rectangles');
     }

@@ -11,13 +11,13 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[persistence]] — run store, manifests, archives.
 - [[catalog]] — catalog bundles and run configuration.
 - [[finance]] — ledger, night settlement, credit, tax, bankruptcy.
-- [[crops]] — soil, crop development, yield, harvest, nutrients.
+- [[crops]] — soil, development, yield, harvest, quality grading and advisory sale overlays, nutrients, forage, perennial blocks and greenhouses.
 - [[flowers]] — ornamental repeat-cut crops, bunch units, grading, cold chain, and florist settlement.
 - [[livestock]] — herds, detail levels, apiary, dairy, processing.
 - [[spatial-realism]] — zones, grid truth, sharding, grid snapshots.
 - [[events-markets]] — prices, contracts, events, shocks, competitors.
 - [[providers]] — adapter contract, session loop, fidelity.
-- [[validity]] — publication gates, nightly harness, calibration, exploits.
+- [[validity]] — publication gates, nightly harness, calibration, exploits, performance profiles, independent verifiers and default/strict publication profiles.
 - [[cli-and-operations]] — commands, settings, replay, reports, human play.
 - [[testing]] — unit/integration/property/golden suites and gates.
 - [[tests]] — enforced per-suite test specifications with code backlinks.
@@ -26,18 +26,18 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[machinery-labor]] — machinery wear, fuel, crew, upkeep, inputs.
 - [[land-water]] — parcels, leases, water rights, drainage, history.
 - [[compliance-trade]] — filings, certifications, labels, food safety, chain audits, records.
-- [[community-welfare]] — neighbours, coop, reputation, care, wellbeing.
+- [[community-welfare]] — neighbours, standing and drift complaints, coops, reputation, donations, animal care and owner wellbeing.
 - [[information-programs]] — advice, sensors, programs, insurance.
 - [[tool-domains]] — registry groups, dry-run, result codes, schemas.
-- [[runner-scripts]] — scripted drivers, personas, scenarios, conduct.
+- [[runner-scripts]] — scripted drivers, provisional lifecycle bands, personas, scenarios, difficulty/conduct, delegation, playbooks and whole-farm plans.
 - [[season-workflows]] — planning, manifests, progress, pilots, reports.
 - [[persistence-formats]] — atomic writes, locks, JSON validation, archives.
 - [[catalog-domains]] — schemas, registers, water, sensors, operations data.
-- [[validity-evidence]] — baselines, lens harness, capabilities, errata, retention, coverage.
+- [[validity-evidence]] — baselines, lens harness, capabilities, archive drift, errata, retention, coverage, engine exploit probes and automated evidence assembly.
 - [[public-api]] — API barrels, versioning, settings, logging.
 - [[scripts-and-tooling]] — checks, calibration, release, bench, docs.
 - [[state-model]] — core/extended state, canonical envelopes, openings.
-- [[weather]] — daily weather, forecasts, field weather, climate regimes.
+- [[weather]] — seeded daily weather, skill-limited forecasts, field microclimate and soil settlement, climate regimes, seed/rate authority, smoke and lightning work windows.
 - [[precision-agronomy]] — scouting, soil tests, variable rate, trials, pests.
 - [[environmental-systems]] — manure, waste, safety, nutrient plans.
 - [[marketing-channels]] — specialty, direct, forward, ecosystem, elevator, input quotes, sale routing, fish pricing.
@@ -57,7 +57,7 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[tool-plumbing]] — livestock handlers, work-order variants, system groups.
 - [[catalog-loaders]] — animal, crop, calendar, chain, parcel loaders.
 - [[api-barrels]] — public and ops re-export surfaces.
-- [[cli-commands]] — catalog, smoke, leaderboard, replay, timeline, report.
+- [[cli-commands]] — catalog, smoke, leaderboard, pilot-report, replay (strict/frames), timeline, diff, report and single-run helper.
 - [[error-model]] — taxonomy, tool codes, boundaries, fallbacks.
 - [[agent-memory]] — sections, patches, scratchpad, archival.
 - [[provenance-integrity]] — hashing, snapshot, seal, and archive chains.

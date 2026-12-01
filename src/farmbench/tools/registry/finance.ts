@@ -40,6 +40,7 @@ import {
   COOP_FAILURE_PREFIX,
   coopCallDebtKey,
   coopCapitalCallTerms,
+  coopDefaultExposure,
 } from '../../engine/coop-system.ts';
 import {
   COVENANT_NEW_DEBT_MARKER,
@@ -142,6 +143,7 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+import { deadlineObservation } from '../work-order-planning.ts';
 import { financeCreditToolEntries } from './finance-credit.ts';
 import { financeFilingsToolEntries } from './finance-filings.ts';
 import { financeTaxToolEntries } from './finance-tax.ts';
@@ -974,18 +976,25 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const planningDeadlines = deadlineObservation(state);
+        const coopExposure = coopDefaultExposure(state);
         return {
           state,
           code: 'OK',
           data: {
             ...upcomingObligationItems(state, requested),
             deadlines: upcomingNamedDeadlines(state, requested),
+            planningDeadlines,
+            deadlineObservation: planningDeadlines,
             deadlineBasis: FSA_DEADLINE_BASIS_DAY,
             programSignupWindow: {
               startDay: FSA_CALIBRATED_RULES.signupStartDay,
               endDay: FSA_CALIBRATED_RULES.signupEndDay,
             },
             electionDeadlineDay: fsaAuthoritativeDeadlineDay(),
+            ...(coopExposure.unpaidCents > 0 || coopExposure.debtCents > 0
+              ? { coopDefaultExposure: coopExposure }
+              : {}),
           },
         };
       },

@@ -19,7 +19,7 @@ import {
   collectDominanceEvidence,
   collectExploitSuiteEvidence,
   EXPLOIT_BOT_IDS,
-  runExploitBotSuite,
+  runExecutedExploitSuite,
 } from './exploits.ts';
 import {
   type ArchiveGateEvidence,
@@ -42,8 +42,8 @@ import {
 } from './gates.ts';
 import {
   metamorphicCoverage,
-  REQUIRED_METAMORPHIC_IDS,
-  runMetamorphicSuite,
+  metamorphicExecutionCoverage,
+  runExecutedMetamorphicSuite,
 } from './metamorphic.ts';
 import {
   NIGHTLY_EXAMPLE_COUNT,
@@ -170,25 +170,32 @@ const REQUIRED_ENGINE_EXPLOIT_IDS = [
 ] as const;
 
 export async function collectExecutedCoverageEvidence(): Promise<ExecutedCoverageEvidence> {
+  const executedExploits = await runExecutedExploitSuite();
   const exploitResults = new Map(
-    runExploitBotSuite().results.map(
-      (result) => [result.botId, result] as const,
-    ),
+    executedExploits.results.map((result) => [result.id, result] as const),
   );
-  const metamorphicResults = new Map(
-    runMetamorphicSuite().results.map((result) => [result.id, result] as const),
+  let executedAssertionsPassed = true;
+  try {
+    await assertExploitBotCoverage({ requireExecuted: true });
+  } catch {
+    executedAssertionsPassed = false;
+  }
+  const metamorphicExecution = metamorphicExecutionCoverage(
+    runExecutedMetamorphicSuite(),
+    { strict: true },
   );
   const engineEvidence = await collectEngineExploitEvidence();
   const engineResults = new Map(
     engineEvidence.results.map((result) => [result.botId, result] as const),
   );
   return {
-    exploitBotsComplete: EXPLOIT_BOT_IDS.every(
-      (id) => exploitResults.get(id)?.marginHeld === true,
-    ),
-    metamorphicRelationsComplete: REQUIRED_METAMORPHIC_IDS.every(
-      (id) => metamorphicResults.get(id)?.pass === true,
-    ),
+    exploitBotsComplete:
+      executedAssertionsPassed &&
+      EXPLOIT_BOT_IDS.every((id) => {
+        const result = exploitResults.get(id);
+        return result?.executed === true && result?.marginHeld === true;
+      }),
+    metamorphicRelationsComplete: metamorphicExecution.covered,
     engineExploitsComplete: REQUIRED_ENGINE_EXPLOIT_IDS.every(
       (id) => engineResults.get(id)?.marginHeld === true,
     ),

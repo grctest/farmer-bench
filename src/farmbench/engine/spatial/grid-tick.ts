@@ -55,7 +55,11 @@ import {
   cropPotentialNutrientUptakeKgHa,
 } from '../nutrient-demand.ts';
 import { pestQuality } from '../pests.ts';
-import { reservedRasterKernelsEnabled } from '../run-config.ts';
+import {
+  reservedRasterKernelsEnabled,
+  shardParityCheckEnabledFor,
+  strictLODEnforcementEnabledFor,
+} from '../run-config.ts';
 import {
   qDayRollup,
   SPRAY_DAMAGE_CAP,
@@ -201,13 +205,6 @@ export interface GridQualityState {
 declare module '../state/types.ts' {
   interface ExtendedFarmSystems {
     readonly gridQuality?: GridQualityState;
-  }
-}
-
-declare module '../state/advanced-systems-state.ts' {
-  interface RunConfigState {
-    readonly strictLODEnforcementEnabled?: boolean;
-    readonly shardParityCheckEnabled?: boolean;
   }
 }
 
@@ -669,6 +666,7 @@ function updateDirtyChunks(input: {
         input.clock.phase,
         swath,
         input.windMs,
+        { windDirectionDeg: input.windDirectionDeg },
       );
       const cellInputs = cellWeatherInputs(
         input.dayPrecipMm / 4,
@@ -1039,11 +1037,11 @@ export function applyGridTickToState(
   if (!gridTickEnabled(state)) return state;
   const enableReservedKernels = reservedRasterKernelsEnabled(state.runConfig);
   const strictLODEnforcementEnabled =
-    options.strictLODEnforcementEnabled === true ||
-    state.runConfig?.strictLODEnforcementEnabled === true;
+    strictLODEnforcementEnabledFor(state.runConfig) ||
+    options.strictLODEnforcementEnabled === true;
   const shardParityCheckEnabled =
-    options.shardParityCheckEnabled === true ||
-    state.runConfig?.shardParityCheckEnabled === true;
+    shardParityCheckEnabledFor(state.runConfig) ||
+    options.shardParityCheckEnabled === true;
   const maxGridMB = options.maxGridMB ?? DEFAULT_MAX_GRID_MB;
   const notices: NoticeState[] = [];
   const stats: GridFieldStats[] = [];

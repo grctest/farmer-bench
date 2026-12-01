@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import {
   type CliFlagSpec,
   intFlag,
+  parseCliOptions,
   parseCliOptionsCollecting,
   type RepeatableCliFlagSpec,
   repeatableStringFlag,
@@ -11,6 +12,7 @@ import {
   switchFlag,
 } from '../cli/args.ts';
 import { createLogger } from '../logging.ts';
+import { decodeJsonArtifact } from '../persistence/persisted-json.ts';
 import { MockProvider } from '../providers/mock.ts';
 import { OllamaProvider } from '../providers/ollama.ts';
 import { OpenRouterProvider } from '../providers/openrouter.ts';
@@ -41,12 +43,24 @@ import {
   commitEffectiveSeedSet,
   commitSeasonSeedSet,
   planSeasonAttempts,
+  resolveSeasonRunCount,
   SEASON_HORIZON_DAYS,
 } from './manager.ts';
+import {
+  isSeasonManifestBundle,
+  readSeasonManifest,
+  type SeasonManifestBundle,
+  seasonManifestPath,
+} from './manifests.ts';
 import {
   type OrchestrationOptions,
   orchestrateSeason,
 } from './orchestration.ts';
+import {
+  evaluatePilot,
+  type PilotCapabilityEvidence,
+  pilotAttemptsFromManifests,
+} from './pilot.ts';
 import { buildSeasonReport, writeSeasonReport } from './reports.ts';
 
 type SeasonProvider = 'mock' | 'scripted' | 'openrouter' | 'ollama';
@@ -89,10 +103,20 @@ export async function runSeasonCli(
     writeOutput(SEASON_HELP);
     return 0;
   }
+  if (args[0] === 'pilot-report') {
+    return runPilotReportCli(
+      args.slice(1),
+      environment,
+      writeOutput,
+      writeError,
+    );
+  }
   const options = parseSeasonOptions(args, writeError);
   if (options === null) return 2;
   const settings = loadSettingsOrReport(environment, writeError);
   if (settings === null) return 2;
+  const resolvedRunCount = resolveSeasonRunCount(options, settings);
+  if (resolvedRunCount.warning !== null) writeError(resolvedRunCount.warning);
   if (
     options.provider === 'openrouter' &&
     (settings.openRouterApiKey === undefined ||
@@ -130,7 +154,7 @@ export async function runSeasonCli(
     seasonId: options.seasonId,
     seeds: commitment.seeds,
     modelKeys: models,
-    runCount: options.runs,
+    runCount: resolvedRunCount.runCount,
   });
   const effectiveSeeds = commitEffectiveSeedSet({
     attempts,
@@ -282,6 +306,171 @@ export async function runSeasonCli(
   // A valid but non-rankable season is still a failed publication: emit the
   // evidence report and return nonzero so CI cannot mistake it for success.
   return report.leaderboard === null ? 1 : 0;
+}
+
+interface PilotReportOptions {
+  readonly seasonId: string;
+  readonly dataDir?: string;
+  readonly manifestPath?: string;
+  readonly priceCentsPerToken?: number;
+  readonly capabilityEvidence: Readonly<
+    Record<string, PilotCapabilityEvidence>
+  >;
+}
+
+export async function runPilotReportCli(
+  args: readonly string[],
+  environment: FarmBenchEnvironment,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  const options = parsePilotReportOptions(args, writeError);
+  if (options === null) return 2;
+  const settings = loadSettingsOrReport(environment, writeError);
+  if (settings === null) return 2;
+  const dataDir = options.dataDir ?? settings.dataDir;
+  const manifestPath =
+    options.manifestPath ?? seasonManifestPath(dataDir, options.seasonId);
+  try {
+    const bundle =
+      options.manifestPath === undefined
+        ? await readSeasonManifest(dataDir, options.seasonId, {
+            verifyArchives: false,
+          })
+        : readManifestBundle(
+            await readFile(options.manifestPath, 'utf8'),
+            options.manifestPath,
+          );
+    const attempts = pilotAttemptsFromManifests(
+      bundle.attempts,
+      options.priceCentsPerToken,
+      options.capabilityEvidence,
+    );
+    const report = evaluatePilot(attempts);
+    writeOutput(
+      JSON.stringify(
+        {
+          kind: 'pilot_report',
+          schemaVersion: 1,
+          seasonId: options.seasonId,
+          manifestPath,
+          report,
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  } catch (error) {
+    writeError(error instanceof Error ? error.message : 'Pilot report failed.');
+    return 1;
+  }
+}
+
+function readManifestBundle(text: string, label: string): SeasonManifestBundle {
+  const parsed = decodeJsonArtifact(text, label);
+  if (!isSeasonManifestBundle(parsed)) {
+    throw new TypeError(`Invalid season manifest: ${label}`);
+  }
+  return parsed;
+}
+
+function parsePilotReportOptions(
+  args: readonly string[],
+  writeError: (text: string) => void,
+): PilotReportOptions | null {
+  let parsed: Record<string, string | number>;
+  let capabilityEvidence: Readonly<Record<string, PilotCapabilityEvidence>>;
+  try {
+    parsed = parseCliOptions(args, 'pilot-report', [
+      stringFlag('--season', 'seasonId', 256, '--season is too long.'),
+      stringFlag('--season-id', 'seasonId', 256, '--season-id is too long.'),
+      stringFlag('--data-dir', 'dataDir', 4096, '--data-dir is too long.'),
+      stringFlag('--manifest', 'manifestPath', 4096, '--manifest is too long.'),
+      {
+        flag: '--price-cents-per-token',
+        key: 'priceCentsPerToken',
+        parse: parseNonNegativeNumber('--price-cents-per-token'),
+      },
+      stringFlag(
+        '--capability-evidence',
+        'capabilityEvidence',
+        1_000_000,
+        '--capability-evidence is too long.',
+      ),
+    ]);
+    const evidenceText = parsed['capabilityEvidence'];
+    capabilityEvidence =
+      typeof evidenceText === 'string'
+        ? parseCapabilityEvidence(evidenceText)
+        : {};
+  } catch (error) {
+    writeError(
+      error instanceof Error ? error.message : 'Invalid pilot-report options.',
+    );
+    return null;
+  }
+  return {
+    seasonId:
+      typeof parsed['seasonId'] === 'string'
+        ? parsed['seasonId']
+        : 'cli-season',
+    ...(typeof parsed['dataDir'] === 'string'
+      ? { dataDir: parsed['dataDir'] }
+      : {}),
+    ...(typeof parsed['manifestPath'] === 'string'
+      ? { manifestPath: parsed['manifestPath'] }
+      : {}),
+    ...(typeof parsed['priceCentsPerToken'] === 'number'
+      ? { priceCentsPerToken: parsed['priceCentsPerToken'] }
+      : {}),
+    capabilityEvidence,
+  };
+}
+
+function parseCapabilityEvidence(
+  text: string,
+): Readonly<Record<string, PilotCapabilityEvidence>> {
+  const parsed: unknown = decodeJsonArtifact(text, '--capability-evidence');
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new TypeError(
+      '--capability-evidence must be an object keyed by run ID.',
+    );
+  }
+  const evidence: Record<string, PilotCapabilityEvidence> = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      throw new TypeError(
+        `--capability-evidence entry ${key} must be an object.`,
+      );
+    }
+    const record = value as Record<string, unknown>;
+    if (
+      record['batchedItems'] !== undefined &&
+      typeof record['batchedItems'] !== 'boolean'
+    ) {
+      throw new TypeError(
+        `--capability-evidence entry ${key} has invalid batchedItems.`,
+      );
+    }
+    if (
+      record['multiDaySleep'] !== undefined &&
+      typeof record['multiDaySleep'] !== 'boolean'
+    ) {
+      throw new TypeError(
+        `--capability-evidence entry ${key} has invalid multiDaySleep.`,
+      );
+    }
+    evidence[key] = {
+      ...(typeof record['batchedItems'] === 'boolean'
+        ? { batchedItems: record['batchedItems'] }
+        : {}),
+      ...(typeof record['multiDaySleep'] === 'boolean'
+        ? { multiDaySleep: record['multiDaySleep'] }
+        : {}),
+    };
+  }
+  return evidence;
 }
 
 /** Defaults deterministic local models while requiring a real hosted model key. */

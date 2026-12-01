@@ -1,4 +1,5 @@
 /** Builds a chronological, evidence-linked convenience timeline from recorded run data. */
+import { canonicalHash } from '../core/canonical.ts';
 import { clockAtTick } from '../engine/clock.ts';
 import type { EventState } from '../engine/state/types.ts';
 
@@ -110,6 +111,45 @@ export interface TranscriptTimelineEntry {
   /** Commit order when sourced from the run store; absent for file inputs. */
   readonly seq?: number;
 }
+
+export interface StoredTranscriptFingerprintInput {
+  readonly seq?: number;
+  readonly tick: number;
+  readonly phase: string;
+  readonly round: number;
+  readonly toolCalls: readonly string[];
+  readonly errorCode: string | null;
+}
+
+export function storeTranscriptFingerprint(
+  entry: StoredTranscriptFingerprintInput,
+): string {
+  const fields: Record<string, unknown> = {};
+  if (entry.seq !== undefined && Number.isSafeInteger(entry.seq)) {
+    fields['seq'] = entry.seq;
+  }
+  if (Number.isSafeInteger(entry.tick)) {
+    fields['tick'] = entry.tick;
+  }
+  if (entry.phase.length > 0) {
+    fields['phase'] = entry.phase;
+  }
+  if (Number.isSafeInteger(entry.round)) {
+    fields['round'] = entry.round;
+  }
+  if (entry.toolCalls.length > 0) {
+    fields['toolCalls'] = [...entry.toolCalls];
+  }
+  if (entry.errorCode !== null) {
+    fields['errorCode'] = entry.errorCode;
+  }
+  if (Object.keys(fields).length === 0) return '';
+  return canonicalHash(fields);
+}
+
+export const derivePromptFingerprint = storeTranscriptFingerprint;
+
+export const transcriptPromptFingerprint = storeTranscriptFingerprint;
 
 /** Shape-checks one decoded transcript timeline entry from an external file. */
 export function isTranscriptTimelineEntry(

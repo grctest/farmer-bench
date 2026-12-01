@@ -25,6 +25,11 @@ export const PILOT_OFFICIAL_N = 5;
 /** Official aggregation policy: median of N, never the mean. */
 export const PILOT_AGGREGATION_POLICY = 'median-of-N' as const;
 
+export interface PilotCapabilityEvidence {
+  readonly batchedItems?: boolean;
+  readonly multiDaySleep?: boolean;
+}
+
 /** Structured pilot attempt exchanged between pilot callers. */
 export interface PilotAttempt {
   readonly modelKey: string;
@@ -37,6 +42,7 @@ export interface PilotAttempt {
   readonly latencyMs: number;
   readonly batchedItems: boolean | null;
   readonly multiDaySleep: boolean | null;
+  readonly capabilityEvidence?: PilotCapabilityEvidence;
 }
 
 /** Structured pilot model stats exchanged between pilot callers. */
@@ -93,22 +99,29 @@ export function pilotVariance(values: readonly number[]): number {
 export function pilotAttemptsFromManifests(
   manifests: readonly AttemptManifest[],
   priceCentsPerToken?: number,
+  capabilityEvidence?: Readonly<Record<string, PilotCapabilityEvidence>>,
 ): PilotAttempt[] {
-  return manifests.map((manifest, index) => ({
-    modelKey: manifest.modelKey,
-    seed: manifest.seed,
-    runNumber: manifest.runNumber ?? index + 1,
-    navCents: manifest.navCents,
-    failed: manifest.excludedFromRanking,
-    failureClass: manifest.failureClass,
-    costCents:
-      priceCentsPerToken === undefined
-        ? null
-        : Math.round(manifest.usage.totalTokens * priceCentsPerToken),
-    latencyMs: manifest.latencyMs,
-    batchedItems: null,
-    multiDaySleep: null,
-  }));
+  return manifests.map((manifest, index) => {
+    const evidence =
+      capabilityEvidence?.[manifest.runId] ??
+      capabilityEvidence?.[manifest.modelKey];
+    return {
+      modelKey: manifest.modelKey,
+      seed: manifest.seed,
+      runNumber: manifest.runNumber ?? index + 1,
+      navCents: manifest.navCents,
+      failed: manifest.excludedFromRanking,
+      failureClass: manifest.failureClass,
+      costCents:
+        priceCentsPerToken === undefined
+          ? null
+          : Math.round(manifest.usage.totalTokens * priceCentsPerToken),
+      latencyMs: manifest.latencyMs,
+      batchedItems: evidence?.batchedItems ?? null,
+      multiDaySleep: evidence?.multiDaySleep ?? null,
+      ...(evidence === undefined ? {} : { capabilityEvidence: evidence }),
+    };
+  });
 }
 
 /** Groups pilot attempts by model and summarizes cost/variance/failures. */

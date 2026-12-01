@@ -618,9 +618,14 @@ function workWindowGateForDispatch(
   state: FarmState,
   order: WorkOrderState,
   field: { readonly trafficable?: boolean } | undefined,
+  clock: SimClock,
 ): ReturnType<typeof workWindowGateForOrder> {
   const trafficable = (field?.trafficable ?? true) || trafficOverrideFor(order);
-  return workWindowGateForOrder(state, order.operation, trafficable);
+  return workWindowGateForOrder(state, order.operation, trafficable, {
+    sprayTrafficable: trafficable,
+    activeEvents: state.events,
+    completedTick: clock.ticks,
+  });
 }
 
 function clearResumeAfterTick(order: WorkOrderState): GatedWorkOrder {
@@ -1558,7 +1563,12 @@ function resumeWeatherPausedOrders(
     ) {
       continue;
     }
-    const windowGate = workWindowGateForDispatch(state, order, field);
+    const windowGate = workWindowGateForDispatch(
+      state,
+      order,
+      field,
+      completedClock,
+    );
     const heldUntil = (order as GatedWorkOrder).resumeAfterTick;
     if (heldUntil !== undefined && completedClock.ticks < heldUntil) {
       continue;
@@ -1657,7 +1667,12 @@ function resumeWeatherPausedOrders(
     ) {
       continue;
     }
-    const windowGate = workWindowGateForDispatch(state, order, field);
+    const windowGate = workWindowGateForDispatch(
+      state,
+      order,
+      field,
+      completedClock,
+    );
     const heldUntil = (order as GatedWorkOrder).resumeAfterTick;
     if (heldUntil !== undefined && completedClock.ticks < heldUntil) {
       continue;

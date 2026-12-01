@@ -1,2 +1,2 @@
-v6:9b68d4fb825be2cad3cf78ad3feb9836d7201832
-{"path":"src/farmbench/cli/commands/timeline.ts","symbols":[{"name":"runTimeline","kind":"function","startLine":13,"endLine":121,"signature":"async function runTimeline("}],"timings":{"readMs":1.8504589999997734,"hashMs":0.03274300000020958,"cacheReadMs":2.925985999999739,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9795659999999771}}
+v6:3e2d92ab1a5a1ef634cca4b30ff105c96932d8f9
+{"path":"src/farmbench/cli/commands/timeline.ts","symbols":[{"name":"runTimeline","kind":"function","startLine":14,"endLine":122,"signature":"async function runTimeline("}],"timings":{"readMs":2.48624799999925,"hashMs":0.04012899999997899,"cacheReadMs":2.732904999999846,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8953390000006038}}

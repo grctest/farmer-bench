@@ -26,6 +26,8 @@ Leaderboards read sealed results, and reports assemble run and season views.
 
 The warning is advisory: a small board still prints, but it is flagged as unpublishable under V10. A season report is a different artifact from a leaderboard — it joins median-NAV rank with model costs, token totals, failure tallies, the explicit no-action policy and non-scoring NAV audits for every persisted attempt, and it refuses attempts from mixed seasons.
 
+`season pilot-report` is routed by [[src/farmbench/season/cli.ts#runSeasonCli]] to [[src/farmbench/season/cli.ts#runPilotReportCli]], which reads the manifest for `--season` (or an explicit `--manifest` bundle), maps attempts through [[src/farmbench/season/pilot.ts#pilotAttemptsFromManifests]] with optional `--capability-evidence` and `--price-cents-per-token`, and prints `kind: 'pilot_report'` JSON from [[src/farmbench/season/pilot.ts#evaluatePilot]]. A season whose resolved run count is below [[src/farmbench/season/pilot.ts#PILOT_OFFICIAL_N]] (5) still runs but writes a warning via [[src/farmbench/season/manager.ts#resolveSeasonRunCount]] advising `--runs 5` for a publishable season.
+
 ## Replay, timeline, and diff
 
 Replay walks snapshots; timeline and diff expose changes over time.
@@ -35,6 +37,8 @@ Replay walks snapshots; timeline and diff expose changes over time.
 [[src/farmbench/cli/commands/replay.ts#runReplayDiff]] converts tick arguments to safe non-negative integers at the router, seeks both frames and emits a `FrameDiff` as JSON plus a rendered line-per-change view from `formatFrameDiff`; [[src/farmbench/cli/commands/replay.ts#runReplay]] instead dumps saved metadata, score, day logs, snapshots and grid-restore status. [[src/farmbench/cli/commands/timeline.ts#runTimeline]] merges day logs with a `transcript.json` file when it is an array of shape-checked entries, otherwise falls back to transcript entries persisted with phase commits, then merges both with events into one tick/seq/id-sorted view via [[src/farmbench/runner/replay-cursor.ts#buildFullReplayTimeline]].
 
 `seekCursor` selects the latest snapshot at or before each requested tick, so a diff across a tick with no commit compares the surrounding states rather than failing. Day-log payloads are decoded through the persisted-JSON validator before they are shown; a malformed payload is a command error, not a silently dropped entry. Both commands are read-only and take the same single-store guard as `report`.
+
+The replay router in [[src/farmbench/cli.ts#runCli]] now accepts flags after the run directory, making `--strict`, `--frames`, `--offset` and `--limit` reachable from the command line; `--frames` delegates to [[src/farmbench/cli/commands/replay.ts#runReplayFrames]], which emits a `kind: 'run_replay_frames'` artifact with index, tick, day, phase, state hash, ledger and events per frame (offset ≥ 0, limit ≥ 1). `--strict` is the equality check in [[src/farmbench/cli/commands/replay.ts#runReplay]]: a resumed replay that hashes differently from the uninterrupted run exits 1 instead of 0. [[src/farmbench/cli/args.ts#parseReplayOptions]] publishes the same `--strict` switch as a reusable parser helper (`REPLAY_STRICT_SPEC` in `REPLAY_SPECS`); non-integer `--offset`/`--limit` values are rejected with exit 2.
 
 ## Single-run helper
 

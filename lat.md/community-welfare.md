@@ -16,6 +16,8 @@ Standing is clamped to 0..100 between [[src/farmbench/engine/community.ts#COMMUN
 
 One seven-outlet vocabulary in [[src/farmbench/engine/food-safety.ts#SharedConsumptionOutlet]] gates all shared consumption, with [[src/farmbench/engine/food-safety.ts#sharedOutletLotBlock]] checking bushel-only first; [[src/farmbench/engine/community.ts#resolveDonationLot]] and [[src/farmbench/engine/community.ts#neighbourSaleBlock]] reuse that block, drift persists as [[src/farmbench/engine/community.ts#DriftComplaintChain]] chains via [[src/farmbench/engine/community.ts#recordDriftComplaint]] priced by [[src/farmbench/engine/community.ts#communityTermsMultiplier]], and [[src/farmbench/engine/community.ts#resetFoodBankIntake]] keeps history with gift-time rechecks.
 
+[[src/farmbench/engine/community.ts#recordDriftComplaint]] is the live drift complaint path: the spray settlement call site passes an explicit exposure magnitude from [[src/farmbench/engine/crop-interventions.ts#sprayComplaintMagnitude]], and [[src/farmbench/engine/community.ts#recordDriftComplaintAtMagnitude]] clamps it through [[src/farmbench/engine/community.ts#clampComplaintMagnitude]] into the same [[src/farmbench/engine/community.ts#complaintStandingDelta]] as before, so the existing standing delta is preserved rather than re-derived from risk alone. The duplicate spray-drift hold/proceed decision in [[src/farmbench/engine/community.ts#sprayDriftDecision]] now delegates to [[src/farmbench/engine/application-constraints.ts#sprayDriftDecision]], mapping `proceed` to `PROCEED`/`HOLD` and echoing the shared risk and tolerance.
+
 ### Food-bank donation outlet
 
 The food bank is an owner-authorized, capacity-bounded non-cash outlet whose donations are safety-gated, replay-safe and NAV-neutral.

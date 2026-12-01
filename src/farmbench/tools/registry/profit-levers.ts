@@ -5,6 +5,7 @@
 import { findCropDefinition } from '../../catalog/crops.ts';
 import { specialtyCropEconomicsBand } from '../../engine/crop-quality.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from '../../engine/crop-valuation.ts';
+import { fullOpportunityReport } from '../../engine/observe.ts';
 import { visibleValidatedProfitOpportunities } from '../../engine/profit-opportunities.ts';
 import {
   asRecord,
@@ -30,6 +31,7 @@ export const profitLeversToolEntries: readonly OrderedToolDefinition[] = [
         const levers = visibleValidatedProfitOpportunities(state)
           .filter((lever) => focus.length === 0 || lever.id === focus)
           .map((lever) => ({ ...lever }));
+        const opportunityReport = fullOpportunityReport(state);
         const crop =
           focus.length === 0 || context?.catalog === undefined
             ? undefined
@@ -57,6 +59,8 @@ export const profitLeversToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             levers,
+            opportunityReport,
+            fullOpportunityReport: opportunityReport,
             ...(advisoryBand === null
               ? {}
               : {

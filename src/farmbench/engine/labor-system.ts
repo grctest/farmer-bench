@@ -833,7 +833,10 @@ function runNightDomainPasses(
   next = advanceHatcheryNight(next, clock, seed);
   next = advanceLayerProgramNight(next, clock);
   next = advancePredationNight(next, seed);
-  next = advanceWorkWindowNight(next, clock, seed);
+  next = advanceWorkWindowNight(next, clock, seed, {
+    activeEvents: next.events,
+    completedTick: clock.ticks,
+  });
   next = advanceGreenhouseNight(next, clock, seed);
   next = advanceWaterOpsNight(next, clock, seed);
   next = advanceHerdWorkNight(next, clock, seed);

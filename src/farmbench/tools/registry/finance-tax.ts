@@ -1,6 +1,7 @@
 /** Defines agent tools for estimated tax prepayments and year-end filing. */
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import type { SimClock } from '../../engine/clock.ts';
+import { creditPledgeView } from '../../engine/credit.ts';
 import { supportedDeductionCeilingCents } from '../../engine/crop-plan.ts';
 import {
   buildBalanceSheetReport,
@@ -16,10 +17,13 @@ import {
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   applyTaxElection,
+  cashBasisTaxableIncome,
+  deferredIncomePosition,
   LAND_SALE_MEMO_PREFIX,
   LAND_SALE_TAX_PREFIX,
   landSaleGainCents,
   postLandSaleGain,
+  prepaidTaxCents,
   stateDerivedTaxPosition,
   TAX_ELECTION_PREFIX,
   TAX_FILED_PREFIX,
@@ -266,6 +270,25 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
         const prepaid = taxState.finance.taxPrepaidCents ?? 0;
         const payable = Math.max(0, due - prepaid) + unsupportedPenaltyCents;
         const refund = Math.max(0, prepaid - due);
+        const prepaidAppliedReadCents = prepaidTaxCents(income, prepaid);
+        const cashBasisIncomeCents = cashBasisTaxableIncome(
+          {
+            incomeCents: income,
+            deductionsCents: deductions,
+            estimatedPaymentsCents: prepaid,
+          },
+          prepaidAppliedReadCents,
+        );
+        const taxView = {
+          deferredIncomePosition: deferredIncomePosition(
+            taxState,
+            validation.election,
+          ),
+          creditPledgeView: creditPledgeView(taxState),
+          prepaidTaxCents: prepaidAppliedReadCents,
+          cashBasisTaxableIncomeCents: cashBasisIncomeCents,
+          cashBasisTaxableIncome: cashBasisIncomeCents,
+        };
         let ledger = taxState.ledger;
         if (prepaid - refund > 0) {
           ledger = postLedgerEntry(
@@ -367,6 +390,7 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
             election: validation.election,
             violations: validation.violations,
             ignoredArgs: [...validation.ignoredArgs, ...ignoredPenaltyArgs],
+            ...taxView,
           },
         };
       },

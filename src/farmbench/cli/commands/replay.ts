@@ -14,10 +14,108 @@ import {
   cursorFrame,
   diffFrames,
   formatFrameDiff,
+  frameEventsView,
+  frameLedgerView,
   openReplayCursor,
   seekCursor,
+  stepCursor,
 } from '../../runner/replay-cursor.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
+
+function strictEqualityRequested(explicit: boolean): boolean {
+  return explicit || process.argv.includes('--strict');
+}
+
+export interface ReplayFrameView {
+  readonly index: number;
+  readonly tick: number;
+  readonly day: number;
+  readonly phase: string;
+  readonly stateHash: string;
+  readonly ledger: readonly {
+    readonly id: string;
+    readonly memo: string;
+    readonly tick: number;
+  }[];
+  readonly events: readonly {
+    readonly id: string;
+    readonly eventId: string;
+    readonly name: string;
+  }[];
+}
+
+export async function runReplayFrames(
+  dir: string,
+  offset: number | undefined,
+  limit: number | undefined,
+  writeOutput: (text: string) => void,
+  writeError: (text: string) => void,
+): Promise<number> {
+  const resolvedOffset = offset ?? 0;
+  if (
+    !Number.isSafeInteger(resolvedOffset) ||
+    resolvedOffset < 0 ||
+    (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))
+  ) {
+    writeError('replay --frames requires --offset >= 0 and --limit >= 1');
+    return 2;
+  }
+  try {
+    return await withSingleRun(
+      dir,
+      { readonly: true },
+      'replay',
+      async (store, runId) => {
+        const cursor = openReplayCursor(store, runId, {
+          ...(offset === undefined ? {} : { offset: resolvedOffset }),
+          ...(limit === undefined ? {} : { limit }),
+        });
+        const frames: ReplayFrameView[] = [];
+        let current = cursor;
+        for (;;) {
+          const frame = cursorFrame(current);
+          frames.push({
+            index: frame.index,
+            tick: frame.tick,
+            day: frame.day,
+            phase: frame.phase,
+            stateHash: frame.stateHash,
+            ledger: frameLedgerView(frame),
+            events: frameEventsView(frame),
+          });
+          const next = stepCursor(current, 1);
+          if (next.position === current.position) break;
+          current = next;
+        }
+        writeOutput(
+          JSON.stringify(
+            {
+              kind: 'run_replay_frames',
+              schemaVersion: 1,
+              runId,
+              offset: resolvedOffset,
+              limit: limit ?? null,
+              count: frames.length,
+              frames,
+            },
+            null,
+            2,
+          ),
+        );
+        return 0;
+      },
+    );
+  } catch (error) {
+    if (error instanceof SingleRunError) {
+      writeError(error.message);
+      return 1;
+    }
+    writeError(
+      error instanceof Error ? error.message : 'Replay frames failed.',
+    );
+    return 1;
+  }
+}
 
 // @lat: [[cli-commands#CLI commands#Replay, timeline, and diff]]
 /** Replays the state diff between two ticks without re-executing the run. */
@@ -83,6 +181,7 @@ export async function runReplayResume(
   untilDay: number | undefined,
   writeOutput: (text: string) => void,
   writeError: (text: string) => void,
+  strict = false,
 ): Promise<number> {
   if (
     untilDay !== undefined &&
@@ -140,6 +239,8 @@ export async function runReplayResume(
         const resumedStateHash = stateHash(session.run.state);
         const uninterruptedStateHash =
           target?.stateHash ?? stateHash(run.state);
+        const equal = resumedStateHash === uninterruptedStateHash;
+        const strictEnabled = strictEqualityRequested(strict);
         writeOutput(
           JSON.stringify(
             {
@@ -154,13 +255,13 @@ export async function runReplayResume(
               resumedChecksum: gridLiveChecksum(session.gridWorld),
               resumedStateHash,
               uninterruptedStateHash,
-              equal: resumedStateHash === uninterruptedStateHash,
+              equal,
             },
             null,
             2,
           ),
         );
-        return 0;
+        return strictEnabled && !equal ? 1 : 0;
       },
     );
   } catch (error) {
@@ -180,10 +281,32 @@ export async function runReplay(
   dir: string,
   writeOutput: (text: string) => void,
   writeError: (text: string) => void,
-  options: { readonly resume?: boolean; readonly untilDay?: number } = {},
+  options: {
+    readonly resume?: boolean;
+    readonly untilDay?: number;
+    readonly strict?: boolean;
+    readonly frames?: boolean;
+    readonly offset?: number;
+    readonly limit?: number;
+  } = {},
 ): Promise<number> {
+  if (options.frames === true) {
+    return runReplayFrames(
+      dir,
+      options.offset,
+      options.limit,
+      writeOutput,
+      writeError,
+    );
+  }
   if (options.resume === true) {
-    return runReplayResume(dir, options.untilDay, writeOutput, writeError);
+    return runReplayResume(
+      dir,
+      options.untilDay,
+      writeOutput,
+      writeError,
+      options.strict === true,
+    );
   }
   try {
     return await withSingleRun(

@@ -36,6 +36,7 @@ import {
   wetProbability,
 } from './calibrated-weather.ts';
 import type { SimClock } from './clock.ts';
+import { variableRegimeEnabledFor } from './run-config.ts';
 import type {
   ClimateRegimeState,
   ClimateState,
@@ -1237,6 +1238,9 @@ export function createClimateSystem(
     name: 'climate',
     run: (state, context) => {
       const seed = systemSeed(context);
+      const variableRegimeEnabled =
+        variableRegimeEnabledFor(state.runConfig) ||
+        options?.variableRegimeEnabled === true;
       let next = state;
       if (
         options?.workWindows !== false &&
@@ -1257,7 +1261,7 @@ export function createClimateSystem(
         next.clock,
         seed,
         catalog,
-        options?.variableRegimeEnabled,
+        variableRegimeEnabled,
       );
       if (climate === undefined || climate === next.climate) return next;
       return { ...next, climate };

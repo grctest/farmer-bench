@@ -36,6 +36,11 @@ export interface RunConfigSelection {
   readonly strictResumeObservedEnabled?: boolean;
   readonly autoActivateIrrigationEnabled?: boolean;
   readonly choreReserveEnabled?: boolean;
+  readonly sprayStandingPricingEnabled?: boolean;
+  readonly strictLODEnforcementEnabled?: boolean;
+  readonly shardParityCheckEnabled?: boolean;
+  readonly variableRegimeEnabled?: boolean;
+  readonly enableVariableRegime?: boolean;
   readonly disasterCampaign?: {
     readonly campaignId: string;
     readonly startDay: number;
@@ -50,6 +55,11 @@ declare module './state/advanced-systems-state.ts' {
     readonly strictResumeObservedEnabled?: boolean;
     readonly autoActivateIrrigationEnabled?: boolean;
     readonly choreReserveEnabled?: boolean;
+    readonly sprayStandingPricingEnabled?: boolean;
+    readonly strictLODEnforcementEnabled?: boolean;
+    readonly shardParityCheckEnabled?: boolean;
+    readonly variableRegimeEnabled?: boolean;
+    readonly enableVariableRegime?: boolean;
     readonly weatherSeed?: string;
     readonly activeDisasterCampaign?: {
       readonly campaignId: string;
@@ -245,6 +255,19 @@ export function resolveRunConfig(
     ...(selection.choreReserveEnabled === true
       ? { choreReserveEnabled: true }
       : {}),
+    ...(selection.sprayStandingPricingEnabled === true
+      ? { sprayStandingPricingEnabled: true }
+      : {}),
+    ...(selection.strictLODEnforcementEnabled === true
+      ? { strictLODEnforcementEnabled: true }
+      : {}),
+    ...(selection.shardParityCheckEnabled === true
+      ? { shardParityCheckEnabled: true }
+      : {}),
+    ...(selection.variableRegimeEnabled === true ||
+    selection.enableVariableRegime === true
+      ? { variableRegimeEnabled: true }
+      : {}),
     ...(selection.disasterCampaign === undefined
       ? {}
       : { activeDisasterCampaign: selection.disasterCampaign }),
@@ -281,6 +304,29 @@ export function autoActivateIrrigationEnabled(
   config?: RunConfigState,
 ): boolean {
   return config?.autoActivateIrrigationEnabled === true;
+}
+
+export function sprayStandingPricingEnabledFor(
+  config?: RunConfigState,
+): boolean {
+  return config?.sprayStandingPricingEnabled === true;
+}
+
+export function strictLODEnforcementEnabledFor(
+  config?: RunConfigState,
+): boolean {
+  return config?.strictLODEnforcementEnabled === true;
+}
+
+export function shardParityCheckEnabledFor(config?: RunConfigState): boolean {
+  return config?.shardParityCheckEnabled === true;
+}
+
+export function variableRegimeEnabledFor(config?: RunConfigState): boolean {
+  return (
+    config?.variableRegimeEnabled === true ||
+    config?.enableVariableRegime === true
+  );
 }
 
 /** Event-frequency multiplier for a run, deriving higher tiers from `difficulty`. */

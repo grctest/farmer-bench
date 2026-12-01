@@ -9,7 +9,7 @@ import { clockAtTick, type SimClock } from './clock.ts';
 import {
   driftComplaintRisk,
   neighbourIsDriftExposed,
-  recordNeighbourComplaint,
+  recordDriftComplaint,
 } from './community.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
@@ -389,10 +389,18 @@ export function applySprayDriftComplaints(
     }
     const noticeId = `NOTICE-SPRAY-DRIFT-${order.id}-${neighbour.id}`;
     if (notices.some((notice) => notice.id === noticeId)) continue;
-    next = recordNeighbourComplaint(next, neighbour.id, completedClock, {
-      kind: 'drift',
-      magnitude: sprayComplaintMagnitude(factor * (1 + risk)),
-    });
+    const filed = recordDriftComplaint(
+      next,
+      neighbour.id,
+      {
+        windMs: geometry.windMs,
+        windDirectionDeg: geometry.windDirectionDeg,
+      },
+      sprayedCropId,
+      completedClock,
+      sprayComplaintMagnitude(factor * (1 + risk)),
+    );
+    next = filed?.state ?? next;
     notices.push({
       id: noticeId,
       day: completedClock.day,

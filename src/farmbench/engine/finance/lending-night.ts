@@ -23,6 +23,7 @@ import {
   scheduleEngineCoopCapitalCall,
   scheduleEngineCoopFailure,
   settleDueCoopCapitalCalls,
+  settleOverdueCoopCalls,
   writeDownCoopFailure,
 } from '../coop-system.ts';
 import {
@@ -126,6 +127,7 @@ export function settlementSweepsNight(
   next = settleDueNonCropPremiums(next, clock);
   next = scheduleEngineCoopCapitalCall(next, clock);
   next = settleDueCoopCapitalCalls(next, clock);
+  next = settleOverdueCoopCalls(next, clock);
   next = scheduleEngineCoopFailure(next, clock);
   next = writeDownCoopFailure(next, clock);
   next = sweepComplianceFilings(

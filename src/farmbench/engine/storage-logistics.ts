@@ -580,6 +580,12 @@ export function baitStoragePests(
   };
 }
 
+export function storagePestExposure(state: FarmState): readonly string[] {
+  return state.inventory
+    .filter((lot) => lot.pestContaminated === true)
+    .map((lot) => lot.id);
+}
+
 /** Buyer gate result for a lot offered for sale or haul. */
 export type StoragePestBuyerGate =
   | { readonly ok: true }

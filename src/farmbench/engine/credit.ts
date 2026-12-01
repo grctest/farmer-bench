@@ -728,6 +728,43 @@ export function creditDisbursementPledgeKey(scheduledId: string): string {
   return `credit_${scheduledId}_pledge`;
 }
 
+export interface CreditPledgeView {
+  readonly scheduledIds: readonly string[];
+  readonly pledgedIds: readonly string[];
+  readonly pledgeFundsCents: Readonly<Record<string, number>>;
+}
+
+export function creditPledgeView(state: FarmState): CreditPledgeView {
+  const funds = state.programsState?.funds ?? {};
+  const scheduledIds = state.scheduled
+    .filter((item) => item.kind === CREDIT_DISBURSEMENT_KIND)
+    .map((item) => item.id);
+  const pledgedIds: string[] = [];
+  const pledgeFundsCents: Record<string, number> = {};
+  for (const scheduledId of scheduledIds) {
+    const value = funds[creditDisbursementPledgeKey(scheduledId)] ?? 0;
+    if (Number.isFinite(value) && value > 0) {
+      pledgedIds.push(scheduledId);
+      pledgeFundsCents[scheduledId] = Math.round(value);
+    }
+  }
+  for (const [key, value] of Object.entries(funds)) {
+    if (!key.startsWith('credit_') || !key.endsWith('_pledge')) continue;
+    const scheduledId = key.slice('credit_'.length, -'_pledge'.length);
+    if (
+      scheduledId.length === 0 ||
+      !Number.isFinite(value) ||
+      value <= 0 ||
+      pledgeFundsCents[scheduledId] !== undefined
+    ) {
+      continue;
+    }
+    pledgedIds.push(scheduledId);
+    pledgeFundsCents[scheduledId] = Math.round(value);
+  }
+  return { scheduledIds, pledgedIds, pledgeFundsCents };
+}
+
 /** Per-product all-in annual rate in basis points at a prime rate. */
 export function creditRateBps(
   product: CreditProduct,

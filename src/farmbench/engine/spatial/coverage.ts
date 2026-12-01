@@ -102,7 +102,13 @@ export interface CoverageMetadata {
   readonly workedCells: number;
 }
 
-export function coverageMetadata(mask: Float32Array): CoverageMetadata {
+export function coverageMetadata(
+  maskOrGrid: Float32Array | GridRef,
+): CoverageMetadata {
+  const mask =
+    maskOrGrid instanceof Float32Array
+      ? maskOrGrid
+      : fullCoverMask(maskOrGrid).mask;
   const fraction = workedFraction(mask);
   return {
     workedFraction: fraction,
@@ -113,6 +119,7 @@ export function coverageMetadata(mask: Float32Array): CoverageMetadata {
 export function fullCoverMask(grid: GridRef): {
   readonly mask: Float32Array;
   readonly dirty: DirtyChunks;
+  readonly metadata: CoverageMetadata;
 } {
   const mask = new Float32Array(grid.cells);
   const dirty = new DirtyChunks(grid.chunks);
@@ -122,5 +129,9 @@ export function fullCoverMask(grid: GridRef): {
     mask,
     dirty,
   );
-  return { mask, dirty };
+  return { mask, dirty, metadata: coverageMetadata(mask) };
+}
+
+export function fullCoverCoverageMetadata(grid: GridRef): CoverageMetadata {
+  return coverageMetadata(grid);
 }

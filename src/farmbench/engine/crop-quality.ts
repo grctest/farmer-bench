@@ -27,6 +27,7 @@ import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { marketCrop } from './markets.ts';
 import type { CropStage, CropStand } from './phenology.ts';
 import type {
+  FarmState,
   FieldCropQualityState,
   FieldHistoryEntry,
   FieldState,
@@ -2380,6 +2381,99 @@ export function potatoHoldingProfile(): {
   readonly windowDays: number;
 } {
   return { cropId: 'potato', windowDays: rootHoldingDays('potato').days };
+}
+
+export interface CropQualitySaleOverlay {
+  readonly lotId?: string;
+  readonly cropId?: string;
+  readonly outlet?: string;
+  readonly grade?: string | null;
+  readonly advisoryOnly?: true;
+  readonly potatoGradeDecision?: 'pay' | 'discount' | 'refuse';
+  readonly potatoHoldingWindowDays?: number;
+  readonly potatoCellarRotSharePct?: number;
+  readonly sugarBeetStorability?: number;
+  readonly germinationDecayPctPer30Days?: number;
+  readonly projectedGerminationPct?: number;
+}
+
+export function cropQualitySaleOverlay(
+  state: FarmState,
+  lotId: string,
+  outlet: string,
+): CropQualitySaleOverlay {
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) return {};
+  const quality = lot.storageQuality;
+  const cropId = quality?.cropId ?? lot.productId;
+  const grade = lot.grade ?? null;
+  const storedOrdinal =
+    (quality?.storedYearIndex ?? state.clock.yearIndex) * 365 +
+    (quality?.storedDay ?? state.clock.day);
+  const elapsedDays = Math.max(
+    0,
+    state.clock.yearIndex * 365 + state.clock.day - storedOrdinal,
+  );
+  const moisture = typeof lot.moisturePct === 'number' ? lot.moisturePct : null;
+  const overheated = lot.heatDamageApplied !== undefined;
+  return {
+    lotId: lot.id,
+    cropId,
+    outlet,
+    grade,
+    advisoryOnly: true,
+    ...(cropId === 'potato'
+      ? (() => {
+          const windowDays = potatoHoldingProfile().windowDays;
+          return {
+            potatoHoldingWindowDays: windowDays,
+            ...(outlet === 'processor' ||
+            outlet === 'food_hub' ||
+            outlet === 'direct_csa'
+              ? {
+                  potatoGradeDecision: potatoOutletGradeDecision(outlet, grade),
+                }
+              : {}),
+            potatoCellarRotSharePct: potatoCellarRotSharePct({
+              elapsedDays,
+              holdingWindowDays: windowDays,
+              ...(quality?.holdingTempC === undefined
+                ? {}
+                : { temperatureC: quality.holdingTempC }),
+              ...(quality?.holdingRhPct === undefined
+                ? {}
+                : { relativeHumidityPct: quality.holdingRhPct }),
+            }),
+          };
+        })()
+      : {}),
+    ...(cropId === 'sugar_beet' &&
+    typeof quality?.sugarContentPct === 'number' &&
+    typeof quality?.tarePct === 'number'
+      ? {
+          sugarBeetStorability: sugarBeetStorability({
+            sugarContentPct: clamp(quality.sugarContentPct * 100, 0, 25),
+            tarePct: clamp(quality.tarePct * 100, 0, 25),
+            soilWaterFraction: 0.6,
+            daysDelayed: 0,
+          }).storability,
+        }
+      : {}),
+    ...(cropId === 'barley' && typeof lot.germinationPct === 'number'
+      ? {
+          germinationDecayPctPer30Days: germinationDecayPctPer30Days(
+            moisture,
+            overheated,
+          ),
+          projectedGerminationPct: decayedGerminationPct(
+            lot.germinationPct,
+            elapsedDays,
+            moisture,
+            overheated,
+          ),
+        }
+      : {}),
+  };
 }
 
 /**

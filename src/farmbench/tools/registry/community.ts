@@ -89,6 +89,7 @@ import {
   FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
   FOOD_BANK_INTAKE_PHASES,
 } from '../../engine/state/types.ts';
+import { resolveDroughtOutlets } from '../../engine/water-rights.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -1469,6 +1470,12 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
               lotId: lot.id,
               transferId,
               standingGain: 8,
+              droughtOutletAdvisory: resolveDroughtOutlets(
+                state,
+                state.clock,
+                { donation: lot },
+                typeof context?.seed === 'string' ? context.seed : undefined,
+              ),
             },
           };
         }
@@ -1544,6 +1551,12 @@ export const communityToolEntries: readonly OrderedToolDefinition[] = [
             intakeUnits,
             intakeRateCents,
             remainingUnits: remaining - intakeUnits,
+            droughtOutletAdvisory: resolveDroughtOutlets(
+              state,
+              state.clock,
+              {},
+              typeof context?.seed === 'string' ? context.seed : undefined,
+            ),
           },
         };
       },

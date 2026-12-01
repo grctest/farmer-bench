@@ -21,6 +21,7 @@ import {
   irrigationWindowAdvice,
   LITRES_PER_ACRE_MM,
   LITRES_PER_ML,
+  resolveDroughtOutlets,
   type WaterSourceLike,
   winterisationStatus,
   withFieldSetbacks,
@@ -172,6 +173,12 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
           state,
           code: 'OK',
           data: {
+            droughtOutletAdvisory: resolveDroughtOutlets(
+              state,
+              state.clock,
+              {},
+              typeof context?.seed === 'string' ? context.seed : undefined,
+            ),
             water: state.water ?? {
               rights: [],
               wells: [],

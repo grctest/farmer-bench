@@ -110,6 +110,12 @@ declare module '../engine/scheduler/work-orders.ts' {
   }
 }
 
+declare module '../engine/state/advanced-systems-state.ts' {
+  interface RunConfigState {
+    readonly sprayStandingPricingEnabled?: boolean;
+  }
+}
+
 function policyAlias(key: string): string {
   return key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 }
@@ -382,8 +388,10 @@ export function createOperationWorkOrder(
 ): ToolInvocationResult {
   const input = asRecord(args);
   const trafficOverride = input['trafficOverride'] === true;
+  const sprayStandingPricingEnabled =
+    state.runConfig?.sprayStandingPricingEnabled ?? false;
   const sprayStandingMultiplier =
-    operation === 'spray' && input['sprayStandingPricingEnabled'] === true
+    operation === 'spray' && sprayStandingPricingEnabled
       ? pricedSprayStandingMultiplier(state)
       : undefined;
   let fieldId = stringArgAny(input, 'fieldId', 'field_id');

@@ -446,6 +446,146 @@ export function droughtOutletLotBlock(
   };
 }
 
+/** Named alternate outlets carried by the advisory decision set. */
+export type DroughtOutletName =
+  | 'sale'
+  | 'donation'
+  | 'feedDiversion'
+  | 'customIrrigation'
+  | 'insurance'
+  | 'salvage'
+  | 'collateral';
+
+/** Per-outlet lot selection accepted by `resolveDroughtOutlets`. */
+export interface DroughtOutletLotDefinition {
+  readonly lot?: InventoryLotState;
+  readonly lotId?: string;
+  readonly productId?: string;
+  readonly overrides?: Record<string, unknown>;
+}
+
+/** Typed per-outlet lot definitions; every key is optional and default-safe. */
+export type DroughtOutletDefinitions = Readonly<
+  Partial<
+    Record<
+      DroughtOutletName,
+      InventoryLotState | string | DroughtOutletLotDefinition
+    >
+  >
+>;
+
+/** Typed drought decisions, one per published alternate outlet. */
+export type DroughtOutletDecisions = Readonly<
+  Record<DroughtOutletName, DroughtOutletLotBlock>
+>;
+
+const DROUGHT_OUTLET_NAMES: readonly DroughtOutletName[] = [
+  'sale',
+  'donation',
+  'feedDiversion',
+  'customIrrigation',
+  'insurance',
+  'salvage',
+  'collateral',
+];
+
+const DROUGHT_OUTLET_TARGETS: Readonly<
+  Record<DroughtOutletName, SharedConsumptionOutlet>
+> = {
+  sale: 'neighbour_sale',
+  donation: 'donation',
+  feedDiversion: 'feed_diversion',
+  customIrrigation: 'custom_slaughter',
+  insurance: 'insurance',
+  salvage: 'salvage',
+  collateral: 'collateral',
+};
+
+function isInventoryLot(value: unknown): value is InventoryLotState {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    'productId' in value
+  );
+}
+
+function asDefinitionMap(defs: unknown): Record<string, unknown> {
+  if (Array.isArray(defs)) {
+    const first = defs[0];
+    return isInventoryLot(first) ? { sale: first } : {};
+  }
+  if (typeof defs !== 'object' || defs === null) return {};
+  return defs as Record<string, unknown>;
+}
+
+/**
+ * Resolves the shared drought lot gate at every alternate outlet as an
+ * advisory-only decision set. Purpose: the dock, payable and disposal factors
+ * from `droughtOutletLotBlock` reach sale, donation, feed, custom work,
+ * insurance, salvage and collateral without changing settlement; the grade and
+ * severity stay state-derived and caller override keys are echoed. Owner:
+ * engine/water-rights. Sync: pure — no notice, ledger or inventory write; a
+ * missing lot defaults to a refused decision with zero payable.
+ */
+export function resolveDroughtOutlets(
+  state: FarmState,
+  clock: SimClock,
+  defs: unknown = {},
+  seed?: string,
+): DroughtOutletDecisions {
+  const severity = droughtSeverityForState(state);
+  const definitions = asDefinitionMap(defs);
+  const fallbackLot = state.inventory[0];
+  const decisions = {} as Record<DroughtOutletName, DroughtOutletLotBlock>;
+  for (const name of DROUGHT_OUTLET_NAMES) {
+    const definition: unknown = definitions[name];
+    let lot: InventoryLotState | undefined;
+    let overrides: Record<string, unknown> | undefined;
+    if (typeof definition === 'string') {
+      lot = state.inventory.find((candidate) => candidate.id === definition);
+    } else if (isInventoryLot(definition)) {
+      lot = definition;
+    } else if (definition !== undefined && typeof definition === 'object') {
+      const structured = definition as DroughtOutletLotDefinition;
+      overrides = structured.overrides;
+      lot =
+        structured.lot ??
+        state.inventory.find((candidate) =>
+          structured.lotId !== undefined
+            ? candidate.id === structured.lotId
+            : structured.productId !== undefined &&
+              candidate.productId === structured.productId,
+        );
+    }
+    lot = lot ?? fallbackLot;
+    const outlet = DROUGHT_OUTLET_TARGETS[name];
+    decisions[name] =
+      lot === undefined
+        ? {
+            allowed: false,
+            code: 'LOT_BLOCKED',
+            outlet,
+            grade: droughtLotGradeCeiling(severity),
+            severity,
+            dockFactor: 0,
+            payableMultiplier: 0,
+            disposalCostCents: 0,
+            enablingTool: 'get_inventory',
+            ignoredArgs: ignoredWaterOutletArgs(overrides),
+          }
+        : droughtOutletLotBlock({
+            lot,
+            clock,
+            state,
+            outlet,
+            ...(overrides === undefined ? {} : { overrides }),
+            ...(seed === undefined ? {} : { seed }),
+          });
+  }
+  return decisions;
+}
+
 /** Litres already pumped on a field for the current day. */
 function pumpedTodayLitres(
   water: WaterState,

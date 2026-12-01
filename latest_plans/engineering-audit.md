@@ -216,3 +216,42 @@ The following are still below A and are the only worthwhile remaining targets:
 8. **Scripted driver bands (B+):** bands remain `provisional-interim`; refined bands are additive but need a data review.
 
 Every A-or-above area was deliberately left untouched in this pass.
+
+---
+
+## 7. Final audit pass — previously ungraded subsystems and residual A− gaps
+
+A further research pass graded subsystems that had never been assessed and re-examined the two residual A− gaps in determinism.
+
+### 7.1 Newly graded subsystems
+
+| Subsystem | Grade before | Grade now | Basis |
+|---|---|---|---|
+| Season pilots | D | A− | `evaluatePilot`/`pilotAttemptsFromManifests` wired to a `pilot-report` CLI branch; `PILOT_OFFICIAL_N` now warns when the run count is under five; capability evidence is optional |
+| Co-op capital calls and failure | D | A− | `settleOverdueCoopCalls` runs in the Night chain before `scheduleEngineCoopFailure`; exposure view and advisory loss wiring |
+| Food safety — contaminated eggs | C+ | A− | `dispose_contaminated_eggs` tool delegates to the sole lawful cure; the block names the correct enabling tool; exposure view added |
+| Storage pest cure | C+ | A− | `manage_storage action=bait` calls the paid `baitStoragePests` cure; exposure view added |
+| Water drought outlets | C+ | A− | `resolveDroughtOutlets` supplies advisory decisions to sale, donation and water status |
+| Tax / credit / lender | B | A− | `deferredIncomePosition`, `creditPledgeView`, structure-purchase tax basis and property-tax reporting wired |
+| Replay / timeline | B | A− | `replay --frames --offset --limit --strict` reachable through the CLI router; stored transcript fingerprints derived |
+| Crop quality / storage grading | B | A− | `cropQualitySaleOverlay`, potato outlet/holding profiles surfaced as advisory fields |
+| Community / neighbours | B | A− | `recordDriftComplaint` is now the live drift path with the original standing delta; duplicate decision delegates to one authority |
+| Determinism and replay | A− | A | Opt-in cached-subtree mutation detection, opt-in deep freeze at run boundaries, entry-path disclosure outside `FarmState`, and `createSession` delegating to `enableMarketRhythm` |
+
+### 7.2 Wiring defects repaired in the same pass
+
+`assertAuthorityMapCoverage` is now called by the live authority gate; the triplicated capability field collapsed to one consumed field; executed exploit-bot coverage is checked from the executed suite rather than the static one; architecture and errata evidence helpers are attached to the capability report; the spray-standing, LOD/parity, variable-regime, smoke-duration, trafficability and wind-direction options are now derived from real state and run config; `MAX_COVERAGE_COLS` was repaired with a legacy-tolerant split; `fullOpportunityReport`, `deadlineObservation`, `sprayBillPricing`, `fullCoverMask` and replay frame helpers have callers.
+
+### 7.3 Remaining sub-A work
+
+1. **Hazard trigger fidelity (B+):** declared 75 mph / 35 °C × 5-day triggers remain metadata; the live heat dome uses 32 °C × 1 day and the derecho fires from a seeded roll. Files: `engine/calibrated-weather.ts`, `engine/events.ts`.
+2. **Polygon coverage masking (B+):** rectangles only; no polygon producer exists. Files: `engine/spatial/coverage.ts`, `engine/scheduler/work-orders.ts`.
+3. **Microclimate/centroid identity (B+):** profile and centroid still use independent FNV bases. Files: `engine/weather.ts`, `engine/spatial/weather-field.ts`.
+4. **Machinery lead-time/winterisation (B+):** still report/test-only without a settlement consumer.
+5. **Calibration band integrity / source provenance (B+):** script-side tautological observations and 94 low-confidence source rows; external-data and scripts tasks.
+6. **Architecture script gate (B+):** canonical table exists in code but the external script remains hop-only; needs scripts authorization. No CI work.
+7. **Scripted driver bands (B+):** all bands remain `provisional-interim`; numeric refinement needs measured data.
+8. **Season seed commitment scheme (B+):** the primary commitment has no domain tag, salt provenance is not recorded, and `containsSeasonSeed` uses plain `JSON.stringify`. Adding scheme/kind fields to publication records is hash-safe; changing commitment bytes requires republishing commitments.
+9. **Cache-key hardening (B+):** RNG prefix cache keys allow NUL characters and the catalog process fingerprint uses mtime/size. Length-prefixing the internal cache key and folding `catalog.hash` into invalidation are hash-safe.
+
+None of these require functionality removal, security work, profitable-baseline work, or CI changes.

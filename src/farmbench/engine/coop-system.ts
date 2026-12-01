@@ -274,6 +274,70 @@ export function applyCoopCallDefault(
   );
 }
 
+/**
+ * Defaults outstanding co-op calls that are past the published deferral cap.
+ * Purpose: a capped unpaid call can no longer be pushed forward indefinitely.
+ * Owner: co-op Night seam. Sync: each item keeps its id-derived default marker
+ * and recoverable debt key, so a repeated pass cannot settle it twice.
+ */
+export function settleOverdueCoopCalls(
+  state: FarmState,
+  clock: SimClock,
+  navCents?: number,
+): FarmState {
+  void navCents;
+  const overdue = state.scheduled.filter(
+    (item) =>
+      item.kind === COOP_CAPITAL_CALL_KIND &&
+      (item.amountCents ?? 0) > 0 &&
+      coopCallDeferrals(state, item.id) > COOP_CALL_DEFERRAL_CAP,
+  );
+  if (overdue.length === 0) return state;
+  let next = state;
+  for (const item of overdue) {
+    next = applyCoopCallDefault(next, item, clock);
+  }
+  return next;
+}
+
+/** Read-only unpaid-call exposure published before any default is applied. */
+export interface CoopDefaultExposure {
+  readonly callIds: readonly string[];
+  readonly unpaidCents: number;
+  readonly defaultEligibleCents: number;
+  readonly deferrals: number;
+  readonly debtCents: number;
+}
+
+/** Reports outstanding co-op calls and the recoverable default debt. */
+export function coopDefaultExposure(state: FarmState): CoopDefaultExposure {
+  const outstanding = state.scheduled.filter(
+    (item) =>
+      item.kind === COOP_CAPITAL_CALL_KIND && (item.amountCents ?? 0) > 0,
+  );
+  const debtKey = coopCallDebtKey(state.clock.yearIndex);
+  return {
+    callIds: outstanding.map((item) => item.id),
+    unpaidCents: outstanding.reduce(
+      (total, item) => total + (item.amountCents ?? 0),
+      0,
+    ),
+    defaultEligibleCents: outstanding
+      .filter(
+        (item) => coopCallDeferrals(state, item.id) > COOP_CALL_DEFERRAL_CAP,
+      )
+      .reduce((total, item) => total + (item.amountCents ?? 0), 0),
+    deferrals: outstanding.reduce(
+      (max, item) => Math.max(max, coopCallDeferrals(state, item.id)),
+      0,
+    ),
+    debtCents: Math.max(
+      0,
+      Math.round(state.programsState?.funds?.[debtKey] ?? 0),
+    ),
+  };
+}
+
 // @lat: [[community-welfare#Community and welfare#Cooperatives]]
 /** Settles scheduled co-op capital calls as cash into co-op equity. */
 export function settleDueCoopCapitalCalls(
@@ -459,7 +523,7 @@ export function writeDownCoopFailure(
         yearIndex: clock.yearIndex,
         phase: clock.phase,
         code: 'COOP_FAILURE',
-        message: `Co-op failure: ${writeDownCents}c written down (exposure ${exposure.totalExposureCents}c, unpaid checks ${exposure.unpaidCheckExposedCents}c); enablingTool join_coop`,
+        message: `Co-op failure: ${writeDownCents}c written down (exposure ${exposure.totalExposureCents}c, unpaid checks ${exposure.unpaidCheckExposedCents}c); advisory member loss ${coopFailureLossCents(writeDownCents)}c; enablingTool join_coop`,
       },
     ],
   };

@@ -452,10 +452,28 @@ export const ASSET_SALE_MEMO_PREFIXES = [
   'Structure sale ',
 ] as const;
 
+export const STRUCTURE_PURCHASE_MEMO_PREFIX = 'Structure purchase ';
+
 /** Records acquisition bases from posted equipment purchases, once per asset. */
 function recordPurchaseBasesFromLedger(state: FarmState): FarmState {
   let next = state;
   for (const posting of state.ledger.postings) {
+    if (posting.memo.startsWith(STRUCTURE_PURCHASE_MEMO_PREFIX)) {
+      const assetId =
+        posting.memo
+          .slice(STRUCTURE_PURCHASE_MEMO_PREFIX.length)
+          .split(' ')[0] ?? '';
+      if (assetId.length === 0) continue;
+      const costCents = posting.entries.find(
+        (entry) =>
+          (entry.accountId === 'structures' ||
+            entry.accountId === 'equipment') &&
+          entry.direction === 'debit',
+      )?.amountCents;
+      if (costCents === undefined || costCents <= 0) continue;
+      next = recordPurchaseBasis(next, assetId, costCents);
+      continue;
+    }
     if (!posting.memo.startsWith('Equipment purchase ')) continue;
     const assetId =
       posting.memo.slice('Equipment purchase '.length).split(' ')[0] ?? '';
@@ -801,8 +819,26 @@ export function deferIncome(
   amountCents: number,
   fromYear: number,
   toYear: number,
-): { amountCents: number; fromYear: number; toYear: number } {
+): DeferredIncomePosition {
   return { amountCents, fromYear, toYear };
+}
+
+export interface DeferredIncomePosition {
+  readonly amountCents: number;
+  readonly fromYear: number;
+  readonly toYear: number;
+}
+
+export function deferredIncomePosition(
+  state: FarmState,
+  election: TaxElectionState = taxElectionState(state),
+): DeferredIncomePosition {
+  const fromYear = taxYearFor(state);
+  const amountCents = Math.min(
+    election.eligibleSpendCents,
+    election.expensingDeductionCents + election.depreciationCents,
+  );
+  return { amountCents, fromYear, toYear: fromYear + 1 };
 }
 
 /** Named account holding capital gains from parcel sales. */

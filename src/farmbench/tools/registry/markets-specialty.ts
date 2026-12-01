@@ -12,6 +12,7 @@ import {
   isOilseedWeightLot,
   MALTING_PROTEIN_BAND_PCT,
   oilseedLbPerBushel,
+  potatoOutletGradeDecision,
 } from '../../engine/crop-quality.ts';
 import { byproductSaleGate } from '../../engine/diversified-enterprises.ts';
 import { assertLotSaleable } from '../../engine/elevator.ts';
@@ -1599,6 +1600,20 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
             certificationContext,
           );
         }
+        const outletId =
+          typeof input['outlet'] === 'string' && input['outlet'].length > 0
+            ? input['outlet']
+            : typeof input['buyer'] === 'string' && input['buyer'].length > 0
+              ? input['buyer']
+              : null;
+        const potatoGradeAdvisory =
+          outletId !== null &&
+          (outletId === 'processor' ||
+            outletId === 'food_hub' ||
+            outletId === 'direct_csa') &&
+          marketCrop(lot.productId) === 'potato'
+            ? potatoOutletGradeDecision(outletId, grade)
+            : undefined;
         return postSpecialtySettlement(
           {
             ...settledState,
@@ -1613,6 +1628,9 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           ipPayableCents,
           {
             settlementCents: ipPayableCents,
+            ...(potatoGradeAdvisory === undefined
+              ? {}
+              : { potatoGradeAdvisory }),
             lotId,
             ...saleConditions,
             oversupplyDiscountCents,

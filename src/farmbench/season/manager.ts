@@ -2,10 +2,38 @@
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import type { FailureClass } from '../runner/failure-classification.ts';
+import { PILOT_OFFICIAL_N } from './pilot.ts';
 
 // @lat: [[season-workflows#Season workflows#Planning]]
 /** Shared season horizon days constant used across manager calculations. */
 export const SEASON_HORIZON_DAYS = DAYS_PER_CROP_YEAR;
+
+export interface SeasonRunCountOptions {
+  readonly runs?: number;
+  readonly runCount?: number;
+}
+
+export interface SeasonRunCountSettings {
+  readonly dataDir?: string;
+  readonly runs?: number;
+}
+
+export interface SeasonRunCountResolution {
+  readonly runCount: number;
+  readonly warning: string | null;
+}
+
+export function resolveSeasonRunCount(
+  options: SeasonRunCountOptions,
+  settings: SeasonRunCountSettings,
+): SeasonRunCountResolution {
+  const runCount = options.runs ?? options.runCount ?? settings.runs ?? 1;
+  const warning =
+    runCount < PILOT_OFFICIAL_N
+      ? `Season run count ${runCount} is below the official pilot N=${PILOT_OFFICIAL_N}; pass --runs ${PILOT_OFFICIAL_N} for a publishable season.`
+      : null;
+  return { runCount, warning };
+}
 
 /** Declared attempts only move forward; finished attempts are never restarted. */
 export type SeasonAttemptStatus =

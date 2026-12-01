@@ -7,6 +7,7 @@ import {
   grainMoistureBandsForCrop,
   isOilseedWeightLot,
   oilseedLbPerBushel,
+  potatoHoldingProfile,
   produceHoldingLoss,
   produceHoldingProfileForCrop,
   protectClampLot,
@@ -49,6 +50,7 @@ import {
 } from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
 import type {
+  InventoryLotState,
   InventoryStorageQualityState,
   StructureState,
 } from '../../engine/state/storage-state.ts';
@@ -57,6 +59,7 @@ import {
   BIN_PREP_COST_CENTS,
   BIN_PREP_EMPTY_FRACTION,
   BIN_PREP_OWNER_HOURS,
+  baitStoragePests,
   binMixingDecision,
   binPrepStampMatchesYear,
   fundRootStore,
@@ -71,6 +74,7 @@ import {
   storageAirForDay,
   storageCapacityAvailable,
   storageOverflowBu,
+  storagePestExposure,
   storedQuantityByUnit,
   storedQuantityInStructure,
   transferGrainLot,
@@ -82,6 +86,7 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArg,
+  stringArgAny,
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
@@ -115,6 +120,25 @@ export function storageCapacityWorkOrderBlock(
     operation,
     enablingTool: 'build_structure',
     queued: false,
+  };
+}
+
+export function potatoStorageHoldingWindow(
+  lot: Pick<InventoryLotState, 'id' | 'productId' | 'storageQuality'>,
+):
+  | {
+      readonly lotId: string;
+      readonly cropId: string;
+      readonly windowDays: number;
+    }
+  | undefined {
+  const cropId = lot.storageQuality?.cropId ?? lot.productId;
+  if (cropId !== 'potato') return undefined;
+  const profile = potatoHoldingProfile();
+  return {
+    lotId: lot.id,
+    cropId: profile.cropId,
+    windowDays: profile.windowDays,
   };
 }
 
@@ -646,12 +670,14 @@ function binPrepStatus(
   action: string,
 ): ToolInvocationResult {
   const structureId = stringArg(input, 'structureId');
+  const exposed = storagePestExposure(state);
   return {
     state,
     code: 'OK',
     data: {
       action,
       currentYearIndex: state.clock.yearIndex,
+      ...(exposed.length === 0 ? {} : { storagePestExposure: exposed }),
       structures: state.structures
         .filter(
           (candidate) =>
@@ -1708,6 +1734,20 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const action = stringArg(input, 'action') || 'estimate';
         if (action === 'prep_bin') return prepBin(state, input, action);
+        if (action === 'bait') {
+          const structureId = stringArgAny(input, 'structureId', 'structure_id');
+          const result = baitStoragePests(state, structureId, state.clock);
+          return {
+            state: result.state,
+            code: result.baited ? 'OK' : 'PRECONDITION_FAILED',
+            data: {
+              action,
+              structureId,
+              baited: result.baited,
+              costCents: result.costCents,
+            },
+          };
+        }
         if (action === 'bin_prep_status') {
           return binPrepStatus(state, input, action);
         }
@@ -2305,6 +2345,7 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
         }
         const storedYearIndex = quality.storedYearIndex;
         const storedDay = quality.storedDay;
+        const potatoHoldingAdvisory = potatoStorageHoldingWindow(lot);
         return {
           state: {
             ...workingState,
@@ -2341,6 +2382,9 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
             capacityCwt,
             storability: quality.storability,
             curingDays: quality.curingDays,
+            ...(potatoHoldingAdvisory === undefined
+              ? {}
+              : { potatoHoldingWindow: potatoHoldingAdvisory }),
             storedYearIndex,
             storedDay,
             clampCondition,

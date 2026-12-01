@@ -1,7 +1,7 @@
 /** Fresh publication gate: refuses to emit unless every verifier and gate passes. */
 import { readFileSync } from 'node:fs';
 import type { PortableProvenanceInput } from '../runner/results.ts';
-import { authorityLivenessGate } from './capabilities.ts';
+import { capabilityEnforcementReport } from './capabilities.ts';
 import {
   buildValidityEvidence,
   normalizeEvidenceInput,
@@ -82,7 +82,8 @@ export async function evaluatePublicationGate(
         : strictProfileFailed
           ? 'strict profile requires all 13 gates present and passing'
           : 'all gates and verifiers passed';
-  const authority = evidence.authority ?? authorityLivenessGate();
+  const authority =
+    evidence.authority ?? capabilityEnforcementReport({}).authorityLiveness;
   const declaredSeal = evidence.portableSeals?.declaredSeal;
   const portableSeals =
     declaredSeal === undefined || declaredSeal.length === 0
@@ -97,7 +98,9 @@ export async function evaluatePublicationGate(
     report,
     verifierResults: production.results,
     evidenceComplete,
-    ...(authorityEvidenceValid(authority) ? { authority } : {}),
+    ...(authority !== undefined && authorityEvidenceValid(authority)
+      ? { authority }
+      : {}),
     ...(portableSeals !== undefined && portableSealsEvidenceValid(portableSeals)
       ? { portableSeals }
       : {}),

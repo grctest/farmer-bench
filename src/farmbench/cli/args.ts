@@ -142,6 +142,23 @@ export function repeatableStringFlag(
   };
 }
 
+export const REPLAY_STRICT_SPEC: SwitchCliFlagSpec = switchFlag(
+  '--strict',
+  'strict',
+);
+
+export const REPLAY_SPECS: readonly SwitchCliFlagSpec[] = [REPLAY_STRICT_SPEC];
+
+export interface ReplayOptions {
+  readonly strict: boolean;
+}
+
+export function parseReplayOptions(args: readonly string[]): ReplayOptions {
+  const flags = args.filter((argument) => argument.startsWith('--'));
+  const parsed = parseCliOptions(flags, 'replay', REPLAY_SPECS);
+  return { strict: parsed['strict'] === 1 };
+}
+
 /** Parses flags where repeatable specs collect strings instead of overwriting. */
 export function parseCliOptionsCollecting(
   args: readonly string[],

@@ -14,11 +14,13 @@ A deterministic crop-and-layer script drives the public tools for regression ins
 
 ## Lifecycle drivers
 
-Lifecycle drivers define canonical strategic behavior with calibrated score bands.
+Lifecycle drivers define canonical strategic behavior with provisional-interim terminal-NAV score bands.
 
 [[src/farmbench/runner/lifecycle-drivers.ts#LifecycleDriverId]] names drivers and [[src/farmbench/runner/lifecycle-drivers.ts#LIFECYCLE_DRIVERS]] lists them. [[src/farmbench/runner/lifecycle-drivers.ts#DRIVER_BANDS]] pins expected scores, and [[src/farmbench/runner/lifecycle-drivers.ts#driverWithinBand]] checks outcomes. `oracle_partial` is an explicitly non-scoring experimental control: it currently reuses the survivalist script, and no advantage gate is asserted over it.
 
 [[src/farmbench/runner/lifecycle-drivers.ts#LifecycleDriverId]] spans 22 ids: no-op/null aliases, domain day loops (dairy, apiary, compound disaster, heat dome, nuisance complaint, credit and flood response), year-loop strategies (`survivalist`, `greedy_leveraged`, `cash_out`, `risk_first_insurance`, environmental steward/neglect) and the scripted/crops-only loops. [[src/farmbench/runner/lifecycle-drivers.ts#DriverBand]] records `basis: 'provisional-interim'` terminal-NAV multiples: no-op 0.5–1.5, scripted farm year 0.5–3, leveraged 0.1–4, cash-out 0.3–2. The crops-only floor was rebased to 0.3 after NAV began pricing registered infrastructure, manure residuals and compliance filings, leaving a 365-day year near 0.35× opening NAV. `driverWithinBand` raises on an unknown driver or non-finite/non-positive opening NAV, so a band cannot be silently skipped. `oracle_partial` carries a 0.5–3 band but, as the dispatch switch shows, runs the same scripted path as `survivalist`.
+
+Every shipped band in [[src/farmbench/runner/lifecycle-drivers.ts#DRIVER_BANDS]] carries `basis: 'provisional-interim'` — the multiples are provisional guardrails rather than calibrated from measured runs. [[src/farmbench/runner/lifecycle-drivers.ts#driverRealismReport]] and the optional `driverCallTrace` on `DriverResult` expose which tools a driver actually exercised without changing any band or default result.
 
 ## Personas and scenarios
 

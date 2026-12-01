@@ -7,6 +7,7 @@
  */
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
+import { sprayDriftDecision as applicationSprayDriftDecision } from './application-constraints.ts';
 import { chainAuditReport } from './chain-audit.ts';
 import type { SimClock } from './clock.ts';
 import { eventMagnitude } from './events-breadth.ts';
@@ -780,10 +781,14 @@ export function sprayDriftDecision(risk: number): {
   readonly risk: number;
 } {
   const bounded = Number.isFinite(risk) ? Math.max(0, Math.min(1, risk)) : 1;
-  return {
-    decision: bounded > SPRAY_DRIFT_RISK_TOLERANCE ? 'HOLD' : 'PROCEED',
-    tolerance: SPRAY_DRIFT_RISK_TOLERANCE,
+  const decision = applicationSprayDriftDecision({
     risk: bounded,
+    tolerance: SPRAY_DRIFT_RISK_TOLERANCE,
+  });
+  return {
+    decision: decision.proceed ? 'PROCEED' : 'HOLD',
+    tolerance: decision.tolerance,
+    risk: decision.risk,
   };
 }
 
@@ -806,11 +811,48 @@ export interface DriftComplaintChain {
  * persisted debit equals the returned delta, and buyer terms read the same
  * standing through `communityStandingMultiplier`. Owner: community engine.
  * Sync: null when the neighbour is unknown or not drift-exposed; notices
- * stay with the filing call site so adoption cannot double-file.
+ * stay with the filing call site so adoption cannot double-file. An explicit
+ * magnitude is honoured so a caller that already derived one from geometry
+ * keeps its published standing delta.
  */
 export function recordDriftComplaint(
   state: FarmState,
   neighbourId: string,
+  weather: { readonly windMs?: number; readonly windDirectionDeg?: number },
+  sprayedCropId: string | undefined,
+  clock: SimClock,
+  magnitude?: number,
+): { readonly state: FarmState; readonly chain: DriftComplaintChain } | null {
+  const neighbour = findNeighbour(state, neighbourId);
+  if (neighbour === undefined) return null;
+  if (!neighbourIsDriftExposed(neighbour, sprayedCropId)) return null;
+  const risk = driftComplaintRisk(
+    { neighbours: [neighbour] },
+    weather,
+    sprayedCropId,
+  );
+  const effectiveMagnitude = magnitude ?? 0.5 + risk;
+  return recordDriftComplaintAtMagnitude(
+    state,
+    neighbourId,
+    effectiveMagnitude,
+    weather,
+    sprayedCropId,
+    clock,
+  );
+}
+
+/**
+ * Files a drift complaint chain at a caller-derived magnitude. Purpose: a
+ * spray call site that already measured exposure keeps its exact standing
+ * delta while the neighbour standing and buyer terms still come from the one
+ * persisted chain. Owner: community engine. Sync: null when the neighbour is
+ * unknown or not drift-exposed; notices stay with the filing call site.
+ */
+export function recordDriftComplaintAtMagnitude(
+  state: FarmState,
+  neighbourId: string,
+  magnitude: number,
   weather: { readonly windMs?: number; readonly windDirectionDeg?: number },
   sprayedCropId: string | undefined,
   clock: SimClock,
@@ -823,11 +865,11 @@ export function recordDriftComplaint(
     weather,
     sprayedCropId,
   );
-  const magnitude = clampComplaintMagnitude(0.5 + risk);
-  const standingDelta = complaintStandingDelta('drift', magnitude);
+  const effectiveMagnitude = clampComplaintMagnitude(magnitude);
+  const standingDelta = complaintStandingDelta('drift', effectiveMagnitude);
   const next = recordNeighbourComplaint(state, neighbourId, clock, {
     kind: 'drift',
-    magnitude,
+    magnitude: effectiveMagnitude,
   });
   const standing =
     findNeighbour(next, neighbourId)?.standing ?? neighbour.standing;
@@ -836,7 +878,7 @@ export function recordDriftComplaint(
     chain: {
       neighbourId,
       risk,
-      magnitude,
+      magnitude: effectiveMagnitude,
       standingDelta,
       standing,
       termsMultiplier: communityStandingMultiplier(standing),

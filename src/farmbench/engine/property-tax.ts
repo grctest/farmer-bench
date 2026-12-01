@@ -3,6 +3,7 @@ import { agAssessmentCentsPerAcre } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
 import type { FarmState } from './state/types.ts';
+import { propertyTaxLiabilityCents } from './tax.ts';
 
 /** Land property tax cents per acre year, derived from the calibrated assessment band. */
 export const PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR =
@@ -14,6 +15,8 @@ export interface PropertyTaxActivity {
   readonly accruedCents: number;
   readonly paymentDueCents: number;
   readonly paymentShortfallCents: number;
+  readonly liabilityCents?: number;
+  readonly propertyTaxLiabilityCents?: number;
 }
 
 // @lat: [[finance#Finance and capital#Obligations, tax, and bankruptcy]]
@@ -24,17 +27,19 @@ export function applyPropertyTax(
 ): PropertyTaxActivity {
   let next = state;
   let accruedCents = 0;
+  const ownedAcres = next.land.parcels.reduce(
+    (total, parcel) => total + (parcel.tenure === 'owned' ? parcel.acres : 0),
+    0,
+  );
+  const liabilityCents = propertyTaxLiabilityCents(
+    ownedAcres,
+    PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR,
+  );
   if (
     clock.day === 1 &&
     next.finance.propertyTaxAccrualYearIndex !== clock.yearIndex
   ) {
-    const ownedAcres = next.land.parcels.reduce(
-      (total, parcel) => total + (parcel.tenure === 'owned' ? parcel.acres : 0),
-      0,
-    );
-    accruedCents = Math.round(
-      ownedAcres * PROVISIONAL_LAND_PROPERTY_TAX_CENTS_PER_ACRE_YEAR,
-    );
+    accruedCents = liabilityCents;
     if (accruedCents > 0) {
       next = applyEffects(
         next,
@@ -86,6 +91,8 @@ export function applyPropertyTax(
       accruedCents,
       paymentDueCents: 0,
       paymentShortfallCents: 0,
+      liabilityCents,
+      propertyTaxLiabilityCents: liabilityCents,
     };
   }
 
@@ -107,6 +114,8 @@ export function applyPropertyTax(
       accruedCents,
       paymentDueCents,
       paymentShortfallCents: 0,
+      liabilityCents,
+      propertyTaxLiabilityCents: liabilityCents,
     };
   }
 
@@ -152,5 +161,7 @@ export function applyPropertyTax(
     accruedCents,
     paymentDueCents,
     paymentShortfallCents,
+    liabilityCents,
+    propertyTaxLiabilityCents: liabilityCents,
   };
 }

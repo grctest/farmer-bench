@@ -169,9 +169,16 @@ function closedWindowBlock(
   const field = state.fields.find((candidate) => candidate.id === fieldId);
   if (field === undefined) return null;
   const trafficable = trafficOverride || field.trafficable;
-  const verdict = assessWorkWindow(state, trafficable)[operation];
+  const windowOptions = {
+    sprayTrafficable: trafficable,
+    activeEvents: state.events,
+    completedTick: state.clock.ticks,
+  };
+  const verdict = assessWorkWindow(state, trafficable, windowOptions)[
+    operation
+  ];
   if (verdict.status !== 'closed') return null;
-  const gate = workWindowGate(state, operation, trafficable);
+  const gate = workWindowGate(state, operation, trafficable, windowOptions);
   return {
     code: 'PRECONDITION_FAILED',
     data: {
@@ -235,12 +242,14 @@ const ZONE_SCOPE_PROPERTIES: Readonly<Record<string, Record<string, unknown>>> =
     zoneAcres: {
       type: 'number',
       minimum: 0,
-      description: 'Explicit acres for a single zoneId; otherwise field-derived.',
+      description:
+        'Explicit acres for a single zoneId; otherwise field-derived.',
     },
     zone_acres: {
       type: 'number',
       minimum: 0,
-      description: 'Explicit acres for a single zone_id; otherwise field-derived.',
+      description:
+        'Explicit acres for a single zone_id; otherwise field-derived.',
     },
   };
 

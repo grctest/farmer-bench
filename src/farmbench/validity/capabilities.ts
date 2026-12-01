@@ -6,6 +6,7 @@ import {
   listTools,
   providerVisibleTools,
 } from '../tools/registry.ts';
+import { architectureGateEvidence } from './architecture-evidence.ts';
 import {
   AUTHORITY_ENTRIES,
   type AuthorityLivenessReport,
@@ -13,6 +14,12 @@ import {
   authorityLivenessReport,
   classifyAuthority,
 } from './authority-map.ts';
+import {
+  ERRATA_REGISTER,
+  type ErrataGateEvidence,
+  type ErrataRecord,
+  errataGateEvidence,
+} from './errata.ts';
 
 /** Structured capability probe exchanged between capabilities callers. */
 export interface CapabilityProbe {
@@ -114,8 +121,10 @@ export interface CapabilityEnforcementReport {
   readonly exposedSecrets: readonly string[];
   readonly pass: boolean;
   readonly authorityLiveness?: AuthorityLivenessEvidence;
-  readonly authorityLivenessEvidence?: AuthorityLivenessEvidence;
-  readonly authorityLivenessGate?: AuthorityLivenessEvidence;
+  readonly architectureGateEvidence?: ReturnType<
+    typeof architectureGateEvidence
+  >;
+  readonly errataGateEvidence?: ErrataGateEvidence;
 }
 
 /** Scans public payloads for operator secrets or undeclared capability tokens. */
@@ -152,6 +161,7 @@ export interface AuthorityLivenessEvidence {
 }
 
 export function authorityLivenessGate(): AuthorityLivenessEvidence {
+  assertAuthorityMapCoverage();
   const report = authorityLivenessReport();
   return {
     total: report.total,
@@ -298,6 +308,13 @@ export function capabilityEnforcementReport(input: {
   readonly exposedTools?: readonly string[];
   readonly publicPayloads?: readonly unknown[];
   readonly secrets?: readonly string[];
+  readonly architectureImports?: readonly {
+    readonly from: string;
+    readonly to: string;
+  }[];
+  readonly errataVersion?: string;
+  readonly errataChangedRules?: readonly string[];
+  readonly errataRecords?: readonly ErrataRecord[];
 }): CapabilityEnforcementReport {
   const matrix = capabilityMatrix();
   const authorityLiveness = authorityLivenessGate();
@@ -325,7 +342,13 @@ export function capabilityEnforcementReport(input: {
       forbiddenCapabilities.length === 0 &&
       exposedSecrets.length === 0,
     authorityLiveness,
-    authorityLivenessEvidence: authorityLiveness,
-    authorityLivenessGate: authorityLiveness,
+    architectureGateEvidence: architectureGateEvidence(
+      input.architectureImports ?? [],
+    ),
+    errataGateEvidence: errataGateEvidence(
+      input.errataVersion ?? '',
+      input.errataChangedRules ?? [],
+      input.errataRecords ?? ERRATA_REGISTER,
+    ),
   };
 }

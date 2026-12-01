@@ -1,7 +1,10 @@
 /** Exposes the run lifecycle: creation, restoration, ticking, and state snapshots. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
-import { canonicalHash } from '../core/canonical.ts';
+import {
+  canonicalHash,
+  isCacheVerificationEnabled,
+} from '../core/canonical.ts';
 import { assertDomainCapabilities } from './active-domains.ts';
 import {
   createCompetitorArenaState,
@@ -40,6 +43,29 @@ const SYSTEM_SET_CACHE = new Map<string, readonly TickSystem[]>();
 /** Cached NAV-only view, so NAV callers do not pay for a full state hash. */
 const NAV_CACHE = new WeakMap<FarmState, RunNavSnapshot>();
 const SYSTEM_SET_CACHE_LIMIT = 16;
+
+function deepFreeze(value: unknown, seen: WeakSet<object>): void {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return;
+  seen.add(value);
+  if (value instanceof Map) {
+    for (const [key, item] of value) {
+      deepFreeze(key, seen);
+      deepFreeze(item, seen);
+    }
+  } else if (value instanceof Set) {
+    for (const item of value) deepFreeze(item, seen);
+  } else {
+    for (const item of Object.values(value)) deepFreeze(item, seen);
+  }
+  Object.freeze(value);
+}
+
+function finalizeRun(run: FarmRun): FarmRun {
+  if (isCacheVerificationEnabled()) {
+    deepFreeze(run.state, new WeakSet<object>());
+  }
+  return run;
+}
 
 /** Structured create run options exchanged between facade callers. */
 export interface CreateRunOptions extends RunConfigSelection {
@@ -99,9 +125,7 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
   // applyRunConfigToState only adjusts capital, land and provenance.
   const config = mergeRunConfig(
     resolveRunConfig(catalog, {
-      ...(options.spatial === undefined
-        ? {}
-        : { spatial: options.spatial }),
+      ...(options.spatial === undefined ? {} : { spatial: options.spatial }),
       ...(options.livestockDetail === undefined
         ? {}
         : { livestockDetail: options.livestockDetail }),
@@ -154,13 +178,13 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
   assertStateInvariants(state);
   assertNoCatalogReferences(state, catalog);
   assertDomainCapabilities(state);
-  return {
+  return finalizeRun({
     seed: options.seed,
     catalogHash: catalog.hash,
     catalog,
     state,
     validateAlways: options.validateAlways === true,
-  };
+  });
 }
 
 /** Merge run config. */
@@ -214,13 +238,13 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
   assertStateInvariants(state);
   assertNoCatalogReferences(state, catalog);
   assertDomainCapabilities(state);
-  return {
+  return finalizeRun({
     seed: options.seed,
     catalogHash: catalog.hash,
     catalog,
     state,
     ...(options.validateAlways === true ? { validateAlways: true } : {}),
-  };
+  });
 }
 
 // @lat: [[architecture#Run lifecycle]]

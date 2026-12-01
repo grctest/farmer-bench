@@ -15,6 +15,20 @@ export function canonicalStringify(value: unknown): string {
 /** Weak identity cache for canonical subtree strings (PF-14 incremental hashing). */
 const CANONICAL_STRING_CACHE = new WeakMap<object, string>();
 
+export class CanonicalCacheMutationError extends Error {
+  readonly code: 'CANONICAL_CACHE_MUTATION';
+
+  constructor() {
+    super('cached canonical subtree changed since it was encoded');
+    this.name = 'CanonicalCacheMutationError';
+    this.code = 'CANONICAL_CACHE_MUTATION';
+  }
+}
+
+export function isCacheVerificationEnabled(): boolean {
+  return process.env['FARMBENCH_VERIFY_CACHE'] === '1';
+}
+
 /**
  * Serializes state with an identity-keyed subtree cache.
  *
@@ -23,7 +37,12 @@ const CANONICAL_STRING_CACHE = new WeakMap<object, string>();
  * Callers must treat cached objects as immutable, as the engine does.
  */
 export function canonicalStringifyCached(value: unknown): string {
-  return encode(value, new Set<object>(), CANONICAL_STRING_CACHE);
+  return encode(
+    value,
+    new Set<object>(),
+    CANONICAL_STRING_CACHE,
+    isCacheVerificationEnabled(),
+  );
 }
 
 // @lat: [[design-decisions#Design decisions#Determinism first]]
@@ -66,6 +85,7 @@ function encode(
   value: unknown,
   active: Set<object>,
   cache?: WeakMap<object, string>,
+  verify = false,
 ): string {
   if (value === null) {
     return 'null';
@@ -98,13 +118,25 @@ function encode(
   }
 
   const cached = cache?.get(value);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) {
+    if (verify) {
+      const fresh = encode(
+        value,
+        new Set(active),
+        new WeakMap<object, string>(),
+      );
+      if (fresh !== cached) throw new CanonicalCacheMutationError();
+    }
+    return cached;
+  }
 
   active.add(value);
   try {
     let encoded: string;
     if (Array.isArray(value)) {
-      encoded = `[${value.map((item) => encode(item, active, cache)).join(',')}]`;
+      encoded = `[${value
+        .map((item) => encode(item, active, cache, verify))
+        .join(',')}]`;
     } else if (value instanceof Map) {
       const entries: [string, unknown][] = [];
       for (const [key, item] of value) {
@@ -117,13 +149,13 @@ function encode(
       const encodedEntries = entries
         .map(
           ([key, item]) =>
-            `[${JSON.stringify(key)},${encode(item, active, cache)}]`,
+            `[${JSON.stringify(key)},${encode(item, active, cache, verify)}]`,
         )
         .join(',');
       encoded = `{"${TYPE_TAG}":"Map","entries":[${encodedEntries}]}`;
     } else if (value instanceof Set) {
       const encodedValues = [...value].map((item) =>
-        encode(item, active, cache),
+        encode(item, active, cache, verify),
       );
       encodedValues.sort(compareStrings);
       encoded = `{"${TYPE_TAG}":"Set","values":[${encodedValues.join(',')}]}`;
@@ -153,7 +185,7 @@ function encode(
             'Canonical JSON does not allow accessor properties',
           );
         }
-        return `${JSON.stringify(key)}:${encode(descriptor.value, active, cache)}`;
+        return `${JSON.stringify(key)}:${encode(descriptor.value, active, cache, verify)}`;
       });
       encoded = `{${fields.join(',')}}`;
     }

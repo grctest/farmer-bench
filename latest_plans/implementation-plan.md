@@ -169,3 +169,35 @@ Promoting any default-off simulation seam to default-on remains outside this pas
 | API manifest | Regenerated for nine new runtime exports; fingerprint verified with the project's `canonicalHash` |
 | Reference profit string | Still present byte-for-byte |
 | Test suite / golden regeneration | Not run by request; no default scored hash changed |
+
+---
+
+## 9. Final audit programme — ungraded subsystems and wiring defects
+
+A fifth research pass graded previously unassessed subsystems and revisited the residual A− determinism gaps. Four implementation batches (never more than four agents in parallel) closed them; all changes are additive and default-hash safe, and `lat.md/` was updated in the same wave to keep the graph in sync.
+
+### 9.1 What landed
+
+- **Validity wiring:** authority-map assertion is live; one consumed authority field; executed exploit/metamorphic coverage on the publication path; architecture/errata evidence attached to the capability report.
+- **Option threading:** spray-standing pricing, strict LOD and shard-parity diagnostics, variable climate regimes, smoke-duration and trafficability work windows, directional cell weather and forecast truth resolvers are now derived from real state/config/callers.
+- **Real bugs:** `MAX_COVERAGE_COLS` split with legacy tolerance; replay `--strict`/`--frames` parsed by the CLI router; stored transcript fingerprints derived instead of empty strings.
+- **Previously test-only or dead subsystems:** season pilot diagnostics; co-op overdue-call settlement in the Night chain; contaminated-egg disposal tool; storage-pest bait action; drought outlet advisories; drift complaint authority; tax/credit/property-tax readouts; replay frame views; crop-quality sale overlays.
+- **Determinism:** opt-in cached-subtree mutation verification and deep freeze, entry-path disclosure outside `FarmState`, `createSession` delegating to `enableMarketRhythm`.
+
+### 9.2 Remaining next steps (only sub-A areas)
+
+1. Derive hazard triggers from the live weather stream and mark unreachable declared triggers as aspirational (`calibrated-weather.ts`, `events.ts`).
+2. Implement implement-geometry polygon coverage masks (`spatial/coverage.ts`, `scheduler/work-orders.ts`).
+3. Align microclimate profile identity with field centroid (`weather.ts`, `spatial/weather-field.ts`).
+4. Give machinery lead-time/winterisation helpers a settlement consumer (`calibration.ts`, `machinery-system.ts`).
+5. Source remaining calibration rows and remove tautological script observations — external-data plus scripts authorization; no CI work.
+6. Mirror the canonical layer table into `scripts/check-architecture.ts` — scripts authorization; no CI work.
+7. Refine scripted-driver bands from measured multi-seed data — data review.
+8. Add `scheme`/`kind`/salt-provenance fields to seed commitment publication records and harden `containsSeasonSeed` with safe stringify — hash-safe; changing commitment bytes would require republishing commitments.
+9. Length-prefix internal RNG cache keys and fold `catalog.hash` into catalog-cache invalidation — hash-safe.
+
+Promoting default-off simulation seams to default-on still requires coordinated golden/reference regeneration and a canonical version bump.
+
+### 9.3 Final verification
+
+`tsc --noEmit` passes; targeted Biome on changed files passes with only pre-existing warnings; `lat check` passes after the graph updates; the API manifest fingerprint still matches; no test suite was run and no default scored hash changed.

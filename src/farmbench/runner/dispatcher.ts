@@ -6,6 +6,7 @@ import {
   CANONICAL_VERSION,
   canonicalHash,
   canonicalStringify,
+  isCacheVerificationEnabled,
   sha256HexUtf8,
 } from '../core/canonical.ts';
 import {
@@ -29,6 +30,7 @@ import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
 import { navSnapshot } from '../engine/facade.ts';
 import { ppeHazardFactor } from '../engine/labour-compliance.ts';
 import { externalLaborAllowed } from '../engine/labour-management.ts';
+import { enableMarketRhythm } from '../engine/market-rhythm.ts';
 import type { TranscriptObservation } from '../engine/observe.ts';
 import {
   type OwnerExposureKind,
@@ -303,6 +305,10 @@ export interface SessionOptions {
   readonly scratchpadRetainChars?: number;
 }
 
+export type ToolEntryPath = 'raw' | 'session';
+
+export type MarketRhythmEnabledBy = 'preexisting' | 'createSession';
+
 // @lat: [[tools#Agent tools#Dispatcher sessions]]
 /** Structured tool session exchanged between dispatcher callers. */
 export interface ToolSession {
@@ -314,6 +320,8 @@ export interface ToolSession {
   readonly horizonEndAbsoluteDay: number | null;
   /** Opaque per-session token for telemetry request identity (never persisted). */
   readonly telemetryId: string;
+  readonly entryPath: ToolEntryPath;
+  readonly marketRhythmEnabledBy: MarketRhythmEnabledBy;
   lastReflectionResolved: {
     readonly yearIndex: number;
     readonly day: number;
@@ -375,6 +383,8 @@ interface ToolEnvelopeBase {
     readonly message: string;
   };
   readonly availableTools: readonly string[];
+  readonly entryPath?: ToolEntryPath;
+  readonly marketRhythmEnabledBy?: MarketRhythmEnabledBy;
   readonly phaseClosed?: {
     readonly reason: 'round_budget_exhausted';
     readonly phase: SessionPhase;
@@ -426,20 +436,15 @@ export function createSession(
 ): ToolSession {
   assertRegisteredToolsInstalled('session boot');
   assertNoCatalogReferences(run.state, run.catalog);
-  const extended = run.state.extendedSystems;
-  let sessionRun = run;
-  if (extended === undefined || extended.marketRhythm === undefined) {
-    sessionRun = {
-      ...run,
-      state: {
-        ...run.state,
-        extendedSystems: {
-          ...(extended ?? {}),
-          marketRhythm: { appliedReports: [] },
-        },
-      },
-    };
-  }
+  const marketRhythmEnabledBy: MarketRhythmEnabledBy =
+    run.state.extendedSystems?.marketRhythm === undefined
+      ? 'createSession'
+      : 'preexisting';
+  const entryPath: ToolEntryPath =
+    marketRhythmEnabledBy === 'createSession' ? 'session' : 'raw';
+  const stampedState = enableMarketRhythm(run.state);
+  const sessionRun =
+    stampedState === run.state ? run : { ...run, state: stampedState };
   phaseCapacity(
     sessionRun.state.clock,
     capacityResourcesForState(sessionRun.state, capacityResources),
@@ -476,6 +481,8 @@ export function createSession(
     gridWorld,
     horizonEndAbsoluteDay: options.horizonEndAbsoluteDay ?? null,
     telemetryId: randomUUID(),
+    entryPath,
+    marketRhythmEnabledBy,
     lastReflectionResolved: null,
     systems: createStandardSystems(systemOptions),
     expectedSystems: standardSystemNames(systemOptions),
@@ -579,6 +586,18 @@ export function sessionState(session: ToolSession): FarmState {
   return session.run.state;
 }
 
+const SNAPSHOT_CACHE_REVERIFICATIONS = new WeakMap<ToolSession, number>();
+
+function verifySnapshotCache(session: ToolSession): number {
+  const cached = session.snapshotCache;
+  if (cached !== null && envelopeStateHash(session.run.state) !== cached.hash) {
+    session.snapshotCache = null;
+  }
+  const count = (SNAPSHOT_CACHE_REVERIFICATIONS.get(session) ?? 0) + 1;
+  SNAPSHOT_CACHE_REVERIFICATIONS.set(session, count);
+  return count;
+}
+
 /** Structured operator telemetry snapshot exchanged between dispatcher callers. */
 export interface SessionOperatorTelemetry {
   readonly phase: string;
@@ -603,6 +622,9 @@ export interface SessionOperatorTelemetry {
     readonly checksum: string;
     readonly scopes: ReturnType<typeof sessionSpatialTelemetry>['scopes'];
   };
+  readonly entryPath?: ToolEntryPath;
+  readonly marketRhythmEnabledBy?: MarketRhythmEnabledBy;
+  readonly snapshotCacheReverificationCount?: number;
 }
 
 /** Aggregates operator telemetry for a session. */
@@ -650,6 +672,13 @@ export function sessionOperatorTelemetry(
     seed: session.run.seed,
     rollupCache: spatial.rollupCache,
     spatial: { checksum: spatial.checksum, scopes: spatial.scopes },
+    ...(isCacheVerificationEnabled()
+      ? {
+          entryPath: session.entryPath,
+          marketRhythmEnabledBy: session.marketRhythmEnabledBy,
+          snapshotCacheReverificationCount: verifySnapshotCache(session),
+        }
+      : {}),
   };
 }
 
@@ -732,6 +761,12 @@ function envelope<TData>(
         }
       : {}),
     availableTools: availableTools(session),
+    ...(isCacheVerificationEnabled()
+      ? {
+          entryPath: session.entryPath,
+          marketRhythmEnabledBy: session.marketRhythmEnabledBy,
+        }
+      : {}),
   };
   return ok
     ? { ok: true, ...fields }

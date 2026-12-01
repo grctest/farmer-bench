@@ -106,6 +106,7 @@ import {
 } from './contractor-capacity.ts';
 import {
   alfalfaStandAgeFactor,
+  cropQualitySaleOverlay,
   potatoFieldCureForecast,
 } from './crop-quality.ts';
 import { bulkTankObservation } from './dairy-operations.ts';
@@ -821,6 +822,15 @@ export function buildSalesObservationSlices(
             );
       const authoritativeQuote = spotQuoteForLot(state, lot.id);
       const dockage = elevatorDockagePreview(state, lot);
+      const cropQualityOutlook = cropQualitySaleOverlay(
+        state,
+        lot.id,
+        'spot_elevator',
+      );
+      const hasCropQualityOutlook =
+        cropQualityOutlook.potatoCellarRotSharePct !== undefined ||
+        cropQualityOutlook.sugarBeetStorability !== undefined ||
+        cropQualityOutlook.germinationDecayPctPer30Days !== undefined;
       return {
         lotId: lot.id,
         cropId: lot.productId,
@@ -856,6 +866,7 @@ export function buildSalesObservationSlices(
         inspectionRecommended: dockage.inspectionRecommended,
         traceable: traceabilityComplete(lot),
         provenanceLotId: traceabilityLotId(lot),
+        ...(hasCropQualityOutlook ? { cropQualityOutlook } : {}),
         enablingTool: 'sell_spot',
       };
     });

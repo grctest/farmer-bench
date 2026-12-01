@@ -4,6 +4,7 @@ import { decodeJsonArtifact } from '../../persistence/persisted-json.ts';
 import { buildFullReplayTimeline } from '../../runner/replay-cursor.ts';
 import {
   isTranscriptTimelineEntry,
+  storeTranscriptFingerprint,
   type TranscriptTimelineEntry,
 } from '../../runner/timeline.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
@@ -67,7 +68,7 @@ export async function runTimeline(
               day: clock.day,
               phase: entry.phase,
               round: entry.round,
-              promptFingerprint: '',
+              promptFingerprint: storeTranscriptFingerprint(entry),
               toolCalls: [...entry.toolCalls],
               errorCode: entry.errorCode,
               seq: entry.seq,

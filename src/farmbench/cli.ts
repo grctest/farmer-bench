@@ -147,7 +147,35 @@ export async function runCli(
       }
       return runReplayDiff(dir, fromTick, toTick, writeOutput, writeError);
     }
-    if (args.length !== 2) {
+    const flags = args.slice(2);
+    const strict = flags.includes('--strict');
+    const frames = flags.includes('--frames');
+    const offsetIndex = flags.indexOf('--offset');
+    const limitIndex = flags.indexOf('--limit');
+    const offset = offsetIndex >= 0 ? Number(flags[offsetIndex + 1]) : undefined;
+    const limit = limitIndex >= 0 ? Number(flags[limitIndex + 1]) : undefined;
+    if (
+      (offsetIndex >= 0 && !Number.isSafeInteger(offset)) ||
+      (limitIndex >= 0 && !Number.isSafeInteger(limit))
+    ) {
+      writeError('replay --offset/--limit require non-negative integers');
+      return 2;
+    }
+    const options: {
+      readonly strict?: boolean;
+      readonly frames?: boolean;
+      readonly offset?: number;
+      readonly limit?: number;
+    } = {
+      ...(strict ? { strict: true } : {}),
+      ...(frames ? { frames: true } : {}),
+      ...(offset !== undefined ? { offset } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+    };
+    if (frames || strict) {
+      return runReplay(dir, writeOutput, writeError, options);
+    }
+    if (flags.length !== 0) {
       writeError('replay requires exactly one run directory');
       return 2;
     }

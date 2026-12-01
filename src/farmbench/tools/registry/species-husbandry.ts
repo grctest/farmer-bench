@@ -1,5 +1,9 @@
 /** Tools for species-specific husbandry chores. */
 // @lat: [[livestock-systems#Species-specific husbandry]]
+import {
+  contaminatedEggLots,
+  disposeContaminatedEggs,
+} from '../../engine/food-safety.ts';
 import { stockOperatorQualified } from '../../engine/routine-husbandry.ts';
 import {
   isSpeciesChoreId,
@@ -81,20 +85,44 @@ export const speciesHusbandryToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report species detail, due chores and collected egg units for herds. Read-only.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          herds: state.livestock
-            .filter((herd) => herd.speciesDetail !== undefined)
-            .map((herd) => ({
-              herdId: herd.id,
-              speciesId: herd.speciesId,
-              ...herd.speciesDetail,
-            })),
-          due: speciesChoreAlerts(state).length,
-        },
-      }),
+      invoke: (state) => {
+        const contaminated = contaminatedEggLots(state);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            herds: state.livestock
+              .filter((herd) => herd.speciesDetail !== undefined)
+              .map((herd) => ({
+                herdId: herd.id,
+                speciesId: herd.speciesId,
+                ...herd.speciesDetail,
+              })),
+            due: speciesChoreAlerts(state).length,
+            ...(contaminated.length === 0
+              ? {}
+              : { contaminatedEggLots: contaminated }),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 94.9,
+    tool: {
+      name: 'dispose_contaminated_eggs',
+      domain: 'livestock',
+      action: 'dispose_contaminated_eggs',
+      phase: 'M/A/E',
+      description:
+        'Dispose of one contaminated egg lot at the posted once-keyed loss. Removes the lot and clears the consumption block; a missing or clean lot is rejected.',
+      invoke: (state, args) => {
+        const lotId = stringArgAny(asRecord(args), 'lotId', 'lot_id');
+        const result = disposeContaminatedEggs(state, lotId, state.clock);
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { lotId } };
+      },
     },
   },
 ];

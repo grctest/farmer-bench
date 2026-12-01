@@ -24,6 +24,8 @@ The reserved-raster-kernel seam is opt-in through [[src/farmbench/engine/run-con
 
 The power-availability-bucket seam is opt-in through [[src/farmbench/engine/run-config.ts#powerAvailabilityBucketEnabled]]; otherwise the field is omitted and [[src/farmbench/engine/scoring.ts#environmentalQualityBreakdown]] prices the neutral value 1. On opt-in runs [[src/farmbench/engine/power-system.ts#applyPowerAvailabilityBucket]] derives and writes `extendedSystems.power.availabilityFactor` from grid availability, generator kW and fuel, the installed automation load and the reported outage days; [[src/farmbench/engine/power-system.ts#derivePowerAvailabilityFactor]] is the shared formula, and [[src/farmbench/engine/state/invariants-extra.ts#assertPowerAvailabilityParity]] checks the producer/consumer agreement only when the flag is on.
 
+At tick entry [[src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState]] derives the strict-LOD and shard-parity checks from the persisted run config via [[src/farmbench/engine/run-config.ts#strictLODEnforcementEnabledFor]] and [[src/farmbench/engine/run-config.ts#shardParityCheckEnabledFor]], OR-ing each with a per-call option; absent flags keep the default tick byte-identical. Only the LOD check changes allocation enforcement, and only the parity check emits [[src/farmbench/engine/spatial/grid-tick.ts#shardParityNoticeForEntry]] notices.
+
 ## Parallel determinism and caching
 
 Sharded Night close must be bit-identical to the single-threaded reference. Cache hits are memo-only and cannot change engine math or hashes.

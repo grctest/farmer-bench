@@ -551,7 +551,7 @@ export function lotGradeHoldQuarantineBlock(
   if (
     eggLotContaminationShare(lot) > EGG_LOT_CONTAMINATION_REFUSAL_SHARE
   ) {
-    return { code: 'UNSOUND_LOT', enablingTool: 'collect_eggs' };
+    return { code: 'UNSOUND_LOT', enablingTool: 'dispose_contaminated_eggs' };
   }
   if (lotHoldActive(lot, clock.ticks)) {
     return {
@@ -794,6 +794,16 @@ export function disposeContaminatedEggs(
       posted: posted.posted,
     },
   };
+}
+
+export function contaminatedEggLots(state: FarmState): readonly string[] {
+  return state.inventory
+    .filter(
+      (lot) =>
+        lot.productId === 'eggs' &&
+        eggLotContaminationShare(lot) > EGG_LOT_CONTAMINATION_REFUSAL_SHARE,
+    )
+    .map((lot) => lot.id);
 }
 
 /**
