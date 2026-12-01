@@ -12,7 +12,10 @@ import { compareCodeUnits } from '../core/canonical.ts';
 import { defaultCullPriceCentsPerHead } from './livestock-breeding.ts';
 import { cullClassForHerd } from './livestock-cohorts.ts';
 import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
-import { COHORT_MARKET_WEIGHT_KG } from './livestock-health.ts';
+import {
+  COHORT_MARKET_WEIGHT_KG,
+  isClinicallySick,
+} from './livestock-health.ts';
 import { evaluateRation } from './livestock-ration.ts';
 import { conditionScoreFromHealth } from './livestock-reserves.ts';
 import {
@@ -933,6 +936,8 @@ export interface DeliveryAcceptanceInput {
   readonly welfareScore: number;
   readonly quarantined?: boolean;
   readonly withdrawalActive?: boolean;
+  /** Persisted clinical-sickness flag; never a caller health/grade label. */
+  readonly clinicalSick?: boolean;
   readonly slotDay?: number;
   readonly day?: number;
   /** State-derived carcass grade supplied by the calling outlet; caller args ignored. */
@@ -960,6 +965,9 @@ export function processorDeliveryAcceptance(
   input: DeliveryAcceptanceInput,
 ): DeliveryAcceptanceResult {
   const reasons: string[] = [];
+  if (isClinicallySick({ clinicalSick: input.clinicalSick })) {
+    reasons.push('clinical sickness');
+  }
   if (input.quarantined === true) reasons.push('quarantine');
   if (input.withdrawalActive === true) reasons.push('withdrawal');
   if (input.welfareScore < DELIVERY_WELFARE_FLOOR) {

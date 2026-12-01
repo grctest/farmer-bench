@@ -387,6 +387,8 @@ export function settleMortality(input: {
   readonly overstock: number;
   readonly hazardMortality: number;
   readonly dMortality: number;
+  /** Bounded nightly mortality share from within-herd disease prevalence. */
+  readonly withinHerdMortality?: number;
   readonly tickMortalityDebt: number | undefined;
 }): {
   readonly mortalityHeadLost: number;
@@ -413,6 +415,7 @@ export function settleMortality(input: {
     overstock,
     hazardMortality,
     dMortality,
+    withinHerdMortality = 0,
     tickMortalityDebt,
   } = input;
   const cohortMortality = night
@@ -443,6 +446,7 @@ export function settleMortality(input: {
     (night ? grazingMortality / 4 : 0) +
     (night ? (overstock * 0.005) / 365 : 0) +
     (night ? hazardMortality : 0) +
+    (night ? Math.max(0, Math.min(0.001, withinHerdMortality)) : 0) +
     cohortMortality +
     healthMortality +
     dMortality;

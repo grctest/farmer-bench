@@ -35,6 +35,28 @@ export const LAY_LIGHT_HOURS_MAX = 18;
 export const STIMULATORY_LIGHT_HOURS = 14;
 export const MOLT_COST_CENTS = 2_500;
 
+/**
+ * Wave 2a floor-egg band. Percentages are shares of the floor-egg accrual on a
+ * 0..100 scale so they persist directly into the `...Pct` herd seam fields.
+ */
+export const FLOOR_EGG_GRACE_DAYS = 2;
+export const FLOOR_EGG_MAX_AGE_DAYS = 21;
+export const FLOOR_EGG_AGE_SCALE_DAYS = 14;
+export const FLOOR_EGG_MAX_BROKEN_PCT = 60;
+export const FLOOR_EGG_MAX_CONTAMINATION_PCT = 50;
+export const WET_LITTER_ACCELERATION = 1.5;
+export const WARM_WEATHER_ACCELERATION = 0.5;
+export const BROODINESS_SATURATION_EGGS_PER_HEAD = 6;
+export const BROODINESS_MAX_SUPPRESSION = 0.5;
+
+/** Clamped, bounded degradation of floor eggs at one age/litter/temperature. */
+export interface FloorEggDegradation {
+  readonly brokenPct: number;
+  readonly contaminationPct: number;
+  /** Union share that is not premium-collectable (broken OR contaminated). */
+  readonly lossPct: number;
+}
+
 /** Result of a poultry lifecycle action. */
 export type PoultryResult =
   | {
@@ -510,6 +532,104 @@ export function layerProductionFactor(
   const multiplier =
     Math.round((weighted / Math.max(1, totalBirds)) * 1000) / 1000;
   return { layingHead, multiplier };
+}
+
+/** Clamps a floor-egg percentage onto the 0..max band with millesimal precision. */
+function clampFloorEggPct(value: number, max: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(Math.max(0, Math.min(max, value)) * 1000) / 1000;
+}
+
+/**
+ * Pure floor-egg degradation for one age/litter/temperature observation.
+ *
+ * A short grace period keeps freshly laid eggs premium; wet litter and warm
+ * coop temperature accelerate aging. Outputs are clamped percentages, with
+ * `lossPct` the union of broken and contaminated units so a unit is never
+ * subtracted twice. This helper only reports loss — it credits no inventory
+ * and posts no ledger entry; the caller must persist the difference between
+ * accrued and collectable units as the observable, chargeable loss.
+ */
+export function floorEggDegradationFor(
+  ageDays: number,
+  litterPct: number,
+  temperatureC: number,
+): FloorEggDegradation {
+  const age = Number.isFinite(ageDays)
+    ? Math.max(0, Math.min(FLOOR_EGG_MAX_AGE_DAYS, ageDays))
+    : 0;
+  const wet = Number.isFinite(litterPct)
+    ? Math.max(0, Math.min(100, litterPct)) / 100
+    : 0;
+  const temp = Number.isFinite(temperatureC)
+    ? Math.max(0, Math.min(40, temperatureC))
+    : 20;
+  const aged = Math.max(0, age - FLOOR_EGG_GRACE_DAYS);
+  const warm =
+    WARM_WEATHER_ACCELERATION * Math.max(0, Math.min(1, (temp - 15) / 25));
+  const effectiveAge = aged * (1 + wet * WET_LITTER_ACCELERATION) * (1 + warm);
+  const maturity = Math.max(
+    0,
+    Math.min(1, effectiveAge / FLOOR_EGG_AGE_SCALE_DAYS),
+  );
+  const brokenPct = clampFloorEggPct(
+    maturity * FLOOR_EGG_MAX_BROKEN_PCT * (0.5 + 0.5 * wet),
+    FLOOR_EGG_MAX_BROKEN_PCT,
+  );
+  const contaminationPct = clampFloorEggPct(
+    maturity * FLOOR_EGG_MAX_CONTAMINATION_PCT * (0.4 + 0.6 * wet),
+    FLOOR_EGG_MAX_CONTAMINATION_PCT,
+  );
+  const lossPct = clampFloorEggPct(
+    100 - ((100 - brokenPct) * (100 - contaminationPct)) / 100,
+    100,
+  );
+  return { brokenPct, contaminationPct, lossPct };
+}
+
+/**
+ * Pure laying multiplier for hens sitting on uncollected eggs. More eggs left
+ * per head drives a stronger, bounded broodiness debit below 1; no eggs or no
+ * hens is neutral so legacy flocks are unchanged.
+ */
+export function broodinessSuppressionFor(
+  uncollectedUnits: number,
+  head: number,
+): number {
+  const units = Number.isFinite(uncollectedUnits)
+    ? Math.max(0, uncollectedUnits)
+    : 0;
+  const birds = Number.isFinite(head) ? Math.max(0, Math.floor(head)) : 0;
+  if (units <= 0 || birds <= 0) return 1;
+  const perHead = units / birds;
+  const share = Math.max(
+    0,
+    Math.min(1, perHead / BROODINESS_SATURATION_EGGS_PER_HEAD),
+  );
+  const multiplier =
+    1 - BROODINESS_MAX_SUPPRESSION * share;
+  return Math.max(
+    1 - BROODINESS_MAX_SUPPRESSION,
+    Math.round(multiplier * 1000) / 1000,
+  );
+}
+
+/**
+ * Integer premium eggs collectable from an accrual after a breakage/loss share.
+ * Never exceeds the accrual and never rounds up: discarded units remain an
+ * explicit `accruedUnits - collectable` difference for the caller to charge.
+ */
+export function collectableEggUnits(
+  accruedUnits: number,
+  brokenPct: number,
+): number {
+  const units = Number.isFinite(accruedUnits)
+    ? Math.max(0, Math.floor(accruedUnits))
+    : 0;
+  if (units === 0) return 0;
+  const pct = clampFloorEggPct(brokenPct, 100);
+  const collectable = Math.floor(units * (1 - pct / 100));
+  return Math.max(0, Math.min(units, collectable));
 }
 
 /** Night pass: rearing transitions, photoperiod effects and molt recovery. */

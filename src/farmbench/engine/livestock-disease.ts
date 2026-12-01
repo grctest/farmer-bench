@@ -1,6 +1,7 @@
 /** Deterministic herd disease, vaccination and quarantine mechanics. */
 
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { withinHerdIncidencePct } from './livestock-cohorts.ts';
 import { healthCoverageRiskFactor } from './livestock-health.ts';
 import { applyDairyHpaiMilkHold } from './livestock-reportable.ts';
 import type {
@@ -29,6 +30,38 @@ export const DAIRY_ADDED_PATHOGENS = ['high_path_ai'] as const;
 export const POULTRY_HPAI_ANNUAL_RISK = 0.001;
 
 export const POULTRY_HPAI_SPECIES = ['layer', 'broiler'] as const;
+
+/** Upper bound on the combined within-herd contact factor. */
+export const WITHIN_HERD_CONTACT_CAP = 2;
+/** Spread multiplier while the herd is under movement/quarantine isolation. */
+export const WITHIN_HERD_QUARANTINE_FACTOR = 0.5;
+/** Nightly relative recovery decay of within-herd prevalence. */
+export const WITHIN_HERD_RECOVERY_DECAY = 0.1;
+
+/** Bounded 0..100 prevalence, settled to three decimals; absent means 0. */
+function boundedPrevalencePct(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return 0;
+  return Math.round(Math.max(0, Math.min(100, value)) * 1000) / 1000;
+}
+
+/** Density, housing and shared-water contact factor for within-herd spread. */
+export function withinHerdContactFactor(input: {
+  readonly densityRatio: number;
+  readonly ranging: boolean;
+  readonly sharedWater?: boolean | undefined;
+}): number {
+  const density = Number.isFinite(input.densityRatio)
+    ? Math.max(0, Math.min(2, input.densityRatio))
+    : 0;
+  const housing = input.ranging ? 0.5 : 1;
+  const water = input.sharedWater === false ? 0.75 : 1;
+  return (
+    Math.round(
+      Math.min(WITHIN_HERD_CONTACT_CAP, (1 + density) * housing * water) *
+        1000,
+    ) / 1000
+  );
+}
 
 /** Named herd pathogen variant used across livestock disease. */
 export type HerdPathogen =
@@ -161,6 +194,8 @@ export function advanceHerdDisease(
     readonly phase: string;
     readonly densityRatio: number;
     readonly ranging: boolean;
+    /** Optional shared-water indicator feeding within-herd contact. */
+    readonly sharedWater?: boolean;
     /** Optional hygiene/carcass multiplier from the predation seam. */
     readonly introductionMultiplier?: number;
     /** Optional farm-wide programme coverage fed from healthProgrammeCoverage. */
@@ -175,6 +210,49 @@ export function advanceHerdDisease(
   const current = herd.disease;
   if (current !== undefined) {
     const daysRemaining = current.daysRemaining - 1;
+    const prevalencePct = boundedPrevalencePct(current.withinHerdPrevalencePct);
+    const contact = withinHerdContactFactor({
+      densityRatio: input.densityRatio,
+      ranging: input.ranging,
+      sharedWater: input.sharedWater,
+    });
+    const draw = uniform(
+      input.seed,
+      'livestock',
+      input.day,
+      rngPhaseCoordinate(input.yearIndex, input.phase, 'within_herd', herd.id),
+      0,
+    );
+    const vaccinationCoverage = vaccinationCoverageFor(
+      herd,
+      current.pathogen,
+      input,
+      input.vaccineEfficacy,
+    );
+    const currentTick = input.currentTick;
+    const treated =
+      currentTick !== undefined &&
+      (herd.treatments ?? []).some(
+        (record) => record.startedTick + record.withdrawalTicks > currentTick,
+      );
+    const reduction =
+      (1 - vaccinationCoverage) *
+      (current.quarantined ? WITHIN_HERD_QUARANTINE_FACTOR : 1) *
+      (treated ? WITHIN_HERD_QUARANTINE_FACTOR : 1);
+    const incidencePct = withinHerdIncidencePct({
+      prevalencePct,
+      head: herd.head,
+      densityRatio: contact,
+      draw: draw * reduction,
+    });
+    const nextPrevalencePct = boundedPrevalencePct(
+      prevalencePct +
+        incidencePct -
+        Math.max(
+          WITHIN_HERD_RECOVERY_DECAY,
+          prevalencePct * WITHIN_HERD_RECOVERY_DECAY,
+        ),
+    );
     if (daysRemaining <= 0) {
       const { disease: _disease, ...rest } = herd;
       return { herd: rest, newInfection: null };
@@ -186,6 +264,7 @@ export function advanceHerdDisease(
           ...current,
           daysRemaining,
           severity: Math.max(0.1, current.severity - 0.01),
+          withinHerdPrevalencePct: nextPrevalencePct,
         },
       },
       newInfection: null,
@@ -247,6 +326,9 @@ export function advanceHerdDisease(
           severity: 0.6,
           daysRemaining: 14,
           quarantined: true,
+          withinHerdPrevalencePct: boundedPrevalencePct(
+            100 / Math.max(1, herd.head),
+          ),
         };
         return {
           herd: { ...herd, disease: hpai },
@@ -261,6 +343,9 @@ export function advanceHerdDisease(
     severity: 0.3,
     daysRemaining: 14,
     quarantined: true,
+    withinHerdPrevalencePct: boundedPrevalencePct(
+      100 / Math.max(1, herd.head),
+    ),
   };
   const infected: HerdState = { ...herd, disease };
   return {

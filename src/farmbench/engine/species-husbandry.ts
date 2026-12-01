@@ -14,18 +14,30 @@ import { herdHousingSeams } from './housing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
 import { postGuardianDogLiability } from './wellbeing-system.ts';
-import { layerProductionFactor } from './poultry.ts';
+import {
+  BROODINESS_MAX_SUPPRESSION,
+  broodinessSuppressionFor,
+  collectableEggUnits,
+  floorEggDegradationFor,
+  layerProductionFactor,
+} from './poultry.ts';
+import { FLOOR_EGG_BOUNDS } from './state/foundation-seams.ts';
 import type { SpeciesDetailState } from './state/herd-state.ts';
 import type {
   FarmState,
   HerdPredationState,
   HerdState,
+  NoticeState,
 } from './state/types.ts';
 
 declare module './state/herd-state.ts' {
   interface HerdPredationState {
     readonly guardianWalkYearIndex?: number;
     readonly guardianWalkDay?: number;
+  }
+  interface HerdState {
+    readonly floorEggNightYearIndex?: number;
+    readonly floorEggNightDay?: number;
   }
 }
 
@@ -54,6 +66,8 @@ export const EGG_WARM_HAIRCUT_DAYS = 7;
 export const EGG_WARM_SPOIL_DAYS = 14;
 /** Cold-stored egg age (days) that marks the lot stale (one notch down). */
 export const EGG_STALE_DAYS = 21;
+/** Nominal coop temperature used for floor-egg aging; no live thermometer is persisted. */
+const FLOOR_EGG_COOP_TEMP_C = 20;
 /** Water topped up by one paid yard-watering chore, in litres. */
 export const GUARDIAN_YARD_WATER_L = 40;
 /** Days a recorded yard watering keeps the siting water flag live. */
@@ -304,6 +318,7 @@ export function performSpeciesChore(
   let careState = state;
   let inventory = state.inventory;
   let eggLotId: string | undefined;
+  let floorContaminationPct = 0;
   // Top-level fields the live discipline path reads; speciesDetail alone is
   // advisory and would leave the advertised penalty untouched.
   let tickPatch: Partial<HerdState> = {};
@@ -365,10 +380,12 @@ export function performSpeciesChore(
         : Math.max(0, Math.floor(explicitBucket));
     // A single-product layer pool adopts the shared total; an explicit bucket
     // caps the draw at the smaller of the bucket and the total.
-    const stockUnits =
+    const stockUnits = collectableFloorEggUnits(
+      herd,
       explicitBucket === undefined
         ? available
-        : Math.min(bucketBefore, available);
+        : Math.min(bucketBefore, available),
+    );
     const dozens = Math.min(
       Math.floor(stockUnits / EGG_UNITS_PER_DOZEN),
       Math.floor((laying.layingHead * 0.08 * 100) / 100),
@@ -381,6 +398,8 @@ export function performSpeciesChore(
       };
     }
     const settledGrade = eggChoreGrade(herd, state);
+    floorContaminationPct = floorEggPct(herd.floorEggContaminationPct ?? 0);
+    tickPatch = { ...CLEARED_FLOOR_EGG_STATE };
     const drawUnits = dozens * EGG_UNITS_PER_DOZEN;
     unitsAfter = Math.max(0, available - drawUnits);
     byProductAfter =
@@ -404,6 +423,13 @@ export function performSpeciesChore(
           unit: 'egg',
           valueCents: dozens * EGG_CENTS_PER_DOZEN,
           grade: settledGrade,
+          ...(floorContaminationPct > 0
+            ? {
+                grade: 'contaminated',
+                quarantined: true,
+                hazardAssay: 'contaminated' as const,
+              }
+            : {}),
           origin: {
             herdId,
             day: clock.day,
@@ -541,7 +567,14 @@ export function performSpeciesChore(
     data: {
       herdId,
       costCents: profile.costCents,
-      ...(eggLotId === undefined ? {} : { eggLotId }),
+      ...(eggLotId === undefined
+        ? {}
+        : {
+            eggLotId,
+            ...(floorContaminationPct > 0
+              ? { floorEggContaminationPct: floorContaminationPct }
+               : {}),
+          }),
     },
   };
 }
@@ -780,6 +813,117 @@ export function registerSpeciesDetail(
   return { ok: true, state: { ...state, livestock } };
 }
 
+/** Clamps a persisted floor-egg percentage onto the published 0..max band. */
+function floorEggPct(value: number): number {
+  return Number.isFinite(value)
+    ? Math.max(0, Math.min(FLOOR_EGG_BOUNDS.maxPct, value))
+    : 0;
+}
+
+/** Drawable egg units after the Night breakage deduction; never minted. */
+export function collectableFloorEggUnits(
+  herd: HerdState,
+  stockUnits: number,
+): number {
+  const units = Math.max(0, Math.floor(stockUnits));
+  const nightDeducted =
+    herd.floorEggNightYearIndex !== undefined ||
+    herd.floorEggNightDay !== undefined;
+  return collectableEggUnits(
+    units,
+    nightDeducted ? 0 : floorEggPct(herd.floorEggBrokenPct ?? 0),
+  );
+}
+
+/** True when a collected egg lot must carry a contamination refusal stamp. */
+export function floorEggContaminated(herd: HerdState): boolean {
+  return floorEggPct(herd.floorEggContaminationPct ?? 0) > 0;
+}
+
+/** Floor-egg accrual state written once a collected pool is drawn. */
+export const CLEARED_FLOOR_EGG_STATE = {
+  floorEggAgeDays: 0,
+  floorEggBrokenPct: 0,
+  floorEggContaminationPct: 0,
+  broodyHead: 0,
+} as const;
+
+/** Ages one layer herd's uncollected eggs and returns the bounded state patch. */
+function floorEggNightPatch(
+  herd: HerdState,
+  clock: SimClock,
+  litterPct: number,
+  notices: NoticeState[],
+): Partial<HerdState> | undefined {
+  if (herd.speciesId !== 'layer') return undefined;
+  if (
+    herd.floorEggNightYearIndex === clock.yearIndex &&
+    herd.floorEggNightDay === clock.day
+  ) {
+    return undefined;
+  }
+  const accrued = Math.max(0, Math.floor(herd.productUnits ?? 0));
+  if (accrued <= 0) return undefined;
+  const ageDays = Math.min(
+    FLOOR_EGG_BOUNDS.maxAgeDays,
+    Math.max(0, Math.floor(herd.floorEggAgeDays ?? 0)) + 1,
+  );
+  const degradation = floorEggDegradationFor(
+    ageDays,
+    floorEggPct(litterPct),
+    FLOOR_EGG_COOP_TEMP_C,
+  );
+  const brokenPct = floorEggPct(degradation.brokenPct);
+  const contaminationPct = floorEggPct(degradation.contaminationPct);
+  const collectable = collectableEggUnits(accrued, brokenPct);
+  const lostUnits = accrued - collectable;
+  const suppression = broodinessSuppressionFor(accrued, herd.head);
+  const broodyShare = Math.max(
+    0,
+    Math.min(1, (1 - suppression) / BROODINESS_MAX_SUPPRESSION),
+  );
+  const broodyHead = Math.min(
+    FLOOR_EGG_BOUNDS.maxBroodyHead,
+    Math.max(0, Math.floor(Math.max(0, herd.head) * broodyShare)),
+  );
+  const patch: Partial<HerdState> = {
+    floorEggAgeDays: ageDays,
+    floorEggBrokenPct: brokenPct,
+    floorEggContaminationPct: contaminationPct,
+    floorEggNightYearIndex: clock.yearIndex,
+    floorEggNightDay: clock.day,
+    broodyHead,
+  };
+  if (lostUnits > 0 || contaminationPct > 0) {
+    patch.productUnits = collectable;
+    const bucket = herd.productUnitsByProductId?.['eggs'];
+    if (bucket !== undefined) {
+      patch.productUnitsByProductId = {
+        ...herd.productUnitsByProductId,
+        eggs: Math.max(
+          0,
+          Math.min(collectable, Math.floor(bucket) - lostUnits),
+        ),
+      };
+    }
+    notices.push({
+      id: uniqueNoticeId(
+        `NOTICE-FLOOR-EGG-${herd.id}-${clock.yearIndex}-${clock.day}`,
+        notices,
+      ),
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: 'FLOOR_EGG_DEGRADED',
+      message:
+        `${herd.id} floor eggs aged ${ageDays}d: ${lostUnits} broken unit(s) discarded, ` +
+        `${contaminationPct}% contaminated; ` +
+        `perform_species_chore chore=collect_eggs to collect the remaining ${collectable}`,
+    });
+  }
+  return patch;
+}
+
 /** Night pass: litter decay, brooder expiry and bounded missed-chore notices. */
 export function advanceSpeciesChoresNight(
   state: FarmState,
@@ -790,8 +934,18 @@ export function advanceSpeciesChoresNight(
   const notices = [...state.notices];
   let changed = false;
   const livestock = state.livestock.map((herd) => {
+    const floorPatch = floorEggNightPatch(
+      herd,
+      clock,
+      herd.speciesDetail?.litterConditionPct ?? 60,
+      notices,
+    );
     const detail = herd.speciesDetail;
-    if (detail === undefined) return herd;
+    if (detail === undefined) {
+      if (floorPatch === undefined) return herd;
+      changed = true;
+      return { ...herd, ...floorPatch };
+    }
     let next: SpeciesDetailState = detail;
     let healthDelta = 0;
     if (detail.kind === 'poultry') {
@@ -851,9 +1005,15 @@ export function advanceSpeciesChoresNight(
       healthDelta === 0
         ? (herd.healthPct ?? 100)
         : Math.max(0, Math.min(100, (herd.healthPct ?? 100) + healthDelta));
-    if (next === detail && healthPct === herd.healthPct) return herd;
+    if (
+      next === detail &&
+      healthPct === herd.healthPct &&
+      floorPatch === undefined
+    ) {
+      return herd;
+    }
     changed = true;
-    return { ...herd, speciesDetail: next, healthPct };
+    return { ...herd, ...floorPatch, speciesDetail: next, healthPct };
   });
   // Egg cold chain: warm- or long-stored lots step the settled grade down
   // (never up), with a failed-cold-chain notice naming the lot and the sale

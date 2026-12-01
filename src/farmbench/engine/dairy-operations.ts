@@ -810,6 +810,134 @@ export function mastitisSccUplift(
   return currentScc + newCases * 300;
 }
 
+/** Bounded mastitis contribution shared by the two causal-risk helpers. */
+export interface MastitisRiskContribution {
+  /** Integer additional clinical cases (0 or 1 per Night tick). */
+  readonly addedCases: number;
+  /** Additional somatic cells in thousands per mL to add to stored SCC. */
+  readonly sccUplift: number;
+}
+
+/** Missed sessions admitted by the night tick's bounded missed counter. */
+export const MISSED_MILKING_RISK_SESSION_CAP = 3;
+/** Missed sessions needed for a clinical case in a healthy cow. */
+export const MISSED_MILKING_CASE_SESSIONS = 2;
+/** Health at or below this percent needs only one missed session for a case. */
+export const MISSED_MILKING_POOR_HEALTH_PCT = 50;
+/** Sub-clinical SCC rise (thousands/mL) per missed session. */
+export const MISSED_MILKING_SUBCLINICAL_SCC_PER_SESSION = 40;
+/** Hard ceiling on one helper's SCC contribution (thousands/mL). */
+export const MASTITIS_RISK_SCC_UPLIFT_CAP = 600;
+
+/**
+ * Bounded mastitis contribution from missed milkings. Pure: no clock, RNG or
+ * mutation; SCC is in the herd convention of thousands per mL.
+ *
+ * Caller contract for the Night dairy tick: call once per Night tick from the
+ * branch that already settles `missed`, `scc`, `mastitis` and health. Pass the
+ * same `missed` count that feeds `missedMilkingFactor`, the persisted herd
+ * `scc` and `healthPct` (never tool arguments). Apply `addedCases` to the herd
+ * mastitis count and `sccUplift` to its SCC after the missed count is settled
+ * and before `deriveMilkComponents` runs, so the persisted SCC reaches
+ * `milkGrade` and `milkSettlementMultiplier` through the existing single
+ * settlement multiplier. Skip dry herds and non-Night ticks. Do not apply a
+ * second yield multiplier here: the production loss is already priced by
+ * `missedMilkingFactor`. A paid `manage_dairy action=treat_mastitis` clears
+ * the persisted cases/SCC later.
+ */
+export function mastitisRiskFromMissedMilking(
+  missedSessions: number,
+  priorScc: number,
+  health: number,
+): MastitisRiskContribution {
+  const missed =
+    Number.isFinite(missedSessions) && missedSessions > 0
+      ? Math.min(MISSED_MILKING_RISK_SESSION_CAP, Math.floor(missedSessions))
+      : 0;
+  const scc = Number.isFinite(priorScc) ? Math.max(0, priorScc) : 0;
+  const healthPct = Number.isFinite(health)
+    ? Math.min(100, Math.max(0, health))
+    : 100;
+  const vulnerable = healthPct <= MISSED_MILKING_POOR_HEALTH_PCT;
+  const threshold = vulnerable ? 1 : MISSED_MILKING_CASE_SESSIONS;
+  // A cow already past the clinical band carries a case; do not stack another
+  // one from the same missed sessions.
+  const addedCases =
+    scc < MILK_SCC_THRESHOLDS.mastitis
+      ? Math.min(1, Math.floor(missed / threshold))
+      : 0;
+  const subclinical = Math.round(
+    missed *
+      MISSED_MILKING_SUBCLINICAL_SCC_PER_SESSION *
+      (vulnerable ? 1.5 : 1),
+  );
+  return {
+    addedCases,
+    sccUplift: Math.min(
+      MASTITIS_RISK_SCC_UPLIFT_CAP,
+      mastitisSccUplift(0, addedCases) + subclinical,
+    ),
+  };
+}
+
+/** Dry-bedding window mirrored from `care.ts#beddingStalenessPenaltyPerDay`. */
+export const BEDDING_STALE_AFTER_DAYS = 7;
+/** Staleness beyond the window that saturates the bedding pressure multiplier. */
+export const BEDDING_RISK_SATURATION_DAYS = 14;
+/** Ceiling on the bedding multiplier applied to seeded mastitis pressure. */
+export const BEDDING_MASTITIS_PRESSURE_MULTIPLIER_CAP = 2;
+
+/** Multiplicative mastitis-pressure contribution from stale bedding. */
+export interface BeddingMastitisRisk {
+  /** Factor multiplying the existing seeded mastitis incidence, never a case grant. */
+  readonly pressureMultiplier: number;
+}
+
+/**
+ * Bounded bedding contribution to mastitis pressure. Pure: no clock, RNG or
+ * mutation. `beddingStalenessDays` is the same days-since-bedding input behind
+ * `care.ts#beddingStalenessPenaltyPerDay`; `hygiene` is a cleanliness percent
+ * in [0,100] (100 clean), and `lactating` limits the exposure to milked cows.
+ *
+ * Caller contract: the Night dairy tick multiplies the already-computed seeded
+ * mastitis incidence probability by `pressureMultiplier` once per Night tick.
+ * It never adds cases or SCC directly here — a drawn case still goes through
+ * `mastitisSccUplift` and `deriveMilkComponents`, so bedding raises the
+ * same priced disease pressure as any other mastitis source. Dry cows and
+ * bedding inside the 7-day window return a neutral multiplier of 1.
+ */
+export function mastitisRiskFromBedding(
+  beddingStalenessDays: number,
+  hygiene: number,
+  lactating: boolean,
+): BeddingMastitisRisk {
+  const days =
+    Number.isFinite(beddingStalenessDays) && beddingStalenessDays > 0
+      ? Math.floor(beddingStalenessDays)
+      : 0;
+  const staleDays = Math.min(
+    BEDDING_RISK_SATURATION_DAYS,
+    Math.max(0, days - BEDDING_STALE_AFTER_DAYS),
+  );
+  const hygienePct = Number.isFinite(hygiene)
+    ? Math.min(100, Math.max(0, hygiene))
+    : 100;
+  const dirt = (100 - hygienePct) / 100;
+  const pressureMultiplier = lactating
+    ? Math.min(
+        BEDDING_MASTITIS_PRESSURE_MULTIPLIER_CAP,
+        round3(
+          1 +
+            (staleDays / BEDDING_RISK_SATURATION_DAYS) * (0.25 + 0.75 * dirt),
+        ),
+      )
+    : 1;
+  return { pressureMultiplier };
+}
+
+/** SCC restored by a paid mastitis course; matches the post-calving baseline. */
+export const MASTITIS_TREATMENT_BASELINE_SCC = 80;
+
 /**
  * True when the cow should be dried off at the end of lactation.
  *

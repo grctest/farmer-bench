@@ -593,6 +593,48 @@ export function advanceAnimalsSeir(
   });
 }
 
+// @lat: [[livestock-systems#Livestock systems#Disease and health]]
+/** Per-night ceiling on aggregate within-herd incidence, in percentage points. */
+export const WITHIN_HERD_INCIDENCE_CAP_PCT = 2;
+
+/**
+ * Pure aggregate-path (`standard`) incidence for one Night: the clamped share
+ * of healthy head newly exposed from current prevalence and the (bounded)
+ * contact factor derived from stocking density. `draw` is a caller-supplied
+ * seeded fraction in [0,1]; exposures settle to whole animals. This helper
+ * never reads or writes the per-head SEIR table.
+ */
+export function withinHerdIncidencePct(input: {
+  readonly prevalencePct: number;
+  readonly head: number;
+  readonly densityRatio: number;
+  readonly draw?: number;
+}): number {
+  const prevalence = Number.isFinite(input.prevalencePct)
+    ? Math.max(0, Math.min(100, input.prevalencePct))
+    : 0;
+  const head = Number.isFinite(input.head)
+    ? Math.max(0, Math.floor(input.head))
+    : 0;
+  if (prevalence <= 0 || head <= 0) return 0;
+  const contact = Number.isFinite(input.densityRatio)
+    ? Math.max(0, Math.min(2, input.densityRatio))
+    : 0;
+  const draw =
+    input.draw === undefined
+      ? 1
+      : Number.isFinite(input.draw)
+        ? Math.max(0, Math.min(1, input.draw))
+        : 0;
+  const healthyHead = head * (1 - prevalence / 100);
+  const expected = healthyHead * (prevalence / 100) * contact * draw;
+  const newExposures = expected > 0 ? Math.ceil(expected) : 0;
+  const rawPct = (Math.min(head, newExposures) / head) * 100;
+  return (
+    Math.round(Math.min(WITHIN_HERD_INCIDENCE_CAP_PCT, rawPct) * 1000) / 1000
+  );
+}
+
 /**
  * Per-head growth step: curve-evaluated gain capped by feed share.
  * Each call is one tick (0.25 day): age advances 0.25 d and weight gains up

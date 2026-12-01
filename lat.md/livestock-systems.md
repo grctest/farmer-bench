@@ -36,6 +36,18 @@ Equipment and material vectors write episodes, not flags: [[src/farmbench/engine
 
 Night fire events and freshly opened barn-fire or chemical-spill incidents seed bounded herd damage: [[src/farmbench/engine/species-husbandry.ts#seedHerdIncidentsFromEvents]] stamps one incident per exposed herd under a 0.4 draw, and [[src/farmbench/engine/species-husbandry.ts#advanceHerdIncidentsNight]] debits health, condition and feed until paid cleanup. [[src/farmbench/engine/livestock-movements.ts#transferMaterialVectorExposure]] stamps material-vector exposure once per lot and crop-year day, resolving it from persisted material-lot state and writing both the herd marker and the farm-level `HealthEpisodeState` the sale gate reads; callers pass only ids and the clock, never a verdict.
 
+### Within-herd prevalence spread
+
+An active infection carries a bounded within-herd prevalence that grows by seeded incidence each Night and contributes a capped mortality share.
+
+[[src/farmbench/engine/livestock-disease.ts#advanceHerdDisease]] seeds the `withinHerdPrevalencePct` seam at `100/max(1, head)` when an infection starts, then each Night grows it by [[src/farmbench/engine/livestock-cohorts.ts#withinHerdIncidencePct]] and subtracts a `0.1` recovery decay. [[src/farmbench/engine/livestock-disease.ts#WITHIN_HERD_CONTACT_CAP]] (`2`) bounds the density, housing and shared-water contact factor; quarantine and an active treatment course each halve spread and vaccination coverage cuts it further, so incidence stays a seeded draw rather than a caller label. [[src/farmbench/engine/livestock-tick.ts#withinHerdMortalityFor]] adds a capped nightly mortality share, applied only on Night in herd detail, and a rising prevalence publishes a `HERD_PREVALENCE` notice. The aggregate path is gated to `livestockDetail === 'herd'`, leaving per-head SEIR as the finer-resolution authority.
+
+### Clinical sickness sale hold
+
+A derived clinical-sickness flag is a hard, state-owned sale and delivery refusal that no caller grade or health label can clear.
+
+[[src/farmbench/engine/livestock-health.ts#deriveClinicalSick]] sets `clinicalSick` when severity is at least `0.5`, treatment failed, condition is `2` or below, health is `30` or below, or prevalence exceeds `10`; completed recovery clears it. [[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]] derives it on Night and writes a patch only when the value changes, so untouched flocks keep identical state. [[src/farmbench/engine/livestock-health.ts#isClinicallySick]] reads only the persisted flag and every refusal publishes [[src/farmbench/engine/livestock-health.ts#CLINICAL_SICK_CODE]]; the sale gate and dairy delivery refuse before removing cash or head.
+
 ## Nutrition and growth
 
 Rations, phases, growth curves, and feed conversion translate feed into gain.
@@ -131,6 +143,18 @@ Egg collection, yard repair and guardian-dog readiness settle state-derived grad
 `collect_eggs` through [[src/farmbench/engine/species-husbandry.ts#performSpeciesChore]] books only the units the nightly layer tick already accrued and refuses short requests, so chores never mint eggs; the published chore list is [[src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES]]. Night cold-chain decay in [[src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight]] holds lots at or below [[src/farmbench/engine/species-husbandry.ts#EGG_SAFE_STORAGE_TEMP_C]] (`7` C) and otherwise haircuts at [[src/farmbench/engine/species-husbandry.ts#EGG_WARM_HAIRCUT_DAYS]] (`7` days), spoils at [[src/farmbench/engine/species-husbandry.ts#EGG_WARM_SPOIL_DAYS]] (`14` days) and stales at [[src/farmbench/engine/species-husbandry.ts#EGG_STALE_DAYS]] (`21` days). The paid `repair_yard` and `water_yard` chores restore the confined-housing and water readiness a guardian assignment requires.
 
 Bite risk is disposition-driven: [[src/farmbench/engine/wellbeing-system.ts#guardianDogBiteProbability]] prices bite probability from disposition and handling contacts, and [[src/farmbench/engine/wellbeing-system.ts#postGuardianDogLiability]] posts the resulting liability in cents. Deterrence itself stays with [[src/farmbench/engine/species-husbandry.ts#guardianWalkReduction]] as described above.
+
+#### Floor eggs and broodiness
+
+Uncollected layer eggs age on the floor into graded breakage, contamination and a bounded broodiness laying debit.
+
+[[src/farmbench/engine/species-husbandry.ts#floorEggNightPatch]] ages accrued floor eggs once per Night, computing degradation through [[src/farmbench/engine/poultry.ts#floorEggDegradationFor]]: a short grace period, then wet litter and warm coop temperature accelerate into clamped broken and contamination shares with a union loss so no unit is subtracted twice. [[src/farmbench/engine/poultry.ts#collectableEggUnits]] floors the collectable units and the patch deducts the difference from `productUnits` and the egg bucket. [[src/farmbench/engine/poultry.ts#broodinessSuppressionFor]] turns uncollected units per hen into a bounded laying multiplier, recorded with `floorEggAgeDays` on [[src/farmbench/engine/state/foundation-seams.ts#FloorEggSeamState]] under [[src/farmbench/engine/state/foundation-seams.ts#FLOOR_EGG_BOUNDS]]. A loss publishes `FLOOR_EGG_DEGRADED` naming `collect_eggs`; collection clears all seams so breakage is charged once.
+
+#### Egg-lot contamination and disposal
+
+Persisted floor-egg contamination follows the collected lot and refuses it at every outlet until paid disposal clears it.
+
+[[src/farmbench/engine/food-safety.ts#eggLotContaminationShare]] reads the clamped share stamped on an egg lot and returns zero for non-egg lots or absent values; no caller grade, hold or price can clear it. The shared consumption gate refuses a positive share as `UNSOUND_LOT` and the cash multiplier is floored by the same share. [[src/farmbench/engine/food-safety.ts#disposeContaminatedEggs]] is the single lawful cure: a once-keyed, zero-value disposal posting an integer-cent loss, failing when no contamination stamp exists.
 
 ## Advanced reproduction
 

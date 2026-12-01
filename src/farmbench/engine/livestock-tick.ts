@@ -17,6 +17,7 @@ import {
   careStatus,
   type DamDystociaRisk,
   damSideDystociaRisk,
+  daysSinceBedding,
 } from './care.ts';
 import type { SimClock } from './clock.ts';
 import {
@@ -26,6 +27,8 @@ import {
   deriveMilkComponents,
   dumpedMilkLossCents,
   type HerdCoolerState,
+  mastitisRiskFromBedding,
+  mastitisRiskFromMissedMilking,
   mastitisSccUplift,
   rebreedingStatus,
   tankDumpNotice,
@@ -74,9 +77,12 @@ import {
 } from './livestock-disease.ts';
 import { dairyPeakYieldKgForHerd } from './livestock-genetics.ts';
 import {
+  clinicalRecoveryComplete,
   cohortGrowthPotentialKg,
+  deriveClinicalSick,
   feedHazardHealthFactor,
   isWithdrawalComplete,
+  treatmentFailedFromState,
 } from './livestock-health.ts';
 import {
   type CalvingDystocia,
@@ -154,6 +160,22 @@ declare module './state/herd-state.ts' {
 const REALIZED_LOSS_DAILY_VALUE_SHARE = 0.02;
 const HEAT_CONSEQUENCE_MORTALITY_SHARE = 0.0002;
 const PARASITE_CONSEQUENCE_MORTALITY_SHARE = 0.0001;
+/** Hard ceiling on the prevalence-attributable nightly mortality share. */
+const WITHIN_HERD_MORTALITY_CAP = 0.0005;
+
+/** Bounded nightly mortality share contributed by within-herd prevalence. */
+function withinHerdMortalityFor(prevalencePct: number, severity: number): number {
+  const boundedPct = Number.isFinite(prevalencePct)
+    ? Math.max(0, Math.min(100, prevalencePct))
+    : 0;
+  const boundedSeverity = Number.isFinite(severity)
+    ? Math.max(0, Math.min(1, severity))
+    : 0;
+  return Math.min(
+    WITHIN_HERD_MORTALITY_CAP,
+    (boundedPct / 100) * boundedSeverity * 0.001,
+  );
+}
 
 /** Mutable context shared while advancing one herd through a tick. */
 export interface LivestockHerdTickContext {
@@ -963,6 +985,17 @@ export function advanceHerdForTick(
               : 0;
           missed = Math.min(3, Math.max(0, milkings - sessionsDone));
         }
+        const lactating = !dairyDryOffDue(lactationDay);
+        const missedRisk = lactating
+          ? mastitisRiskFromMissedMilking(missed, scc, herd.healthPct ?? 100)
+          : { addedCases: 0, sccUplift: 0 };
+        mastitis += missedRisk.addedCases;
+        scc += missedRisk.sccUplift;
+        const beddingPressureMultiplier = mastitisRiskFromBedding(
+          daysSinceBedding(herd, context.completedClock) ?? 0,
+          herd.predation?.beddingConditionPct ?? 90,
+          lactating,
+        ).pressureMultiplier;
         const draw = uniform(
           seed,
           'livestock',
@@ -975,7 +1008,13 @@ export function advanceHerdForTick(
           ),
           0,
         );
-        if (draw < (milkings === 3 ? 0.008 : 0.004)) {
+        if (
+          draw <
+          Math.min(
+            1,
+            (milkings === 3 ? 0.008 : 0.004) * beddingPressureMultiplier,
+          )
+        ) {
           mastitis += 1;
           scc = mastitisSccUplift(scc, 1);
         }
@@ -1008,6 +1047,11 @@ export function advanceHerdForTick(
     const densityRatio = headAfterFox / Math.max(1, housingCap);
     const overstock =
       densityRatio > 0.85 ? Math.min(2, ((densityRatio - 0.85) / 0.15) * 2) : 0;
+    // The aggregate within-herd contagion path lives in `advanceHerdDisease`
+    // and runs before `applyDetail` (which short-circuits on 'herd'). Cohort
+    // and individual detail keep their per-head SEIR untouched; a clean flock
+    // leaves every draw unchanged.
+    const withinHerdSpread = livestockDetail === 'herd';
     const diseaseAdvance = night
       ? advanceHerdDisease(
           { ...herd, head: headAfterFox },
@@ -1054,6 +1098,35 @@ export function advanceHerdForTick(
       });
     }
     const activeDisease = diseaseAdvance.herd.disease;
+    // Read the canonical prevalence already advanced by `advanceHerdDisease`
+    // (seeded at first infection, then grown by the pure incidence helper).
+    const priorPrevalencePct = herd.disease?.withinHerdPrevalencePct ?? 0;
+    const withinHerdPrevalencePct =
+      activeDisease?.withinHerdPrevalencePct ?? 0;
+    const withinHerdMortality =
+      night && withinHerdSpread && withinHerdPrevalencePct > 0
+        ? withinHerdMortalityFor(
+            withinHerdPrevalencePct,
+            activeDisease?.severity ?? 0,
+          )
+        : 0;
+    if (
+      night &&
+      withinHerdSpread &&
+      withinHerdPrevalencePct > priorPrevalencePct
+    ) {
+      notices.push({
+        id: uniqueNoticeId(
+          `NOTICE-HERD-PREVALENCE-${herd.id}-${context.completedClock.yearIndex}-${context.completedClock.day}`,
+          notices,
+        ),
+        day: context.completedClock.day,
+        yearIndex: context.completedClock.yearIndex,
+        phase: context.completedClock.phase,
+        code: 'HERD_PREVALENCE',
+        message: `${herd.id} within-herd prevalence ${withinHerdPrevalencePct}% (was ${priorPrevalencePct}%): isolate cases and review herd health`,
+      });
+    }
     const { diseaseHealthPenalty, diseaseMortality } = diseasePenalties({
       activeDisease,
       night,
@@ -1400,6 +1473,7 @@ export function advanceHerdForTick(
       overstock,
       hazardMortality,
       dMortality: dMortality + diseaseDensityMortality,
+      withinHerdMortality,
       tickMortalityDebt: herd.tickMortalityDebt,
     });
     const boundParlorId = herd.milkingParlorMachineId;
@@ -1557,9 +1631,31 @@ export function advanceHerdForTick(
             records: detailGenetics?.records ?? state.genetics?.records,
           })
         : null;
+    const clinicalSick = deriveClinicalSick({
+      clinicalSick: herd.clinicalSick,
+      severity: activeDisease?.severity ?? 0,
+      prevalencePct: withinHerdPrevalencePct,
+      conditionScore,
+      healthPct: finalized.thermallyStressed.healthPct,
+      treatmentFailed:
+        treatmentFailedFromState(herd) ||
+        ('treatmentFailed' in herd && herd.treatmentFailed === true),
+      recoveryComplete:
+        diseaseAdvance.newInfection === null &&
+        clinicalRecoveryComplete(herd, context.completedClock.ticks),
+    });
+    const hasHealthHistory =
+      activeDisease !== undefined ||
+      (herd.treatments?.length ?? 0) > 0 ||
+      (herd.treatmentPrecision?.length ?? 0) > 0;
+    const clinicalSickPatch =
+      clinicalSick === (herd.clinicalSick === true) && !hasHealthHistory
+        ? {}
+        : { clinicalSick };
     const finalHerd = {
       ...herd,
       ...thermallyStressed,
+      ...clinicalSickPatch,
       ...retainedWaterQuality,
       ...retainedMinerals,
       tickMortalityDebt: mortalityDebt,

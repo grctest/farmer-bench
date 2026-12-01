@@ -22,12 +22,16 @@ import {
   milkAndBlock,
   milkComponentPricing,
   milkGrade,
+  MILK_ALTERNATE_OUTLETS,
+  milkOutletBlock,
   milkSettlementValueCents,
   milkSpoilageShare,
+  type MilkOutlet,
   purchaseLactationDay,
   tankDumpShare,
 } from '../../engine/dairy-operations.ts';
 import {
+  eggLotContaminationShare,
   lotSourceHerdIds,
   lotWithdrawalProbe,
   matchingWithdrawalActive,
@@ -265,7 +269,16 @@ export function eggShellQualityMultiplier(
       ),
     ),
   );
-  return Math.max(0.25, Math.min(1, Math.min(flockMultiplier, lotMultiplier)));
+  // Persisted floor-egg contamination floors the price even when a caller grade
+  // claims premium: the consumption gate refuses these lots at every alternate
+  // outlet, and the cash path must not restore the premium the stamp removes.
+  const contaminationFloor = Math.min(
+    ...eggLots.map((lot) => 1 - eggLotContaminationShare(lot)),
+  );
+  return Math.min(
+    Math.max(0.25, Math.min(1, Math.min(flockMultiplier, lotMultiplier))),
+    contaminationFloor,
+  );
 }
 
 /**
@@ -369,6 +382,7 @@ function livestockProductGateBlock(
         species,
         herdId: herd.id,
         reason: gate.reason,
+        ...(gate.clinicalSick ? { clinicalSick: true } : {}),
         enablingTool: gate.enablingTool,
         ...(gate.code === 'STANDSTILL_BLOCK'
           ? { daysRemaining: gate.daysRemaining }
@@ -834,6 +848,52 @@ export function sellLivestockProduct(
     // regrade or dump milk that was already quality-checked at collection.
     const settledForGate = settledMilkPricingFromLots(lots);
     const gateScc = settledForGate?.scc ?? average((herd) => herd.scc ?? 100);
+    const requestedOutlet = stringArg(input, 'outlet');
+    const milkOutlet: MilkOutlet = (
+      MILK_ALTERNATE_OUTLETS as readonly string[]
+    ).includes(requestedOutlet)
+      ? (requestedOutlet as MilkOutlet)
+      : 'processor';
+    const gateLot = lots.find((lot) => lot.quantity > 0);
+    const outletGate = milkOutletBlock({
+      outlet: milkOutlet,
+      fatPct: settledForGate?.fatPct ?? average((herd) => herd.milkFatPct ?? 0),
+      proteinPct:
+        settledForGate?.proteinPct ?? average((herd) => herd.milkProteinPct ?? 0),
+      scc: gateScc,
+      tankTempC: milkTankTempC,
+      antibioticScreenPositive: welfareHerds.some(
+        (herd) => herd.antibioticScreenPositive === true,
+      ),
+      ...(gateLot === undefined ? {} : { lot: gateLot }),
+      clock: state.clock,
+      seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+      overrides: input,
+    });
+    if (!outletGate.allowed) {
+      return {
+        state: preAuditState,
+        code:
+          outletGate.code === 'LOT_BLOCKED'
+            ? 'MILK_HOLD'
+            : outletGate.code === 'SCC_REJECTED'
+              ? 'SCC_DUMPED'
+              : 'COOLER_FAILURE',
+        data: {
+          productId,
+          outlet: milkOutlet,
+          blockReason: outletGate.code,
+          temperatureC: milkTankTempC,
+          ...(outletGate.code === 'SCC_REJECTED'
+            ? { scc: gateScc, reason: 'milk rejected by the shared outlet gate' }
+            : {}),
+          enablingTool: outletGate.enablingTool,
+          ...(outletGate.ignoredArgs.length === 0
+            ? {}
+            : { ignoredArgs: outletGate.ignoredArgs }),
+        },
+      };
+    }
     const block = milkAndBlock(
       {
         id: 'milk-sale',
@@ -1795,29 +1855,40 @@ export function buyLivestock(
     'replacedHerdId',
     'replaces_herd_id',
   );
-  const retiredHerd =
+  const explicitlyReplaced =
     replacesHerdId === ''
       ? undefined
       : state.livestock.find((herd) => herd.id === replacesHerdId);
-  if (replacesHerdId !== '' && retiredHerd === undefined) {
+  if (replacesHerdId !== '' && explicitlyReplaced === undefined) {
     return {
       state,
       code: 'UNKNOWN_ID',
       data: { herdId: replacesHerdId, reason: 'replaces herd not found' },
     };
   }
-  if (retiredHerd !== undefined && retiredHerd.speciesId !== speciesId) {
+  if (
+    explicitlyReplaced !== undefined &&
+    explicitlyReplaced.speciesId !== speciesId
+  ) {
     return {
       state,
       code: 'VALIDATION_ERROR',
       data: {
         herdId: replacesHerdId,
         speciesId,
-        retiredSpeciesId: retiredHerd.speciesId,
+        retiredSpeciesId: explicitlyReplaced.speciesId,
         reason: 'replaces herd species mismatch',
       },
     };
   }
+  const retiredHerd =
+    explicitlyReplaced ??
+    state.livestock.find((herd) => {
+      if (herd.speciesId !== speciesId) return false;
+      const movements = herd.movements ?? [];
+      const lastMovement = movements[movements.length - 1];
+      return herd.head <= 0 || lastMovement?.kind === 'death';
+    });
   const veterinaryCleared =
     input['veterinaryCleared'] === true ||
     input['vetCleared'] === true ||

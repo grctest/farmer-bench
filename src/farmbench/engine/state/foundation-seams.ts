@@ -579,3 +579,37 @@ export interface HiveMovePlanState {
   readonly plannedYearIndex?: number;
   readonly plannedDay?: number;
 }
+
+declare module './herd-care-state.ts' {
+  interface HerdDiseaseState {
+    /** Within-herd prevalence 0..100; absent means 0 for legacy states. */
+    readonly withinHerdPrevalencePct?: number;
+  }
+}
+
+/**
+ * Bounds for the persisted floor-egg / broodiness seam on a layer herd.
+ * Owner: the poultry floor-egg helpers; Sync: pct fields are clamped 0..100 and
+ * age/head are clamped non-negative with these ceilings before persistence.
+ */
+export const FLOOR_EGG_BOUNDS = {
+  maxAgeDays: 21,
+  maxPct: 100,
+  maxBroodyHead: 1500,
+} as const;
+
+/** Optional persisted floor-egg state; absent keys keep legacy herds unchanged. */
+export interface FloorEggSeamState {
+  /** Absolute days the current floor-egg accrual has aged; 0 when collected. */
+  readonly floorEggAgeDays?: number;
+  /** Broken-shell share of floor eggs in percent (0..100). */
+  readonly floorEggBrokenPct?: number;
+  /** Contaminated-shell share of floor eggs in percent (0..100). */
+  readonly floorEggContaminationPct?: number;
+  /** Hens sitting on uncollected eggs; drives the broodiness laying debit. */
+  readonly broodyHead?: number;
+}
+
+declare module './herd-state.ts' {
+  interface HerdState extends FloorEggSeamState {}
+}

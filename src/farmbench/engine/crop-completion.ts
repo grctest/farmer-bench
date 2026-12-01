@@ -43,7 +43,10 @@ import {
 } from './crop-quality.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import {} from './drying.ts';
-import { withFieldHistoryOncePerCropYear } from './field-history.ts';
+import {
+  unharvestedCarryoverFitnessFactor,
+  withFieldHistoryOncePerCropYear,
+} from './field-history.ts';
 import {
   createFlowerCuttingState,
   FLOWER_HANDLING_CLASS,
@@ -791,13 +794,22 @@ function applyPlantCompletion(
   // March-based run day, so convert before pricing.
   const plantingJanDay = janDayOfYearFromRunDay(completedClock.day);
   const calibratedCrop = calibratedPlantingCropForCrop(crop.id);
+  // A prior unharvested stand prices its pathogen/weed/residue carry through
+  // the same persisted fitness factor as date and herbicide pressure; no
+  // second yield multiplier is introduced, and a marker-free field is neutral.
+  const unharvestedCarryoverFactor = unharvestedCarryoverFitnessFactor(
+    field.fieldHistory,
+    crop.id,
+    completedClock.yearIndex,
+  );
   const plantingFitness =
     (calibratedCrop !== null
       ? calibratedPlantingYieldFactor(calibratedCrop, plantingJanDay)
       : timing === null
         ? 1
         : plantingDateYieldFactor(timing.crop, plantingJanDay)) *
-    (1 - 0.15 * Math.max(0, Math.min(1, field.herbicideCarryover ?? 0)));
+    (1 - 0.15 * Math.max(0, Math.min(1, field.herbicideCarryover ?? 0))) *
+    unharvestedCarryoverFactor;
   // planting after the published final date is committable
   // free will but voids insurance coverage for the field (extra fitness
   // penalty unless a finalPlantingOverride was booked).

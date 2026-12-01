@@ -576,6 +576,11 @@ export interface ResumeDecisionContext {
   readonly currentYearIndex?: number;
   /** Whether the agronomic window is still open. */
   readonly windowOpen: boolean;
+  /**
+   * Field behind the order, when the caller has resolved it. Supplying it lets
+   * a paused follower plant with an open plow duty be held instead of resumed.
+   */
+  readonly field?: FarmState['fields'][number];
   readonly operatorAvailable: boolean;
   /** Field conditions, checked only when the order carries gates. */
   readonly observed?: ObservedConditions;
@@ -678,6 +683,14 @@ export function autoResumeDecision(
       reason: 'agronomic window closed while the order was paused',
       sunkCostCents,
     };
+  }
+  if (context.field !== undefined && context.currentYearIndex !== undefined) {
+    const plowHold = plowObligationResumeDecision(
+      order,
+      context.field,
+      context.currentYearIndex,
+    );
+    if (plowHold !== null) return plowHold;
   }
   if (
     order.status === 'paused_operator' &&

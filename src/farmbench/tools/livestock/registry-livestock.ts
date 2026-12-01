@@ -26,6 +26,9 @@ import { herdWorkFor, runHoofTrimSession } from '../../engine/herd-work.ts';
 import { herdHousingSeams } from '../../engine/housing.ts';
 import {
   applyHerdIncidentTick,
+  CLEARED_FLOOR_EGG_STATE,
+  collectableFloorEggUnits,
+  floorEggContaminated,
   herdIncidentCleanupCostCents,
 } from '../../engine/species-husbandry.ts';
 import {
@@ -63,9 +66,9 @@ import {
 } from '../../engine/livestock-husbandry.ts';
 import {
   appendHerdMovement,
-  appendMaterialVectorEpisode,
   materialVectorEpisodeIdFor,
   resolveMaterialVectorExposure,
+  transferMaterialVectorExposure,
 } from '../../engine/livestock-movements.ts';
 import {
   applyCopperPoisoning,
@@ -901,9 +904,9 @@ function feedLivestock(
         }),
   };
   // Unclean changeover: when the lot just moved onto the herd reads as a
-  // material vector from persisted state, materialize the farm-level episode
-  // (idempotent on the material-lot id) so the sale gate's 14-day
-  // fresh-marker quarantine block reads confirmed truth, not just the marker.
+  // material vector from persisted state, stamp both the herd marker and the
+  // farm-level episode idempotently so the sale gate's 14-day fresh-marker
+  // quarantine block reads confirmed truth.
   const fedHerd = livestock[index];
   if (fedHerd === undefined) throw new TypeError('herd index out of range');
   const materialExposure = resolveMaterialVectorExposure({
@@ -911,16 +914,13 @@ function feedLivestock(
     inventory,
     amountKgPerHead: quantityKg,
   });
-  const settled =
-    materialExposure === null
-      ? next
-      : appendMaterialVectorEpisode(next, {
-          herdId: _herdId,
-          materialLotId: materialExposure.materialLotId,
-          pathogen: materialExposure.pathogen,
-          yearIndex: state.clock.yearIndex,
-          day: state.clock.day,
-        });
+  const settled = transferMaterialVectorExposure(next, {
+    herdId: _herdId,
+    inventory,
+    amountKgPerHead: quantityKg,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+  });
   let cared = recordCareTask(settled, _herdId, 'feed');
   if (copperAssessment?.poisoned === true) {
     const caredIndex = cared.livestock.findIndex(
@@ -1419,7 +1419,10 @@ function collectLivestock(
     }
   }
   const draw = resolveProductUnitDraw(herd, productId, isRawMeatCollect);
-  const stockUnits = draw.stockUnits;
+  let stockUnits = draw.stockUnits;
+  if (productId === 'eggs') {
+    stockUnits = collectableFloorEggUnits(herd, stockUnits);
+  }
   if (stockUnits <= 0) {
     return {
       state,
@@ -1719,6 +1722,7 @@ function collectLivestock(
   livestock[index] = {
     ...herd,
     ...decrementProductUnits(herd, productId, draw.bucketBefore, stockUnits),
+    ...(productId === 'eggs' ? { ...CLEARED_FLOOR_EGG_STATE } : {}),
     ...(herd.speciesId === 'dairy_cow' && productId === 'milk'
       ? {
           lastMilkDay: state.clock.day,
@@ -1841,7 +1845,15 @@ function collectLivestock(
             : {}),
           ...(productId === 'eggs' && herd.speciesId === 'layer'
             ? {
-                grade: eggLotGrade(herd, state),
+                grade: floorEggContaminated(herd)
+                  ? 'contaminated'
+                  : eggLotGrade(herd, state),
+                ...(floorEggContaminated(herd)
+                  ? {
+                      quarantined: true,
+                      hazardAssay: 'contaminated' as const,
+                    }
+                  : {}),
                 storageQuality: {
                   storedYearIndex: state.clock.yearIndex,
                   storedDay: state.clock.day,
@@ -1881,7 +1893,17 @@ function collectLivestock(
       ...(boundMilker === null ? {} : { workerId: boundMilker }),
       ...(milkingWageCents > 0 ? { milkingWageCents } : {}),
       ...(productId === 'eggs' && herd.speciesId === 'layer'
-        ? { grade: eggLotGrade(herd, state) }
+        ? {
+            grade: eggLotGrade(herd, state),
+            ...(floorEggContaminated(herd)
+              ? {
+                  floorEggContaminationPct: Math.max(
+                    0,
+                    Math.min(100, herd.floorEggContaminationPct ?? 0),
+                  ),
+                }
+              : {}),
+          }
         : {}),
       ...(rawInput === undefined
         ? {}

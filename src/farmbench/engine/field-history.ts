@@ -1,6 +1,7 @@
 /** Bounded field crop-history records used by rotation and carryover rules. */
 import {
   ROTATION_INTERVAL_YEARS,
+  ROTATION_PATHOGEN_HOST_GROUPS,
   rotationQualityCreditEligibleSuccessor,
 } from './crop-quality.ts';
 import type { FieldHistoryEntry, FieldState } from './state/types.ts';
@@ -708,6 +709,53 @@ export function unharvestedHistoryMarkers(
     )
     .map(([, marker]) => marker)
     .sort();
+}
+
+/** Per relevant unharvested marker, the bounded stand-fitness haircut. */
+export const UNHARVESTED_CARRYOVER_PENALTY_PER_MARKER = 0.06;
+
+/** Hard floor of the combined unharvested-carryover fitness factor. */
+export const UNHARVESTED_CARRYOVER_FITNESS_FLOOR = 0.82;
+
+/**
+ * Next-year planting-fitness factor for a prior unharvested stand left on the
+ * field. A successor on the same crop, or on a crop sharing the marked crop's
+ * published pathogen host group, inherits bounded pathogen/weed/residue
+ * pressure through the existing fitness path. No matching marker returns
+ * exactly 1, so legacy fields without markers stay bit-identical.
+ */
+export function unharvestedCarryoverFitnessFactor(
+  history: readonly FieldHistoryEntry[] | undefined,
+  cropId: string,
+  currentYearIndex: number,
+): number {
+  const hostGroup = ROTATION_PATHOGEN_HOST_GROUPS[cropId];
+  let relevantMarkers = 0;
+  for (const markedCropId of Object.keys(UNHARVESTED_HISTORY_MARKERS)) {
+    if (markedCropId !== cropId) {
+      if (hostGroup === undefined) continue;
+      if (
+        (ROTATION_PATHOGEN_HOST_GROUPS[markedCropId] ?? markedCropId) !==
+        hostGroup
+      ) {
+        continue;
+      }
+    }
+    if (hasUnharvestedHistoryMarker(history, markedCropId, currentYearIndex)) {
+      relevantMarkers += 1;
+    }
+  }
+  if (relevantMarkers === 0) return 1;
+  return Math.min(
+    1,
+    Math.max(
+      UNHARVESTED_CARRYOVER_FITNESS_FLOOR,
+      Math.round(
+        (1 - relevantMarkers * UNHARVESTED_CARRYOVER_PENALTY_PER_MARKER) *
+          10_000,
+      ) / 10_000,
+    ),
+  );
 }
 
 /**

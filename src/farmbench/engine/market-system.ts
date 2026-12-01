@@ -23,6 +23,7 @@ import {
 } from './direct-channels.ts';
 import { byproductSaleGate } from './diversified-enterprises.ts';
 import {
+  applyCoStoredRiskIndexesNight,
   commercialDryingFeeCents,
   commercialScheduleFromFeeBand,
   grainNightShrinkLoss,
@@ -612,6 +613,10 @@ export function createMarketSystem(
           ...next,
           inventory: ageStoredGrainGradesNight(inventory, clock),
         };
+        // Co-storage stamp: every grain/oilseed bin refreshes its mates' risk
+        // indexes at Night so the sale-grade gate can price heating contagion
+        // (and an aerated/dried or isolated wet lot stops uplifting its mates).
+        next = applyCoStoredRiskIndexesNight(next);
         next = postMarketRealizedLoss(
           next,
           clock,

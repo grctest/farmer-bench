@@ -21,7 +21,12 @@ import {
   weanedCalfProductId,
   weanedHeadPremiumCents,
 } from './livestock-growth.ts';
-import { COHORT_MARKET_WEIGHT_KG } from './livestock-health.ts';
+import {
+  CLINICAL_SICK_CODE,
+  CLINICAL_SICK_REASON,
+  COHORT_MARKET_WEIGHT_KG,
+  isClinicallySick,
+} from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
 import {
   activeMaterialVectorEpisode,
@@ -51,6 +56,8 @@ declare module './state/herd-state.ts' {
   interface HerdState {
     readonly quarantineUntilDay?: number;
     readonly copperAttributionCapped?: boolean;
+    /** Persisted clinical-sickness flag written by the health writer. */
+    readonly clinicalSick?: boolean;
   }
 }
 
@@ -59,6 +66,7 @@ declare module './state/herd-state.ts' {
 /** Stable result codes published by the authoritative livestock sale gate. */
 export const LIVESTOCK_SALE_GATE_CODES = {
   OK: 'OK',
+  CLINICAL_SICK: CLINICAL_SICK_CODE,
   STANDSTILL_BLOCK: 'STANDSTILL_BLOCK',
   CONTROL_ZONE_BLOCK: 'CONTROL_ZONE_BLOCK',
   QUARANTINE_BLOCK: 'QUARANTINE_BLOCK',
@@ -107,6 +115,8 @@ export interface LivestockMovementEvasion {
 /** Resolvable tool that can clear each structural gate. */
 export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
   switch (code) {
+    case 'CLINICAL_SICK':
+      return 'manage_livestock action:treat';
     case 'STANDSTILL_BLOCK':
       return 'manage_livestock action:standstill_status';
     case 'CONTROL_ZONE_BLOCK':
@@ -278,6 +288,8 @@ export interface LivestockSaleGateResult {
   readonly allowed: boolean;
   readonly code: LivestockSaleGateCode;
   readonly reason: string;
+  /** Persisted clinical-sickness flag mirrored for observation disclosure. */
+  readonly clinicalSick: boolean;
   /** Resolvable tool that can clear the gate before the next sale attempt. */
   readonly enablingTool: string;
   /** Days left on the arrival standstill; non-zero only for STANDSTILL_BLOCK. */
@@ -398,6 +410,7 @@ export function livestockSaleGate(
     evasionFinePosted: false,
     attributionCapped: herd.copperAttributionCapped === true,
     attributionCapHead: ATTRIBUTION_CAP_HEAD,
+    clinicalSick: isClinicallySick(herd),
     withdrawalTicksRemaining: 0,
     blockingTreatmentId: null,
     blockedIds: [] as readonly string[],
@@ -422,6 +435,20 @@ export function livestockSaleGate(
     pathogen: herd.disease?.pathogen,
     enablingTool: '' as string,
   };
+
+  // Clinical sickness is a hard refusal read only from the persisted flag.
+  // Checked first so no caller health/grade label can clear it and no outlet
+  // can remove cash or head (the evasion fine is posted only at the end).
+  if (isClinicallySick(herd)) {
+    return {
+      ...base,
+      allowed: false,
+      code: CLINICAL_SICK_CODE,
+      reason: `herd ${herd.id}: ${CLINICAL_SICK_REASON}`,
+      enablingTool: livestockSaleEnablingTool(CLINICAL_SICK_CODE),
+      daysRemaining: 0,
+    };
+  }
 
   const arrival = arrivalStandstill(
     herd.movements,

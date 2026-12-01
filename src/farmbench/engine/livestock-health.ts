@@ -31,6 +31,113 @@ export interface SaleEligibility {
   readonly blockingTreatmentId: string | null;
 }
 
+/** Domain code published by every clinical-sickness sale/delivery refusal. */
+export const CLINICAL_SICK_CODE = 'CLINICAL_SICK';
+
+/** Refusal reason published so observation can disclose a clinical hold. */
+export const CLINICAL_SICK_REASON =
+  'clinical sickness: treat and complete recovery before sale';
+
+/**
+ * Reads only the persisted `clinicalSick` flag (`=== true`, default false).
+ * No caller-supplied health or grade label is consulted, so none can clear it.
+ */
+export function isClinicallySick(herd: {
+  readonly clinicalSick?: boolean | undefined;
+}): boolean {
+  return herd.clinicalSick === true;
+}
+
+const CLINICAL_SICK_BOUNDS = {
+  severityFloor: 0.5,
+  conditionFloor: 2,
+  healthPctFloor: 30,
+  prevalencePctCeiling: 10,
+  prevalencePctCap: 100,
+} as const;
+
+export interface ClinicalSickInput {
+  readonly clinicalSick?: boolean | undefined;
+  readonly severity?: number | undefined;
+  readonly prevalencePct?: number | undefined;
+  readonly conditionScore?: number | undefined;
+  readonly healthPct?: number | undefined;
+  readonly treatmentFailed?: boolean | undefined;
+  readonly recoveryComplete?: boolean | undefined;
+}
+
+function boundedNumber(
+  value: number | undefined,
+  min: number,
+  max: number,
+): number | undefined {
+  if (value === undefined || !Number.isFinite(value)) return undefined;
+  return Math.max(min, Math.min(max, value));
+}
+
+export function deriveClinicalSick(input: ClinicalSickInput): boolean {
+  if (input.recoveryComplete === true) return false;
+  const severity = boundedNumber(input.severity, 0, 1) ?? 0;
+  const prevalence =
+    boundedNumber(input.prevalencePct, 0, CLINICAL_SICK_BOUNDS.prevalencePctCap) ??
+    0;
+  const condition = boundedNumber(input.conditionScore, 1, 5);
+  const health = boundedNumber(input.healthPct, 0, 100);
+  const critical =
+    severity >= CLINICAL_SICK_BOUNDS.severityFloor ||
+    input.treatmentFailed === true ||
+    (condition !== undefined &&
+      condition <= CLINICAL_SICK_BOUNDS.conditionFloor) ||
+    (health !== undefined && health <= CLINICAL_SICK_BOUNDS.healthPctFloor) ||
+    prevalence > CLINICAL_SICK_BOUNDS.prevalencePctCeiling;
+  return critical || input.clinicalSick === true;
+}
+
+export interface TreatmentPrecisionProbe {
+  readonly treatmentId?: string | undefined;
+  readonly doseAssessment?: string | undefined;
+  readonly clearsCondition?: boolean | undefined;
+  readonly code?: string | undefined;
+}
+
+const FAILED_TREATMENT_CODES = new Set([
+  'UNDERDOSE_RISK',
+  'PRODUCT_SPECIES_MISMATCH',
+  'VET_SCRIPT_REQUIRED',
+  'ROUTE_MISMATCH',
+  'DURATION_SHORT',
+]);
+
+function precisionFailed(entry: TreatmentPrecisionProbe): boolean {
+  return (
+    entry.clearsCondition === false ||
+    entry.doseAssessment === 'under_dose' ||
+    (entry.code !== undefined && FAILED_TREATMENT_CODES.has(entry.code))
+  );
+}
+
+export function treatmentFailedFromState(herd: {
+  readonly treatmentPrecision?: readonly TreatmentPrecisionProbe[] | undefined;
+}): boolean {
+  return (herd.treatmentPrecision ?? []).some((entry) => precisionFailed(entry));
+}
+
+export function clinicalRecoveryComplete(
+  herd: {
+    readonly treatments?: readonly TreatmentRecord[] | undefined;
+    readonly treatmentPrecision?: readonly TreatmentPrecisionProbe[] | undefined;
+  },
+  currentTick: number,
+): boolean {
+  return (herd.treatments ?? []).some((record) => {
+    if (!isWithdrawalComplete(record, currentTick)) return false;
+    const precision = (herd.treatmentPrecision ?? []).find(
+      (entry) => entry.treatmentId === record.id,
+    );
+    return precision === undefined || !precisionFailed(precision);
+  });
+}
+
 // @lat: [[livestock-systems#Livestock systems#Disease and health]]
 /** Records a treatment course with its label withdrawal period. */
 export function recordTreatment(

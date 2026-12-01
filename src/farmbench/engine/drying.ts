@@ -1052,18 +1052,8 @@ export function effectiveGradeForLot(
   ) {
     return 'chilled';
   }
-  if (typeof lot.moisturePct !== 'number') return grade;
-  const profile = grainHandlingCatalog.profiles.find(
-    (candidate) =>
-      candidate.crop_id === grainHandlingCropIdFor(lot.productId),
-  );
-  if (profile?.handling_class === 'produce') return grade;
-  const ownRisk = mycotoxinRiskIndex(
-    lot.moisturePct,
-    lotBinTemperatureC(lot),
-    lot.wetHoldingHours ?? 0,
-    { profile: profile ?? null, donRiskPct: lot.donRiskPct },
-  );
+  const ownRisk = ownMycotoxinRiskIndexForCoStorage(lot);
+  if (ownRisk === null) return grade;
   // F-C4: a heating wet mate transfers a bounded share of its risk to clean
   // lots in the same bin; isolation removes the mates and the uplift with it.
   const risk = coStoredMycotoxinRisk(
@@ -1123,6 +1113,115 @@ export function coStoredMycotoxinRisk(
     ? Math.max(0, Math.min(100, ownRiskIndex))
     : 0;
   return Math.max(0, Math.min(100, own + coStoredContagionUplift(mateRiskIndexes)));
+}
+
+/**
+ * Own storage-risk index used for co-storage coupling, or null for a lot that
+ * has no moisture reading or is produce (both stay outside the grain gate).
+ * Purpose: the Night stamp writer and the sale-grade gate must derive the same
+ * index from the same persisted moisture, bin temperature, wet hours and DON;
+ * owner: drying; sync: identical inputs to `effectiveGradeForLot`.
+ */
+export function ownMycotoxinRiskIndexForCoStorage(
+  lot: Parameters<typeof effectiveGradeForLot>[0],
+): number | null {
+  if (typeof lot.moisturePct !== 'number') return null;
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === grainHandlingCropIdFor(lot.productId),
+  );
+  if (profile?.handling_class === 'produce') return null;
+  return mycotoxinRiskIndex(
+    lot.moisturePct,
+    lotBinTemperatureC(lot),
+    lot.wetHoldingHours ?? 0,
+    { profile: profile ?? null, donRiskPct: lot.donRiskPct },
+  );
+}
+
+/** Cap on mate indexes stamped per lot, bounding canonical state size. */
+export const MAX_CO_STORED_MATE_RISK_INDEXES = 16;
+
+declare module './state/storage-state.ts' {
+  interface InventoryLotState {
+    /** Co-stored mates' risk indexes, refreshed by the Night storage pass. */
+    readonly coStoredMateRiskIndexes?: readonly number[];
+  }
+}
+
+declare module './state/types.ts' {
+  interface InventoryLotState {
+    readonly coStoredMateRiskIndexes?: readonly number[];
+  }
+}
+
+/** Bounded two-decimal risk index used in a co-storage stamp. */
+function clampMateRiskIndex(index: number): number {
+  const bounded = Number.isFinite(index) ? Math.max(0, Math.min(100, index)) : 0;
+  return Math.round(bounded * 100) / 100;
+}
+
+/**
+ * Nightly co-storage risk stamp. Purpose: each bin shares its air, so a warm
+ * wet lot heats its mates; every resident lot receives its mates' bounded risk
+ * indexes (own excluded, so no lot amplifies itself). Owner: drying; sync:
+ * only positive-quantity lots in an existing structure are coupled, stamps are
+ * refreshed every Night, and aerate/dry or isolate removes the uplift at the
+ * next pass. Stable inventory order and a descending risk sort keep the stamp
+ * deterministic under canonical hashing.
+ */
+export function applyCoStoredRiskIndexesNight(state: FarmState): FarmState {
+  const structureIds = new Set(
+    state.structures.map((structure) => structure.id),
+  );
+  const residentsById = new Map<
+    string,
+    { readonly lot: InventoryLotState; readonly risk: number }[]
+  >();
+  for (const lot of state.inventory) {
+    const structureId = lot.storageStructureId;
+    if (
+      structureId === undefined ||
+      !structureIds.has(structureId) ||
+      lot.quantity <= 0
+    ) {
+      continue;
+    }
+    const residents = residentsById.get(structureId) ?? [];
+    residents.push({
+      lot,
+      risk: ownMycotoxinRiskIndexForCoStorage(lot) ?? 0,
+    });
+    residentsById.set(structureId, residents);
+  }
+  let changed = false;
+  const inventory = state.inventory.map((lot) => {
+    const structureId = lot.storageStructureId;
+    const residents =
+      structureId === undefined ? [] : (residentsById.get(structureId) ?? []);
+    const mates = residents
+      .filter((resident) => resident.lot.id !== lot.id)
+      .map((resident) => clampMateRiskIndex(resident.risk))
+      .filter((risk) => risk > 0)
+      .sort((a, b) => b - a)
+      .slice(0, MAX_CO_STORED_MATE_RISK_INDEXES);
+    const prior = lot.coStoredMateRiskIndexes;
+    if (
+      (prior === undefined && mates.length === 0) ||
+      (prior !== undefined &&
+        prior.length === mates.length &&
+        prior.every((value, index) => value === mates[index]))
+    ) {
+      return lot;
+    }
+    changed = true;
+    if (mates.length === 0) {
+      const { coStoredMateRiskIndexes: _stale, ...uncoupled } = lot;
+      return uncoupled;
+    }
+    return { ...lot, coStoredMateRiskIndexes: mates };
+  });
+  return changed ? { ...state, inventory } : state;
 }
 
 /** Wet-holding clock fields carried by a wet lot from harvest onward. */

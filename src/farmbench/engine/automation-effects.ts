@@ -23,6 +23,7 @@ import {
 } from './drying.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { collectableEggUnits } from './poultry.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Feed product ids an automatic feeder can draw, preferred first. */
@@ -172,18 +173,35 @@ function autoEggCollection(
     return { state, notes: [] };
   }
   let collected = 0;
+  let contaminated = false;
   const layerIds = new Set(layers.map((herd) => herd.id));
   const livestock = state.livestock.map((herd) => {
     if (!layerIds.has(herd.id) || herd.head <= 0) return herd;
-    const take = Math.min(
-      Math.floor(herd.productUnits ?? 0),
-      Math.floor(herd.head * AUTO_EGG_DOZENS_PER_HEAD * 12),
+    const nightDeducted =
+      herd.floorEggNightYearIndex !== undefined ||
+      herd.floorEggNightDay !== undefined;
+    const brokenPct = nightDeducted
+      ? 0
+      : Number.isFinite(herd.floorEggBrokenPct ?? 0)
+        ? Math.max(0, Math.min(100, herd.floorEggBrokenPct ?? 0))
+        : 0;
+    const take = collectableEggUnits(
+      Math.min(
+        Math.floor(herd.productUnits ?? 0),
+        Math.floor(herd.head * AUTO_EGG_DOZENS_PER_HEAD * 12),
+      ),
+      brokenPct,
     );
     if (take <= 0) return herd;
     collected += take;
+    if ((herd.floorEggContaminationPct ?? 0) > 0) contaminated = true;
     return {
       ...herd,
       productUnits: Math.max(0, (herd.productUnits ?? 0) - take),
+      floorEggAgeDays: 0,
+      floorEggBrokenPct: 0,
+      floorEggContaminationPct: 0,
+      broodyHead: 0,
     };
   });
   if (collected <= 0) return { state, notes: [] };
@@ -214,7 +232,10 @@ function autoEggCollection(
           quantity: collected,
           unit: 'egg',
           valueCents,
-          grade: 'A',
+          grade: contaminated ? 'contaminated' : 'A',
+          ...(contaminated
+            ? { quarantined: true, hazardAssay: 'contaminated' as const }
+            : {}),
           storageQuality: {
             storedYearIndex: clock.yearIndex,
             storedDay: clock.day,

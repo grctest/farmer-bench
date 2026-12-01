@@ -18,6 +18,7 @@ import {
   recordCareTask,
 } from '../../engine/care.ts';
 import { findNeighbour } from '../../engine/community.ts';
+import { ANTIBIOTIC_WITHDRAWAL_DAYS } from '../../engine/calibrated-livestock.ts';
 import {
   BULK_TANK_CAPACITY_L,
   bulkTankObservation,
@@ -28,6 +29,7 @@ import {
   coolerForHerdWithTank,
   dairyIncidentCleanupCostCents,
   type HerdCoolerState,
+  MASTITIS_TREATMENT_BASELINE_SCC,
   requiredCoolerCapacityCPerTick,
   servicedCoolerCapacityCPerTick,
   TANK_TEMP_TARGET_C,
@@ -53,7 +55,10 @@ import {
   weanEligibility,
   weightAtAgeKg,
 } from '../../engine/livestock-growth.ts';
-import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
+import {
+  checkLivestockSaleAllowed,
+  recordTreatment,
+} from '../../engine/livestock-health.ts';
 import {
   disposalClock,
   issueVetScriptForState,
@@ -1731,7 +1736,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_dairy',
       phase: 'M/A/E',
       description:
-        'Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it.',
+        'Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=treat_mastitis (one paid antibiotic course per phase: clears active mastitis cases and raised SCC, posts a withdrawal that blocks milk sale), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const action = stringArgAny(input, 'action', 'verb');
@@ -1884,6 +1889,102 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               ambientC,
               installedCapacityCPerTick:
                 servicedCoolerCapacityCPerTick(ambientC),
+            },
+          };
+        }
+        if (action === 'treat_mastitis') {
+          const activeCases = Math.max(0, herd.mastitis ?? 0);
+          const priorScc =
+            typeof herd.scc === 'number' && Number.isFinite(herd.scc)
+              ? Math.max(0, herd.scc)
+              : 0;
+          if (activeCases <= 0 && priorScc <= MASTITIS_TREATMENT_BASELINE_SCC) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: { herdId, reason: 'no active mastitis cases or raised SCC' },
+            };
+          }
+          const costCents = VET_VISIT_FEE_CENTS;
+          if (state.finance.cashCents < costCents) {
+            return {
+              state,
+              code: 'INSUFFICIENT_FUNDS',
+              data: { herdId, requiredCents: costCents },
+            };
+          }
+          // One posted course per phase: the once-key stops a repeat call from
+          // charging twice or clearing a fresh case twice in the same phase.
+          const onceKey = `dairy-mastitis-treatment:${herdId}:${state.clock.yearIndex}:${state.clock.day}:${state.clock.phase}`;
+          const ledger = postLedgerEntry(
+            state.ledger,
+            state.clock,
+            `Mastitis treatment: ${herdId}`,
+            [
+              {
+                accountId: 'veterinary',
+                direction: 'debit',
+                amountCents: costCents,
+              },
+              { accountId: 'cash', direction: 'credit', amountCents: costCents },
+            ],
+            onceKey,
+          );
+          if (ledger === state.ledger) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                herdId,
+                reason: 'mastitis treatment already posted in this phase',
+              },
+            };
+          }
+          const paid: FarmState = {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          };
+          const withdrawalTicks = Math.round(
+            (ANTIBIOTIC_WITHDRAWAL_DAYS.milkDiscardMaxHours / 24) * 4,
+          );
+          const treatment = recordTreatment(
+            herdId,
+            'mastitis-antibiotic',
+            state.clock.ticks,
+            withdrawalTicks,
+            undefined,
+            `mastitis:${state.clock.yearIndex}:${state.clock.day}:${state.clock.phase}`,
+          );
+          const sccAfter = Math.min(
+            priorScc,
+            MASTITIS_TREATMENT_BASELINE_SCC,
+          );
+          return {
+            state: {
+              ...paid,
+              livestock: paid.livestock.map((candidate) =>
+                candidate.id === herdId
+                  ? {
+                      ...candidate,
+                      mastitis: 0,
+                      scc: sccAfter,
+                      treatments: [...(candidate.treatments ?? []), treatment],
+                    }
+                  : candidate,
+              ),
+            },
+            code: 'OK',
+            data: {
+              herdId,
+              costCents,
+              clearedCases: activeCases,
+              sccAfter,
+              treatmentId: treatment.id,
+              withdrawalTicks,
             },
           };
         }

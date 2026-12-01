@@ -74,6 +74,7 @@ declare module './state/types.ts' {
     readonly pestContaminated?: boolean;
     readonly pestExposureYearIndex?: number;
     readonly pestExposureDay?: number;
+    readonly coStoredMateRiskIndexes?: readonly number[];
   }
 }
 
@@ -912,11 +913,29 @@ export function transferGrainLot(
   if (occupied + lot.quantity > capacity) {
     throw new RangeError('destination structure lacks capacity');
   }
-  return inventory.map((candidate) =>
+  const moved = inventory.map((candidate) =>
     candidate.id === lotId
       ? { ...candidate, storageStructureId: toStructureId }
       : candidate,
   );
+  // Membership changed in both bins: drop stale co-storage stamps now so an
+  // isolated wet lot stops uplifting its former mates before the next Night.
+  const affected = new Set(
+    [lot.storageStructureId, toStructureId].filter(
+      (id): id is string => id !== undefined,
+    ),
+  );
+  return moved.map((candidate) => {
+    if (
+      candidate.storageStructureId === undefined ||
+      !affected.has(candidate.storageStructureId) ||
+      candidate.coStoredMateRiskIndexes === undefined
+    ) {
+      return candidate;
+    }
+    const { coStoredMateRiskIndexes: _stale, ...uncoupled } = candidate;
+    return uncoupled;
+  });
 }
 
 /** Returns the quantity that exceeds the selected storage capacity. */

@@ -488,6 +488,41 @@ export const UNSOUND_LOT_GRADES: ReadonlySet<string> = new Set([
   'cull',
 ]);
 
+/**
+ * Persisted floor-egg contamination shares strictly above this refuse the lot.
+ * Purpose: any stamped contamination is unsafe for human consumption, so the
+ * refusal starts at zero; sub-threshold docking is not offered for eggs. Owner:
+ * engine/food-safety. Sync: share is clamped to 0..1 by `eggLotContaminationShare`.
+ */
+export const EGG_LOT_CONTAMINATION_REFUSAL_SHARE = 0;
+
+/**
+ * Persisted floor-egg contamination share 0..1 on one egg lot. Purpose: a
+ * caller grade, hold or price cannot clear contamination stamped at collection;
+ * the only lawful cure is the paid `disposeContaminatedEggs`. Owner:
+ * engine/food-safety. Sync: reads the lot's `storageQuality` seam or the optional
+ * `eggContaminationPct` lot field, clamps to 0..1, and returns 0 for non-egg lots
+ * and absent or non-finite values.
+ */
+export function eggLotContaminationShare(lot: InventoryLotState): number {
+  if (lot.productId !== 'eggs') return 0;
+  const quality = lot.storageQuality;
+  const stamped = quality === undefined ? undefined : (
+    quality as { readonly eggContaminationPct?: unknown }
+  ).eggContaminationPct;
+  const candidates = [
+    (lot as { readonly eggContaminationPct?: unknown }).eggContaminationPct,
+    stamped,
+  ];
+  let share = 0;
+  for (const candidate of candidates) {
+    if (typeof candidate === 'number' && Number.isFinite(candidate)) {
+      share = Math.max(share, Math.min(1, Math.max(0, candidate)));
+    }
+  }
+  return share;
+}
+
 /** Specific, non-destructive rejection for a lot leaving the farm. */
 export type LotConsumptionBlockCode =
   | 'RESIDUE_HOLD_ACTIVE'
@@ -504,14 +539,20 @@ export interface LotConsumptionBlock {
  * Grade/hold/quarantine truth shared by cash sale and every alternate outlet.
  * Purpose: salvage, insurance, collateral, donation, feed diversion and custom
  * slaughter must read the same persisted hold, quarantine and unsound-grade
- * state as the cash path; caller labels cannot clear any of the three. Owner:
- * engine/food-safety. Sync: `lotConsumptionBlock` and `sharedOutletLotBlock`
- * both delegate their first check here, and no downstream gate may weaken it.
+ * state as the cash path, plus persisted floor-egg contamination; caller
+ * labels cannot clear any of them. Owner: engine/food-safety. Sync:
+ * `lotConsumptionBlock` and `sharedOutletLotBlock` both delegate their first
+ * check here, and no downstream gate may weaken it.
  */
 export function lotGradeHoldQuarantineBlock(
   lot: InventoryLotState,
   clock: SimClock,
 ): LotConsumptionBlock | null {
+  if (
+    eggLotContaminationShare(lot) > EGG_LOT_CONTAMINATION_REFUSAL_SHARE
+  ) {
+    return { code: 'UNSOUND_LOT', enablingTool: 'collect_eggs' };
+  }
   if (lotHoldActive(lot, clock.ticks)) {
     return {
       code: 'RESIDUE_HOLD_ACTIVE',
@@ -673,6 +714,83 @@ export function disposeRefusedLot(
       productId: lot.productId,
       payableCents: 0,
       disposalCostCents: LOT_DISPOSAL_COST_CENTS,
+      posted: posted.posted,
+    },
+  };
+}
+
+/**
+ * Paid once-keyed disposal charge for one contaminated egg lot (integer cents).
+ * Purpose: no outlet may mint cash from a refused floor-egg lot; disposal is the
+ * only cure and is never caller-supplied. Owner: engine/food-safety.
+ */
+export const CONTAMINATED_EGG_DISPOSAL_COST_CENTS = 2_500;
+
+/**
+ * Lawful zero-value disposal of one contaminated egg lot at a posted loss.
+ * Purpose: the single costed cure for persisted floor-egg contamination, so a
+ * caller grade, hold or price label can neither clear the stamp nor avoid the
+ * charge. Exported for tool wiring; the tool layer decides who may invoke it.
+ * Owner: engine/food-safety. Sync: keyed by lot id, integer cents, no cash mint,
+ * removes the lot and recomputes cash from the posted journal.
+ */
+export function disposeContaminatedEggs(
+  state: FarmState,
+  lotId: string,
+  clock: SimClock,
+):
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly lotId: string;
+        readonly productId: 'eggs';
+        readonly payableCents: 0;
+        readonly disposalCostCents: number;
+        readonly posted: boolean;
+      };
+    }
+  | { readonly ok: false; readonly code: 'NO_SUCH_LOT' | 'LOT_NOT_CONTAMINATED' } {
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) return { ok: false, code: 'NO_SUCH_LOT' };
+  if (lot.productId !== 'eggs' || eggLotContaminationShare(lot) <= 0) {
+    return { ok: false, code: 'LOT_NOT_CONTAMINATED' };
+  }
+  const costCents = CONTAMINATED_EGG_DISPOSAL_COST_CENTS;
+  const posted = postOnceKeyedLedgerEntry(
+    state.ledger,
+    clock,
+    `Contaminated egg disposal: ${lot.productId} (${lot.id})`,
+    [
+      {
+        accountId: 'losses',
+        direction: 'debit',
+        amountCents: costCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: costCents,
+      },
+    ],
+    `contaminated-egg-disposal:${lot.id}`,
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      ledger: posted.ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(posted.ledger, 'cash'),
+      },
+      inventory: state.inventory.filter((candidate) => candidate.id !== lot.id),
+    },
+    data: {
+      lotId: lot.id,
+      productId: 'eggs',
+      payableCents: 0,
+      disposalCostCents: costCents,
       posted: posted.posted,
     },
   };

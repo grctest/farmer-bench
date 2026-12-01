@@ -40,6 +40,8 @@ Co-stored lots share bin air: a warm wet lot heats its mates, priced by [[src/fa
 
 One paid trailer-bed cleanout costs [[src/farmbench/engine/crop-haul.ts#TRAILER_BED_CLEANOUT_COST_CENTS]] 5,000 cents; [[src/farmbench/engine/crop-haul.ts#recordTrailerBedCleanout]] stamps it once per machine and day so carryover refusal clears only after cash is debited. Storage pests are a bounded structure population: [[src/farmbench/engine/storage-logistics.ts#storagePestNightGrowth]] grows it only in warm, moist, unbaited lots, and [[src/farmbench/engine/storage-logistics.ts#advanceStoragePestsNight]] stamps infested structures and contaminates co-stored lots at Night. [[src/farmbench/engine/storage-logistics.ts#baitStoragePests]] is the paid recovery, and [[src/farmbench/engine/storage-logistics.ts#storagePestBuyerGate]] refuses a contaminated lot at sale or haul with the enabling tool.
 
+Nightly, [[src/farmbench/engine/drying.ts#applyCoStoredRiskIndexesNight]] refreshes `coStoredMateRiskIndexes` on every lot held in a known structure. [[src/farmbench/engine/drying.ts#ownMycotoxinRiskIndexForCoStorage]] derives each lot's own index from the same persisted moisture, bin temperature, wet hours and DON that [[src/farmbench/engine/drying.ts#effectiveGradeForLot]] reads at sale. Mate indexes exclude the lot itself, are clamped and sorted for deterministic hashing, and [[src/farmbench/engine/market-system.ts#createMarketSystem]] runs the stamp each Night after grades age; [[src/farmbench/engine/storage-logistics.ts#transferGrainLot]] clears stale stamps on both affected bins at transfer.
+
 ## Quality grading
 
 Crop-specific quality models grade potatoes, sugar beets, alfalfa, and grain.
