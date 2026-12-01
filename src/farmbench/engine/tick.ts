@@ -7,7 +7,10 @@
  */
 import type { SimClock } from './clock.ts';
 import { advancePhase } from './clock.ts';
-import { assertStateInvariants } from './state/invariants.ts';
+import {
+  assertStateInvariants,
+  assertSummaryInvariants,
+} from './state/invariants.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[design-decisions#Design decisions#Comparability contracts]]
@@ -98,6 +101,9 @@ export function runTick(
   };
   for (const system of systems) {
     current = system.run(current, systemContext);
+  }
+  if (process.env['FARMBENCH_VALIDATE_SUMMARY'] === '1') {
+    assertSummaryInvariants(current);
   }
   if (options.validate ?? true) {
     assertStateInvariants(current);

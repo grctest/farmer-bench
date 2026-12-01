@@ -4,10 +4,13 @@
  * stays small and reviewable. Regenerate both together with the tool-schema
  * migration script; explicit hand-written schemas remain the typed contract.
  */
+import { installedRegisteredToolNames } from '../engine/enabling-tool-integrity.ts';
 import { IGNORED_SALE_PRICE_ARGS } from '../engine/markets.ts';
 import raw from './input-schema-fallbacks.json' with { type: 'json' };
 import { PRODUCT_PRICE_ARGS } from './livestock/registry-livestock-sales.ts';
+import { CONSULTATION_TOOL_ALIASES } from './registry/consultation.ts';
 import { FINISHED_GOOD_PRICE_ARGS } from './registry/markets.ts';
+import type { ToolDefinition } from './registry-types.ts';
 
 // @lat: [[tool-domains#Tool domains#Schema fallbacks]]
 export const ENV_TOOL_NAME_ALIASES: Readonly<Record<string, string>> = {
@@ -1418,4 +1421,79 @@ export function toolArgSchema(key: string): Record<string, unknown> {
   return READ_ONLY_IGNORED_ARG_KEYS.has(key)
     ? { ...fragment, readOnly: true }
     : fragment;
+}
+
+type ToolSchemaStatus = 'hand-written' | 'generated' | 'permissive' | 'unknown';
+
+let schemaRolloutTools: ReadonlyMap<string, ToolDefinition> | undefined;
+
+export function installSchemaRolloutTools(
+  tools: readonly ToolDefinition[],
+): void {
+  schemaRolloutTools = new Map(tools.map((tool) => [tool.name, tool] as const));
+}
+
+function statusForTool(tool: ToolDefinition): ToolSchemaStatus {
+  if (
+    tool.validationInputSchema === undefined &&
+    tool.inputSchema === undefined
+  ) {
+    return 'permissive';
+  }
+  return tool.inputSchemaGenerated === true ? 'generated' : 'hand-written';
+}
+
+export function toolSchemaStatus(toolName: string): ToolSchemaStatus {
+  const alias =
+    CONSULTATION_TOOL_ALIASES[toolName] ?? ENV_TOOL_NAME_ALIASES[toolName];
+  const tool =
+    schemaRolloutTools?.get(toolName) ??
+    (alias === undefined ? undefined : schemaRolloutTools?.get(alias));
+  if (tool !== undefined) return statusForTool(tool);
+  if (installedRegisteredToolNames()?.has(toolName) === true) {
+    return 'hand-written';
+  }
+  return 'unknown';
+}
+
+export function schemaRolloutReport(): {
+  readonly total: number;
+  readonly byStatus: Readonly<
+    Record<'hand-written' | 'generated' | 'permissive' | 'unknown', number>
+  >;
+  readonly permissive: readonly string[];
+  readonly generated: readonly string[];
+} {
+  const entries: readonly (readonly [string, ToolSchemaStatus])[] =
+    schemaRolloutTools !== undefined
+      ? [...schemaRolloutTools].map(
+          ([name, tool]) => [name, statusForTool(tool)] as const,
+        )
+      : [...(installedRegisteredToolNames() ?? [])].map(
+          (name) => [name, 'hand-written'] as const,
+        );
+  const byStatus: Record<ToolSchemaStatus, number> = {
+    'hand-written': 0,
+    generated: 0,
+    permissive: 0,
+    unknown: 0,
+  };
+  const permissive: string[] = [];
+  const generated: string[] = [];
+  for (const [name, status] of entries) {
+    byStatus[status] += 1;
+    if (status === 'permissive') permissive.push(name);
+    if (status === 'generated') generated.push(name);
+  }
+  return {
+    total: entries.length,
+    byStatus,
+    permissive: permissive.sort(),
+    generated: generated.sort(),
+  };
+}
+
+export function schemaRolloutComplete(): boolean {
+  const { total, byStatus } = schemaRolloutReport();
+  return total > 0 && byStatus['hand-written'] === total;
 }

@@ -6,6 +6,13 @@ import {
   listTools,
   providerVisibleTools,
 } from '../tools/registry.ts';
+import {
+  AUTHORITY_ENTRIES,
+  type AuthorityLivenessReport,
+  assertAuthorityMapCoverage,
+  authorityLivenessReport,
+  classifyAuthority,
+} from './authority-map.ts';
 
 /** Structured capability probe exchanged between capabilities callers. */
 export interface CapabilityProbe {
@@ -123,6 +130,32 @@ export function secretExposureScan(
   ];
 }
 
+/** Authority liveness report with a short release-readout summary. */
+export interface AuthorityLivenessSummary extends AuthorityLivenessReport {
+  readonly summary: string;
+}
+
+/** Aggregates the authority liveness report and checks its internal consistency. */
+export function authorityLivenessSummary(): AuthorityLivenessSummary {
+  assertAuthorityMapCoverage();
+  const report = authorityLivenessReport();
+  const mismatches = AUTHORITY_ENTRIES.filter(
+    (entry) => classifyAuthority(entry.symbolPath) !== entry.authority,
+  ).map((entry) => entry.symbolPath);
+  const byClass = report.byClass;
+  const summary = [
+    `${report.total} authority entries`,
+    `${byClass.settlement} settlement`,
+    `${byClass['advisory-with-caller']} advisory-with-caller`,
+    `${byClass['advisory-no-caller']} advisory-no-caller`,
+    `${byClass.unwired} unwired`,
+    mismatches.length === 0
+      ? 'no classification mismatches'
+      : `mismatches: ${mismatches.join(', ')}`,
+  ].join('; ');
+  return { ...report, summary };
+}
+
 /** Structured preflight aggregation exchanged between capabilities callers. */
 export interface PreflightAggregation {
   readonly providerOk: boolean;
@@ -238,6 +271,7 @@ export function capabilityEnforcementReport(input: {
   readonly secrets?: readonly string[];
 }): CapabilityEnforcementReport {
   const matrix = capabilityMatrix();
+  authorityLivenessSummary();
   const forbiddenCapabilities = matrix
     .filter((probe) => !probe.denied)
     .map((probe) => probe.capability);

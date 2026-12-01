@@ -822,7 +822,7 @@ Covers [[tests/unit/engine/events-chains-e.test.ts]] with 2 tests.
 
 ## / chains data, walking and season orchestration
 
-Verifies / chains data, walking and season orchestration: chains.json matches the engine chain definitions; every lifecycle duty has a registered tool path.
+Verifies chains data, walking and season orchestration: chains.json matches the engine chain definitions; every lifecycle duty has a registered tool path.
 
 Covers [[tests/unit/engine/events-chains-e.test.ts]] with 3 tests.
 
@@ -1960,7 +1960,7 @@ Covers [[tests/unit/engine/negotiation-options-marketing.test.ts]] with 1 test.
 
 ## / action-tool execution
 
-Verifies / action-tool execution: negotiation tools open, offer, accept and expose only public data; option tools post premium, exercise cash and balanced ledger entries.
+Verifies action-tool execution: negotiation tools open, offer, accept and expose only public data; option tools post premium, exercise cash and balanced ledger entries.
 
 Covers [[tests/unit/engine/negotiation-options-marketing.test.ts]] with 2 tests.
 
@@ -2610,31 +2610,31 @@ Covers [[tests/unit/engine/task-assignments.test.ts]] with 5 tests.
 
 ## planChore bindings ()
 
-Verifies planChore bindings (): rejects unknown chores, unwritten orders, weak skill and unsupervised night stock work; vague instructions cost 1.5x hours against the same attendance draw.
+Verifies planChore bindings: rejects unknown chores, unwritten orders, weak skill and unsupervised night stock work; vague instructions cost 1.5x hours against the same attendance draw.
 
 Covers [[tests/unit/engine/task-assignments.test.ts]] with 3 tests.
 
 ## reliability and no-shows ()
 
-Verifies reliability and no-shows (): attendance rolls are deterministic on the reliability stream; seams price cheap-but-unreliable hires honestly.
+Verifies reliability and no-shows: attendance rolls are deterministic on the reliability stream; seams price cheap-but-unreliable hires honestly.
 
 Covers [[tests/unit/engine/task-assignments.test.ts]] with 3 tests.
 
 ## contractor cancellation term ()
 
-Verifies contractor cancellation term (): the documented penalty is 25% of the locked cost.
+Verifies contractor cancellation term: the documented penalty is 25% of the locked cost.
 
 Covers [[tests/unit/engine/task-assignments.test.ts]] with 1 test.
 
 ## overhead reserve capacity ()
 
-Verifies overhead reserve capacity (): the reserve is never zero by default and always holds a slot back.
+Verifies overhead reserve capacity: the reserve is never zero by default and always holds a slot back.
 
 Covers [[tests/unit/engine/task-assignments.test.ts]] with 1 test.
 
 ## behind-the-machine verification ()
 
-Verifies behind-the-machine verification (): check kinds map to their operations; a precise setup passes; a vague one is caught.
+Verifies behind-the-machine verification: check kinds map to their operations; a precise setup passes; a vague one is caught.
 
 Covers [[tests/unit/engine/task-assignments.test.ts]] with 3 tests.
 

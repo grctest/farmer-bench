@@ -1,5 +1,6 @@
 /** Defines provider request, response, and capability types shared by agent adapters. */
 import { canonicalHash } from '../core/canonical.ts';
+import type { providerAttribution } from '../runner/failure-classification.ts';
 
 /** Structured provider tool exchanged between types callers. */
 export interface ProviderTool {
@@ -50,6 +51,33 @@ export type ProviderErrorCode =
   | 'TIMEOUT'
   | 'CONTEXT_OVERFLOW'
   | 'UNKNOWN';
+
+export type ProviderAttribution = 'provider' | 'agent' | 'harness';
+
+export const PROVIDER_ATTRIBUTION_LABELS: Readonly<
+  Record<ProviderAttribution, string>
+> = {
+  provider: 'Provider fault',
+  agent: 'Agent fault',
+  harness: 'Harness fault',
+};
+
+export function attributionLabelFor(code: ProviderErrorCode): string {
+  switch (code) {
+    case 'RATE_LIMIT':
+    case 'TIMEOUT':
+    case 'UNKNOWN':
+      return PROVIDER_ATTRIBUTION_LABELS.provider;
+    case 'AUTH':
+    case 'MODEL_NOT_FOUND':
+      return PROVIDER_ATTRIBUTION_LABELS.agent;
+    case 'CONTEXT_OVERFLOW':
+    case 'NOT_CONFIGURED':
+      return PROVIDER_ATTRIBUTION_LABELS.harness;
+  }
+}
+
+export type ProviderAttributionAudit = ReturnType<typeof providerAttribution>;
 
 // @lat: [[error-model#Error model#Provider failures]]
 /** Classified provider failure with a stable machine-readable code. */

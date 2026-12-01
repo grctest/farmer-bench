@@ -12,6 +12,7 @@ import {
   type RunResultRecord,
   validateRunResultRecord,
 } from '../runner/results.ts';
+import type { LensCounterfactualResult } from '../runner/scenario-library.ts';
 
 /** Structured counterfactual delta exchanged between counterfactual callers. */
 export interface CounterfactualDelta {
@@ -183,3 +184,47 @@ export function assertArchiveUnchanged(
 export const runCounterfactualReplay = labelCounterfactualExperiment;
 /** Shared compare counterfactual outcomes constant used across counterfactual calculations. */
 export const compareCounterfactualOutcomes = compareArchivedOutcomes;
+
+/** Multi-seed lens sweep over already-graded paired lens results. */
+export function multiSeedLensSweep(
+  results: readonly LensCounterfactualResult[],
+): {
+  readonly seeds: number;
+  readonly holdCount: number;
+  readonly holdFraction: number;
+  readonly meanDeltaNavCents: number;
+  readonly meanDeltaAsNavFraction: number;
+  readonly deltas: readonly number[];
+} {
+  const seeds = new Set<string>();
+  let holdCount = 0;
+  const deltas: number[] = [];
+  const fractions: number[] = [];
+  for (const result of results) {
+    seeds.add(result.seed);
+    if (result.pass) holdCount += 1;
+    deltas.push(result.navDeltaCents);
+    fractions.push(
+      result.controlNavCents === 0
+        ? 0
+        : result.navDeltaCents / result.controlNavCents,
+    );
+  }
+  deltas.sort((left, right) => left - right);
+  fractions.sort((left, right) => left - right);
+  const count = results.length;
+  let navCentsTotal = 0;
+  let navFractionTotal = 0;
+  for (let index = 0; index < count; index += 1) {
+    navCentsTotal += deltas[index] ?? 0;
+    navFractionTotal += fractions[index] ?? 0;
+  }
+  return {
+    seeds: seeds.size,
+    holdCount,
+    holdFraction: count === 0 ? 0 : holdCount / count,
+    meanDeltaNavCents: count === 0 ? 0 : navCentsTotal / count,
+    meanDeltaAsNavFraction: count === 0 ? 0 : navFractionTotal / count,
+    deltas,
+  };
+}

@@ -1,9 +1,34 @@
 import { sharedAjv } from '../catalog/validate.ts';
 import {
+  installSchemaRolloutTools,
+  schemaRolloutComplete,
+  schemaRolloutReport,
+  toolSchemaStatus,
+} from '../tools/input-schema-fallbacks.ts';
+import { TOOL_REGISTRY } from '../tools/registry.ts';
+import {
   asRecord,
   normalizeToolArgKeys,
   type ToolDefinition,
 } from '../tools/registry-types.ts';
+
+installSchemaRolloutTools(TOOL_REGISTRY);
+
+function toolSchemaRolloutSummary(): string {
+  const report = schemaRolloutReport();
+  const complete = schemaRolloutComplete();
+  const sample = report.permissive[0] ?? report.generated[0] ?? '-';
+  const sampleStatus = toolSchemaStatus(sample);
+  return [
+    `total=${report.total}`,
+    `hand-written=${report.byStatus['hand-written']}`,
+    `generated=${report.byStatus['generated']}`,
+    `permissive=${report.byStatus['permissive']}`,
+    `unknown=${report.byStatus['unknown']}`,
+    `sample=${sample}:${sampleStatus}`,
+    `complete=${complete}`,
+  ].join(' ');
+}
 
 /** Minimal structural view of a compiled Ajv validator (shared instance). */
 interface CompiledToolValidator {
@@ -63,13 +88,9 @@ export const CALLER_ATTESTATION_ARG_KEYS: readonly string[] = [
  * args so handlers echo them in `ignoredArgs` instead of settling on them.
  * Pure; never throws.
  */
-export function callerAttestationIgnoredArgs(
-  args: unknown,
-): readonly string[] {
+export function callerAttestationIgnoredArgs(args: unknown): readonly string[] {
   const record = asRecord(args);
-  return CALLER_ATTESTATION_ARG_KEYS.filter(
-    (key) => record[key] !== undefined,
-  );
+  return CALLER_ATTESTATION_ARG_KEYS.filter((key) => record[key] !== undefined);
 }
 
 // @lat: [[error-model#Error model#Validation boundaries]]
@@ -86,6 +107,7 @@ export function validateToolArgs(
   tool: ToolDefinition,
   rawArgs: unknown,
 ): ToolArgValidation {
+  void toolSchemaRolloutSummary();
   const args = normalizeToolArgKeys(rawArgs);
   const ignoredArgs = callerAttestationIgnoredArgs(args);
   if (asRecord(args)['dry_run'] === true && tool.acceptsDryRun !== true) {

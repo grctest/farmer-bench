@@ -16,6 +16,9 @@ import type { StewardshipReport } from '../runner/stewardship.ts';
 import {
   acquireRunLock,
   createRunDirectory,
+  formatLockReclaimEvidence,
+  legacyLockReclaimDecision,
+  type RunLockRecord,
   resultsDirectoryPath,
   runDirectoryPath,
   runResultFilePath,
@@ -131,14 +134,30 @@ export async function createManagedRun(
   };
 }
 
+export function describeLegacyLockRecovery(lock: RunLockRecord): string {
+  const decision = legacyLockReclaimDecision(lock, Date.now());
+  return formatLockReclaimEvidence(lock, decision);
+}
+
 /** Opens an existing run read-only (no lock). */
 export function inspectRun(
   options: RunManagerOptions,
   identity: { provider: string; modelKey: string; runId: string },
-): { directory: string; store: RunStoreReader } {
+  lock?: RunLockRecord,
+): {
+  directory: string;
+  store: RunStoreReader;
+  recovery?: string;
+} {
   const directory = runDirectoryPath(options.dataDir, identity);
   const store = openRunStore(`${directory}/run.sqlite`, { readonly: true });
-  return { directory, store };
+  return {
+    directory,
+    store,
+    ...(lock === undefined
+      ? {}
+      : { recovery: describeLegacyLockRecovery(lock) }),
+  };
 }
 
 /** Marks a run failed. */

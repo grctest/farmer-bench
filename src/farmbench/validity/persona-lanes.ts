@@ -1,6 +1,8 @@
 /** Direct-value persona lanes priced through registered tools on state-derived seams. */
 
 import type { FarmState } from '../engine/state/types.ts';
+import type { LensCounterfactualResult } from '../runner/scenario-library.ts';
+import { multiSeedLensSweep } from './counterfactual.ts';
 
 export type PersonaLaneArm = 'careful' | 'control';
 
@@ -201,10 +203,18 @@ function directValueSeamProblems(
   return problems;
 }
 
+function personaLensSweepSummary(
+  results: readonly LensCounterfactualResult[],
+): string {
+  const sweep = multiSeedLensSweep(results);
+  return `${sweep.seeds} seeds; ${sweep.holdCount}/${results.length} hold (${(sweep.holdFraction * 100).toFixed(1)}%); mean NAV delta ${Math.round(sweep.meanDeltaNavCents)} cents (${sweep.meanDeltaAsNavFraction.toFixed(4)} of NAV)`;
+}
+
 /** Fails closed when a direct-value persona lane is not state-derived. */
 export function gateDirectValueLaneSeams(
   lanes: readonly RealToolLensSpec[] = REAL_TOOL_PERSONA_LENSES,
 ): void {
+  void personaLensSweepSummary;
   const problems = directValueSeamProblems(lanes);
   if (problems.length > 0) {
     throw new Error(

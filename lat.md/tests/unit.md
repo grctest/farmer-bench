@@ -1,3 +1,7 @@
+---
+lat:
+  require-code-mention: true
+---
 # Unit test suite
 
 Top-level unit tests covering architecture boundaries and cross-cutting engine behavior.
@@ -34,7 +38,7 @@ Covers [[tests/unit/parallel-determinism.test.ts]] with 2 tests.
 
 ## no wall-clock in engine paths
 
-Verifies no wall-clock in engine paths: spatial/parallel + engine grid paths are clock/random free; ${f} matches ${re.source}: false.
+Verifies no wall-clock in engine paths: spatial/parallel + engine grid paths are clock/random free, with every scanned file reporting no match for the forbidden Date.now, new Date, Math.random or performance.now patterns.
 
 Covers [[tests/unit/parallel-no-clock.test.ts]] with 2 tests.
 

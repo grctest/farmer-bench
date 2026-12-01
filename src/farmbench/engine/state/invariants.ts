@@ -49,7 +49,6 @@ import { assertSoilState } from '../soil.ts';
 import { assertSoilTestRecord } from '../soil-test.ts';
 import { assertSuccessionState } from '../succession.ts';
 import { assertAdvancedSystemsState } from './invariants-advanced-systems.ts';
-import { assertStandingReloadRoundTrip } from './invariants-standing-reload.ts';
 import {
   assertCareLedgers,
   assertCommunity,
@@ -102,6 +101,7 @@ import {
   assertPredationState,
 } from './invariants-livestock.ts';
 import { assertSensingMarketingWaterState } from './invariants-sensing-marketing-water.ts';
+import { assertStandingReloadRoundTrip } from './invariants-standing-reload.ts';
 import { assertWasteState } from './invariants-waste.ts';
 import {
   assertManureApplicationRecords,
@@ -200,6 +200,43 @@ export function assertStateInvariants(state: FarmState): void {
   assertSuccessionState(state);
   assertBinEntryState(state);
   assertCoopState(state);
+}
+
+/** Cheap constant-time invariant tier for opt-in validation on every tick. */
+export function assertSummaryInvariants(state: FarmState): void {
+  if (state.schemaVersion !== 1) {
+    throw new TypeError('state schemaVersion must be 1');
+  }
+  if (accountBalanceCents(state.ledger, 'cash') !== state.finance.cashCents) {
+    throw new TypeError('ledger cash must equal the finance cash balance');
+  }
+  if (!Number.isSafeInteger(state.finance.cashCents)) {
+    throw new TypeError('finance.cashCents must be a safe integer');
+  }
+  const counters = [
+    { label: 'clock.yearIndex', value: state.clock.yearIndex },
+    { label: 'clock.ticks', value: state.clock.ticks },
+    { label: 'finance.debtCents', value: state.finance.debtCents },
+    {
+      label: 'finance.operatingLineCents',
+      value: state.finance.operatingLineCents,
+    },
+    {
+      label: 'finance.householdDrawCentsPerMonth',
+      value: state.finance.householdDrawCentsPerMonth,
+    },
+  ];
+  const invalid = counters.filter(
+    ({ value }) => !Number.isSafeInteger(value) || value < 0,
+  );
+  if (invalid.length > 0) {
+    const details = invalid
+      .map(({ label, value }) => `${label}=${value}`)
+      .join(', ');
+    throw new TypeError(
+      `state contains a negative or unsafe quantity: ${details}`,
+    );
+  }
 }
 
 /**

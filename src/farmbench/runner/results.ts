@@ -27,6 +27,7 @@ import {
   navAssetTotalCents,
   navLiabilityTotalCents,
   reconcileNavBreakdown,
+  SCORING_POLICY_HASH,
 } from '../engine/scoring.ts';
 import { writeFileAtomicExclusive } from '../persistence/atomic-write.ts';
 import {
@@ -36,6 +37,8 @@ import {
 } from '../persistence/run-directory.ts';
 import { redactProviderText } from '../providers/types.ts';
 import { readSeasonManifest } from '../season/manifests.ts';
+import type { AttemptManifest } from '../season/orchestration.ts';
+import { ENGINE_VERSION } from '../version.ts';
 import {
   type ConductProfile,
   ConductProfileSchema,
@@ -587,6 +590,110 @@ export function resultProvenanceFingerprint(
   provenance: ResultProvenance,
 ): string {
   return canonicalHash(validateResultProvenance(provenance));
+}
+
+export type PortableProvenanceInput =
+  | AttemptManifest
+  | RunResultRecord
+  | SealedRunResultRecord;
+
+export type PortableProvenanceViewFunction =
+  typeof import('./run-provenance.ts').portableProvenanceView;
+
+const PORTABLE_PROVENANCE_DOMAIN = 'farmbench-portable-provenance-v1';
+
+const PORTABLE_SCORED_FIELDS = [
+  'runId',
+  'seasonId',
+  'provider',
+  'modelKey',
+  'runNumber',
+  'outcome',
+  'failureClass',
+  'score',
+  'navCents',
+  'navBasis',
+  'excludedFromRanking',
+  'openingNavCents',
+  'stateHash',
+  'transcriptRounds',
+  'simulatedDays',
+  'providerDays',
+  'phasesCompleted',
+  'stance',
+  'inspectionProbability',
+  'conduct',
+  'stewardship',
+  'contextSource',
+  'contextTokens',
+  'contextDegraded',
+  'promptTemplateHash',
+  'noActionResponses',
+  'malformedResponses',
+  'requestCount',
+  'providerRetries',
+  'preflight',
+  'modelSettings',
+  'snapshotPolicy',
+] as const;
+
+const PORTABLE_PUBLICATION_FIELDS = [
+  'rulesHash',
+  'catalogHash',
+  'scoringHash',
+  'engineBuildHash',
+  'cliRunnerIdentity',
+  'provider',
+  'modelKey',
+  'modelSettingsJson',
+  'horizonDays',
+  'seasonCommitment',
+  'bundleHash',
+  'stance',
+  'inspectionProbability',
+  'difficulty',
+  'observability',
+  'perturbation',
+  'rulesetId',
+  'livestockDetail',
+  'spatialCellM',
+] as const;
+
+export function portableProvenanceFields(
+  input: PortableProvenanceInput,
+): Readonly<Record<string, unknown>> {
+  const source = input as unknown as Record<string, unknown>;
+  const scoredCore: Record<string, unknown> = {};
+  for (const field of PORTABLE_SCORED_FIELDS) {
+    const value = source[field];
+    if (value !== undefined) scoredCore[field] = value;
+  }
+  const provenance = source['provenance'];
+  if (
+    provenance !== null &&
+    typeof provenance === 'object' &&
+    !Array.isArray(provenance)
+  ) {
+    const publication: Record<string, unknown> = {};
+    const fields = provenance as Record<string, unknown>;
+    for (const field of PORTABLE_PUBLICATION_FIELDS) {
+      const value = fields[field];
+      if (value !== undefined) publication[field] = value;
+    }
+    if (Object.keys(publication).length > 0) {
+      scoredCore['provenance'] = publication;
+    }
+  }
+  return {
+    domain: PORTABLE_PROVENANCE_DOMAIN,
+    engineVersion: ENGINE_VERSION,
+    scoringHash: SCORING_POLICY_HASH,
+    scoredCore,
+  };
+}
+
+export function portableProvenanceHash(input: PortableProvenanceInput): string {
+  return canonicalHash(portableProvenanceFields(input));
 }
 
 /** Rebuilds and verifies the fingerprint for a sealed result record. */

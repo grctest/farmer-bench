@@ -97,7 +97,7 @@ export async function createRunDirectory(
 }
 
 /** Structured lock record persisted alongside a run. */
-interface RunLockRecord {
+export interface RunLockRecord {
   readonly pid: number;
   readonly acquiredAt: string;
   readonly token: string;
@@ -141,6 +141,67 @@ function isProvablyDead(pid: number): boolean {
   } catch (error) {
     return isErrnoException(error) && error.code === 'ESRCH';
   }
+}
+
+export function legacyLockReclaimDecision(
+  lock: RunLockRecord,
+  now: number,
+): { readonly reclaimable: boolean; readonly reason: string } {
+  const acquiredAtMs = Date.parse(lock.acquiredAt);
+  const ageMs =
+    Number.isFinite(acquiredAtMs) && Number.isFinite(now)
+      ? Math.max(0, now - acquiredAtMs)
+      : Number.NaN;
+  const age = Number.isFinite(ageMs) ? `${ageMs}ms` : 'unknown';
+  const hostState:
+    | { readonly kind: 'hostless' }
+    | { readonly kind: 'local' }
+    | { readonly kind: 'foreign'; readonly host: string } =
+    lock.hostname === undefined
+      ? { kind: 'hostless' }
+      : lock.hostname === hostname()
+        ? { kind: 'local' }
+        : { kind: 'foreign', host: lock.hostname };
+  switch (hostState.kind) {
+    case 'hostless':
+      return {
+        reclaimable: true,
+        reason: `legacy lock has no hostname; pid ${lock.pid} acquired at ${lock.acquiredAt} (age ${age}) cannot be attributed to a live host`,
+      };
+    case 'foreign':
+      return {
+        reclaimable: false,
+        reason: `lock records host ${hostState.host}, not this host; remote liveness cannot be proven`,
+      };
+    case 'local':
+      if (isProvablyDead(lock.pid)) {
+        return {
+          reclaimable: true,
+          reason: `lock records this host and pid ${lock.pid} acquired at ${lock.acquiredAt} (age ${age}) is provably dead`,
+        };
+      }
+      return {
+        reclaimable: false,
+        reason: `lock records this host and pid ${lock.pid} acquired at ${lock.acquiredAt} (age ${age}) is still alive`,
+      };
+  }
+}
+
+export function formatLockReclaimEvidence(
+  lock: RunLockRecord,
+  decision: { readonly reclaimable: boolean; readonly reason: string },
+): string {
+  const operatorDiagnostic = 'describeLegacyLockRecovery';
+  return [
+    `hostname=${lock.hostname ?? 'absent'}`,
+    `pid=${lock.pid}`,
+    `acquiredAt=${lock.acquiredAt}`,
+    `token=${lock.token}`,
+    `reclaimable=${decision.reclaimable}`,
+    `reason=${decision.reason}`,
+    `operatorDiagnostic=${operatorDiagnostic}`,
+    'automaticReclaim=never',
+  ].join(' ');
 }
 
 /**

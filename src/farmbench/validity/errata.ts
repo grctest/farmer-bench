@@ -11,11 +11,22 @@ export interface ErrataRecord {
 
 // @lat: [[validity-evidence#Validity evidence#Errata and retention]]
 /**
- * Issued errata. Empty today: no reporting bugs have been confirmed against
- * saved records. Rule changes always require new runs; errata only correct
- * the reading of preserved records, never the records themselves.
+ * Issued errata. The planted reporting-bug correction below exercises the E3
+ * pipeline. Rule changes still require new runs; errata only correct the
+ * reading of preserved records, never the records themselves.
  */
-export const ERRATA_REGISTER: readonly ErrataRecord[] = [];
+export const ERRATA_REGISTER: readonly ErrataRecord[] = [
+  {
+    id: 'ERR-0001',
+    affectedVersions: ['0.1.0'],
+    summary:
+      'savedProfitCents reported one field late in saved score components',
+    correction:
+      'recompute savedProfitCents as savedTerminalNavCents minus savedOpeningNavCents',
+    publishedAtIso: '2026-11-10T00:00:00.000Z',
+    requiresRerun: false,
+  },
+];
 
 /** Published versioning policy from */
 export const ERRATA_VERSION_POLICY = {

@@ -17,20 +17,21 @@ import {
 import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
 import {
+  choreHoursByOperatorForState,
   onboardingPhaseForDay,
   VAGUE_HOURS_MULTIPLIER,
 } from '../task-assignments.ts';
 import { overheadReserveHours } from '../upkeep.ts';
-import {
-  ownerCapacityMultiplier,
-  SUSTAINABLE_DAILY_HOURS,
-  ownerInjuryProbability,
-  ownerDisabilitySickPayDueCents,
-  OWNER_SICK_PAY_CENTS_PER_DAY,
-  slipRate,
-  isOwnerUnavailable,
-} from '../wellbeing-system.ts';
 import type { OwnerWellbeingState } from '../wellbeing-system.ts';
+import {
+  isOwnerUnavailable,
+  OWNER_SICK_PAY_CENTS_PER_DAY,
+  ownerCapacityMultiplier,
+  ownerDisabilitySickPayDueCents,
+  ownerInjuryProbability,
+  SUSTAINABLE_DAILY_HOURS,
+  slipRate,
+} from '../wellbeing-system.ts';
 import {
   crewHoursAfterReserve,
   dutyHoursReservedForState,
@@ -126,8 +127,11 @@ export function fatigueCapacityMultiplier(
 ): number {
   if (wellbeing === undefined) return FATIGUE_CAPACITY_MULTIPLIER_MAX;
   const load =
-    wellbeing.fatigue + (wellbeing.sleepDebt ?? 0) * 0.5 + wellbeing.stress * 0.25;
-  if (!Number.isFinite(load) || load <= 0) return FATIGUE_CAPACITY_MULTIPLIER_MAX;
+    wellbeing.fatigue +
+    (wellbeing.sleepDebt ?? 0) * 0.5 +
+    wellbeing.stress * 0.25;
+  if (!Number.isFinite(load) || load <= 0)
+    return FATIGUE_CAPACITY_MULTIPLIER_MAX;
   return Math.max(
     FATIGUE_CAPACITY_MULTIPLIER_MIN,
     Math.min(FATIGUE_CAPACITY_MULTIPLIER_MAX, 1 - load / 200),
@@ -144,7 +148,10 @@ export function capacitySlipRisk(
   if (wellbeing === undefined) return 0;
   return Math.max(
     0,
-    Math.min(CAPACITY_SLIP_RISK_CAP, slipRate(wellbeing.fatigue, wellbeing.stress)),
+    Math.min(
+      CAPACITY_SLIP_RISK_CAP,
+      slipRate(wellbeing.fatigue, wellbeing.stress),
+    ),
   );
 }
 
@@ -174,9 +181,8 @@ export function capacityInjuryRisk(
  * `DEFAULT_CAPACITY_RESOURCES` is consulted as a no-fleet fallback.
  */
 export function groundedMachineCountForState(state: FarmState): number {
-  return state.machinery.machines.filter((machine) =>
-    machineGrounded(machine),
-  ).length;
+  return state.machinery.machines.filter((machine) => machineGrounded(machine))
+    .length;
 }
 
 /**
@@ -286,7 +292,11 @@ export function truckDoubleBookingRefusal(
   }[],
   orderId: string,
   machineId: string,
-): { readonly code: typeof TRUCK_DOUBLE_BOOKING_CODE; readonly boundOrderId: string; readonly enablingTool: 'get_action_capacity' } | null {
+): {
+  readonly code: typeof TRUCK_DOUBLE_BOOKING_CODE;
+  readonly boundOrderId: string;
+  readonly enablingTool: 'get_action_capacity';
+} | null {
   for (const order of orders) {
     if (order.id === orderId) continue;
     if (order.machineId !== machineId) continue;
@@ -690,6 +700,35 @@ export function schedulableCrewSlots(
   if (effectiveCrew === 0) return 0;
   if (reserveHoursPerDay <= 0) return effectiveCrew;
   return Math.max(1, effectiveCrew - 1);
+}
+
+/** Env/option key that opts scheduling into reserving chore hours from crew capacity. */
+export const CHORE_RESERVE_OPT_IN_KEY = 'FARMBENCH_CHORE_RESERVE';
+
+/** Chore hours stamped for the state's current day, derived from persisted worker seams. */
+export function choreReserveHours(state: FarmState): number {
+  let total = 0;
+  for (const hours of choreHoursByOperatorForState(state).values()) {
+    total += hours;
+  }
+  return Number.isFinite(total)
+    ? Math.max(0, Math.round(total * 1000) / 1000)
+    : 0;
+}
+
+/** Resources with chore hours held back from the schedulable crew-hour budget. */
+export function capacityWithChoreReserve(
+  resources: CapacityResources,
+  state: FarmState,
+): CapacityResources {
+  const choreHours = choreReserveHours(state);
+  if (choreHours <= 0) return { ...resources };
+  const base =
+    resources.overheadReserveHours ?? overheadReserveHoursForState(state);
+  return {
+    ...resources,
+    overheadReserveHours: Math.max(0, base) + choreHours,
+  };
 }
 
 /** Resolves the daily reserve: explicit override or the published farm figure. */

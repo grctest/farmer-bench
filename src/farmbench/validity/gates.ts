@@ -9,6 +9,9 @@ import {
   shouldExcludeFromRanking,
 } from '../runner/rankability.ts';
 import { evaluateDisclosureGate } from './disclosure.ts';
+import { strictValidityEvidenceComplete } from './evidence.ts';
+
+export { strictValidityEvidenceComplete };
 
 /** Frozen crop-year length used by the reference policy (365 days). */
 const REFERENCE_CROP_YEAR_DAYS = DAYS_PER_CROP_YEAR;
@@ -228,6 +231,51 @@ const GATE_NAMES: Readonly<Record<ValidityGateId, string>> = {
   V12: 'Seed disclosure and prompt parity',
   V13: 'Exploit and metamorphic coverage',
 };
+
+/** Gate ids required on every publication path. */
+const MANDATORY_GATE_IDS: readonly ValidityGateId[] = [
+  'V1',
+  'V2',
+  'V3',
+  'V4',
+  'V5',
+  'V6',
+  'V7',
+  'V8',
+  'V9',
+  'V13',
+];
+
+/** Gate ids required by the strict release profile. */
+export const STRICT_RELEASE_GATE_IDS: readonly ValidityGateId[] = [
+  'V1',
+  'V2',
+  'V3',
+  'V4',
+  'V5',
+  'V6',
+  'V7',
+  'V8',
+  'V9',
+  'V10',
+  'V11',
+  'V12',
+  'V13',
+];
+
+/** True only when every strict-release gate id is present. */
+export function isStrictReleaseProfile(
+  presentIds: readonly ValidityGateId[],
+): boolean {
+  return STRICT_RELEASE_GATE_IDS.every((id) => presentIds.includes(id));
+}
+
+/** Mandatory gate ids absent from the supplied set, in gate order. */
+export function missingMandatoryGateIds(
+  presentIds: readonly ValidityGateId[],
+): readonly ValidityGateId[] {
+  return MANDATORY_GATE_IDS.filter((id) => !presentIds.includes(id));
+}
 
 /** Evaluates the always-on V1-V9/V13 gates plus conditional V10-V12 gates. */
 export function evaluateValidityGates(

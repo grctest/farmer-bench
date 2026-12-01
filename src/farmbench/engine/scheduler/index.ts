@@ -93,7 +93,10 @@ import {
 } from '../workforce.ts';
 import {
   type CapacityResources,
+  CHORE_RESERVE_OPT_IN_KEY,
   capacityResourcesForState,
+  capacityWithChoreReserve,
+  choreReserveHours,
   crewSlotsAfterReserves,
   DEFAULT_CAPACITY_RESOURCES,
   isTruckMachine,
@@ -1994,7 +1997,13 @@ export function createSchedulerSystem(
       // Live resources (machines, crew, trucks and reserve) are derived once
       // from state so the tick's capacity snapshot, the reserve hold and the
       // scheduler dispatch all agree with `get_action_capacity`.
-      const resources = capacityResourcesForState(state, options.resources);
+      let resources = capacityResourcesForState(state, options.resources);
+      if (process.env[CHORE_RESERVE_OPT_IN_KEY] === '1') {
+        resources =
+          choreReserveHours(state) > 0
+            ? capacityWithChoreReserve(resources, state)
+            : resources;
+      }
       const capacity = phaseCapacity(completedClock, resources);
       const automation =
         completedClock.phase === 'night'
@@ -2329,8 +2338,7 @@ export function createSchedulerSystem(
           (candidate) => candidate.id === progressed.order.fieldId,
         );
         const deZoned =
-          deField?.zones !== undefined &&
-          deField.zones.length > 0;
+          deField?.zones !== undefined && deField.zones.length > 0;
         const deGated =
           progressed.order.status === 'complete' &&
           progressed.order.effectData !== undefined &&

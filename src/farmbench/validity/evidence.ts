@@ -21,10 +21,14 @@ import {
   type ExploitSuiteEvidence,
   type FairnessModelEvidence,
   type GoldenCoverageEvidence,
+  isStrictReleaseProfile,
+  missingMandatoryGateIds,
   type OutcomeHandlingEvidence,
   type ReferencePolicyEvidence,
   type SecurityGateEvidence,
+  STRICT_RELEASE_GATE_IDS,
   type ValidityEvidence,
+  type ValidityGateId,
   type ValidityVerifiers,
   validityReleaseReport,
 } from './gates.ts';
@@ -192,13 +196,43 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
   };
 }
 
+/** Maps supplied evidence sections onto their gate ids in deterministic order. */
+function presentGateIds(evidence: ValidityEvidence): readonly ValidityGateId[] {
+  const present: Record<ValidityGateId, boolean> = {
+    V1: evidence.v1 !== undefined,
+    V2: evidence.v2 !== undefined,
+    V3: evidence.v3 !== undefined,
+    V4: evidence.v4 !== undefined,
+    V5: evidence.v5 !== undefined,
+    V6: evidence.v6 !== undefined,
+    V7: evidence.v7 !== undefined,
+    V8: evidence.v8 !== undefined,
+    V9: evidence.v9 !== undefined,
+    V10: evidence.v10 !== undefined,
+    V11: evidence.nightly !== undefined,
+    V12: evidence.disclosure !== undefined,
+    V13: evidence.v13 !== undefined,
+  };
+  return STRICT_RELEASE_GATE_IDS.filter((id) => present[id]);
+}
+
 /** True only when every supplied section is present and passes. */
 export function validityEvidenceComplete(
   evidence: ValidityEvidence,
-  verifiers: ValidityVerifiers = {},
+  options: ValidityVerifiers & { readonly requireAllGates?: boolean } = {},
 ): boolean {
+  const { requireAllGates = true, ...verifiers } = options;
   const report = validityReleaseReport(evidence, verifiers);
-  return report.publishable && report.results.length >= 9;
+  if (!report.publishable) return false;
+  if (!requireAllGates) return report.results.length >= 9;
+  return missingMandatoryGateIds(presentGateIds(evidence)).length === 0;
+}
+
+/** True only when all thirteen strict-release evidence sections are present. */
+export function strictValidityEvidenceComplete(
+  evidence: ValidityEvidence,
+): boolean {
+  return isStrictReleaseProfile(presentGateIds(evidence));
 }
 
 /** Summarizes missing gate sections for a CI artifact. */

@@ -50,43 +50,43 @@ Covers [[tests/unit/tools/season-manifest-tool.test.ts]] with 1 test.
 
 ## one-off task dispatch ()
 
-Verifies one-off task dispatch (): vague instructions cost 1.5x precise ones for the same chore; unwritten orders fail; unsupervised night stock work fails closed.
+Verifies one-off task dispatch: vague instructions cost 1.5x precise ones for the same chore; unwritten orders fail; unsupervised night stock work fails closed.
 
 Covers [[tests/unit/tools/delegation-supervision.test.ts]] with 16 tests.
 
 ## pay, retention and reliability levers ()
 
-Verifies pay, retention and reliability levers (): pay_bonus lifts morale and wages, records the seam and posts cash; pay_bonus requires a lever and funded cash.
+Verifies pay, retention and reliability levers: pay_bonus lifts morale and wages, records the seam and posts cash; pay_bonus requires a lever and funded cash.
 
 Covers [[tests/unit/tools/delegation-supervision.test.ts]] with 3 tests.
 
 ## overhead reserve scheduling discipline ()
 
-Verifies overhead reserve scheduling discipline (): booking at 100% of nominal queues under the default reserve; an explicit zero reserve runs the hero schedule on purpose.
+Verifies overhead reserve scheduling discipline: booking at 100% of nominal queues under the default reserve; an explicit zero reserve runs the hero schedule on purpose.
 
 Covers [[tests/unit/tools/delegation-supervision.test.ts]] with 2 tests.
 
 ## CDL and roadside discipline ()
 
-Verifies CDL and roadside discipline (): non-CDL hauling past the exemption distance is blocked at dispatch; a CDL driver clears the roadside gate.
+Verifies CDL and roadside discipline: non-CDL hauling past the exemption distance is blocked at dispatch; a CDL driver clears the roadside gate.
 
 Covers [[tests/unit/tools/delegation-supervision.test.ts]] with 2 tests.
 
 ## contractor spec and cancellation discipline ()
 
-Verifies contractor spec and cancellation discipline (): spec bookings lock terms; cancelling collects the 25% penalty; off-term cancellation rates and under-quoted panic rates fail.
+Verifies contractor spec and cancellation discipline: spec bookings lock terms; cancelling collects the 25% penalty; off-term cancellation rates and under-quoted panic rates fail.
 
 Covers [[tests/unit/tools/delegation-supervision.test.ts]] with 2 tests.
 
 ## behind-the-machine verification ()
 
-Verifies behind-the-machine verification (): a precise spray setup passes coverage; a vague one is caught.
+Verifies behind-the-machine verification: a precise spray setup passes coverage; a vague one is caught.
 
 Covers [[tests/unit/tools/delegation-supervision.test.ts]] with 1 test.
 
 ## instruction audit linkage ()
 
-Verifies instruction audit linkage (): vague work-order wording is flagged; precise wording is not; husbandry tasks record their instruction wording.
+Verifies instruction audit linkage: vague work-order wording is flagged; precise wording is not; husbandry tasks record their instruction wording.
 
 Covers [[tests/unit/tools/delegation-supervision.test.ts]] with 2 tests.
 
@@ -164,61 +164,61 @@ Covers [[tests/unit/tools/leakage.test.ts]] with 4 tests.
 
 ## configure_machine as a standalone planning tool ()
 
-Verifies configure_machine as a standalone planning tool (): an oversized implement behind a small power unit is incompatible; a matched implement binds with field-edge time for planning.
+Verifies configure_machine as a standalone planning tool: an oversized implement behind a small power unit is incompatible; a matched implement binds with field-edge time for planning.
 
 Covers [[tests/unit/tools/machinery-labour-configuration.test.ts]] with 5 tests.
 
 ## lead times gate acquisition, used kit is immediate ()
 
-Verifies lead times gate acquisition, used kit is immediate (): a class-7 combine ordered in January is not delivered for two weeks; a used planter arrives yard-immediate with a worn condition.
+Verifies lead times gate acquisition, used kit is immediate: a class-7 combine ordered in January is not delivered for two weeks; a used planter arrives yard-immediate with a worn condition.
 
 Covers [[tests/unit/tools/machinery-labour-configuration.test.ts]] with 2 tests.
 
 ## repair as scheduled downtime with express and parts ()
 
-Verifies repair as scheduled downtime with express and parts (): a repair parks the machine until its ready tick; express costs more.
+Verifies repair as scheduled downtime with express and parts: a repair parks the machine until its ready tick; express costs more.
 
 Covers [[tests/unit/tools/machinery-labour-configuration.test.ts]] with 1 test.
 
 ## calibration debits bite through dispatcher work ()
 
-Verifies calibration debits bite through dispatcher work (): a stamped sprayer passes verification; a lapsed debit is caught; a lapsed planter debit is caught behind planting.
+Verifies calibration debits bite through dispatcher work: a stamped sprayer passes verification; a lapsed debit is caught; a lapsed planter debit is caught behind planting.
 
 Covers [[tests/unit/tools/machinery-labour-configuration.test.ts]] with 2 tests.
 
 ## fuel logistics through the dispatcher ()
 
-Verifies fuel logistics through the dispatcher (): yard capacity binds, per-machine tanks fill to space, winter grade stamps; a machine that runs dry stalls its order instead of burning cash.
+Verifies fuel logistics through the dispatcher: yard capacity binds, per-machine tanks fill to space, winter grade stamps; a machine that runs dry stalls its order instead of burning cash.
 
 Covers [[tests/unit/tools/machinery-labour-configuration.test.ts]] with 2 tests.
 
 ## one-off chores across the full set ()
 
-Verifies one-off chores across the full set (): feeding assists join scouting, water, records, night and lambing coverage; an unknown chore kind is rejected.
+Verifies one-off chores across the full set: feeding assists join scouting, water, records, night and lambing coverage; an unknown chore kind is rejected.
 
 Covers [[tests/unit/tools/machinery-labour-configuration.test.ts]] with 2 tests.
 
 ## pay and reliability levers ()
 
-Verifies pay and reliability levers (): a bonus lifts morale and posts cash; a forced no-show binds no hours; a late arrival prices the lost time while keeping the binding.
+Verifies pay and reliability levers: a bonus lifts morale and posts cash; a forced no-show binds no hours; a late arrival prices the lost time while keeping the binding.
 
 Covers [[tests/unit/tools/machinery-labour-configuration.test.ts]] with 2 tests.
 
 ## tick-level reserve: activation holds the line ()
 
-Verifies tick-level reserve: activation holds the line (): the auto-dispatch path never binds beyond physically free slots.
+Verifies tick-level reserve: activation holds the line: the auto-dispatch path never binds beyond physically free slots.
 
 Covers [[tests/unit/tools/machinery-labour-configuration.test.ts]] with 1 test.
 
 ## behind-the-machine verification per check kind ()
 
-Verifies behind-the-machine verification per check kind (): a loss check reads combine settings off the harvest record.
+Verifies behind-the-machine verification per check kind: a loss check reads combine settings off the harvest record.
 
 Covers [[tests/unit/tools/machinery-labour-configuration.test.ts]] with 1 test.
 
 ## CDL, contractor spec and auction settlement ()
 
-Verifies CDL, contractor spec and auction settlement (): long hauls need a CDL; the exemption covers the home elevator; contractor spec terms lock a window and price panic at 25%.
+Verifies CDL, contractor spec and auction settlement: long hauls need a CDL; the exemption covers the home elevator; contractor spec terms lock a window and price panic at 25%.
 
 Covers [[tests/unit/tools/machinery-labour-configuration.test.ts]] with 3 tests.
 

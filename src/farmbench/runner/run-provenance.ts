@@ -10,7 +10,10 @@ import type {
   RulesetId,
   RunConfigState,
 } from '../engine/state/types.ts';
+import type { AttemptManifest } from '../season/orchestration.ts';
 import type { ObservabilityLevel } from './observability.ts';
+import type { RunResultRecord } from './results.ts';
+import { portableProvenanceFields, portableProvenanceHash } from './results.ts';
 
 /** Default difficulty preserves the canonical standard run. */
 export const DEFAULT_DIFFICULTY: DifficultyTier = 'standard';
@@ -36,6 +39,20 @@ export interface RunProvenanceOptions {
   readonly difficulty?: DifficultyTier;
   readonly observabilityLevel?: ObservabilityLevel;
   readonly perturbationProfile?: PerturbationProfileId;
+}
+
+export interface PortableProvenanceView {
+  readonly portableSeal: string;
+  readonly scoredFields: Readonly<Record<string, unknown>>;
+}
+
+export function portableProvenanceView(
+  input: AttemptManifest | RunResultRecord,
+): PortableProvenanceView {
+  return {
+    portableSeal: portableProvenanceHash(input),
+    scoredFields: portableProvenanceFields(input),
+  };
 }
 
 /** Unique profile ids. */

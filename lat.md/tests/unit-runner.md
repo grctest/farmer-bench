@@ -190,13 +190,13 @@ Covers [[tests/unit/runner/invoke-guards.test.ts]] with 1 test.
 
 ## livestock tool depth (/02/03/05, )
 
-Verifies livestock tool depth (/02/03/05, ): auction sells live animals through the auction path; processor delivery schedules a slot and removes head.
+Verifies livestock tool depth: auction sells live animals through the auction path; processor delivery schedules a slot and removes head.
 
 Covers [[tests/unit/runner/livestock-flows-e.test.ts]] with 6 tests.
 
 ## get_genetics tool ()
 
-Verifies get_genetics tool (): returns herd structure and optional mating recommendations.
+Verifies get_genetics tool: returns herd structure and optional mating recommendations.
 
 Covers [[tests/unit/runner/livestock-flows-e.test.ts]] with 1 test.
 
@@ -334,7 +334,7 @@ Covers [[tests/unit/runner/observation-yesterday-outcomes.test.ts]] with 2 tests
 
 ## runPhaseLoop advances exactly one day per iteration
 
-Verifies runPhaseLoop advances exactly one day per iteration: null driver, 3 days, ${executionPath} path: ticks === days * 4; closing a reflection-quiet morning does not advance.
+Verifies runPhaseLoop advances exactly one day per iteration: null driver, 3 days on both the dispatcher and direct paths (ticks === days * 4); closing a reflection-quiet morning does not advance.
 
 Covers [[tests/unit/runner/phase-ownership.test.ts]] with 2 tests.
 
