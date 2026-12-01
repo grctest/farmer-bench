@@ -9,6 +9,7 @@ import { AUTOMATION_POWER_KW } from './automation-profiles.ts';
 import type { SimClock } from './clock.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { powerAvailabilityBucketEnabled } from './run-config.ts';
 import type { FarmState } from './state/types.ts';
 
 /**
@@ -26,6 +27,8 @@ export interface PowerState {
   readonly generatorFuelL: number;
   readonly autoTransfer: boolean;
   readonly outageDaysRemaining: number;
+  /** Opt-in, engine-derived NAV continuity factor in 0..1; absent is neutral. */
+  readonly availabilityFactor?: number;
   /** Causal event id for a storm/derecho outage; `unspecified` for the baseline roll. */
   readonly cause?: string;
   /** State-metered kWh waiting to be settled as a grid export. */
@@ -158,6 +161,55 @@ export function installedAutomationLoadKw(state: FarmState): number {
     );
 }
 
+/** Neutral factor: the consumer reads a missing bucket as full availability. */
+export const POWER_AVAILABILITY_NEUTRAL = 1;
+
+/** Precision of the derived bucket (three decimals, no new RNG). */
+const POWER_AVAILABILITY_PRECISION = 1000;
+
+/**
+ * Derives the NAV availability bucket from real power state: a live grid (or
+ * no power seam) is fully available; an outage is the generator's coverage of
+ * the installed load times the share of the reported outage its fuel covers.
+ */
+export function derivePowerAvailabilityFactor(state: FarmState): number {
+  const power = state.extendedSystems?.power;
+  if (power === undefined || power.gridUp) return POWER_AVAILABILITY_NEUTRAL;
+  if (!generatorUsable(state)) return 0;
+  const effectiveKw = power.generatorKw * generatorInfrastructureFactor(state);
+  const loadKw = installedAutomationLoadKw(state);
+  const coverage = loadKw <= 0 ? 1 : Math.min(1, effectiveKw / loadKw);
+  if (coverage <= 0) return 0;
+  const burn = generatorNightFuelLitres(
+    power.generatorKw,
+    power.generatorFuelL,
+  );
+  const nightsCovered = burn > 0 ? power.generatorFuelL / burn : 0;
+  const nightsNeeded = Math.max(1, power.outageDaysRemaining);
+  const endurance = Math.min(1, nightsCovered / nightsNeeded);
+  const factor = Math.max(0, Math.min(1, coverage * endurance));
+  return (
+    Math.round(factor * POWER_AVAILABILITY_PRECISION) /
+    POWER_AVAILABILITY_PRECISION
+  );
+}
+
+/** Adds the derived bucket only on the opt-in path; other fields are untouched. */
+export function applyPowerAvailabilityBucket(state: FarmState): FarmState {
+  if (!powerAvailabilityBucketEnabled(state.runConfig)) return state;
+  const power = state.extendedSystems?.power;
+  if (power === undefined) return state;
+  const availabilityFactor = derivePowerAvailabilityFactor(state);
+  if (power.availabilityFactor === availabilityFactor) return state;
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      power: { ...power, availabilityFactor },
+    },
+  };
+}
+
 // @lat: [[land-water#Farm utilities]]
 /** True when power reaches automated equipment at the installed load. */
 export function powerAvailable(state: FarmState): boolean {
@@ -234,7 +286,7 @@ export function reportGridOutage(
     : days;
   return {
     ok: true,
-    state: {
+    state: applyPowerAvailabilityBucket({
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
@@ -248,7 +300,7 @@ export function reportGridOutage(
           cause: causeToStore,
         },
       },
-    },
+    }),
     data: { cause: causeToStore, outageDaysRemaining },
   };
 }
@@ -293,7 +345,7 @@ export function advancePowerNight(state: FarmState): FarmState {
     power === undefined ||
     (power.gridUp && power.outageDaysRemaining === 0)
   ) {
-    return state;
+    return applyPowerAvailabilityBucket(state);
   }
   const remaining = Math.max(0, power.outageDaysRemaining - 1);
   const carrying = !power.gridUp && generatorUsable(state);
@@ -350,7 +402,7 @@ export function advancePowerNight(state: FarmState): FarmState {
         },
       ]
     : state.notices;
-  return {
+  return applyPowerAvailabilityBucket({
     ...state,
     ledger,
     finance: {
@@ -359,7 +411,7 @@ export function advancePowerNight(state: FarmState): FarmState {
     },
     notices,
     extendedSystems: { ...state.extendedSystems, power: next },
-  };
+  });
 }
 
 /** Event ids whose severity can take the grid down. */
@@ -407,7 +459,7 @@ export function installGenerator(
   fuelL: number,
 ): FarmState {
   const prior = state.extendedSystems?.power;
-  return {
+  return applyPowerAvailabilityBucket({
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
@@ -444,7 +496,7 @@ export function installGenerator(
           : { lastExportSequence: prior.lastExportSequence }),
       },
     },
-  };
+  });
 }
 
 /** Adds metered on-farm generation to the state-owned grid-export meter. */
@@ -455,7 +507,7 @@ export function creditPowerExportMeter(
   const power = state.extendedSystems?.power;
   if (!Number.isFinite(kwh) || kwh <= 0) return state;
   const metered = Math.round(kwh);
-  return {
+  return applyPowerAvailabilityBucket({
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
@@ -488,7 +540,7 @@ export function creditPowerExportMeter(
           : { lastExportSequence: power.lastExportSequence }),
       },
     },
-  };
+  });
 }
 
 /** Standalone surplus path: metered kWh bounded by installed generation. */
@@ -627,7 +679,7 @@ export function settlePowerExport(
   const accumulatedExportKwh = (power?.exportedKwh ?? 0) + quote.exportableKwh;
   return {
     ok: true,
-    state: {
+    state: applyPowerAvailabilityBucket({
       ...state,
       ledger,
       finance: {
@@ -654,7 +706,7 @@ export function settlePowerExport(
           exportCreditSequence: creditSequence,
         },
       },
-    },
+    }),
     data: {
       exportKwh: quote.exportableKwh,
       tariffCentsPerKwh: quote.tariffCentsPerKwh,

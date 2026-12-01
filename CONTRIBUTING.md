@@ -56,16 +56,20 @@ Example (enrich, do not delete):
 `lat.md/` is a code-grounded knowledge graph, not a place for analysis or work
 tracking. Each section must describe something implemented: module architecture,
 a design decision embodied in `src/farmbench/`, domain or business logic, an
-invariant, or an enforced test spec. Link outward with
-`[[src/farmbench/...#symbol]]` and back with `// @lat:` comments; `lat check`
-must pass.
+invariant, or an enforced test spec. There are no decorative helpers: a change
+counts only when a gate, report, artifact or settled path consumes it. Link
+outward with
+`[[src/farmbench/...#symbol]]` (also `[[scripts/...]]`, `[[tests/...]]` and
+gate-verified `[[docs/reference/...]]` artifacts) and back with `// @lat:`
+comments. Run `lat check` before proposing a change; it validates links and
+section structure, and `AGENTS.md` treats it as a required post-task check.
 
 Do not put these in `lat.md/`:
 
 - audit, readiness, or remediation journals and dated "current state" snapshots
 - code-quality reviews, known-gap lists, improvement proposals, or "deferred work"
 - prompt catalogs, navigation/meta guides, or prose that points at `plans/`,
-  `docs/`, `README.md`, or `CHANGELOG.md` instead of at source symbols
+  `README.md`, or `CHANGELOG.md` instead of at source symbols
 
 Those belong in `latest_plans/` (audits, analyses and improvement plans, with
 archived history in `latest_plans/archive/`), `plans/` (work items), or

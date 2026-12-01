@@ -29,6 +29,10 @@ export interface RunConfigSelection {
   readonly profileIds?: readonly string[];
   /** Calibrated extreme ids to arm; defaults to every calibrated extreme. */
   readonly enabledExtremePack?: readonly string[];
+  /** Opt in to advancing the reserved per-cell raster layers on grid ticks. */
+  readonly enableReservedRasterKernels?: boolean;
+  /** Opt in to deriving the NAV power availability bucket from power state. */
+  readonly enablePowerAvailabilityBucket?: boolean;
   readonly disasterCampaign?: {
     readonly campaignId: string;
     readonly startDay: number;
@@ -38,6 +42,8 @@ export interface RunConfigSelection {
 declare module './state/advanced-systems-state.ts' {
   interface RunConfigState {
     readonly enabledExtremePack?: readonly string[];
+    readonly enableReservedRasterKernels?: boolean;
+    readonly enablePowerAvailabilityBucket?: boolean;
     readonly weatherSeed?: string;
     readonly activeDisasterCampaign?: {
       readonly campaignId: string;
@@ -172,7 +178,6 @@ export const FALLBACK_OBSERVABILITY: Readonly<
 };
 
 // @lat: [[catalog#Catalogs and run configuration#Run configuration]]
-// @lat: [[catalog#Run configuration]]
 /**
  * Resolves a complete run config from the loaded run-modes catalog.
  * Unknown labels fail closed instead of silently falling back to a default.
@@ -219,6 +224,12 @@ export function resolveRunConfig(
     profileIds,
     enabledExtremePack:
       selection.enabledExtremePack ?? DEFAULT_ENABLED_EXTREME_PACK,
+    ...(selection.enableReservedRasterKernels === true
+      ? { enableReservedRasterKernels: true }
+      : {}),
+    ...(selection.enablePowerAvailabilityBucket === true
+      ? { enablePowerAvailabilityBucket: true }
+      : {}),
     ...(selection.disasterCampaign === undefined
       ? {}
       : { activeDisasterCampaign: selection.disasterCampaign }),
@@ -233,6 +244,18 @@ export function resolveRunConfig(
     missingRecordPct: level?.missing_record_pct ?? noise.missingRecordPct,
     ambiguousAlertPct: level?.ambiguous_alert_pct ?? noise.ambiguousAlertPct,
   };
+}
+
+/** True only for an explicit opt-in; absent flags stay off and byte-identical. */
+export function reservedRasterKernelsEnabled(config?: RunConfigState): boolean {
+  return config?.enableReservedRasterKernels === true;
+}
+
+/** True only for an explicit opt-in; absent flags stay off and byte-identical. */
+export function powerAvailabilityBucketEnabled(
+  config?: RunConfigState,
+): boolean {
+  return config?.enablePowerAvailabilityBucket === true;
 }
 
 /** Event-frequency multiplier for a run, deriving higher tiers from `difficulty`. */

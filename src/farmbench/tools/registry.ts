@@ -578,7 +578,6 @@ function withDeclaredRequiredArgs(
   };
 }
 
-// @lat: [[tools#Tool registry]]
 // @lat: [[tools#Agent tools#Tool registry]]
 /** Shared tool registry constant used across registry calculations. */
 export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {

@@ -207,6 +207,7 @@
     "STARTING_LEASED_ACRES",
     "STORAGE_FACILITY_DOWN_PAYMENT_PCT",
     "STRESS_SCENARIO_PACKS",
+    "STRICT_RELEASE_GATE_IDS",
     "SUSTAINABLE_DAILY_HOURS",
     "ScriptedProvider",
     "SealedRunResultRecordSchema",
@@ -297,6 +298,8 @@
     "assetCovered",
     "assetDebtHaircutPct",
     "attendEvent",
+    "authorityEvidenceValid",
+    "authorityLivenessGate",
     "autoResumeAllowed",
     "autoResumeDecision",
     "autoResumePlan",
@@ -631,6 +634,7 @@
     "isSmallRankedSample",
     "isStale",
     "isStance",
+    "isStrictReleaseProfile",
     "isStrictlyDominated",
     "isSuccessfulEnvelope",
     "isTaskKind",
@@ -702,6 +706,7 @@
     "mergeRunProvenance",
     "missedNoticeRecurrenceDay",
     "missingEvidenceSections",
+    "missingMandatoryGateIds",
     "moneyFromCents",
     "moveGrainLot",
     "mycotoxinRiskIndex",
@@ -803,6 +808,7 @@
     "pondDiseasePressure",
     "pondOxygenPct",
     "pondStructureConditionCents",
+    "portableSealsEvidenceValid",
     "postGuardianDogLiability",
     "postLedgerEntry",
     "postWorkOrderCosts",
@@ -1020,6 +1026,7 @@
     "validityEvidenceComplete",
     "validityReleaseReport",
     "varietySeedCostCentsPerAcre",
+    "verifyPortableSeal",
     "verifyRunArchive",
     "verifyRunArchiveManifest",
     "verifyRunBundle",
@@ -1061,5 +1068,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "720a83b748958f03eb779212dafe6f799016d1e03b334e4c1a5dd7c7271f395c"
+  "fingerprint": "72b2a5fd5db9963177aa14ddcfc13f62fd8d6f74dd03e4420f7e7f590bc1fb81"
 }

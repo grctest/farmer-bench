@@ -9,9 +9,10 @@ import {
   invokeTool,
   type ToolSession,
 } from '../runner/dispatcher.ts';
-import type {
-  FailureClass,
-  ResponseEvidence,
+import {
+  type FailureClass,
+  providerAttribution,
+  type ResponseEvidence,
 } from '../runner/failure-classification.ts';
 import type { ObservabilityLevel } from '../runner/observability.ts';
 import {
@@ -30,6 +31,7 @@ import { withProviderTimeout } from './transport.ts';
 import {
   classifyProviderError,
   type ProviderAdapter,
+  type ProviderErrorAttribution,
   type ProviderTool,
   type ProviderUsage,
   redactProviderText,
@@ -89,6 +91,7 @@ export interface TranscriptEntry {
   readonly errorCode: string | null;
   readonly promptMismatch?: boolean;
   readonly failureClass?: FailureClass;
+  readonly errorAttribution?: ProviderErrorAttribution;
   readonly requestId?: string;
   /** Timeout/cancellation evidence: whether the underlying request aborted. */
   readonly timeoutMs?: number;
@@ -113,6 +116,7 @@ export interface ProviderDayResult {
   readonly totalUsage: ProviderUsage;
   readonly outcome: DayOutcome;
   readonly failureClass: FailureClass | null;
+  readonly errorAttribution?: ProviderErrorAttribution;
   readonly contextSource: string;
   readonly contextTokens: number | null;
   readonly contextDegraded?: boolean;
@@ -382,6 +386,7 @@ export async function runProviderDay(
   let malformedResponses = 0;
   let requestCount = 0;
   let providerRetries = 0;
+  let dayErrorAttribution: ProviderErrorAttribution | undefined;
   const telemetryErrors: string[] = [];
   const observerErrors: string[] = [];
   const sleepAbortable = async (ms: number): Promise<void> => {
@@ -495,6 +500,9 @@ export async function runProviderDay(
       totalUsage: totalUsage(),
       outcome,
       failureClass,
+      ...(outcome === 'provider_failure' && dayErrorAttribution !== undefined
+        ? { errorAttribution: dayErrorAttribution }
+        : {}),
       contextSource: discovered.source,
       contextTokens: discovered.contextTokens,
       ...(discovered.degraded ? { contextDegraded: true } : {}),
@@ -734,6 +742,12 @@ export async function runProviderDay(
             break;
           } catch (error) {
             const classified = classifyProviderError(adapter.name, error);
+            const attribution = providerAttribution(classified);
+            const errorAttribution: ProviderErrorAttribution = {
+              attributableTo: attribution.attributableTo,
+              rationale: attribution.rationale,
+            };
+            dayErrorAttribution = errorAttribution;
             if (options.telemetry !== undefined) {
               try {
                 options.telemetry.store.finishInferenceRequest(
@@ -742,9 +756,11 @@ export async function runProviderDay(
                   telemetryNow().toISOString(),
                   'failed',
                 );
-              } catch (error) {
+              } catch (telemetryError) {
                 telemetryErrors.push(
-                  error instanceof Error ? error.message : String(error),
+                  telemetryError instanceof Error
+                    ? telemetryError.message
+                    : String(telemetryError),
                 );
                 // Best-effort evidence write; preserve the provider failure.
               }
@@ -790,6 +806,7 @@ export async function runProviderDay(
               errorCode: classified.code,
               promptMismatch: false,
               failureClass: failedClass,
+              errorAttribution,
               requestId: attemptRequestId,
               retryAttempt: providerAttempt,
               ...(providerAttempt === 0

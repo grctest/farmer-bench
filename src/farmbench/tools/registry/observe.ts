@@ -1,5 +1,6 @@
 /** Defines agent tools for observing farm state, reports, and operational notices. */
 
+import { evidenceStatusReport } from '../../catalog/evidence-status.ts';
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { uniform } from '../../core/rng.ts';
@@ -327,6 +328,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                 : { includeYesterday: context.includeYesterday }),
               ...(context?.seed === undefined ? {} : { seed: context.seed }),
             }),
+            evidenceStatusSummary: evidenceStatusReport(),
             rumours: BRIEFING_RUMOUR_TAGS.flatMap((tag, index) => {
               const claimLag = Math.floor(
                 uniform(
@@ -861,6 +863,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                 'organic-matter/lab mineralization is reported, not credited: no calibrated OM-to-N rate table is modeled',
               appliedToBand: false,
               evidenceStatus: 'provisional' as const,
+              derivedEvidenceStatus: band.evidenceStatus,
             },
             limitation:
               'This provisional band applies only the latest valid nitrate-N test when field_id is supplied. Recorded manure, organic-matter, and legume credits are not applied; the crop-specific target remains uncalibrated.',

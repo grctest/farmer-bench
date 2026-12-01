@@ -10,9 +10,8 @@ import type {
   RulesetId,
   RunConfigState,
 } from '../engine/state/types.ts';
-import type { AttemptManifest } from '../season/orchestration.ts';
 import type { ObservabilityLevel } from './observability.ts';
-import type { RunResultRecord } from './results.ts';
+import type { PortableProvenanceInput } from './results.ts';
 import { portableProvenanceFields, portableProvenanceHash } from './results.ts';
 
 /** Default difficulty preserves the canonical standard run. */
@@ -47,7 +46,7 @@ export interface PortableProvenanceView {
 }
 
 export function portableProvenanceView(
-  input: AttemptManifest | RunResultRecord,
+  input: PortableProvenanceInput,
 ): PortableProvenanceView {
   return {
     portableSeal: portableProvenanceHash(input),

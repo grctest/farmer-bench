@@ -1,16 +1,25 @@
 /** Fresh publication gate: refuses to emit unless every verifier and gate passes. */
 import { readFileSync } from 'node:fs';
+import type { PortableProvenanceInput } from '../runner/results.ts';
+import { authorityLivenessGate } from './capabilities.ts';
 import {
   buildValidityEvidence,
   normalizeEvidenceInput,
   validityEvidenceComplete,
 } from './evidence.ts';
-import { type ValidityEvidence, validityReleaseReport } from './gates.ts';
+import {
+  authorityEvidenceValid,
+  isStrictReleaseProfile,
+  portableSealsEvidenceValid,
+  type ValidityEvidence,
+  validityReleaseReport,
+} from './gates.ts';
 import {
   createProductionVerifiers,
   type ProductionVerifierInput,
   type ProductionVerifierResults,
   productionVerifiersSatisfied,
+  verifyPortableSeal,
 } from './production-verifiers.ts';
 
 /** Structured publication decision returned by the validity/publish commands. */
@@ -20,6 +29,8 @@ export interface PublicationGateResult {
   readonly report: ReturnType<typeof validityReleaseReport>;
   readonly verifierResults: ProductionVerifierResults;
   readonly evidenceComplete: boolean;
+  readonly authority?: NonNullable<ValidityEvidence['authority']>;
+  readonly portableSeals?: NonNullable<ValidityEvidence['portableSeals']>;
   readonly rankedAttemptCount?: number;
 }
 
@@ -28,6 +39,7 @@ export interface PublicationGateResult {
 export async function evaluatePublicationGate(
   args: readonly string[],
   environment: NodeJS.ProcessEnv = process.env,
+  profile: 'default' | 'strict' = 'default',
 ): Promise<PublicationGateResult> {
   const evidencePath =
     argumentValue(args, '--evidence') ?? positionalPath(args);
@@ -49,7 +61,15 @@ export async function evaluatePublicationGate(
     evidence,
     production.verifiers,
   );
-  const allowed = report.publishable && verifiersSatisfied && evidenceComplete;
+  const strictGatesSatisfied = isStrictReleaseProfile(
+    report.results.filter((result) => result.pass).map((result) => result.id),
+  );
+  const strictProfileFailed = profile === 'strict' && !strictGatesSatisfied;
+  const allowed =
+    report.publishable &&
+    verifiersSatisfied &&
+    evidenceComplete &&
+    !strictProfileFailed;
   const reason = !report.publishable
     ? `gates failed: ${report.results
         .filter((result) => !result.pass)
@@ -59,15 +79,50 @@ export async function evaluatePublicationGate(
       ? 'verifier results were null or mismatched'
       : !evidenceComplete
         ? 'validity evidence is incomplete'
-        : 'all gates and verifiers passed';
+        : strictProfileFailed
+          ? 'strict profile requires all 13 gates present and passing'
+          : 'all gates and verifiers passed';
+  const authority = evidence.authority ?? authorityLivenessGate();
+  const declaredSeal = evidence.portableSeals?.declaredSeal;
+  const portableSeals =
+    declaredSeal === undefined || declaredSeal.length === 0
+      ? evidence.portableSeals
+      : verifyPortableSeal({
+          declaredSeal,
+          provenance: provenanceInputFrom(parsed),
+        });
   return {
     allowed,
     reason,
     report,
     verifierResults: production.results,
     evidenceComplete,
+    ...(authorityEvidenceValid(authority) ? { authority } : {}),
+    ...(portableSeals !== undefined && portableSealsEvidenceValid(portableSeals)
+      ? { portableSeals }
+      : {}),
     ...(rankedAttemptCount === undefined ? {} : { rankedAttemptCount }),
   };
+}
+
+function provenanceInputFrom(value: unknown): PortableProvenanceInput {
+  const root = isRecord(value) ? value : {};
+  const nested = isRecord(root['evidence']) ? root['evidence'] : root;
+  const candidates = [
+    root['portableProvenance'],
+    nested['portableProvenance'],
+    root['portableRecord'],
+    nested['portableRecord'],
+    root['record'],
+    nested['record'],
+    value,
+  ];
+  for (const candidate of candidates) {
+    if (isRecord(candidate)) {
+      return candidate as unknown as PortableProvenanceInput;
+    }
+  }
+  return {} as unknown as PortableProvenanceInput;
 }
 
 /** Normalizes nested evidence and adds V10; a missing board fails closed with zero attempts. */

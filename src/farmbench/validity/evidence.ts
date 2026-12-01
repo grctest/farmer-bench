@@ -8,6 +8,10 @@ import { join } from 'node:path';
 import { verifyRunArchiveManifest } from '../persistence/archive.ts';
 import type { StanceSeparabilityReport } from '../runner/conduct.ts';
 import { exportToolSchemas, providerVisibleTools } from '../tools/registry.ts';
+import {
+  architectureLayerEvidence,
+  describeArchitectureTable,
+} from './architecture-evidence.ts';
 import { capabilityEnforcementReport } from './capabilities.ts';
 import {
   assertExploitBotCoverage,
@@ -16,12 +20,12 @@ import {
 } from './exploits.ts';
 import {
   type ArchiveGateEvidence,
+  architectureEvidenceValid,
   type CalibrationMetricEvidence,
   type CoverageEvidence,
   type ExploitSuiteEvidence,
   type FairnessModelEvidence,
   type GoldenCoverageEvidence,
-  isStrictReleaseProfile,
   missingMandatoryGateIds,
   type OutcomeHandlingEvidence,
   type ReferencePolicyEvidence,
@@ -33,6 +37,9 @@ import {
   validityReleaseReport,
 } from './gates.ts';
 import { metamorphicCoverage } from './metamorphic.ts';
+import { personaLensSweepEvidence } from './persona-lanes.ts';
+
+export { runPersonaLensSweep } from './persona-lanes.ts';
 
 /** Structured validity evidence input exchanged between evidence callers. */
 export interface ValidityEvidenceInput {
@@ -55,6 +62,10 @@ export interface ValidityEvidenceInput {
   readonly rankedAttemptCount?: number;
   readonly nightly?: ValidityEvidence['nightly'];
   readonly disclosure?: ValidityEvidence['disclosure'];
+  readonly authority?: ValidityEvidence['authority'];
+  readonly portableSeals?: ValidityEvidence['portableSeals'];
+  readonly runtimeReprobe?: ValidityEvidence['runtimeReprobe'];
+  readonly architecture?: ValidityEvidence['architecture'];
   readonly committedRulesHash?: string;
   readonly committedScoringHash?: string;
 }
@@ -104,6 +115,21 @@ export function buildValidityEvidence(
       : { v10: { rankedAttemptCount: input.rankedAttemptCount } }),
     ...(input.nightly === undefined ? {} : { nightly: input.nightly }),
     ...(input.disclosure === undefined ? {} : { disclosure: input.disclosure }),
+    ...(input.authority === undefined ? {} : { authority: input.authority }),
+    ...(input.portableSeals === undefined
+      ? {}
+      : { portableSeals: input.portableSeals }),
+    ...(input.runtimeReprobe === undefined
+      ? {}
+      : {
+          runtimeReprobe: {
+            ...input.runtimeReprobe,
+            sweep: personaLensSweepEvidence(input.runtimeReprobe),
+          },
+        }),
+    ...(input.architecture === undefined
+      ? {}
+      : { architecture: input.architecture }),
   };
 }
 
@@ -151,6 +177,10 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
     'rankedAttemptCount',
     'nightly',
     'disclosure',
+    'authority',
+    'portableSeals',
+    'runtimeReprobe',
+    'architecture',
     'committedRulesHash',
     'committedScoringHash',
     'collectDeterministicChecks',
@@ -192,6 +222,18 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
       ? {}
       : { disclosure: sections.disclosure }),
     ...(sections.v12 === undefined ? {} : { disclosure: sections.v12 }),
+    ...(sections.authority === undefined
+      ? {}
+      : { authority: sections.authority }),
+    ...(sections.portableSeals === undefined
+      ? {}
+      : { portableSeals: sections.portableSeals }),
+    ...(sections.runtimeReprobe === undefined
+      ? {}
+      : { runtimeReprobe: sections.runtimeReprobe }),
+    ...(sections.architecture === undefined
+      ? {}
+      : { architecture: sections.architecture }),
     ...flat,
   };
 }
@@ -228,13 +270,6 @@ export function validityEvidenceComplete(
   return missingMandatoryGateIds(presentGateIds(evidence)).length === 0;
 }
 
-/** True only when all thirteen strict-release evidence sections are present. */
-export function strictValidityEvidenceComplete(
-  evidence: ValidityEvidence,
-): boolean {
-  return isStrictReleaseProfile(presentGateIds(evidence));
-}
-
 /** Summarizes missing gate sections for a CI artifact. */
 export function missingEvidenceSections(
   evidence: ValidityEvidence,
@@ -253,6 +288,10 @@ export interface AutomatedValidityEvidenceInput extends ValidityEvidenceInput {
   readonly secrets?: readonly string[];
   /** Public payloads that must not contain a secret. */
   readonly publicPayloads?: readonly unknown[];
+  readonly architectureImports?: readonly {
+    readonly from: string;
+    readonly to: string;
+  }[];
 }
 
 /**
@@ -267,9 +306,26 @@ export function collectAutomatedValidityEvidence(
     collectDeterministicChecks = true,
     secrets,
     publicPayloads,
+    architectureImports,
+    architecture: suppliedArchitecture,
     ...base
   } = input;
-  if (!collectDeterministicChecks) return buildValidityEvidence(base);
+  const describedLayers = new Set(
+    describeArchitectureTable().map((row) => row.split(':', 1)[0] ?? ''),
+  );
+  const architecture =
+    suppliedArchitecture ??
+    (architectureImports === undefined
+      ? undefined
+      : architectureLayerEvidence(
+          architectureImports.filter((edge) => describedLayers.has(edge.from)),
+        ));
+  const architectureSection =
+    architecture !== undefined && architectureEvidenceValid(architecture)
+      ? { architecture }
+      : {};
+  if (!collectDeterministicChecks)
+    return buildValidityEvidence({ ...base, ...architectureSection });
   // Measure the boundary from the live registry instead of asserting it:
   // declared = registered tools, exposed = the provider-facing schema surface.
   // Declared allowlist = provider-visible registry (placeholders are gated).
@@ -277,6 +333,8 @@ export function collectAutomatedValidityEvidence(
   const exposedTools = exportToolSchemas().map((schema) => schema.name);
   return buildValidityEvidence({
     ...base,
+    ...architectureSection,
+    runtimeReprobe: base.runtimeReprobe,
     exploits: base.exploits ?? collectExploitSuiteEvidence(),
     dominance: base.dominance ?? collectDominanceEvidence(),
     coverage: base.coverage ?? collectCoverageEvidence(),

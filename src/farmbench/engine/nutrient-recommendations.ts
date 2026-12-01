@@ -1,5 +1,9 @@
 /** Provides provisional, source-bounded crop nitrogen recommendations. */
 import {
+  type EvidenceStatus,
+  evidenceStatusFor,
+} from '../catalog/evidence-status.ts';
+import {
   type DeferredNutrient,
   deferredNutrientGuidance,
   fallAnhydrousAllowed,
@@ -17,7 +21,7 @@ export interface CornMRTNNitrogenBand {
   readonly mrtnRateLbNPerAcre: number;
   readonly source: 'agronomy nutrient guidance';
   readonly edition: 'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025';
-  readonly evidenceStatus: 'provisional';
+  readonly evidenceStatus: EvidenceStatus;
 }
 
 /** Structured soybean nitrogen guidance exchanged between nutrient recommendations callers. */
@@ -26,7 +30,7 @@ export interface SoybeanNitrogenGuidance {
   readonly recommendation: 'no_routine_n';
   readonly routineNitrogenRateLbNPerAcre: null;
   readonly source: 'agronomy nutrient guidance';
-  readonly evidenceStatus: 'provisional';
+  readonly evidenceStatus: EvidenceStatus;
   readonly limitation: string;
 }
 
@@ -65,7 +69,7 @@ export interface SmallGrainNitrogenRecommendation {
     readonly stage: string;
   }[];
   readonly source: 'catalog nitrogen reference';
-  readonly evidenceStatus: 'provisional';
+  readonly evidenceStatus: EvidenceStatus;
 }
 
 /**
@@ -162,7 +166,11 @@ export function cornMRTNNitrogenBand(
     ...rates,
     source: 'agronomy nutrient guidance',
     edition: CALIBRATED_AGRONOMY_EDITION,
-    evidenceStatus: 'provisional',
+    evidenceStatus: evidenceStatusFor(
+      supportedPreviousCropId === 'corn'
+        ? 'corn-mrtn-band-corn-previous'
+        : 'corn-mrtn-band-soybean-previous',
+    ),
   };
 }
 
@@ -534,7 +542,7 @@ export interface CornNitrogenRecommendation {
   readonly warnings: readonly string[];
   readonly cornOnCornUpliftApplied: boolean;
   readonly source: 'agronomy nutrient guidance';
-  readonly evidenceStatus: 'provisional';
+  readonly evidenceStatus: EvidenceStatus;
 }
 
 /**
@@ -692,6 +700,10 @@ export function cornNitrogenRecommendation(input: {
     warnings,
     cornOnCornUpliftApplied: band.previousCropId === 'corn',
     source: 'agronomy nutrient guidance',
-    evidenceStatus: 'provisional',
+    evidenceStatus: evidenceStatusFor(
+      band.previousCropId === 'corn'
+        ? 'corn-mrtn-band-corn-previous'
+        : 'corn-mrtn-band-soybean-previous',
+    ),
   };
 }

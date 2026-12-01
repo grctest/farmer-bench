@@ -165,8 +165,8 @@ export function legacyLockReclaimDecision(
   switch (hostState.kind) {
     case 'hostless':
       return {
-        reclaimable: true,
-        reason: `legacy lock has no hostname; pid ${lock.pid} acquired at ${lock.acquiredAt} (age ${age}) cannot be attributed to a live host`,
+        reclaimable: false,
+        reason: `legacy lock has no hostname; pid ${lock.pid} acquired at ${lock.acquiredAt} (age ${age}) cannot be proven dead and requires explicit operator verification`,
       };
     case 'foreign':
       return {

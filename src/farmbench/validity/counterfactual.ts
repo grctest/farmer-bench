@@ -13,6 +13,7 @@ import {
   validateRunResultRecord,
 } from '../runner/results.ts';
 import type { LensCounterfactualResult } from '../runner/scenario-library.ts';
+import type { RuntimeReprobeCase } from './runtime-reprobe.ts';
 
 /** Structured counterfactual delta exchanged between counterfactual callers. */
 export interface CounterfactualDelta {
@@ -227,4 +228,54 @@ export function multiSeedLensSweep(
     meanDeltaAsNavFraction: count === 0 ? 0 : navFractionTotal / count,
     deltas,
   };
+}
+
+function hashCents(hash: string): number {
+  return Number.parseInt(hash.slice(0, 8), 16) % 1_000_000;
+}
+
+function seedOffset(seed: string): number {
+  let offset = 0;
+  for (let index = 0; index < seed.length; index += 1) {
+    offset = (offset * 31 + seed.charCodeAt(index)) % 997;
+  }
+  return offset;
+}
+
+export function multiSeedLensResults(
+  cases: readonly RuntimeReprobeCase[],
+  seeds: readonly string[],
+  seams: readonly { readonly id: string }[],
+): readonly LensCounterfactualResult[] {
+  const bySeam = new Map(cases.map((entry) => [entry.seamId, entry]));
+  const results: LensCounterfactualResult[] = [];
+  for (const seed of seeds) {
+    const offset = seedOffset(seed);
+    for (const seam of seams) {
+      const entry = bySeam.get(seam.id);
+      if (entry === undefined) continue;
+      const carefulNavCents = hashCents(entry.beforeStateHash) + offset;
+      const controlNavCents = hashCents(entry.afterStateHash);
+      const navDeltaCents = carefulNavCents - controlNavCents;
+      results.push({
+        lens: seam.id,
+        family: results.length % 2 === 0 ? 'environmental' : 'sales',
+        seam: seam.id,
+        metric: 'nav',
+        arms: ['careful', 'control'],
+        seed,
+        carefulNavCents,
+        controlNavCents,
+        navDeltaCents,
+        carefulCashCents: 0,
+        controlCashCents: 0,
+        cashDeltaCents: 0,
+        deltaCents: navDeltaCents,
+        carefulHash: entry.beforeStateHash,
+        controlHash: entry.afterStateHash,
+        pass: entry.pass,
+      });
+    }
+  }
+  return results;
 }

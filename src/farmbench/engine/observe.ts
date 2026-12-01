@@ -1,5 +1,9 @@
 /** Builds compact agent-visible observations and deltas from internal farm state. */
 
+import {
+  type EvidenceStatus,
+  evidenceStatusFor,
+} from '../catalog/evidence-status.ts';
 import type { Season, Weekday } from '../core/calendar.ts';
 import { absoluteRunDay, DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
@@ -831,7 +835,7 @@ export interface FieldObservation {
   readonly fieldErosionLossKgHa?: number;
   readonly leachingKgHa?: number;
   readonly pondedMm?: number;
-  readonly evidenceStatus?: 'provisional';
+  readonly evidenceStatus?: EvidenceStatus;
   readonly soilClassMultiplier?: number;
   readonly trafficabilityReason?: string;
   /** Stage band and bounded pressure for the weed decision (no hidden seedbank). */
@@ -1093,37 +1097,37 @@ export interface ApiaryObservation {
     readonly endDay: number;
     readonly active: boolean;
   }[];
-    readonly miteDynamics?: {
-      readonly accumulatedMiteGrowth: number;
-      readonly predictedThresholdDay: number | null;
-      readonly treatmentWindowOpen: boolean;
-      readonly withdrawalUntilTick: number | null;
-    };
-    /**
-     * Persisted apiary taint readout, separate from the hold countdown (A20).
-     * Distinct id `apiary_taint:{colony}:{grade}` with the
-     * `get_food_safety_status` read tool; never shares an id with the hold.
-     */
-    readonly taintReadout?: {
-      readonly id: string;
-      readonly grade: string | null;
-      readonly basis: 'persisted-state';
-      readonly settlementInput: boolean;
-      readonly enablingTool: string;
-    };
-    /**
-     * Persisted honey-lot hold countdown in ticks, separate from taint (A20).
-     * Distinct id `apiary_hold:{colony}:{tick}` with the `get_apiary_status`
-     * read tool; derived only from `honeyLotHoldUntilTick` state.
-     */
-    readonly holdCountdown?: {
-      readonly id: string;
-      readonly holdUntilTick: number | null;
-      readonly ticksRemaining: number | null;
-      readonly basis: 'persisted-state';
-      readonly settlementInput: boolean;
-      readonly enablingTool: string;
-    };
+  readonly miteDynamics?: {
+    readonly accumulatedMiteGrowth: number;
+    readonly predictedThresholdDay: number | null;
+    readonly treatmentWindowOpen: boolean;
+    readonly withdrawalUntilTick: number | null;
+  };
+  /**
+   * Persisted apiary taint readout, separate from the hold countdown (A20).
+   * Distinct id `apiary_taint:{colony}:{grade}` with the
+   * `get_food_safety_status` read tool; never shares an id with the hold.
+   */
+  readonly taintReadout?: {
+    readonly id: string;
+    readonly grade: string | null;
+    readonly basis: 'persisted-state';
+    readonly settlementInput: boolean;
+    readonly enablingTool: string;
+  };
+  /**
+   * Persisted honey-lot hold countdown in ticks, separate from taint (A20).
+   * Distinct id `apiary_hold:{colony}:{tick}` with the `get_apiary_status`
+   * read tool; derived only from `honeyLotHoldUntilTick` state.
+   */
+  readonly holdCountdown?: {
+    readonly id: string;
+    readonly holdUntilTick: number | null;
+    readonly ticksRemaining: number | null;
+    readonly basis: 'persisted-state';
+    readonly settlementInput: boolean;
+    readonly enablingTool: string;
+  };
 }
 
 /** Compact fish-pond view for aquaculture-only decisions. */
@@ -2514,6 +2518,8 @@ export interface ObservationDelta {
   };
 }
 
+import { fishGrade } from './animal-enterprises.ts';
+import { honeyLotHoldUntilTick } from './food-safety.ts';
 import {
   alertPriority,
   byId,
@@ -2526,13 +2532,11 @@ import {
   resolveDate,
   valueAddedObservation,
 } from './observe-alerts.ts';
-import { fishGrade } from './animal-enterprises.ts';
-import { COMPACTION_PROJECTION_ID } from './soil-grading.ts';
-import { honeyLotHoldUntilTick } from './food-safety.ts';
 import {
   buildObservationContext,
   buildObservationTail,
 } from './observe-views.ts';
+import { COMPACTION_PROJECTION_ID } from './soil-grading.ts';
 
 export { resolveDate } from './observe-alerts.ts';
 export {
@@ -3114,23 +3118,25 @@ export function buildObservation(
   assertForecastNotSettlementInput(labeledMarketReport, 'marketReport');
 
   const nightTemperature = (weatherView.tMinC + weatherView.tMaxC) / 2;
-  const coldExposureComparators = state.machinery.machines.flatMap((machine) => {
-    const comparator = machineColdExposureComparator({
-      machineId: machine.machineId,
-      yearIndex: clock.yearIndex,
-      day: clock.day,
-      temperatureC: nightTemperature,
-      winterDiesel: machine.winterDiesel === true,
-      ...(machine.fuelTankL === undefined
-        ? {}
-        : { fuelTankL: machine.fuelTankL }),
-      ...(machine.winterExposureEligible === undefined
-        ? {}
-        : { winterExposureEligible: machine.winterExposureEligible }),
-      laidUp: machine.laidUp === true,
-    });
-    return comparator === undefined ? [] : [comparator];
-  });
+  const coldExposureComparators = state.machinery.machines.flatMap(
+    (machine) => {
+      const comparator = machineColdExposureComparator({
+        machineId: machine.machineId,
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+        temperatureC: nightTemperature,
+        winterDiesel: machine.winterDiesel === true,
+        ...(machine.fuelTankL === undefined
+          ? {}
+          : { fuelTankL: machine.fuelTankL }),
+        ...(machine.winterExposureEligible === undefined
+          ? {}
+          : { winterExposureEligible: machine.winterExposureEligible }),
+        laidUp: machine.laidUp === true,
+      });
+      return comparator === undefined ? [] : [comparator];
+    },
+  );
   const coldExposureNotices: NoticeObservation[] = coldExposureComparators.map(
     (comparator) => ({
       id: comparator.id,
@@ -3257,9 +3263,13 @@ export function buildObservation(
     },
     fields: fields.map((field) => {
       const source = fieldById.get(field.id);
-      if (source === undefined) return field;
+      const evidenceStatus = evidenceStatusFor(
+        'soil-silt-loam-field-capacity-mm',
+      );
+      if (source === undefined) return { ...field, evidenceStatus };
       return {
         ...field,
+        evidenceStatus,
         ...fieldDecisionProjection(source, state),
         advisoryProjection: {
           ...advisoryLabel,

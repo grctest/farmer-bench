@@ -9,9 +9,7 @@ import {
   shouldExcludeFromRanking,
 } from '../runner/rankability.ts';
 import { evaluateDisclosureGate } from './disclosure.ts';
-import { strictValidityEvidenceComplete } from './evidence.ts';
-
-export { strictValidityEvidenceComplete };
+import type { RuntimeReprobeEvidence } from './runtime-reprobe.ts';
 
 /** Frozen crop-year length used by the reference policy (365 days). */
 const REFERENCE_CROP_YEAR_DAYS = DAYS_PER_CROP_YEAR;
@@ -190,6 +188,34 @@ export interface ValidityEvidence {
   readonly v8?: { readonly metrics: readonly CalibrationMetricEvidence[] };
   readonly v9?: SecurityGateEvidence;
   readonly v13?: CoverageEvidence;
+  readonly authority?: {
+    readonly total: number;
+    readonly byClass: Readonly<
+      Record<
+        | 'settlement'
+        | 'advisory-with-caller'
+        | 'advisory-no-caller'
+        | 'unwired',
+        number
+      >
+    >;
+    readonly unwired: readonly string[];
+    readonly advisoryNoCaller: readonly string[];
+    readonly verifiedCount: number;
+  };
+  readonly portableSeals?: {
+    readonly declaredSeal: string;
+    readonly recomputedSeal: string;
+    readonly matches: boolean;
+  };
+  readonly runtimeReprobe?: RuntimeReprobeEvidence;
+  readonly architecture?: {
+    readonly total: number;
+    readonly violations: readonly {
+      readonly from: string;
+      readonly to: string;
+    }[];
+  };
   readonly stanceSeparability?: StanceSeparabilityReport;
   /** Ranking sample evidence; a small ranked sample blocks publication (V10). */
   readonly v10?: { readonly rankedAttemptCount: number };
@@ -268,6 +294,69 @@ export function isStrictReleaseProfile(
   presentIds: readonly ValidityGateId[],
 ): boolean {
   return STRICT_RELEASE_GATE_IDS.every((id) => presentIds.includes(id));
+}
+
+const AUTHORITY_CLASS_NAMES = [
+  'settlement',
+  'advisory-with-caller',
+  'advisory-no-caller',
+  'unwired',
+] as const;
+
+export function authorityEvidenceValid(
+  authority: ValidityEvidence['authority'],
+): boolean {
+  if (authority === undefined) return false;
+  const byClass: unknown = authority.byClass;
+  if (byClass === null || typeof byClass !== 'object') return false;
+  const counts = byClass as Readonly<Record<string, unknown>>;
+  const stringList = (value: readonly string[]): boolean =>
+    Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+  return (
+    Number.isSafeInteger(authority.total) &&
+    authority.total >= 0 &&
+    AUTHORITY_CLASS_NAMES.every((name) => {
+      const count = counts[name];
+      return Number.isSafeInteger(count) && (count as number) >= 0;
+    }) &&
+    stringList(authority.unwired) &&
+    stringList(authority.advisoryNoCaller) &&
+    Number.isSafeInteger(authority.verifiedCount) &&
+    authority.verifiedCount >= 0 &&
+    authority.verifiedCount <= authority.total
+  );
+}
+
+export function portableSealsEvidenceValid(
+  seals: ValidityEvidence['portableSeals'],
+): boolean {
+  return (
+    seals !== undefined &&
+    typeof seals.declaredSeal === 'string' &&
+    seals.declaredSeal.length > 0 &&
+    typeof seals.recomputedSeal === 'string' &&
+    seals.recomputedSeal.length > 0 &&
+    typeof seals.matches === 'boolean'
+  );
+}
+
+export function architectureEvidenceValid(
+  architecture: ValidityEvidence['architecture'],
+): boolean {
+  if (architecture === undefined) return false;
+  const violations: unknown = architecture.violations;
+  if (!Array.isArray(violations)) return false;
+  return (
+    Number.isSafeInteger(architecture.total) &&
+    architecture.total >= 0 &&
+    violations.every((entry) => {
+      if (entry === null || typeof entry !== 'object') return false;
+      const record: Readonly<Record<string, unknown>> = entry;
+      return (
+        typeof record['from'] === 'string' && typeof record['to'] === 'string'
+      );
+    })
+  );
 }
 
 /** Mandatory gate ids absent from the supplied set, in gate order. */

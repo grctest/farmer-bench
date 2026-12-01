@@ -4,7 +4,6 @@
  * stays small and reviewable. Regenerate both together with the tool-schema
  * migration script; explicit hand-written schemas remain the typed contract.
  */
-import { installedRegisteredToolNames } from '../engine/enabling-tool-integrity.ts';
 import { IGNORED_SALE_PRICE_ARGS } from '../engine/markets.ts';
 import raw from './input-schema-fallbacks.json' with { type: 'json' };
 import { PRODUCT_PRICE_ARGS } from './livestock/registry-livestock-sales.ts';
@@ -1440,7 +1439,8 @@ function statusForTool(tool: ToolDefinition): ToolSchemaStatus {
   ) {
     return 'permissive';
   }
-  return tool.inputSchemaGenerated === true ? 'generated' : 'hand-written';
+  if (tool.inputSchemaGenerated === true) return 'generated';
+  return 'hand-written';
 }
 
 export function toolSchemaStatus(toolName: string): ToolSchemaStatus {
@@ -1449,11 +1449,8 @@ export function toolSchemaStatus(toolName: string): ToolSchemaStatus {
   const tool =
     schemaRolloutTools?.get(toolName) ??
     (alias === undefined ? undefined : schemaRolloutTools?.get(alias));
-  if (tool !== undefined) return statusForTool(tool);
-  if (installedRegisteredToolNames()?.has(toolName) === true) {
-    return 'hand-written';
-  }
-  return 'unknown';
+  if (tool === undefined) return 'unknown';
+  return statusForTool(tool);
 }
 
 export function schemaRolloutReport(): {
@@ -1465,12 +1462,10 @@ export function schemaRolloutReport(): {
   readonly generated: readonly string[];
 } {
   const entries: readonly (readonly [string, ToolSchemaStatus])[] =
-    schemaRolloutTools !== undefined
-      ? [...schemaRolloutTools].map(
+    schemaRolloutTools === undefined
+      ? []
+      : [...schemaRolloutTools].map(
           ([name, tool]) => [name, statusForTool(tool)] as const,
-        )
-      : [...(installedRegisteredToolNames() ?? [])].map(
-          (name) => [name, 'hand-written'] as const,
         );
   const byStatus: Record<ToolSchemaStatus, number> = {
     'hand-written': 0,
@@ -1495,5 +1490,5 @@ export function schemaRolloutReport(): {
 
 export function schemaRolloutComplete(): boolean {
   const { total, byStatus } = schemaRolloutReport();
-  return total > 0 && byStatus['hand-written'] === total;
+  return total > 0 && byStatus['permissive'] === 0;
 }

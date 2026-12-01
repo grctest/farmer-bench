@@ -357,6 +357,6 @@ const clearHoneyResidue: OrderedToolDefinition = {
 };
 
 /** Residue-lab tool entries wired once into the canonical tool registry. */
-// @lat: [[scheduler#Contractor service contract fixes]]
+// @lat: [[scheduler#Contractor service contracts]]
 export const foodSafetyResidueLabToolEntries: readonly OrderedToolDefinition[] =
   [runResidueTest, cancelResidueTest, clearHoneyResidue];

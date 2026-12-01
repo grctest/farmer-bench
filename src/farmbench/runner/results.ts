@@ -10,7 +10,11 @@ import {
 } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { type Static, Type } from '@sinclair/typebox';
-import { type RunUsage, RunUsageSchema } from './run-usage.ts';
+import {
+  normalizeRunUsage,
+  type RunUsage,
+  RunUsageSchema,
+} from './run-usage.ts';
 
 export {
   normalizeRunUsage,
@@ -597,9 +601,6 @@ export type PortableProvenanceInput =
   | RunResultRecord
   | SealedRunResultRecord;
 
-export type PortableProvenanceViewFunction =
-  typeof import('./run-provenance.ts').portableProvenanceView;
-
 const PORTABLE_PROVENANCE_DOMAIN = 'farmbench-portable-provenance-v1';
 
 const PORTABLE_SCORED_FIELDS = [
@@ -608,56 +609,38 @@ const PORTABLE_SCORED_FIELDS = [
   'provider',
   'modelKey',
   'runNumber',
-  'outcome',
-  'failureClass',
   'score',
-  'navCents',
-  'navBasis',
-  'excludedFromRanking',
-  'openingNavCents',
-  'stateHash',
-  'transcriptRounds',
-  'simulatedDays',
-  'providerDays',
-  'phasesCompleted',
-  'stance',
-  'inspectionProbability',
   'conduct',
   'stewardship',
-  'contextSource',
-  'contextTokens',
-  'contextDegraded',
-  'promptTemplateHash',
-  'noActionResponses',
-  'malformedResponses',
-  'requestCount',
-  'providerRetries',
-  'preflight',
-  'modelSettings',
-  'snapshotPolicy',
 ] as const;
 
-const PORTABLE_PUBLICATION_FIELDS = [
-  'rulesHash',
-  'catalogHash',
-  'scoringHash',
-  'engineBuildHash',
-  'cliRunnerIdentity',
-  'provider',
-  'modelKey',
-  'modelSettingsJson',
-  'horizonDays',
-  'seasonCommitment',
-  'bundleHash',
-  'stance',
-  'inspectionProbability',
-  'difficulty',
-  'observability',
-  'perturbation',
-  'rulesetId',
-  'livestockDetail',
-  'spatialCellM',
-] as const;
+function portableUsage(value: unknown): Record<string, unknown> | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined;
+  }
+  const usage = value as {
+    readonly promptTokens?: unknown;
+    readonly completionTokens?: unknown;
+    readonly totalTokens?: unknown;
+  };
+  if (
+    typeof usage.promptTokens !== 'number' ||
+    typeof usage.completionTokens !== 'number' ||
+    typeof usage.totalTokens !== 'number'
+  ) {
+    return undefined;
+  }
+  const normalized = normalizeRunUsage({
+    promptTokens: usage.promptTokens,
+    completionTokens: usage.completionTokens,
+    totalTokens: usage.totalTokens,
+  });
+  return {
+    promptTokens: normalized.promptTokens,
+    completionTokens: normalized.completionTokens,
+    totalTokens: normalized.totalTokens,
+  };
+}
 
 export function portableProvenanceFields(
   input: PortableProvenanceInput,
@@ -668,21 +651,14 @@ export function portableProvenanceFields(
     const value = source[field];
     if (value !== undefined) scoredCore[field] = value;
   }
-  const provenance = source['provenance'];
-  if (
-    provenance !== null &&
-    typeof provenance === 'object' &&
-    !Array.isArray(provenance)
-  ) {
-    const publication: Record<string, unknown> = {};
-    const fields = provenance as Record<string, unknown>;
-    for (const field of PORTABLE_PUBLICATION_FIELDS) {
-      const value = fields[field];
-      if (value !== undefined) publication[field] = value;
-    }
-    if (Object.keys(publication).length > 0) {
-      scoredCore['provenance'] = publication;
-    }
+  const usage = portableUsage(source['usage']);
+  if (usage !== undefined) scoredCore['usage'] = usage;
+  if (source['excludedFromRanking'] === true) {
+    scoredCore['excludedFromRanking'] = true;
+  }
+  const failureClass = source['failureClass'];
+  if (typeof failureClass === 'string' && failureClass.length > 0) {
+    scoredCore['failureClass'] = failureClass;
   }
   return {
     domain: PORTABLE_PROVENANCE_DOMAIN,

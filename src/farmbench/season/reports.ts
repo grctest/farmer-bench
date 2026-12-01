@@ -2,7 +2,13 @@
 import { hashCatalogProvenance } from '../catalog/loader.ts';
 import { writeFileAtomic } from '../persistence/atomic-write.ts';
 import { NO_ACTION_POLICY } from '../runner/failure-classification.ts';
-import { isRankable } from '../runner/rankability.ts';
+import {
+  isRankable,
+  type LeastLossRow,
+  type LeastLossSummary,
+  leastLossRanking,
+  leastLossSummary,
+} from '../runner/rankability.ts';
 import {
   assertPublicArtifactDisclosesNoSeed,
   buildLeaderboard,
@@ -66,6 +72,10 @@ export interface SeasonReport {
   readonly navAudits: readonly RunNavAudit[];
   readonly catalogProvenance: string;
   readonly validity?: ValidityReleaseReport;
+  readonly leastLoss?: {
+    readonly ranking: readonly LeastLossRow[];
+    readonly summary: LeastLossSummary;
+  };
 }
 
 /** Structured season report options exchanged between reports callers. */
@@ -168,6 +178,7 @@ export function buildSeasonReport(
   const sum = (select: (manifest: AttemptManifest) => number): number =>
     manifests.reduce((total, manifest) => total + select(manifest), 0);
   const totalTokens = sum((manifest) => manifest.usage.totalTokens);
+  const leastLossRows = leastLossRanking(manifests);
   return {
     schemaVersion: 1,
     seasonId,
@@ -185,6 +196,10 @@ export function buildSeasonReport(
       buildRunNavAudit(record),
     ),
     catalogProvenance: hashCatalogProvenance(),
+    leastLoss: {
+      ranking: leastLossRows,
+      summary: leastLossSummary(leastLossRows),
+    },
     ...(options.validity === undefined ? {} : { validity: options.validity }),
     totals: {
       runCount: manifests.length,

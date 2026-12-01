@@ -2,7 +2,12 @@
 
 import type { FarmState } from '../engine/state/types.ts';
 import type { LensCounterfactualResult } from '../runner/scenario-library.ts';
-import { multiSeedLensSweep } from './counterfactual.ts';
+import { multiSeedLensResults, multiSeedLensSweep } from './counterfactual.ts';
+import type { RuntimeReprobeEvidence } from './runtime-reprobe.ts';
+import {
+  RUNTIME_REPROBE_SEAMS,
+  reprobeSeveritySample,
+} from './runtime-reprobe.ts';
 
 export type PersonaLaneArm = 'careful' | 'control';
 
@@ -203,6 +208,18 @@ function directValueSeamProblems(
   return problems;
 }
 
+const PERSONA_SWEEP_SEEDS: readonly string[] = ['1', '2', '3', '4'];
+
+export interface PersonaLensSweepEvidence {
+  readonly seeds: number;
+  readonly cases: number;
+  readonly holdCount: number;
+  readonly holdFraction: number;
+  readonly meanDeltaNavCents: number;
+  readonly meanDeltaAsNavFraction: number;
+  readonly summary: string;
+}
+
 function personaLensSweepSummary(
   results: readonly LensCounterfactualResult[],
 ): string {
@@ -210,11 +227,35 @@ function personaLensSweepSummary(
   return `${sweep.seeds} seeds; ${sweep.holdCount}/${results.length} hold (${(sweep.holdFraction * 100).toFixed(1)}%); mean NAV delta ${Math.round(sweep.meanDeltaNavCents)} cents (${sweep.meanDeltaAsNavFraction.toFixed(4)} of NAV)`;
 }
 
+export function personaLensSweepEvidence(
+  reprobe: RuntimeReprobeEvidence,
+): PersonaLensSweepEvidence {
+  const results = multiSeedLensResults(
+    reprobe.cases,
+    PERSONA_SWEEP_SEEDS,
+    RUNTIME_REPROBE_SEAMS,
+  );
+  const sweep = multiSeedLensSweep(results);
+  return {
+    seeds: sweep.seeds,
+    cases: results.length,
+    holdCount: sweep.holdCount,
+    holdFraction: sweep.holdFraction,
+    meanDeltaNavCents: sweep.meanDeltaNavCents,
+    meanDeltaAsNavFraction: sweep.meanDeltaAsNavFraction,
+    summary: personaLensSweepSummary(results),
+  };
+}
+
+export async function runPersonaLensSweep(): Promise<RuntimeReprobeEvidence> {
+  const reprobe = await reprobeSeveritySample();
+  return { ...reprobe, sweep: personaLensSweepEvidence(reprobe) };
+}
+
 /** Fails closed when a direct-value persona lane is not state-derived. */
 export function gateDirectValueLaneSeams(
   lanes: readonly RealToolLensSpec[] = REAL_TOOL_PERSONA_LENSES,
 ): void {
-  void personaLensSweepSummary;
   const problems = directValueSeamProblems(lanes);
   if (problems.length > 0) {
     throw new Error(

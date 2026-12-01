@@ -70,12 +70,17 @@ import {
   MAX_BLOCK_YIELD_HISTORY,
 } from '../perennial-blocks.ts';
 import { MAX_POSTHARVEST_LINES } from '../postharvest.ts';
-import { MAX_OUTAGE_DAYS } from '../power-system.ts';
+import {
+  derivePowerAvailabilityFactor,
+  MAX_OUTAGE_DAYS,
+  powerAvailable,
+} from '../power-system.ts';
 import { MAX_PROTECTED_STRUCTURES } from '../protected-cultivation.ts';
 import {
   isRoutineProcedure,
   MAX_PROCEDURES_PER_HERD,
 } from '../routine-husbandry.ts';
+import { powerAvailabilityBucketEnabled } from '../run-config.ts';
 import { isAmendmentId, MAX_AMENDMENTS_PER_FIELD } from '../soil-amendments.ts';
 import { isSpeciesChoreId } from '../species-husbandry.ts';
 import {
@@ -384,6 +389,30 @@ export function assertLeverageState(state: FarmState): void {
     )
   ) {
     throw new TypeError('PPE stock line is invalid');
+  }
+}
+
+/**
+ * Opt-in producer/consumer parity for the power availability bucket. The
+ * consumer prices `availabilityFactor` directly, so on opt-in runs it must be
+ * a bounded number equal to the factor derived from the real power state.
+ */
+export function assertPowerAvailabilityParity(state: FarmState): void {
+  if (!powerAvailabilityBucketEnabled(state.runConfig)) return;
+  const power = state.extendedSystems?.power;
+  if (power === undefined || power.availabilityFactor === undefined) return;
+  const factor = power.availabilityFactor;
+  if (!Number.isFinite(factor) || factor < 0 || factor > 1) {
+    throw new TypeError('power availabilityFactor is out of bounds');
+  }
+  const derived = derivePowerAvailabilityFactor(state);
+  if (Math.abs(factor - derived) > 1e-6) {
+    throw new TypeError('power availabilityFactor disagrees with power state');
+  }
+  if (factor >= 1 && !powerAvailable(state)) {
+    throw new TypeError(
+      'power availabilityFactor disagrees with the power gate',
+    );
   }
 }
 

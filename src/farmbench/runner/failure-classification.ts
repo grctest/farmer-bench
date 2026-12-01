@@ -1,6 +1,6 @@
 import type {
-  ProviderAttribution,
   ProviderError,
+  ProviderErrorAttribution,
   ProviderErrorCode,
 } from '../providers/types.ts';
 import {
@@ -64,10 +64,8 @@ export function classifyFailure(
   return 'agent_failure';
 }
 
-export interface ProviderAttributionResult {
+export interface ProviderAttributionResult extends ProviderErrorAttribution {
   readonly failureClass: FailureClass;
-  readonly attributableTo: ProviderAttribution;
-  readonly rationale: string;
 }
 
 export function providerAttribution(
@@ -75,60 +73,93 @@ export function providerAttribution(
 ): ProviderAttributionResult {
   const code = typeof input === 'string' ? input : input.code;
   const message = typeof input === 'string' ? '' : input.message;
-  const label = attributionLabelFor(code);
-
-  if (/malform|invalid json|unparseable|bad payload/i.test(message)) {
-    return {
-      failureClass: 'no_action_response',
-      attributableTo: 'provider',
-      rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: malformed response reported by provider (${label})`,
-    };
-  }
-
   switch (code) {
     case 'RATE_LIMIT':
       return {
         failureClass: 'provider_failure',
         attributableTo: 'provider',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: rate limit reported by provider (${label})`,
+        rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: rate limit reported by provider (${attributionLabelFor(code)})`,
       };
     case 'TIMEOUT':
       return {
         failureClass: 'provider_failure',
         attributableTo: 'provider',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: provider request timed out (${label})`,
+        rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: provider request timed out (${attributionLabelFor(code)})`,
       };
     case 'AUTH':
       return {
         failureClass: 'provider_failure',
-        attributableTo: 'agent',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.agent}: provider rejected credentials (${label})`,
+        attributableTo: 'provider',
+        rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: provider rejected credentials (${attributionLabelFor(code)})`,
       };
     case 'MODEL_NOT_FOUND':
       return {
-        failureClass: 'agent_failure',
-        attributableTo: 'agent',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.agent}: requested model is unavailable (${label})`,
+        failureClass: 'provider_failure',
+        attributableTo: 'provider',
+        rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: requested model is unavailable (${attributionLabelFor(code)})`,
       };
     case 'CONTEXT_OVERFLOW':
       return {
         failureClass: 'context_overflow',
-        attributableTo: 'harness',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.harness}: prompt exceeded the model context window (${label})`,
+        attributableTo: 'agent',
+        rationale: `${PROVIDER_ATTRIBUTION_LABELS.agent}: prompt exceeded the model context window (${attributionLabelFor(code)})`,
       };
     case 'NOT_CONFIGURED':
       return {
         failureClass: 'harness_error',
         attributableTo: 'harness',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.harness}: provider credentials or client are not configured (${label})`,
+        rationale: `${PROVIDER_ATTRIBUTION_LABELS.harness}: provider credentials or client are not configured (${attributionLabelFor(code)})`,
       };
     case 'UNKNOWN':
-      return {
-        failureClass: 'provider_failure',
-        attributableTo: 'provider',
-        rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: unclassified provider failure (${label})`,
-      };
+      break;
   }
+  if (/malform|invalid json|unparseable|bad payload/i.test(message)) {
+    return {
+      failureClass: 'provider_failure',
+      attributableTo: 'provider',
+      rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: malformed response inferred from provider message`,
+    };
+  }
+  if (/context|too long|maximum context|token limit/i.test(message)) {
+    return {
+      failureClass: 'context_overflow',
+      attributableTo: 'agent',
+      rationale: `${PROVIDER_ATTRIBUTION_LABELS.agent}: context overflow inferred from provider message`,
+    };
+  }
+  if (/401|403|unauthorized|forbidden|api key|api_key/i.test(message)) {
+    return {
+      failureClass: 'provider_failure',
+      attributableTo: 'provider',
+      rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: rejected credentials inferred from provider message`,
+    };
+  }
+  if (/404|not.?found|no such model|unknown model/i.test(message)) {
+    return {
+      failureClass: 'provider_failure',
+      attributableTo: 'provider',
+      rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: unavailable model inferred from provider message`,
+    };
+  }
+  if (/429|rate.?limit|quota|too many requests/i.test(message)) {
+    return {
+      failureClass: 'provider_failure',
+      attributableTo: 'provider',
+      rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: rate limit inferred from provider message`,
+    };
+  }
+  if (/timeout|timed out|ETIMEDOUT|abort/i.test(message)) {
+    return {
+      failureClass: 'provider_failure',
+      attributableTo: 'provider',
+      rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: provider timeout inferred from provider message`,
+    };
+  }
+  return {
+    failureClass: 'provider_failure',
+    attributableTo: 'provider',
+    rationale: `${PROVIDER_ATTRIBUTION_LABELS.provider}: unclassified provider failure (${attributionLabelFor(code)})`,
+  };
 }
 
 /** Reports whether a model response contained no usable tool action. */

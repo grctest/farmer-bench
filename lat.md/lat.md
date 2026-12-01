@@ -7,7 +7,7 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[architecture]] — module layers, run lifecycle, rulesets.
 - [[simulation]] — tick order, phase clock, determinism, state.
 - [[tools]] — tool registry, dispatcher sessions, observations.
-- [[scoring]] — NAV scoring, seasons, rankability, gates.
+- [[scoring]] — NAV buckets, seasons, rankability, validity gates, counterfactual lenses.
 - [[persistence]] — run store, manifests, archives.
 - [[catalog]] — catalog bundles and run configuration.
 - [[finance]] — ledger, night settlement, credit, tax, bankruptcy.
@@ -22,10 +22,10 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[testing]] — unit/integration/property/golden suites and gates.
 - [[tests]] — enforced per-suite test specifications with code backlinks.
 - [[core-primitives]] — IDs, money, units, calendar, numerics, errors.
-- [[scheduler]] — work orders, coverage, capacity, carry-over.
+- [[scheduler]] — work orders, zone coverage, capacity, carry-over, service contracts, automation.
 - [[machinery-labor]] — machinery wear, fuel, crew, upkeep, inputs.
 - [[land-water]] — parcels, leases, water rights, drainage, history.
-- [[compliance-trade]] — filings, certifications, labels, food safety.
+- [[compliance-trade]] — filings, certifications, labels, food safety, chain audits, records.
 - [[community-welfare]] — neighbours, coop, reputation, care, wellbeing.
 - [[information-programs]] — advice, sensors, programs, insurance.
 - [[tool-domains]] — registry groups, dry-run, result codes, schemas.
@@ -33,14 +33,14 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[season-workflows]] — planning, manifests, progress, pilots, reports.
 - [[persistence-formats]] — atomic writes, locks, JSON validation, archives.
 - [[catalog-domains]] — schemas, registers, water, sensors, operations data.
-- [[validity-evidence]] — baselines, capabilities, errata, retention, coverage.
+- [[validity-evidence]] — baselines, lens harness, capabilities, errata, retention, coverage.
 - [[public-api]] — API barrels, versioning, settings, logging.
 - [[scripts-and-tooling]] — checks, calibration, release, bench, docs.
 - [[state-model]] — core/extended state, canonical envelopes, openings.
 - [[weather]] — daily weather, forecasts, field weather, climate regimes.
 - [[precision-agronomy]] — scouting, soil tests, variable rate, trials, pests.
 - [[environmental-systems]] — manure, waste, safety, nutrient plans.
-- [[marketing-channels]] — specialty, direct, forward, ecosystem, elevator.
+- [[marketing-channels]] — specialty, direct, forward, ecosystem, elevator, input quotes, sale routing, fish pricing.
 - [[finance-night]] — ordered Night finance subsystems and settlements.
 - [[livestock-systems]] — genetics, disease, nutrition, welfare, housing.
 - [[crop-operations]] — interventions, nutrients, hauling, quality, valuation.

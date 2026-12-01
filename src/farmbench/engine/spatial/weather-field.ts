@@ -12,6 +12,10 @@
  * convert a day-level weather slice into per-cell simulation inputs; the
  * swath/drift masks feed cell hail and spray exposure through the same path.
  */
+import {
+  type EvidenceStatus,
+  evidenceStatusFor,
+} from '../../catalog/evidence-status.ts';
 import { uniform } from '../../core/rng.ts';
 import { convectiveRainCorrelation } from '../calibrated-weather.ts';
 import {
@@ -283,7 +287,7 @@ export interface StandardCellWeather {
   readonly tMinC: number;
   readonly tMaxC: number;
   readonly correlation: number;
-  readonly evidenceStatus?: 'provisional';
+  readonly evidenceStatus?: EvidenceStatus;
   readonly hailSwath01?: number;
 }
 
@@ -380,7 +384,7 @@ export function standardCellWeatherFor(
     tMinC: Math.round((input.weather.tMinC + tempDeltaC) * 10) / 10,
     tMaxC: Math.round((input.weather.tMaxC + tempDeltaC) * 10) / 10,
     correlation: Math.round(correlation * 1000) / 1000,
-    evidenceStatus: 'provisional',
+    evidenceStatus: evidenceStatusFor('realism-hail-swath-geometry'),
     ...(hailSwath01 === undefined ? {} : { hailSwath01 }),
   };
 }

@@ -13,6 +13,9 @@ import {
 } from './state/invariants.ts';
 import type { FarmState } from './state/types.ts';
 
+const VALIDATE_SUMMARY_INVARIANTS =
+  process.env['FARMBENCH_VALIDATE_SUMMARY'] === '1';
+
 // @lat: [[design-decisions#Design decisions#Comparability contracts]]
 // @lat: [[simulation#Simulation core#Tick ordering]]
 /**
@@ -102,7 +105,7 @@ export function runTick(
   for (const system of systems) {
     current = system.run(current, systemContext);
   }
-  if (process.env['FARMBENCH_VALIDATE_SUMMARY'] === '1') {
+  if (VALIDATE_SUMMARY_INVARIANTS) {
     assertSummaryInvariants(current);
   }
   if (options.validate ?? true) {

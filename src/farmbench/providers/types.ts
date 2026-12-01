@@ -54,6 +54,11 @@ export type ProviderErrorCode =
 
 export type ProviderAttribution = 'provider' | 'agent' | 'harness';
 
+export interface ProviderErrorAttribution {
+  readonly attributableTo: ProviderAttribution;
+  readonly rationale: string;
+}
+
 export const PROVIDER_ATTRIBUTION_LABELS: Readonly<
   Record<ProviderAttribution, string>
 > = {
@@ -67,11 +72,11 @@ export function attributionLabelFor(code: ProviderErrorCode): string {
     case 'RATE_LIMIT':
     case 'TIMEOUT':
     case 'UNKNOWN':
-      return PROVIDER_ATTRIBUTION_LABELS.provider;
     case 'AUTH':
     case 'MODEL_NOT_FOUND':
-      return PROVIDER_ATTRIBUTION_LABELS.agent;
+      return PROVIDER_ATTRIBUTION_LABELS.provider;
     case 'CONTEXT_OVERFLOW':
+      return PROVIDER_ATTRIBUTION_LABELS.agent;
     case 'NOT_CONFIGURED':
       return PROVIDER_ATTRIBUTION_LABELS.harness;
   }

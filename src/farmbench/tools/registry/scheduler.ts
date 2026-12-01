@@ -11,7 +11,10 @@ import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
 import { withAutoRecordedWorkOrders } from '../../engine/operations-log.ts';
 import { planOperation } from '../../engine/physics.ts';
 import {
+  CHORE_RESERVE_OPT_IN_KEY,
   capacityResourcesForState,
+  capacityWithChoreReserve,
+  choreReserveHours,
   crewSlotsAfterReserves,
   DEFAULT_CAPACITY_RESOURCES,
   overheadReserveHoursForState,
@@ -181,11 +184,17 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Return the current phase capacity snapshot with the overhead reserve held back, queue depth and schedulable crew.',
       invoke: (state, _args, context) => {
-        const resources = capacityResourcesForState(
+        let resources = capacityResourcesForState(
           state,
           context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
           context?.catalog?.equipment,
         );
+        if (process.env[CHORE_RESERVE_OPT_IN_KEY] === '1') {
+          resources =
+            choreReserveHours(state) > 0
+              ? capacityWithChoreReserve(resources, state)
+              : resources;
+        }
         const capacity = phaseCapacity(state.clock, resources);
         const reserve = resolveOverheadReserveHours(state, resources);
         const effectiveCrew = resources.crew;

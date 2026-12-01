@@ -1,0 +1,2 @@
+v6:cf9075ccf03f8e31e3d2b3e3d382741057d49fbf
+{"path":"src/farmbench/validity/architecture-evidence.ts","symbols":[{"name":"architectureLayerEvidence","kind":"function","startLine":8,"endLine":18,"signature":"function architectureLayerEvidence("},{"name":"describeArchitectureTable","kind":"function","startLine":20,"endLine":26,"signature":"function describeArchitectureTable(): readonly string[] {"}],"timings":{"readMs":2.148016999999527,"hashMs":0.05305899999984831,"cacheReadMs":1.5862669999996797,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5371720000002824}}

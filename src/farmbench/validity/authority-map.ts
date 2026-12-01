@@ -13,6 +13,7 @@ export interface AuthorityEntry {
   readonly symbolPath: string;
   readonly authority: AuthorityClass;
   readonly rationale: string;
+  readonly verification: 'grep' | 'source-only';
 }
 
 /** Immutable helper registry, sorted by symbol path. */
@@ -23,6 +24,7 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'unwired',
     rationale:
       'Intentional-unwired effect-plan surface; no tick invokes it and machine logging uses recordCompletedWorkOrder.',
+    verification: 'source-only',
   },
   {
     name: 'FOREMAN_SPAN_OF_CONTROL',
@@ -30,6 +32,7 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'advisory-with-caller',
     rationale:
       'Bounds org-chart reports, but staffing capacity derives slots from hands and the fleet; foreman staffing stays an open design item.',
+    verification: 'grep',
   },
   {
     name: 'elevatorSettlementCents',
@@ -37,6 +40,7 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'advisory-no-caller',
     rationale:
       'Legacy published calculator with no internal caller; live settlement uses buildSettlementTicket and the rate-based grade discount.',
+    verification: 'grep',
   },
   {
     name: 'harvestIntakeCeiling',
@@ -44,6 +48,7 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'advisory-no-caller',
     rationale:
       'Published drying-versus-intake ceiling with no production caller; it does not gate harvest-order activation.',
+    verification: 'grep',
   },
   {
     name: 'summarizeEventBreadth',
@@ -51,6 +56,7 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'advisory-with-caller',
     rationale:
       'Called by the events tool to report breadth, but its response score is never folded into the scored outcome.',
+    verification: 'grep',
   },
   {
     name: 'creditStandalonePowerSurplus',
@@ -59,6 +65,7 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'advisory-no-caller',
     rationale:
       'Bounded advisory helper with no posting caller; surplus reaches cash only through metered export settlement.',
+    verification: 'grep',
   },
   {
     name: 'zoneCropValues',
@@ -66,6 +73,7 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'settlement',
     rationale:
       'Live per-zone crop valuation called by scoring; a null result falls back to field stands.',
+    verification: 'grep',
   },
   {
     name: 'roadClosureDecision',
@@ -73,13 +81,15 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'unwired',
     rationale:
       'Recorded WONT-WIRE non-decision that always returns closed:false; no closure constraint is priced.',
+    verification: 'source-only',
   },
   {
     name: 'commitSeasonSeed',
     symbolPath: 'src/farmbench/engine/season-seed.ts#commitSeasonSeed',
     authority: 'unwired',
     rationale:
-      'Intentional-unwired into engine ticks; only season orchestration, validity, and tests consume it.',
+      'Intentional-unwired into engine ticks; grep finds calls only in verifySeasonSeed, validity, and season orchestration.',
+    verification: 'source-only',
   },
   {
     name: 'projectWeedSeedbank',
@@ -87,13 +97,15 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'advisory-with-caller',
     rationale:
       'Published through get_field_status and observe-alerts, but it writes no seedbank and posts no settlement.',
+    verification: 'grep',
   },
   {
     name: 'sprayDepositCell',
     symbolPath: 'src/farmbench/engine/spatial/kernels.ts#sprayDepositCell',
-    authority: 'advisory-no-caller',
+    authority: 'advisory-with-caller',
     rationale:
-      'Advisory cell spray kernel with no live engine caller, unlike the water, nutrient, and quality kernels.',
+      'Called at grid-tick.ts:712 on the live grid path to deposit spray and accrue cell damage; it does not post settlement itself.',
+    verification: 'grep',
   },
   {
     name: 'standardCellWeatherFor',
@@ -102,13 +114,15 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'advisory-no-caller',
     rationale:
       'Advisory helper exercised only by tests; live per-cell truth comes from cellWeatherInputs on the settlement path.',
+    verification: 'grep',
   },
   {
     name: 'toCanonical',
     symbolPath: 'src/farmbench/engine/state/canonical.ts#toCanonical',
-    authority: 'advisory-no-caller',
+    authority: 'advisory-with-caller',
     rationale:
-      'Opt-in typed envelope helper with no production seam caller; persistence does not exchange envelopes.',
+      'Called internally by encodeCanonical, hashCanonical, and toModelCanonical for canonical persistence and digests, not settlement posting.',
+    verification: 'grep',
   },
   {
     name: 'lodgingLossFactor',
@@ -116,6 +130,7 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'advisory-no-caller',
     rationale:
       'Legacy advisory calculator with no production caller; live lodged-stand loss uses lodgingStressFactor.',
+    verification: 'grep',
   },
   {
     name: 'waterStressFactor',
@@ -123,6 +138,7 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'advisory-no-caller',
     rationale:
       'Legacy advisory calculator with no production caller; live water stress uses WATER_STRESS_KY and etDeficitYieldFactor.',
+    verification: 'grep',
   },
 ]);
 
@@ -134,7 +150,22 @@ export interface AuthorityLivenessReport {
   readonly advisoryNoCaller: readonly string[];
 }
 
-/** Resolves a trailing symbol name or full symbol path to its authority class. */
+const AUTHORITY_CLASSES: ReadonlySet<AuthorityClass> = new Set([
+  'settlement',
+  'advisory-with-caller',
+  'advisory-no-caller',
+  'unwired',
+]);
+
+const VERIFIED_LIVE_ENGINE_CALLS: ReadonlySet<string> = new Set([
+  'FOREMAN_SPAN_OF_CONTROL',
+  'projectWeedSeedbank',
+  'sprayDepositCell',
+  'summarizeEventBreadth',
+  'toCanonical',
+  'zoneCropValues',
+]);
+
 export function classifyAuthority(symbolPath: string): AuthorityClass | null {
   const query = symbolPath.trim();
   const separator = Math.max(
@@ -143,14 +174,9 @@ export function classifyAuthority(symbolPath: string): AuthorityClass | null {
     query.lastIndexOf('#'),
   );
   const trailing = query.slice(separator + 1);
-  const exact = AUTHORITY_ENTRIES.find(
-    (entry) => entry.symbolPath === query || entry.name === query,
-  );
-  if (exact !== undefined) return exact.authority;
-  return (
-    AUTHORITY_ENTRIES.find((entry) => entry.name === trailing)?.authority ??
-    null
-  );
+  const byName = AUTHORITY_ENTRIES.filter((entry) => entry.name === trailing);
+  const byPath = byName.find((entry) => entry.symbolPath === query);
+  return (byPath ?? byName[0])?.authority ?? null;
 }
 
 /** Builds a deterministic liveness report from the authority registry. */
@@ -174,22 +200,52 @@ export function authorityLivenessReport(): AuthorityLivenessReport {
   };
 }
 
-/** Throws when the registry is empty or repeats a symbol path. */
 export function assertAuthorityMapCoverage(): void {
   if (AUTHORITY_ENTRIES.length === 0) {
     throw new Error(
       'authority map coverage failed: AUTHORITY_ENTRIES is empty',
     );
   }
-  const seen = new Set<string>();
-  const duplicates: string[] = [];
+  const seenPaths = new Set<string>();
+  const seenNames = new Set<string>();
+  const duplicatePaths: string[] = [];
+  const duplicateNames: string[] = [];
   for (const entry of AUTHORITY_ENTRIES) {
-    if (seen.has(entry.symbolPath)) duplicates.push(entry.symbolPath);
-    seen.add(entry.symbolPath);
+    if (!AUTHORITY_CLASSES.has(entry.authority)) {
+      throw new Error(
+        `authority map coverage failed: invalid authority class for ${entry.symbolPath}`,
+      );
+    }
+    if (
+      typeof entry.rationale !== 'string' ||
+      entry.rationale.trim().length === 0
+    ) {
+      throw new Error(
+        `authority map coverage failed: empty rationale for ${entry.symbolPath}`,
+      );
+    }
+    if (seenPaths.has(entry.symbolPath)) duplicatePaths.push(entry.symbolPath);
+    if (seenNames.has(entry.name)) duplicateNames.push(entry.name);
+    seenPaths.add(entry.symbolPath);
+    seenNames.add(entry.name);
+    if (
+      (entry.authority === 'advisory-no-caller' ||
+        entry.authority === 'unwired') &&
+      VERIFIED_LIVE_ENGINE_CALLS.has(entry.name)
+    ) {
+      throw new Error(
+        `authority map coverage failed: ${entry.name} is classified ${entry.authority} but has a grep-verified live engine call`,
+      );
+    }
   }
-  if (duplicates.length > 0) {
+  if (duplicatePaths.length > 0) {
     throw new Error(
-      `authority map coverage failed: duplicate symbol paths: ${[...new Set(duplicates)].sort().join(', ')}`,
+      `authority map coverage failed: duplicate symbol paths: ${[...new Set(duplicatePaths)].sort().join(', ')}`,
+    );
+  }
+  if (duplicateNames.length > 0) {
+    throw new Error(
+      `authority map coverage failed: duplicate names: ${[...new Set(duplicateNames)].sort().join(', ')}`,
     );
   }
 }

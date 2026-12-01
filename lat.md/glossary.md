@@ -30,7 +30,7 @@ A run becomes rankable only after the validity gates accept its failure attribut
 
 ## Storage and evidence
 
-A snapshot is persisted state; an archive hashes a run tree; evidence proves a claim. Together they form the chain that makes a published score auditable rather than merely asserted.
+A snapshot is persisted state; an archive hashes a run tree; evidence proves a claim. Together they form the chain that backs a published score with stored artifacts.
 
 A *snapshot* is a committed state record from [[persistence#Run store]]. An *archive* is a hashed artifact tree from [[persistence#Manifests and archives]]. *Evidence* is collected proof feeding [[validity#Publication gates]], and *errata* records corrections in [[validity-evidence#Errata and retention]].
 

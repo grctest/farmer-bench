@@ -113,6 +113,9 @@ export interface CapabilityEnforcementReport {
   readonly forbiddenCapabilities: readonly string[];
   readonly exposedSecrets: readonly string[];
   readonly pass: boolean;
+  readonly authorityLiveness?: AuthorityLivenessEvidence;
+  readonly authorityLivenessEvidence?: AuthorityLivenessEvidence;
+  readonly authorityLivenessGate?: AuthorityLivenessEvidence;
 }
 
 /** Scans public payloads for operator secrets or undeclared capability tokens. */
@@ -133,6 +136,32 @@ export function secretExposureScan(
 /** Authority liveness report with a short release-readout summary. */
 export interface AuthorityLivenessSummary extends AuthorityLivenessReport {
   readonly summary: string;
+}
+
+export interface AuthorityLivenessEvidence {
+  readonly total: number;
+  readonly byClass: Readonly<
+    Record<
+      'settlement' | 'advisory-with-caller' | 'advisory-no-caller' | 'unwired',
+      number
+    >
+  >;
+  readonly unwired: readonly string[];
+  readonly advisoryNoCaller: readonly string[];
+  readonly verifiedCount: number;
+}
+
+export function authorityLivenessGate(): AuthorityLivenessEvidence {
+  const report = authorityLivenessReport();
+  return {
+    total: report.total,
+    byClass: report.byClass,
+    unwired: [...report.unwired].sort(),
+    advisoryNoCaller: [...report.advisoryNoCaller].sort(),
+    verifiedCount: AUTHORITY_ENTRIES.filter(
+      (entry) => entry.verification === 'grep',
+    ).length,
+  };
 }
 
 /** Aggregates the authority liveness report and checks its internal consistency. */
@@ -271,7 +300,7 @@ export function capabilityEnforcementReport(input: {
   readonly secrets?: readonly string[];
 }): CapabilityEnforcementReport {
   const matrix = capabilityMatrix();
-  authorityLivenessSummary();
+  const authorityLiveness = authorityLivenessGate();
   const forbiddenCapabilities = matrix
     .filter((probe) => !probe.denied)
     .map((probe) => probe.capability);
@@ -295,5 +324,8 @@ export function capabilityEnforcementReport(input: {
       declaredToolsOnly &&
       forbiddenCapabilities.length === 0 &&
       exposedSecrets.length === 0,
+    authorityLiveness,
+    authorityLivenessEvidence: authorityLiveness,
+    authorityLivenessGate: authorityLiveness,
   };
 }

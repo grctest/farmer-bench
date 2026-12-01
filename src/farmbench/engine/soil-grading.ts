@@ -2,6 +2,10 @@
 import gradingCatalog from '../catalog/data/realism/grading.json' with {
   type: 'json',
 };
+import {
+  type EvidenceStatus,
+  evidenceStatusFor,
+} from '../catalog/evidence-status.ts';
 
 /**
  * the soil-class yield ceiling table lives in
@@ -64,12 +68,12 @@ export const SOIL_CLASS_YIELD_MULT: Readonly<Record<string, number>> =
 /** Calibration provenance for the soil-class ceiling table. */
 export function soilClassYieldTableProvenance(): {
   readonly home: 'catalog/data/realism/grading.json';
-  readonly evidenceStatus: 'provisional';
+  readonly evidenceStatus: EvidenceStatus;
   readonly review: 'external-review-pending';
 } {
   return {
     home: 'catalog/data/realism/grading.json',
-    evidenceStatus: 'provisional',
+    evidenceStatus: evidenceStatusFor('soil_class_yield_mult_A'),
     review: 'external-review-pending',
   };
 }
@@ -179,7 +183,12 @@ export function deepCompactionCarryover(input: {
       throw new RangeError(`${name} must be a non-negative safe integer`);
     }
   }
-  if (input.fromDay < 1 || input.fromDay > 365 || input.toDay < 1 || input.toDay > 365) {
+  if (
+    input.fromDay < 1 ||
+    input.fromDay > 365 ||
+    input.toDay < 1 ||
+    input.toDay > 365
+  ) {
     throw new RangeError('carryover days must be within 1..365');
   }
   const fromOrdinal = input.fromYearIndex * 365 + input.fromDay;

@@ -1,5 +1,6 @@
 /** Defines manure application using retained farm manure and provisional profiles. */
 
+import { evidenceStatusFor } from '../../catalog/evidence-status.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
@@ -725,6 +726,9 @@ function applyManure(
         ? {}
         : { winterRuleAssessment: winterAssessment }),
       evidenceStatus: 'provisional',
+      nutrientEvidenceStatus: evidenceStatusFor(
+        'manure-profile-nutrient-bands',
+      ),
       ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
     },
   };

@@ -3,6 +3,10 @@ import { join } from 'node:path';
 import { SCORING_POLICY_HASH } from '../engine/scoring.ts';
 import { commitSeasonSeed, verifySeasonSeed } from '../engine/season-seed.ts';
 import { verifyRunArchiveManifest } from '../persistence/archive.ts';
+import {
+  type PortableProvenanceInput,
+  portableProvenanceHash,
+} from '../runner/results.ts';
 import { exportToolSchemas, providerVisibleTools } from '../tools/registry.ts';
 import {
   type CapabilityEnforcementReport,
@@ -99,6 +103,22 @@ export async function createProductionVerifiers(
     },
     verifyCommitment: (commitment) =>
       seed === undefined ? false : verifySeasonSeed(seed, commitment, salt),
+  };
+}
+
+export function verifyPortableSeal(input: {
+  readonly declaredSeal: string;
+  readonly provenance: PortableProvenanceInput;
+}): {
+  declaredSeal: string;
+  recomputedSeal: string;
+  matches: boolean;
+} {
+  const recomputedSeal = portableProvenanceHash(input.provenance);
+  return {
+    declaredSeal: input.declaredSeal,
+    recomputedSeal,
+    matches: input.declaredSeal === recomputedSeal,
   };
 }
 

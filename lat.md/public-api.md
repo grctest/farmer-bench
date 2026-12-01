@@ -14,6 +14,8 @@ Top-level barrels re-export engine, tools, runner, season, persistence, and vali
 
 [[src/farmbench/index.ts]] re-exports eleven `public/` facets (catalog, config, core, engine, ops-config, persistence, providers, runner, season, tools and validity) and nothing else, while [[src/farmbench/ops-surface.ts]] is a separate router over the five `ops-*` facets for CLI consumers. [[src/farmbench/public/season.ts]] is a one-line re-export of `ops-season.ts`, showing how thin the generated facets are — they are export lists, not implementations. Because the manifest pins names, adding a symbol to a barrel without regenerating the manifest is a contract change, not a harmless refactor.
 
+The generated ops-validity barrel [[src/farmbench/public/ops-validity.ts]] now exports [[src/farmbench/validity/capabilities.ts#authorityLivenessGate]] and [[src/farmbench/validity/production-verifiers.ts#verifyPortableSeal]] alongside the evidence builders from [[src/farmbench/validity/evidence.ts]], the baseline-gate helpers, and the gate helpers [[src/farmbench/validity/gates.ts#authorityEvidenceValid]], [[src/farmbench/validity/gates.ts#portableSealsEvidenceValid]], [[src/farmbench/validity/gates.ts#isStrictReleaseProfile]] and [[src/farmbench/validity/gates.ts#STRICT_RELEASE_GATE_IDS]]. An export makes a helper reachable, not authoritative: reachability still does not imply settlement authority. Readers should consult the published authority classification — counts by class, `unwired` and `advisoryNoCaller` paths, and a grep-verified count — documented in [[validity#Publication and validity#Authority evidence]].
+
 ## Tool envelopes
 
 Public tool responses are discriminated unions so consumers narrow outcomes without casts.

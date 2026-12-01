@@ -55,6 +55,7 @@ import {
   cropPotentialNutrientUptakeKgHa,
 } from '../nutrient-demand.ts';
 import { pestQuality } from '../pests.ts';
+import { reservedRasterKernelsEnabled } from '../run-config.ts';
 import {
   qDayRollup,
   SPRAY_DAMAGE_CAP,
@@ -111,6 +112,12 @@ import {
   encodeDelta,
   type GridDelta,
 } from './parallel/snapshot-delta.ts';
+import {
+  advanceReservedKernels,
+  RESERVED_EMERGENCE_GDD_REQUIREMENT,
+  RESERVED_SEEDBANK_GROWTH_PER_TICK,
+  type ReservedCellInput,
+} from './reserved-kernels.ts';
 import {
   cellDelta,
   cellWeatherInputs,
@@ -556,10 +563,13 @@ function updateDirtyChunks(input: {
     readonly phosphorusKgHa: number;
     readonly potassiumKgHa: number;
   } | null;
+  /** Opt-in reserved raster kernels; the five live layers never depend on it. */
+  readonly enableReservedKernels: boolean;
 }): void {
   const { entry } = input;
   const dirtyChunks = entry.dirty.dirtyList();
   if (dirtyChunks.length === 0) return;
+  const reservedInputs: ReservedCellInput[] = [];
   const swath = hailSwathForDay(
     input.seed,
     input.fieldId,
@@ -709,30 +719,62 @@ function updateDirtyChunks(input: {
       weight.plain = 0;
       weight.thermal = 0;
       weight.thermalCount = 0;
+      const sprayBefore = layers.sprayDeposit[cellIndex] ?? 0;
+      const damageBefore = layers.damage01[cellIndex] ?? 0;
       const spray = sprayDepositCell({
-        rateVsLabel: layers.sprayDeposit[cellIndex] ?? 0,
+        rateVsLabel: sprayBefore,
         nozzleCoverage: 1,
         driftRetention: 1 - delta.driftExposure01,
       });
       layers.sprayDeposit[cellIndex] = spray.deposit;
       const damage01 = clampQuality(
-        Math.min(
-          SPRAY_DAMAGE_CAP,
-          (layers.damage01[cellIndex] ?? 0) + spray.damage,
-        ),
+        Math.min(SPRAY_DAMAGE_CAP, damageBefore + spray.damage),
       );
       layers.damage01[cellIndex] = damage01;
+      const physicalQuality = clampQuality(
+        (1 - 0.5 * delta.hailSwath01) * (1 - damage01),
+      );
       accumulateQualityTick(running, weight, {
         waterQuality,
         nutrientQuality,
         thermalQuality,
         pestQuality: fieldPestQuality,
-        physicalQuality: clampQuality(
-          (1 - 0.5 * delta.hailSwath01) * (1 - damage01),
-        ),
+        physicalQuality,
         managementQuality: fieldManagementQuality,
         gddTick,
       });
+      if (input.enableReservedKernels) {
+        reservedInputs.push({
+          cellIndex,
+          emergence01: layers.emergence01[cellIndex] ?? 0,
+          gddAccum: layers.gddAccum[cellIndex] ?? 0,
+          sprayDeposit: sprayBefore,
+          weedSeedbank01: layers.weedSeedbank01[cellIndex] ?? 0,
+          damage01: damageBefore,
+          qWater: layers.qWater[cellIndex] ?? 0,
+          qNutrient: layers.qNutrient[cellIndex] ?? 0,
+          qThermal: layers.qThermal[cellIndex] ?? 0,
+          qPest: layers.qPest[cellIndex] ?? 0,
+          qPhysical: layers.qPhysical[cellIndex] ?? 0,
+          qManagement: layers.qManagement[cellIndex] ?? 0,
+          gddTick,
+          emergenceRatePerGdd:
+            input.cropId === null ? 0 : 1 / RESERVED_EMERGENCE_GDD_REQUIREMENT,
+          rateVsLabel: sprayBefore,
+          nozzleCoverage: 1,
+          driftRetention: 1 - delta.driftExposure01,
+          seedbankGrowth:
+            pestPressure.weeds > 0 ? RESERVED_SEEDBANK_GROWTH_PER_TICK : 0,
+          qSamples: {
+            water: waterQuality,
+            nutrient: nutrientQuality,
+            thermal: thermalQuality,
+            pest: fieldPestQuality,
+            physical: physicalQuality,
+            management: fieldManagementQuality,
+          },
+        });
+      }
       entry.field.runningDayQ.water[cellIndex] =
         (entry.field.runningDayQ.water[cellIndex] ?? 0) + running.water;
       entry.field.runningDayQ.nutrient[cellIndex] =
@@ -754,6 +796,21 @@ function updateDirtyChunks(input: {
         (entry.thermalUnweighted[cellIndex] ?? 0) + running.thermalUnweighted;
       entry.thermalCount[cellIndex] =
         (entry.thermalCount[cellIndex] ?? 0) + weight.thermalCount;
+    }
+  }
+  if (input.enableReservedKernels && reservedInputs.length > 0) {
+    for (const patch of advanceReservedKernels(reservedInputs)) {
+      layers.emergence01[patch.cellIndex] = patch.emergence01;
+      layers.gddAccum[patch.cellIndex] = patch.gddAccum;
+      layers.sprayDeposit[patch.cellIndex] = patch.sprayDeposit;
+      layers.weedSeedbank01[patch.cellIndex] = patch.weedSeedbank01;
+      layers.damage01[patch.cellIndex] = patch.damage01;
+      layers.qWater[patch.cellIndex] = patch.qWater;
+      layers.qNutrient[patch.cellIndex] = patch.qNutrient;
+      layers.qThermal[patch.cellIndex] = patch.qThermal;
+      layers.qPest[patch.cellIndex] = patch.qPest;
+      layers.qPhysical[patch.cellIndex] = patch.qPhysical;
+      layers.qManagement[patch.cellIndex] = patch.qManagement;
     }
   }
 }
@@ -903,6 +960,7 @@ export function applyGridTickToState(
   options: { readonly maxGridMB?: number; readonly world?: GridWorld } = {},
 ): FarmState {
   if (!gridTickEnabled(state)) return state;
+  const enableReservedKernels = reservedRasterKernelsEnabled(state.runConfig);
   const maxGridMB = options.maxGridMB ?? DEFAULT_MAX_GRID_MB;
   const notices: NoticeState[] = [];
   const stats: GridFieldStats[] = [];
@@ -1034,6 +1092,7 @@ export function applyGridTickToState(
         baseTempC: activeCrop?.baseTempC ?? 10,
         upperTempC: activeCrop?.upperTempC ?? 32,
         totals,
+        enableReservedKernels,
       });
       // No checksum refresh here: the archive checksum refreshes at the
       // Night close (and inside explicit snapshot calls), so M/A/E ticks

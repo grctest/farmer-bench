@@ -6,6 +6,7 @@ export {
   evaluateRecomputedBaselineReleaseGate,
   parseBaselineGateInput,
 } from '../validity/baselines.ts';
+export { authorityLivenessGate } from '../validity/capabilities.ts';
 export type {
   ArchiveEvidenceInput,
   AutomatedValidityEvidenceInput,
@@ -48,6 +49,12 @@ export type {
   ValidityVerifiers,
 } from '../validity/gates.ts';
 export {
+  authorityEvidenceValid,
   evaluateValidityGates,
+  isStrictReleaseProfile,
+  missingMandatoryGateIds,
+  portableSealsEvidenceValid,
+  STRICT_RELEASE_GATE_IDS,
   validityReleaseReport,
 } from '../validity/gates.ts';
+export { verifyPortableSeal } from '../validity/production-verifiers.ts';

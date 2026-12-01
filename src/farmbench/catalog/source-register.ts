@@ -178,7 +178,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     tolerancePct: 15,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
     url: 'https://www.cornnratecalc.org/',
-    confidence: 'low',
+    confidence: 'medium',
     unit: 'lb N/ac',
     edition:
       'CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; ratio 0.10 ($0.45/lb N : $4.50/bu corn)',

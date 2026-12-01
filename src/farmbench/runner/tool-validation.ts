@@ -107,7 +107,6 @@ export function validateToolArgs(
   tool: ToolDefinition,
   rawArgs: unknown,
 ): ToolArgValidation {
-  void toolSchemaRolloutSummary();
   const args = normalizeToolArgKeys(rawArgs);
   const ignoredArgs = callerAttestationIgnoredArgs(args);
   if (asRecord(args)['dry_run'] === true && tool.acceptsDryRun !== true) {
@@ -118,6 +117,21 @@ export function validateToolArgs(
         {
           path: '/dry_run',
           message: 'dry_run is not supported for this tool',
+        },
+      ],
+    };
+  }
+  if (
+    process.env['FARMBENCH_STRICT_SCHEMAS'] === '1' &&
+    toolSchemaStatus(tool.name) === 'permissive'
+  ) {
+    return {
+      ok: false,
+      ignoredArgs,
+      issues: [
+        {
+          path: '/',
+          message: `tool "${tool.name}" has no input validation schema; rejected under FARMBENCH_STRICT_SCHEMAS=1 (${toolSchemaRolloutSummary()})`,
         },
       ],
     };

@@ -1,5 +1,8 @@
 /** One rankability and exclusion policy shared by cards, manifests, and gates. */
+import { compareCodeUnits } from '../core/canonical.ts';
+import type { AttemptManifest } from '../season/orchestration.ts';
 import type { FailureClass } from './failure-classification.ts';
+import { median } from './stats.ts';
 
 // @lat: [[scoring#Scoring and benchmark#Rankability and validity gates]]
 /** Minimum ranked attempts before a model is published without a small-n flag. */
@@ -96,4 +99,57 @@ export function requiresSameSeedReplacement(
 /** Small-n disclosure used by leaderboards/reports (never silent suppression). */
 export function isSmallRankedSample(rankedAttemptCount: number): boolean {
   return rankedAttemptCount < MIN_RANKED_ATTEMPTS;
+}
+
+export interface LeastLossRow {
+  readonly runId: string;
+  readonly modelKey: string;
+  readonly lossCents: number;
+  readonly terminalNavCents: number;
+  readonly rank: number;
+}
+
+export interface LeastLossSummary {
+  readonly attempts: number;
+  readonly bestLossCents: number;
+  readonly worstLossCents: number;
+  readonly medianLossCents: number;
+}
+
+export function leastLossRanking(
+  attempts: readonly AttemptManifest[],
+): readonly LeastLossRow[] {
+  return attempts
+    .filter((attempt) => isRankable(attempt))
+    .map((attempt) => ({
+      runId: attempt.runId,
+      modelKey: attempt.modelKey,
+      terminalNavCents: attempt.navCents,
+      lossCents: attempt.openingNavCents - attempt.navCents,
+    }))
+    .sort((left, right) =>
+      left.terminalNavCents === right.terminalNavCents
+        ? compareCodeUnits(left.runId, right.runId)
+        : right.terminalNavCents - left.terminalNavCents,
+    )
+    .map((row, index) => ({ ...row, rank: index + 1 }));
+}
+
+export function leastLossSummary(
+  ranking: readonly LeastLossRow[],
+): LeastLossSummary {
+  const firstLoss = ranking[0]?.lossCents ?? 0;
+  const losses = ranking.map((row) => row.lossCents);
+  return {
+    attempts: ranking.length,
+    bestLossCents: losses.reduce(
+      (best, loss) => Math.min(best, loss),
+      firstLoss,
+    ),
+    worstLossCents: losses.reduce(
+      (worst, loss) => Math.max(worst, loss),
+      firstLoss,
+    ),
+    medianLossCents: ranking.length === 0 ? 0 : median(losses),
+  };
 }

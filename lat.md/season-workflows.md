@@ -46,6 +46,8 @@ Leaderboards and reports rank only rankable manifests and carry validity evidenc
 
 `buildSeasonLeaderboard` filters through the shared [[src/farmbench/runner/rankability.ts#isRankable]] predicate by default and throws when nothing is rankable — a fully failed season gets no leaderboard rather than fabricated ranks. `includeExcluded: true` yields the all-attempts audit board, and the basis defaults to `forced` so completed and bankrupt outcomes share a mark. `buildSeasonReport` also emits `NO_ACTION_POLICY` (empty responses are passive, not failures) and non-scoring NAV audits for every attempt; cost stays null without an explicit per-token price. `checkSeasonAttemptArchives` re-verifies each archive checksum without re-executing runs and fails closed when required records or the saved-score match are absent. `writeSeasonReport` calls `assertPublicArtifactDisclosesNoSeed` before an atomic write; see [[scoring#Rankability and validity gates]].
 
+The optional `leastLoss` field carries a deterministic ordering of rankable attempts by terminal NAV descending, with `runId` as the tie-break, plus the count and best, worst and median loss from [[src/farmbench/runner/rankability.ts#leastLossSummary]]. It is derived only from rankable manifests and adds a field without altering the leaderboard, totals, or provenance. See [[scoring#Rankability and validity gates]].
+
 ## Cost and closure reporting
 
 Per-model cost reporting and season-closure guards make published cost and seed evidence auditable.
