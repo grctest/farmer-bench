@@ -17,6 +17,10 @@ import {
   createGridRef,
   type GridRef,
 } from './grid.ts';
+import {
+  type LodEstimateParityNote,
+  lodEstimateParityNote,
+} from './parallel/lod.ts';
 
 // @lat: [[spatial-realism#Spatial realism#Grid truth]]
 /** Shared quality channels constant used across layers calculations. */
@@ -275,6 +279,75 @@ export function resampleLayer(
     out[cellIndex] = (out[cellIndex] ?? 0) / Math.max(1, count[cellIndex] ?? 1);
   }
   return { data: out, rows, cols };
+}
+
+export function resampleFieldGridToCellM(
+  field: FieldGrid,
+  targetCellM: CellM,
+): { readonly field: FieldGrid; readonly parity: LodEstimateParityNote } {
+  const srcCellM = field.grid.cellM;
+  const factor = targetCellM / srcCellM;
+  if (!Number.isInteger(factor) || factor < 1) {
+    throw new RangeError(
+      'target cellM must be an integer multiple of source cellM',
+    );
+  }
+  const srcRows = field.grid.rows;
+  const srcCols = field.grid.cols;
+  const layers = {} as Record<LayerName, Float32Array>;
+  for (const name of LAYER_NAMES) {
+    layers[name] = resampleLayer(
+      field.layers[name],
+      srcRows,
+      srcCols,
+      factor,
+    ).data;
+  }
+  const tickWeight = resampleLayer(
+    field.tickWeight,
+    srcRows,
+    srcCols,
+    factor,
+  ).data;
+  const tickWeightThermal = resampleLayer(
+    field.tickWeightThermal,
+    srcRows,
+    srcCols,
+    factor,
+  ).data;
+  const runningDayQ = {} as Record<QualityChannel, Float32Array>;
+  for (const channel of QUALITY_CHANNELS) {
+    runningDayQ[channel] = resampleLayer(
+      field.runningDayQ[channel],
+      srcRows,
+      srcCols,
+      factor,
+    ).data;
+  }
+  const qDay = resampleLayer(field.qDay, srcRows, srcCols, factor).data;
+  const grid = createGridRef(
+    field.grid.fieldId,
+    field.grid.widthM,
+    field.grid.heightM,
+    targetCellM,
+  );
+  const resampled: FieldGrid = {
+    grid,
+    layers,
+    tickWeight,
+    tickWeightThermal,
+    runningDayQ,
+    qDay,
+    fieldCapacityMm: field.fieldCapacityMm,
+    wiltingPointMm: field.wiltingPointMm,
+  };
+  const parity = lodEstimateParityNote({
+    base1mCells: field.grid.cells * srcCellM * srcCellM,
+    layers: LAYER_NAMES.length + QUALITY_CHANNELS.length + 3,
+    requestedCellM: targetCellM,
+    maxGridMB: Number.MAX_SAFE_INTEGER,
+  });
+  return { field: resampled, parity };
 }
 
 /** Approximate live memory of one field grid in bytes. */

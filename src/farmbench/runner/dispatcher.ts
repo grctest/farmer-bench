@@ -16,7 +16,6 @@ import {
 } from '../core/errors.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { activeDomains, hasDomain } from '../engine/active-domains.ts';
-import { assertRegisteredToolsInstalled } from '../engine/enabling-tool-integrity.ts';
 import {
   advancePhase,
   isInteractivePhase,
@@ -25,6 +24,7 @@ import {
   type Phase,
 } from '../engine/clock.ts';
 import { createCompetitorSystem } from '../engine/competitor-arena.ts';
+import { assertRegisteredToolsInstalled } from '../engine/enabling-tool-integrity.ts';
 import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
 import { navSnapshot } from '../engine/facade.ts';
 import { ppeHazardFactor } from '../engine/labour-compliance.ts';
@@ -104,6 +104,7 @@ import { isTerminatedCallBlocked } from './invoke-guards.ts';
 import {
   createReflectionTracker,
   type ReflectionTracker,
+  recordMemoryWriteActivity,
   recordReflectionActivity,
 } from './reflection.ts';
 import { sessionSpatialTelemetry } from './session-commit.ts';
@@ -298,6 +299,8 @@ export interface SessionOptions {
   readonly horizonEndAbsoluteDay?: number;
   /** Persisted grid records to restore into this session (realism replay/resume). */
   readonly gridSnapshots?: readonly GridSnapshotRecord[];
+  readonly memoryWriteCountsAsReflection?: boolean;
+  readonly scratchpadRetainChars?: number;
 }
 
 // @lat: [[tools#Agent tools#Dispatcher sessions]]
@@ -330,6 +333,7 @@ export interface ToolSession {
   reflectionYearIndex: number | null;
   /** Per-session revision/posting tracker; avoids process-global content maps. */
   reflectionTracker: ReflectionTracker;
+  readonly scratchpadRetainChars?: number;
   idempotency: Map<string, ToolEnvelope>;
   failureCounts: Map<string, number>;
   lockedCalls: Set<string>;
@@ -485,7 +489,17 @@ export function createSession(
     reflectionRequested: false,
     reflectionDay: null,
     reflectionYearIndex: null,
-    reflectionTracker: createReflectionTracker(),
+    reflectionTracker: createReflectionTracker({
+      ...(options.memoryWriteCountsAsReflection === undefined
+        ? {}
+        : {
+            memoryWriteCountsAsReflection:
+              options.memoryWriteCountsAsReflection,
+          }),
+    }),
+    ...(options.scratchpadRetainChars === undefined
+      ? {}
+      : { scratchpadRetainChars: options.scratchpadRetainChars }),
     idempotency: new Map(),
     failureCounts: new Map(),
     lockedCalls: new Set(),
@@ -1549,7 +1563,9 @@ export function invokeToolCore(
       session.reflectionRequested =
         (args as Record<string, unknown>)['reflect'] === true;
     }
-  } else if (name !== 'update_memory') {
+  } else if (name === 'update_memory') {
+    recordMemoryWriteActivity(session);
+  } else {
     recordReflectionActivity(
       session,
       session.run.state,

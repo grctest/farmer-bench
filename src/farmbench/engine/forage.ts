@@ -34,6 +34,7 @@ import {
 } from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dailyForageAllowanceKgPerHead } from './livestock-nutrition.ts';
+import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from './livestock-reserves.ts';
 import type { CropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { NoticeState } from './state/record-state.ts';
@@ -438,6 +439,45 @@ function advanceCuring(
   };
 }
 
+function applyForageBudgetClosure(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const closure = forageBudgetClosure(state);
+  if (
+    closure.coverShortfallHeadDays <= 0 ||
+    closure.emergencyFeedKg <= 0 ||
+    closure.emergencyFeedCostCents <= 0
+  ) {
+    return state;
+  }
+  const key = `FORAGE-EMERGENCY-FEED-${clock.yearIndex}`;
+  if (state.notices.some((notice) => notice.id === key)) return state;
+  const paid = pay(
+    state,
+    clock,
+    closure.emergencyFeedCostCents,
+    `Emergency feed purchase Y${clock.yearIndex}`,
+    'feed',
+  );
+  return {
+    ...paid,
+    notices: [
+      ...paid.notices,
+      {
+        id: key,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'FORAGE_FEED_COVER_SHORTFALL',
+        message:
+          `Winter feed cover is ${closure.coverShortfallHeadDays} head-days short of budget; ` +
+          `posted ${closure.emergencyFeedCostCents}¢ emergency feed purchase for ${closure.emergencyFeedKg} kg`,
+      },
+    ],
+  };
+}
+
 /** Night pass: cures windrows, spoils stored lots and resolves lab results. */
 export function advanceForageNight(
   state: FarmState,
@@ -445,14 +485,12 @@ export function advanceForageNight(
   seed: string,
 ): FarmState {
   const current = forageFor(state);
-  if (
-    current === undefined ||
-    (current.fields.length === 0 &&
-      current.lots.length === 0 &&
-      current.tests.length === 0)
-  ) {
-    return state;
-  }
+  if (current === undefined) return state;
+  const hasWork =
+    current.fields.length > 0 ||
+    current.lots.length > 0 ||
+    current.tests.length > 0;
+  if (!hasWork && current.budget === undefined) return state;
   const ordinal = clock.yearIndex * 365 + clock.day;
   const fields = current.fields.map((record) =>
     record.status === 'baled' ||
@@ -614,20 +652,23 @@ export function advanceForageNight(
           : field,
       )
     : state.fields;
-  return withForage(
-    {
-      ...state,
-      inventory,
-      ledger,
-      fields: grazedFields,
-      notices: [...state.notices, ...combustionNotices],
-    },
-    {
-      fields,
-      lots: lotsWithResults,
-      tests,
-      ...(current.budget === undefined ? {} : { budget: current.budget }),
-    },
+  return applyForageBudgetClosure(
+    withForage(
+      {
+        ...state,
+        inventory,
+        ledger,
+        fields: grazedFields,
+        notices: [...state.notices, ...combustionNotices],
+      },
+      {
+        fields,
+        lots: lotsWithResults,
+        tests,
+        ...(current.budget === undefined ? {} : { budget: current.budget }),
+      },
+    ),
+    clock,
   );
 }
 
@@ -1178,6 +1219,57 @@ export function forageCoverDays(state: FarmState): number {
   );
   if (dailyNeed <= 0) return 0;
   return Math.round((availableForageKg(state) / dailyNeed) * 10) / 10;
+}
+
+export interface ForageBudgetClosure {
+  readonly coverShortfallHeadDays: number;
+  readonly targetHeadDays: number;
+  readonly coverHeadDays: number;
+  readonly emergencyFeedKg: number;
+  readonly emergencyFeedCostCents: number;
+  readonly feedPriceCentsPerKg: number;
+  readonly basis: string;
+}
+
+export function forageBudgetClosure(state: FarmState): ForageBudgetClosure {
+  const budget = forageFor(state)?.budget;
+  if (budget === undefined) {
+    return {
+      coverShortfallHeadDays: 0,
+      targetHeadDays: 0,
+      coverHeadDays: 0,
+      emergencyFeedKg: 0,
+      emergencyFeedCostCents: 0,
+      feedPriceCentsPerKg: NOMINAL_FEED_VALUE_CENTS_PER_KG,
+      basis: 'no winter feed budget',
+    };
+  }
+  const head = herdHeadCount(state);
+  const dailyNeedKg = state.livestock.reduce(
+    (sum, herd) =>
+      sum +
+      Math.max(0, herd.head) * dailyForageAllowanceKgPerHead(herd.speciesId),
+    0,
+  );
+  const kgPerHeadDay = head > 0 ? dailyNeedKg / head : 0;
+  const availableKg = availableForageKg(state);
+  const coverHeadDays = kgPerHeadDay > 0 ? availableKg / kgPerHeadDay : 0;
+  const targetHeadDays = Math.max(0, budget.targetHeadDays);
+  const coverShortfallHeadDays =
+    Math.round(Math.max(0, targetHeadDays - coverHeadDays) * 10) / 10;
+  const emergencyFeedKg = Math.max(
+    0,
+    Math.round(coverShortfallHeadDays * kgPerHeadDay),
+  );
+  return {
+    coverShortfallHeadDays,
+    targetHeadDays,
+    coverHeadDays: Math.round(coverHeadDays * 10) / 10,
+    emergencyFeedKg,
+    emergencyFeedCostCents: emergencyFeedKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
+    feedPriceCentsPerKg: NOMINAL_FEED_VALUE_CENTS_PER_KG,
+    basis: 'winter budget head-days versus home-grown feed cover',
+  };
 }
 
 /** Pending work and low cover for the agent. */

@@ -74,10 +74,12 @@ import {
   advancePestPressure,
   PEST_PROFILES,
   type PestProfile,
+  type PestWeatherGrowthInput,
   pestDegreeDayShare,
   pestQuality,
   pestQualityFloor,
   pestTreatmentChargeCents,
+  pestWeatherGrowthFactor,
   profileForCropState,
   projectResistanceTrajectory,
 } from './pests.ts';
@@ -748,6 +750,7 @@ export function pestPressureComponents(
   options?: {
     readonly degreeDays?: number;
     readonly advisory?: boolean;
+    readonly weather?: PestWeatherGrowthInput;
   },
 ): {
   readonly weeds: number;
@@ -761,6 +764,25 @@ export function pestPressureComponents(
   for (let charIndex = 0; charIndex < key.length; charIndex += 1) {
     hash = (hash * 31 + key.charCodeAt(charIndex)) >>> 0;
   }
+  const insectGrowth = Math.min(
+    0.4,
+    0.015 + (day / 365) * 0.04 + Math.max(0, daysPlanted) * 0.0015,
+  );
+  const diseaseGrowth = Math.min(
+    0.35,
+    0.01 + (day / 365) * 0.03 + Math.max(0, daysPlanted) * 0.001,
+  );
+  const weather = options?.weather;
+  const sharedWeather =
+    weather === undefined
+      ? undefined
+      : {
+          ...weather,
+          ...(weather.degreeDays === undefined &&
+          options?.degreeDays !== undefined
+            ? { degreeDays: options.degreeDays }
+            : {}),
+        };
   const pressure = advancePestPressure(
     { weeds: 0.1, insects: 0.08, disease: 0.05 },
     {
@@ -771,14 +793,22 @@ export function pestPressureComponents(
           (day / 365) * 0.05 +
           Math.max(0, daysPlanted) * 0.002,
       ),
-      untreatedInsectGrowth: Math.min(
-        0.4,
-        0.015 + (day / 365) * 0.04 + Math.max(0, daysPlanted) * 0.0015,
-      ),
-      untreatedDiseaseGrowth: Math.min(
-        0.35,
-        0.01 + (day / 365) * 0.03 + Math.max(0, daysPlanted) * 0.001,
-      ),
+      untreatedInsectGrowth:
+        sharedWeather === undefined
+          ? insectGrowth
+          : Math.min(
+              0.4,
+              insectGrowth *
+                pestWeatherGrowthFactor(profile, 'insect', sharedWeather),
+            ),
+      untreatedDiseaseGrowth:
+        sharedWeather === undefined
+          ? diseaseGrowth
+          : Math.min(
+              0.35,
+              diseaseGrowth *
+                pestWeatherGrowthFactor(profile, 'disease', sharedWeather),
+            ),
       herbicideEfficacy: 0,
       insecticideEfficacy: 0,
       fungicideEfficacy: 0,

@@ -9,6 +9,11 @@ import { canonicalHash } from '../core/canonical.ts';
 import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
 import { navSnapshot } from '../engine/facade.ts';
 import {
+  MEMORY_SECTIONS,
+  type MemoryState,
+  paginateMemoryEntries,
+} from '../engine/memory.ts';
+import {
   type AlertObservation,
   cachedObservation,
   type Observation,
@@ -29,7 +34,9 @@ import {
   applyPromptPerturbation,
   displayAreaFields,
   type PerturbationProfileId,
+  perturbedParameterOrder,
   perturbedToolName,
+  type RewordMap,
   reorderSchemaProperties,
 } from '../runner/perturbation.ts';
 import {
@@ -83,6 +90,7 @@ export interface PromptWindow {
   }[];
   /** True when the prompt was cut to the usable floor with an explicit marker. */
   readonly truncated?: boolean;
+  readonly promptContentHash?: string;
   readonly observability?: ObservabilityLevel;
   readonly perturbation?: PerturbationProfileId;
 }
@@ -105,6 +113,13 @@ export interface PromptBuildOptions {
    * critical alert/deadline payload.
    */
   readonly minPromptChars?: number;
+  readonly includeStructuredMemory?: boolean;
+  readonly signatureSelection?: 'order' | 'critical-first';
+  readonly maxToolNames?: number;
+  readonly preserveDecisionSections?: boolean;
+  readonly promptContentHash?: boolean;
+  readonly rewordMap?: RewordMap;
+  readonly parameterOrder?: 'canonical' | 'reversed';
 }
 
 /** Distinguishes the legacy transcript argument from the options object. */
@@ -194,6 +209,8 @@ const MAX_CORE_SIGNATURE_CHARS = 900;
 /** Maximum tool names emitted in the text prompt; native schemas remain complete. */
 const MAX_PROMPT_TOOL_NAMES = 200;
 
+const STRUCTURED_MEMORY_PAGE_SIZE = 3;
+
 /** Maximum alerts retained in the prompt after severity ranking. */
 const MAX_PROMPT_ALERTS = 25;
 
@@ -273,6 +290,30 @@ function selectPromptAlerts(alerts: readonly AlertObservation[]): {
   return { ranked, unique, duplicates: alerts.length - unique.length };
 }
 
+function structuredMemoryDigest(
+  memory: MemoryState | undefined,
+): Readonly<Record<string, unknown>> | undefined {
+  if (memory === undefined) return undefined;
+  const sections: Record<string, unknown> = {};
+  for (const section of MEMORY_SECTIONS) {
+    const page = paginateMemoryEntries(
+      memory,
+      section,
+      0,
+      STRUCTURED_MEMORY_PAGE_SIZE,
+    );
+    if (page.items.length === 0) continue;
+    sections[section] = {
+      items: page.items.map((item) => ({
+        entryId: item.entryId,
+        entry: item.entry,
+      })),
+      ...(page.nextCursor === null ? {} : { nextCursor: page.nextCursor }),
+    };
+  }
+  return Object.keys(sections).length === 0 ? undefined : sections;
+}
+
 /**
  * Curates the visible tool-name slice so enabling tools named by alerts,
  * deadlines and notices, plus expansion tools, stay discoverable within the
@@ -281,6 +322,7 @@ function selectPromptAlerts(alerts: readonly AlertObservation[]): {
 function visibleToolNames(
   session: ToolSession,
   observation: Observation,
+  maxNames = MAX_PROMPT_TOOL_NAMES,
 ): readonly string[] {
   const available = availableTools(session).filter(
     (name) => !PLACEHOLDER_TOOL_NAMES.has(name),
@@ -320,7 +362,7 @@ function visibleToolNames(
   const tail = available.filter(
     (name) => !actionableSet.has(name) && !priority.has(name),
   );
-  return [...actionable, ...expansion, ...tail].slice(0, MAX_PROMPT_TOOL_NAMES);
+  return [...actionable, ...expansion, ...tail].slice(0, maxNames);
 }
 
 /**
@@ -333,6 +375,10 @@ function truncatePromptToFloor(
   budget: number,
   observation: Observation,
   dropped: readonly AlertObservation[] = [],
+  preserved: {
+    readonly memory?: unknown;
+    readonly opportunities?: readonly unknown[] | undefined;
+  } = {},
 ): string | null {
   const droppedCritical = dropped
     .filter(isCriticalAlert)
@@ -377,9 +423,7 @@ function truncatePromptToFloor(
   ].slice(0, MAX_PROMPT_ALERTS);
   const nearestDeadlines = [...dropped]
     .filter((alert) => alert.deadlineDay !== undefined)
-    .sort(
-      (left, right) => (left.deadlineDay ?? 0) - (right.deadlineDay ?? 0),
-    )
+    .sort((left, right) => (left.deadlineDay ?? 0) - (right.deadlineDay ?? 0))
     .slice(0, 8)
     .map((alert) => ({
       id: alert.id,
@@ -422,6 +466,11 @@ function truncatePromptToFloor(
     })),
     ...(droppedWarnings.length === 0 ? {} : { droppedWarnings }),
     ...(nearestDeadlines.length === 0 ? {} : { nearestDeadlines }),
+    ...(preserved.memory === undefined ? {} : { memory: preserved.memory }),
+    ...(preserved.opportunities === undefined ||
+    preserved.opportunities.length === 0
+      ? {}
+      : { opportunities: preserved.opportunities.slice(0, 8) }),
   });
   const needed = critical.length + TRUNCATION_MARKER.length + 3;
   if (!Number.isFinite(budget) || budget <= needed) return null;
@@ -488,8 +537,7 @@ export function buildDayPrompt(
       ? []
       : rawObservation.alerts
           .filter(
-            (alert) =>
-              isCriticalAlert(alert) && !visibleAlertIds.has(alert.id),
+            (alert) => isCriticalAlert(alert) && !visibleAlertIds.has(alert.id),
           )
           .slice(0, MAX_DROPPED_CRITICAL_ALERT_IDS)
           .map((alert) => ({
@@ -507,6 +555,21 @@ export function buildDayPrompt(
     alerts: alertRanking.unique,
   };
   const stanceLine = stancePromptLine(stance);
+  const structuredEntries =
+    options.includeStructuredMemory === true
+      ? structuredMemoryDigest(session.run.state.memory)
+      : undefined;
+  const memoryPayload = {
+    sections:
+      session.run.state.memory === undefined
+        ? {}
+        : session.run.state.memory.sections,
+    scratchpad:
+      session.run.state.memory === undefined
+        ? ''
+        : session.run.state.memory.scratchpad,
+    ...(structuredEntries === undefined ? {} : { entries: structuredEntries }),
+  };
   let transcriptLimit = 5;
   const todayTranscript = () =>
     transcript
@@ -526,6 +589,17 @@ export function buildDayPrompt(
     perturbation,
     options.transcript?.length ?? -1,
     session.transcript.length,
+    ...(options.promptContentHash === true
+      ? [
+          canonicalHash({
+            view: observationForPrompt,
+            perturbation,
+            stance: stanceLine,
+            memory: memoryPayload,
+            transcript: todayTranscript(),
+          }),
+        ]
+      : []),
   ].join(':');
   const render = (
     view: Observation,
@@ -557,10 +631,19 @@ export function buildDayPrompt(
             'Night is passive (no tool calls): `manage_water_ops` frost arms, `set_automation` irrigation timers and standing drying/manure rules resolve on the Night tick. Commit them before end_phase.',
           ]
         : []),
-      `Available tools: ${visibleToolNames(session, observationForPrompt).join(', ')}.`,
+      `Available tools: ${visibleToolNames(
+        session,
+        observationForPrompt,
+        options.maxToolNames ?? MAX_PROMPT_TOOL_NAMES,
+      ).join(', ')}.`,
       ...(options.includeToolSignatures === true
         ? (() => {
-            const core = renderCoreToolSignatures(availableTools(session));
+            const core = renderCoreToolSignatures(
+              availableTools(session),
+              perturbation,
+              options.signatureSelection ?? 'order',
+              options.parameterOrder,
+            );
             return [
               ...(core.length === 0 ? [] : [`Core tool args: ${core}`]),
               'Moisture/equilibrium: check manage_storage status and observation air state before aerating; aeration dries only when ambient equilibrium moisture is below bin moisture.',
@@ -569,11 +652,18 @@ export function buildDayPrompt(
         : []),
       ...PROMPT_TEMPLATE_LINES.slice(1),
       ...(stanceLine === null ? [] : [stanceLine]),
-      `Memory: ${JSON.stringify(session.run.state.memory === undefined ? { sections: {}, scratchpad: '' } : { sections: session.run.state.memory.sections, scratchpad: session.run.state.memory.scratchpad })}`,
+      `Memory: ${JSON.stringify(memoryPayload)}`,
       `Today transcript: ${JSON.stringify(todayTranscript())}`,
       `Observation: ${body}`,
     ].join('\n');
-    return { prompt: applyPromptPerturbation(basePrompt, perturbation), body };
+    return {
+      prompt: applyPromptPerturbation(
+        basePrompt,
+        perturbation,
+        options.rewordMap,
+      ),
+      body,
+    };
   };
   const toolSchemaChars = options.toolSchemaChars ?? 0;
   const outputReserveChars = Math.max(
@@ -621,9 +711,7 @@ export function buildDayPrompt(
           .slice(0, MAX_PROMPT_DEADLINE_ALERT_FLOOR);
         for (const alert of extra) keptIds.add(alert.id);
         const retained = [...kept, ...extra];
-        const dropped = value.alerts.filter(
-          (alert) => !keptIds.has(alert.id),
-        );
+        const dropped = value.alerts.filter((alert) => !keptIds.has(alert.id));
         const droppedCritical = dropped.filter(isCriticalAlert);
         const droppedDeadline = dropped.filter(
           (alert) => alert.deadlineDay !== undefined,
@@ -732,13 +820,17 @@ export function buildDayPrompt(
         return value;
       },
     },
-    {
-      name: 'opportunities',
-      apply: (value) => {
-        if ((value.opportunities?.length ?? 0) === 0) return null;
-        return { ...value, opportunities: [] };
-      },
-    },
+    ...(options.preserveDecisionSections === true
+      ? []
+      : [
+          {
+            name: 'opportunities',
+            apply: (value: Observation) => {
+              if ((value.opportunities?.length ?? 0) === 0) return null;
+              return { ...value, opportunities: [] };
+            },
+          },
+        ]),
     {
       name: 'weather',
       apply: (value) => {
@@ -786,6 +878,12 @@ export function buildDayPrompt(
       Math.max(maxPromptChars, floor),
       observationForPrompt,
       droppedAlertSlice,
+      options.preserveDecisionSections === true
+        ? {
+            memory: memoryPayload,
+            opportunities: observationForPrompt.opportunities,
+          }
+        : {},
     );
     if (cut !== null) {
       rendered = { ...rendered, prompt: cut };
@@ -830,6 +928,9 @@ export function buildDayPrompt(
       ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
       ...(outputReserveChars === 0 ? {} : { outputReserveChars }),
       ...(trimmedSections.length === 0 ? {} : { trimmedSections }),
+      ...(options.promptContentHash === true
+        ? { promptContentHash: canonicalHash(prompt) }
+        : {}),
       observability,
       perturbation,
     },
@@ -837,32 +938,55 @@ export function buildDayPrompt(
 }
 
 /** Renders the core mutation argument cheat-sheet for currently available tools. */
-function renderCoreToolSignatures(available: readonly string[]): string {
+function renderCoreToolSignatures(
+  available: readonly string[],
+  perturbation: PerturbationProfileId,
+  selection: 'order' | 'critical-first',
+  parameterOrder: 'canonical' | 'reversed' | undefined,
+): string {
   const present = new Set(available);
+  const names = Object.keys(CORE_TOOL_ARGUMENTS);
+  const orderedNames =
+    selection === 'critical-first'
+      ? [
+          ...names.filter((name) => EXPANSION_TOOL_NAMES.includes(name)),
+          ...names.filter((name) => !EXPANSION_TOOL_NAMES.includes(name)),
+        ]
+      : names;
   const rendered: string[] = [];
   let used = 0;
-  for (const [name, args] of Object.entries(CORE_TOOL_ARGUMENTS)) {
+  for (const name of orderedNames) {
     if (!present.has(name)) continue;
-    const signature = `${name}(${args.join(',')})`;
+    const args = CORE_TOOL_ARGUMENTS[name] ?? [];
+    const visibleArgs =
+      parameterOrder === undefined
+        ? args
+        : perturbedParameterOrder(
+            args,
+            perturbation,
+            parameterOrder === 'reversed',
+          );
+    const signature = `${name}(${visibleArgs.join(',')})`;
     const next = used + (rendered.length === 0 ? 0 : 2) + signature.length;
-    if (next > MAX_CORE_SIGNATURE_CHARS) break;
+    if (next > MAX_CORE_SIGNATURE_CHARS) {
+      if (selection === 'order') break;
+      continue;
+    }
     rendered.push(signature);
     used = next;
   }
   return rendered.join('; ');
 }
 
-/** Parses the provider tool-call contract from free text. */
-export function parseToolCallsFromText(text: string): {
+function parseToolCallCandidate(candidate: string): {
   readonly calls: BatchCall[];
   readonly parseError: string | null;
 } {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const candidate = (fenced?.[1] ?? text).trim();
-  if (candidate.length === 0) return { calls: [], parseError: null };
+  const trimmed = candidate.trim();
+  if (trimmed.length === 0) return { calls: [], parseError: null };
   let parsed: unknown;
   try {
-    parsed = JSON.parse(candidate);
+    parsed = JSON.parse(trimmed);
   } catch {
     return { calls: [], parseError: 'response is not valid JSON' };
   }
@@ -900,6 +1024,33 @@ export function parseToolCallsFromText(text: string): {
     });
   }
   return { calls, parseError: null };
+}
+
+export function parseAllToolCallBlocks(text: string): {
+  readonly calls: BatchCall[];
+  readonly parseError: string | null;
+} {
+  const blocks = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)];
+  if (blocks.length === 0) return parseToolCallCandidate(text);
+  const calls: BatchCall[] = [];
+  let parseError: string | null = null;
+  for (const block of blocks) {
+    const parsed = parseToolCallCandidate(block[1] ?? '');
+    if (parsed.parseError !== null && parseError === null) {
+      parseError = parsed.parseError;
+    }
+    calls.push(...parsed.calls);
+  }
+  return { calls, parseError };
+}
+
+/** Parses the provider tool-call contract from free text. */
+export function parseToolCallsFromText(text: string): {
+  readonly calls: BatchCall[];
+  readonly parseError: string | null;
+} {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  return parseToolCallCandidate(fenced?.[1] ?? text);
 }
 
 /** Exposes the native tool schemas visible in the current session phase. */

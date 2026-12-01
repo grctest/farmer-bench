@@ -58,6 +58,22 @@ export function isForbiddenImport(
   return pattern.test(importPath);
 }
 
+export function isForbiddenImportStrict(
+  fromLayer: string,
+  importPath: string,
+): boolean {
+  if (!isLayer(fromLayer)) return true;
+  if (importPath.startsWith('node:') || importPath.startsWith('bun:'))
+    return false;
+  const rank = LAYER_RANKS[fromLayer];
+  const peers = LAYER_ORDER.filter(
+    (segment) => segment !== fromLayer && LAYER_RANKS[segment] === rank,
+  );
+  const segments = [...new Set([...forbiddenSegmentsFor(fromLayer), ...peers])];
+  const pattern = new RegExp(`(?:^|/)(?:${segments.join('|')})(?:/|$)`);
+  return pattern.test(importPath);
+}
+
 export function layerTableCheck(
   imports: readonly { readonly from: string; readonly to: string }[],
 ): {

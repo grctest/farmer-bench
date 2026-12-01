@@ -10,17 +10,25 @@ export interface ReflectionTracker {
   readonly objectRevisions: WeakMap<object, number>;
   /** Bounded content cache preserves equal-content semantics without leaking. */
   readonly contentRevisions: Map<string, number>;
+  readonly memoryWriteCountsAsReflection?: boolean;
 }
 
 // @lat: [[agent-memory#Agent memory#Scratchpad lifecycle]]
 // @lat: [[runner-internals#Runner internals#Phase control and reflection]]
 /** Creates the mutable reflection tracker for a fresh session. */
-export function createReflectionTracker(): ReflectionTracker {
+export function createReflectionTracker(
+  options: { readonly memoryWriteCountsAsReflection?: boolean } = {},
+): ReflectionTracker {
   return {
     nextRevision: 1,
     lastPostingCount: 0,
     objectRevisions: new WeakMap(),
     contentRevisions: new Map(),
+    ...(options.memoryWriteCountsAsReflection === undefined
+      ? {}
+      : {
+          memoryWriteCountsAsReflection: options.memoryWriteCountsAsReflection,
+        }),
   };
 }
 
@@ -166,6 +174,12 @@ export function recordReflectionActivity(
     ) ||
     hasNonRoutinePosting(previous, next, session.reflectionTracker)
   ) {
+    session.reflectionEligible = true;
+  }
+}
+
+export function recordMemoryWriteActivity(session: ToolSession): void {
+  if (session.reflectionTracker.memoryWriteCountsAsReflection === true) {
     session.reflectionEligible = true;
   }
 }

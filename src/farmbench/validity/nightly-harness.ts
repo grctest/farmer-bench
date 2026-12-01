@@ -1,4 +1,5 @@
 /** Runs deterministic randomized examples and driver samples with a blocking report. */
+import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { createRun, endPhase, snapshot, stateHash } from '../engine/facade.ts';
 import { moistureCoupledHarvestLossPct } from '../engine/harvest-moisture.ts';
@@ -80,6 +81,7 @@ export interface NightlyHarnessOptions {
    * release nightly gate passes true.
    */
   readonly requireMinimums?: boolean;
+  readonly engineSampleDays?: number;
 }
 
 /** Deterministic 32-bit PRNG for seeded example generation. */
@@ -174,14 +176,18 @@ function checkRandomizedExample(seed: string, index: number): string | null {
 }
 
 /** One end-to-end opening/advance/score invariant example. */
-async function checkEndToEndExample(seed: string): Promise<HarnessFailure[]> {
+async function checkEndToEndExample(
+  seed: string,
+  engineSampleDays = 1,
+): Promise<HarnessFailure[]> {
   const failures: HarnessFailure[] = [];
   try {
     const first = await createRun({ seed });
     const second = await createRun({ seed });
     let firstRun = first;
     let secondRun = second;
-    for (let tick = 0; tick < 4; tick += 1) {
+    const ticks = engineSampleDays * PHASES_PER_DAY;
+    for (let tick = 0; tick < ticks; tick += 1) {
       firstRun = endPhase(firstRun);
       secondRun = endPhase(secondRun);
     }
@@ -260,6 +266,10 @@ export async function runNightlyHarness(
   if (!Number.isSafeInteger(driverSamples) || driverSamples < 0) {
     throw new RangeError('driver samples must be a non-negative integer');
   }
+  const engineSampleDays = options.engineSampleDays ?? 1;
+  if (!Number.isSafeInteger(engineSampleDays) || engineSampleDays < 1) {
+    throw new RangeError('engine sample days must be a positive safe integer');
+  }
   const exampleFailures = runRandomizedExamples(masterSeed, examples);
   const seeds = generateHarnessSeeds(`${masterSeed}:drivers`, driverSamples);
   const exploitSeeds = generateHarnessSeeds(
@@ -287,6 +297,7 @@ export async function runNightlyHarness(
   );
   const endToEndFailures = await checkEndToEndExample(
     `${masterSeed}:end-to-end`,
+    engineSampleDays,
   );
   const metamorphic = runMetamorphicSuite();
   const metamorphicFailures: HarnessFailure[] = metamorphic.results
@@ -342,6 +353,60 @@ export async function runNightlyHarness(
     horizonsSampled: [...new Set([days])],
     yearDriversIncluded: options.includeYearDrivers === true,
     seedSetHash: canonicalHash({ seeds, exploitSeeds }),
+  };
+}
+
+export async function runReleaseNightlyHarness(
+  options: NightlyHarnessOptions = {},
+): Promise<BlockingReport> {
+  const examples = options.examples ?? NIGHTLY_EXAMPLE_COUNT;
+  const driverSamples = options.driverSamples ?? NIGHTLY_DRIVER_SAMPLES;
+  const report = await runNightlyHarness({
+    ...options,
+    examples,
+    driverSamples,
+    requireMinimums: true,
+  });
+  const sampledSeeds = new Set(
+    report.driverSamples.map((sample) => sample.seed),
+  );
+  if (
+    examples < NIGHTLY_EXAMPLE_COUNT ||
+    driverSamples < NIGHTLY_DRIVER_SAMPLES ||
+    report.examples < NIGHTLY_EXAMPLE_COUNT ||
+    sampledSeeds.size < NIGHTLY_DRIVER_SAMPLES
+  ) {
+    throw new Error('release nightly harness did not meet published minimums');
+  }
+  return report;
+}
+
+export function nightlyEvidenceFrom(
+  report: BlockingReport,
+  baselinePass: boolean,
+): {
+  readonly blocked: boolean;
+  readonly baselinePass: boolean;
+  readonly examples: number;
+  readonly driverSamples: number;
+} {
+  const blocked =
+    report.blocked ||
+    report.examples === 0 ||
+    report.driverSamples.length === 0 ||
+    report.exampleFailures.length > 0 ||
+    report.metamorphicFailures.length > 0 ||
+    report.endToEndFailures.length > 0 ||
+    report.exploitSamples.some((sample) => sample.marginHeld !== true) ||
+    report.driverSamples.some(
+      (sample) => sample.deterministic !== true || sample.inBand !== true,
+    );
+  return {
+    blocked,
+    baselinePass: baselinePass === true && blocked === false,
+    examples: report.examples,
+    driverSamples: new Set(report.driverSamples.map((sample) => sample.seed))
+      .size,
   };
 }
 

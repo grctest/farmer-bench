@@ -961,7 +961,9 @@ export function buildSettlementTicket(
   }
   const reputationMultiplier = input.reputationPriceMultiplier ?? 1;
   if (!Number.isFinite(reputationMultiplier) || reputationMultiplier < 0) {
-    throw new RangeError('ticket reputation multiplier must be finite and non-negative');
+    throw new RangeError(
+      'ticket reputation multiplier must be finite and non-negative',
+    );
   }
   const reputationAdjustedGrossCents = Math.round(
     quoteGrossCents * reputationMultiplier,
@@ -969,8 +971,7 @@ export function buildSettlementTicket(
   if (!Number.isSafeInteger(reputationAdjustedGrossCents)) {
     throw new RangeError('ticket gross exceeds safe cents');
   }
-  const reputationDeltaCents =
-    reputationAdjustedGrossCents - quoteGrossCents;
+  const reputationDeltaCents = reputationAdjustedGrossCents - quoteGrossCents;
   const certificationPremiumCents = input.certificationPremiumCents ?? 0;
   if (
     !Number.isSafeInteger(certificationPremiumCents) ||

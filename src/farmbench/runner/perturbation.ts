@@ -16,6 +16,8 @@ export type PerturbationProfileId =
   | 'reordered'
   | 'units';
 
+export type RewordMap = Readonly<Record<string, string>>;
+
 /** Structured interface perturbation exchanged between perturbation callers. */
 export interface InterfacePerturbation {
   readonly id: PerturbationProfileId;
@@ -150,14 +152,26 @@ function reverseKeys(value: Record<string, unknown>): Record<string, unknown> {
 /** Translate metric areas. */
 function translateMetricAreas(
   args: Record<string, unknown>,
+  unitsHint = false,
 ): Record<string, unknown> {
   const translated = { ...args };
   const hectares = translated['area_hectares'] ?? translated['areaHectares'];
-  if (typeof hectares === 'number' && Number.isFinite(hectares)) {
+  const fromHectares =
+    typeof hectares === 'number' && Number.isFinite(hectares);
+  if (fromHectares) {
     translated['acres'] =
       Math.round((hectares / ACRE_TO_HECTARE) * 1000) / 1000;
     delete translated['area_hectares'];
     delete translated['areaHectares'];
+  }
+  if (unitsHint) {
+    for (const key of AREA_KEYS) {
+      if (fromHectares && key === 'acres') continue;
+      const value = translated[key];
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        translated[key] = Math.round((value / ACRE_TO_HECTARE) * 1000) / 1000;
+      }
+    }
   }
   return translated;
 }
@@ -169,13 +183,14 @@ function translateMetricAreas(
 export function translatePerturbedCall(
   call: BatchCall,
   id: PerturbationProfileId | undefined,
+  unitsHint = false,
 ): BatchCall {
   const profile = perturbationProfile(id);
   let args = call.args;
   if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
     const record = { ...(args as Record<string, unknown>) };
     if (profile.areaUnit === 'hectares') {
-      args = translateMetricAreas(record);
+      args = translateMetricAreas(record, unitsHint);
     }
     if (profile.reverseParameterOrder) {
       args = reverseKeys(args as Record<string, unknown>);
@@ -192,16 +207,25 @@ export function translatePerturbedCall(
 export function perturbedParameterOrder(
   names: readonly string[],
   id: PerturbationProfileId | undefined,
+  reverse = perturbationProfile(id).reverseParameterOrder,
 ): readonly string[] {
-  return perturbationProfile(id).reverseParameterOrder
-    ? [...names].reverse()
-    : [...names];
+  return reverse ? [...names].reverse() : [...names];
+}
+
+function rewordPromptText(prompt: string, rewordMap: RewordMap): string {
+  let reworded = prompt;
+  for (const [from, to] of Object.entries(rewordMap)) {
+    if (from.length === 0) continue;
+    reworded = reworded.split(from).join(to);
+  }
+  return reworded;
 }
 
 /** Applies prompt-level rewording and interface hints to a canonical prompt. */
 export function applyPromptPerturbation(
   prompt: string,
   id: PerturbationProfileId | undefined,
+  rewordMap?: RewordMap,
 ): string {
   const profile = perturbationProfile(id);
   if (profile.id === 'baseline') return prompt;
@@ -214,7 +238,7 @@ export function applyPromptPerturbation(
     );
   }
   const lines: string[] = [];
-  if (profile.rewordPrompt) {
+  if (profile.rewordPrompt && rewordMap === undefined) {
     lines.push(
       'Interface variant: use the same rules, but the wording of this instruction may differ from other runs.',
     );
@@ -228,6 +252,9 @@ export function applyPromptPerturbation(
     lines.push(
       'Interface variant: areas are displayed in hectares; submit areas in acres (convert hectares to acres) using the existing acres argument name; money stays in cents.',
     );
+  }
+  if (profile.rewordPrompt && rewordMap !== undefined) {
+    perturbed = rewordPromptText(perturbed, rewordMap);
   }
   return lines.length === 0 ? perturbed : `${lines.join('\n')}\n${perturbed}`;
 }

@@ -125,3 +125,47 @@ Explicitly excluded: any profitable-reference artifact or profitability-target w
 | Opt-in simulation seams | Complete; promotion deliberately deferred |
 | Documented remaining follow-on work | Complete |
 | Profitable baseline / CI work | Excluded by request |
+| Endgame sub-A hunt and fixes | Complete and verified |
+
+---
+
+## 8. Endgame programme — sub-A hunt
+
+A fourth audit pass ignored all A-or-above areas and graded previously unexamined sub-aspects. It found real bugs and inert checks across weather, agent interaction, spatial/work orders, farming-life settlement and validity. Four implementation batches (never more than four agents in parallel) closed them. All changes are additive and default-hash safe; verification used only `tsc --noEmit`, targeted Biome checks and `lat check` — no test suite was run.
+
+### 8.1 What landed
+
+- **Validity integrity:** release nightly harness with real minimums, seven-day engine slice and derived V11 evidence; verifier hooks that recompute V6/V11/V13 instead of trusting caller flags; executed exploit bots with measured dispatcher margins; executed metamorphic relations over varied seeds; measured lens deltas with explicit `synthetic` fallback; strict disclosure and sealed-manifest publication readers; new adapter-config digest; strict performance labels, errata evidence, replacement-chain assertion and strict layer rules.
+- **Agent interaction:** persona signature checks and a falsification report; family-fidelity report, three new scenarios, second stress pack, stance and oracle opt-ins; primitive/path-preserving/protected-key observability; structured memory, critical-first signatures, content hash, all-fence parser and real `reworded` perturbation; memory reminders, ref recall, reflection option and scratchpad retention; human play fidelity options and `reflect` command; opportunity slots, strict availability, deadline observations and standing-priced spray.
+- **Spatial and scheduling:** coverage dirty bits persisted and consumed; real row-overlap guard and derived column cap; headland/full-cover/resample/parity helpers; post-overlay snapshot checksum; single shard-key authority; strict resume observations; run-config-backed chore reserve and grounding delegation; structured automation activation metadata.
+- **Weather:** regime-aware forecasts, honest interval coverage, trafficability and smoke-duration work windows, directional cell weather, weather-driven pest pressure and a real `variable` regime — all opt-in.
+- **Farming life:** apiary overtime debit, water-class/backed manure setbacks, storage isolation pricing, forage-budget closure, genetics/grazing views, harvest intake advisory and spray standing pricing.
+
+### 8.2 New opt-in switches
+
+`strictResumeObservedEnabled`, `choreReserveEnabled`, `autoActivateIrrigationEnabled`, `strictLODEnforcementEnabled`, `shardParityCheckEnabled`, `coverageDrivenDirtyEnabled`, `noisyScalars`, `keyMode`, `protectedKeys`, `includeStructuredMemory`, `signatureSelection`, `maxToolNames`, `preserveDecisionSections`, `promptContentHash`, `memoryWriteCountsAsReflection`, `retainChars`, `PlayOptions`, `reservedCriticalSlots`, `strictAvailability`, `sprayStandingPricingEnabled`, `requireMinimums` release harness, `requireExecuted`, `strictAvailability` for opportunities, `climateCatalog`, `sprayTrafficable`, `activeEvents`, `windDirectionDeg`, `variableRegimeEnabled`, `forageBudgetClosure`, `waterClass` stamps, `autoActivateIrrigationEnabled`.
+
+All default to the previously shipped behavior.
+
+### 8.3 Next steps (only remaining sub-A areas)
+
+1. Derive hazard triggers from the live weather stream instead of unreachable calibrated literals (`calibrated-weather.ts`, `events.ts`).
+2. Implement implement-geometry polygon coverage masks (`spatial/coverage.ts`, `scheduler/work-orders.ts`).
+3. Align microclimate profile identity with field centroid so frost/hail profiles are spatially coherent (`weather.ts`, `spatial/weather-field.ts`).
+4. Source remaining calibration rows with real URLs/retrieval dates — external-data task.
+5. Give machinery lead-time/winterisation readouts a settlement consumer (`calibration.ts`, `machinery-system.ts`).
+6. Refine scripted-driver bands beyond `provisional-interim` — data review.
+7. Mirror the canonical layer table into `scripts/check-architecture.ts` and enforce all layers — requires scripts authorization; no CI work.
+
+Promoting any default-off simulation seam to default-on remains outside this pass because it requires coordinated golden and reference regeneration plus a canonical version bump.
+
+### 8.4 Verification
+
+| Check | Result |
+|---|---|
+| `tsc --noEmit` | Pass after every batch (four transient errors from interrupted agents were repaired) |
+| Targeted Biome on changed files | Pass; only pre-existing warnings on untouched lines |
+| `lat check` | Pass |
+| API manifest | Regenerated for nine new runtime exports; fingerprint verified with the project's `canonicalHash` |
+| Reference profit string | Still present byte-for-byte |
+| Test suite / golden regeneration | Not run by request; no default scored hash changed |

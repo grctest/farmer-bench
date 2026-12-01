@@ -1,4 +1,5 @@
 /** Models housing capacity, pasture growth, stocking density, and forage chains. */
+import type { FarmState } from './state/types.ts';
 // NOTE (audit 2026-11-09): believed-unused dead code, kept intentionally.
 // pastureGrowthKgHa, grazingDaysAvailable, stockingDensityAuHa,
 // overstockingConditionPenalty, overstockingMortalityUplift, hayYieldKg, and
@@ -175,6 +176,75 @@ export function silageQualityScore(
       : Math.max(0, 100 - Math.abs(moisturePct - 65) * 6);
   const fermentScore = Math.min(100, fermentationDays * 5);
   return Math.round(moistureScore * 0.7 + fermentScore * 0.3);
+}
+
+export interface GrazingReserveView {
+  readonly pastureAcres: number;
+  readonly estimatedHayKg: number;
+  readonly silageQualityScore: number;
+  readonly basis: string;
+}
+
+export function grazingReserveView(state: FarmState): GrazingReserveView {
+  const pastureFields = state.fields.filter(
+    (field) => (field.pastureAcres ?? 0) > 0,
+  );
+  if (pastureFields.length === 0) {
+    return {
+      pastureAcres: 0,
+      estimatedHayKg: 0,
+      silageQualityScore: 0,
+      basis: 'no pasture seam',
+    };
+  }
+  const acres = pastureFields.reduce(
+    (sum, field) => sum + Math.max(0, field.pastureAcres ?? 0),
+    0,
+  );
+  if (acres <= 0) {
+    return {
+      pastureAcres: 0,
+      estimatedHayKg: 0,
+      silageQualityScore: 0,
+      basis: 'no pasture seam',
+    };
+  }
+  const rainMm =
+    pastureFields.reduce(
+      (sum, field) => sum + Math.max(0, field.soil.waterMm),
+      0,
+    ) / pastureFields.length;
+  const nitrogenKgHa =
+    pastureFields.reduce(
+      (sum, field) => sum + Math.max(0, field.soil.nitrateNitrogenKgHa),
+      0,
+    ) / pastureFields.length;
+  const estimatedHayKg = Math.round(hayYieldKg(rainMm, nitrogenKgHa, acres));
+  const silageLots = state.inventory.filter(
+    (lot) =>
+      lot.productId === 'silage' ||
+      (lot.storageQuality?.cropId ?? '') === 'corn_silage',
+  );
+  const moisturePct =
+    silageLots.length === 0
+      ? 65
+      : silageLots.reduce(
+          (sum, lot) => sum + Math.min(100, Math.max(0, lot.moisturePct ?? 65)),
+          0,
+        ) / silageLots.length;
+  const fermentationDays =
+    silageLots.length === 0
+      ? 0
+      : silageLots.reduce(
+          (sum, lot) => sum + Math.max(0, lot.storageQuality?.curingDays ?? 0),
+          0,
+        ) / silageLots.length;
+  return {
+    pastureAcres: Math.round(acres * 100) / 100,
+    estimatedHayKg,
+    silageQualityScore: silageQualityScore(moisturePct, fermentationDays),
+    basis: 'pasture soil water/nitrogen and persisted silage lots',
+  };
 }
 
 /** Daily bedding requirement in kg for housed animals. */

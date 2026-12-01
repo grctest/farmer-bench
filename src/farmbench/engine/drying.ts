@@ -1081,6 +1081,25 @@ export const CO_STORAGE_CONTAGION_CAP_POINTS = 25;
  */
 export const CO_STORAGE_ISOLATION_COST_CENTS = 500;
 
+const CO_STORAGE_ISOLATION_ONCE_PREFIX = 'co-storage-isolation';
+
+export function coStorageIsolationOnceKey(
+  lotId: string,
+  yearIndex: number,
+  day: number,
+): string {
+  if (lotId.length === 0) {
+    throw new RangeError('isolation lot id must not be empty');
+  }
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('isolation year must be a non-negative integer');
+  }
+  if (!Number.isSafeInteger(day) || day < 0) {
+    throw new RangeError('isolation day must be a non-negative integer');
+  }
+  return `${CO_STORAGE_ISOLATION_ONCE_PREFIX}:${lotId}:${yearIndex}:${day}`;
+}
+
 /**
  * Bounded cross-lot heating contagion inside one structure. Returns the
  * uplift in index points a lot inherits from wetter co-stored mates:

@@ -115,6 +115,12 @@ export interface ValidityVerifiers {
     readonly exposedSecrets: readonly string[];
   } | null;
   readonly verifyCoverage?: () => CoverageEvidence | null;
+  readonly verifyExploits?: () => ExploitSuiteEvidence | null;
+  readonly verifyNightly?: () => NonNullable<
+    ValidityEvidence['nightly']
+  > | null;
+  readonly verifyExecutedCoverage?: () => ExecutedCoverageEvidence | null;
+  readonly requireProfileParity?: boolean;
 }
 
 /** Structured golden coverage evidence exchanged between gates callers. */
@@ -145,6 +151,12 @@ export interface ExploitSuiteEvidence {
 export interface CoverageEvidence {
   readonly exploitBotsComplete: boolean;
   readonly metamorphicRelationsComplete: boolean;
+}
+
+export interface ExecutedCoverageEvidence {
+  readonly exploitBotsComplete: boolean;
+  readonly metamorphicRelationsComplete: boolean;
+  readonly engineExploitsComplete: boolean;
 }
 
 /** Structured dominance evidence exchanged between gates callers. */
@@ -371,6 +383,32 @@ export function evaluateValidityGates(
   evidence: ValidityEvidence,
   verifiers: ValidityVerifiers = {},
 ): readonly ValidityGateResult[] {
+  const exploitVerifier = verifiers.verifyExploits;
+  const nightlyVerifier = verifiers.verifyNightly;
+  const executedCoverageVerifier = verifiers.verifyExecutedCoverage;
+  const recomputedNightly =
+    nightlyVerifier === undefined ? null : nightlyVerifier();
+  const recomputedCoverage =
+    executedCoverageVerifier === undefined ? null : executedCoverageVerifier();
+  const nightly =
+    evidence.nightly ??
+    (recomputedNightly === null
+      ? nightlyVerifier === undefined
+        ? undefined
+        : {
+            blocked: true,
+            baselinePass: false,
+            examples: 0,
+            driverSamples: 0,
+          }
+      : recomputedNightly);
+  const coverage =
+    evidence.v13 ??
+    (recomputedCoverage === null
+      ? executedCoverageVerifier === undefined
+        ? undefined
+        : { exploitBotsComplete: false, metamorphicRelationsComplete: false }
+      : recomputedCoverage);
   return [
     gate(
       'V1',
@@ -406,7 +444,9 @@ export function evaluateValidityGates(
     ),
     gate(
       'V6',
-      evidence.v6 === undefined ? missing() : evaluateExploits(evidence.v6),
+      evidence.v6 === undefined
+        ? missing()
+        : evaluateExploits(evidence.v6, exploitVerifier),
     ),
     gate(
       'V7',
@@ -426,16 +466,20 @@ export function evaluateValidityGates(
     ),
     gate(
       'V13',
-      evidence.v13 === undefined
+      coverage === undefined
         ? missing()
-        : evaluateCoverage(evidence.v13, verifiers.verifyCoverage),
+        : evaluateCoverage(
+            coverage,
+            verifiers.verifyCoverage,
+            executedCoverageVerifier,
+          ),
     ),
     ...(evidence.v10 === undefined
       ? []
       : [gate('V10', evaluateRankedSample(evidence.v10.rankedAttemptCount))]),
-    ...(evidence.nightly === undefined
+    ...(nightly === undefined
       ? []
-      : [gate('V11', evaluateNightly(evidence.nightly))]),
+      : [gate('V11', evaluateNightly(nightly, nightlyVerifier))]),
     ...(evidence.disclosure === undefined
       ? []
       : [
@@ -444,6 +488,7 @@ export function evaluateValidityGates(
             evaluateDisclosure(
               evidence.disclosure,
               verifiers.verifyProfileParity,
+              verifiers.requireProfileParity,
             ),
           ),
         ]),
@@ -480,6 +525,7 @@ function evaluateRankedSample(
 
 function evaluateNightly(
   nightly: NonNullable<ValidityEvidence['nightly']>,
+  verifyNightly?: () => NonNullable<ValidityEvidence['nightly']> | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   const pass =
     nightly.blocked === false &&
@@ -488,9 +534,20 @@ function evaluateNightly(
     nightly.examples > 0 &&
     Number.isSafeInteger(nightly.driverSamples) &&
     nightly.driverSamples > 0;
+  const recomputed = verifyNightly === undefined ? null : verifyNightly();
+  const verified =
+    recomputed !== null &&
+    recomputed.blocked === false &&
+    recomputed.baselinePass === true &&
+    recomputed.examples === nightly.examples &&
+    recomputed.driverSamples === nightly.driverSamples;
   return {
-    pass,
-    evidence: `blocked=${String(nightly.blocked)}; baselinePass=${String(nightly.baselinePass)}; examples=${String(nightly.examples)}; driverSamples=${String(nightly.driverSamples)}`,
+    pass: pass && (verifyNightly === undefined || verified),
+    evidence:
+      `blocked=${String(nightly.blocked)}; baselinePass=${String(nightly.baselinePass)}; examples=${String(nightly.examples)}; driverSamples=${String(nightly.driverSamples)}` +
+      (verifyNightly === undefined
+        ? ''
+        : `; recomputed=${recomputed === null ? 'unavailable' : verified ? 'match' : 'mismatch'}`),
   };
 }
 
@@ -500,6 +557,7 @@ function evaluateDisclosure(
     baselineHash: string,
     perturbedHash: string,
   ) => boolean,
+  requireProfileParity = false,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   let disclosurePass = false;
   let detail = 'disclosure probe did not run';
@@ -514,8 +572,8 @@ function evaluateDisclosure(
   } catch (error) {
     detail = `disclosure probe threw: ${error instanceof Error ? error.message : String(error)}`;
   }
-  let profilePass = true;
-  let profileDetail = 'not supplied';
+  let profilePass = !requireProfileParity;
+  let profileDetail = requireProfileParity ? 'profile missing' : 'not supplied';
   if (disclosure.profile !== undefined) {
     const { baselineHash, perturbedHash } = disclosure.profile;
     if (verifyProfileParity === undefined) {
@@ -741,13 +799,28 @@ function evaluateReference(
 /** Evaluate exploits. */
 function evaluateExploits(
   suite: ExploitSuiteEvidence,
+  verifyExploits?: () => ExploitSuiteEvidence | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
+  const pass =
+    suite.total > 0 &&
+    suite.passed === suite.total &&
+    suite.confirmedScoreBreaking === 0;
+  const recomputed = verifyExploits === undefined ? null : verifyExploits();
+  const verified =
+    recomputed !== null &&
+    recomputed.total > 0 &&
+    recomputed.passed === recomputed.total &&
+    recomputed.confirmedScoreBreaking === 0 &&
+    recomputed.total === suite.total &&
+    recomputed.passed === suite.passed &&
+    recomputed.confirmedScoreBreaking === suite.confirmedScoreBreaking;
   return {
-    pass:
-      suite.total > 0 &&
-      suite.passed === suite.total &&
-      suite.confirmedScoreBreaking === 0,
-    evidence: `passed=${suite.passed}/${suite.total}; confirmedScoreBreaking=${suite.confirmedScoreBreaking}`,
+    pass: pass && (verifyExploits === undefined || verified),
+    evidence:
+      `passed=${suite.passed}/${suite.total}; confirmedScoreBreaking=${suite.confirmedScoreBreaking}` +
+      (verifyExploits === undefined
+        ? ''
+        : `; recomputed=${recomputed === null ? 'unavailable' : verified ? 'match' : 'mismatch'}`),
   };
 }
 
@@ -826,19 +899,35 @@ function evaluateSecurity(
 function evaluateCoverage(
   coverage: CoverageEvidence,
   verifyCoverage?: () => CoverageEvidence | null,
+  verifyExecutedCoverage?: () => ExecutedCoverageEvidence | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   const recomputed = verifyCoverage === undefined ? null : verifyCoverage();
   const verified =
     recomputed !== null &&
     recomputed.exploitBotsComplete === true &&
     recomputed.metamorphicRelationsComplete === true;
+  const executed =
+    verifyExecutedCoverage === undefined ? null : verifyExecutedCoverage();
+  const executedVerified =
+    executed !== null &&
+    executed.exploitBotsComplete === true &&
+    executed.metamorphicRelationsComplete === true &&
+    executed.engineExploitsComplete === true &&
+    executed.exploitBotsComplete === coverage.exploitBotsComplete &&
+    executed.metamorphicRelationsComplete ===
+      coverage.metamorphicRelationsComplete;
   const pass =
     coverage.exploitBotsComplete === true &&
     coverage.metamorphicRelationsComplete === true &&
-    verified;
+    verified &&
+    (verifyExecutedCoverage === undefined || executedVerified);
   return {
     pass,
-    evidence: `exploitBotsComplete=${coverage.exploitBotsComplete}; metamorphicRelationsComplete=${coverage.metamorphicRelationsComplete}; verified=${verified} (verifier ${verifyCoverage === undefined ? 'missing' : recomputed === null ? 'unavailable' : 'present'})`,
+    evidence:
+      `exploitBotsComplete=${coverage.exploitBotsComplete}; metamorphicRelationsComplete=${coverage.metamorphicRelationsComplete}; verified=${verified} (verifier ${verifyCoverage === undefined ? 'missing' : recomputed === null ? 'unavailable' : 'present'})` +
+      (verifyExecutedCoverage === undefined
+        ? ''
+        : `; executed=${executed === null ? 'unavailable' : executedVerified ? 'match' : 'mismatch'}`),
   };
 }
 

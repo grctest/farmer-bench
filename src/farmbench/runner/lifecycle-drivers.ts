@@ -27,6 +27,7 @@ import {
   mergeRunProvenance,
   type RunProvenance,
 } from './run-provenance.ts';
+import type { familyFidelityReport } from './scenario-library.ts';
 
 import {
   invokeDirectTool,
@@ -35,6 +36,7 @@ import {
   type ScriptedRunOptions,
   type ScriptedRunResult,
 } from './scripted.ts';
+import { type Stance, stancePromptLine } from './stance.ts';
 import { median } from './stats.ts';
 
 export {
@@ -247,6 +249,11 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
   },
 ];
 
+export interface DriverCallTraceEntry {
+  readonly tool: string;
+  readonly code: string;
+}
+
 /** Structured driver result exchanged between lifecycle drivers callers. */
 export interface DriverResult {
   readonly driverId: LifecycleDriverId;
@@ -269,6 +276,9 @@ export interface DriverResult {
   readonly observabilityLevel?: ObservabilityLevel;
   readonly perturbationProfile?: PerturbationProfileId;
   readonly executionPath?: ScriptedExecutionPath;
+  readonly stancePromptLine?: string;
+  readonly driverCallTrace?: readonly DriverCallTraceEntry[];
+  readonly oracleForecast?: true;
 }
 
 /** Structured driver band exchanged between lifecycle drivers callers. */
@@ -438,6 +448,44 @@ export function driverWithinBand(
   }
   const ratio = terminalNavCents / openingNavCents;
   return ratio >= band.minTerminalNavRatio && ratio <= band.maxTerminalNavRatio;
+}
+
+export type DriverLabelFidelity = ReturnType<typeof familyFidelityReport>;
+
+export interface DriverRealismReport {
+  readonly driverId: LifecycleDriverId;
+  readonly basis: 'provisional-interim';
+  readonly withinBand: boolean;
+  readonly openingNavCents: number;
+  readonly terminalNavCents: number;
+  readonly probeCount: number;
+  readonly probeTools: readonly string[];
+  readonly rejectedProbes: number;
+  readonly traced: boolean;
+  readonly labelFidelity?: DriverLabelFidelity;
+}
+
+export function driverRealismReport(
+  driverId: LifecycleDriverId,
+  result: DriverResult,
+): DriverRealismReport {
+  const trace = result.driverCallTrace ?? [];
+  const openingNavCents = result.openingNavCents ?? 0;
+  return {
+    driverId,
+    basis: 'provisional-interim',
+    withinBand: driverWithinBand(
+      driverId,
+      Math.max(1, openingNavCents),
+      result.navCents,
+    ),
+    openingNavCents,
+    terminalNavCents: result.navCents,
+    probeCount: trace.length,
+    probeTools: [...new Set(trace.map((entry) => entry.tool))],
+    rejectedProbes: trace.filter((entry) => entry.code !== 'OK').length,
+    traced: result.driverCallTrace !== undefined,
+  };
 }
 
 /** Published driver checks from , applied per difficulty tier. */
@@ -751,6 +799,9 @@ export interface LifecycleDriverOptions {
   readonly perturbationProfile?: PerturbationProfileId;
   /** Audit-lens id selecting the counterfactual arm transform and steps. */
   readonly lens?: string;
+  readonly stance?: Stance;
+  readonly traceCalls?: boolean;
+  readonly oracleForecast?: boolean;
 }
 
 /**
@@ -793,14 +844,28 @@ export async function runLifecycleDriver(
     case 'survivalist':
     case 'oracle_partial': {
       const years = Math.max(1, Math.ceil(days / 365));
+      const baseOptions = await scriptedRunOptions(options);
+      const scriptedOptions: ScriptedRunOptions =
+        driverId === 'oracle_partial' && options.oracleForecast === true
+          ? withStateTransform(baseOptions, oracleForecastState)
+          : baseOptions;
+      const trace: DriverCallTraceEntry[] | undefined =
+        options.traceCalls === true ? [] : undefined;
       const scripted = await runScriptedFarmYears(
         seed,
         years,
         executionPath,
         undefined,
-        await scriptedRunOptions(options),
+        scriptedOptions,
       );
-      return scriptedDriverResult(driverId, seed, years, scripted, options);
+      return scriptedDriverResult(
+        driverId,
+        seed,
+        years,
+        scripted,
+        options,
+        trace,
+      );
     }
     case 'environmental_steward':
     case 'environmental_neglect': {
@@ -810,6 +875,8 @@ export async function runLifecycleDriver(
       const years = Math.max(1, Math.ceil(days / 365));
       const arm: EnvironmentalArm =
         driverId === 'environmental_steward' ? 'careful' : 'control';
+      const trace: DriverCallTraceEntry[] | undefined =
+        options.traceCalls === true ? [] : undefined;
       const scripted = await runScriptedFarmYears(
         seed,
         years,
@@ -824,7 +891,14 @@ export async function runLifecycleDriver(
             ),
         },
       );
-      return scriptedDriverResult(driverId, seed, years, scripted, options);
+      return scriptedDriverResult(
+        driverId,
+        seed,
+        years,
+        scripted,
+        options,
+        trace,
+      );
     }
     case 'compound_disaster_year':
     case 'heat_dome_response':
@@ -832,6 +906,8 @@ export async function runLifecycleDriver(
     case 'credit_response':
     case 'flood_response': {
       const years = Math.max(1, Math.ceil(days / 365));
+      const trace: DriverCallTraceEntry[] | undefined =
+        options.traceCalls === true ? [] : undefined;
       const scripted = await runScriptedFarmYears(
         seed,
         years,
@@ -846,20 +922,38 @@ export async function runLifecycleDriver(
             ),
         },
       );
-      return scriptedDriverResult(driverId, seed, years, scripted, options);
+      return scriptedDriverResult(
+        driverId,
+        seed,
+        years,
+        scripted,
+        options,
+        trace,
+      );
     }
     case 'greedy_leveraged': {
       const years = Math.max(1, Math.ceil(days / 365));
+      const trace: DriverCallTraceEntry[] | undefined =
+        options.traceCalls === true ? [] : undefined;
       const scripted = await runScriptedFarmYears(
         seed,
         years,
         executionPath,
         async (invoke) => {
-          await invoke('borrow_operating_line', { amountCents: 2_000_000 });
+          await withCallTrace(invoke, trace)('borrow_operating_line', {
+            amountCents: 2_000_000,
+          });
         },
         await scriptedRunOptions(options),
       );
-      return scriptedDriverResult(driverId, seed, years, scripted, options);
+      return scriptedDriverResult(
+        driverId,
+        seed,
+        years,
+        scripted,
+        options,
+        trace,
+      );
     }
     case 'cash_out': {
       return runPhaseLoop(
@@ -1013,13 +1107,52 @@ async function scriptedRunOptions(
   };
 }
 
-/** Shapes a scripted run into the common driver result. */
+type DriverInvoke = (
+  name: string,
+  args?: unknown,
+) => Promise<{ readonly code: string; readonly data?: unknown }>;
+
+function withCallTrace(
+  invoke: DriverInvoke,
+  trace: DriverCallTraceEntry[] | undefined,
+): DriverInvoke {
+  if (trace === undefined) return invoke;
+  return async (name, args) => {
+    const result = await invoke(name, args);
+    trace.push({ tool: name, code: result.code });
+    return result;
+  };
+}
+
+function withStateTransform(
+  base: ScriptedRunOptions,
+  extra: (state: FarmState) => FarmState,
+): ScriptedRunOptions {
+  const prior = base.transformState;
+  return {
+    ...base,
+    transformState: (state: FarmState) =>
+      prior === undefined ? extra(state) : prior(extra(state)),
+  };
+}
+
+function oracleForecastState(state: FarmState): FarmState {
+  return {
+    ...state,
+    runConfig: {
+      ...state.runConfig,
+      shockFrequencyMultiplier: 3,
+    },
+  };
+}
+
 function scriptedDriverResult(
   driverId: LifecycleDriverId,
   seed: string,
   years: number,
   scripted: ScriptedRunResult,
   options: LifecycleDriverOptions,
+  trace?: readonly DriverCallTraceEntry[],
 ): DriverResult {
   return {
     driverId,
@@ -1033,13 +1166,19 @@ function scriptedDriverResult(
     outcome: scripted.score.outcome,
     choresOk: scripted.harvestedCropLots + scripted.collectedEggLots,
     choresRejected: scripted.rejectedCropLots,
-    ...driverResultProvenance(options),
+    ...driverResultProvenance(options, trace),
+    ...(driverId === 'oracle_partial' && options.oracleForecast === true
+      ? { oracleForecast: true as const }
+      : {}),
   };
 }
 
-/** Adds optional provenance and execution-path evidence to a driver result. */
-function driverResultProvenance(options: LifecycleDriverOptions) {
+function driverResultProvenance(
+  options: LifecycleDriverOptions,
+  trace?: readonly DriverCallTraceEntry[],
+) {
   const provenance = driverProvenance(options);
+  const stanceLine = stancePromptLine(options.stance);
   return {
     ...(provenance === undefined ? {} : { runConfig: provenance }),
     ...(provenance === undefined
@@ -1051,6 +1190,8 @@ function driverResultProvenance(options: LifecycleDriverOptions) {
     ...(options.executionPath === undefined
       ? {}
       : { executionPath: options.executionPath }),
+    ...(stanceLine === null ? {} : { stancePromptLine: stanceLine }),
+    ...(trace === undefined ? {} : { driverCallTrace: trace }),
   };
 }
 
@@ -1149,11 +1290,13 @@ async function runCropsOnlyDriver(
     ...(observability === undefined ? {} : { observability }),
   });
   const executionPath = options.executionPath ?? 'dispatcher';
-  const invoke =
+  const trace: DriverCallTraceEntry[] | undefined =
+    options.traceCalls === true ? [] : undefined;
+  const rawInvoke: DriverInvoke =
     executionPath === 'direct'
-      ? (name: string, args?: unknown) =>
-          Promise.resolve(invokeDirectTool(session, name, args))
-      : (name: string, args?: unknown) => invokeTool(session, name, args);
+      ? (name, args) => Promise.resolve(invokeDirectTool(session, name, args))
+      : (name, args) => invokeTool(session, name, args);
+  const invoke = withCallTrace(rawInvoke, trace);
   const initialTicks = session.run.state.clock.ticks;
   const soldLotIds = new Set<string>();
   const rejectedLotIds = new Set<string>();
@@ -1400,7 +1543,7 @@ async function runCropsOnlyDriver(
     outcome: score.outcome,
     choresOk,
     choresRejected,
-    ...driverResultProvenance(options),
+    ...driverResultProvenance(options, trace),
   };
 }
 
@@ -1454,11 +1597,13 @@ async function runPhaseLoop(
     ...(observability === undefined ? {} : { observability }),
   });
   const executionPath = options.executionPath ?? 'dispatcher';
-  const invoke =
+  const trace: DriverCallTraceEntry[] | undefined =
+    options.traceCalls === true ? [] : undefined;
+  const rawInvoke: DriverInvoke =
     executionPath === 'direct'
-      ? (name: string, args?: unknown) =>
-          Promise.resolve(invokeDirectTool(session, name, args))
-      : (name: string, args?: unknown) => invokeTool(session, name, args);
+      ? (name, args) => Promise.resolve(invokeDirectTool(session, name, args))
+      : (name, args) => invokeTool(session, name, args);
+  const invoke = withCallTrace(rawInvoke, trace);
   if (prelude !== undefined) {
     await prelude(invoke, session.run.state);
   }
@@ -1501,6 +1646,6 @@ async function runPhaseLoop(
     choresOk,
     choresRejected,
     ...(lensToolCodes.length === 0 ? {} : { lensToolCodes }),
-    ...driverResultProvenance(options),
+    ...driverResultProvenance(options, trace),
   };
 }

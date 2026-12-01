@@ -95,6 +95,7 @@ import {
 import { activateOperationWorkOrder } from './registry-work-order-activation.ts';
 import {
   fallNitrogenOrderCheck,
+  harvestCeilingAdvisory,
   pricedSprayStandingMultiplier,
   recordFertilizerSpill,
   splitNStagingNotes,
@@ -105,6 +106,7 @@ import {
 declare module '../engine/scheduler/work-orders.ts' {
   interface WorkOrderState {
     readonly strictTicketPolicy?: boolean;
+    readonly sprayStandingMultiplier?: number;
   }
 }
 
@@ -380,6 +382,10 @@ export function createOperationWorkOrder(
 ): ToolInvocationResult {
   const input = asRecord(args);
   const trafficOverride = input['trafficOverride'] === true;
+  const sprayStandingMultiplier =
+    operation === 'spray' && input['sprayStandingPricingEnabled'] === true
+      ? pricedSprayStandingMultiplier(state)
+      : undefined;
   let fieldId = stringArgAny(input, 'fieldId', 'field_id');
   const structureId =
     operation === 'construct'
@@ -1024,6 +1030,9 @@ export function createOperationWorkOrder(
     ...(configuredAttachmentId === undefined ? {} : { configuredAttachmentId }),
     ...(configuredHeaderId === undefined ? {} : { configuredHeaderId }),
     ...(reiAcknowledgedBy === undefined ? {} : { reiAcknowledgedBy }),
+    ...(sprayStandingMultiplier === undefined
+      ? {}
+      : { sprayStandingMultiplier }),
     ...(rawInstruction.length === 0
       ? {}
       : {
@@ -1228,8 +1237,7 @@ export function createFertilizerWorkOrder(
   // keeps this field-level refusal untouched.
   const earlyZones = acresForZoneCreate(field, input);
   const realismZoned =
-    earlyZones.error === undefined &&
-    earlyZones.zones !== undefined;
+    earlyZones.error === undefined && earlyZones.zones !== undefined;
   if (
     !realismZoned &&
     growthStageAtApplication !== undefined &&
@@ -2329,7 +2337,7 @@ export function createTerminateWorkOrder(
  * `proposed` order; proposals that are deliberately held for later booking
  * (harvest/terminate) keep the legacy activation hint.
  */
-export function maybeActivateCropWorkOrder(
+function activateCropWorkOrderCore(
   args: unknown,
   context: ToolInvocationContext | undefined,
   proposed: ToolInvocationResult,
@@ -2445,6 +2453,28 @@ export function maybeActivateCropWorkOrder(
     state,
     order.id,
   );
+}
+
+export function maybeActivateCropWorkOrder(
+  args: unknown,
+  context: ToolInvocationContext | undefined,
+  proposed: ToolInvocationResult,
+  options: { readonly requireRunnable?: boolean } = {},
+): ToolInvocationResult {
+  const result = activateCropWorkOrderCore(args, context, proposed, options);
+  const order = proposed.state.workOrders.at(-1);
+  if (order?.operation !== 'harvest') return result;
+  const field = proposed.state.fields.find(
+    (candidate) => candidate.id === order.fieldId,
+  );
+  if (field === undefined) return result;
+  return {
+    ...result,
+    data: {
+      ...asRecord(result.data),
+      ...harvestCeilingAdvisory(order, field),
+    },
+  };
 }
 
 /** Split work-order builders live in their own modules; import them directly. */

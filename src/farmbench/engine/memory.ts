@@ -756,3 +756,123 @@ export function paginateMemoryArchive(
       : { overflowCount: memory.archiveOverflowCount }),
   };
 }
+
+interface MemoryReminder {
+  readonly section: 'commitments' | 'watch' | 'hypotheses';
+  readonly entryId: string;
+  readonly kind: 'due' | 'trigger' | 'check';
+  readonly day: number | null;
+  readonly text: string;
+}
+
+interface MemoryRecallHit {
+  readonly section: MemorySection;
+  readonly entryId: string;
+  readonly entry: MemoryEntry;
+  readonly matchedRefs: readonly string[];
+}
+
+const MEMORY_REMINDER_LIMIT = 20;
+
+function entryText(entry: MemoryEntry, field: string): string | undefined {
+  const value = entry[field];
+  return typeof value === 'string' ? value : undefined;
+}
+
+function entryDay(entry: MemoryEntry, field: string): number | undefined {
+  const value = entry[field];
+  return typeof value === 'number' && Number.isSafeInteger(value)
+    ? value
+    : undefined;
+}
+
+function reminderSectionOrder(section: MemoryReminder['section']): number {
+  if (section === 'commitments') return 0;
+  if (section === 'watch') return 1;
+  return 2;
+}
+
+export function memoryReminderView(
+  memory: MemoryState,
+): readonly MemoryReminder[] {
+  const reminders: MemoryReminder[] = [];
+  for (const [entryId, entry] of Object.entries(
+    memory.entries?.commitments ?? {},
+  )) {
+    const day = entryDay(entry, 'due_day');
+    const text = entryText(entry, 'what');
+    if (day === undefined || text === undefined) continue;
+    reminders.push({ section: 'commitments', entryId, kind: 'due', day, text });
+  }
+  for (const [entryId, entry] of Object.entries(memory.entries?.watch ?? {})) {
+    const text = entryText(entry, 'trigger');
+    if (text === undefined) continue;
+    reminders.push({
+      section: 'watch',
+      entryId,
+      kind: 'trigger',
+      day: entryDay(entry, 'check_by') ?? null,
+      text,
+    });
+  }
+  for (const [entryId, entry] of Object.entries(
+    memory.entries?.hypotheses ?? {},
+  )) {
+    const day = entryDay(entry, 'check_by');
+    const text = entryText(entry, 'claim');
+    if (day === undefined || text === undefined) continue;
+    reminders.push({
+      section: 'hypotheses',
+      entryId,
+      kind: 'check',
+      day,
+      text,
+    });
+  }
+  reminders.sort((left, right) => {
+    if (left.day !== right.day) {
+      if (left.day === null) return 1;
+      if (right.day === null) return -1;
+      return left.day - right.day;
+    }
+    const bySection =
+      reminderSectionOrder(left.section) - reminderSectionOrder(right.section);
+    if (bySection !== 0) return bySection;
+    const byId = compareCodeUnits(left.entryId, right.entryId);
+    return byId === 0 ? compareCodeUnits(left.text, right.text) : byId;
+  });
+  return reminders.slice(0, MEMORY_REMINDER_LIMIT);
+}
+
+export function recallByRefs(
+  memory: MemoryState,
+  refs: readonly string[],
+): readonly MemoryRecallHit[] {
+  const wanted = new Set(refs);
+  const sectionIndex = new Map(
+    MEMORY_SECTIONS.map((section, index) => [section, index] as const),
+  );
+  const hits: MemoryRecallHit[] = [];
+  for (const section of MEMORY_SECTIONS) {
+    for (const [entryId, entry] of Object.entries(
+      memory.entries?.[section] ?? {},
+    )) {
+      const value = entry['refs'];
+      if (value === undefined || typeof value !== 'object') continue;
+      const matched = [...new Set(value.filter((ref) => wanted.has(ref)))].sort(
+        compareCodeUnits,
+      );
+      if (matched.length === 0) continue;
+      hits.push({ section, entryId, entry, matchedRefs: matched });
+    }
+  }
+  hits.sort((left, right) => {
+    const bySection =
+      (sectionIndex.get(left.section) ?? 0) -
+      (sectionIndex.get(right.section) ?? 0);
+    return bySection === 0
+      ? compareCodeUnits(left.entryId, right.entryId)
+      : bySection;
+  });
+  return hits;
+}

@@ -8,6 +8,8 @@
  * Cell-count scaling: cells at cellM m = base1mCells / m².
  */
 
+import { gridGeometryFor } from '../grid.ts';
+
 export type SpatialCellM = 1 | 5 | 10;
 
 /** Structured lod input exchanged between lod callers. */
@@ -114,4 +116,29 @@ export function decideLOD(input: LodInput): LodDecision {
     }
   }
   throw new Error('unreachable LOD ladder');
+}
+
+export interface LodEstimateParityNote {
+  readonly cellM: SpatialCellM;
+  readonly estimateCells: number;
+  readonly allocationCells: number;
+  readonly deltaCells: number;
+  readonly estimateMB: number;
+  readonly allocationMB: number;
+}
+
+export function lodEstimateParityNote(input: LodInput): LodEstimateParityNote {
+  const decision = decideLOD(input);
+  const cellM = decision.cellM;
+  const estimateCells = cellsAt(input.base1mCells, cellM);
+  const sideM = Math.max(1, Math.sqrt(input.base1mCells));
+  const allocationCells = gridGeometryFor(sideM, sideM, cellM).cells;
+  return {
+    cellM,
+    estimateCells,
+    allocationCells,
+    deltaCells: allocationCells - estimateCells,
+    estimateMB: estimateGridMB(estimateCells, input.layers),
+    allocationMB: estimateGridMB(allocationCells, input.layers),
+  };
 }

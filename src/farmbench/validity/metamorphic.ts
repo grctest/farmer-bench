@@ -248,6 +248,177 @@ export function runMetamorphicSuite(): {
   return { results, pass: results.every((result) => result.pass) };
 }
 
+export interface ExecutedMetamorphicResult {
+  readonly id: string;
+  readonly pass: boolean;
+  readonly seeds: number;
+  readonly error: string | null;
+}
+
+export interface ExecutedMetamorphicSuite {
+  readonly results: readonly ExecutedMetamorphicResult[];
+  readonly seeds: number;
+  readonly pass: boolean;
+}
+
+export interface ExecutedMetamorphicOptions {
+  readonly seeds?: number;
+}
+
+type SeededCheck = (shift: number) => boolean;
+
+const SEEDED_CHECKS: Readonly<Record<string, SeededCheck>> = {
+  'gdd-warming': (shift) => {
+    const base = 8 + (shift % 5);
+    const minimum = base + 2 + (shift % 3);
+    const middle = minimum + 2;
+    const warm = minimum + 4;
+    return (
+      gddForDay(base, minimum, minimum + 8) <=
+        gddForDay(base, middle, middle + 10) &&
+      gddForDay(base, middle, middle + 10) <= gddForDay(base, warm, warm + 12)
+    );
+  },
+  'planting-optimum': (shift) =>
+    plantingDateYieldFactor('corn', 121) === 1 &&
+    plantingDateYieldFactor('corn', 190 + (shift % 25)) < 1,
+  'feed-milk-monotone': (shift) => {
+    const requirement = 10 + (shift % 6);
+    const potential = 30 + (shift % 10);
+    return (
+      milkResponseToFeedKg(0, requirement, potential) === 0 &&
+      milkResponseToFeedKg(5, requirement, potential) <
+        milkResponseToFeedKg(10, requirement, potential)
+    );
+  },
+  'feed-gain-monotone': (shift) =>
+    feedConversionGainKg(10 + shift, 6) < feedConversionGainKg(20 + shift, 6),
+  'roundtrip-nonpositive': (shift) => {
+    const ask = 400 + shift;
+    const spread = 2 + (shift % 8);
+    return (
+      roundTripNetCents({
+        quantity: 1 + (shift % 20),
+        buyAskUnitCents: ask,
+        sellBidUnitCents: ask - spread,
+        feeBps: 10 + (shift % 100),
+        slippageBps: 5 + (shift % 50),
+      }) <= 0
+    );
+  },
+  'drained-relief': (shift) => {
+    const drained = {
+      acres: 30 + (shift % 20),
+      tileInstalled: true,
+      tile: { ...DEFAULT_TILE_SYSTEM },
+      wetSpotFraction: (shift % 30) / 100,
+      waterwayFraction: 0,
+    };
+    const undrained = { ...drained, tileInstalled: false };
+    return [0.82, 0.9, 1].every(
+      (wfsp) =>
+        drainedWaterloggingFactor(wfsp, drained) >=
+        drainedWaterloggingFactor(wfsp, undrained),
+    );
+  },
+  'frost-monotone': (shift) => {
+    const hardiness = -4 - (shift % 6);
+    return (
+      frostKillFactor(-2, hardiness, true) >=
+      frostKillFactor(-8, hardiness, true)
+    );
+  },
+  'lodging-monotone': (shift) =>
+    lodgingLossFactor(5 + (shift % 10)) > lodgingLossFactor(40 + (shift % 40)),
+  'vpd-ordering': (shift) => {
+    const cool = 20 + (shift % 5);
+    const humid = 25 + (shift % 5);
+    return (
+      vaporPressureDeficitKpa(cool + 10, humid) >
+        vaporPressureDeficitKpa(cool, humid) &&
+      vaporPressureDeficitKpa(25, humid) >
+        vaporPressureDeficitKpa(25, humid + 50)
+    );
+  },
+  'retention-ordering': (shift) => {
+    const application = {
+      form: 'anhydrous' as const,
+      rateLbNPerAcre: 150 + (shift % 50),
+      applicationDay: 290 + (shift % 20),
+      soilTempC: 6 + (shift % 5),
+      inhibitorUsed: false,
+    };
+    return (
+      wetSpringRetention(application, 320 + (shift % 80)) <
+      wetSpringRetention(application, 60 + (shift % 40))
+    );
+  },
+  'shatter-delay': (shift) => {
+    const base = {
+      moisturePct: 16 + (shift % 6),
+      safeMoisturePct: 14 + (shift % 3),
+      dryShatterMoisturePct: 11 + (shift % 3),
+      baseLossPct: 1 + (shift % 4),
+    };
+    return (
+      moistureCoupledHarvestLossPct({ ...base, daysDelayed: 0 }) <=
+      moistureCoupledHarvestLossPct({
+        ...base,
+        daysDelayed: 3 + (shift % 8),
+      })
+    );
+  },
+  'overstock-monotone': (shift) => {
+    const capacity = 2 + (shift % 4);
+    return (
+      overstockingConditionPenalty(capacity, capacity) === 0 &&
+      overstockingConditionPenalty(capacity + 2, capacity) >
+        overstockingConditionPenalty(capacity + 1, capacity)
+    );
+  },
+};
+
+export function runExecutedMetamorphicSuite(
+  options: ExecutedMetamorphicOptions = {},
+): ExecutedMetamorphicSuite {
+  const count = options.seeds ?? 4;
+  if (!Number.isSafeInteger(count) || count < 1) {
+    throw new RangeError(
+      'executed metamorphic seeds must be a positive integer',
+    );
+  }
+  const results: ExecutedMetamorphicResult[] = METAMORPHIC_RELATIONS.map(
+    (relation) => {
+      const check = SEEDED_CHECKS[relation.id];
+      let passedSeeds = 0;
+      let error: string | null = null;
+      if (check === undefined) {
+        error = 'no seeded check is registered for this relation';
+      } else {
+        for (let index = 0; index < count; index += 1) {
+          try {
+            if (check((index * 13) % 37)) passedSeeds += 1;
+            else error = `relation failed on seed ${index + 1}`;
+          } catch (cause) {
+            error = cause instanceof Error ? cause.message : String(cause);
+          }
+        }
+      }
+      return {
+        id: relation.id,
+        pass: error === null && passedSeeds === count,
+        seeds: count,
+        error,
+      };
+    },
+  );
+  return {
+    results,
+    seeds: count,
+    pass: results.every((result) => result.pass),
+  };
+}
+
 /** Required metamorphic relation families. */
 export const REQUIRED_METAMORPHIC_IDS = [
   'gdd-warming',
@@ -289,6 +460,79 @@ export function metamorphicCoverage(
     duplicates,
     covered:
       relations.length > 0 && missing.length === 0 && duplicates.length === 0,
+  };
+}
+
+export interface MetamorphicExecutionOptions {
+  readonly strict?: boolean;
+  readonly requireExecuted?: boolean;
+}
+
+export interface MetamorphicExecutionCoverage {
+  readonly enumerated: number;
+  readonly missing: readonly string[];
+  readonly duplicates: readonly string[];
+  readonly seeds: number;
+  readonly passed: number;
+  readonly covered: boolean;
+  readonly strict: boolean;
+}
+
+type MetamorphicExecutionInput =
+  | ExecutedMetamorphicSuite
+  | MetamorphicExecutionOptions
+  | boolean;
+
+function isExecutedMetamorphicSuite(
+  value: MetamorphicExecutionInput | undefined,
+): value is ExecutedMetamorphicSuite {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Array.isArray((value as { results?: unknown }).results)
+  );
+}
+
+export function metamorphicExecutionCoverage(
+  suiteOrOptions?: MetamorphicExecutionInput,
+  options: MetamorphicExecutionOptions = {},
+): MetamorphicExecutionCoverage {
+  const suite = isExecutedMetamorphicSuite(suiteOrOptions)
+    ? suiteOrOptions
+    : runExecutedMetamorphicSuite();
+  const resolved: MetamorphicExecutionOptions = isExecutedMetamorphicSuite(
+    suiteOrOptions,
+  )
+    ? options
+    : typeof suiteOrOptions === 'boolean'
+      ? { strict: suiteOrOptions }
+      : (suiteOrOptions ?? {});
+  const ids = suite.results.map((result) => result.id);
+  const counts = new Map<string, number>();
+  for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+  const missing = REQUIRED_METAMORPHIC_IDS.filter((id) => !counts.has(id));
+  const duplicates = [...counts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([id]) => id);
+  const strict = resolved.strict === true || resolved.requireExecuted === true;
+  const passed = suite.results.filter((result) => result.pass).length;
+  const covered =
+    ids.length > 0 &&
+    missing.length === 0 &&
+    duplicates.length === 0 &&
+    (!strict ||
+      (suite.pass &&
+        suite.seeds >= 2 &&
+        passed === ids.length &&
+        suite.results.every((result) => result.seeds >= 2)));
+  return {
+    enumerated: suite.results.length,
+    missing,
+    duplicates,
+    seeds: suite.seeds,
+    passed,
+    covered,
+    strict,
   };
 }
 

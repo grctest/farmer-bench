@@ -11,6 +11,7 @@
  * offset. Worker count and iteration order must never change results, so
  * every cross-chunk reduction sorts by chunk id first.
  */
+import { planGridShards } from './parallel/shards.ts';
 
 // @lat: [[spatial-realism#Spatial realism#Grid truth]]
 export const CHUNK_CELLS = 64;
@@ -344,18 +345,11 @@ export function shardChunks(
       ? null
       : [...only].sort((lowerId, higherId) => lowerId - higherId);
   const total = ids === null ? grid.chunks : ids.length;
-  const shards: number[][] = [];
-  for (let workerIndex = 0; workerIndex < workers; workerIndex += 1) {
-    const start = Math.floor((total * workerIndex) / workers);
-    const end = Math.floor((total * (workerIndex + 1)) / workers);
-    if (ids === null) {
-      const shard: number[] = [];
-      for (let chunkIndex = start; chunkIndex < end; chunkIndex += 1)
-        shard.push(chunkIndex);
-      shards.push(shard);
-    } else {
-      shards.push(ids.slice(start, end));
-    }
-  }
-  return shards;
+  const plan = planGridShards(grid.fieldId, total, workers);
+  return plan.map((shard) => {
+    const length = Math.max(0, shard.endCell - shard.startCell);
+    return ids === null
+      ? Array.from({ length }, (_, offset) => shard.startCell + offset)
+      : ids.slice(shard.startCell, shard.startCell + length);
+  });
 }

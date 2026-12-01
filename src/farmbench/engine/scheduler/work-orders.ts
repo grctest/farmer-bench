@@ -331,6 +331,7 @@ export interface WorkOrderCoverage {
   readonly cellM: number;
   readonly doneRuns: readonly CoverageRun[];
   readonly doneAcres: number;
+  readonly dirtyChunks?: readonly number[];
 }
 
 /** Structured work order state exchanged between work orders callers. */
@@ -349,6 +350,7 @@ export interface WorkOrderState {
   readonly zones?: readonly WorkOrderZone[];
   /** REALISM (work-order coverage): coverage truth; absent in `standard`/legacy orders. */
   readonly coverage?: WorkOrderCoverage;
+  readonly persistCoverageDirtyChunks?: boolean;
   /** REALISM (work-order coverage): per-zone 0..100; absent in `standard`/legacy orders. */
   readonly zoneProgress?: Readonly<Record<string, number>>;
   /** REALISM (work-order coverage): idempotent per-zone commit bits; absent until first zone commit. */
@@ -456,6 +458,7 @@ export interface CreateWorkOrderInput {
   readonly zones?: readonly WorkOrderZone[];
   /** REALISM (work-order coverage): coverage cell size in metres (default 10). */
   readonly cellM?: number;
+  readonly persistCoverageDirtyChunks?: boolean;
 }
 
 const ALLOWED: Readonly<Record<WorkOrderStatus, readonly WorkOrderStatus[]>> = {
@@ -535,6 +538,9 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
           },
         }),
     ...(zoneProgress === undefined ? {} : { zoneProgress }),
+    ...(input.persistCoverageDirtyChunks === true
+      ? { persistCoverageDirtyChunks: true as const }
+      : {}),
     machineId: input.machineId ?? null,
     operatorId: input.operatorId ?? null,
     priority: input.priority ?? 0,
@@ -770,7 +776,9 @@ export const WORK_ORDER_MASK_CELL_CAP = 100_000;
 /** Shared work order mask run cap constant used across work orders calculations. */
 export const WORK_ORDER_MASK_RUN_CAP = 512;
 /** Widened run-coordinate bound for true cell masks (permille bands use ≤100). */
-export const MAX_COVERAGE_COLS = 100_000;
+export const MAX_COVERAGE_COLS = Math.floor(
+  Math.sqrt(WORK_ORDER_MASK_CELL_CAP),
+);
 /** Stable fallback note (asserted by tests via the advanceWorkOrder note callback). */
 export const WORK_ORDER_MASK_FALLBACK_NOTE =
   '[work-orders] mask cap exceeded; falling back to permille bands';
@@ -798,14 +806,50 @@ function noteMaskFallback(
  */
 export function coverageGridForOrder(
   order: Pick<WorkOrderState, 'fieldId' | 'acres' | 'coverage'>,
+): GridRef | null;
+export function coverageGridForOrder(
+  order: Pick<WorkOrderState, 'fieldId' | 'acres' | 'coverage'>,
+  geometry: { readonly widthM: number; readonly lengthM: number },
+): GridRef | null;
+export function coverageGridForOrder(
+  order: Pick<WorkOrderState, 'fieldId' | 'acres' | 'coverage'>,
+  widthM: number,
+  lengthM: number,
+): GridRef | null;
+export function coverageGridForOrder(
+  order: Pick<WorkOrderState, 'fieldId' | 'acres' | 'coverage'>,
+  geometryOrWidthM?:
+    | { readonly widthM: number; readonly lengthM: number }
+    | number,
+  lengthMArg?: number,
 ): GridRef | null {
   const cellM = order.coverage?.cellM ?? 10;
   if (cellM !== 1 && cellM !== 5 && cellM !== 10) return null;
   if (!Number.isFinite(order.acres) || order.acres <= 0) return null;
   const areaSqM = order.acres * ACRES_TO_SQM;
-  const sideM = Math.sqrt(areaSqM);
-  if (!Number.isFinite(sideM) || sideM <= 0) return null;
-  const grid = createGridRef(order.fieldId, sideM, sideM, cellM);
+  if (!Number.isFinite(areaSqM) || areaSqM <= 0) return null;
+  let widthM: number;
+  let lengthM: number;
+  if (geometryOrWidthM === undefined) {
+    const sideM = Math.sqrt(areaSqM);
+    if (!Number.isFinite(sideM) || sideM <= 0) return null;
+    widthM = sideM;
+    lengthM = sideM;
+  } else if (typeof geometryOrWidthM === 'number') {
+    widthM = geometryOrWidthM;
+    lengthM = lengthMArg ?? Number.NaN;
+  } else {
+    widthM = geometryOrWidthM.widthM;
+    lengthM = geometryOrWidthM.lengthM;
+  }
+  if (
+    !Number.isFinite(widthM) ||
+    widthM <= 0 ||
+    !Number.isFinite(lengthM) ||
+    lengthM <= 0
+  )
+    return null;
+  const grid = createGridRef(order.fieldId, widthM, lengthM, cellM);
   if (grid.cells > WORK_ORDER_MASK_CELL_CAP) return null;
   if (grid.cols > MAX_COVERAGE_COLS) return null;
   return grid;
@@ -942,6 +986,12 @@ export function advanceWorkOrder(
   hours: number,
   tick: number,
   onNote?: (message: string) => void,
+  coverageDirtyChunks?:
+    | boolean
+    | {
+        readonly persistDirtyChunks?: boolean;
+        readonly persistCoverageDirtyChunks?: boolean;
+      },
 ): WorkOrderState {
   if (order.status !== 'active') {
     throw new TypeError(`cannot advance a ${order.status} work order`);
@@ -1008,14 +1058,22 @@ export function advanceWorkOrder(
   // is cross-checked via `workedFraction` within one-cell epsilon. Above the
   // mask caps we keep the permille-band fast path with a logged note.
   let doneRuns: CoverageRun[] = permilleBandsForProgress(zones, zoneProgress);
+  const persistDirty =
+    order.persistCoverageDirtyChunks === true ||
+    coverageDirtyChunks === true ||
+    (typeof coverageDirtyChunks === 'object' &&
+      (coverageDirtyChunks.persistDirtyChunks === true ||
+        coverageDirtyChunks.persistCoverageDirtyChunks === true));
+  let persistedDirtyChunks: readonly number[] | undefined;
   const grid = coverageGridForOrder(order);
   if (grid !== null) {
-    const { mask } = rasterizeOrderCoverage(
+    const { mask, dirty } = rasterizeOrderCoverage(
       grid,
       zones,
       zoneProgress,
       order.acres,
     );
+    if (persistDirty) persistedDirtyChunks = dirty.dirtyList();
     // Sanity: mask-implied acres must track acres-exact progress within
     // one cell of quantization; acres math stays authoritative either way.
     const impliedAcres = workedFraction(mask) * order.acres;
@@ -1053,6 +1111,9 @@ export function advanceWorkOrder(
       cellM: order.coverage.cellM,
       doneRuns: doneRuns.filter((run) => run.c1 > 0),
       doneAcres,
+      ...(persistedDirtyChunks === undefined
+        ? {}
+        : { dirtyChunks: persistedDirtyChunks }),
     },
     zoneProgress,
     progressPct,
@@ -1189,9 +1250,9 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
     if (run.r0 === prevR0 && run.c0 < prevC1) {
       throw new RangeError('coverage runs must be sorted and non-overlapping');
     }
-    // Row-overlap guard for merged runs: a later run starting inside the
-    // previous row span must start at/after its end column.
-    void prevR1;
+    if (run.r0 > prevR0 && run.r0 < prevR1 && run.c0 < prevC1) {
+      throw new RangeError('coverage runs must be sorted and non-overlapping');
+    }
     prevR0 = run.r0;
     prevC0 = run.c0;
     prevR1 = run.r1;

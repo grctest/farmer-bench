@@ -583,6 +583,22 @@ export type ManureWaterClass =
   | 'high_quality'
   | 'outstanding_iowa_water';
 
+declare module './state/field-state.ts' {
+  interface FieldState {
+    readonly waterClass?: ManureWaterClass;
+    readonly permanentVegetatedBufferFt?: number;
+    readonly incorporatedWithin24hSameDate?: boolean;
+  }
+}
+
+export function isManureWaterClass(value: unknown): value is ManureWaterClass {
+  return (
+    value === 'ordinary' ||
+    value === 'high_quality' ||
+    value === 'outstanding_iowa_water'
+  );
+}
+
 /** Required water setback in metres for a water class and mitigation state. */
 export function manureSetbackMetres(input: {
   readonly waterClass: ManureWaterClass;

@@ -783,6 +783,53 @@ export function pestDegreeDayShare(
   );
 }
 
+const PEST_DAILY_GDD_REFERENCE = 10;
+
+/** Weather inputs used to scale daily pest growth from leaf wetness and GDD. */
+export interface PestWeatherGrowthInput {
+  readonly tMinC: number;
+  readonly tMaxC: number;
+  readonly precipMm: number;
+  readonly leafWetnessHours?: number;
+  readonly humidityPct?: number;
+  readonly relativeHumidityPct?: number;
+  readonly degreeDays?: number;
+}
+
+/** Bounded growth multiplier derived from the published wetness and GDD terms. */
+export function pestWeatherGrowthFactor(
+  profile: PestProfile | undefined,
+  kind: PestKind,
+  weather: PestWeatherGrowthInput,
+): number {
+  const degreeDays =
+    weather.degreeDays ??
+    pestDegreeDaysForDay(
+      profile?.baseTempC ?? 10,
+      profile?.upperTempC ?? 30,
+      weather.tMinC,
+      weather.tMaxC,
+    );
+  const thermal = Math.max(
+    0,
+    Math.min(1, degreeDays / PEST_DAILY_GDD_REFERENCE),
+  );
+  const thermalFactor = 0.75 + 0.5 * thermal;
+  if (kind !== 'disease') return thermalFactor;
+  const humidityPct = weather.humidityPct ?? weather.relativeHumidityPct;
+  const wetHours =
+    weather.leafWetnessHours ??
+    leafWetnessHours({
+      precipMm: weather.precipMm,
+      tMinC: weather.tMinC,
+      tMaxC: weather.tMaxC,
+      ...(humidityPct === undefined ? {} : { humidityPct }),
+    });
+  const threshold = Math.max(1, profile?.leafWetnessThresholdHours ?? 12);
+  const wetness = Math.max(0, Math.min(1, wetHours / threshold));
+  return Math.min(2, thermalFactor * (0.75 + 0.5 * wetness));
+}
+
 /**
  * Disease infection pressure from accumulated degree-days, canopy wetness and
  * prior inoculum. A wet day below the wetness threshold contributes little.
@@ -1157,7 +1204,10 @@ export function projectResistanceTrajectory(input: {
  */
 export interface CropSprayWindowRule {
   readonly cropId: 'dry_bean' | 'barley' | 'potato';
-  readonly profileId: 'dry_bean_sclerotinia' | 'fusarium_head_blight' | 'potato_late_blight';
+  readonly profileId:
+    | 'dry_bean_sclerotinia'
+    | 'fusarium_head_blight'
+    | 'potato_late_blight';
   readonly enablingTool: 'spray_field';
   readonly startsBeforeFloweringDays: number;
   readonly endsAfterFloweringDays: number;
@@ -1203,9 +1253,9 @@ export const CROP_SPRAY_WINDOWS: Readonly<
 export function cropSprayWindowFor(
   cropId: string,
 ): CropSprayWindowRule | undefined {
-  return (
-    CROP_SPRAY_WINDOWS as Readonly<Record<string, CropSprayWindowRule>>
-  )[cropId];
+  return (CROP_SPRAY_WINDOWS as Readonly<Record<string, CropSprayWindowRule>>)[
+    cropId
+  ];
 }
 
 /** Structured, crop-bound fungicide-window observation. */

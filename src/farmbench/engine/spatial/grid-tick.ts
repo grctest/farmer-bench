@@ -99,8 +99,10 @@ import {
 import {
   DEFAULT_MAX_GRID_MB,
   decideLOD,
+  enforceLOD,
   estimateGridMB,
 } from './parallel/lod.ts';
+import { nightCloseShardedInline, nightCloseSync } from './parallel/pool.ts';
 import {
   createRollupCache,
   globalRollupCache,
@@ -139,6 +141,10 @@ export const GRID_ESTIMATE_LAYERS =
 
 /** Notice code for a visible LOD downgrade (briefing warning). */
 export const GRID_LOD_NOTICE_CODE = 'GRID_LOD_DOWNGRADE';
+
+export const GRID_SHARD_PARITY_NOTICE_CODE = 'GRID_SHARD_PARITY';
+
+export const GRID_SHARD_PARITY_SHARD_COUNT = 4;
 
 /** Live per-field grid entry (run-scoped; never inside canonical state). */
 export interface GridFieldEntry {
@@ -195,6 +201,19 @@ export interface GridQualityState {
 declare module '../state/types.ts' {
   interface ExtendedFarmSystems {
     readonly gridQuality?: GridQualityState;
+  }
+}
+
+declare module '../state/advanced-systems-state.ts' {
+  interface RunConfigState {
+    readonly strictLODEnforcementEnabled?: boolean;
+    readonly shardParityCheckEnabled?: boolean;
+  }
+}
+
+declare module '../state/record-state.ts' {
+  interface NoticeState {
+    readonly metadata?: Readonly<Record<string, string | number | boolean>>;
   }
 }
 
@@ -398,6 +417,7 @@ export function ensureFieldGrid(input: {
   readonly maxGridMB?: number;
   /** Run-scoped world; the shared default preserves legacy behavior. */
   readonly world?: GridWorld;
+  readonly strictLODEnforcementEnabled?: boolean;
 }): GridFieldEntry {
   const maxGridMB = input.maxGridMB ?? DEFAULT_MAX_GRID_MB;
   const key = storeKey(input.seed, input.fieldId);
@@ -405,12 +425,16 @@ export function ensureFieldGrid(input: {
   const base1mCells = geometry1m.cells;
   const estCellsFor = (cellM: 1 | 5 | 10): number =>
     gridGeometryFor(input.widthM, input.lengthM, cellM).cells;
-  const decision = decideLOD({
+  const lodInput = {
     base1mCells,
     layers: GRID_ESTIMATE_LAYERS,
     requestedCellM: input.requestedCellM,
     maxGridMB,
-  });
+  };
+  const decision =
+    input.strictLODEnforcementEnabled === true
+      ? enforceLOD(lodInput).decision
+      : decideLOD(lodInput);
   const store = resolveStore(input.world);
   const existing = store.get(key);
   if (
@@ -565,9 +589,18 @@ function updateDirtyChunks(input: {
   } | null;
   /** Opt-in reserved raster kernels; the five live layers never depend on it. */
   readonly enableReservedKernels: boolean;
+  readonly coverageDirtyChunks?: readonly number[];
 }): void {
   const { entry } = input;
-  const dirtyChunks = entry.dirty.dirtyList();
+  const dirtyChunks =
+    input.coverageDirtyChunks === undefined
+      ? entry.dirty.dirtyList()
+      : input.coverageDirtyChunks.filter(
+          (chunkId) =>
+            Number.isInteger(chunkId) &&
+            chunkId >= 0 &&
+            chunkId < entry.field.grid.chunks,
+        );
   if (dirtyChunks.length === 0) return;
   const reservedInputs: ReservedCellInput[] = [];
   const swath = hailSwathForDay(
@@ -946,6 +979,45 @@ function closeNightChunks(input: {
   };
 }
 
+export function shardParityNoticeForEntry(
+  entry: GridFieldEntry,
+  fieldId: string,
+  clock: SimClock,
+): NoticeState {
+  const rasters = LAYER_NAMES.map((name) => entry.field.layers[name]);
+  const parityInput = {
+    rasters,
+    layers: LAYER_NAMES.length,
+    herd: new Float64Array(0),
+    cellsPerField: entry.field.grid.cells,
+    fieldIds: [fieldId],
+  };
+  const sync = nightCloseSync(parityInput);
+  const sharded = nightCloseShardedInline({
+    ...parityInput,
+    shardCount: GRID_SHARD_PARITY_SHARD_COUNT,
+  });
+  const bitIdentical = sync.value === sharded.value;
+  return {
+    id: `NOTICE-GRID-SHARD-PARITY-${fieldId}`,
+    day: clock.day,
+    yearIndex: clock.yearIndex,
+    phase: clock.phase,
+    code: GRID_SHARD_PARITY_NOTICE_CODE,
+    message: `grid shard parity ${bitIdentical ? 'holds' : 'diverges'} at ${GRID_SHARD_PARITY_SHARD_COUNT} shards (sync ${sync.value}, sharded ${sharded.value})`,
+    metadata: {
+      bitIdentical,
+      shardCount: GRID_SHARD_PARITY_SHARD_COUNT,
+      syncWorkers: sync.workers,
+      shardedWorkers: sharded.workers,
+      syncFallback: sync.fallback,
+      shardedFallback: sharded.fallback,
+      syncValue: sync.value,
+      shardedValue: sharded.value,
+    },
+  };
+}
+
 /**
  * Runs the grid step for one tick (the §B insertion: after scheduler,
  * before livestock). Returns the input state by reference when disabled
@@ -957,10 +1029,21 @@ export function applyGridTickToState(
   state: FarmState,
   seed: string,
   clock: SimClock,
-  options: { readonly maxGridMB?: number; readonly world?: GridWorld } = {},
+  options: {
+    readonly maxGridMB?: number;
+    readonly world?: GridWorld;
+    readonly strictLODEnforcementEnabled?: boolean;
+    readonly shardParityCheckEnabled?: boolean;
+  } = {},
 ): FarmState {
   if (!gridTickEnabled(state)) return state;
   const enableReservedKernels = reservedRasterKernelsEnabled(state.runConfig);
+  const strictLODEnforcementEnabled =
+    options.strictLODEnforcementEnabled === true ||
+    state.runConfig?.strictLODEnforcementEnabled === true;
+  const shardParityCheckEnabled =
+    options.shardParityCheckEnabled === true ||
+    state.runConfig?.shardParityCheckEnabled === true;
   const maxGridMB = options.maxGridMB ?? DEFAULT_MAX_GRID_MB;
   const notices: NoticeState[] = [];
   const stats: GridFieldStats[] = [];
@@ -979,12 +1062,16 @@ export function applyGridTickToState(
       requestedCellM: cellM,
       soils: allocSoilsForField(field),
       maxGridMB,
+      strictLODEnforcementEnabled,
       ...(options.world === undefined ? {} : { world: options.world }),
     });
-    if (entry.lodWarning !== null && !entry.lodWarned) {
+    if (entry.lodWarning !== null) {
       entry.lodWarned = true;
       const noticeId = `NOTICE-GRID-LOD-${field.id}`;
-      if (!state.notices.some((notice) => notice.id === noticeId)) {
+      if (
+        !state.notices.some((notice) => notice.id === noticeId) &&
+        !notices.some((notice) => notice.id === noticeId)
+      ) {
         notices.push({
           id: noticeId,
           day: clock.day,
@@ -993,6 +1080,15 @@ export function applyGridTickToState(
           code: GRID_LOD_NOTICE_CODE,
           message: entry.lodWarning,
         });
+      }
+    }
+    if (shardParityCheckEnabled) {
+      const notice = shardParityNoticeForEntry(entry, field.id, clock);
+      if (
+        !state.notices.some((candidate) => candidate.id === notice.id) &&
+        !notices.some((candidate) => candidate.id === notice.id)
+      ) {
+        notices.push(notice);
       }
     }
     const local = weatherForField({
@@ -1056,11 +1152,27 @@ export function applyGridTickToState(
       }
       continue;
     }
-    const workedThisTick = state.workOrders.some(
+    const workedOrder = state.workOrders.find(
       (order) =>
         order.fieldId === field.id && order.lastProgressTick === clock.ticks,
     );
-    if (workedThisTick) entry.dirty.markAll();
+    const coverageDirtyChunks = workedOrder?.coverage?.dirtyChunks;
+    if (workedOrder !== undefined) {
+      if (coverageDirtyChunks === undefined) {
+        entry.dirty.markAll();
+      } else {
+        entry.dirty.clearAll();
+        for (const chunkId of coverageDirtyChunks) {
+          if (
+            Number.isInteger(chunkId) &&
+            chunkId >= 0 &&
+            chunkId < entry.field.grid.chunks
+          ) {
+            entry.dirty.mark(chunkId);
+          }
+        }
+      }
+    }
     if (local.precipMm > 0) entry.dirty.markAll();
     if (isEventActive(state.events, 'hail', clock.ticks)) {
       entry.dirty.markAll();
@@ -1093,6 +1205,7 @@ export function applyGridTickToState(
         upperTempC: activeCrop?.upperTempC ?? 32,
         totals,
         enableReservedKernels,
+        ...(coverageDirtyChunks === undefined ? {} : { coverageDirtyChunks }),
       });
       // No checksum refresh here: the archive checksum refreshes at the
       // Night close (and inside explicit snapshot calls), so M/A/E ticks

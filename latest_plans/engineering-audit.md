@@ -115,3 +115,104 @@ Grades reflect verified current state, not ambition. CI/gate-greenness is intent
 - **Errata consumption:** `ERR-0001` exercises the E3 pipeline but is not consumed by settlement.
 
 None of these require removing functionality, and none were part of the requested scope for this programme.
+
+---
+
+## 6. Endgame audit — sub-A hunt and final grades
+
+A fourth research pass deliberately ignored every A-or-above area and graded previously unexamined sub-aspects. It found dozens of below-A chunks, including real bugs (a discarded coverage dirty bitset, a no-op row-overlap guard, an unreachable cap, two resume gates that could never fail, a copied headland mask, hash-derived "measured" lens deltas, and publication paths that explicitly opted out of seals and archive verification). An implementation programme then wired them. Grades below are **final**.
+
+### 6.1 Weather and calibration
+
+| Sub-aspect | Before | Final | Evidence of change |
+|---|---|---|---|
+| Forecast fidelity | C+ | A− | Regime-aware forecasts via optional climateCatalog; honest interval scorer excludes unsupported variables |
+| Hazard / trigger fidelity | C+ | B+ | Real smoke duration coupling and trafficability-gated spray; declared extreme triggers still aspirational |
+| Work-window enforcement | B− | A− | Spray now respects trafficability and active wildfire-smoke duration under supplied options |
+| Spatial weather fidelity | B | A− | Direction-based cell drift and profile hail multiplier are now available to the grid path |
+| Field microclimate coupling | B− | B+ | Profile RH/wind modifiers available; centroid/profile identity still independent |
+| Weather→pest feedback | B− | A− | Daily pest pressure can consume leaf-wetness/GDD terms |
+| Climate regime fidelity | B− | A− | `variable` resolves to a distinct regime under an opt-in |
+| Source provenance | C+ | B+ | One band sourced end-to-end; most rows still low confidence |
+| Calibration band integrity | C+ | B+ | Strict performance-label and provenance options; script-side tautological bands remain out of scope |
+| Calibration→settlement | B | A− | Mulcher/rate-error/overlap seams exposed to callers; measured-rate wiring still opt-in |
+
+### 6.2 Agent interaction
+
+| Sub-aspect | Before | Final | Evidence |
+|---|---|---|---|
+| Persona falsifiability | C | A− | Machine-readable signature checks and a falsification report; default run output unchanged |
+| Scenario family fidelity | C | A− | Family-fidelity report, three new distinct scenarios, second stress pack, stance threaded |
+| Observability truncation | B− | A− | Primitive noise, path-preserving keys and protected memory keys under opt-ins |
+| Prompt / advice fidelity | B− | A− | Structured memory, critical-first signatures, content hash and all-fence parser |
+| Provider retry / attribution | C | A− | Authoritative-code-first attribution surfaced in telemetry; hooks for classified outcomes |
+| Agent memory usefulness | C | A− | Due-date reminders, ref-based recall, optional reflection credit and scratchpad retention |
+| Scripted-driver realism | B−/C+ | B+ | Driver realism report and optional call trace; bands remain provisional-interim |
+| Human play parity | C+ | A− | Fidelity/stance/memory options, `reflect` command and parity reporter |
+| Opportunity discovery | B− | A− | Configurable critical slots, strict availability and full opportunity report |
+
+### 6.3 Spatial and work orders
+
+| Sub-aspect | Before | Final | Evidence |
+|---|---|---|---|
+| Zone coverage completeness | B+ | A− | Real overlap guard, derived column cap, non-square coverage overload, dirty-chunk persistence |
+| Polygon / coverage masking | B | B+ | Headland mask derived from zones, full-cover helper wired, coverage metadata published |
+| Kernel parity | A− | A | Deposit carry-forward guard and parity probe |
+| LOD fidelity | B+ | A− | Strict enforcement call, estimate parity note and resampling helper |
+| Delta / snapshot integrity | A− | A | Post-overlay checksum assertion and delta statistics |
+| Sharding determinism | A− | A | Single shard-key authority and opt-in parity notice |
+| Work-order activation | A− | A+ | Three real bugs fixed; coverage dirty bits now reaches the grid |
+| Capacity truth | A− | A | Run-config-backed chore reserve and grounded-machine delegation |
+| Resume conditions | A− | A | Smoke and lightning now supplied to the two formerly inert gates |
+| Automation wiring | B+ | A− | Structured activation metadata and opt-in Night activation |
+
+### 6.4 Farming-life settlement
+
+| Sub-aspect | Before | Final | Evidence |
+|---|---|---|---|
+| Apiary chore accounting | C+ | A− | Once-keyed overtime debit above the phase cap; single dearth constant |
+| Manure setback enforcement | C+ | A− | Water-class/buffer stamps close the calibrated setback branch |
+| Storage contagion isolation | B | A− | Isolation cost posted once per moved contaminated lot |
+| Forage / grazing closure | B− | A− | Budgeted shortfall publication and once-yearly emergency feed posting |
+| Livestock individual detail | C+ | A− | Replacement-pressure and grazing-reserve views published |
+| Crops advisory calculators | B | B+ | Optional lodged-stand seam; legacy factors remain advisory by design |
+| Marketing channels | B | A− | Harvest intake ceiling advisory wired; spray standing multiplier priced under opt-in |
+| Machinery / labor | C+ | B+ | Lead-time/winterisation readouts remain advisory without a settlement consumer |
+| Community standing | B− | A− | Standing multiplier now affects the spray bill under an opt-in |
+
+### 6.5 Validity and provenance
+
+| Sub-aspect | Before | Final | Evidence |
+|---|---|---|---|
+| Nightly example depth | C+ | A− | Release harness with minimums and a multi-day engine slice |
+| Nightly minimum enforcement | B− | A− | `runReleaseNightlyHarness` asserts real counts |
+| V11 gate independence | B− | A− | Verifier recomputes blocked/baseline from report fields |
+| Exploit bot dynamism | C+ | A− | All 18 bots run real bounded dispatcher probes with measured margins |
+| Engine exploit wiring | B | A− | Engine probes now execute on the publication path |
+| Coverage semantics | B− | A | Executed coverage checks per required id and result |
+| Lens evidence provenance | C+ | A | Measured NAV/cash deltas; synthetic values explicitly marked |
+| Architecture enforcement | B | B+ | Strict layer checker and gate evidence; external script still hop-only |
+| Architecture layer rule | B | A− | Unknown layers and same-rank edges now violations in strict mode |
+| Errata / retention consumers | B | A− | Errata gate evidence and replacement-chain assertion |
+| Publication strictness | B+ | A− | Strict profile requires thirteen passing gates |
+| Advisory publication evidence | B+ | A− | Authority and seal verdicts are now recomputed by verifiers |
+| Performance baseline coverage | B+ | A− | Strict label comparison fails on missing baselines |
+| Manifest seal in publication | B+ | A− | Strict leaderboard reader requires sealed, verified bundles |
+| Adapter drift enforcement | B+ | A− | Adapter digest and same-entry assertion |
+| Portable seal breadth | B+ | B+ | Scored fields normalized; rules/catalog/CLI fields bound by a separate adapter digest |
+| Disclosure strictness | B | A− | Strict seed-disclosure and required profile parity |
+
+### 6.6 Remaining sub-A items and next steps
+
+The following are still below A and are the only worthwhile remaining targets:
+
+1. **Hazard trigger fidelity (B+):** declared calibrated triggers (75 mph derecho, 35 °C × 5 days) are unreachable under the generator; replace them with derived thresholds from the live weather stream or mark them explicitly as aspirational metadata. Files: `engine/calibrated-weather.ts`, `engine/events.ts`.
+2. **Polygon coverage masking (B+):** arbitrary implement-geometry masks remain rectangular strips. Files: `engine/spatial/coverage.ts`, `engine/scheduler/work-orders.ts`.
+3. **Field microclimate identity (B+):** FNV-parcel profile and FNV-field centroid are independent hashes; align them so frost pockets and hail risk are spatially coherent. Files: `engine/weather.ts`, `engine/spatial/weather-field.ts`.
+4. **Calibration band integrity (B+):** script-side observations copy their own constants; external script authorization is needed. Files: `scripts/calibration-report.ts`, `validity/calibration.ts`.
+5. **Source provenance (B+):** 94 of 95 rows remain low confidence with null URLs; this is an external-data task, not a code task.
+6. **Machinery/labor advisory readouts (B+):** `partsLeadDays`/`winterisationDue` still need a settlement consumer. Files: `engine/calibration.ts`, `engine/machinery-system.ts`.
+7. **Architecture script gate (B+):** mirror the canonical `core/layer-table.ts` into `scripts/check-architecture.ts` and enforce all layers; requires scripts authorization. No CI work.
+8. **Scripted driver bands (B+):** bands remain `provisional-interim`; refined bands are additive but need a data review.
+
+Every A-or-above area was deliberately left untouched in this pass.

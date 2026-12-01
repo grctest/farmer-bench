@@ -15,10 +15,12 @@ import {
   MEMORY_SECTION_CHARACTER_LIMIT,
   MEMORY_SECTION_ENTRY_LIMIT,
   MEMORY_SECTIONS,
+  memoryReminderView,
   paginateMemory,
   paginateMemoryArchive,
   paginateMemoryEntries,
   parseMemoryPatch,
+  recallByRefs,
 } from '../../engine/memory.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
@@ -254,7 +256,33 @@ function parseMemoryReadQuery(input: unknown): MemoryReadQuery {
   };
 }
 
-/** Read memory. */
+function isStringArrayArg(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((item) => typeof item === 'string' && item.length > 0)
+  );
+}
+
+type MemoryRecallQuery =
+  | { readonly ok: true; readonly refs: readonly string[] }
+  | { readonly ok: false; readonly field: string; readonly reason: string };
+
+function parseMemoryRecallQuery(input: unknown): MemoryRecallQuery {
+  const record =
+    input !== null && typeof input === 'object' && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : {};
+  const refs = record['refs'];
+  if (!isStringArrayArg(refs) || refs.length === 0) {
+    return {
+      ok: false,
+      field: 'refs',
+      reason: 'refs must be a non-empty string array',
+    };
+  }
+  return { ok: true, refs };
+}
+
 function readMemory(
   memory: MemoryState,
   query: Extract<MemoryReadQuery, { readonly ok: true }>,
@@ -307,6 +335,30 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description: `Return memory, filtered section or entry pages, or archived values. Each section keeps at most ${MEMORY_SECTION_ENTRY_LIMIT} entries and ${MEMORY_SECTION_CHARACTER_LIMIT} legacy characters; the scratchpad keeps ${MEMORY_SCRATCHPAD_CHARACTER_LIMIT} characters, each entry ${MEMORY_ENTRY_CHARACTER_LIMIT} characters, and the archive retains the newest ${MEMORY_ARCHIVE_ENTRY_LIMIT} overwritten/deleted values with an overflow count.`,
       invoke: (state, args) => {
+        const argsRecord =
+          args !== null && typeof args === 'object' && !Array.isArray(args)
+            ? (args as Record<string, unknown>)
+            : {};
+        if (argsRecord['action'] === 'recall') {
+          const recallQuery = parseMemoryRecallQuery(argsRecord);
+          if (!recallQuery.ok) {
+            return {
+              state,
+              code: 'MEMORY_SCHEMA_VIOLATION',
+              data: { field: recallQuery.field, reason: recallQuery.reason },
+            };
+          }
+          return {
+            state,
+            code: 'OK',
+            data: {
+              hits: recallByRefs(
+                state.memory ?? emptyMemory(),
+                recallQuery.refs,
+              ),
+            },
+          };
+        }
         const query = parseMemoryReadQuery(args);
         if (!query.ok) {
           return {
@@ -315,10 +367,18 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
             data: { field: query.field, reason: query.reason },
           };
         }
+        const memory = state.memory ?? emptyMemory();
+        const result = readMemory(memory, query);
+        const payload =
+          result !== null &&
+          typeof result === 'object' &&
+          !Array.isArray(result)
+            ? (result as Record<string, unknown>)
+            : {};
         return {
           state,
           code: 'OK',
-          data: readMemory(state.memory ?? emptyMemory(), query),
+          data: { ...payload, reminders: memoryReminderView(memory) },
         };
       },
     },

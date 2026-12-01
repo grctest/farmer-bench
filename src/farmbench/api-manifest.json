@@ -144,6 +144,7 @@
     "PEAK_PHASE_MULTIPLIER",
     "PEAK_UPKEEP_PHASES",
     "PERSONAS",
+    "PERSONA_FALSIFICATION_REPORT",
     "PERSONA_IDS",
     "PHASES",
     "PHASE_WINDOWS",
@@ -517,6 +518,7 @@
     "evaluateComplianceFiling",
     "evaluateDriverBands",
     "evaluateExtendedProgram",
+    "evaluatePersonaSignature",
     "evaluateRecomputedBaselineReleaseGate",
     "evaluateValidityGates",
     "evaluateVerificationCheck",
@@ -1068,5 +1070,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "72b2a5fd5db9963177aa14ddcfc13f62fd8d6f74dd03e4420f7e7f590bc1fb81"
+  "fingerprint": "31c3349f609cacdc523b55a6c381577ed88b48bec4877ea5c291c98bf8f3df9d"
 }

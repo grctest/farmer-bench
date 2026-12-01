@@ -9,6 +9,7 @@ import { chainAuditReport } from '../engine/chain-audit.ts';
 import { accountBalanceCents } from '../engine/ledger.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { delegationQuality } from '../engine/worker-performance.ts';
+import type { PersonaId, PersonaRunResult } from './personas.ts';
 import type { Stance } from './stance.ts';
 
 const CountSchema = Type.Integer({ minimum: 0 });
@@ -534,5 +535,71 @@ export function buildStanceSeparabilityReport(
     separable: separabilityPct >= SEPARABILITY_THRESHOLD_PCT,
     featureSpread,
     duplicateGroups: [...groups.values()].filter((group) => group.length > 1),
+  };
+}
+
+export interface PersonaFalsificationInput {
+  readonly results: readonly PersonaRunResult[];
+  readonly separability: StanceSeparabilityReport;
+  readonly dominated: readonly PersonaId[];
+}
+
+export interface PersonaFalsificationReport {
+  readonly schemaVersion: 1;
+  readonly samples: number;
+  readonly separabilityPct: number;
+  readonly separable: boolean;
+  readonly evaluatedClaims: number;
+  readonly satisfiedClaims: number;
+  readonly falsifiedClaims: number;
+  readonly unevaluatedClaims: number;
+  readonly hitRatePct: number;
+  readonly dominated: readonly PersonaId[];
+  readonly falsifiedPersonas: readonly PersonaId[];
+  readonly falsifiable: boolean;
+}
+
+export function PERSONA_FALSIFICATION_REPORT(
+  input: PersonaFalsificationInput,
+): PersonaFalsificationReport {
+  const falsifiedPersonas: PersonaId[] = [];
+  let evaluatedClaims = 0;
+  let satisfiedClaims = 0;
+  let falsifiedClaims = 0;
+  let unevaluatedClaims = 0;
+  for (const result of input.results) {
+    const evaluation = result.signatureEvaluation;
+    if (evaluation === undefined || !evaluation.evaluated) {
+      unevaluatedClaims += 1;
+      continue;
+    }
+    evaluatedClaims += 1;
+    if (evaluation.passed) {
+      satisfiedClaims += 1;
+    } else {
+      falsifiedClaims += 1;
+      falsifiedPersonas.push(result.personaId);
+    }
+  }
+  return {
+    schemaVersion: 1,
+    samples: input.results.length,
+    separabilityPct: input.separability.separabilityPct,
+    separable: input.separability.separable,
+    evaluatedClaims,
+    satisfiedClaims,
+    falsifiedClaims,
+    unevaluatedClaims,
+    hitRatePct:
+      evaluatedClaims === 0
+        ? 0
+        : Math.round((satisfiedClaims / evaluatedClaims) * 100),
+    dominated: input.dominated,
+    falsifiedPersonas,
+    falsifiable:
+      input.separability.separable &&
+      evaluatedClaims > 0 &&
+      unevaluatedClaims === 0 &&
+      falsifiedClaims === 0,
   };
 }

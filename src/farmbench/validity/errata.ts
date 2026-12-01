@@ -117,6 +117,32 @@ export function requiresRerunForRuleChange(
   return changedRules.length > 0;
 }
 
+export interface ErrataGateEvidence {
+  readonly version: string;
+  readonly changedRules: readonly string[];
+  readonly applicable: readonly ErrataRecord[];
+  readonly ruleChangeRequiresRerun: boolean;
+  readonly requiresRerun: boolean;
+}
+
+export function errataGateEvidence(
+  version: string,
+  changedRules: readonly string[],
+  records: readonly ErrataRecord[],
+): ErrataGateEvidence {
+  const applicable = errataAffecting(records, version);
+  const ruleChangeRequiresRerun = requiresRerunForRuleChange(changedRules);
+  return {
+    version,
+    changedRules,
+    applicable,
+    ruleChangeRequiresRerun,
+    requiresRerun:
+      ruleChangeRequiresRerun ||
+      applicable.some((record) => record.requiresRerun),
+  };
+}
+
 /** Creates and validates an errata record for publication. */
 export function createErrataRecord(input: ErrataRecord): ErrataRecord {
   assertErrataRecord(input);

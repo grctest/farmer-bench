@@ -6,8 +6,7 @@
  * 24 section 6.1); arbitrary polygons are deferred. Rasterizing marks the
  * touched chunks dirty so kernels skip clean chunks at tick time.
  */
-import type { DirtyChunks, GridRef } from './grid.ts';
-import { cellIndex, chunkOfCell } from './grid.ts';
+import { cellIndex, chunkOfCell, DirtyChunks, type GridRef } from './grid.ts';
 
 /** Structured pass interval exchanged between coverage callers. */
 export interface PassInterval {
@@ -96,4 +95,32 @@ export function workedFraction(mask: Float32Array): number {
     if (mask[cellIndex] === 1) worked += 1;
   }
   return worked / mask.length;
+}
+
+export interface CoverageMetadata {
+  readonly workedFraction: number;
+  readonly workedCells: number;
+}
+
+export function coverageMetadata(mask: Float32Array): CoverageMetadata {
+  const fraction = workedFraction(mask);
+  return {
+    workedFraction: fraction,
+    workedCells: Math.round(fraction * mask.length),
+  };
+}
+
+export function fullCoverMask(grid: GridRef): {
+  readonly mask: Float32Array;
+  readonly dirty: DirtyChunks;
+} {
+  const mask = new Float32Array(grid.cells);
+  const dirty = new DirtyChunks(grid.chunks);
+  rasterizePasses(
+    grid,
+    fullCoverPasses(grid, grid.cellM, grid.heightM),
+    mask,
+    dirty,
+  );
+  return { mask, dirty };
 }

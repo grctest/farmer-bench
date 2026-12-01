@@ -10,7 +10,6 @@ import {
   isWithinProvisionalWinterManureBan,
   MANURE_PROFILES,
   type ManureNutrientCalculation,
-  type ManureWaterClass,
   manureIncorporationTiming,
   manureSetbackCheck,
   manureVarianceActive,
@@ -369,14 +368,7 @@ function applyManure(
       },
     };
   }
-  // Water class is a persisted field attribute, not a caller claim; the
-  // caller value is validated above but echoed as ignored below.
-  const waterClass = (field as { readonly waterClass?: ManureWaterClass })
-    .waterClass;
-  const fieldMitigation = field as {
-    readonly incorporatedWithin24hSameDate?: boolean;
-    readonly permanentVegetatedBufferFt?: number;
-  };
+  const waterClass = field.waterClass;
   for (const [field, keyA, keyB] of [
     ['ground_frozen', 'groundFrozen', 'ground_frozen'],
     [
@@ -520,24 +512,25 @@ function applyManure(
   // the inspection lottery; late incorporation of surface manure does the
   // same. Repeated runoff breaches escalate through the neighbour-complaint
   // path toward formal restriction.
-  for (const [argKey, keyA, keyB] of [
-    ['waterClass', 'waterClass', 'water_class'],
+  for (const [argKey, keyA, keyB, stamped] of [
+    ['waterClass', 'waterClass', 'water_class', waterClass !== undefined],
     [
       'incorporatedWithin24hSameDate',
       'incorporatedWithin24hSameDate',
       'incorporated_within_24h_same_date',
+      false,
     ],
     [
       'permanentVegetatedBufferFt',
       'permanentVegetatedBufferFt',
       'permanent_vegetated_buffer_ft',
+      field.permanentVegetatedBufferFt !== undefined,
     ],
   ] as const) {
-    if (hasArg(keyA, keyB)) ignoredArgs.push(argKey);
+    if (hasArg(keyA, keyB) && !stamped) ignoredArgs.push(argKey);
   }
-  const incorporatedWithin24hSameDate =
-    fieldMitigation.incorporatedWithin24hSameDate;
-  const fieldBufferFt = fieldMitigation.permanentVegetatedBufferFt;
+  const incorporatedWithin24hSameDate = field.incorporatedWithin24hSameDate;
+  const fieldBufferFt = field.permanentVegetatedBufferFt;
   const setback = manureSetbackCheck({
     ...(field.distanceToWaterM === undefined
       ? {}

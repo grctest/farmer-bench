@@ -1,13 +1,20 @@
+import { uniqueNoticeId } from '../../core/ids.ts';
 import {
   APIARY_CHORE_PHASE_CAP,
   allocateColonyId,
 } from '../../engine/apiary-gates.ts';
-import { apiaryObservationProjection } from '../../engine/apiary-quality.ts';
 import {
-  disposeColony,
-  sellHiveColony,
-} from '../../engine/bees.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+  apiaryChoreOvertimeCost,
+  apiaryChoreOvertimeOnceKey,
+  apiaryObservationProjection,
+  CHORE_CAP_EXCEEDED_CODE,
+} from '../../engine/apiary-quality.ts';
+import { disposeColony, sellHiveColony } from '../../engine/bees.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from '../../engine/ledger.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -80,16 +87,80 @@ function withApiaryChoreCount(
   );
   const latest = apiary.find((entry) => entry.colony.id === colonyId);
   const choreCount = latest?.choreCount ?? 0;
+  if (choreCount <= APIARY_CHORE_PHASE_CAP) {
+    return {
+      ...result,
+      state: { ...result.state, apiary },
+      data: {
+        ...(typeof result.data === 'object' && result.data !== null
+          ? result.data
+          : {}),
+        directCharge: true,
+        choreCount,
+        choreCapacityBound: choreCount > APIARY_CHORE_PHASE_CAP,
+      },
+    };
+  }
+  const onceKey = apiaryChoreOvertimeOnceKey(colonyId, phaseKey);
+  const cost = apiaryChoreOvertimeCost();
+  const posted = postOnceKeyedLedgerEntry(
+    result.state.ledger,
+    result.state.clock,
+    `Apiary chore overtime ${colonyId} ${phaseKey}`,
+    [
+      {
+        accountId: 'professional_fees',
+        direction: 'debit',
+        amountCents: cost.costCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: cost.costCents,
+      },
+    ],
+    onceKey,
+  );
+  const settled = posted.posted
+    ? {
+        ledger: posted.ledger,
+        finance: {
+          ...result.state.finance,
+          cashCents: accountBalanceCents(posted.ledger, 'cash'),
+        },
+        notices: [
+          ...result.state.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-CHORE-CAP-${colonyId}-${phaseKey}`,
+              result.state.notices,
+            ),
+            day: result.state.clock.day,
+            yearIndex: result.state.clock.yearIndex,
+            phase: result.state.clock.phase,
+            code: CHORE_CAP_EXCEEDED_CODE,
+            message: `${colonyId}: ${String(choreCount)} chores in phase ${phaseKey} exceed the ${String(APIARY_CHORE_PHASE_CAP)}-chore cap`,
+          },
+        ],
+      }
+    : {};
   return {
     ...result,
-    state: { ...result.state, apiary },
+    state: { ...result.state, ...settled, apiary },
     data: {
       ...(typeof result.data === 'object' && result.data !== null
         ? result.data
         : {}),
       directCharge: true,
       choreCount,
-      choreCapacityBound: choreCount > APIARY_CHORE_PHASE_CAP,
+      choreCapacityBound: true,
+      ...(posted.posted
+        ? {
+            domainCode: CHORE_CAP_EXCEEDED_CODE,
+            overtimeCents: cost.costCents,
+            overtimeOnceKey: onceKey,
+          }
+        : {}),
     },
   };
 }

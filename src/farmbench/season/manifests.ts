@@ -308,6 +308,33 @@ export async function readSeasonManifest(
   };
 }
 
+export async function readPublicationSeasonManifest(
+  dataDir: string,
+  seasonId: string,
+): Promise<SeasonManifestBundle> {
+  const manifest = await readSeasonManifest(dataDir, seasonId, {
+    allowUnsealed: false,
+    verifyArchives: true,
+  });
+  if (manifest.sealStatus !== 'sealed') {
+    throw new TypeError(
+      'Invalid season manifest: publication requires a sealed bundle',
+    );
+  }
+  if (
+    manifest.attempts.some(
+      (attempt) =>
+        typeof attempt.contentHash !== 'string' ||
+        attempt.contentHash.length === 0,
+    )
+  ) {
+    throw new TypeError(
+      'Invalid season manifest: publication requires a content hash on every attempt',
+    );
+  }
+  return manifest;
+}
+
 /** Validates the minimum serialized manifest shape used by reports. */
 export function isSeasonManifestBundle(
   value: unknown,

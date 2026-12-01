@@ -35,18 +35,29 @@ const TERMINAL_WORK_ORDER_STATUSES = new Set([
   'failed',
 ]);
 
-/** Clear run scratchpad. */
-function clearRunScratchpad(run: FarmRun): FarmRun {
+interface ScratchpadClearOptions {
+  readonly retainChars?: number;
+}
+
+function clearRunScratchpad(
+  run: FarmRun,
+  options: ScratchpadClearOptions = {},
+): FarmRun {
   const memory = run.state.memory;
   if (memory === undefined || memory.scratchpad.length === 0) return run;
+  const cleared = clearScratchpad(memory, {
+    yearIndex: run.state.clock.yearIndex,
+    day: run.state.clock.day,
+  });
+  const retainChars = options.retainChars ?? 0;
   return {
     ...run,
     state: {
       ...run.state,
-      memory: clearScratchpad(memory, {
-        yearIndex: run.state.clock.yearIndex,
-        day: run.state.clock.day,
-      }),
+      memory:
+        retainChars > 0
+          ? { ...cleared, scratchpad: memory.scratchpad.slice(-retainChars) }
+          : cleared,
     },
   };
 }
@@ -113,7 +124,11 @@ export function advanceSessionPhase(
       !session.reflectionRequested &&
       !session.reflectionEligible);
   if (dayChanged && closesWithoutReflection) {
-    advanced = clearRunScratchpad(advanced);
+    advanced = clearRunScratchpad(advanced, {
+      ...(session.scratchpadRetainChars === undefined
+        ? {}
+        : { retainChars: session.scratchpadRetainChars }),
+    });
   }
   if (advanced === run || session.persistence === undefined) {
     return advanced;
@@ -166,7 +181,11 @@ export function persistReflectionResolution(
   triggerTool: 'end_phase' | 'end_day',
   budgetDiagnostic?: RoundBudgetDiagnostic,
 ): void {
-  session.run = clearRunScratchpad(session.run);
+  session.run = clearRunScratchpad(session.run, {
+    ...(session.scratchpadRetainChars === undefined
+      ? {}
+      : { retainChars: session.scratchpadRetainChars }),
+  });
   if (
     session.persistence === undefined ||
     session.reflectionDay === null ||
@@ -347,7 +366,11 @@ export function advanceSleepDays(
     }
   }
   if (reflectionsSkipped > 0) {
-    current = clearRunScratchpad(current);
+    current = clearRunScratchpad(current, {
+      ...(session.scratchpadRetainChars === undefined
+        ? {}
+        : { retainChars: session.scratchpadRetainChars }),
+    });
     session.run = current;
   }
   return {

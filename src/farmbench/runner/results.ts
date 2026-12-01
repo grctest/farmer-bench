@@ -40,7 +40,10 @@ import {
   runResultFilePath,
 } from '../persistence/run-directory.ts';
 import { redactProviderText } from '../providers/types.ts';
-import { readSeasonManifest } from '../season/manifests.ts';
+import {
+  readPublicationSeasonManifest,
+  readSeasonManifest,
+} from '../season/manifests.ts';
 import type { AttemptManifest } from '../season/orchestration.ts';
 import { ENGINE_VERSION } from '../version.ts';
 import {
@@ -670,6 +673,24 @@ export function portableProvenanceFields(
 
 export function portableProvenanceHash(input: PortableProvenanceInput): string {
   return canonicalHash(portableProvenanceFields(input));
+}
+
+const ADAPTER_CONFIG_DOMAIN = 'farmbench-adapter-config-v1';
+
+export function adapterConfigDigest(provenance: ResultProvenance): string {
+  const config = validateResultProvenance(provenance);
+  return canonicalHash({
+    domain: ADAPTER_CONFIG_DOMAIN,
+    rulesHash: config.rulesHash,
+    catalogHash: config.catalogHash,
+    scoringHash: config.scoringHash,
+    engineBuildHash: config.engineBuildHash,
+    cliRunnerIdentity: config.cliRunnerIdentity,
+    modelSettingsJson: config.modelSettingsJson,
+    horizonDays: config.horizonDays,
+    seasonCommitment: config.seasonCommitment,
+    bundleHash: config.bundleHash,
+  });
 }
 
 /** Rebuilds and verifies the fingerprint for a sealed result record. */
@@ -1375,6 +1396,70 @@ export async function writeLeaderboard(
 ): Promise<string> {
   const leaderboard = validateLeaderboard(value);
   const seeds = await committedPublicationSeeds(dataDir, seasonId, leaderboard);
+  assertPublicArtifactDisclosesNoSeed(leaderboard, seeds);
+  const root = resultsDirectoryPath(dataDir);
+  await mkdir(root, { recursive: true });
+  const path =
+    seasonId === undefined
+      ? join(root, 'leaderboard.json')
+      : seasonLeaderboardPath(dataDir, seasonId);
+  await mkdir(dirname(path), { recursive: true });
+  const temporaryPath = join(dirname(path), `.leaderboard-${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporaryPath, JSON.stringify(leaderboard, null, 2), {
+      encoding: 'utf8',
+      flag: 'wx',
+    });
+    await rename(temporaryPath, path);
+  } catch (error) {
+    try {
+      await unlink(temporaryPath);
+    } catch (cleanupError) {
+      if (!isErrnoException(cleanupError) || cleanupError.code !== 'ENOENT') {
+        throw new AggregateError(
+          [error, cleanupError],
+          `Could not write or clean up leaderboard export: ${path}`,
+        );
+      }
+    }
+    throw error;
+  }
+  return path;
+}
+
+export async function commitPublicationSeedsStrict(
+  dataDir: string,
+  seasonId: string | undefined,
+  leaderboard: Leaderboard,
+): Promise<readonly string[]> {
+  const seeds = new Set<string>();
+  const add = (seed: unknown): void => {
+    if (typeof seed === 'string' && seed.length > 0) seeds.add(seed);
+  };
+  for (const entry of leaderboard.entries) {
+    add(entry.medianRun.baseSeed);
+  }
+  if (seasonId !== undefined) {
+    const manifest = await readPublicationSeasonManifest(dataDir, seasonId);
+    for (const attempt of manifest.attempts) {
+      add(attempt.seed);
+      add(attempt.baseSeed);
+    }
+  }
+  return [...seeds];
+}
+
+export async function writeLeaderboardStrict(
+  dataDir: string,
+  value: unknown,
+  seasonId?: string,
+): Promise<string> {
+  const leaderboard = validateLeaderboard(value);
+  const seeds = await commitPublicationSeedsStrict(
+    dataDir,
+    seasonId,
+    leaderboard,
+  );
   assertPublicArtifactDisclosesNoSeed(leaderboard, seeds);
   const root = resultsDirectoryPath(dataDir);
   await mkdir(root, { recursive: true });

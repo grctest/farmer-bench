@@ -82,7 +82,11 @@ import {
   mmpCadenceView,
 } from './manure-storage.ts';
 import { poultryNextActions } from './poultry.ts';
-import type { ProfitOpportunity } from './profit-opportunities.ts';
+import {
+  opportunityAvailabilityReport,
+  PROFIT_OPPORTUNITIES,
+  type ProfitOpportunity,
+} from './profit-opportunities.ts';
 import {
   GRADED_LOT_ID_SUFFIX,
   isGradedLotId,
@@ -643,6 +647,7 @@ function v6ObservationViews(state: FarmState, seed?: string) {
  */
 function selectObservedOpportunities(
   items: readonly ProfitOpportunity[],
+  options: { readonly reservedCriticalSlots?: number } = {},
 ): readonly ProfitOpportunity[] {
   const critical = items.filter((item) =>
     PERSONA_CRITICAL_OPPORTUNITY_IDS.has(item.id),
@@ -650,14 +655,48 @@ function selectObservedOpportunities(
   const rest = items.filter(
     (item) => !PERSONA_CRITICAL_OPPORTUNITY_IDS.has(item.id),
   );
+  const requested =
+    options.reservedCriticalSlots ?? PERSONA_CRITICAL_OPPORTUNITY_SLOTS;
   const reserved = Math.min(
     critical.length,
-    PERSONA_CRITICAL_OPPORTUNITY_SLOTS,
+    Math.max(0, Math.min(requested, MAX_OBSERVED_OPPORTUNITIES)),
   );
   return [
     ...critical.slice(0, reserved),
     ...rest.slice(0, MAX_OBSERVED_OPPORTUNITIES - reserved),
   ];
+}
+
+export interface FullOpportunityRow {
+  readonly id: string;
+  readonly label: string;
+  readonly tool: string;
+  readonly requires: string;
+  readonly enablingTool?: string;
+  readonly available: boolean;
+  readonly personaCritical: boolean;
+}
+
+export function fullOpportunityReport(
+  state: FarmState,
+  options: { readonly strictAvailability?: boolean } = {},
+): readonly FullOpportunityRow[] {
+  const availability = new Map(
+    opportunityAvailabilityReport(state, options).map(
+      (row) => [row.id, row.available] as const,
+    ),
+  );
+  return PROFIT_OPPORTUNITIES.map((opportunity) => ({
+    id: opportunity.id,
+    label: opportunity.label,
+    tool: opportunity.tool,
+    requires: opportunity.requires,
+    ...(opportunity.enablingTool === undefined
+      ? {}
+      : { enablingTool: opportunity.enablingTool }),
+    available: availability.get(opportunity.id) ?? false,
+    personaCritical: PERSONA_CRITICAL_OPPORTUNITY_IDS.has(opportunity.id),
+  }));
 }
 
 /** Per-state observation cache; state identity changes on every mutation. */

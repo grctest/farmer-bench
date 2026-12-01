@@ -131,9 +131,7 @@ function fireTargetMachineId(state: FarmState): string | undefined {
   )?.machineId;
   if (
     typeof bound === 'string' &&
-    state.machinery.machines.some(
-      (machine) => machine.machineId === bound,
-    )
+    state.machinery.machines.some((machine) => machine.machineId === bound)
   ) {
     return bound;
   }
@@ -240,7 +238,7 @@ function applyFireFieldAndCrewLoss(
             `Fire ${event.id} damaged machine ${machineId}: ` +
             `${machineFireLossPct(event.severity)}pt condition loss, ` +
             `out of service until tick ${machine?.readyTick ?? '?'}. ` +
-            `Adjacent crop/worker loss applied; use repair_machine after the ready tick.`,
+            'Adjacent crop/worker loss applied; use repair_machine after the ready tick.',
         },
       ];
     }
@@ -806,8 +804,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           ...(definition.id === 'breakdown' && targetMachineId !== undefined
             ? { targetMachineId }
             : {}),
-          ...(definition.id === 'fire' &&
-          fireTargetMachineIdValue !== undefined
+          ...(definition.id === 'fire' && fireTargetMachineIdValue !== undefined
             ? { targetMachineId: fireTargetMachineIdValue }
             : {}),
         };

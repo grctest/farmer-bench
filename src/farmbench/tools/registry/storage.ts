@@ -13,6 +13,8 @@ import {
 } from '../../engine/crop-quality.ts';
 import {
   aerateGrainLot,
+  CO_STORAGE_ISOLATION_COST_CENTS,
+  coStorageIsolationOnceKey,
   type DryerState,
   dryGrainLot,
   dryingHeatDamageApplies,
@@ -40,7 +42,11 @@ import {
   flowerCoolerLoadBunches,
   flowerCoolingGate,
 } from '../../engine/infrastructure-assets.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
 import type {
   InventoryStorageQualityState,
@@ -1398,10 +1404,49 @@ function moveStorageLot(
     toStructureId,
     destination.capacity,
   );
+  const mateRiskIndexes = moveLot.coStoredMateRiskIndexes;
+  const isolationOnceKey =
+    mateRiskIndexes !== undefined && mateRiskIndexes.length > 0
+      ? coStorageIsolationOnceKey(
+          moveLot.id,
+          state.clock.yearIndex,
+          state.clock.day,
+        )
+      : undefined;
+  const isolation =
+    isolationOnceKey === undefined
+      ? undefined
+      : postOnceKeyedLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Co-storage isolation ${moveLot.id}`,
+          [
+            {
+              accountId: 'labor',
+              direction: 'debit',
+              amountCents: CO_STORAGE_ISOLATION_COST_CENTS,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: CO_STORAGE_ISOLATION_COST_CENTS,
+            },
+          ],
+          isolationOnceKey,
+        );
   return {
     state: {
       ...state,
       inventory: [...moved],
+      ...(isolation === undefined
+        ? {}
+        : {
+            ledger: isolation.ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(isolation.ledger, 'cash'),
+            },
+          }),
     },
     code: 'OK',
     data: {
@@ -1413,6 +1458,15 @@ function moveStorageLot(
       storedBushels: moveLot.quantity,
       occupiedBu: occupiedBu + moveLot.quantity,
       remainingCapacityBu: availableBu - moveLot.quantity,
+      ...(isolation === undefined
+        ? {}
+        : {
+            isolationCostCents: isolation.posted
+              ? CO_STORAGE_ISOLATION_COST_CENTS
+              : 0,
+            isolationOnceKey,
+            isolationPosted: isolation.posted,
+          }),
     },
   };
 }

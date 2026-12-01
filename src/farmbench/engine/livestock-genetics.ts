@@ -13,6 +13,7 @@ import type { GeneticsCatalog } from '../catalog/schemas.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { conceptionProbability } from './livestock-ration.ts';
 import type { GeneticsRecordState } from './state/advanced-systems-state.ts';
+import type { FarmState } from './state/types.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Genetics and breeding]]
 export const DEFAULT_MAX_INBREEDING_PCT = 6.25;
@@ -632,6 +633,92 @@ export function replacementTargetForHerd(input: {
     replacementRate: rate,
     replacementTargetHead,
     replacementDue: replacementTargetHead > 0,
+  };
+}
+
+export interface ReplacementPressureView {
+  readonly projectedHead: number;
+  readonly replacementRate: number;
+  readonly replacementTargetHead: number;
+  readonly breedingFemales: number;
+  readonly speciesCount: number;
+  readonly basis: string;
+}
+
+export function replacementPressureView(
+  state: FarmState,
+): ReplacementPressureView {
+  const records = state.genetics?.records ?? [];
+  const active = records.filter((record) => record.status === 'active');
+  if (active.length === 0) {
+    return {
+      projectedHead: 0,
+      replacementRate: 0,
+      replacementTargetHead: 0,
+      breedingFemales: 0,
+      speciesCount: 0,
+      basis: 'no active genetics ledger',
+    };
+  }
+  const speciesIds = [
+    ...new Set(active.map((record) => record.speciesId)),
+  ].sort();
+  let projectedHead = 0;
+  let replacementTargetHead = 0;
+  let breedingFemales = 0;
+  let weightedRate = 0;
+  let headTotal = 0;
+  let speciesCount = 0;
+  for (const speciesId of speciesIds) {
+    const herds = state.livestock.filter(
+      (herd) => herd.speciesId === speciesId,
+    );
+    if (herds.length === 0) continue;
+    const cullRate = DEFAULT_REPLACEMENT_RATES[speciesId] ?? 0;
+    const rate = replacementRate({ cullRate, mortalityRate: 0 });
+    const cohorts = herds.flatMap((herd): AgeCohort[] => {
+      const ageYears =
+        herd.ageDays === undefined
+          ? 1
+          : Math.max(0, Math.round(herd.ageDays / 365));
+      const seam = (herd.cohorts ?? []).map((cohort) => ({
+        ageYears,
+        head: Math.max(0, cohort.head),
+      }));
+      return seam.length > 0
+        ? seam
+        : [{ ageYears, head: Math.max(0, herd.head) }];
+    });
+    const head = cohorts.reduce((sum, cohort) => sum + cohort.head, 0);
+    if (head <= 0) continue;
+    const snapshots = projectHerdStructure({
+      cohorts,
+      annualCullRate: cullRate,
+      years: 1,
+    });
+    const final = snapshots[snapshots.length - 1] ?? cohorts;
+    projectedHead += final.reduce(
+      (sum, cohort) => sum + Math.max(0, cohort.head),
+      0,
+    );
+    replacementTargetHead += Math.round(head * rate);
+    breedingFemales += cohorts
+      .filter((cohort) => cohort.ageYears >= 1)
+      .reduce((sum, cohort) => sum + cohort.head, 0);
+    weightedRate += rate * head;
+    headTotal += head;
+    speciesCount += 1;
+  }
+  return {
+    projectedHead,
+    replacementRate:
+      headTotal > 0
+        ? Math.round((weightedRate / headTotal) * 10000) / 10000
+        : 0,
+    replacementTargetHead,
+    breedingFemales,
+    speciesCount,
+    basis: 'active genetics ledger with persisted herd cohorts',
   };
 }
 

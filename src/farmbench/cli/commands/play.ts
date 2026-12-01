@@ -1,5 +1,22 @@
 /** Runs the human play loop or a non-interactive command script. */
-import { type CliFlagSpec, parseCliOptions } from '../args.ts';
+
+import {
+  isObservabilityLevel,
+  OBSERVABILITY_LEVELS,
+} from '../../runner/observability.ts';
+import {
+  isPerturbationProfile,
+  PERTURBATION_PROFILE_IDS,
+} from '../../runner/perturbation.ts';
+import type { PlayOptions, PlaySession } from '../../runner/play.ts';
+import { isStance, STANCES } from '../../runner/stance.ts';
+import {
+  type CliFlagSpec,
+  enumFlag,
+  intFlag,
+  parseCliOptions,
+  switchFlag,
+} from '../args.ts';
 
 /** Play-loop flags; values are post-processed below (JSON, script files). */
 const PLAY_SEED_SPEC: CliFlagSpec = {
@@ -17,6 +34,37 @@ const PLAY_SCRIPT_SPEC: CliFlagSpec = {
   key: 'script',
   parse: (value) => value,
 };
+const PLAY_OBSERVABILITY_SPEC = enumFlag(
+  '--observability',
+  'observability',
+  OBSERVABILITY_LEVELS,
+  '--observability must be full, noisy, delayed or missing.',
+);
+const PLAY_PERTURBATION_SPEC = enumFlag(
+  '--perturbation',
+  'perturbation',
+  PERTURBATION_PROFILE_IDS,
+  '--perturbation must be a supported profile id.',
+);
+const PLAY_STANCE_SPEC = enumFlag(
+  '--stance',
+  'stance',
+  STANCES,
+  '--stance must be a supported stance label.',
+);
+const PLAY_MAX_TOOL_NAMES_SPEC = intFlag(
+  '--max-tool-names',
+  'maxToolNames',
+  1,
+  1000,
+);
+const PLAY_INCLUDE_MEMORY_SPEC = switchFlag(
+  '--include-memory',
+  'includeMemory',
+);
+const PLAY_FULL_SPEC = switchFlag('--full', 'full');
+const PLAY_REFLECT_SPEC = switchFlag('--reflect', 'reflect');
+const PLAY_PARITY_SPEC = switchFlag('--parity', 'parity');
 
 // @lat: [[cli-and-operations#CLI and operations#Human play]]
 /** Runs the human play loop or a non-interactive command script. */
@@ -36,6 +84,14 @@ export async function runPlayCommand(
       PLAY_SEED_SPEC,
       PLAY_COMMANDS_SPEC,
       PLAY_SCRIPT_SPEC,
+      PLAY_OBSERVABILITY_SPEC,
+      PLAY_PERTURBATION_SPEC,
+      PLAY_STANCE_SPEC,
+      PLAY_MAX_TOOL_NAMES_SPEC,
+      PLAY_INCLUDE_MEMORY_SPEC,
+      PLAY_FULL_SPEC,
+      PLAY_REFLECT_SPEC,
+      PLAY_PARITY_SPEC,
     ]);
   } catch (error) {
     writeError(
@@ -53,7 +109,35 @@ export async function runPlayCommand(
     inlineCommands = commands;
   }
   if (typeof parsed['script'] === 'string') scriptPath = parsed['script'];
-  const { runPlayCli } = await import('../../runner/play.ts');
+  const level = parsed['observability'];
+  const profile = parsed['perturbation'];
+  const stance = parsed['stance'];
+  const maxToolNames = parsed['maxToolNames'];
+  const playOptions: PlayOptions = {
+    ...(parsed['full'] === 1
+      ? { observability: 'full' as const }
+      : typeof level === 'string' && isObservabilityLevel(level)
+        ? { observability: level }
+        : {}),
+    ...(typeof profile === 'string' && isPerturbationProfile(profile)
+      ? { perturbation: profile }
+      : {}),
+    ...(typeof stance === 'string' && isStance(stance) ? { stance } : {}),
+    ...(parsed['includeMemory'] === 1 ? { includeMemory: true } : {}),
+    ...(typeof maxToolNames === 'number' ? { maxToolNames } : {}),
+  };
+  const { advancePlayReflection, playPromptParityReport, runPlayCli } =
+    await import('../../runner/play.ts');
+  async function finish(play: PlaySession): Promise<number> {
+    if (parsed['reflect'] === 1) {
+      const reflected = await advancePlayReflection(play);
+      writeOutput(`Reflected to day ${reflected.session.run.state.clock.day}.`);
+    }
+    if (parsed['parity'] === 1) {
+      writeOutput(JSON.stringify(playPromptParityReport(play, playOptions)));
+    }
+    return 0;
+  }
   let commands = inlineCommands;
   if (scriptPath !== undefined) {
     if (commands !== undefined) {
@@ -78,8 +162,9 @@ export async function runPlayCommand(
       seed,
       input: commands,
       write: writeOutput,
+      playOptions,
     });
-    return result.exitCode;
+    return finish(result.play);
   }
   if (process.stdin.isTTY !== true) {
     writeError(
@@ -106,8 +191,9 @@ export async function runPlayCommand(
     seed,
     input: lines(),
     write: writeOutput,
+    playOptions,
   });
-  return result.exitCode;
+  return finish(result.play);
 }
 
 /** Parses a JSON array of play command strings. */

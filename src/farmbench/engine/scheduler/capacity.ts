@@ -180,9 +180,11 @@ export function capacityInjuryRisk(
  * scheduler/capacity; Sync: reads `machineGrounded` first, before
  * `DEFAULT_CAPACITY_RESOURCES` is consulted as a no-fleet fallback.
  */
-export function groundedMachineCountForState(state: FarmState): number {
-  return state.machinery.machines.filter((machine) => machineGrounded(machine))
-    .length;
+export function groundedMachineCountForState(
+  state: FarmState,
+  machines: readonly MachineState[] = state.machinery.machines,
+): number {
+  return machines.filter((machine) => machineGrounded(machine)).length;
 }
 
 /**
@@ -394,12 +396,10 @@ export function capacityResourcesForState(
       (catalog === undefined || !isYardOnlyMachine(machine, catalog)) &&
       machine.condition > 0 &&
       !machine.outOfService &&
-      // Grounded and out-of-service units are excluded before the floor:
-      // with a fleet present a fully grounded fleet binds zero slots.
-      !machineGrounded(machine) &&
       !machineLaidUpForYear(machine, state.clock.yearIndex) &&
       machineDelivered(machine, state.clock.yearIndex, state.clock.day),
   );
+  const grounded = groundedMachineCountForState(state, serviceable);
   const serviceableTrucks = serviceable.filter((machine) =>
     isTruckMachine(machine, state.clock.yearIndex, state.clock.day),
   ).length;
@@ -412,7 +412,9 @@ export function capacityResourcesForState(
     crew: 1 + employed,
     effectiveCrewHoursFactor,
     machines:
-      state.machinery.machines.length > 0 ? serviceable.length : base.machines,
+      state.machinery.machines.length > 0
+        ? serviceable.length - grounded
+        : base.machines,
     // Truck slots follow the serviceable truck fleet only. A phantom-slot
     // floor would keep the gate inert when the owned truck is out of service;
     // `base.trucks` is a fallback for callers with no state, never a floor.
@@ -721,7 +723,7 @@ export function capacityWithChoreReserve(
   resources: CapacityResources,
   state: FarmState,
 ): CapacityResources {
-  const choreHours = choreReserveHours(state);
+  const choreHours = capacityTruthView(state).choreReserveHours;
   if (choreHours <= 0) return { ...resources };
   const base =
     resources.overheadReserveHours ?? overheadReserveHoursForState(state);
@@ -743,7 +745,37 @@ export function resolveOverheadReserveHours(
   ) {
     throw new RangeError('overhead reserve override must be non-negative');
   }
-  return resources.overheadReserveHours ?? overheadReserveHoursForState(state);
+  if (resources.overheadReserveHours !== undefined) {
+    return resources.overheadReserveHours;
+  }
+  const choreEnabled =
+    state.runConfig?.choreReserveEnabled ??
+    process.env[CHORE_RESERVE_OPT_IN_KEY] === '1';
+  const choreHours = choreEnabled ? choreReserveHours(state) : 0;
+  return overheadReserveHoursForState(state) + Math.max(0, choreHours);
+}
+
+export interface CapacityTruthView {
+  readonly crewHours: number;
+  readonly choreReserveHours: number;
+  readonly slots: number;
+}
+
+export function capacityTruthView(state: FarmState): CapacityTruthView {
+  const resources = capacityResourcesForState(state);
+  const capacity = phaseCapacity(state.clock, resources);
+  const reserveHours = resolveOverheadReserveHours(state, resources);
+  const afterReserves = crewSlotsAfterReserves(
+    state,
+    capacity,
+    resources.crew,
+    reserveHours,
+  );
+  return {
+    crewHours: afterReserves.crewHours,
+    choreReserveHours: choreReserveHours(state),
+    slots: afterReserves.slots,
+  };
 }
 
 /** Returns the overlap in hours between a phase window and daylight. */

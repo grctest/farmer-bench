@@ -12,7 +12,12 @@
  * count fixed per run; merge sorts by key (see `shards.ts`).
  * - No RNG here except addressed draws passed as args; no wall-clock.
  */
-import { gridShardSum, herdShardSum, referenceNightClose } from './kernels.ts';
+import {
+  checksumScalar,
+  gridShardSum,
+  herdShardSum,
+  referenceNightClose,
+} from './kernels.ts';
 import {
   mergeScalarPartials,
   planGridShards,
@@ -117,4 +122,24 @@ export function recombineNightClose(
     gridSum / (input.cellsPerField * fields) +
     herdSum / Math.max(1, input.herd.length) / 1000
   );
+}
+
+export interface NightCloseParity {
+  readonly syncChecksum: number;
+  readonly shardedChecksum: number;
+  readonly identical: boolean;
+  readonly workers: number;
+}
+
+export function verifyNightCloseParity(
+  input: NightCloseInput,
+): NightCloseParity {
+  const syncChecksum = checksumScalar(nightCloseSync(input).value);
+  const shardedChecksum = checksumScalar(nightCloseShardedInline(input).value);
+  return {
+    syncChecksum,
+    shardedChecksum,
+    identical: syncChecksum === shardedChecksum,
+    workers: input.shardCount ?? 1,
+  };
 }

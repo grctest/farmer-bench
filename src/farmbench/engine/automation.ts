@@ -20,12 +20,21 @@ import {
 import type { SimClock } from './clock.ts';
 import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { advanceInfrastructureNight } from './infrastructure-assets.ts';
+import { workerAvailable } from './labor.ts';
+import { FIELD_WORK_MIN_SKILL } from './labour-ramp.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { planOperation } from './physics.ts';
 import { advancePowerNight, powerAvailable } from './power-system.ts';
 import { advanceProtectedNight } from './protected-cultivation.ts';
+import { autoActivateIrrigationEnabled } from './run-config.ts';
 import { isPastAutoCancelThreshold } from './scheduler/carry-over.ts';
-import { cancelWorkOrder, createWorkOrder } from './scheduler/work-orders.ts';
+import {
+  activateWorkOrder,
+  boundOperatorIds,
+  cancelWorkOrder,
+  createWorkOrder,
+  reserveWorkOrder,
+} from './scheduler/work-orders.ts';
 import { waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
 import { advanceSuccessionNight } from './succession.ts';
@@ -41,6 +50,8 @@ import {
   wasteInspectionOutcome,
 } from './waste-system.ts';
 import { dailyWeather } from './weather.ts';
+import { isOwnerUnavailable } from './wellbeing-system.ts';
+import { WORKER_SPECIALTIES } from './workforce.ts';
 
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
@@ -52,12 +63,59 @@ declare module './state/types.ts' {
   }
 }
 
-/** One rule execution outcome, retained as a short notice. */
+declare module './state/record-state.ts' {
+  interface NoticeState {
+    readonly enablingTool?: string;
+    readonly activationTargetId?: string;
+    readonly fieldId?: string;
+  }
+}
+
 export interface AutomationExecution {
   readonly ruleId: string;
   readonly kind: string;
   readonly applied: boolean;
   readonly reason: string;
+  readonly enablingTool?: 'activate_work_order';
+  readonly activationTargetId?: string;
+  readonly fieldId?: string;
+}
+
+function freeQualifiedIrrigationOperator(state: FarmState): string | undefined {
+  const bound = new Set(boundOperatorIds(state.workOrders));
+  const candidates = [
+    'W-owner',
+    ...(state.labour?.workers ?? [])
+      .filter((worker) => worker.employed)
+      .map((worker) => worker.id),
+  ];
+  return candidates.find((operatorId) => {
+    if (bound.has(operatorId)) return false;
+    if (operatorId === 'W-owner') {
+      return (
+        !isOwnerUnavailable(
+          state.extendedSystems?.ownerInjury,
+          state.extendedSystems?.ownerLifecycle,
+        ) && (state.extendedSystems?.wellbeing?.fatigue ?? 0) < 90
+      );
+    }
+    const worker = state.labour?.workers.find(
+      (candidate) => candidate.id === operatorId,
+    );
+    if (worker === undefined || !workerAvailable(worker, 1)) return false;
+    const seam = state.workerSeams?.find(
+      (entry) => entry.workerId === operatorId,
+    );
+    return (
+      (seam?.specialty === undefined ||
+        seam.specialty === 'machine_operator') &&
+      worker.skill >=
+        Math.max(
+          FIELD_WORK_MIN_SKILL,
+          WORKER_SPECIALTIES.machine_operator.minSkill,
+        )
+    );
+  });
 }
 
 /** Effect notes that report a deliberate no-op rather than real work. */
@@ -555,12 +613,36 @@ export function runNightAutomations(
         dueDay: null,
         effectData: { kind: 'irrigate_field', mm: rule.amount ?? 6 },
       });
-      next = { ...next, workOrders: [...next.workOrders, order] };
+      const autoActivate =
+        autoActivateIrrigationEnabled(state.runConfig) &&
+        controller !== undefined &&
+        powerAvailable(next) &&
+        automationLoadWithinBackup(next);
+      const operatorId = autoActivate
+        ? freeQualifiedIrrigationOperator(next)
+        : undefined;
+      const activated =
+        controller !== undefined && operatorId !== undefined
+          ? activateWorkOrder(
+              reserveWorkOrder(order, controller.id, operatorId),
+              clock.ticks,
+            )
+          : undefined;
+      next = {
+        ...next,
+        workOrders: [...next.workOrders, activated ?? order],
+      };
       executions.push({
         ruleId: rule.id,
         kind: rule.kind,
         applied: true,
-        reason: `needs_activation: ${order.id} is proposed; call activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water`,
+        reason:
+          activated === undefined
+            ? `needs_activation: ${order.id} is proposed; call activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water`
+            : `auto_activated: ${activated.id} is active on ${controller?.id} with ${operatorId}`,
+        enablingTool: 'activate_work_order',
+        activationTargetId: activated?.id ?? order.id,
+        fieldId: field.id,
       });
       continue;
     }

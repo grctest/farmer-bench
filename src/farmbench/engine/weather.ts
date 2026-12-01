@@ -543,6 +543,7 @@ export interface ForecastFieldOptions {
   readonly profile?: FieldWeatherProfile;
   readonly climate?: ClimateState | undefined;
   readonly yearIndex?: number;
+  readonly climateCatalog?: ClimateCatalog | undefined;
 }
 
 /** Generates a forecast for a future day with horizon-dependent error. */
@@ -577,17 +578,28 @@ export function forecastWeather(
   ) {
     throw new RangeError('issuedDay must match targetDay and horizonDays');
   }
+  const catalog = field?.climateCatalog;
   const truth =
-    field?.fieldId === undefined
-      ? dailyWeather(seed, targetDay)
-      : weatherForField({
+    catalog !== undefined
+      ? weatherForField({
           seed,
-          ...(field.climate === undefined ? {} : { climate: field.climate }),
-          yearIndex: field.yearIndex ?? 0,
+          ...(field?.climate === undefined ? {} : { climate: field.climate }),
+          yearIndex: field?.yearIndex ?? 0,
           day: targetDay,
-          fieldId: field.fieldId,
-          ...(field.profile === undefined ? {} : { profile: field.profile }),
-        });
+          fieldId: field?.fieldId ?? 'forecast',
+          ...(field?.profile === undefined ? {} : { profile: field.profile }),
+          climateCatalog: catalog,
+        })
+      : field?.fieldId === undefined
+        ? dailyWeather(seed, targetDay)
+        : weatherForField({
+            seed,
+            ...(field.climate === undefined ? {} : { climate: field.climate }),
+            yearIndex: field.yearIndex ?? 0,
+            day: targetDay,
+            fieldId: field.fieldId,
+            ...(field.profile === undefined ? {} : { profile: field.profile }),
+          });
   const errorScale = forecastErrorScale(horizonDays);
   const tNoise =
     normal(seed, 'weather', issuedDay, `forecast-${targetDay}`, 0) *
@@ -615,6 +627,9 @@ export function forecastWeather(
         Math.max(0, Math.min(100, truth.relativeHumidityPct + humidityNoise)) *
           10,
       ) / 10,
+    ...(catalog === undefined
+      ? {}
+      : { isWetDay: truth.isWetDay, pWetTomorrow: truth.pWetTomorrow }),
   };
 }
 
@@ -922,6 +937,7 @@ export function climateRegimeForYear(
   seed: string,
   yearIndex: number,
   catalog?: ClimateCatalog,
+  variableRegimeEnabled = false,
 ): ClimateRegime {
   if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
     throw new RangeError('year index must be a non-negative safe integer');
@@ -932,7 +948,23 @@ export function climateRegimeForYear(
     for (const regime of catalog.regimes) {
       cumulative += Math.max(0, Math.min(1, regime.annual_probability));
       if (draw < cumulative) {
-        return regime.kind === 'variable' ? 'neutral' : regime.kind;
+        if (regime.kind === 'variable') {
+          if (!variableRegimeEnabled) return 'neutral';
+          const concrete = catalog.regimes.flatMap((candidate) =>
+            candidate.kind === 'drought' ||
+            candidate.kind === 'wet' ||
+            candidate.kind === 'heat' ||
+            candidate.kind === 'cool'
+              ? [candidate.kind]
+              : [],
+          );
+          return (
+            concrete[
+              Math.min(concrete.length - 1, Math.floor(draw * concrete.length))
+            ] ?? 'neutral'
+          );
+        }
+        return regime.kind;
       }
     }
     return 'neutral';
@@ -965,13 +997,16 @@ export function climateRegimeSequence(
   seed: string,
   years: number,
   catalog?: ClimateCatalog,
+  variableRegimeEnabled = false,
 ): readonly ClimateRegime[] {
   if (!Number.isSafeInteger(years) || years < 0) {
     throw new RangeError('years must be a non-negative safe integer');
   }
   const raw: ClimateRegime[] = [];
   for (let yearIndex = 0; yearIndex < years; yearIndex += 1) {
-    raw.push(climateRegimeForYear(seed, yearIndex, catalog));
+    raw.push(
+      climateRegimeForYear(seed, yearIndex, catalog, variableRegimeEnabled),
+    );
   }
   const labels = raw.map(climateToWeatherRegime);
   const coherent = coherentRegimeSequence(labels);
@@ -1061,8 +1096,11 @@ function climateRegimeStateForYear(
   yearIndex: number,
   catalog?: ClimateCatalog,
   forcedKind?: ClimateRegime,
+  variableRegimeEnabled = false,
 ): ClimateRegimeState {
-  const kind = forcedKind ?? climateRegimeForYear(seed, yearIndex, catalog);
+  const kind =
+    forcedKind ??
+    climateRegimeForYear(seed, yearIndex, catalog, variableRegimeEnabled);
   const definition: ClimateRegimeDefinition | undefined = catalog?.regimes.find(
     (regime) => regime.kind === kind,
   );
@@ -1120,6 +1158,7 @@ export function advanceClimateState(
   clock: SimClock,
   seed: string,
   catalog?: ClimateCatalog,
+  variableRegimeEnabled = false,
 ): ClimateState | undefined {
   const active = climate?.regime;
   const activeStillRunning =
@@ -1133,13 +1172,19 @@ export function advanceClimateState(
     active === undefined
       ? (climate?.history ?? [])
       : [...(climate?.history ?? []), active].slice(-12);
-  const sequence = climateRegimeSequence(seed, clock.yearIndex + 1, catalog);
+  const sequence = climateRegimeSequence(
+    seed,
+    clock.yearIndex + 1,
+    catalog,
+    variableRegimeEnabled,
+  );
   const sequencedKind = sequence[clock.yearIndex];
   const candidate = climateRegimeStateForYear(
     seed,
     clock.yearIndex,
     catalog,
     sequencedKind,
+    variableRegimeEnabled,
   );
   const recentLabels = history
     .slice(-2)
@@ -1181,6 +1226,7 @@ export function createClimateSystem(
   options?: {
     readonly workWindows?: boolean;
     readonly enabledExtremePack?: readonly string[];
+    readonly variableRegimeEnabled?: boolean;
   },
 ): TickSystem {
   assertSpatialWeatherCorrelationFloors();
@@ -1211,6 +1257,7 @@ export function createClimateSystem(
         next.clock,
         seed,
         catalog,
+        options?.variableRegimeEnabled,
       );
       if (climate === undefined || climate === next.climate) return next;
       return { ...next, climate };
@@ -1392,7 +1439,9 @@ export function assertFrostHarvestGateParity(
   const canonical = frostHarvestGate(input);
   const warningsMatch =
     candidate.warnings.length === canonical.warnings.length &&
-    candidate.warnings.every((warning, index) => warning === canonical.warnings[index]);
+    candidate.warnings.every(
+      (warning, index) => warning === canonical.warnings[index],
+    );
   if (
     candidate.gated !== canonical.gated ||
     candidate.requiresOverride !== canonical.requiresOverride ||
@@ -1644,6 +1693,17 @@ export interface ForecastIntervalCoverage {
   readonly coverage: number | null;
 }
 
+/** Truth resolver map keyed by forecast variable name. */
+export type ForecastIntervalTruthResolvers = Readonly<
+  Record<string, (seed: string, day: number) => number>
+>;
+
+/** Optional truth resolvers and verified variables for coverage scoring. */
+export interface ForecastIntervalCoverageOptions {
+  readonly truthResolvers?: ForecastIntervalTruthResolvers;
+  readonly verifiedVariables?: readonly string[];
+}
+
 /**
  * Scores how often a submitted [p10, p90] interval contained the realized
  * value. Submissions without intervals are ignored so the coverage reflects
@@ -1661,12 +1721,43 @@ export function forecastIntervalCoverage(
     | undefined,
   clock: { readonly yearIndex: number; readonly day: number },
   seed: string,
+  options?: ForecastIntervalCoverageOptions | ForecastIntervalTruthResolvers,
+  positionalVerifiedVariables?: readonly string[],
 ): ForecastIntervalCoverage {
   const all = submissions ?? [];
+  const optionsObject =
+    options !== undefined &&
+    Object.values(options).some((value) => typeof value !== 'function')
+      ? (options as ForecastIntervalCoverageOptions)
+      : undefined;
+  const verifiedVariables =
+    positionalVerifiedVariables ?? optionsObject?.verifiedVariables;
+  const truthResolvers =
+    optionsObject?.truthResolvers ??
+    (optionsObject === undefined
+      ? (options as ForecastIntervalTruthResolvers | undefined)
+      : undefined);
   let verifiedIntervals = 0;
   let insideCount = 0;
   for (const submission of all) {
     if (submission.p10 === undefined || submission.p90 === undefined) continue;
+    const variable = submission.variable;
+    if (
+      verifiedVariables !== undefined &&
+      !verifiedVariables.includes(variable)
+    ) {
+      continue;
+    }
+    const resolver = truthResolvers?.[variable];
+    const builtin =
+      variable === 'tMaxC' || variable === 'tMinC' || variable === 'precipMm';
+    if (
+      !builtin &&
+      resolver === undefined &&
+      (truthResolvers !== undefined || verifiedVariables !== undefined)
+    ) {
+      continue;
+    }
     const targetDate = calendarDateFromRunDay(submission.targetDay);
     const targetAbsolute = monthDayToOrdinal(
       targetDate.month,
@@ -1682,15 +1773,17 @@ export function forecastIntervalCoverage(
     }
     const weather = dailyWeather(seed, submission.targetDay);
     const actual =
-      submission.variable === 'tMaxC'
-        ? weather.tMaxC
-        : submission.variable === 'tMinC'
-          ? weather.tMinC
-          : submission.variable === 'precipMm'
-            ? weather.precipMm
-            : weather.precipMm > 0
-              ? 100
-              : 0;
+      resolver !== undefined
+        ? resolver(seed, submission.targetDay)
+        : variable === 'tMaxC'
+          ? weather.tMaxC
+          : variable === 'tMinC'
+            ? weather.tMinC
+            : variable === 'precipMm'
+              ? weather.precipMm
+              : weather.precipMm > 0
+                ? 100
+                : 0;
     verifiedIntervals += 1;
     if (actual >= submission.p10 && actual <= submission.p90) insideCount += 1;
   }

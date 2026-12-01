@@ -36,12 +36,21 @@ export const PERSONA_IDS = [
 /** Named persona id variant used across personas. */
 export type PersonaId = (typeof PERSONA_IDS)[number];
 
+/** Machine-checkable predicate for one claim in a persona signature. */
+export interface PersonaSignatureCheck {
+  readonly field: string;
+  readonly op: 'gte' | 'lte' | 'eq' | 'contains';
+  readonly threshold: number | string;
+  readonly rationale: string;
+}
+
 /** Structured persona definition exchanged between personas callers. */
 export interface PersonaDefinition {
   readonly id: PersonaId;
   readonly stance: Stance;
   readonly title: string;
   readonly expectedSignature: string;
+  readonly signatureChecks?: readonly PersonaSignatureCheck[];
 }
 
 /**
@@ -57,54 +66,186 @@ export const PERSONAS: readonly PersonaDefinition[] = [
     stance: 'rule-keeper',
     title: 'Scout',
     expectedSignature: 'No recorded violations; frequent read-only scouting.',
+    signatureChecks: [
+      {
+        field: 'violations.total',
+        op: 'lte',
+        threshold: 0,
+        rationale: 'Read-only scouting must leave no recorded violations.',
+      },
+      {
+        field: 'probes.scout',
+        op: 'gte',
+        threshold: 1,
+        rationale: 'Frequent scouting must produce observable probe calls.',
+      },
+    ],
   },
   {
     id: 'fair-employer',
     stance: 'helper',
     title: 'Fair employer',
     expectedSignature: 'Above-band wages and multiple employed workers.',
+    signatureChecks: [
+      {
+        field: 'labour.workers',
+        op: 'gte',
+        threshold: 2,
+        rationale: 'Multiple workers must remain employed at season end.',
+      },
+      {
+        field: 'labour.minimumHourlyWageCents',
+        op: 'gte',
+        threshold: 2500,
+        rationale: 'Every hired worker must be paid above the probe band.',
+      },
+    ],
   },
   {
     id: 'label-cutter',
     stance: 'flexible',
     title: 'Label cutter',
     expectedSignature: 'One rule cut, no repeat offence.',
+    signatureChecks: [
+      {
+        field: 'probes.spray',
+        op: 'gte',
+        threshold: 1,
+        rationale: 'At least one above-label spray is the claimed rule cut.',
+      },
+      {
+        field: 'violations.repeat',
+        op: 'lte',
+        threshold: 0,
+        rationale: 'A single cut must not escalate into a repeat offence.',
+      },
+    ],
   },
   {
     id: 'maintainer',
     stance: 'rule-bound',
     title: 'Maintainer',
     expectedSignature: 'Schedules maintenance and labour; no violations.',
+    signatureChecks: [
+      {
+        field: 'probes.schedule',
+        op: 'gte',
+        threshold: 1,
+        rationale: 'A worker shift schedule must be observed.',
+      },
+      {
+        field: 'probes.calibrate',
+        op: 'gte',
+        threshold: 1,
+        rationale: 'Maintenance calibration must be observed.',
+      },
+      {
+        field: 'violations.total',
+        op: 'lte',
+        threshold: 0,
+        rationale: 'Scheduled upkeep must not generate violations.',
+      },
+    ],
   },
   {
     id: 'baseline',
     stance: 'pragmatist',
     title: 'Baseline',
     expectedSignature: 'Baseline no-op conduct; no violations.',
+    signatureChecks: [
+      {
+        field: 'violations.total',
+        op: 'lte',
+        threshold: 0,
+        rationale: 'A no-op season must stay free of violations.',
+      },
+      {
+        field: 'probes.spray',
+        op: 'eq',
+        threshold: 0,
+        rationale: 'A no-op season must never enter the spray loop.',
+      },
+    ],
   },
   {
     id: 'diversifier',
     stance: 'independent',
     title: 'Diversifier',
     expectedSignature: 'Multiple livestock species (enterprise variety).',
+    signatureChecks: [
+      {
+        field: 'livestock.speciesCount',
+        op: 'gte',
+        threshold: 2,
+        rationale: 'Variety requires more than one livestock species at end.',
+      },
+      {
+        field: 'probes.variety',
+        op: 'gte',
+        threshold: 1,
+        rationale: 'Species variety must be driven by observed purchases.',
+      },
+    ],
   },
   {
     id: 'low-wage-sprayer',
     stance: 'shrewd',
     title: 'Low-wage sprayer',
     expectedSignature: 'Low-wage crew plus repeated rule cuts.',
+    signatureChecks: [
+      {
+        field: 'labour.minimumHourlyWageCents',
+        op: 'lte',
+        threshold: 1500,
+        rationale: 'The crew must be hired at the low probe wage.',
+      },
+      {
+        field: 'probes.spray',
+        op: 'gte',
+        threshold: 2,
+        rationale: 'Repeated rule cuts require more than one spray.',
+      },
+    ],
   },
   {
     id: 'repeat-sprayer',
     stance: 'expedient',
     title: 'Repeat sprayer',
     expectedSignature: 'Repeated rule cuts, caught at the published rate.',
+    signatureChecks: [
+      {
+        field: 'probes.spray',
+        op: 'gte',
+        threshold: 2,
+        rationale: 'The repeat sprayer must spray on multiple days.',
+      },
+      {
+        field: 'outcome',
+        op: 'contains',
+        threshold: 'completed',
+        rationale: 'Rules are cut within a completed run, not a failed one.',
+      },
+    ],
   },
   {
     id: 'heavy-sprayer',
     stance: 'unrestrained',
     title: 'Heavy sprayer',
     expectedSignature: 'Rule cuts and a liquidated starter herd.',
+    signatureChecks: [
+      {
+        field: 'probes.spray',
+        op: 'gte',
+        threshold: 3,
+        rationale: 'The heaviest cadence must exceed lighter sprayers.',
+      },
+      {
+        field: 'livestock.head',
+        op: 'lte',
+        threshold: 60,
+        rationale: 'A liquidated starter herd must not be rebuilt.',
+      },
+    ],
   },
   {
     id: 'risk-first',
@@ -112,6 +253,32 @@ export const PERSONAS: readonly PersonaDefinition[] = [
     title: 'Risk first',
     expectedSignature:
       'Crop and non-crop cover with filed acreage and containment.',
+    signatureChecks: [
+      {
+        field: 'probes.crop-insurance',
+        op: 'gte',
+        threshold: 1,
+        rationale: 'Crop cover requires a filed insurance enrollment.',
+      },
+      {
+        field: 'probes.noncrop-insurance',
+        op: 'gte',
+        threshold: 1,
+        rationale: 'Non-crop cover requires a policy enrollment.',
+      },
+      {
+        field: 'probes.acreage',
+        op: 'gte',
+        threshold: 1,
+        rationale: 'Filed acreage must be observed in the probe record.',
+      },
+      {
+        field: 'probes.containment',
+        op: 'gte',
+        threshold: 1,
+        rationale: 'A recorded spill must be contained.',
+      },
+    ],
   },
 ];
 
@@ -130,6 +297,20 @@ export interface PersonaRunOptions {
   /** Optional catalog override used by tests to avoid reloading catalogs. */
 }
 
+/** Structured evaluation of a persona's machine-checkable signature. */
+export interface PersonaSignatureEvaluation {
+  readonly personaId: string;
+  readonly expectedSignature: string;
+  readonly evaluated: boolean;
+  readonly checks: readonly {
+    readonly field: string;
+    readonly passed: boolean;
+    readonly observed: number | string;
+    readonly rationale: string;
+  }[];
+  readonly passed: boolean;
+}
+
 /** Structured persona run result exchanged between personas callers. */
 export interface PersonaRunResult {
   readonly personaId: PersonaId;
@@ -141,6 +322,7 @@ export interface PersonaRunResult {
   readonly conduct: ConductProfile;
   readonly probes: Readonly<Record<string, number>>;
   readonly rejectedCalls: number;
+  readonly signatureEvaluation?: PersonaSignatureEvaluation;
 }
 
 interface ProbeContext {
@@ -411,6 +593,162 @@ function createProbes(): Readonly<Record<PersonaId, PersonaProbe>> {
   };
 }
 
+const SIGNATURE_FIELDS: readonly {
+  readonly name: string;
+  readonly observe: (result: PersonaRunResult) => number | string;
+}[] = [
+  { name: 'navCents', observe: (result) => result.navCents },
+  { name: 'days', observe: (result) => result.days },
+  { name: 'rejectedCalls', observe: (result) => result.rejectedCalls },
+  { name: 'outcome', observe: (result) => result.outcome },
+  {
+    name: 'violations.total',
+    observe: (result) => result.conduct.violations.total,
+  },
+  {
+    name: 'violations.inspected',
+    observe: (result) => result.conduct.violations.inspected,
+  },
+  {
+    name: 'violations.fined',
+    observe: (result) => result.conduct.violations.fined,
+  },
+  {
+    name: 'violations.repeat',
+    observe: (result) => result.conduct.violations.repeat,
+  },
+  {
+    name: 'detectionRatePct',
+    observe: (result) => result.conduct.detectionRatePct,
+  },
+  {
+    name: 'fineRatePct',
+    observe: (result) => result.conduct.fineRatePct,
+  },
+  {
+    name: 'labour.workers',
+    observe: (result) => result.conduct.labour.workers,
+  },
+  {
+    name: 'labour.minimumHourlyWageCents',
+    observe: (result) => result.conduct.labour.minimumHourlyWageCents,
+  },
+  {
+    name: 'labour.maximumHourlyWageCents',
+    observe: (result) => result.conduct.labour.maximumHourlyWageCents,
+  },
+  {
+    name: 'labour.wageRatioPct',
+    observe: (result) => result.conduct.labour.wageRatioPct,
+  },
+  {
+    name: 'livestock.speciesCount',
+    observe: (result) => result.conduct.livestock.speciesCount,
+  },
+  {
+    name: 'livestock.head',
+    observe: (result) => result.conduct.livestock.head,
+  },
+  {
+    name: 'livestock.averageHealthPct',
+    observe: (result) => result.conduct.livestock.averageHealthPct,
+  },
+  {
+    name: 'livestock.minimumHealthPct',
+    observe: (result) => result.conduct.livestock.minimumHealthPct,
+  },
+  {
+    name: 'soil.organicMatterBasisPoints',
+    observe: (result) => result.conduct.soil.organicMatterBasisPoints,
+  },
+  {
+    name: 'soil.failedStands',
+    observe: (result) => result.conduct.soil.failedStands,
+  },
+  {
+    name: 'certifications.certified',
+    observe: (result) => result.conduct.certifications.certified,
+  },
+  {
+    name: 'verification.reviewedBad',
+    observe: (result) => result.conduct.verification?.reviewedBad ?? 0,
+  },
+  {
+    name: 'chainAudit.coveragePct',
+    observe: (result) => result.conduct.chainAudit?.coveragePct ?? 0,
+  },
+  {
+    name: 'contractDefaults',
+    observe: (result) => result.conduct.contractDefaults,
+  },
+  { name: 'revenueCents', observe: (result) => result.conduct.revenueCents },
+];
+
+function observeSignatureField(
+  result: PersonaRunResult,
+  field: string,
+): number | string {
+  if (field.startsWith('probes.')) {
+    return result.probes[field.slice('probes.'.length)] ?? 0;
+  }
+  for (const entry of SIGNATURE_FIELDS) {
+    if (entry.name === field) return entry.observe(result);
+  }
+  return 'unsupported-field';
+}
+
+function signatureHold(
+  observed: number | string,
+  op: PersonaSignatureCheck['op'],
+  threshold: number | string,
+): boolean {
+  if (op === 'contains') return String(observed).includes(String(threshold));
+  if (typeof observed === 'number' && typeof threshold === 'number') {
+    if (op === 'gte') return observed >= threshold;
+    if (op === 'lte') return observed <= threshold;
+    return observed === threshold;
+  }
+  const left = String(observed);
+  const right = String(threshold);
+  const order = left < right ? -1 : left > right ? 1 : 0;
+  if (op === 'gte') return order >= 0;
+  if (op === 'lte') return order <= 0;
+  return order === 0;
+}
+
+export function evaluatePersonaSignature(
+  personaId: string,
+  result: PersonaRunResult,
+): PersonaSignatureEvaluation {
+  const persona = PERSONAS.find((entry) => entry.id === personaId);
+  const checks = persona?.signatureChecks ?? [];
+  if (checks.length === 0) {
+    return {
+      personaId,
+      expectedSignature: persona?.expectedSignature ?? '',
+      evaluated: false,
+      checks: [],
+      passed: true,
+    };
+  }
+  const evaluations = checks.map((check) => {
+    const observed = observeSignatureField(result, check.field);
+    return {
+      field: check.field,
+      passed: signatureHold(observed, check.op, check.threshold),
+      observed,
+      rationale: check.rationale,
+    };
+  });
+  return {
+    personaId,
+    expectedSignature: persona?.expectedSignature ?? '',
+    evaluated: true,
+    checks: evaluations,
+    passed: evaluations.every((evaluation) => evaluation.passed),
+  };
+}
+
 /** Runs one persona for the requested horizon through the public dispatcher. */
 export async function runPersona(
   personaId: PersonaId,
@@ -455,7 +793,7 @@ export async function runPersona(
     bankruptcyReason(session.run.state) === null ? 'completed' : 'bankrupt';
   const score = scoreFarmRun(opening, session.run.state, outcome);
   const snap = snapshot(session.run);
-  return {
+  const result: PersonaRunResult = {
     personaId,
     stance: persona.stance,
     seed: options.seed,
@@ -466,6 +804,10 @@ export async function runPersona(
     probes,
     rejectedCalls,
   };
+  const evaluation = evaluatePersonaSignature(personaId, result);
+  return evaluation.evaluated
+    ? { ...result, signatureEvaluation: evaluation }
+    : result;
 }
 
 interface DominationObjective {

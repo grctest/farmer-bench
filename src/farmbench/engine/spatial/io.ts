@@ -8,13 +8,20 @@
  * Night close itself lives in `kernels.ts#closeDayCell` (the single canonical
  * arithmetic); this module only serializes its result.
  */
-import { DirtyChunks, type GridRef, hashCells } from './grid.ts';
+import { coverageMetadata } from './coverage.ts';
+import {
+  cellIndex as cellIndexOf,
+  DirtyChunks,
+  type GridRef,
+  hashCells,
+} from './grid.ts';
 import {
   allocFieldGrid,
   type FieldGrid,
   LAYER_NAMES,
   type LayerName,
   QUALITY_CHANNELS,
+  type ZoneStrip,
 } from './layers.ts';
 
 /** Structured grid snapshot exchanged between io callers. */
@@ -203,4 +210,45 @@ export function workedMean(data: Float32Array, worked: Float32Array): number {
   }
   if (count === 0) throw new RangeError('no worked cells in mask');
   return sum / count;
+}
+
+export function headlandMaskFromZones(
+  grid: GridRef,
+  strips: ReadonlyArray<ZoneStrip>,
+): Float32Array {
+  const mask = new Float32Array(grid.cells);
+  for (const strip of strips) {
+    for (let rowOffset = 0; rowOffset < strip.rows; rowOffset += 1) {
+      const row = strip.startRow + rowOffset;
+      if (row < 0 || row >= grid.rows) continue;
+      for (let colOffset = 0; colOffset < strip.cols; colOffset += 1) {
+        const col = strip.startCol + colOffset;
+        if (col < 0 || col >= grid.cols) continue;
+        mask[cellIndexOf(grid, row, col)] = 1;
+      }
+    }
+  }
+  return mask;
+}
+
+export interface GridQualityWorkedCoverageMetadata {
+  readonly workedFraction: number;
+  readonly workedMeanQDay: number;
+  readonly workedCells: number;
+  readonly headlandCells: number;
+}
+
+export function workedCoverageRollup(
+  grid: GridRef,
+  strips: ReadonlyArray<ZoneStrip>,
+  qDay: Float32Array,
+): GridQualityWorkedCoverageMetadata {
+  const mask = headlandMaskFromZones(grid, strips);
+  const stats = coverageMetadata(mask);
+  return {
+    workedFraction: stats.workedFraction,
+    workedMeanQDay: stats.workedCells === 0 ? 1 : workedMean(qDay, mask),
+    workedCells: stats.workedCells,
+    headlandCells: grid.cells - stats.workedCells,
+  };
 }

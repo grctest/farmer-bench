@@ -344,6 +344,9 @@ export function applyAgentObservability(
   options: ObservabilityOptions & {
     readonly currentDay?: number;
     readonly currentYearIndex?: number;
+    readonly noisyScalars?: boolean;
+    readonly keyMode?: 'legacy' | 'unified';
+    readonly protectedKeys?: readonly string[];
   } = {},
 ): unknown {
   const level = options.level ?? 'full';
@@ -356,6 +359,9 @@ export function applyAgentObservability(
     currentYearIndex: options.currentYearIndex,
     key: 'root',
     omitted: { count: 0 },
+    noisyScalars: options.noisyScalars ?? false,
+    keyMode: options.keyMode ?? 'legacy',
+    protectedKeys: options.protectedKeys ?? [],
   });
 }
 
@@ -366,6 +372,17 @@ interface ProjectionContext {
   readonly currentYearIndex: number | undefined;
   readonly key: string;
   readonly omitted: { count: number };
+  readonly noisyScalars: boolean;
+  readonly keyMode: 'legacy' | 'unified';
+  readonly protectedKeys: readonly string[];
+}
+
+const DEFAULT_SCALAR_NOISE_MAGNITUDE = 0.05;
+
+function projectionLeafKey(context: ProjectionContext): string {
+  if (context.keyMode === 'legacy') return context.key;
+  const separator = context.key.lastIndexOf(':');
+  return separator === -1 ? context.key : context.key.slice(separator + 1);
 }
 
 function projectValue(value: unknown, context: ProjectionContext): unknown {
@@ -376,7 +393,12 @@ function projectValue(value: unknown, context: ProjectionContext): unknown {
         key: `${context.key}:${recordId(entry, index)}`,
       }),
     );
-    if (context.level === 'missing' && MISSING_RECORD_KEYS.has(context.key)) {
+    const leaf = projectionLeafKey(context);
+    if (
+      context.level === 'missing' &&
+      MISSING_RECORD_KEYS.has(leaf) &&
+      !context.protectedKeys.includes(leaf)
+    ) {
       const before = projected.length;
       projected = projected.filter((entry, index) => {
         const id = recordId(entry, index);
@@ -389,10 +411,16 @@ function projectValue(value: unknown, context: ProjectionContext): unknown {
   if (value === null || typeof value !== 'object') {
     if (
       context.level === 'noisy' &&
+      context.noisyScalars &&
       typeof value === 'number' &&
       Number.isFinite(value)
     ) {
-      return value;
+      return scaled(
+        value,
+        `${context.seed}:${context.key}`,
+        NOISY_NUMERIC_KEYS[projectionLeafKey(context)] ??
+          DEFAULT_SCALAR_NOISE_MAGNITUDE,
+      );
     }
     return value;
   }
@@ -416,7 +444,10 @@ function projectValue(value: unknown, context: ProjectionContext): unknown {
       );
       continue;
     }
-    next[key] = projectValue(entry, { ...context, key });
+    next[key] = projectValue(entry, {
+      ...context,
+      key: context.keyMode === 'unified' ? `${context.key}:${key}` : key,
+    });
   }
   // Do not add metadata to atomic/domain records; add only at the top level.
   if (context.key === 'root') {

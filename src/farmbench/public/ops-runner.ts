@@ -3,12 +3,15 @@
 export type {
   ConductProfile,
   ConductSample,
+  PersonaFalsificationInput,
+  PersonaFalsificationReport,
   StanceSeparabilityReport,
 } from '../runner/conduct.ts';
 export {
   buildStanceSeparabilityReport,
   ConductProfileSchema,
   deriveConductProfile,
+  PERSONA_FALSIFICATION_REPORT,
   SEPARABILITY_THRESHOLD_PCT,
   validateConductProfile,
 } from '../runner/conduct.ts';
@@ -106,8 +109,11 @@ export type {
   PersonaDefinition,
   PersonaId,
   PersonaRunResult,
+  PersonaSignatureCheck,
+  PersonaSignatureEvaluation,
 } from '../runner/personas.ts';
 export {
+  evaluatePersonaSignature,
   findStrictlyDominated,
   isStrictlyDominated,
   PERSONA_IDS,

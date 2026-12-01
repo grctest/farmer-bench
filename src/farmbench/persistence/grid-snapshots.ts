@@ -11,6 +11,11 @@ import {
   gridLiveChecksum,
   restoreFieldGrid,
 } from '../engine/spatial/grid-tick.ts';
+import {
+  type GridSnapshot,
+  gridSnapshotChecksumV2,
+} from '../engine/spatial/io.ts';
+import { LAYER_NAMES } from '../engine/spatial/layers.ts';
 import { decodeJsonArtifact, PersistedDataError } from './persisted-json.ts';
 
 // @lat: [[persistence-formats#Persistence formats#Grid snapshots]]
@@ -155,6 +160,66 @@ export function gridSnapshotStatus(
 /** Public `get_grid_status` seam: snapshot id, layer and dirty-chunk ids. */
 export const getGridStatus = gridSnapshotStatus;
 
+export function assertRestoredGridChecksum(
+  record: GridTickSnapshot,
+  layers: Readonly<Record<string, Readonly<Float32Array>>>,
+): string {
+  const overlaid: Record<string, number[]> = {};
+  for (const name of LAYER_NAMES) {
+    const raster = layers[name];
+    overlaid[name] =
+      raster === undefined ? (record.layers[name] ?? []) : Array.from(raster);
+  }
+  const snapshot: GridSnapshot = {
+    version: 1,
+    fieldId: record.fieldId,
+    widthM: record.widthM,
+    heightM: record.heightM,
+    cellM: record.cellM,
+    rows: record.rows,
+    cols: record.cols,
+    layers: overlaid,
+    tickWeight: record.tickWeight,
+    tickWeightThermal: record.tickWeightThermal,
+    runningDayQ: record.runningDayQ,
+    qDay: record.qDay,
+    dirtyBits: record.dirtyBits,
+    fieldCapacityMm: record.fieldCapacityMm,
+    wiltingPointMm: record.wiltingPointMm,
+    checksum: record.checksum,
+    ...(record.checksumV2 === undefined
+      ? {}
+      : { checksumV2: record.checksumV2 }),
+  };
+  const computed = gridSnapshotChecksumV2(snapshot);
+  if (record.checksumV2 !== undefined && computed !== record.checksumV2) {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      `grid snapshot ${record.fieldId} checksumV2 mismatch after delta overlay`,
+    );
+  }
+  return computed;
+}
+
+export interface GridSnapshotDeltaStats {
+  readonly layers: number;
+  readonly chunks: number;
+  readonly cells: number;
+}
+
+export function gridSnapshotDeltaStats(
+  record: GridTickSnapshot,
+): GridSnapshotDeltaStats {
+  const deltas = isGridDeltaSnapshotRecord(record) ? record.deltas : [];
+  let chunks = 0;
+  let cells = 0;
+  for (const delta of deltas) {
+    chunks += delta.gridChunks.length;
+    for (const length of delta.chunkLens) cells += length;
+  }
+  return { layers: deltas.length, chunks, cells };
+}
+
 /**
  * Replay entry point: rebuilds live rasters from the newest persisted grid
  * records (base rasters restore allocations; chunk deltas re-apply the exact
@@ -167,9 +232,13 @@ export function restoreGridSnapshotsForReplay(
   readonly world: ReturnType<typeof createGridWorld>;
   readonly checksum: string;
   readonly restored: readonly string[];
+  readonly verifiedChecksums: Readonly<Record<string, string>>;
+  readonly deltaStats: Readonly<Record<string, GridSnapshotDeltaStats>>;
 } {
   const world = createGridWorld();
   const restored: string[] = [];
+  const verifiedChecksums: Record<string, string> = {};
+  const deltaStats: Record<string, GridSnapshotDeltaStats> = {};
   for (const { seed, record } of readLatestGridSnapshots(db, runId)) {
     const entry = restoreFieldGrid(record, seed, world);
     const persisted = isGridDeltaSnapshotRecord(record) ? record : null;
@@ -181,7 +250,18 @@ export function restoreGridSnapshotsForReplay(
       );
       entry.field.layers[delta.layer].set(data);
     }
+    verifiedChecksums[record.fieldId] = assertRestoredGridChecksum(
+      record,
+      entry.field.layers,
+    );
+    deltaStats[record.fieldId] = gridSnapshotDeltaStats(record);
     restored.push(record.fieldId);
   }
-  return { world, checksum: gridLiveChecksum(world), restored };
+  return {
+    world,
+    checksum: gridLiveChecksum(world),
+    restored,
+    verifiedChecksums,
+    deltaStats,
+  };
 }

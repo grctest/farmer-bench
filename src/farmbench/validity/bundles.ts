@@ -1,6 +1,7 @@
 /** Archive and bundle comparison evidence (M13-04, M13-07). */
 import type { RunArchive } from '../persistence/archive.ts';
 import {
+  adapterConfigDigest,
   type ResultProvenance,
   validateResultProvenance,
 } from '../runner/results.ts';
@@ -112,4 +113,16 @@ export function detectAdapterDrift(
       catalogsChanged ||
       scoringChanged,
   };
+}
+
+export function assertSameAdapterEntry(
+  official: ResultProvenance,
+  candidate: ResultProvenance,
+): void {
+  if (detectAdapterDrift(official, candidate).requiresNewEntry) {
+    throw new Error('adapter drift requires a separate leaderboard entry');
+  }
+  if (adapterConfigDigest(official) !== adapterConfigDigest(candidate)) {
+    throw new Error('adapter configuration digest mismatch');
+  }
 }

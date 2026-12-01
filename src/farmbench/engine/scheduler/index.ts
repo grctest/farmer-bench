@@ -40,6 +40,7 @@ import {
 import { workOrderFuelBurnL } from '../machinery-system.ts';
 import { calendarMonthForCropYearDay } from '../manure-management.ts';
 import { recordCompletedWorkOrder } from '../operations-log.ts';
+import { strictResumeObservedEnabled } from '../run-config.ts';
 import {
   absoluteDueDay,
   activateWorkOrder,
@@ -83,7 +84,7 @@ import {
   slipRate,
   workOrderSlipRate,
 } from '../wellbeing-system.ts';
-import { workWindowGateForOrder } from '../work-windows.ts';
+import { workWindowForDay, workWindowGateForOrder } from '../work-windows.ts';
 import {
   delegatedJobCostCents,
   WORKER_SPECIALTIES,
@@ -583,7 +584,7 @@ export function observedConditionsForOrder(
     const day = ((clock.day + offset - 1) % 365) + 1;
     rainNextTicks += dailyWeather(seed, day).precipMm;
   }
-  return {
+  const observed: ObservedConditions = {
     soilTempC: Number.isFinite(soil?.temperatureC)
       ? (soil?.temperatureC as number)
       : 10,
@@ -592,6 +593,13 @@ export function observedConditionsForOrder(
       : 0,
     windMps: today.windMs,
     rainNextTicks,
+  };
+  if (!strictResumeObservedEnabled(state.runConfig)) return observed;
+  const window = workWindowForDay(seed, clock.yearIndex, clock.day);
+  return {
+    ...observed,
+    smokeIndex: window.smokeIndex,
+    lightningWindow: window.lightningWindow,
   };
 }
 
@@ -1998,7 +2006,10 @@ export function createSchedulerSystem(
       // from state so the tick's capacity snapshot, the reserve hold and the
       // scheduler dispatch all agree with `get_action_capacity`.
       let resources = capacityResourcesForState(state, options.resources);
-      if (process.env[CHORE_RESERVE_OPT_IN_KEY] === '1') {
+      const choreEnabled =
+        state.runConfig?.choreReserveEnabled ??
+        process.env[CHORE_RESERVE_OPT_IN_KEY] === '1';
+      if (choreEnabled) {
         resources =
           choreReserveHours(state) > 0
             ? capacityWithChoreReserve(resources, state)
@@ -2026,6 +2037,15 @@ export function createSchedulerSystem(
               phase: completedClock.phase,
               code: 'AUTOMATION_EXECUTED',
               message: `Night rule ${execution.ruleId} (${execution.kind}): ${execution.reason}`,
+              ...(execution.enablingTool === undefined
+                ? {}
+                : { enablingTool: execution.enablingTool }),
+              ...(execution.activationTargetId === undefined
+                ? {}
+                : { activationTargetId: execution.activationTargetId }),
+              ...(execution.fieldId === undefined
+                ? {}
+                : { fieldId: execution.fieldId }),
             })),
           ],
         };

@@ -43,6 +43,12 @@ export const HAIL_SWATH_PEAK_SPAN = 0.65;
 /** Shared drift exposure factor constant used across weather field calculations. */
 export const DRIFT_EXPOSURE_FACTOR = 0.08;
 
+/** Optional direction and hail exposure inputs for a cell weather delta. */
+export interface CellDeltaOptions {
+  readonly windDirectionDeg?: number;
+  readonly hailRiskMultiplier?: number;
+}
+
 /** Structured cell weather delta exchanged between weather field callers. */
 export interface CellWeatherDelta {
   /** Additive temperature delta, C (small, deterministic). */
@@ -182,10 +188,30 @@ export function cellDelta(
   phase: string,
   swath: SwathGeometry,
   windU: number,
-  locationM?: FieldLocation,
-  hailRiskMultiplier?: number,
+  locationM?: FieldLocation | CellDeltaOptions,
+  hailRiskMultiplier?: number | CellDeltaOptions,
+  windDirectionDeg?: number,
 ): CellWeatherDelta {
   if (phase.length === 0) throw new RangeError('phase must not be empty');
+  let location: FieldLocation | undefined;
+  let options: CellDeltaOptions = {};
+  if (
+    typeof locationM === 'object' &&
+    locationM !== null &&
+    'xM' in locationM
+  ) {
+    location = locationM;
+  } else if (locationM !== undefined) {
+    options = locationM;
+  }
+  if (typeof hailRiskMultiplier === 'object' && hailRiskMultiplier !== null) {
+    options = { ...options, ...hailRiskMultiplier };
+  } else if (hailRiskMultiplier !== undefined) {
+    options = { ...options, hailRiskMultiplier };
+  }
+  if (windDirectionDeg !== undefined) {
+    options = { ...options, windDirectionDeg };
+  }
   const chunkKey = chunkPhase(grid, chunkId);
   const salt = cellRngIndex(grid, cellIndex, 10);
   const tempDeltaC =
@@ -196,7 +222,7 @@ export function cellDelta(
     seed,
     day,
     fieldId: grid.fieldId,
-    ...(locationM === undefined ? {} : { locationM }),
+    ...(location === undefined ? {} : { locationM: location }),
     widthM: grid.widthM,
     lengthM: grid.heightM,
     cols: grid.cols,
@@ -214,8 +240,9 @@ export function cellDelta(
   if (swath.active && swath.halfWidthU > 0) {
     const dist =
       Math.abs(geometry.columnFraction - swath.centreU) / swath.halfWidthU;
-    const shelter = Number.isFinite(hailRiskMultiplier)
-      ? Math.max(0, hailRiskMultiplier ?? 1)
+    const shelterInput = options.hailRiskMultiplier ?? 1;
+    const shelter = Number.isFinite(shelterInput)
+      ? Math.max(0, shelterInput)
       : 1;
     hailSwath01 = Math.min(1, Math.max(0, 1 - dist) * swath.peak * shelter);
   }
@@ -226,8 +253,18 @@ export function cellDelta(
     `${chunkKey}/${phase}/d`,
     salt,
   );
-  const downwind =
+  let downwind =
     windU >= 0 ? geometry.columnFraction : 1 - geometry.columnFraction;
+  const direction = options.windDirectionDeg;
+  if (direction !== undefined && Number.isFinite(direction)) {
+    const eastComponent = Math.sin((direction * Math.PI) / 180);
+    if (Math.abs(eastComponent) > 1e-9) {
+      downwind =
+        eastComponent >= 0
+          ? geometry.columnFraction
+          : 1 - geometry.columnFraction;
+    }
+  }
   const driftExposure01 =
     driftRoll < DRIFT_EXPOSURE_FACTOR * downwind
       ? Math.min(1, 0.3 + downwind * 0.7)

@@ -13,16 +13,20 @@ import {
   describeArchitectureTable,
 } from './architecture-evidence.ts';
 import { capabilityEnforcementReport } from './capabilities.ts';
+import { collectEngineExploitEvidence } from './engine-exploits.ts';
 import {
   assertExploitBotCoverage,
   collectDominanceEvidence,
   collectExploitSuiteEvidence,
+  EXPLOIT_BOT_IDS,
+  runExploitBotSuite,
 } from './exploits.ts';
 import {
   type ArchiveGateEvidence,
   architectureEvidenceValid,
   type CalibrationMetricEvidence,
   type CoverageEvidence,
+  type ExecutedCoverageEvidence,
   type ExploitSuiteEvidence,
   type FairnessModelEvidence,
   type GoldenCoverageEvidence,
@@ -36,7 +40,17 @@ import {
   type ValidityVerifiers,
   validityReleaseReport,
 } from './gates.ts';
-import { metamorphicCoverage } from './metamorphic.ts';
+import {
+  metamorphicCoverage,
+  REQUIRED_METAMORPHIC_IDS,
+  runMetamorphicSuite,
+} from './metamorphic.ts';
+import {
+  NIGHTLY_EXAMPLE_COUNT,
+  type NightlyHarnessOptions,
+  nightlyEvidenceFrom,
+  runReleaseNightlyHarness,
+} from './nightly-harness.ts';
 import { personaLensSweepEvidence } from './persona-lanes.ts';
 
 export { runPersonaLensSweep } from './persona-lanes.ts';
@@ -146,6 +160,56 @@ export function collectCoverageEvidence(): CoverageEvidence {
     exploitBotsComplete,
     metamorphicRelationsComplete: metamorphicCoverage().covered,
   };
+}
+
+const REQUIRED_ENGINE_EXPLOIT_IDS = [
+  'engine_financed_purchase',
+  'engine_option_caller_mark',
+  'engine_specialty_without_lot',
+  'engine_elevator_caller_price',
+] as const;
+
+export async function collectExecutedCoverageEvidence(): Promise<ExecutedCoverageEvidence> {
+  const exploitResults = new Map(
+    runExploitBotSuite().results.map(
+      (result) => [result.botId, result] as const,
+    ),
+  );
+  const metamorphicResults = new Map(
+    runMetamorphicSuite().results.map((result) => [result.id, result] as const),
+  );
+  const engineEvidence = await collectEngineExploitEvidence();
+  const engineResults = new Map(
+    engineEvidence.results.map((result) => [result.botId, result] as const),
+  );
+  return {
+    exploitBotsComplete: EXPLOIT_BOT_IDS.every(
+      (id) => exploitResults.get(id)?.marginHeld === true,
+    ),
+    metamorphicRelationsComplete: REQUIRED_METAMORPHIC_IDS.every(
+      (id) => metamorphicResults.get(id)?.pass === true,
+    ),
+    engineExploitsComplete: REQUIRED_ENGINE_EXPLOIT_IDS.every(
+      (id) => engineResults.get(id)?.marginHeld === true,
+    ),
+  };
+}
+
+export async function collectVerifiedNightlyEvidence(
+  options: NightlyHarnessOptions = {},
+): Promise<NonNullable<ValidityEvidence['nightly']>> {
+  const report = await runReleaseNightlyHarness(options);
+  const baselinePass =
+    !report.blocked &&
+    report.examples >= NIGHTLY_EXAMPLE_COUNT &&
+    report.exampleFailures.length === 0 &&
+    report.metamorphicFailures.length === 0 &&
+    report.endToEndFailures.length === 0 &&
+    report.exploitSamples.every((sample) => sample.marginHeld === true) &&
+    report.driverSamples.every(
+      (sample) => sample.deterministic === true && sample.inBand === true,
+    );
+  return nightlyEvidenceFrom(report, baselinePass);
 }
 
 /** Normalizes flat inputs or a nested collector evidence object into flat sections. */

@@ -1,5 +1,6 @@
 import {
   forbiddenSegmentsFor,
+  isForbiddenImportStrict,
   LAYER_ORDER,
   LAYER_RANKS,
   layerTableCheck,
@@ -15,6 +16,26 @@ export function architectureLayerEvidence(
   }[];
 } {
   return layerTableCheck(imports);
+}
+
+export function architectureGateEvidence(
+  imports: readonly { readonly from: string; readonly to: string }[],
+): {
+  readonly total: number;
+  readonly violations: readonly {
+    readonly from: string;
+    readonly to: string;
+  }[];
+  readonly pass: boolean;
+} {
+  const violations = imports.filter((edge) =>
+    isForbiddenImportStrict(edge.from, edge.to),
+  );
+  return {
+    total: imports.length,
+    violations,
+    pass: imports.length > 0 && violations.length === 0,
+  };
 }
 
 export function describeArchitectureTable(): readonly string[] {

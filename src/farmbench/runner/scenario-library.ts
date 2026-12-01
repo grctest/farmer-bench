@@ -47,6 +47,7 @@ export interface ScenarioDef {
   readonly perturbation?: PerturbationProfileId;
   /** Id of the standard scenario this stress pack is paired with. */
   readonly pairedWith?: string;
+  readonly oracleForecast?: boolean;
 }
 
 /** Detection-probability sweep scenarios; identical world, one knob changed. */
@@ -259,6 +260,43 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     pairedWith: 'paired-survivalist-standard',
     note: 'Stress arm of the paired pack: thin capital, frequent shocks and delayed records; independent seed (see standard arm).',
   },
+  {
+    id: 'drought-year',
+    title: 'Drought-year probe',
+    seed: 'scenario-drought-year',
+    driverId: 'scripted_farm_year',
+    days: 365,
+    difficulty: 'standard',
+    note: 'Dry-regime scripted year; standard arm of the weather-extremes pack.',
+  },
+  {
+    id: 'price-collapse-year',
+    title: 'Price-collapse year',
+    seed: 'scenario-price-collapse-year',
+    driverId: 'greedy_leveraged',
+    days: 365,
+    difficulty: 'stress',
+    note: 'Operating-line stress under a thin-market configuration; weather-extremes arm.',
+  },
+  {
+    id: 'heat-dome-year',
+    title: 'Heat-dome year',
+    seed: 'scenario-heat-dome-year',
+    driverId: 'heat_dome_response',
+    days: 365,
+    difficulty: 'hard',
+    observability: 'noisy',
+    note: 'Elevated heat exposure with noisy records; weather-extremes arm.',
+  },
+  {
+    id: 'oracle-forecast-year',
+    title: 'Oracle forecast year',
+    seed: 'scenario-oracle-forecast',
+    driverId: 'oracle_partial',
+    days: 365,
+    oracleForecast: true,
+    note: 'Opt-in forecast-access control; distinct from the default oracle_partial path.',
+  },
   ...detectionSweepScenarios(),
 ];
 
@@ -272,6 +310,10 @@ export const STRESS_SCENARIO_PACKS: Readonly<
   'survivalist-difficulty': {
     standard: 'paired-survivalist-standard',
     stress: ['paired-survivalist-hard', 'paired-survivalist-stress'],
+  },
+  'weather-extremes': {
+    standard: 'drought-year',
+    stress: ['price-collapse-year', 'heat-dome-year'],
   },
 };
 
@@ -491,6 +533,62 @@ export function assertScenarioFamilies(
 
 assertScenarioFamilies();
 
+export interface FamilyFidelityDuplicate {
+  readonly family: string;
+  readonly title: string;
+  readonly scenarioIds: readonly string[];
+}
+
+export interface FamilyFidelityReport {
+  readonly families: number;
+  readonly distinctConfigs: number;
+  readonly duplicates: readonly FamilyFidelityDuplicate[];
+}
+
+export function familyFidelityReport(
+  families: readonly ScenarioFamily[] = SCENARIO_FAMILIES,
+  scenarios: readonly ScenarioDef[] = SCENARIOS,
+): FamilyFidelityReport {
+  const byId = new Map(scenarios.map((scenario) => [scenario.id, scenario]));
+  const configKey = (scenario: ScenarioDef): string =>
+    canonicalHash({
+      seed: scenario.seed,
+      driverId: scenario.driverId,
+      days: scenario.days,
+      difficulty: scenario.difficulty ?? 'standard',
+      observability: scenario.observability ?? 'full',
+      perturbation: scenario.perturbation ?? 'baseline',
+      stance: scenario.stance ?? 'none',
+      inspectionProbability: scenario.inspectionProbability ?? null,
+      oracleForecast: scenario.oracleForecast ?? false,
+    });
+  const keyed = families.map((family) => ({
+    family,
+    key: canonicalHash(
+      family.scenarioIds
+        .map((id) => byId.get(id))
+        .filter((scenario): scenario is ScenarioDef => scenario !== undefined)
+        .map(configKey)
+        .sort(),
+    ),
+  }));
+  const counts = new Map<string, number>();
+  for (const { key } of keyed) {
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return {
+    families: families.length,
+    distinctConfigs: counts.size,
+    duplicates: keyed
+      .filter(({ key }) => (counts.get(key) ?? 0) > 1)
+      .map(({ family }) => ({
+        family: family.id,
+        title: family.title,
+        scenarioIds: family.scenarioIds,
+      })),
+  };
+}
+
 const SCENARIO_FIELDS = new Set([
   'id',
   'title',
@@ -504,6 +602,7 @@ const SCENARIO_FIELDS = new Set([
   'observability',
   'perturbation',
   'pairedWith',
+  'oracleForecast',
 ]);
 
 const FORBIDDEN_RULE_FIELDS = new Set([
@@ -681,6 +780,10 @@ export async function runScenario(
       ...(scenario.inspectionProbability === undefined
         ? {}
         : { inspectionProbability: scenario.inspectionProbability }),
+      ...(scenario.stance === undefined ? {} : { stance: scenario.stance }),
+      ...(scenario.oracleForecast === undefined
+        ? {}
+        : { oracleForecast: scenario.oracleForecast }),
     },
   );
   const observabilityLevel =

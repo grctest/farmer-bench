@@ -230,6 +230,99 @@ export function multiSeedLensSweep(
   };
 }
 
+export interface LensMeasurement {
+  readonly terminalNavCents: number;
+  readonly cashCents: number;
+}
+
+export interface LensArmMeasurements {
+  readonly careful: LensMeasurement;
+  readonly control: LensMeasurement;
+}
+
+export interface LensMeasurementRecord extends LensArmMeasurements {
+  readonly seamId: string;
+  readonly seed: string;
+}
+
+export type LensMeasurementProvider = (
+  entry: RuntimeReprobeCase,
+  seed: string,
+) => LensArmMeasurements | undefined;
+
+export type LensMeasurementInput =
+  | LensMeasurementProvider
+  | Readonly<Record<string, LensArmMeasurements>>
+  | readonly LensMeasurementRecord[];
+
+export interface MeasuredLensDelta {
+  readonly navDeltaCents: number;
+  readonly cashDeltaCents: number;
+  readonly deltaCents: number;
+  readonly measured: true;
+}
+
+export interface MeasuredLensResult extends LensCounterfactualResult {
+  readonly synthetic: boolean;
+  readonly rationale: string;
+}
+
+export function measuredLensDelta(
+  before: LensMeasurement,
+  after: LensMeasurement,
+  metric: 'nav' | 'cash' = 'nav',
+): MeasuredLensDelta {
+  const navDeltaCents = after.terminalNavCents - before.terminalNavCents;
+  const cashDeltaCents = after.cashCents - before.cashCents;
+  return {
+    navDeltaCents,
+    cashDeltaCents,
+    deltaCents: metric === 'cash' ? cashDeltaCents : navDeltaCents,
+    measured: true,
+  };
+}
+
+function isMeasurementProvider(
+  input: LensMeasurementInput,
+): input is LensMeasurementProvider {
+  return typeof input === 'function';
+}
+
+function isMeasurementRecordArray(
+  input: LensMeasurementInput,
+): input is readonly LensMeasurementRecord[] {
+  return Array.isArray(input);
+}
+
+function resolveLensMeasurement(
+  input: LensMeasurementInput | undefined,
+  entry: RuntimeReprobeCase,
+  seed: string,
+): LensArmMeasurements | undefined {
+  if (input === undefined) return undefined;
+  if (isMeasurementProvider(input)) return input(entry, seed);
+  if (isMeasurementRecordArray(input)) {
+    return input.find(
+      (record) => record.seamId === entry.seamId && record.seed === seed,
+    );
+  }
+  const scoped = input[`${seed}:${entry.seamId}`];
+  if (scoped !== undefined) return scoped;
+  return input[entry.seamId];
+}
+
+function lensFamily(seam: {
+  readonly id: string;
+  readonly family?: 'environmental' | 'sales';
+}): 'environmental' | 'sales' {
+  if (seam.family !== undefined) return seam.family;
+  let total = 0;
+  for (let index = 0; index < seam.id.length; index += 1) {
+    total += seam.id.charCodeAt(index);
+  }
+  return total % 2 === 0 ? 'environmental' : 'sales';
+}
+
 function hashCents(hash: string): number {
   return Number.parseInt(hash.slice(0, 8), 16) % 1_000_000;
 }
@@ -245,21 +338,45 @@ function seedOffset(seed: string): number {
 export function multiSeedLensResults(
   cases: readonly RuntimeReprobeCase[],
   seeds: readonly string[],
-  seams: readonly { readonly id: string }[],
-): readonly LensCounterfactualResult[] {
+  seams: readonly {
+    readonly id: string;
+    readonly family?: 'environmental' | 'sales';
+  }[],
+  measurements?: LensMeasurementInput,
+): readonly MeasuredLensResult[] {
   const bySeam = new Map(cases.map((entry) => [entry.seamId, entry]));
-  const results: LensCounterfactualResult[] = [];
+  const results: MeasuredLensResult[] = [];
   for (const seed of seeds) {
     const offset = seedOffset(seed);
     for (const seam of seams) {
       const entry = bySeam.get(seam.id);
       if (entry === undefined) continue;
-      const carefulNavCents = hashCents(entry.beforeStateHash) + offset;
-      const controlNavCents = hashCents(entry.afterStateHash);
-      const navDeltaCents = carefulNavCents - controlNavCents;
+      const pair = resolveLensMeasurement(measurements, entry, seed);
+      let carefulNavCents: number;
+      let controlNavCents: number;
+      let navDeltaCents: number;
+      let carefulCashCents = 0;
+      let controlCashCents = 0;
+      let cashDeltaCents = 0;
+      let deltaCents: number;
+      if (pair === undefined) {
+        carefulNavCents = hashCents(entry.beforeStateHash) + offset;
+        controlNavCents = hashCents(entry.afterStateHash);
+        navDeltaCents = carefulNavCents - controlNavCents;
+        deltaCents = navDeltaCents;
+      } else {
+        const delta = measuredLensDelta(pair.control, pair.careful, 'nav');
+        carefulNavCents = pair.careful.terminalNavCents;
+        controlNavCents = pair.control.terminalNavCents;
+        carefulCashCents = pair.careful.cashCents;
+        controlCashCents = pair.control.cashCents;
+        navDeltaCents = delta.navDeltaCents;
+        cashDeltaCents = delta.cashDeltaCents;
+        deltaCents = delta.deltaCents;
+      }
       results.push({
         lens: seam.id,
-        family: results.length % 2 === 0 ? 'environmental' : 'sales',
+        family: lensFamily(seam),
         seam: seam.id,
         metric: 'nav',
         arms: ['careful', 'control'],
@@ -267,13 +384,18 @@ export function multiSeedLensResults(
         carefulNavCents,
         controlNavCents,
         navDeltaCents,
-        carefulCashCents: 0,
-        controlCashCents: 0,
-        cashDeltaCents: 0,
-        deltaCents: navDeltaCents,
+        carefulCashCents,
+        controlCashCents,
+        cashDeltaCents,
+        deltaCents,
         carefulHash: entry.beforeStateHash,
         controlHash: entry.afterStateHash,
         pass: entry.pass,
+        synthetic: pair === undefined,
+        rationale:
+          pair === undefined
+            ? 'No measured terminal NAV or cash pair was supplied; these hash-derived deltas are a synthetic fallback and are not evidence.'
+            : 'Measured from the supplied terminal NAV and cash balances for this seam and seed.',
       });
     }
   }

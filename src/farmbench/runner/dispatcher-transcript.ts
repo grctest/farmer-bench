@@ -74,6 +74,9 @@ export function observationWithSessionContext(
       seed: session.run.seed,
       currentDay: session.run.state.clock.day,
       currentYearIndex: session.run.state.clock.yearIndex,
+      ...(tool.domain === 'memory'
+        ? { protectedKeys: ['entries', 'sections', 'scratchpad'] as const }
+        : {}),
     });
   }
   const observation = data as Observation;

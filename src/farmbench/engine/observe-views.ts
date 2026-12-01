@@ -156,7 +156,13 @@ import {
   traceabilityComplete,
   traceabilityLotId,
 } from './food-safety.ts';
-import { forageAlerts, forageCoverDays, forageFor } from './forage.ts';
+import {
+  type ForageBudgetClosure,
+  forageAlerts,
+  forageBudgetClosure,
+  forageCoverDays,
+  forageFor,
+} from './forage.ts';
 import {
   droughtForageFactor,
   PADDOCK_REST_DAYS_REQUIRED,
@@ -171,6 +177,10 @@ import { moistureSettlementPreview, readGrainLotQuality } from './harvest.ts';
 import { harvestLogisticsAlerts } from './harvest-logistics.ts';
 import { herdHealthAlerts } from './herd-health-programme.ts';
 import { herdWorkAlerts } from './herd-work.ts';
+import {
+  type GrazingReserveView,
+  grazingReserveView,
+} from './housing-grazing.ts';
 import { imageryAlerts } from './imagery.ts';
 import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
 import { intercropAlerts } from './intercropping.ts';
@@ -185,6 +195,10 @@ import {
   heatStressThresholdForHumidity,
   stressIsDangerous,
 } from './livestock-depth.ts';
+import {
+  type ReplacementPressureView,
+  replacementPressureView,
+} from './livestock-genetics.ts';
 import { withdrawalTicksRemaining } from './livestock-health.ts';
 import {
   BEDDING_DRY_DAYS,
@@ -449,6 +463,9 @@ export interface EnvironmentalDerivedReadout {
   };
   readonly waterStressed: boolean;
   readonly enablingTool: string;
+  readonly forageBudgetClosure?: ForageBudgetClosure;
+  readonly replacementPressure?: ReplacementPressureView;
+  readonly grazingReserve?: GrazingReserveView;
 }
 
 export const PARASITE_CLEAN_FLOOR = 0.01;
@@ -743,6 +760,15 @@ export function projectEnvironmentalDerived(
       (entry) => colonyWaterObservation(entry.colony).waterStressed,
     ),
     enablingTool: 'get_field_status',
+    ...(forageFor(state)?.budget === undefined
+      ? {}
+      : { forageBudgetClosure: forageBudgetClosure(state) }),
+    ...((state.genetics?.records?.length ?? 0) === 0
+      ? {}
+      : { replacementPressure: replacementPressureView(state) }),
+    ...(state.fields.some((field) => (field.pastureAcres ?? 0) > 0)
+      ? { grazingReserve: grazingReserveView(state) }
+      : {}),
   };
 }
 

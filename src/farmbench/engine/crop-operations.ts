@@ -178,10 +178,17 @@ function weedResistanceForOrder(
   order: WorkOrderState,
   tool: 'weeder' | 'hoe',
   completedClock: SimClock,
-): { readonly stamp: WeedResistanceStamp; readonly ignoredArgs: readonly string[] } | undefined {
+):
+  | {
+      readonly stamp: WeedResistanceStamp;
+      readonly ignoredArgs: readonly string[];
+    }
+  | undefined {
   const prior = field.weedResistance;
   if (prior?.orderId === order.id) return undefined;
-  const callerInput = order.effectData as Readonly<Record<string, unknown>> | undefined;
+  const callerInput = order.effectData as
+    | Readonly<Record<string, unknown>>
+    | undefined;
   const ignoredArgs = WEED_RESISTANCE_CALLER_KEYS.filter(
     (key) => callerInput?.[key] !== undefined,
   );
@@ -192,7 +199,10 @@ function weedResistanceForOrder(
     prior.mode === mode &&
     prior.yearIndex === completedClock.yearIndex;
   const streak = sameMode && prior !== undefined ? prior.sameModeStreak + 1 : 1;
-  const accrued = sameMode && prior !== undefined ? resistanceStampAfterPass(prior.factor, streak) : 0;
+  const accrued =
+    sameMode && prior !== undefined
+      ? resistanceStampAfterPass(prior.factor, streak)
+      : 0;
   const hygiene = hygieneFor(state);
   const cleanout = hygiene?.machines.find(
     (machine) => machine.machineId === machineId,
@@ -218,7 +228,8 @@ function weedResistanceForOrder(
     carrier?.weedResistance === undefined
       ? 0
       : crossFieldResistanceUplift(carrier.weedResistance.factor, true);
-  const factor = Math.round(Math.max(0, Math.min(1, accrued + uplift)) * 1000) / 1000;
+  const factor =
+    Math.round(Math.max(0, Math.min(1, accrued + uplift)) * 1000) / 1000;
   return {
     stamp: {
       factor,
@@ -780,6 +791,7 @@ function applySprayWorkOrderCore(
   >,
   completedClock: SimClock,
   seed?: string,
+  sprayStandingMultiplier?: number,
 ): FarmState {
   const fieldIndex = state.fields.findIndex(
     (field) => field.id === order.fieldId,
@@ -850,6 +862,9 @@ function applySprayWorkOrderCore(
       });
     }
   }
+  const standingMultiplier = Math.max(0, sprayStandingMultiplier ?? 1);
+  const pricedHandlingCents = Math.round(valueTaken * standingMultiplier);
+  const standingDeltaCents = pricedHandlingCents - valueTaken;
   const ledger =
     valueTaken === 0
       ? state.ledger
@@ -861,13 +876,30 @@ function applySprayWorkOrderCore(
             {
               accountId: 'crop_protection',
               direction: 'debit',
-              amountCents: valueTaken,
+              amountCents: pricedHandlingCents,
             },
             {
               accountId: 'inventory',
               direction: 'credit',
               amountCents: valueTaken,
             },
+            ...(standingDeltaCents > 0
+              ? [
+                  {
+                    accountId: 'cash',
+                    direction: 'credit' as const,
+                    amountCents: standingDeltaCents,
+                  },
+                ]
+              : standingDeltaCents < 0
+                ? [
+                    {
+                      accountId: 'cash',
+                      direction: 'debit' as const,
+                      amountCents: -standingDeltaCents,
+                    },
+                  ]
+                : []),
           ],
         );
   const fields = state.fields.map((field, index) => {
@@ -1217,6 +1249,7 @@ export function applySprayWorkOrder(
   >,
   completedClock: SimClock,
   seed?: string,
+  sprayStandingMultiplier?: number,
 ): FarmState {
   const settled = applySprayWorkOrderCore(
     state,
@@ -1224,6 +1257,7 @@ export function applySprayWorkOrder(
     effectData,
     completedClock,
     seed,
+    sprayStandingMultiplier ?? order.sprayStandingMultiplier,
   );
   const bookedMachineId = (effectData as { sprayerMachineId?: string })
     .sprayerMachineId;
@@ -1560,7 +1594,9 @@ export function applyFieldOperationCompletion(
     const stamp = resistance?.stamp;
     const stampPatch = stamp === undefined ? {} : { weedResistance: stamp };
     const efficacyShare =
-      stamp === undefined ? 1 : 1 - stamp.factor * WEED_RESISTANCE_EFFICACY_SHARE;
+      stamp === undefined
+        ? 1
+        : 1 - stamp.factor * WEED_RESISTANCE_EFFICACY_SHARE;
     const notice =
       stamp !== undefined &&
       (stamp.factor >= WEED_RESISTANCE_OBSERVATION_THRESHOLD ||
@@ -1579,12 +1615,13 @@ export function applyFieldOperationCompletion(
             message:
               `Weed pass ${order.id} on ${field.id} stamped ${stamp.mode} resistance ` +
               `${stamp.factor.toFixed(3)} (streak ${stamp.sameModeStreak}); ` +
-              `uncleaned shared equipment carries resistance, adjacency alone does not. ` +
-              `Use manage_sprayer clean before switching fields.`,
+              'uncleaned shared equipment carries resistance, adjacency alone does not. ' +
+              'Use manage_sprayer clean before switching fields.',
           }
         : undefined;
     const withNotice = (next: FarmState): FarmState =>
-      notice === undefined || next.notices.some((entry) => entry.id === notice.id)
+      notice === undefined ||
+      next.notices.some((entry) => entry.id === notice.id)
         ? next
         : { ...next, notices: [...next.notices, notice] };
     if (!decision.allowed) {

@@ -33,6 +33,9 @@ export interface RunConfigSelection {
   readonly enableReservedRasterKernels?: boolean;
   /** Opt in to deriving the NAV power availability bucket from power state. */
   readonly enablePowerAvailabilityBucket?: boolean;
+  readonly strictResumeObservedEnabled?: boolean;
+  readonly autoActivateIrrigationEnabled?: boolean;
+  readonly choreReserveEnabled?: boolean;
   readonly disasterCampaign?: {
     readonly campaignId: string;
     readonly startDay: number;
@@ -44,6 +47,9 @@ declare module './state/advanced-systems-state.ts' {
     readonly enabledExtremePack?: readonly string[];
     readonly enableReservedRasterKernels?: boolean;
     readonly enablePowerAvailabilityBucket?: boolean;
+    readonly strictResumeObservedEnabled?: boolean;
+    readonly autoActivateIrrigationEnabled?: boolean;
+    readonly choreReserveEnabled?: boolean;
     readonly weatherSeed?: string;
     readonly activeDisasterCampaign?: {
       readonly campaignId: string;
@@ -230,6 +236,15 @@ export function resolveRunConfig(
     ...(selection.enablePowerAvailabilityBucket === true
       ? { enablePowerAvailabilityBucket: true }
       : {}),
+    ...(selection.strictResumeObservedEnabled === true
+      ? { strictResumeObservedEnabled: true }
+      : {}),
+    ...(selection.autoActivateIrrigationEnabled === true
+      ? { autoActivateIrrigationEnabled: true }
+      : {}),
+    ...(selection.choreReserveEnabled === true
+      ? { choreReserveEnabled: true }
+      : {}),
     ...(selection.disasterCampaign === undefined
       ? {}
       : { activeDisasterCampaign: selection.disasterCampaign }),
@@ -256,6 +271,16 @@ export function powerAvailabilityBucketEnabled(
   config?: RunConfigState,
 ): boolean {
   return config?.enablePowerAvailabilityBucket === true;
+}
+
+export function strictResumeObservedEnabled(config?: RunConfigState): boolean {
+  return config?.strictResumeObservedEnabled === true;
+}
+
+export function autoActivateIrrigationEnabled(
+  config?: RunConfigState,
+): boolean {
+  return config?.autoActivateIrrigationEnabled === true;
 }
 
 /** Event-frequency multiplier for a run, deriving higher tiers from `difficulty`. */

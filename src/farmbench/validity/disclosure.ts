@@ -15,7 +15,17 @@ import {
   type PromptParityReport,
   type TranscriptEntry,
 } from '../providers/session.ts';
-import { assertPublicArtifactDisclosesNoSeed } from '../runner/results.ts';
+import {
+  assertPublicArtifactDisclosesNoSeed,
+  type ResultProvenance,
+} from '../runner/results.ts';
+import { assertSameAdapterEntry } from './bundles.ts';
+
+export {
+  commitPublicationSeedsStrict,
+  writeLeaderboardStrict,
+} from '../runner/results.ts';
+export { assertSameAdapterEntry } from './bundles.ts';
 
 /** Structured seed disclosure input exchanged between disclosure callers. */
 export interface SeedDisclosureInput {
@@ -57,6 +67,38 @@ export function assertSeedDisclosure(
     artifactsScanned: input.publicArtifacts.length,
     pass: commitmentValid && seedAbsent,
   };
+}
+
+export interface StrictSeedDisclosureReport {
+  readonly artifactsScanned: number;
+  readonly seedAbsent: true;
+  readonly pass: true;
+}
+
+export function assertSeedDisclosureStrict(
+  artifacts: readonly unknown[],
+  seed: string,
+): StrictSeedDisclosureReport {
+  if (seed.length === 0) {
+    throw new Error('strict seed disclosure requires a non-empty seed');
+  }
+  if (artifacts.length === 0) {
+    throw new Error('strict seed disclosure requires at least one artifact');
+  }
+  let artifactsScanned = 0;
+  for (const artifact of artifacts) {
+    assertPublicArtifactDisclosesNoSeed(artifact, [seed]);
+    if (containsSeasonSeed(artifact, seed)) {
+      throw new Error(
+        'strict seed disclosure artifact contains the season seed',
+      );
+    }
+    artifactsScanned += 1;
+  }
+  if (artifactsScanned === 0) {
+    throw new Error('strict seed disclosure scanned no artifacts');
+  }
+  return { artifactsScanned, seedAbsent: true, pass: true };
 }
 
 /** Creates the operator-side commitment and the public disclosure sentence. */
@@ -106,11 +148,19 @@ export function evaluateDisclosureGate(
   input: SeedDisclosureInput,
   first: readonly TranscriptEntry[],
   second: readonly TranscriptEntry[],
+  adapter?: {
+    readonly official: ResultProvenance;
+    readonly candidate: ResultProvenance;
+  },
 ): {
   readonly seedDisclosure: SeedDisclosureReport;
   readonly parity: PromptParityGate;
   readonly pass: boolean;
 } {
+  if (adapter !== undefined) {
+    assertSameAdapterEntry(adapter.official, adapter.candidate);
+    assertSeedDisclosureStrict(input.publicArtifacts, input.seed);
+  }
   const seedDisclosure = assertSeedDisclosure(input);
   const parity = promptParityGate(first, second);
   return {

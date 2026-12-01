@@ -412,10 +412,10 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
   },
 ];
 
-/** True when a lever's prerequisite domain is active in this farm. */
 function opportunityAvailable(
   opportunity: ProfitOpportunity,
   state: FarmState,
+  options: { readonly strictAvailability?: boolean } = {},
 ): boolean {
   switch (opportunity.id) {
     case 'crop':
@@ -616,8 +616,23 @@ function opportunityAvailable(
         ) <= 0
       );
     default:
-      return true;
+      return options.strictAvailability !== true;
   }
+}
+
+export interface OpportunityAvailabilityRow {
+  readonly id: string;
+  readonly available: boolean;
+}
+
+export function opportunityAvailabilityReport(
+  state: FarmState,
+  options: { readonly strictAvailability?: boolean } = {},
+): readonly OpportunityAvailabilityRow[] {
+  return PROFIT_OPPORTUNITIES.map((opportunity) => ({
+    id: opportunity.id,
+    available: opportunityAvailable(opportunity, state, options),
+  }));
 }
 
 /** Relevance weight: newly active domains outrank the static catalog prefix. */

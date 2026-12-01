@@ -1,4 +1,7 @@
 import { cropCalendarWindow, withinPlantingWindow } from '../catalog/crops.ts';
+import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
+  type: 'json',
+};
 import type { CropCatalog } from '../catalog/schemas.ts';
 import { runDayFromJanDayOfYear } from '../core/calendar.ts';
 import { type RNGStream, rngPhaseCoordinate, uniform } from '../core/rng.ts';
@@ -10,6 +13,11 @@ import {
   communityStandingMultiplier,
   nearestSensitiveNeighbour,
 } from '../engine/community.ts';
+import {
+  ELEVATOR_OPERATING_HOURS_PER_DAY,
+  ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
+  harvestIntakeCeiling,
+} from '../engine/elevator.ts';
 import { fallNitrogenAssessment } from '../engine/nutrient-recommendations.ts';
 import type { NitrogenForm, SplitNStage } from '../engine/nutrient-timing.ts';
 import type { DeadlineObservation } from '../engine/observe.ts';
@@ -233,7 +241,9 @@ export function plantingWindowsForCrop(
       : { finalPlantingRunDay: runDayFromJanDayOfYear(finalJanDay) }),
     ...(calibratedLateTierNote(cropId) === null
       ? {}
-      : { publishedCurveNote: `calibrated_late_tiers:${calibratedLateTierNote(cropId)}` }),
+      : {
+          publishedCurveNote: `calibrated_late_tiers:${calibratedLateTierNote(cropId)}`,
+        }),
     lateTiers: lateTiers.map(tierToRunDay),
   };
 }
@@ -318,6 +328,21 @@ export function plantingWindowDeadlines(
     }
   }
   return deadlines.sort((left, right) => left.dueDay - right.dueDay);
+}
+
+export interface PlanningDeadlineRow extends DeadlineObservation {
+  readonly basis: 'state-derived';
+  readonly settlementInput: false;
+}
+
+export function deadlineObservation(
+  state: FarmState,
+): readonly PlanningDeadlineRow[] {
+  return plantingWindowDeadlines(state).map((deadline) => ({
+    ...deadline,
+    basis: 'state-derived',
+    settlementInput: false,
+  }));
 }
 
 /** Seeded frost-override stand failure, isolated on the planting.frost stream. */
@@ -509,4 +534,53 @@ export function pricedSprayStandingMultiplier(state: FarmState): number {
   const neighbour = nearestSensitiveNeighbour(state);
   if (neighbour === undefined) return 1;
   return communityStandingMultiplier(neighbour.standing ?? 50);
+}
+
+export interface SprayBillPricingRow {
+  readonly sprayBillMultiplier: number;
+  readonly basis: 'pricedSprayStandingMultiplier';
+  readonly settlementInput: false;
+}
+
+export function sprayBillPricing(state: FarmState): SprayBillPricingRow {
+  return {
+    sprayBillMultiplier: pricedSprayStandingMultiplier(state),
+    basis: 'pricedSprayStandingMultiplier',
+    settlementInput: false,
+  };
+}
+
+export interface HarvestCeilingAdvisory {
+  readonly ceilingExceeded?: boolean;
+}
+
+export function harvestCeilingAdvisory(
+  order: FarmState['workOrders'][number],
+  field: FarmState['fields'][number],
+): HarvestCeilingAdvisory {
+  const cropId =
+    order.effectData?.kind === 'harvest_crop'
+      ? order.effectData.cropId
+      : field.cropStand?.cropId;
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === (cropId === 'corn_early' ? 'corn' : cropId) &&
+      (candidate.handling_class === 'grain' ||
+        candidate.handling_class === 'oilseed'),
+  );
+  if (profile === undefined) return {};
+  const harvestInflowBuPerDay = Math.max(
+    0,
+    order.acres * (field.cropStand?.yieldPotentialPerAcre ?? 0),
+  );
+  const elevatorIntakeBuPerDay =
+    ELEVATOR_UNLOADING_RATE_BU_PER_HOUR * ELEVATOR_OPERATING_HOURS_PER_DAY;
+  const intake = harvestIntakeCeiling({
+    harvestInflowBuPerDay,
+    dryerCapacityBuPerHour: ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
+    dryerHoursPerDay: ELEVATOR_OPERATING_HOURS_PER_DAY,
+    elevatorIntakeBuPerDay,
+    freeWetBinBu: 0,
+  });
+  return { ceilingExceeded: intake.pauseCombines };
 }

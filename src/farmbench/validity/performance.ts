@@ -560,6 +560,21 @@ export const PERFORMANCE_BASELINE = {
   },
 } as const;
 
+export const REQUIRED_PROFILE_LABELS = [
+  'scoring_full',
+  'grid_night_close',
+  'phase_commit',
+  'archive_write',
+  'archive_verify',
+  'manifest_write',
+  'provider_day',
+] as const;
+
+type PerformanceProfileBaseline = {
+  readonly toleranceMultiplier: number;
+  readonly expectedP95Ms: Readonly<Record<string, number>>;
+};
+
 /** Compares a measured profile to the committed baseline using p95, not one sample. */
 export function comparePerformanceProfile(
   profile: PerformanceProfile,
@@ -581,6 +596,34 @@ export function comparePerformanceProfile(
         sample.label as keyof typeof baseline.expectedP95Ms
       ];
     if (expected === undefined) continue;
+    const limit = Math.ceil(expected * baseline.toleranceMultiplier);
+    if (sample.p95Ms > limit) {
+      failures.push(`${sample.label}: p95 ${sample.p95Ms}ms > ${limit}ms`);
+    }
+  }
+  return { pass: failures.length === 0, failures };
+}
+
+export function comparePerformanceProfileStrict(
+  profile: PerformanceProfile,
+  baseline: PerformanceProfileBaseline = PERFORMANCE_BASELINE,
+): { readonly pass: boolean; readonly failures: readonly string[] } {
+  const failures: string[] = [];
+  for (const sample of profile.samples) {
+    const parityEntries =
+      sample.parities ?? (sample.parity === undefined ? [] : [sample.parity]);
+    for (const parity of parityEntries) {
+      if (parity.pass !== true) {
+        failures.push(
+          `${sample.label}: parity mismatch at ${parity.shardCount} shard(s) (sync ${parity.syncValue} vs sharded ${parity.shardedValue}, digests ${parity.syncDigest}/${parity.shardedDigest})`,
+        );
+      }
+    }
+    const expected = baseline.expectedP95Ms[sample.label];
+    if (expected === undefined) {
+      failures.push(`${sample.label}: missing from baseline expectedP95Ms`);
+      continue;
+    }
     const limit = Math.ceil(expected * baseline.toleranceMultiplier);
     if (sample.p95Ms > limit) {
       failures.push(`${sample.label}: p95 ${sample.p95Ms}ms > ${limit}ms`);

@@ -22,6 +22,7 @@ export interface EvidenceIndex {
 /** Indexes retained records by run id and rejects duplicate identity. */
 export function indexRetainedEvidence(
   records: readonly RetainedEvidenceRecord[],
+  options: { readonly validatePaths?: boolean } = {},
 ): EvidenceIndex {
   const indexed = new Map<string, RetainedEvidenceRecord>();
   for (const record of records) {
@@ -30,6 +31,13 @@ export function indexRetainedEvidence(
     }
     if (indexed.has(record.runId)) {
       throw new TypeError(`retained evidence duplicates ${record.runId}`);
+    }
+    if (
+      options.validatePaths === true &&
+      record.archivePath === undefined &&
+      record.transcriptPath === undefined
+    ) {
+      throw new TypeError(`retained evidence ${record.runId} has no bytes`);
     }
     indexed.set(record.runId, record);
   }
@@ -86,4 +94,18 @@ export function assertReplacementOnlyForHarnessError(input: {
   ) {
     throw new Error('failed attempt must retain evidence before replacement');
   }
+}
+
+export function assertReplacementChain(
+  index: EvidenceIndex,
+  failedRunId: string,
+  replacementRunId: string,
+): void {
+  const failed = discoverRetainedEvidence(index, failedRunId);
+  const replacement = discoverRetainedEvidence(index, replacementRunId);
+  assertReplacementOnlyForHarnessError({
+    failed,
+    replacement,
+    sameSeed: failed.seasonId === replacement.seasonId,
+  });
 }

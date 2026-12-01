@@ -12,9 +12,16 @@ import {
   type CapabilityEnforcementReport,
   capabilityEnforcementReport,
 } from './capabilities.ts';
-import { collectCoverageEvidence } from './evidence.ts';
+import {
+  collectCoverageEvidence,
+  collectExecutedCoverageEvidence,
+  collectVerifiedNightlyEvidence,
+} from './evidence.ts';
+import { collectExploitSuiteEvidence } from './exploits.ts';
 import type {
   CoverageEvidence,
+  ExecutedCoverageEvidence,
+  ExploitSuiteEvidence,
   ValidityEvidence,
   ValidityVerifiers,
 } from './gates.ts';
@@ -40,6 +47,9 @@ export interface ProductionVerifierResults {
   readonly scoringHash: string;
   readonly security: CapabilityEnforcementReport | null;
   readonly coverage: CoverageEvidence | null;
+  readonly exploits: ExploitSuiteEvidence | null;
+  readonly executedCoverage: ExecutedCoverageEvidence | null;
+  readonly nightly: NonNullable<ValidityEvidence['nightly']> | null;
 }
 
 /** Production verifiers plus their observed, non-secret results. */
@@ -79,6 +89,11 @@ export async function createProductionVerifiers(
   });
   const scoringHash = SCORING_POLICY_HASH;
   const coverage = collectCoverageEvidence();
+  const exploits = collectExploitSuiteEvidence();
+  const executedCoverage = await collectExecutedCoverageEvidence();
+  const nightly = await collectVerifiedNightlyEvidence({
+    engineSampleDays: 7,
+  });
   return {
     verifiers: {
       recomputeCommittedSeedSetHash: () => seasonSeedCommitment,
@@ -92,6 +107,9 @@ export async function createProductionVerifiers(
       recomputeCommittedScoringHash: () => scoringHash,
       verifySecurity: () => security,
       verifyCoverage: () => coverage,
+      verifyExploits: () => exploits,
+      verifyNightly: () => nightly,
+      verifyExecutedCoverage: () => executedCoverage,
     },
     results: {
       seasonSeedCommitment,
@@ -100,6 +118,9 @@ export async function createProductionVerifiers(
       scoringHash,
       security,
       coverage,
+      exploits,
+      executedCoverage,
+      nightly,
     },
     verifyCommitment: (commitment) =>
       seed === undefined ? false : verifySeasonSeed(seed, commitment, salt),
@@ -171,6 +192,42 @@ export function productionVerifiersSatisfied(
     !(
       production.results.coverage?.exploitBotsComplete === true &&
       production.results.coverage?.metamorphicRelationsComplete === true
+    )
+  ) {
+    return false;
+  }
+  if (
+    evidence.v6 !== undefined &&
+    !(
+      production.results.exploits !== null &&
+      production.results.exploits.total > 0 &&
+      production.results.exploits.passed ===
+        production.results.exploits.total &&
+      production.results.exploits.confirmedScoreBreaking === 0 &&
+      production.results.exploits.total === evidence.v6.total &&
+      production.results.exploits.passed === evidence.v6.passed &&
+      production.results.exploits.confirmedScoreBreaking ===
+        evidence.v6.confirmedScoreBreaking
+    )
+  ) {
+    return false;
+  }
+  if (
+    production.results.nightly !== null &&
+    !(
+      production.results.nightly.blocked === false &&
+      production.results.nightly.baselinePass === true
+    )
+  ) {
+    return false;
+  }
+  if (
+    production.results.executedCoverage !== null &&
+    !(
+      production.results.executedCoverage.exploitBotsComplete === true &&
+      production.results.executedCoverage.metamorphicRelationsComplete ===
+        true &&
+      production.results.executedCoverage.engineExploitsComplete === true
     )
   ) {
     return false;

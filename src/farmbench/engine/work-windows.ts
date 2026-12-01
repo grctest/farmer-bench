@@ -8,7 +8,7 @@
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { bernoulli, rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
-import type { FarmState } from './state/types.ts';
+import type { EventState, FarmState } from './state/types.ts';
 
 /** Smoke index band: values >= 55 restrict outdoor work. */
 export const SMOKE_RESTRICT_INDEX = 55;
@@ -16,6 +16,48 @@ export const SMOKE_RESTRICT_INDEX = 55;
 export const LIGHTNING_BASE_PROBABILITY = 0.06;
 /** Canonical rejection code for a closed spray or harvest window. */
 export const WORK_WINDOW_CLOSED = 'WORK_WINDOW_CLOSED';
+
+const WILDFIRE_SMOKE_WORK_INDEX = 80;
+
+/** Optional assessment inputs for spray trafficability and event smoke. */
+export interface WorkWindowOptions {
+  readonly sprayTrafficable?: boolean;
+  readonly activeEvents?: readonly EventState[];
+  readonly completedTick?: number;
+}
+
+function isEventList(
+  value: WorkWindowOptions | readonly EventState[],
+): value is readonly EventState[] {
+  return Array.isArray(value);
+}
+
+function resolveWorkWindowOptions(
+  options: WorkWindowOptions | boolean | readonly EventState[] | undefined,
+  completedTick?: number,
+): WorkWindowOptions {
+  if (typeof options === 'boolean') return { sprayTrafficable: options };
+  if (options !== undefined && isEventList(options)) {
+    return {
+      ...(completedTick === undefined ? {} : { completedTick }),
+      activeEvents: options,
+    };
+  }
+  return options ?? {};
+}
+
+function isEventActive(
+  events: readonly EventState[],
+  eventId: string,
+  tick: number,
+): boolean {
+  return events.some(
+    (event) =>
+      event.eventId === eventId &&
+      event.startTick <= tick &&
+      tick < event.expiresAtTick,
+  );
+}
 
 /** One day's operational weather flags. */
 export interface WorkWindowDay {
@@ -107,16 +149,39 @@ export function advanceWorkWindowNight(
   state: FarmState,
   clock: SimClock,
   seed: string,
+  options?: WorkWindowOptions | readonly EventState[],
+  positionalCompletedTick?: number,
 ): FarmState {
   if (state.extendedSystems?.workWindow === undefined) return state;
   const upcoming =
     clock.day >= DAYS_PER_CROP_YEAR
       ? { yearIndex: clock.yearIndex + 1, day: 1 }
       : { yearIndex: clock.yearIndex, day: clock.day + 1 };
+  const previous = state.extendedSystems.workWindow.today;
   const today = workWindowForDay(seed, upcoming.yearIndex, upcoming.day);
+  const resolvedOptions = resolveWorkWindowOptions(
+    options,
+    positionalCompletedTick,
+  );
+  const smokeActive =
+    resolvedOptions.activeEvents !== undefined &&
+    isEventActive(
+      resolvedOptions.activeEvents,
+      'wildfire_smoke',
+      resolvedOptions.completedTick ?? clock.ticks,
+    );
+  const cachedToday = smokeActive
+    ? {
+        ...today,
+        smokeIndex: Math.max(today.smokeIndex, previous.smokeIndex),
+      }
+    : today;
   return {
     ...state,
-    extendedSystems: { ...state.extendedSystems, workWindow: { today } },
+    extendedSystems: {
+      ...state.extendedSystems,
+      workWindow: { today: cachedToday },
+    },
   };
 }
 
@@ -124,9 +189,27 @@ export function advanceWorkWindowNight(
 export function assessWorkWindow(
   state: FarmState,
   trafficable = true,
+  options?: WorkWindowOptions | boolean | readonly EventState[],
+  positionalCompletedTick?: number,
 ): Record<'spray' | 'harvest' | 'outdoor', WindowAssessment> {
   const today = state.extendedSystems?.workWindow?.today;
-  const smoke = today?.smokeIndex ?? 0;
+  const resolvedOptions = resolveWorkWindowOptions(
+    options,
+    positionalCompletedTick,
+  );
+  const sprayTrafficable = resolvedOptions.sprayTrafficable ?? true;
+  const activeEvents = resolvedOptions.activeEvents;
+  const completedTick = resolvedOptions.completedTick;
+  const eventSmoke =
+    activeEvents !== undefined &&
+    completedTick !== undefined &&
+    isEventActive(activeEvents, 'wildfire_smoke', completedTick)
+      ? WILDFIRE_SMOKE_WORK_INDEX
+      : 0;
+  const smoke =
+    eventSmoke === 0
+      ? (today?.smokeIndex ?? 0)
+      : Math.max(today?.smokeIndex ?? 0, eventSmoke);
   const lightning = today?.lightningWindow ?? false;
   const smokeStatus: WindowAssessment['status'] =
     smoke >= SMOKE_RESTRICT_INDEX
@@ -137,9 +220,11 @@ export function assessWorkWindow(
   const smokeReasons = smoke >= 35 ? [`smoke:${smoke}`] : [];
   const sprayCode = lightning
     ? 'LIGHTNING_WINDOW'
-    : smokeStatus === 'closed'
-      ? 'SMOKE_RESTRICTED'
-      : 'OK';
+    : !sprayTrafficable
+      ? 'TRAFFICABILITY'
+      : smokeStatus === 'closed'
+        ? 'SMOKE_RESTRICTED'
+        : 'OK';
   const outdoorCode = lightning
     ? 'LIGHTNING_WINDOW'
     : !trafficable
@@ -148,10 +233,20 @@ export function assessWorkWindow(
         ? 'SMOKE_RESTRICTED'
         : 'OK';
   const sprayAssessment: WindowAssessment = {
-    status: lightning ? 'closed' : smokeStatus,
-    reasons: lightning ? ['lightning', ...smokeReasons] : smokeReasons,
+    status:
+      lightning || !sprayTrafficable
+        ? 'closed'
+        : smokeStatus === 'open'
+          ? 'open'
+          : smokeStatus,
+    reasons: [
+      ...(lightning ? ['lightning'] : []),
+      ...(!sprayTrafficable ? ['trafficability'] : []),
+      ...smokeReasons,
+    ],
     code: sprayCode,
-    enablingTool: 'manage_work_windows',
+    enablingTool:
+      sprayCode === 'TRAFFICABILITY' ? 'install_tile' : 'manage_work_windows',
   };
   const harvestCode = lightning
     ? 'LIGHTNING_WINDOW'
@@ -210,13 +305,20 @@ export function workWindowGate(
   state: FarmState,
   operation: 'spray' | 'harvest' | 'outdoor',
   trafficable = true,
+  options?: WorkWindowOptions | boolean | readonly EventState[],
+  positionalCompletedTick?: number,
 ): {
   readonly code: string;
   readonly enablingTool: string;
   readonly day: number;
   readonly restartDelayHours: number;
 } {
-  const verdict = assessWorkWindow(state, trafficable)[operation];
+  const verdict = assessWorkWindow(
+    state,
+    trafficable,
+    options,
+    positionalCompletedTick,
+  )[operation];
   const today = state.extendedSystems?.workWindow?.today;
   return {
     code: verdict.code,
@@ -239,11 +341,15 @@ export function workWindowGateForOrder(
   state: FarmState,
   operation: string | undefined,
   trafficable = true,
+  options?: WorkWindowOptions | boolean | readonly EventState[],
+  positionalCompletedTick?: number,
 ): ReturnType<typeof workWindowGate> {
   return workWindowGate(
     state,
     workWindowOperationForOrder(operation),
     trafficable,
+    options,
+    positionalCompletedTick,
   );
 }
 

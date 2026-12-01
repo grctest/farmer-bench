@@ -7,6 +7,7 @@
  * share them without new persisted state.
  */
 
+import { FORAGE_DEARTH_GRACE_TICKS } from './apiary-gates.ts';
 import type { ApiaryState } from './bees.ts';
 
 // @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
@@ -988,8 +989,25 @@ export function beekeeperFallout(input: {
 }
 
 // @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
-export const APIARY_PROJECTION_WATER_DEFAULT_L = 4;export const APIARY_PROJECTION_WATER_STRESS_L = 1;
-export const APIARY_PROJECTION_DEARTH_GRACE_TICKS = 4 * 7;
+export const APIARY_PROJECTION_WATER_DEFAULT_L = 4;
+export const APIARY_PROJECTION_WATER_STRESS_L = 1;
+export const APIARY_PROJECTION_DEARTH_GRACE_TICKS = FORAGE_DEARTH_GRACE_TICKS;
+
+export const CHORE_CAP_EXCEEDED_CODE = 'CHORE_CAP_EXCEEDED';
+
+export function apiaryChoreOvertimeOnceKey(
+  colonyId: string,
+  chorePhaseKey: string,
+): string {
+  return `apiary-chore-overtime:${colonyId}:${chorePhaseKey}`;
+}
+
+export function apiaryChoreOvertimeCost(): {
+  readonly hours: number;
+  readonly costCents: number;
+} {
+  return repositionCost({ colonies: 1, distanceKm: 0 });
+}
 
 export interface ApiaryProjectionField {
   readonly id?: string;

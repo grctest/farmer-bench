@@ -10,6 +10,7 @@ import {
 } from '../../catalog/water.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
+import { isManureWaterClass } from '../../engine/manure-application.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   acquireWaterRight,
@@ -539,6 +540,48 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             return { state, code: 'VALIDATION_ERROR', data: { fieldId, key } };
           }
         }
+        const requestedWaterClass = input['waterClass'] ?? input['water_class'];
+        const waterClass = isManureWaterClass(requestedWaterClass)
+          ? requestedWaterClass
+          : undefined;
+        if (requestedWaterClass !== undefined && waterClass === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              fieldId,
+              field: 'waterClass',
+              reason:
+                'water class must be ordinary, high_quality or outstanding_iowa_water',
+            },
+          };
+        }
+        const requestedBufferFt =
+          input['permanentVegetatedBufferFt'] ??
+          input['permanent_vegetated_buffer_ft'];
+        const bufferFt =
+          typeof requestedBufferFt === 'number' &&
+          Number.isFinite(requestedBufferFt) &&
+          requestedBufferFt >= 0
+            ? requestedBufferFt
+            : undefined;
+        if (requestedBufferFt !== undefined && bufferFt === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              fieldId,
+              field: 'permanentVegetatedBufferFt',
+              reason: 'vegetated buffer must be a finite non-negative number',
+            },
+          };
+        }
+        const classification = {
+          ...(waterClass === undefined ? {} : { waterClass }),
+          ...(bufferFt === undefined
+            ? {}
+            : { permanentVegetatedBufferFt: bufferFt }),
+        };
         const distances = {
           distanceToWaterM:
             typeof input['distanceToWaterM'] === 'number'
@@ -554,7 +597,10 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
               : catalog.distanceToHouseM,
         };
         try {
-          const updated = withFieldSetbacks(field, distances);
+          const updated = {
+            ...withFieldSetbacks(field, distances),
+            ...classification,
+          };
           return {
             state: {
               ...state,
@@ -566,6 +612,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               fieldId,
               ...distances,
+              ...classification,
               source: keys.some((key) => input[key] !== undefined)
                 ? 'caller'
                 : 'parcel_catalog',
