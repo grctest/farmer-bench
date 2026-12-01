@@ -62,10 +62,7 @@ describe('invoke batch rollback', () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-grid-rollback-'));
     const store = openRunStore(join(dir, 'run.sqlite'));
     try {
-      const run = await createRun({
-        seed: 'grid-rollback',
-        rulesetId: 'realism_v1',
-      });
+      const run = await createRun({ seed: 'grid-rollback' });
       store.createRun(
         {
           runId: 'grid-rollback-run',

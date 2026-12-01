@@ -133,7 +133,10 @@ export interface ProbeLeaderboardEntry {
   readonly digest: string;
 }
 
-/** Rejects a leaderboard that mixes rulesets; single-ruleset boards pass. */
+/**
+ * Rejects a leaderboard that mixes rulesets (plans/28 §3). With the single
+ * `realism_v1` literal this is a no-op defensive guard; boards always pass.
+ */
 export function mixedRulesetRejection(
   entries: readonly ProbeLeaderboardEntry[],
 ): { readonly rejected: boolean; readonly reason: string } {

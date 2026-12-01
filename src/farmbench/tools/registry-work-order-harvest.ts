@@ -643,7 +643,15 @@ function createZonedHarvestWorkOrder(
   }
   const scope = parseZoneScope(fieldZones, input);
   if (scope.error !== undefined) {
-    return { state, code: scope.error.code, data: scope.error.data };
+    const data = asRecord(scope.error.data);
+    return {
+      state,
+      code: scope.error.code,
+      data:
+        scope.error.code === 'ZONE_NOT_FOUND'
+          ? { ...data, enablingTool: 'get_zone_detail' }
+          : data,
+    };
   }
   const lines = planHarvestFanout(
     fieldZones,

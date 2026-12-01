@@ -760,7 +760,7 @@ describe('mid-season persisted replay equals uninterrupted season', () => {
     const seed = 'grid-tick-replay-season';
     const store = openRunStore(':memory:');
     try {
-      const run = await createRun({ seed, rulesetId: 'realism_v1' });
+      const run = await createRun({ seed });
       store.createRun(
         {
           runId: seed,

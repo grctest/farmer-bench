@@ -2,7 +2,7 @@
  *
  * Purpose: the mandatory-payment legs that can seed the Night
  * payment-failure candidate (lease rent, property tax) plus the upkeep
- * reserve and the realism-gated deferred-upkeep accrual.
+ * reserve and the deferred-upkeep accrual.
  * Owner: engine/finance/. Sync: lease rent ninth, machinery leases sixteenth,
  * property tax seventeenth, upkeep eighteenth in the Night order.
  */
@@ -554,7 +554,7 @@ export function propertyTaxNight(
   return next;
 }
 
-/** Posts the upkeep reserve and the realism-gated deferred-upkeep accrual. */
+/** Posts the upkeep reserve and the deferred-upkeep accrual. */
 export function upkeepReserveNight(
   state: FarmState,
   ctx: FinanceNightContext,
@@ -597,15 +597,11 @@ export function upkeepReserveNight(
     );
   }
 
-  // T8 Night wiring (realism_v1 only): deferred-upkeep accrual.
-  // Standard never reaches this branch, so the reserve above stays
-  // byte-identical. Realism accrues 100c per debt point per week
-  // (the deferralTradeoff weekly rate), prorated daily, as an observer
-  // posting plus an accrual notice.
-  if (next.runConfig?.rulesetId === 'realism_v1') {
-    next = applyUpkeepDeferredAccrual(next, clock);
-    // Realism-only: book the incremental time-weighted deferred-debt top-up via the upkeep helper.
-    next = postUpkeepTimeWeightedAccrual(next, clock);
-  }
+  // T8 Night wiring: deferred-upkeep accrual always runs. It accrues
+  // 100c per debt point per week (the deferralTradeoff weekly rate),
+  // prorated daily, as an observer posting plus an accrual notice.
+  next = applyUpkeepDeferredAccrual(next, clock);
+  // Book the incremental time-weighted deferred-debt top-up via the upkeep helper.
+  next = postUpkeepTimeWeightedAccrual(next, clock);
   return next;
 }

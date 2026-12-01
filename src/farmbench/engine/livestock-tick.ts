@@ -70,7 +70,10 @@ import {
   nextBcsHistory,
   stressIsDangerous,
 } from './livestock-depth.ts';
-import { advanceHerdDetail } from './livestock-detail-tick.ts';
+import {
+  advanceHerdDetail,
+  penSeirPrevalencePct,
+} from './livestock-detail-tick.ts';
 import {
   advanceHerdDisease,
   neighbourIntroductionMultiplier,
@@ -729,6 +732,18 @@ export function advanceHerdForTick(
     if (animal === undefined) {
       throw new TypeError(`unknown livestock species: ${herd.speciesId}`);
     }
+    // Single authority for within-herd prevalence: once a detail seam exists,
+    // the persisted per-head table (the result of `advanceAnimalsSeir` on the
+    // registered `herd.individual` stream) owns it. The aggregate incidence
+    // rolled by `advanceHerdDisease` is discarded in that case — never layered
+    // on top. A clean table reports 0 and leaves the aggregate path unchanged,
+    // so legacy clean herds stay bit-identical.
+    const hasDetailSeam =
+      (herd.cohorts !== undefined && herd.cohorts.length > 0) ||
+      (herd.individuals !== undefined && herd.individuals.length > 0);
+    const headSeirPrevalencePct = hasDetailSeam
+      ? penSeirPrevalencePct(herd.individuals)
+      : 0;
     // Ranging fox raids take FOX_RAID_TAKE_SHARE/Night (provisional); confined safe, proofing holds.
     const { headAfterFox: raidHead, ranging } = applyFoxRaid({
       herd,
@@ -1047,11 +1062,12 @@ export function advanceHerdForTick(
     const densityRatio = headAfterFox / Math.max(1, housingCap);
     const overstock =
       densityRatio > 0.85 ? Math.min(2, ((densityRatio - 0.85) / 0.15) * 2) : 0;
-    // The aggregate within-herd contagion path lives in `advanceHerdDisease`
-    // and runs before `applyDetail` (which short-circuits on 'herd'). Cohort
-    // and individual detail keep their per-head SEIR untouched; a clean flock
-    // leaves every draw unchanged.
-    const withinHerdSpread = livestockDetail === 'herd';
+    // `advanceHerdDisease` still rolls new infections and ages quarantines on
+    // the `livestock` stream, but its aggregate within-herd incidence is only
+    // authority for legacy states without a detail seam. With a per-head table
+    // the pen SEIR result above is the one prevalence (documented at the
+    // `activeDisease` resolution below).
+    const withinHerdSpread = hasDetailSeam || livestockDetail === 'herd';
     const diseaseAdvance = night
       ? advanceHerdDisease(
           { ...herd, head: headAfterFox },
@@ -1080,7 +1096,7 @@ export function advanceHerdForTick(
                   },
                 ),
             ),
-            poultryHpaiDrawEnabled: state.runConfig?.rulesetId === 'realism_v1',
+            poultryHpaiDrawEnabled: true,
           },
         )
       : { herd, newInfection: null };
@@ -1097,9 +1113,31 @@ export function advanceHerdForTick(
         message: `${herd.id} tested positive for ${diseaseAdvance.newInfection}; herd quarantined`,
       });
     }
-    const activeDisease = diseaseAdvance.herd.disease;
-    // Read the canonical prevalence already advanced by `advanceHerdDisease`
-    // (seeded at first infection, then grown by the pure incidence helper).
+    let activeDisease = diseaseAdvance.herd.disease;
+    if (headSeirPrevalencePct > 0) {
+      // The per-head SEIR table is authoritative: replace (never add to) the
+      // aggregate prevalence. When the aggregate roll found no disease yet, a
+      // bounded prevalence-only disease lets the single existing health/mortality
+      // path price an exposed bird; `quarantined:false` avoids inventing a sale
+      // block that the per-head gate did not establish.
+      const prevalencePct = Math.max(
+        0,
+        Math.min(100, headSeirPrevalencePct),
+      );
+      activeDisease =
+        activeDisease === undefined
+          ? {
+              pathogen: 'respiratory',
+              severity: Math.max(
+                0.1,
+                Math.min(1, Math.round((prevalencePct / 100) * 1000) / 1000),
+              ),
+              daysRemaining: 14,
+              quarantined: false,
+              withinHerdPrevalencePct: prevalencePct,
+            }
+          : { ...activeDisease, withinHerdPrevalencePct: prevalencePct };
+    }
     const priorPrevalencePct = herd.disease?.withinHerdPrevalencePct ?? 0;
     const withinHerdPrevalencePct =
       activeDisease?.withinHerdPrevalencePct ?? 0;
@@ -1511,9 +1549,7 @@ export function advanceHerdForTick(
     const updated = tick.updateLivestock(
       {
         ...herd,
-        ...(diseaseAdvance.herd.disease === undefined
-          ? {}
-          : { disease: diseaseAdvance.herd.disease }),
+        ...(activeDisease === undefined ? {} : { disease: activeDisease }),
         ...(diseaseAdvance.herd.vaccinations === undefined
           ? {}
           : { vaccinations: diseaseAdvance.herd.vaccinations }),
@@ -1765,13 +1801,17 @@ export function advanceHerdForTick(
       dystocia?.calfLost === true && calved ? birthGain : 0,
     );
 
-    /** Applies livestock detail state; legacy `herd` returns untouched. */
+    /** Applies livestock detail state; legacy `herd` without a seam is a no-op. */
     function applyDetail(
       detailBase: HerdState,
       gain: number,
       stillborn: number,
     ): HerdState {
-      if (livestockDetail === 'herd') return detailBase;
+      const hasDetailSeam =
+        (detailBase.cohorts !== undefined && detailBase.cohorts.length > 0) ||
+        (detailBase.individuals !== undefined &&
+          detailBase.individuals.length > 0);
+      if (livestockDetail === 'herd' && !hasDetailSeam) return detailBase;
       // Per-head gain scaling mirrors the herd feed-sufficiency math.
       const need =
         Math.max(0, feedNeedPerHead - pastureFeedKgPerHead) *
@@ -1789,6 +1829,7 @@ export function advanceHerdForTick(
         stillborn,
         deaths,
         milkingsPerDay: milkings,
+        currentTick: state.clock.ticks,
         ...(herd.breedingInputs?.sireId === undefined
           ? {}
           : { sireId: herd.breedingInputs.sireId }),

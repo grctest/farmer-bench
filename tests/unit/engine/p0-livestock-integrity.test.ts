@@ -81,13 +81,14 @@ function withDairyWarmTank(): FarmState {
         unit: 'lb',
         valueCents: 8000,
         seedLotId: 'SEED-MILK',
+        sourceHerdId: 'D-WARM',
       },
     ],
   };
 }
 
 describe('P0 livestock integrity', () => {
-  test('milk cold chain is state-derived; caller tankTempC cannot hide spoilage', () => {
+  test('milk cold chain is state-derived; caller tankTempC cannot hide a warm tank', () => {
     const state = withDairyWarmTank();
     const plain = sellLivestockProduct(
       state,
@@ -99,22 +100,12 @@ describe('P0 livestock integrity', () => {
       { product: 'milk', qty: 10, tankTempC: 3 },
       context,
     );
-    expect(plain.code).toBe('OK');
-    expect(override.code).toBe('OK');
-    const plainData = plain.data as {
-      revenueCents: number;
-      milkSpoilageShare: number;
-      ignoredCallerArgs?: string[];
-    };
-    const overrideData = override.data as {
-      revenueCents: number;
-      milkSpoilageShare: number;
-      ignoredCallerArgs?: string[];
-    };
-    expect(plainData.milkSpoilageShare).toBeGreaterThan(0);
-    expect(overrideData.revenueCents).toBe(plainData.revenueCents);
-    expect(overrideData.milkSpoilageShare).toBe(plainData.milkSpoilageShare);
-    expect(overrideData.ignoredCallerArgs ?? []).toContain('tankTempC');
+    expect(plain.code).toBe('COOLER_FAILURE');
+    expect(override.code).toBe(plain.code);
+    const plainData = plain.data as { temperatureC: number };
+    const overrideData = override.data as { temperatureC: number };
+    expect(plainData.temperatureC).toBe(6);
+    expect(overrideData.temperatureC).toBe(plainData.temperatureC);
     const coldState = {
       ...state,
       livestock: state.livestock.map((herd) =>
@@ -128,9 +119,13 @@ describe('P0 livestock integrity', () => {
       { product: 'milk', qty: 10 },
       context,
     );
-    expect(
-      (cold.data as { revenueCents: number }).revenueCents,
-    ).toBeGreaterThan(plainData.revenueCents);
+    expect(cold.code).toBe('OK');
+    expect((cold.data as { milkSpoilageShare: number }).milkSpoilageShare).toBe(
+      0,
+    );
+    expect((cold.data as { revenueCents: number }).revenueCents).toBeGreaterThan(
+      0,
+    );
   });
 
   test('honey standing premium is one canonical rate and caller standing is rejected', () => {
@@ -184,7 +179,7 @@ describe('P0 livestock integrity', () => {
     const state = baseState();
     const openCow: HerdState = {
       id: 'C-OPEN',
-      speciesId: 'dairy_cow',
+      speciesId: 'beef_cow_calf',
       head: 4,
       valueCents: 40000,
       healthPct: 90,
@@ -363,7 +358,7 @@ describe('P0 livestock integrity', () => {
     expect(delivery.code).toBe('DELIVERY_REJECTED');
   });
 
-  test('deadline severity is state-derived and compounding is gated by a default-ruleset flag', () => {
+  test('deadline severity is state-derived and compounding always runs with a single-writer cap', () => {
     expect(deadStockConditionSeverity({ healthPct: 100 })).toBe(0.5);
     expect(deadStockDeadlineHours(0)).toBe(24);
     expect(deadStockConditionSeverity({ healthPct: 40 })).toBeCloseTo(0.6, 3);
@@ -404,23 +399,27 @@ describe('P0 livestock integrity', () => {
     expect(clocked.code).toBe('DISPOSAL_LATE');
 
     const withDead: FarmState = { ...state, livestock: [dead] };
-    const untouched = advanceDisposalCompounding(
-      withDead,
-      nightClock,
-      'seed-1',
-    );
-    expect(untouched).toBe(withDead);
-    const optedIn: FarmState = {
-      ...withDead,
-      extendedSystems: {
-        ...withDead.extendedSystems,
-        enableDisposalCompounding: true,
-      },
-    };
-    const charged = advanceDisposalCompounding(optedIn, nightClock, 'seed-1');
-    expect(charged).not.toBe(optedIn);
+    const cashBefore = withDead.finance.cashCents;
+    const charged = advanceDisposalCompounding(withDead, nightClock, 'seed-1');
+    expect(charged).not.toBe(withDead);
+    expect(charged.finance.cashCents).toBeLessThan(cashBefore);
     expect(
       charged.notices.some((notice) => notice.code === 'DISPOSAL_COMPOUND'),
     ).toBe(true);
+    const settlementKey = `DISP-${dead.id}-MV-DEATH`;
+    expect(
+      charged.extendedSystems?.disposalCompoundedMovementIds ?? [],
+    ).toContain(settlementKey);
+    // The single-writer key pins one settlement per death movement: a Night
+    // re-run cannot double-post the fine or duplicate the notice.
+    const replayed = advanceDisposalCompounding(charged, nightClock, 'seed-1');
+    expect(replayed).toBe(charged);
+    expect(replayed.finance.cashCents).toBe(charged.finance.cashCents);
+    expect(
+      replayed.notices.filter((notice) => notice.code === 'DISPOSAL_COMPOUND'),
+    ).toHaveLength(1);
+    expect(replayed.extendedSystems?.disposalCompoundedMovementIds).toEqual(
+      charged.extendedSystems?.disposalCompoundedMovementIds,
+    );
   });
 });

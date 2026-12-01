@@ -60,7 +60,7 @@ function storeGrain(state: FarmState, args: unknown) {
 }
 
 /** Big-bin Night state: two 10_000 bu lots, one prepped bin + one neglected. */
-function nightPairState(rulesetId: 'standard' | 'realism_v1'): FarmState {
+function nightPairState(): FarmState {
   const base = baseState();
   const clock = {
     ...base.clock,
@@ -71,7 +71,7 @@ function nightPairState(rulesetId: 'standard' | 'realism_v1'): FarmState {
   return {
     ...base,
     clock,
-    runConfig: { rulesetId },
+    runConfig: { rulesetId: 'realism_v1' },
     structures: [
       ...base.structures,
       {
@@ -377,7 +377,7 @@ describe('T4 invariants: prep fields optional, bounded, presence-agnostic', () =
 // @lat: [[unit-engine#Engine unit tests#T4 live path: Night tick moves the prepped-vs-unprepped gap]]
 describe('T4 live path: Night tick moves the prepped-vs-unprepped gap', () => {
   test('realism_v1 Night: prepped lot keeps more grain than unprepped', () => {
-    const after = nightTick(nightPairState('realism_v1'));
+    const after = nightTick(nightPairState());
     const kept = (id: string) =>
       after.inventory.find((lot) => lot.id === id)?.quantity ?? Number.NaN;
     expect(kept('L-P')).toBeLessThan(10_000);
@@ -395,7 +395,7 @@ describe('T4 live path: Night tick moves the prepped-vs-unprepped gap', () => {
   test('realism_v1 Night: decay vs flat paths split at boundary quantities', () => {
     // 2_500 bu separates the formulas: flat keeps 2_498, the prep-issue
     // decay path keeps 2_497. This pins which branch each bin takes.
-    const base = nightPairState('realism_v1');
+    const base = nightPairState();
     const state: FarmState = {
       ...base,
       inventory: [
@@ -431,19 +431,6 @@ describe('T4 live path: Night tick moves the prepped-vs-unprepped gap', () => {
     expect(() => assertStateInvariants(after)).not.toThrow();
   });
 
-  test('standard Night: bin prep still differentiates equivalent bins', () => {
-    const after = nightTick(nightPairState('standard'));
-    const kept = (id: string) =>
-      after.inventory.find((lot) => lot.id === id)?.quantity ?? Number.NaN;
-    expect(kept('L-P')).toBeGreaterThan(kept('L-U'));
-    expect(kept('L-P')).toBe(
-      10_000 - binSpoilageLossBu(10_000, 1, 0.001, LOGISTICS_BAITED),
-    );
-    expect(
-      after.notices.filter((notice) => notice.code === 'SILO_HEATING'),
-    ).toHaveLength(0);
-  });
-
   test('prep cost beats avoided loss at sane grain values', () => {
     // 5_000 bu at $5/bu; one Night at the legacy 0.001 shrink rate.
     const priceCentsPerBu = 500;
@@ -467,7 +454,7 @@ describe('T4 Night decay paths: wet-bin silo loss and staged open-air loss', () 
     const state: FarmState = {
       ...base,
       clock: { ...base.clock, yearIndex: 0, day: 200, phase: 'night' as const },
-      runConfig: { rulesetId: 'standard' },
+      runConfig: { rulesetId: 'realism_v1' },
       structures: [
         ...base.structures,
         {
@@ -513,7 +500,7 @@ describe('T4 Night decay paths: wet-bin silo loss and staged open-air loss', () 
     const state: FarmState = {
       ...base,
       clock: { ...base.clock, yearIndex: 0, day: 200, phase: 'night' as const },
-      runConfig: { rulesetId: 'standard' },
+      runConfig: { rulesetId: 'realism_v1' },
       structures: [
         ...base.structures,
         {
@@ -554,7 +541,7 @@ describe('T4 Night decay paths: wet-bin silo loss and staged open-air loss', () 
     const state: FarmState = {
       ...base,
       clock: { ...base.clock, yearIndex: 0, day: 200, phase: 'night' as const },
-      runConfig: { rulesetId: 'standard' },
+      runConfig: { rulesetId: 'realism_v1' },
       inventory: [
         ...base.inventory,
         {

@@ -1,16 +1,18 @@
 /**
  * Detail-gated per-head tick advancement.
  *
- * `detail:"herd"` returns the herd untouched (legacy-identical hashes).
- * `"cohort"` ensures pen aggregates; `"individual"` additionally
+ * `detail:"herd"` without any detail seam returns the herd untouched (the
+ * defensive legacy no-op). A state that already carries cohorts/individuals is
+ * advanced even on that tier, because the per-head table is authoritative once
+ * it exists. `"cohort"` ensures pen aggregates; `"individual"` additionally
  * materializes/advances the per-head table (sentinel-sampled above the cap).
- * Herd-level head/health/product math is never rewritten here — this only
- * attaches consistent detail state (cohorts, individuals, movement animalIds,
- * revived genetics ledger rows).
+ * This module attaches detail state and resolves the two high-value loops back
+ * onto herd truth: pen SEIR prevalence and per-cow dairy SCC/components.
  */
 
 import { compareCodeUnits } from '../core/canonical.ts';
 import { firstOrThrow } from '../core/first.ts';
+import { deriveMilkComponents, MILK_SCC_THRESHOLDS } from './dairy-operations.ts';
 import {
   advanceAnimalsGrowth,
   advanceAnimalsSeir,
@@ -18,6 +20,7 @@ import {
   appendGeneticsRecord,
   calveAnimals,
   cohortHealth,
+  dairyPerCow,
   ensureCohorts,
   ensureIndividuals,
   FULL_INDIVIDUAL_TABLE_CAP,
@@ -53,6 +56,92 @@ export interface HerdDetailTickInput {
   readonly sireId?: string;
   /** Feed sufficiency 0..1 scaling per-head gain. */
   readonly feedShare?: number;
+  /** Absolute tick for the per-cow withdrawal check in the dairy roll-up. */
+  readonly currentTick?: number;
+}
+
+/**
+ * Pen SEIR prevalence from the per-head table: exposed + infected over active
+ * head, clamped to 0..100. An empty or sentinel table is not a whole-herd
+ * authority and reports 0. Uses no draw — the health statuses were already
+ * resolved by `advanceAnimalsSeir` on the registered `herd.individual` stream.
+ */
+export function penSeirPrevalencePct(
+  animals: readonly AnimalState[] | undefined,
+): number {
+  if (animals === undefined || animals.length === 0) return 0;
+  const active = animals.filter(
+    (animal) => animal.status === 'active' || animal.status === undefined,
+  );
+  if (active.length === 0) return 0;
+  const cases = active.filter(
+    (animal) =>
+      animal.healthStatus === 'exposed' || animal.healthStatus === 'infected',
+  ).length;
+  return Math.round(Math.min(100, (cases / active.length) * 100) * 1000) / 1000;
+}
+
+/** Hard ceiling on the per-head SCC rolled up to the collected-lot gate. */
+const PER_HEAD_SCC_CAP = 2_000;
+
+/**
+ * Herd dairy authority from the per-cow table. The worst lactating cow's SCC
+ * governs the collected lot (one high-SCC cow must downgrade it), and the
+ * clinical-SCC cow count becomes the herd mastitis count; `dairyPerCow` supplies
+ * the per-cow withdrawal/SCC truth and `deriveMilkComponents` derives fat and
+ * protein once from that same SCC. A clean table (SCC at/below the elevated
+ * band, no clinical cases) returns undefined so legacy clean herds stay
+ * unchanged. All values are clamped; there are no new RNG draws.
+ */
+function perHeadDairyAuthority(
+  animals: readonly AnimalState[],
+  opts: { readonly currentTick?: number; readonly daysInMilk: number },
+):
+  | {
+      readonly scc: number;
+      readonly mastitis: number;
+      readonly milkFatPct: number;
+      readonly milkProteinPct: number;
+    }
+  | undefined {
+  const cows = animals.filter(
+    (animal) =>
+      (animal.status === 'active' || animal.status === undefined) &&
+      (animal.scc !== undefined || animal.lactationDay !== undefined),
+  );
+  if (cows.length === 0) return undefined;
+  const perCow = dairyPerCow(cows, {
+    ...(opts.currentTick === undefined
+      ? {}
+      : { currentTick: opts.currentTick }),
+  });
+  if (perCow.cows.length === 0) return undefined;
+  const worstScc = perCow.cows.reduce(
+    (worst, cow) => Math.max(worst, cow.scc),
+    0,
+  );
+  const scc = Math.max(
+    0,
+    Math.min(PER_HEAD_SCC_CAP, Math.round(worstScc)),
+  );
+  const mastitis = Math.min(
+    perCow.cows.length,
+    perCow.cows.filter(
+      (cow) => cow.scc >= MILK_SCC_THRESHOLDS.mastitis,
+    ).length,
+  );
+  if (scc <= MILK_SCC_THRESHOLDS.elevated && mastitis === 0) return undefined;
+  const components = deriveMilkComponents({
+    daysInMilk: Math.max(0, Math.floor(opts.daysInMilk)),
+    scc,
+    mastitisCases: mastitis,
+  });
+  return {
+    scc,
+    mastitis,
+    milkFatPct: components.fatPct,
+    milkProteinPct: components.proteinPct,
+  };
 }
 
 /**
@@ -98,11 +187,13 @@ function appendDeltaGenetics(
 
 // @lat: [[livestock#Livestock and apiary#Detail levels]]
 /**
- * Advances cohorts + individuals for one herd tick. `detail:"herd"` returns
- * the herd untouched (legacy-identical hashes). `"cohort"` ensures pen
- * aggregates; `"individual"` additionally materializes/advances the per-head
- * table (sentinel-sampled above the cap). Herd-level head/health/product
- * math is never rewritten here — this only attaches consistent detail state.
+ * Advances cohorts + individuals for one herd tick. A legacy `detail:"herd"`
+ * state with no detail seam is a defensive no-op; a state that already carries
+ * a table is advanced regardless of tier. `"cohort"` ensures pen aggregates;
+ * `"individual"` additionally materializes/advances the per-head table
+ * (sentinel-sampled above the cap). Head/health/product math is never
+ * rewritten here — this attaches detail state and resolves the per-head
+ * prevalence and dairy authority back onto the herd.
  */
 export function advanceHerdDetail(
   herd: HerdState,
@@ -112,7 +203,10 @@ export function advanceHerdDetail(
   readonly herd: HerdState;
   readonly genetics: GeneticsState | undefined;
 } {
-  if (input.detail === 'herd') return { herd, genetics };
+  const hasDetailSeam =
+    (herd.cohorts !== undefined && herd.cohorts.length > 0) ||
+    (herd.individuals !== undefined && herd.individuals.length > 0);
+  if (input.detail === 'herd' && !hasDetailSeam) return { herd, genetics };
   const priorCohorts =
     herd.cohorts !== undefined && herd.cohorts.length > 0
       ? herd.cohorts
@@ -194,6 +288,17 @@ export function advanceHerdDetail(
 
   let nextGenetics = genetics;
   let movements: HerdState['movements'] = herd.movements;
+  /** Post-SEIR pen prevalence; one authority for the herd prevalence path. */
+  let seirPrevalencePct = 0;
+  /** Post-cow dairy authority; one authority for the collected-lot gate. */
+  let dairyAuthority:
+    | {
+        readonly scc: number;
+        readonly mastitis: number;
+        readonly milkFatPct: number;
+        readonly milkProteinPct: number;
+      }
+    | undefined;
   if (sentinel) {
     nextGenetics = appendDeltaGenetics(
       nextGenetics,
@@ -238,6 +343,7 @@ export function advanceHerdDetail(
           penPressure,
         }),
       ];
+      seirPrevalencePct = penSeirPrevalencePct(animals);
       if (herd.speciesId === 'dairy_cow') {
         animals = [
           ...advanceDairyCows(animals, {
@@ -248,6 +354,12 @@ export function advanceHerdDetail(
             milkingsPerDay: input.milkingsPerDay ?? 2,
           }),
         ];
+        dairyAuthority = perHeadDairyAuthority(animals, {
+          daysInMilk: herd.lactationDay ?? 0,
+          ...(input.currentTick === undefined
+            ? {}
+            : { currentTick: input.currentTick }),
+        });
       }
     }
     animals = [
@@ -447,6 +559,25 @@ export function advanceHerdDetail(
       cohorts,
       individuals: animals,
       ...(movements === undefined ? {} : { movements }),
+      // Single authority: when a per-head table exists its pen SEIR result is
+      // the within-herd prevalence. The aggregate incidence computed earlier
+      // in the tick is deliberately not layered on top (no double-apply).
+      ...(seirPrevalencePct > 0
+        ? {
+            perHeadPrevalencePct: seirPrevalencePct,
+            ...(herd.disease === undefined
+              ? {}
+              : {
+                  disease: {
+                    ...herd.disease,
+                    withinHerdPrevalencePct: seirPrevalencePct,
+                  },
+                }),
+          }
+        : {}),
+      // The worst per-cow SCC governs the collected lot; a clean table leaves
+      // the aggregate SCC/components exactly as the tick settled them.
+      ...(dairyAuthority === undefined ? {} : dairyAuthority),
     },
     genetics: nextGenetics,
   };

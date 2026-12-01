@@ -12,7 +12,6 @@ import { createFieldZones } from './field-zones.ts';
 import { isRunOverByOwnerDeath, ownerLifecycleOf } from './owner-lifecycle.ts';
 import {
   applyRunConfigToState,
-  isCanonicalStandardConfig,
   publishWeatherSeed,
   type RunConfigSelection,
   resolveRunConfig,
@@ -95,72 +94,42 @@ export interface RunSnapshot {
 /** Creates a run from the canonical starting farm and the shipped catalogs. */
 export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
   const catalog = options.catalog ?? (await loadCatalogBundle());
-  // Selecting the canonical standard defaults explicitly (including --cellM 10)
-  // must not stamp config provenance onto hashed state: it stays bit-identical
-  // to a default run. Only non-default selections reach applyRunConfigToState.
-  const explicitSpatial =
-    options.spatial !== undefined &&
-    ((options.spatial.cellM !== undefined && options.spatial.cellM !== 10) ||
-      options.spatial.zonesEnabled === true ||
-      options.spatial.gridEnabled === true);
-  const explicitConfig =
-    options.runConfig !== undefined ||
-    options.difficulty !== undefined ||
-    options.observability !== undefined ||
-    options.perturbationProfile !== undefined ||
-    (options.rulesetId !== undefined && options.rulesetId !== 'standard') ||
-    explicitSpatial ||
-    (options.livestockDetail !== undefined &&
-      options.livestockDetail !== 'herd') ||
-    (options.profileIds !== undefined && options.profileIds.length > 0) ||
-    options.disasterCampaign !== undefined;
   // Resolve the run config first: the starting state must be built with the
-  // resolved ruleset/spatial parameters, otherwise a realism_v1 run carries
-  // realism labels on standard spatial truth (no zones/gridRef, grid tick
-  // disabled). applyRunConfigToState only adjusts capital and provenance.
-  const config = explicitConfig
-    ? mergeRunConfig(
-        resolveRunConfig(catalog, {
-          ...(options.rulesetId === undefined
-            ? {}
-            : { rulesetId: options.rulesetId }),
-          ...(options.spatial === undefined
-            ? {}
-            : { spatial: options.spatial }),
-          ...(options.livestockDetail === undefined
-            ? {}
-            : { livestockDetail: options.livestockDetail }),
-          ...(options.difficulty === undefined
-            ? {}
-            : { difficulty: options.difficulty }),
-          ...(options.observability === undefined
-            ? {}
-            : { observability: options.observability }),
-          ...(options.perturbationProfile === undefined
-            ? {}
-            : { perturbationProfile: options.perturbationProfile }),
-          ...(options.profileIds === undefined
-            ? {}
-            : { profileIds: options.profileIds }),
-          ...(options.disasterCampaign === undefined
-            ? {}
-            : { disasterCampaign: options.disasterCampaign }),
-        }),
-        options.runConfig,
-      )
-    : undefined;
+  // resolved spatial parameters so realism spatial truth matches the config.
+  // applyRunConfigToState only adjusts capital, land and provenance.
+  const config = mergeRunConfig(
+    resolveRunConfig(catalog, {
+      ...(options.spatial === undefined
+        ? {}
+        : { spatial: options.spatial }),
+      ...(options.livestockDetail === undefined
+        ? {}
+        : { livestockDetail: options.livestockDetail }),
+      ...(options.difficulty === undefined
+        ? {}
+        : { difficulty: options.difficulty }),
+      ...(options.observability === undefined
+        ? {}
+        : { observability: options.observability }),
+      ...(options.perturbationProfile === undefined
+        ? {}
+        : { perturbationProfile: options.perturbationProfile }),
+      ...(options.profileIds === undefined
+        ? {}
+        : { profileIds: options.profileIds }),
+      ...(options.disasterCampaign === undefined
+        ? {}
+        : { disasterCampaign: options.disasterCampaign }),
+    }),
+    options.runConfig,
+  );
   let state = buildStartingState(catalog, {
     ...(config?.rulesetId === undefined ? {} : { rulesetId: config.rulesetId }),
     ...(config?.spatial?.cellM === undefined
       ? {}
       : { cellM: config.spatial.cellM }),
   });
-  if (
-    config !== undefined &&
-    (!isCanonicalStandardConfig(config) || options.difficulty !== undefined)
-  ) {
-    state = applyRunConfigToState(state, config, catalog);
-  }
+  state = applyRunConfigToState(state, config, catalog);
   if (catalog.competitors !== undefined) {
     state = {
       ...state,
@@ -272,15 +241,11 @@ export function endPhase(
   options: RunTickOptions = {},
 ): FarmRun {
   assertNoCatalogReferences(run.state, run.catalog);
-  const cacheKey = `${run.catalog.hash}:${run.catalog.competitors === undefined ? 0 : 1}:${run.state.runConfig?.rulesetId ?? 'standard'}`;
+  const cacheKey = `${run.catalog.hash}:${run.catalog.competitors === undefined ? 0 : 1}`;
   const cached =
     systems === undefined ? SYSTEM_SET_CACHE.get(cacheKey) : undefined;
   const defaultOptions: StandardSystemOptions = {
-    ...catalogSystemOptions(
-      run.catalog,
-      run.state.runConfig?.rulesetId ?? 'standard',
-      run.state.runConfig,
-    ),
+    ...catalogSystemOptions(run.catalog, 'realism_v1', run.state.runConfig),
     animals: run.catalog.animals,
     apiary: run.catalog.apiary,
     crops: run.catalog.crops,

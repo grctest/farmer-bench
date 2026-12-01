@@ -5,6 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
+import { mixedRulesetRejection } from '../../../src/farmbench/engine/authorized-probe.ts';
 import type {
   FarmOutcome,
   FarmScoreBreakdown,
@@ -155,6 +156,21 @@ describe('leaderboard results', () => {
     ]);
     expect(forced.entries[0]?.navBasis).toBe('forced');
     expect(validateLeaderboard(forced)).toEqual(forced);
+  });
+
+  test('single-ruleset probe boards pass the mixed-ruleset guard as a no-op', () => {
+    const entries = [
+      { rulesetId: 'realism_v1', digest: 'digest-a' },
+      { rulesetId: 'realism_v1', digest: 'digest-b' },
+    ];
+    expect(mixedRulesetRejection(entries)).toEqual({
+      rejected: false,
+      reason: 'single ruleset',
+    });
+    expect(mixedRulesetRejection([])).toEqual({
+      rejected: false,
+      reason: 'single ruleset',
+    });
   });
 
   test('exports even-N medians as the rounded mean; rejects mixed seasons, duplicates, and uneven samples', () => {

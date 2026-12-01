@@ -46,16 +46,24 @@
 import { TICKS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { recordFallbackWarning } from '../../core/fallback-warnings.ts';
 import type { SimClock } from '../clock.ts';
+import { refinedRotationQualityFactor } from '../crop-quality.ts';
 import { fieldRollupCropId, type ZoneWithCrop } from '../crop-zones.ts';
 import { isEventActive } from '../events.ts';
 import {
+  cropNitrogenFixationFraction,
   cropNutrientYieldScale,
   cropPotentialNutrientUptakeKgHa,
 } from '../nutrient-demand.ts';
-import { qDayRollup } from '../spatial-nutrients-spray-health.ts';
+import { pestQuality } from '../pests.ts';
+import {
+  qDayRollup,
+  SPRAY_DAMAGE_CAP,
+} from '../spatial-nutrients-spray-health.ts';
 import type { NoticeState } from '../state/record-state.ts';
 import type { FarmState } from '../state/types.ts';
+import { effectiveDrainageCoefficientMmPerDay } from '../tile-drainage.ts';
 import { fieldWeatherProfileForField, weatherForField } from '../weather.ts';
+import { frostStressFactor, heatStressFactor } from '../yield.ts';
 import {
   cellsOfChunk,
   chunkCellRange,
@@ -68,9 +76,11 @@ import {
 import { type GridSnapshot, restoreGrid, snapshotGrid } from './io.ts';
 import {
   accumulateQualityTick,
+  clampQuality,
   closeDayCell,
   DEFAULT_SENSITIVITIES,
   nutrientCellTick,
+  sprayDepositCell,
   waterCellTick,
 } from './kernels.ts';
 import {
@@ -285,7 +295,6 @@ function storeKey(seed: string, fieldId: string): string {
 // @lat: [[spatial-realism#Spatial realism#Grid truth]]
 /** True when the grid tick does anything for this state. */
 export function gridTickEnabled(state: FarmState): boolean {
-  if (state.runConfig?.rulesetId === 'standard') return false;
   return state.fields.some(
     (field) => field.gridRef !== undefined && field.zones !== undefined,
   );
@@ -467,6 +476,7 @@ function refreshChecksum(entry: GridFieldEntry): string {
 function activeCropForField(field: FarmState['fields'][number]): {
   readonly cropId: string;
   readonly baseTempC: number;
+  readonly upperTempC: number;
   readonly yieldPotentialPerAcre: number;
   readonly yieldUnit: string;
 } | null {
@@ -475,6 +485,7 @@ function activeCropForField(field: FarmState['fields'][number]): {
     return {
       cropId: stand.cropId,
       baseTempC: stand.baseTempC,
+      upperTempC: stand.upperTempC ?? 32,
       yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
       yieldUnit: stand.yieldUnit,
     };
@@ -486,6 +497,7 @@ function activeCropForField(field: FarmState['fields'][number]): {
     return {
       cropId: zoneStand.cropId,
       baseTempC: zoneStand.baseTempC ?? 10,
+      upperTempC: zoneStand.upperTempC ?? 32,
       yieldPotentialPerAcre: zoneStand.yieldPotentialPerAcre ?? 100,
       yieldUnit: zoneStand.yieldUnit ?? 'bu',
     };
@@ -496,6 +508,7 @@ function activeCropForField(field: FarmState['fields'][number]): {
     : {
         cropId: rollupCropId,
         baseTempC: 10,
+        upperTempC: 32,
         yieldPotentialPerAcre: 100,
         yieldUnit: 'bu',
       };
@@ -506,18 +519,24 @@ function isCroppedField(field: FarmState['fields'][number]): boolean {
   return activeCropForField(field) !== null;
 }
 
+/** OM above this point mineralises this much N per kg/ha per tick (scalar path). */
+const OM_MINERALIZATION_THRESHOLD_PCT = 3;
+const OM_MINERALIZATION_KG_HA_PER_POINT_TICK = 0.125;
+
 /**
  * M/A/E per-cell update over dirty chunks only (work coverage + weather).
- * Water follows `waterCellTick` at neutral tile/compaction modifiers with
- * the per-cell precip factor; nutrient quality follows `nutrientCellTick`
- * with a uniform per-tick demand slice (total/1460, fixation and
- * mineralization 0 in V1 — corn-path exact, legume top-up deferred to E).
- * Non-nutrient quality channels accumulate neutral 1.0 in V1 (per-cell
- * pest/spray wiring belongs to §D/§E); hail debits physical per cell at
- * the legacy `1 - 0.5*hail` magnitude, cell-scoped instead of field-mean.
+ * Water follows `waterCellTick` with the per-cell precip factor and a
+ * state-derived tile modifier; nutrient quality follows `nutrientCellTick`
+ * with a uniform per-tick demand slice plus state-derived fixation and OM
+ * mineralization (same magnitudes as the scalar path). `sprayDepositCell`
+ * turns the per-cell deposit raster into damage with the cell-keyed drift
+ * mask; physical quality debits that damage and the hail swath. Water,
+ * thermal, pest and management channels use existing state where present and
+ * stay neutral 1.0 when the source data is absent. All samples are clamped.
  */
 function updateDirtyChunks(input: {
   readonly entry: GridFieldEntry;
+  readonly field: FarmState['fields'][number];
   readonly seed: string;
   readonly clock: SimClock;
   readonly dayPrecipMm: number;
@@ -530,6 +549,7 @@ function updateDirtyChunks(input: {
   readonly fieldId: string;
   readonly cropId: string | null;
   readonly baseTempC: number;
+  readonly upperTempC: number;
   /** Full-season nutrient totals (null when the crop has no demand profile). */
   readonly totals: {
     readonly nitrogenKgHa: number;
@@ -547,6 +567,42 @@ function updateDirtyChunks(input: {
     input.hailActive ? 1 : 0,
     input.windDirectionDeg,
   );
+  const field = input.field;
+  const drainage = field.drainage;
+  // Same relief-share ratio as `drainedWaterloggingFactor`; 0 when no tile.
+  const tile01 =
+    drainage !== undefined &&
+    drainage.tileInstalled === true &&
+    drainage.tile !== null
+      ? clampQuality(
+          effectiveDrainageCoefficientMmPerDay(drainage) /
+            Math.max(1, drainage.tile.drainageCoefficientMmPerDay),
+        )
+      : 0;
+  const soilTempC = field.soil.temperatureC;
+  const zones = (field.zones ?? []) as readonly ZoneWithCrop[];
+  const pestPressure = {
+    weeds: Math.max(
+      0,
+      field.weedSeedbank ?? 0,
+      ...zones.map((zone) => zone.weedSeedbank ?? 0),
+    ),
+    insects: Math.max(0, ...zones.map((zone) => zone.pestLevel ?? 0)),
+    disease: Math.max(0, ...zones.map((zone) => zone.diseaseLevel ?? 0)),
+  };
+  const hasPestData =
+    pestPressure.weeds > 0 ||
+    pestPressure.insects > 0 ||
+    pestPressure.disease > 0;
+  const fieldPestQuality = hasPestData
+    ? clampQuality(pestQuality(pestPressure))
+    : 1;
+  const fieldManagementQuality =
+    input.cropId === null
+      ? 1
+      : clampQuality(
+          refinedRotationQualityFactor(field.fieldHistory, input.cropId),
+        );
   const totals = input.totals;
   const running = {
     water: 0,
@@ -578,16 +634,29 @@ function updateDirtyChunks(input: {
         delta,
       );
       const moisture = layers.moistureMm[cellIndex] ?? 0;
+      const etPotentialMm = input.dayEt0Mm / 4;
       const water = waterCellTick({
         waterMm: moisture,
         precipMm: cellInputs.precipMm,
-        et0Mm: input.dayEt0Mm / 4,
+        et0Mm: etPotentialMm,
         fieldCapacityMm: entry.field.fieldCapacityMm,
         wiltingPointMm: entry.field.wiltingPointMm,
-        tile01: 0,
+        tile01,
         compaction01: layers.compaction01[cellIndex] ?? 0,
       });
       layers.moistureMm[cellIndex] = water.waterMm;
+      const waterQuality =
+        etPotentialMm > 1e-9
+          ? clampQuality(water.evapotranspirationMm / etPotentialMm)
+          : 1;
+      const thermalQuality = Number.isFinite(soilTempC)
+        ? clampQuality(
+            Math.min(
+              heatStressFactor(cellInputs.tMaxC, input.upperTempC),
+              frostStressFactor(soilTempC, 0),
+            ),
+          )
+        : 1;
       let nutrientQuality = 1;
       if (
         totals !== null &&
@@ -595,16 +664,27 @@ function updateDirtyChunks(input: {
           totals.phosphorusKgHa > 0 ||
           totals.potassiumKgHa > 0)
       ) {
+        const cellNitrogen = layers.nitrogenKgHa[cellIndex] ?? 0;
+        const demandN = totals.nitrogenKgHa / GRID_TICKS_PER_YEAR;
         const tick = nutrientCellTick(
           {
-            nitrogenKgHa: layers.nitrogenKgHa[cellIndex] ?? 0,
+            nitrogenKgHa: cellNitrogen,
             phosphorusKgHa: layers.phosphorusKgHa[cellIndex] ?? 0,
             potassiumKgHa: layers.potassiumKgHa[cellIndex] ?? 0,
-            demandN: totals.nitrogenKgHa / GRID_TICKS_PER_YEAR,
+            demandN,
             demandP: totals.phosphorusKgHa / GRID_TICKS_PER_YEAR,
             demandK: totals.potassiumKgHa / GRID_TICKS_PER_YEAR,
-            fixationN: 0,
-            mineralizedN: 0,
+            fixationN:
+              demandN > 0 && input.cropId !== null
+                ? demandN *
+                  cropNitrogenFixationFraction(input.cropId, cellNitrogen)
+                : 0,
+            mineralizedN:
+              Math.max(
+                0,
+                (layers.organicMatterPct[cellIndex] ?? 0) -
+                  OM_MINERALIZATION_THRESHOLD_PCT,
+              ) * OM_MINERALIZATION_KG_HA_PER_POINT_TICK,
           },
           totals.nitrogenKgHa,
           totals.phosphorusKgHa,
@@ -629,13 +709,28 @@ function updateDirtyChunks(input: {
       weight.plain = 0;
       weight.thermal = 0;
       weight.thermalCount = 0;
+      const spray = sprayDepositCell({
+        rateVsLabel: layers.sprayDeposit[cellIndex] ?? 0,
+        nozzleCoverage: 1,
+        driftRetention: 1 - delta.driftExposure01,
+      });
+      layers.sprayDeposit[cellIndex] = spray.deposit;
+      const damage01 = clampQuality(
+        Math.min(
+          SPRAY_DAMAGE_CAP,
+          (layers.damage01[cellIndex] ?? 0) + spray.damage,
+        ),
+      );
+      layers.damage01[cellIndex] = damage01;
       accumulateQualityTick(running, weight, {
-        waterQuality: 1,
+        waterQuality,
         nutrientQuality,
-        thermalQuality: 1,
-        pestQuality: 1,
-        physicalQuality: Math.max(0, 1 - 0.5 * delta.hailSwath01),
-        managementQuality: 1,
+        thermalQuality,
+        pestQuality: fieldPestQuality,
+        physicalQuality: clampQuality(
+          (1 - 0.5 * delta.hailSwath01) * (1 - damage01),
+        ),
+        managementQuality: fieldManagementQuality,
         gddTick,
       });
       entry.field.runningDayQ.water[cellIndex] =
@@ -924,6 +1019,7 @@ export function applyGridTickToState(
             );
       updateDirtyChunks({
         entry,
+        field,
         seed,
         clock,
         dayPrecipMm: local.precipMm,
@@ -936,6 +1032,7 @@ export function applyGridTickToState(
         fieldId: field.id,
         cropId: activeCrop?.cropId ?? null,
         baseTempC: activeCrop?.baseTempC ?? 10,
+        upperTempC: activeCrop?.upperTempC ?? 32,
         totals,
       });
       // No checksum refresh here: the archive checksum refreshes at the

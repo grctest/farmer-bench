@@ -68,7 +68,7 @@ describe('no-op crop-year replay', () => {
       phase: 'morning',
       ticks: 1_460,
     });
-  });
+  }, 3_600_000);
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

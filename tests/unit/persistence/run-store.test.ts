@@ -414,10 +414,7 @@ describe('run store persistence', () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-grid-store-'));
     const store = openRunStore(join(dir, 'run.sqlite'));
     try {
-      const run = await createRun({
-        seed: 'grid-store',
-        rulesetId: 'realism_v1',
-      });
+      const run = await createRun({ seed: 'grid-store' });
       store.createRun(
         {
           runId: 'grid-store-run',

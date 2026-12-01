@@ -91,7 +91,7 @@ export function difficultyTierConfig(
 export function difficultyRunConfig(tier: DifficultyTier): RunConfigState {
   const config = difficultyTierConfig(tier);
   return {
-    rulesetId: 'standard',
+    rulesetId: 'realism_v1',
     difficulty: tier,
     observability: config.observability,
     profileIds: [`difficulty:${tier}`, `observability:${config.observability}`],

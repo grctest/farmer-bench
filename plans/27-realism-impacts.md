@@ -1,14 +1,16 @@
-# 27 — Realism Impacts (implemented advanced systems)
+# 27 — Realism Impacts (single baseline systems)
 
-**Scope:** describes the implemented `realism_v1` systems and their impact on the mechanics in 02/04/05/24, without deleting unimplemented scope. `standard` behavior is unchanged and bit-identical; `realism_v1` is opt-in via `ruleset_id`. Status scale: `integrated` (wired + tested), `partial` (engine present, wiring/calibration open), `absent`, `deferred`.
+**Scope:** describes the implemented advanced systems and their impact on the mechanics in 02/04/05/24, without deleting unimplemented scope. These mechanics are now the single supported baseline — there is no secondary tier and no ruleset selection flag; see [docs/rulesets.md](../docs/rulesets.md). Status scale: `integrated` (wired + tested), `partial` (engine present, wiring/calibration open), `absent`, `deferred`.
+
+Historical framing below that contrasts `realism_v1` with `standard`, describes opt-in gating via `ruleset_id`, or calls for a promotion vote is superseded by the single-baseline statement above and by `docs/rulesets.md`; the mechanics themselves remain as inventoried.
 
 Engine source of truth: `src/farmbench/engine/state/realism-contracts.ts`, `advanced-systems-state.ts`, `field-zones.ts`, `crop-zones.ts`, `scheduler/zone-commit.ts`, `spatial/*`, `spatial-nutrients-spray-health.ts`, `livestock-cohorts.ts`, `run-config.ts`.
 
-## 1. Ruleset model (integrated)
+## 1. Single baseline model (integrated; former ruleset split superseded)
 
-- `RulesetId = 'standard' | 'realism_v1'` (`advanced-systems-state.ts:12`). `standard` forces `spatial {cellM:10, zonesEnabled:false, gridEnabled:false}`, `livestock {detail:'herd'}` — legacy whole-field/herd hashes unchanged.
-- `realism_v1` defaults to `spatial {cellM:1, zonesEnabled:true, gridEnabled:true}`, `livestock {detail:'cohort'}` (`run-config.ts`). Callers may override `cellM 1|5|10` and `detail herd|cohort|individual`. CLI: `--ruleset <standard|realism_v1>`.
-- Impact: all systems below are gated. Agents must branch on ruleset; leaderboard default remains `standard` until explicit promotion vote.
+- One supported mode: `spatial {cellM:1, zonesEnabled:true, gridEnabled:true}`, `livestock {detail:'individual'}` (`run-config.ts`). Whole-field/herd roll-ups remain only as acre-weighted observer views, not a separate ruleset.
+- Impact: all systems below apply to every run. Agents never branch on ruleset and no leaderboard qualifies scores by a ruleset id.
+- Superseded: the former `RulesetId = 'standard' | 'realism_v1'` split, the `--ruleset` / `--cellM` / `--livestock-detail` flags, the opt-in gating of these systems, and the promotion-vote requirement. See `docs/rulesets.md` for the current contract.
 
 ## 2. Field zones as agronomic unit (integrated types + builders; partial wiring)
 
@@ -67,4 +69,4 @@ Engine source of truth: `src/farmbench/engine/state/realism-contracts.ts`, `adva
 
 ## 11. Remaining work / exit
 
-- Wire zone plant/harvest/spray registry tools; wire grid kernels + weather deltas into tick; persistent worker pool; machine-capacity zone granularity; external calibration review (M13-10). Promotion of `realism_v1` to leaderboard default requires explicit vote + `docs/rulesets.md` + 23 update, not this doc.
+- Wire zone plant/harvest/spray registry tools; wire grid kernels + weather deltas into tick; persistent worker pool; machine-capacity zone granularity; external calibration review (M13-10). The former promotion-vote/23-update exit criterion is superseded: these mechanics are the single baseline described in `docs/rulesets.md`.

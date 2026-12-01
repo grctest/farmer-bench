@@ -7,8 +7,8 @@
  *   bun scripts/bench/parallel-bench.ts [--ticks 20] [--seed 1]
  *     [--json realism/bench/bench.json] [--budget] [--workers 0,1,2,4,8]
  *
- * - `--budget` (CI gate): exit 1 when standard p95 > baseline x1.1 or
- *   realism p95 > 500ms, or when worker counts disagree.
+ * - `--budget` (CI gate): exit 1 when realism p95 > 500ms or when worker
+ *   counts disagree.
  * - Always verifies 0/1/2/4/8 workers produce identical values.
  */
 import { uniform } from '../../src/farmbench/core/rng.ts';
@@ -314,26 +314,12 @@ for (const cellM of [1, 5, 10] as const) {
 }
 
 // --- budgets ---
-let baselineP95: number | null = null;
-try {
-  const base = JSON.parse(
-    await Bun.file('realism/baseline/2026-11-11/baseline.perf.json').text(),
-  ) as {
-    standard: { seed1: { p95Ms: number } };
-  };
-  baselineP95 = base.standard.seed1.p95Ms;
-} catch {
-  baselineP95 = null;
-}
 const realismP95 = perWorker['0']?.ms.p95 ?? 0;
-const standardBudget = baselineP95 === null ? null : baselineP95 * 1.1;
 const budgetsMet = {
   determinismIdentical: identical,
   realismP95Ms: Number(realismP95.toFixed(3)),
   realismBudgetMs: 500,
   realismMet: realismP95 <= 500,
-  baselineP95Ms: baselineP95,
-  standardBudgetP95Ms: standardBudget,
 };
 
 const result = {
@@ -343,10 +329,6 @@ const result = {
   ticks,
   workerCounts,
   budgets: {
-    standardP95Ms:
-      baselineP95 === null
-        ? 'unknown-baseline'
-        : `<= ${standardBudget?.toFixed(3)} (baseline ${baselineP95} x1.1)`,
     realismFullP95Ms: '<= 500 (realism/08)',
   },
   determinism: {

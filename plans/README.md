@@ -63,7 +63,7 @@ Start with **00** (vision) → **01** (loop/ticks/work orders) → **03** (agent
 
 - **Implementation status and acceptance:** [18-programming-todo-plan.md](18-programming-todo-plan.md) holds the current task evidence and remaining acceptance. Do not infer milestone completion from module presence.
 - **Coverage evidence:** the generated [19-realities-matrix.md](19-realities-matrix.md) is the live count of code/test evidence; regenerate it with `bun run realities:matrix` and verify with `bun run realities:check`. Do not hardcode its counts in prose.
-- **Authoritative behavior:** [24-canonical-spec.md](24-canonical-spec.md) wins for `standard`; [27-realism-impacts.md](27-realism-impacts.md) governs the opt-in `realism_v1` ruleset. ADR 0002 records the ruleset split.
+- **Authoritative behavior:** [24-canonical-spec.md](24-canonical-spec.md) and [27-realism-impacts.md](27-realism-impacts.md) specify the single baseline ruleset (the former `realism_v1` physics); [docs/rulesets.md](../docs/rulesets.md) is the concise ruleset reference. There is no secondary tier or ruleset selection flag.
 - **Design-only material:** [16-hard-mode-and-advanced-concepts.md](16-hard-mode-and-advanced-concepts.md) is a candidate backlog, not implemented scope. `new_info.md` is unverified source data, and [15-fs25-reference-data.md](15-fs25-reference-data.md) is reference material, not an implementation checklist.
 
 Next steps: continue the ordered, evidence-based milestones in [18-programming-todo-plan.md](18-programming-todo-plan.md). Hold real-model pilot usage until explicitly resumed; the M10 pilot is not currently authorized.

@@ -56,7 +56,7 @@ describe('canonical state invariants', () => {
       runProvenanceFromState({
         ...run.state,
         runConfig: {
-          rulesetId: 'standard',
+          rulesetId: 'realism_v1',
           difficulty: 'standard',
           observability: 'noisy',
           perturbationProfile: 'renamed',
@@ -66,19 +66,10 @@ describe('canonical state invariants', () => {
     );
     expect(stateHash(stamped)).toBe(before);
     expect(runProvenanceFromState(stamped)).toMatchObject({
+      rulesetId: 'realism_v1',
       observabilityLevel: 'noisy',
       perturbationProfile: 'renamed',
     });
-  });
-
-  test('canonical standard with cellM 10 matches the default opening', async () => {
-    const plain = await createRun({ seed: 'p0-standard-parity' });
-    const explicit = await createRun({
-      seed: 'p0-standard-parity',
-      rulesetId: 'standard',
-      spatial: { cellM: 10 },
-    });
-    expect(stateHash(explicit.state)).toBe(stateHash(plain.state));
   });
 
   test('catalog objects embedded in state are rejected at the facade boundary', async () => {

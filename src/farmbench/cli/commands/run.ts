@@ -56,24 +56,6 @@ const RUN_SPECS = [
     ['direct', 'dispatcher'],
     '--execution-path must be either "direct" or "dispatcher".',
   ),
-  enumFlag(
-    '--ruleset',
-    'ruleset',
-    ['standard', 'realism_v1'],
-    '--ruleset must be either "standard" or "realism_v1".',
-  ),
-  enumFlag(
-    '--cellM',
-    'cellM',
-    ['1', '5', '10'],
-    '--cellM must be one of 1, 5, 10.',
-  ),
-  enumFlag(
-    '--livestock-detail',
-    'livestockDetail',
-    ['herd', 'cohort', 'individual'],
-    '--livestock-detail must be one of herd, cohort, individual.',
-  ),
 ];
 
 /** Deterministic run id for a scored CLI driver invocation. */
@@ -99,12 +81,6 @@ async function persistScoredRun(
     readonly finalState?: FarmState;
   },
   environment: FarmBenchEnvironment,
-  runConfig: {
-    readonly rulesetId?: import('../../engine/state/types.ts').RulesetId;
-    readonly spatial?: Partial<
-      import('../../engine/state/types.ts').SpatialConfig
-    >;
-  },
 ): Promise<void> {
   const settings = loadSettings(environment);
   const { createRun } = await import('../../engine/facade.ts');
@@ -115,13 +91,7 @@ async function persistScoredRun(
   const { writeRunArchiveManifest } = await import(
     '../../persistence/archive.ts'
   );
-  const opening = await createRun({
-    seed,
-    ...(runConfig.rulesetId === undefined
-      ? {}
-      : { rulesetId: runConfig.rulesetId }),
-    ...(runConfig.spatial === undefined ? {} : { spatial: runConfig.spatial }),
-  });
+  const opening = await createRun({ seed });
   const runId = scoredRunId(driver, seed);
   const opened = await createManagedRun(
     { dataDir: settings.dataDir },
@@ -201,9 +171,6 @@ export async function runRunCommand(
   const perturbation = parsed['perturbation'] as
     | import('../../runner/perturbation.ts').PerturbationProfileId
     | undefined;
-  const ruleset = parsed['ruleset'] as string | undefined;
-  const cellM = parsed['cellM'] as string | undefined;
-  const livestockDetail = parsed['livestockDetail'] as string | undefined;
   try {
     if (driver === 'ai' && provider !== undefined && model !== undefined) {
       const seed =
@@ -222,11 +189,6 @@ export async function runRunCommand(
           ? []
           : ['--observability', observability]),
         ...(perturbation === undefined ? [] : ['--perturbation', perturbation]),
-        ...(ruleset === undefined ? [] : ['--ruleset', ruleset]),
-        ...(cellM === undefined ? [] : ['--cellM', cellM]),
-        ...(livestockDetail === undefined
-          ? []
-          : ['--livestock-detail', livestockDetail]),
       ];
       return await (await import('../../season/cli.ts')).runSeasonCli(
         seasonArgs,
@@ -262,16 +224,6 @@ export async function runRunCommand(
     const provenance = hasExplicitRunProvenance(labels)
       ? mergeRunProvenance(undefined, labels)
       : undefined;
-    const { parseRulesetId, parseSpatialCellM, parseLivestockDetail } =
-      await import('../../engine/run-config.ts');
-    const rulesetId =
-      ruleset === undefined ? undefined : parseRulesetId(ruleset);
-    const spatial =
-      cellM === undefined ? undefined : { cellM: parseSpatialCellM(cellM) };
-    const livestockDetailId =
-      livestockDetail === undefined
-        ? undefined
-        : parseLivestockDetail(livestockDetail);
     const { applyRunProvenanceToState } = await import(
       '../../runner/run-provenance.ts'
     );
@@ -287,11 +239,6 @@ export async function runRunCommand(
               ...(resolvedObservability === undefined
                 ? {}
                 : { observability: resolvedObservability }),
-              ...(rulesetId === undefined ? {} : { rulesetId }),
-              ...(spatial === undefined ? {} : { spatial }),
-              ...(livestockDetailId === undefined
-                ? {}
-                : { livestockDetail: livestockDetailId }),
               ...(provenance === undefined
                 ? {}
                 : {
@@ -310,11 +257,6 @@ export async function runRunCommand(
               ? {}
               : { perturbation: resolvedPerturbation }),
             executionPath,
-            ...(rulesetId === undefined ? {} : { rulesetId }),
-            ...(spatial === undefined ? {} : { spatial }),
-            ...(livestockDetailId === undefined
-              ? {}
-              : { livestockDetail: livestockDetailId }),
           });
     logger.log('info', 'run completed', { tool: driver });
     if (driver === 'scripted_farm_year') {
@@ -330,10 +272,6 @@ export async function runRunCommand(
               : {}),
           },
           environment,
-          {
-            ...(rulesetId === undefined ? {} : { rulesetId }),
-            ...(spatial === undefined ? {} : { spatial }),
-          },
         );
       } catch (error) {
         const reason = error instanceof Error ? error.message : 'unknown error';

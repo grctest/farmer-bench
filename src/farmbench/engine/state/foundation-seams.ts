@@ -611,5 +611,13 @@ export interface FloorEggSeamState {
 }
 
 declare module './herd-state.ts' {
-  interface HerdState extends FloorEggSeamState {}
+  interface HerdState extends FloorEggSeamState {
+    /**
+     * Per-head-authoritative within-herd prevalence (0..100), resolved from
+     * the pen SEIR table by `advanceHerdDetail`. Absent for clean herds and for
+     * legacy states with no detail seam; when present it is the one prevalence
+     * the herd health path uses instead of the aggregate incidence roll.
+     */
+    readonly perHeadPrevalencePct?: number;
+  }
 }

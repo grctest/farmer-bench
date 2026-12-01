@@ -62,7 +62,7 @@ export async function writeRunManifest(
     stateHash: canonicalHash(state),
     catalogHash,
     createdAt: new Date().toISOString(),
-    rulesetId: provenance.rulesetId,
+    rulesetId: 'realism_v1',
     difficulty: provenance.difficulty,
     observabilityLevel: provenance.observabilityLevel,
     perturbationProfile: provenance.perturbationProfile,
@@ -99,7 +99,7 @@ export async function verifyRunManifest(
     const provenance = runProvenanceFromState(state);
     const provenanceMatches =
       (manifest.rulesetId === undefined ||
-        manifest.rulesetId === provenance.rulesetId) &&
+        manifest.rulesetId === 'realism_v1') &&
       (manifest.difficulty === undefined ||
         manifest.difficulty === provenance.difficulty) &&
       (manifest.observabilityLevel === undefined ||

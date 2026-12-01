@@ -338,8 +338,8 @@ export function mergeFieldZoneHistoriesToField(
 /**
  * Folds zoned `priorCropHistory` records into the legacy field store so the
  * rotation helpers (which read `fieldHistory`) see a zoned cover termination.
- * Purpose: in `realism_v1` a terminated zone previously wrote only its own
- * history, leaving the +2% quality / -0.05 weed carryover unreachable.
+ * Purpose: a terminated zone wrote only its own history, leaving the +2%
+ * quality / -0.05 weed carryover unreachable without this fold.
  * Owner: engine/field-history. Sync: dedupe on (cropId, yearIndex), bound to
  * four seasons like `withFieldHistory`, and ignore zones without records.
  */

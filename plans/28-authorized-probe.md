@@ -35,12 +35,12 @@ for probe helpers; it takes no providers, draws no RNG, performs no IO, and
 clamps log lengths to the documented ceilings. No money, inventory, or health
 value is derived from the digest; it is identity evidence only.
 
-## 3. Mixed-ruleset leaderboard rule
+## 3. Mixed-ruleset leaderboard rule (no-op guard)
 
-A leaderboard is valid only under a single ruleset id. If entries carry more
-than one distinct ruleset id, the board is rejected with the offending ids
-named. Single-ruleset boards pass. This keeps standard and realism runs from
-sharing a ranking without blocking either ruleset on its own board.
+With one supported ruleset there is only one ruleset id, so this rule is a
+no-op guard: a board can no longer carry entries from more than one ruleset,
+and the check always passes. It no longer rejects boards or qualifies scores;
+replay equality reduces to the same seed reproducing the same digest.
 
 ## 4. Wiring recommendation (not done here)
 

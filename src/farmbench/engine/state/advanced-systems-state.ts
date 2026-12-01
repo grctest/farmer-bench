@@ -11,20 +11,20 @@ export type PerturbationProfileId =
   | 'reordered'
   | 'units';
 
-/** Realism ruleset selector. `standard` is legacy whole-field/herd behavior bit-identical. */
-export type RulesetId = 'standard' | 'realism_v1';
+/** Single realism ruleset selector; no legacy standard mode remains. */
+export type RulesetId = 'realism_v1';
 
 /** Square grid cell size in metres for the realism spatial truth. */
 export type SpatialCellM = 1 | 5 | 10;
 
-/** Spatial fidelity switches. Disabled in `standard` (legacy-identical). */
+/** Spatial fidelity switches; zones and grid are always on in the single realism mode. */
 export interface SpatialConfig {
   readonly cellM: SpatialCellM;
   readonly zonesEnabled: boolean;
   readonly gridEnabled: boolean;
 }
 
-/** Livestock tracking fidelity. `herd` is legacy aggregate behavior. */
+/** Livestock tracking fidelity; `individual` is the default in the single realism mode. */
 export type LivestockDetail = 'herd' | 'cohort' | 'individual';
 
 /** Livestock fidelity switches. */

@@ -3,6 +3,7 @@ import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { uniform } from '../core/rng.ts';
 import { initialClock } from './clock.ts';
 import { createNeighbourState } from './community.ts';
+import { buildStripField, legacyToolGuard } from './crop-zones.ts';
 import { assertFieldZones } from './field-zones.ts';
 import { FLOWER_SALE_UNIT } from './flower-contract.ts';
 import {
@@ -264,10 +265,10 @@ export function buildSingleZoneForField(input: {
 }
 
 /**
- * Clone-half split for `realism_v1`: two zones in the single F-001 field
- * covering the same acres (first half floored, remainder on Z-02).
- * The `standard` 2-field path stays in lifecycle-drivers; this is the
- * realism replacement (same acres, headland remainder preserved).
+ * Clone-half split helper for F-001: two zones covering the same acres (first
+ * half floored, remainder on Z-02), preserving the headland remainder. The
+ * opening now attaches explicit zones unconditionally, so this is a split
+ * variant rather than a ruleset-selected replacement.
  */
 export function buildCloneHalfZonesForField(input: {
   readonly fieldId: string;
@@ -315,20 +316,118 @@ export function buildCloneHalfZonesForField(input: {
   return zones;
 }
 
+const OPENING_ZONE_COUNT = 2;
+const OPENING_SEED = 'farmbench';
+
+/**
+ * Deterministic two-strip opening layout: equal integer-thousandth acres,
+ * full-width strips and contrasting yield potential. Crop ids stay absent so
+ * whole-field tools remain usable on the opening field; the mixed-field guard
+ * is asserted here as a live invariant rather than left uncalled.
+ */
+export function buildOpeningStripZonesForField(input: {
+  readonly fieldId: string;
+  readonly acres: number;
+  readonly widthM: number;
+  readonly soilClass?: string;
+  readonly seed?: string;
+}): ZoneState[] {
+  if (
+    !Number.isFinite(input.acres) ||
+    input.acres <= 0 ||
+    !Number.isFinite(input.widthM) ||
+    input.widthM <= 0
+  ) {
+    throw new RangeError('opening field acres and width must be positive');
+  }
+  const totalThousandths = Math.round(input.acres * 1000);
+  const shareThousandths = Math.floor(totalThousandths / OPENING_ZONE_COUNT);
+  const stripAcres = (index: number): number =>
+    (index === OPENING_ZONE_COUNT - 1
+      ? totalThousandths - shareThousandths * (OPENING_ZONE_COUNT - 1)
+      : shareThousandths) / 1000;
+  const stripWidthM = Math.max(
+    1,
+    Math.floor(input.widthM / OPENING_ZONE_COUNT),
+  );
+  const built = buildStripField({
+    fieldId: input.fieldId,
+    fieldAcres: input.acres,
+    strips: Array.from({ length: OPENING_ZONE_COUNT }, (_, index) => ({
+      acres: stripAcres(index),
+      widthM: stripWidthM,
+    })),
+  });
+  const draw = uniform(
+    input.seed ?? OPENING_SEED,
+    'scenario',
+    0,
+    `opening-zone-potential:${input.fieldId}`,
+    0,
+  );
+  const spread = 8 + Math.round(draw * 12);
+  const zones: ZoneState[] = built.zones.map((zone, index) => ({
+    ...zone,
+    ...(input.soilClass === undefined ? {} : { soilClass: input.soilClass }),
+    yieldPotentialPct: index === 0 ? 100 + spread : 100 - spread,
+  }));
+  assertFieldZones(input.fieldId, input.acres, zones);
+  if (legacyToolGuard(zones) !== null) {
+    throw new TypeError(
+      `opening field ${input.fieldId} must stay whole-field tool compatible`,
+    );
+  }
+  return zones;
+}
+
+/**
+ * Per-zone opening soils: seed-addressed opposite nutrient offsets keep the
+ * two strips agronomically distinct without touching the field mean.
+ */
+function openingZoneSoilsForField(input: {
+  readonly soil: SoilState;
+  readonly fieldId: string;
+  readonly zones: readonly ZoneState[];
+  readonly seed?: string;
+}): Record<string, SoilState> {
+  const zoneSoils: Record<string, SoilState> = {};
+  input.zones.forEach((zone, index) => {
+    const draw = uniform(
+      input.seed ?? OPENING_SEED,
+      'scenario',
+      0,
+      `opening-zone-soil:${input.fieldId}:${zone.id}`,
+      0,
+    );
+    const offsetPoints = 100 + Math.round(draw * 100);
+    const basisPoints =
+      1000 + (index % 2 === 0 ? offsetPoints : -offsetPoints);
+    const scaled = (value: number): number =>
+      Math.round((Math.round(value * 1000) * basisPoints) / 10_000) / 1000;
+    zoneSoils[zone.id] = {
+      ...input.soil,
+      phosphorusKgHa: scaled(input.soil.phosphorusKgHa),
+      potassiumKgHa: scaled(input.soil.potassiumKgHa),
+    };
+  });
+  return zoneSoils;
+}
+
 /**
  * Attaches realism zone truth to a field: explicit zones + gridRef +
- * per-zone soil truth (each zone clones the field mean until §B/§C diverge
- * them). Zone-less input maps to the implicit 1-zone convention.
+ * per-zone soil truth (cloned field mean unless the caller supplies distinct
+ * zone soils). Zone-less input maps to the implicit 1-zone convention.
  */
 export function attachRealismZonesToField(
   field: FieldState,
   zones: readonly ZoneState[],
   cellM?: SpatialCellM,
+  explicitZoneSoils?: Readonly<Record<string, SoilState>>,
 ): FieldState {
   assertFieldZones(field.id, field.acres, [...zones]);
   const zoneSoils: Record<string, FieldState['soil']> = {};
   for (const zone of zones) {
-    zoneSoils[zone.id] = { ...field.soil };
+    zoneSoils[zone.id] = explicitZoneSoils?.[zone.id] ?? { ...field.soil };
   }
   return {
     ...field,
@@ -385,18 +484,27 @@ function boundedOpeningSetbackFields(input?: {
   };
 }
 
-/** Options for realism zone attach on the canonical opening. */
+/**
+ * Options for the canonical opening. Realism zones are unconditional, so only
+ * setback distances remain configurable here.
+ */
 export interface StartingStateOptions {
-  /** When `realism_v1`, F-001 carries explicit zones + gridRef + zoneSoils. */
-  readonly rulesetId?: RulesetId;
-  /** Grid cell size for the stored gridRef (raster alloc deferred to §B). */
-  readonly cellM?: SpatialCellM;
   readonly setbackDistances?: {
     readonly distanceToWaterM?: number;
     readonly distanceToWellM?: number;
     readonly distanceToHouseM?: number;
   };
 }
+
+/**
+ * Legacy selector keys stay accepted so existing callers keep compiling, but
+ * they no longer select anything: every opening carries realism zones and the
+ * stored gridRef uses the default 1 m cell size.
+ */
+type StartingStateOptionsWithLegacySelectors = StartingStateOptions & {
+  readonly rulesetId?: RulesetId;
+  readonly cellM?: SpatialCellM;
+};
 
 /**
  * Builds the grid reference stored on a realism field. Ref only — no raster
@@ -436,7 +544,7 @@ export function buildGridRefForField(input: {
 /** Builds the exact canonical starting farm frozen in */
 export function buildStartingState(
   catalog: LoadedCatalogBundle,
-  options: StartingStateOptions = {},
+  options: StartingStateOptionsWithLegacySelectors = {},
 ): FarmState {
   const leases = catalog.parcels.parcels.filter(
     (parcel) => parcel.starting_lease,
@@ -611,22 +719,28 @@ export function buildStartingState(
     microclimate: microclimateForIdentity('F-001', lease.id),
     ...openingSetbacks,
   };
-  // Standard emits no zones key (implicit 1-zone mapping preserved).
-  // Realism attaches explicit 1-zone truth + gridRef + zoneSoils.
-  const fields: FieldState[] =
-    options.rulesetId === 'realism_v1'
-      ? [
-          attachRealismZonesToField(
-            baseField,
-            buildSingleZoneForField({
-              fieldId: baseField.id,
-              acres: baseField.acres,
-              soilClass: baseField.soilClass,
-            }),
-            options.cellM,
-          ),
-        ]
-      : [baseField];
+  // Every opening carries a realistic two-strip zone layout + gridRef +
+  // distinct per-zone soils; the stored gridRef uses the default 1 m cell size.
+  const openingZones = buildOpeningStripZonesForField({
+    fieldId: baseField.id,
+    acres: baseField.acres,
+    widthM: baseField.widthM,
+    ...(baseField.soilClass === undefined
+      ? {}
+      : { soilClass: baseField.soilClass }),
+  });
+  const fields: FieldState[] = [
+    attachRealismZonesToField(
+      baseField,
+      openingZones,
+      undefined,
+      openingZoneSoilsForField({
+        soil: baseField.soil,
+        fieldId: baseField.id,
+        zones: openingZones,
+      }),
+    ),
+  ];
 
   const neighbours = catalog.community.neighbours.map((neighbour) =>
     createNeighbourState({

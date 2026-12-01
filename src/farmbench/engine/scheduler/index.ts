@@ -619,7 +619,6 @@ function clearResumeAfterTick(order: WorkOrderState): GatedWorkOrder {
 }
 
 function strictStopRuleBreach(
-  state: FarmState,
   order: WorkOrderState,
   clock: SimClock,
   seed: string,
@@ -627,8 +626,7 @@ function strictStopRuleBreach(
   if (
     order.effectData?.kind !== 'spray_field' ||
     order.effectData.stopRule === undefined ||
-    (order.strictTicketPolicy !== true &&
-      state.runConfig?.rulesetId !== 'realism_v1')
+    order.strictTicketPolicy !== true
   ) {
     return { breached: false, reasons: [] };
   }
@@ -991,7 +989,7 @@ export function runScheduler(
       });
       continue;
     }
-    const stopBreach = strictStopRuleBreach(state, order, completedClock, seed);
+    const stopBreach = strictStopRuleBreach(order, completedClock, seed);
     if (stopBreach.breached) {
       const pausedOrder = pauseOnStopRuleBreach(order, completedClock);
       byId.set(order.id, pausedOrder);
@@ -1305,7 +1303,6 @@ export function runScheduler(
       const reserved = reserveWorkOrder(order, machineId, operatorId);
       const activated = activateWorkOrder(reserved, completedClock.ticks);
       const activationBreach = strictStopRuleBreach(
-        state,
         activated,
         completedClock,
         seed,
@@ -2323,16 +2320,15 @@ export function createSchedulerSystem(
             completedClock,
           );
         }
-        // REALISM (D): zoned D/E ops (plant/fertilize/spray/harvest/irrigate/
-        // terminate) already applied per zone at ZONE_COMPLETE; the legacy
-        // whole-field completion would double-apply, so it is skipped on
-        // zoned fields. Unzoned D/E orders on zoned fields fan out here —
-        // one rate, per-zone E outcomes (route-and-price). `standard` untouched.
+        // Zoned D/E ops (plant/fertilize/spray/harvest/irrigate/terminate)
+        // already applied per zone at ZONE_COMPLETE; the legacy whole-field
+        // completion would double-apply, so it is skipped on zoned fields.
+        // Unzoned D/E orders on zoned fields fan out here — one rate, per-zone
+        // E outcomes (route-and-price).
         const deField = next.fields.find(
           (candidate) => candidate.id === progressed.order.fieldId,
         );
         const deZoned =
-          next.runConfig?.rulesetId === 'realism_v1' &&
           deField?.zones !== undefined &&
           deField.zones.length > 0;
         const deGated =

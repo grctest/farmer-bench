@@ -136,7 +136,6 @@ export type ScriptedExecutionPath = 'direct' | 'dispatcher';
 export interface ScriptedRunOptions {
   readonly catalog?: LoadedCatalogBundle;
   readonly difficulty?: DifficultyTier;
-  readonly rulesetId?: import('../engine/state/types.ts').RulesetId;
   readonly spatial?: Partial<import('../engine/state/types.ts').SpatialConfig>;
   readonly livestockDetail?: import('../engine/state/types.ts').LivestockDetail;
   /** Rotate across all starting fields, one field per crop year. */
@@ -253,9 +252,6 @@ export async function runScriptedFarmYears(
     ...(options.difficulty === undefined
       ? {}
       : { difficulty: options.difficulty }),
-    ...(options.rulesetId === undefined
-      ? {}
-      : { rulesetId: options.rulesetId }),
     ...(options.spatial === undefined ? {} : { spatial: options.spatial }),
     ...(options.livestockDetail === undefined
       ? {}

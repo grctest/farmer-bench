@@ -228,8 +228,8 @@ export function assertAdvancedSystemsState(state: FarmState): void {
 
 /**
  * REALISM (PRE + D RFC 0003): structural checks for reserved contracts plus
- * folded per-zone crop truth. No behavior; standard states pass trivially
- * because fields are absent.
+ * folded per-zone crop truth. No behavior; there is no legacy bypass because
+ * zones, gridRef and cohorts are always materialized in the single mode.
  */
 function assertRealismContracts(state: FarmState): void {
   for (const field of state.fields) {
@@ -376,7 +376,6 @@ function assertRealismContracts(state: FarmState): void {
   }
 }
 
-const RULESETS: ReadonlySet<string> = new Set(['standard', 'realism_v1']);
 const LIVESTOCK_DETAILS: ReadonlySet<string> = new Set([
   'herd',
   'cohort',
@@ -392,14 +391,11 @@ function assertRunConfig(config: RunConfigState | undefined): void {
     spatial === undefined ||
     ((spatial.cellM === 1 || spatial.cellM === 5 || spatial.cellM === 10) &&
       typeof spatial.zonesEnabled === 'boolean' &&
-      typeof spatial.gridEnabled === 'boolean' &&
-      // Legacy-identical: standard must never enable zones/grid.
-      (config.rulesetId !== 'standard' ||
-        (spatial.zonesEnabled === false && spatial.gridEnabled === false)));
+      typeof spatial.gridEnabled === 'boolean');
   const livestockOk =
     livestock === undefined || LIVESTOCK_DETAILS.has(livestock.detail);
   if (
-    (config.rulesetId !== undefined && !RULESETS.has(config.rulesetId)) ||
+    (config.rulesetId !== undefined && config.rulesetId !== 'realism_v1') ||
     !spatialOk ||
     !livestockOk ||
     (config.difficulty !== undefined && !DIFFICULTIES.has(config.difficulty)) ||

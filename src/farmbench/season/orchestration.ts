@@ -131,9 +131,6 @@ export interface OrchestrationOptions
   /** Committed season identity used in sealed provenance. */
   readonly seasonCommitment?: string;
   readonly difficulty?: 'standard' | 'hard' | 'stress';
-  readonly rulesetId?: 'standard' | 'realism_v1';
-  readonly spatial?: Partial<import('../engine/state/types.ts').SpatialConfig>;
-  readonly livestockDetail?: import('../engine/state/types.ts').LivestockDetail;
   /** Run provider preflight before the matrix (default true). */
   readonly preflight?: boolean;
   /** Bound for each provider discovery/preflight call (default 30s). */

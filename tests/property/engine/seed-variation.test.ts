@@ -13,6 +13,8 @@ const SEEDS = ['seed-band-a', 'seed-band-b', 'seed-band-c', 'seed-band-d'];
 // @lat: [[property-engine#Engine property tests#seed variation and bands]]
 describe('seed variation and bands', () => {
   test('same seed reproduces identical state and different seeds diverge', async () => {
+    // Single-mode runs carry a 1 m grid and per-head livestock; 16 ticks per
+    // seed intentionally exceeds the default 5s test timeout.
     const first = await createRun({ seed: 'seed-replay' });
     const second = await createRun({ seed: 'seed-replay' });
     expect(stateHash(first.state)).toBe(stateHash(second.state));
@@ -32,7 +34,7 @@ describe('seed variation and bands', () => {
       hashes.add(stateHash(run.state));
     }
     expect(hashes.size).toBeGreaterThanOrEqual(3);
-  });
+  }, 180_000);
 
   test('weather paths differ by seed but stay inside the catalog climate band', () => {
     const totals: number[] = [];

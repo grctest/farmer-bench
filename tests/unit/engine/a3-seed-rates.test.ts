@@ -88,7 +88,6 @@ describe('A3 published run seed', () => {
     expect(session.run.state.runConfig?.weatherSeed).toBe('a3-session');
     const selected = await createRun({
       seed: 'a3-selected',
-      rulesetId: 'realism_v1',
       livestockDetail: 'cohort',
     });
     expect(selected.state.runConfig?.weatherSeed).toBe('a3-selected');

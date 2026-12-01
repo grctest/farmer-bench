@@ -666,7 +666,7 @@ export function advanceAnimalsGrowth(
     const gain = Math.min(ceiling * 0.25 * feedShare * epdMultiplier, headroom);
     return {
       ...animal,
-      ageDays: Math.round(ageDays * 100) / 100,
+      ageDays: Math.round(ageDays),
       weightKg: Math.round((weightKg + Math.max(0, gain)) * 100) / 100,
     };
   });

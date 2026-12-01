@@ -71,8 +71,8 @@ export interface StandardSystemOptions {
  */
 export function catalogSystemOptions(
   catalog: LoadedCatalogBundle,
-  rulesetId: string,
-  runConfig?: RunConfigState,
+  _rulesetId: string,
+  _runConfig?: RunConfigState,
 ): Pick<
   StandardSystemOptions,
   | 'equipment'
@@ -86,10 +86,9 @@ export function catalogSystemOptions(
   // ruleset. In particular the machinery system must burn the catalog L/h
   // (rather than the provisional 12 L/h fallback) against the catalog-sized
   // starting tank, or a single work phase can drain it and strand the order.
-  const shocksEnabled =
-    rulesetId === 'realism_v1' ||
-    (runConfig?.shockFrequencyMultiplier !== undefined &&
-      runConfig.shockFrequencyMultiplier > 0);
+  // Supply shocks are a scored system for every run; the frequency multiplier
+  // stays a roll input inside the supply-shock system, not an enablement gate.
+  const shocksEnabled = true;
   return {
     equipment: catalog.equipment,
     ...(catalog.climate === undefined

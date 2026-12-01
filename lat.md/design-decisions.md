@@ -8,6 +8,8 @@ Each choice is enforced by a specific choke point rather than by convention: a s
 
 [[design-decisions#Determinism first]] and [[design-decisions#Hash order]] protect replay identity; [[design-decisions#Comparability contracts]] and [[design-decisions#Realism behind data presence]] protect cross-run fairness; [[design-decisions#Immutable state]] protects caches; [[design-decisions#Evidence over claims]] and [[design-decisions#Gameability resistance]] protect the published rank; [[design-decisions#Resource discipline]], [[design-decisions#Cycle-free module graph]] and [[design-decisions#Compile-time strictness]] protect the build. Together these rules explain why the engine prefers data-shaped effects, identity-keyed caches and fail-closed gates over convenience.
 
+Single-mode comparability rests on the unchanged seed-addressed design: [[src/farmbench/core/rng.ts#RNG_STREAMS]] and the `farmbench-rng-v2-blake2b-64` domain tag are unchanged, and [[src/farmbench/core/rng.ts#uniform]] still keys every draw by `(seed, stream, day, phase, index)`. [[tests/unit/consequence-single-mode-determinism.test.ts]] asserts that replaying a seed yields an identical [[src/farmbench/engine/facade.ts#stateHash]] chain, that distinct seeds diverge, and that grid and herd draws do not perturb weather or livestock streams.
+
 ## Determinism first
 
 Every stochastic path is seed-addressed, and wall-clock time is excluded from state and hashing.
@@ -42,11 +44,13 @@ Night finance order, canonical system order, and evidence sorting are all frozen
 
 ## Realism behind data presence
 
-Standard runs never allocate realism structures, so standard hashes stay legacy-identical.
+The engine runs one realism mode: 1 m zones and grid with individual livestock, and every run carries the same config stamp.
 
-[[src/farmbench/engine/run-config.ts#parseRulesetId]] gates the ruleset, and [[src/farmbench/engine/run-config.ts#STANDARD_SPATIAL]] disables zones and grids. [[src/farmbench/engine/state/types.ts#FarmState]] omits absent extended keys canonically, so merely shipping realism code cannot change a standard run.
+[[src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS]] is `cellM: 1, zonesEnabled: true, gridEnabled: true`; [[src/farmbench/engine/run-config.ts#resolveRunConfig]] stamps the same ruleset, spatial and livestock fields on every opening, and [[src/farmbench/engine/facade.ts#createRun]] always applies them through [[src/farmbench/engine/run-config.ts#applyRunConfigToState]]. Canonical serialization still omits absent extended keys, so an unallocated realism field is indistinguishable in the hash from the legacy shape; difficulty tiers only move starting capital, parcel quality and event frequency.
 
-[[src/farmbench/engine/run-config.ts#STANDARD_SPATIAL]] is `cellM: 10, zonesEnabled: false, gridEnabled: false`; [[src/farmbench/engine/run-config.ts#REALISM_SPATIAL]] is `cellM: 1` with both enabled. `parseRulesetId` accepts only `standard` and `realism_v1`, `parseSpatialCellM` only 1, 5 or 10 metres, and resolveSpatialConfig forces zones and grid off for standard regardless of an override. [[src/farmbench/engine/run-config.ts#isCanonicalStandardConfig]] then refuses to stamp a canonical standard config onto hashed state, so explicitly selecting the defaults stays bit-identical to the opening farm. Livestock detail defaults to `herd`; `cohort` and `individual` are rejected under standard. Easier difficulty tiers only move starting capital (10M/6.5M/4M cents), parcel quality and event frequency, never the scoring rules. Because canonical serialization omits absent extended keys, a realism field that is never allocated is indistinguishable in the hash from the legacy field shape; the run-modes catalog pins the observability tiers (noise, delay, missing records, ambiguous alerts) that a model may see.
+[[src/farmbench/engine/run-config.ts#resolveRunConfig]] forces one ruleset and config stamp on every run; [[src/farmbench/engine/state/types.ts#FarmState]] still omits absent extended keys canonically, so an unallocated realism field is indistinguishable in the hash from the legacy shape.
+
+[[src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS]] is `cellM: 1, zonesEnabled: true, gridEnabled: true`. `parseSpatialCellM` admitted 1, 5 or 10 metres at the removed CLI boundary; `resolveSpatialConfig` still clamps to those values, and `resolveLivestockDetail` defaults to `individual`.
 
 ## Evidence over claims
 

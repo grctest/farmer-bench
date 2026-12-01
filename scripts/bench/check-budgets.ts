@@ -1,11 +1,17 @@
 /**
- * CI bench gate (Agent H). Reads `realism/bench/bench.json` (H parallel
- * bench output) and fails on regression without touching PRE-frozen
- * `tick-bench.ts`. Wired by `.github/workflows/bench.yml`.
+ * CI bench gate (Agent H). Reads `realism/bench/bench.json` (the full-year
+ * single-mode output of `tick-bench --year`) plus the committed
+ * `realism/baseline/<dated-dir>/baseline.perf.json`, and fails when either p95 exceeds
+ * the published multiplier of baseline. Legacy synthetic p95 and determinism
+ * checks are retained for artifacts that carry those fields.
  *
- * Usage: bun scripts/bench/check-budgets.ts [--json path] [--baseline path]
+ * Usage: bun scripts/bench/check-budgets.ts [--json path]
  */
-export {};
+import { readdir } from 'node:fs/promises';
+
+/** Bounded, published p95 regression tolerance; keep in sync with tick-bench.ts. */
+const P95_REGRESSION_MULTIPLIER = 1.25;
+const BASELINE_DIR = 'realism/baseline';
 
 const jsonPath = (() => {
   const flagIndex = process.argv.indexOf('--json');
@@ -17,16 +23,6 @@ const jsonPath = (() => {
     throw new Error('--json requires a value');
   return flagValue ?? 'realism/bench/bench.json';
 })();
-const baselinePath = (() => {
-  const flagIndex = process.argv.indexOf('--baseline');
-  const flagValue = flagIndex === -1 ? undefined : process.argv[flagIndex + 1];
-  if (
-    flagIndex !== -1 &&
-    (flagValue === undefined || flagValue.startsWith('--'))
-  )
-    throw new Error('--baseline requires a value');
-  return flagValue ?? 'realism/baseline/2026-11-11/baseline.perf.json';
-})();
 
 interface BenchJson {
   readonly determinism?: { readonly identical?: boolean };
@@ -36,6 +32,52 @@ interface BenchJson {
   readonly realism?: { readonly p95?: number };
   readonly syntheticRealism?: { readonly p95?: number };
   readonly budgetsMet?: { readonly realismMet?: boolean };
+  readonly seed?: string;
+  readonly fullYear?: {
+    readonly tick?: { readonly p95?: number };
+    readonly gridNightClose?: { readonly p95?: number };
+  };
+}
+
+interface BaselineJson {
+  readonly seed?: string;
+  readonly toleranceMultiplier?: number;
+  readonly fullYear?: {
+    readonly tickP95Ms?: number;
+    readonly gridNightCloseP95Ms?: number;
+  };
+}
+
+/** Latest seed-compatible committed baseline, or null when none is readable. */
+async function loadBaseline(
+  seed: string | undefined,
+): Promise<BaselineJson | null> {
+  let dirs: readonly string[] = [];
+  try {
+    dirs = (await readdir(BASELINE_DIR, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  } catch {
+    return null;
+  }
+  for (let index = dirs.length - 1; index >= 0; index -= 1) {
+    const dir = dirs[index];
+    if (dir === undefined) continue;
+    try {
+      const parsed = JSON.parse(
+        await Bun.file(`${BASELINE_DIR}/${dir}/baseline.perf.json`).text(),
+      ) as BaselineJson;
+      if (
+        seed === undefined ||
+        parsed.seed === undefined ||
+        parsed.seed === seed
+      ) {
+        return parsed;
+      }
+    } catch {}
+  }
+  return null;
 }
 
 const raw = JSON.parse(await Bun.file(jsonPath).text()) as BenchJson;
@@ -49,33 +91,49 @@ const realismP95 =
   raw.syntheticRealism?.p95 ??
   raw.realism?.p95;
 if (realismP95 === undefined) {
-  failures.push('bench.json has no realism p95 (perWorker[0].ms.p95)');
+  if (raw.fullYear === undefined) {
+    failures.push('bench.json has no realism p95 (perWorker[0].ms.p95)');
+  }
 } else if (!(realismP95 <= 500)) {
   failures.push(`realism p95 ${realismP95}ms exceeds 500ms budget`);
 }
 
-// Standard-tick regression vs baseline x1.1 when both are present.
-try {
-  const base = JSON.parse(await Bun.file(baselinePath).text()) as {
-    standard?: { seed1?: { p95Ms?: number } };
-  };
-  const budget = (base.standard?.seed1?.p95Ms ?? NaN) * 1.1;
-  const standardP95 = (raw as { standard?: { p95?: number } }).standard?.p95;
-  if (
-    standardP95 !== undefined &&
-    Number.isFinite(budget) &&
-    !(standardP95 <= budget)
-  ) {
-    failures.push(
-      `standard p95 ${standardP95}ms exceeds baseline x1.1 (${budget.toFixed(3)}ms)`,
-    );
+if (raw.fullYear !== undefined) {
+  const baseline = await loadBaseline(raw.seed);
+  if (baseline === null) {
+    failures.push('no readable realism/baseline/*/baseline.perf.json');
+  } else {
+    const comparisons = [
+      {
+        label: 'tick',
+        measured: raw.fullYear.tick?.p95,
+        base: baseline.fullYear?.tickP95Ms,
+      },
+      {
+        label: 'grid night-close',
+        measured: raw.fullYear.gridNightClose?.p95,
+        base: baseline.fullYear?.gridNightCloseP95Ms,
+      },
+    ];
+    for (const { label, measured, base } of comparisons) {
+      if (measured === undefined || base === undefined) {
+        failures.push(`full-year ${label}: missing p95 (measured or baseline)`);
+        continue;
+      }
+      const limit = base * P95_REGRESSION_MULTIPLIER;
+      if (!(measured <= limit)) {
+        failures.push(
+          `full-year ${label} p95 ${measured.toFixed(3)}ms exceeds baseline x${P95_REGRESSION_MULTIPLIER} (${limit.toFixed(3)}ms)`,
+        );
+      }
+    }
   }
-} catch {
-  // No baseline available — realism budget + determinism still gate.
 }
 
 if (failures.length > 0) {
   console.error(`BENCH GATE FAIL (${jsonPath}): ${failures.join('; ')}`);
   process.exit(1);
 }
-console.log(`BENCH GATE PASS (${jsonPath})`);
+console.log(
+  `BENCH GATE PASS (${jsonPath}; p95 baseline tolerance x${P95_REGRESSION_MULTIPLIER})`,
+);

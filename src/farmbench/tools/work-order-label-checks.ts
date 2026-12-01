@@ -262,11 +262,11 @@ export function applySprayLabelChecks(input: {
   };
 }
 
-/* ---------------- Zone-scoped gates (realism_v1, Phase 2 §E) ------------ */
+/* ---------------- Zone-scoped gates (Phase 2 §E) ------------------------ */
 
 /**
- * Legal-mirror blocks: the only label cuts that refuse a zoned spray order in
- * `realism_v1`. Off-label rates (MAX_RATE/ANNUAL_RATE/under-rate), wind,
+ * Legal-mirror blocks: the only label cuts that refuse a zoned spray order.
+ * Off-label rates (MAX_RATE/ANNUAL_RATE/under-rate), wind,
  * drift, inversion, rainfast, temperature, pollinator, stage cut-off and RUP
  * certification BOOK (violation + warning, priced per zone at commit) but
  * never block — per the Clarkson-law constraint. Drift geometry stays
@@ -344,7 +344,7 @@ function strictLabelPolicy(
       ?.labelPolicy;
   if (configured === 'strict') return true;
   if (configured === 'standard') return false;
-  return state.runConfig?.rulesetId === 'realism_v1';
+  return true;
 }
 
 /**

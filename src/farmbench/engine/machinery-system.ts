@@ -56,7 +56,6 @@ import {
   machineFuelBurnL,
   machineGrounded,
   machineMaintenanceCostCents,
-  machineryNeglectUpliftPct,
   machineryNeglectUpliftWithLedger,
   MACHINE_FIRE_OBSERVATION_CODE,
   MACHINE_SPILL_ALERT_CODE,
@@ -434,15 +433,10 @@ export function createMachinerySystem(
             ? headerBreakageHazard(machine, hours) * ppeHazardFactor(next)
             : breakdownHazard(machine, hours) * ppeHazardFactor(next);
         if (inRegime) {
-          const rulesetId = next.runConfig?.rulesetId;
-          probability +=
-            rulesetId === 'realism_v1'
-              ? machineryNeglectUpliftWithLedger(
-                  machine,
-                  machineryLedgerDebtPoints(next),
-                  rulesetId,
-                )
-              : machineryNeglectUpliftPct(machine);
+          probability += machineryNeglectUpliftWithLedger(
+            machine,
+            machineryLedgerDebtPoints(next),
+          );
           probability += coldRisk;
           probability = Math.min(0.6, probability);
         }
@@ -672,7 +666,7 @@ export function createMachinerySystem(
       if (next.clock.phase === 'night') {
         next = runScheduledMaintenance(next);
       }
-      // T8 lay-up + odometer (realism_v1 only; standard no-ops inside).
+      // T8 lay-up + odometer (night pass always on).
       if (clock.phase === 'night') {
         next = applyMachineOdometer(next, clock);
         next = applyMachineLayUp(next, clock);
@@ -2263,19 +2257,17 @@ function applyFuelReserveNotices(
   return next;
 }
 
-/** T8: ledger machinery debt points driving realism breakdown odds. */
+/** T8: ledger machinery debt points driving breakdown odds. */
 function machineryLedgerDebtPoints(state: FarmState): number {
-  if (state.runConfig?.rulesetId !== 'realism_v1') return 0;
   const items = state.upkeep?.items ?? [];
   if (items.length === 0) return 0;
   return upkeepDebtByCategory(items).machinery;
 }
 
 /**
- * Winter storage: an idle, serviceable machine is laid up once per year and
- * posts LAY_UP_COST_CENTS. `realism_v1` keeps its automatic Night policy;
- * `standard` lays up only machines explicitly opted in via `lay_up_machine`.
- * Either way the stored seam is what suppresses cold-soak damage below.
+ * Winter storage: an idle, serviceable machine is laid up once per year in the
+ * automatic Night pass and posts LAY_UP_COST_CENTS. The stored seam suppresses
+ * cold-soak damage below.
  */
 export const MACHINE_LAY_UP_COST_CENTS = 8_500;
 // @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
@@ -2364,7 +2356,7 @@ function coveredShedForNightLayUp(state: FarmState): string | null {
 }
 
 function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
-  const automatic = state.runConfig?.rulesetId === 'realism_v1';
+  const automatic = true;
   if (automatic) {
     if (!isFreezingSeason(clock.day)) return state;
   } else if (

@@ -123,14 +123,12 @@ describe('two-session world isolation', () => {
     const first = createSession(
       await createRun({
         seed: 'rollup-isolation-a',
-        rulesetId: 'realism_v1',
         spatial: { zonesEnabled: true, gridEnabled: true },
       }),
     );
     const second = createSession(
       await createRun({
         seed: 'rollup-isolation-b',
-        rulesetId: 'realism_v1',
         spatial: { zonesEnabled: true, gridEnabled: true },
       }),
     );

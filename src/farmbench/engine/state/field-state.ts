@@ -138,10 +138,8 @@ export interface FieldState {
   readonly fieldHistory?: readonly FieldHistoryEntry[];
   /**
    * REALISM (§A owner): per-zone crop history keyed by zone id.
-   * Present only in `realism_v1`; absent in `standard` (legacy fieldHistory
-   * is the truth there). When present, `fieldHistory` is the legacy merge
-   * of these per-zone series (latest record per year, bounded to 4).
-   * Canonical JSON omits absent keys, so `standard` hashes are unchanged.
+   * Always materialized in the single realism mode; `fieldHistory` is the
+   * merged view of these per-zone series (latest record per year, bounded to 4).
    */
   readonly zoneHistories?: Readonly<
     Record<string, readonly FieldHistoryEntry[]>
@@ -154,27 +152,26 @@ export interface FieldState {
   readonly managementZones?: readonly ManagementZoneState[];
   /** Optional variable-rate prescription maps keyed to management zones. */
   readonly prescriptions?: readonly ManagementPrescriptionState[];
-  /** REALISM (PRE) reserved: 1..6 zones in realism_v1; absent in standard. */
+  /** REALISM (PRE) reserved: 1..6 zones, always materialized in the single realism mode. */
   readonly zones?: readonly ZoneState[];
-  /** REALISM (PRE) reserved: grid ref; absent in standard. */
+  /** REALISM (PRE) reserved: grid ref, always materialized in the single realism mode. */
   readonly gridRef?: GridRef;
   /**
    * REALISM (spatial systems owner): per-zone soil truth keyed by zone id.
-   * Absent in `standard` (legacy field soil is the truth there); in
-   * `realism_v1` a present entry overrides the field mean for that zone.
-   * Canonical JSON omits absent keys, so `standard` hashes are unchanged.
+   * Always materialized in the single realism mode; a present entry overrides
+   * the field mean for that zone.
    */
   readonly zoneSoils?: Readonly<Record<string, SoilState>>;
   /**
    * REALISM (spatial systems owner): per-zone spray/pest truth keyed by zone id
    * (damage, seedbank, passes, annual rates, MOA resistance, REI/PHI).
-   * Absent in `standard`.
+   * Always materialized in the single realism mode.
    */
   readonly zoneSpray?: Readonly<Record<string, ZonePlot>>;
   /**
    * REALISM (spatial systems owner): per-zone application log for NMP/label audits
-   * (product, rate, date, wind, PHI/REI). Surfaced by reporting. Absent in
-   * `standard`.
+   * (product, rate, date, wind, PHI/REI). Surfaced by reporting. Always
+   * materialized in the single realism mode.
    */
   readonly zoneApplicationLogs?: Readonly<
     Record<string, readonly ZoneApplicationLogEntry[]>

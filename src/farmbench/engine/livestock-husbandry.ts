@@ -48,11 +48,8 @@ import { waterOpsFor } from './water-operations.ts';
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     /**
-     * Opt-in run flag enabling nightly disposal compounding under the
-     * `standard` ruleset (see `RunConfigSelection.enableDisposalCompounding`).
-     * Default off: `standard` keeps the flat 15k dispose path byte-identical
-     * for comparability; the Night tick publishes the would-be charge and
-     * enteric pressure via `disposalCompoundingPreview` instead.
+     * Legacy opt-in flag retained for state-format stability. Nightly disposal
+     * compounding is always on, so this field is no longer read.
      */
     readonly enableDisposalCompounding?: boolean;
     /**
@@ -1524,11 +1521,11 @@ export function disposalClock(input: {
 }
 
 /**
- * T7 disposal compounding (Night, realism_v1 only): undisposed dead stock
+ * T7 disposal compounding (Night): undisposed dead stock
  * past the 48 h severe-end deadline accrues a nightly charge that grows
  * geometrically with days late, cuts neighbour standing through the
  * complaint path, and seeds a filth-route outbreak on the disposal.avian
- * stream. `standard` never calls this (flat-15k dispose path byte-identical).
+ * stream.
  */
 export const DISPOSAL_COMPOUND_BASE_CENTS = 1_500;
 /** Shared disposal compound growth per late day constant used across livestock husbandry calculations. */
@@ -1669,9 +1666,7 @@ export const MAX_DISPOSAL_SETTLEMENT_KEYS = 512;
 
 /**
  * Nightly disposal-compounding advance for the Finance Night close
- * (lottery-adjacent). No-op unless `rulesetId` is `realism_v1` or the
- * documented `enableDisposalCompounding` run flag is set, so the default
- * `standard` flat-15k path stays byte-identical. Every posting is
+ * (lottery-adjacent). Compounding always runs. Every posting is
  * double-entry with the lottery's cash clamp and guarded by a single-writer
  * key per death movement (no double post across Night re-runs); standing
  * moves through the complaint path; outbreak seeds draw on `disposal.avian`
@@ -1682,12 +1677,6 @@ export function advanceDisposalCompounding(
   clock: SimClock,
   seed: string,
 ): FarmState {
-  const compoundingEnabled =
-    (state.runConfig?.rulesetId ?? 'standard') === 'realism_v1' ||
-    state.extendedSystems?.enableDisposalCompounding === true;
-  if (!compoundingEnabled) {
-    return state;
-  }
   const clockOrdinal = clock.yearIndex * 365 + clock.day;
   let next = state;
   for (const herd of state.livestock) {

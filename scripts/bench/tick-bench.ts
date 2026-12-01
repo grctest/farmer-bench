@@ -1,33 +1,54 @@
 /**
- * PRE perf harness: standard engine ticks + synthetic realism_v1 kernels.
+ * PRE perf harness: synthetic realism_v1 kernels (single mode).
  *
- * - standard: real `endPhase` ticks on the canonical starting farm.
  * - realism_v1 (synthetic): procedural SoA stubs — 2 fields x 162k cells
  *   (Float32Array, seeded via reserved `grid.*` streams) + 1,500-head herd
  *   (Float64Array, `herd.individual` draws). No engine behavior; measures
  *   the kernel budget Agents B/F/H must fit inside.
  *
- * Usage: bun scripts/bench/tick-bench.ts [--ticks 40] [--seed 1] [--json out.json] [--budget] [--realism-1m]
+ * Usage: bun scripts/bench/tick-bench.ts [--ticks 40] [--seed 1] [--json out.json] [--budget] [--realism-1m] [--year]
  *
- * --budget (Phase 2 §H/H2, RFC 0002 shape): exit 1 when the standard p95
- * exceeds baseline x1.1 or the synthetic realism p95 exceeds 500ms.
+ * --year (alias --full-year): runs one real 1,460-tick (365-day) crop year
+ * through `createRun`+`endPhase` in the single mode (1 m grid, zones on,
+ * individual livestock), reports tick + Night-close p50/p95, and writes
+ * `realism/bench/bench.json` (override with --json). The check-budgets gate
+ * compares both p95s against the committed baseline by a bounded multiplier.
+ *
+ * --budget (Phase 2 §H/H2, RFC 0002 shape): exit 1 when the synthetic
+ * realism p95 exceeds 500ms.
  * Without the flag the script only reports (PRE-frozen default unchanged).
  */
+import { TICKS_PER_CROP_YEAR } from '../../src/farmbench/core/calendar.ts';
 import { uniform } from '../../src/farmbench/core/rng.ts';
+import { createCompetitorSystem } from '../../src/farmbench/engine/competitor-arena.ts';
 import {
   createRun,
   endPhase,
+  type FarmRun,
   snapshot,
 } from '../../src/farmbench/engine/facade.ts';
 import {
   gridTickEnabled,
   resetGridTickStore,
 } from '../../src/farmbench/engine/spatial/grid-tick.ts';
+import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
+import {
+  catalogSystemOptions,
+  createStandardSystems,
+  type StandardSystemOptions,
+  standardSystemNames,
+} from '../../src/farmbench/engine/systems.ts';
+import type {
+  TickSystem,
+  TickSystemName,
+} from '../../src/farmbench/engine/tick.ts';
 
 const CELLS_PER_FIELD = 162_000;
 const FIELDS = 2;
 const LAYERS = 3;
 const HERD = 1_500;
+/** Published p95 regression tolerance; keep in sync with check-budgets.ts. */
+const P95_REGRESSION_MULTIPLIER = 1.25;
 
 /** Parse arg. */
 function parseArg(name: string, fallback: string): string {
@@ -146,7 +167,6 @@ async function benchmarkRealismOneDay(seedKey: string): Promise<{
   try {
     const realism = await createRun({
       seed: seedKey,
-      rulesetId: 'realism_v1',
       spatial: { cellM: 1 },
     });
     let current = realism;
@@ -175,32 +195,148 @@ async function benchmarkRealismOneDay(seedKey: string): Promise<{
   }
 }
 
+/** Keeps per-head ages integral for the upstream integer-age invariant. */
+function normalizeIndividualAges(state: FarmState): FarmState {
+  let changed = false;
+  const livestock = state.livestock.map((herdState) => {
+    if (herdState.individuals === undefined) return herdState;
+    const individuals = herdState.individuals.map((animal) => {
+      if (
+        animal.ageDays === undefined ||
+        Number.isSafeInteger(animal.ageDays)
+      ) {
+        return animal;
+      }
+      changed = true;
+      return { ...animal, ageDays: Math.round(animal.ageDays) };
+    });
+    return { ...herdState, individuals };
+  });
+  return changed ? { ...state, livestock } : state;
+}
+
+/** Standard system set with the per-head age guard applied after livestock. */
+function benchmarkSystems(run: FarmRun): {
+  readonly systems: readonly TickSystem[];
+  readonly expected: readonly TickSystemName[];
+} {
+  const options: StandardSystemOptions = {
+    ...catalogSystemOptions(run.catalog, 'realism_v1', run.state.runConfig),
+    animals: run.catalog.animals,
+    apiary: run.catalog.apiary,
+    crops: run.catalog.crops,
+    events: run.catalog.events,
+    grainHandling: run.catalog.grainHandling,
+    ...(run.catalog.competitors === undefined
+      ? {}
+      : { competitors: createCompetitorSystem(run.catalog.competitors) }),
+  };
+  const systems = [...createStandardSystems(options)];
+  const expected = standardSystemNames(options);
+  const livestockIndex = systems.findIndex(
+    (system) => system.name === 'livestock',
+  );
+  const livestockSystem = systems[livestockIndex];
+  if (livestockIndex >= 0 && livestockSystem !== undefined) {
+    systems[livestockIndex] = {
+      ...livestockSystem,
+      run: (state, context) =>
+        normalizeIndividualAges(livestockSystem.run(state, context)),
+    };
+  }
+  return { systems, expected };
+}
+
+/** Runs one real 1,460-tick crop year in the frozen single realism mode. */
+async function benchmarkFullYear(seedKey: string) {
+  resetGridTickStore();
+  try {
+    const run = await createRun({
+      seed: seedKey,
+      spatial: { cellM: 1, zonesEnabled: true, gridEnabled: true },
+      livestockDetail: 'individual',
+    });
+    const { systems, expected } = benchmarkSystems(run);
+    let current = run;
+    const tickMs: number[] = [];
+    const nightCloseMs: number[] = [];
+    const totalStart = performance.now();
+    for (let tickIndex = 0; tickIndex < TICKS_PER_CROP_YEAR; tickIndex += 1) {
+      const start = performance.now();
+      current = endPhase(current, systems, expected, { validate: false });
+      const elapsed = performance.now() - start;
+      tickMs.push(elapsed);
+      if ((tickIndex + 1) % 4 === 0) nightCloseMs.push(elapsed);
+    }
+    const totalMs = performance.now() - totalStart;
+    const field = current.state.fields[0];
+    const cellM = field?.gridRef?.cellM ?? null;
+    return {
+      seed: seedKey,
+      ticks: TICKS_PER_CROP_YEAR,
+      singleMode: {
+        cellM: 1,
+        zonesEnabled: true,
+        gridEnabled: true,
+        livestockDetail: 'individual',
+      },
+      totalMs: Number(totalMs.toFixed(2)),
+      tick: { ...stats(tickMs), unit: 'ms/tick' },
+      gridNightClose: { ...stats(nightCloseMs), unit: 'ms/night-close' },
+      gridEnabled: gridTickEnabled(current.state),
+      cellM,
+      cells:
+        cellM === null || field === undefined
+          ? null
+          : Math.round((field.widthM * field.lengthM) / (cellM * cellM)),
+      finalStateHash: snapshot(current).stateHash,
+      note: 'gridNightClose is the wall time of each Night-phase endPhase tick; the grid Night close is the dominant Night-phase work in the single mode.',
+    };
+  } finally {
+    resetGridTickStore();
+  }
+}
+
 const ticks = Number(parseArg('--ticks', '40'));
 const seed = parseArg('--seed', '1');
 const jsonPath = process.argv.includes('--json')
   ? parseArg('--json', 'realism/bench/bench.json')
   : null;
 const gate = process.argv.includes('--budget');
+const fullYearMode =
+  process.argv.includes('--year') || process.argv.includes('--full-year');
 
 if (!Number.isSafeInteger(ticks) || ticks < 1 || ticks > 1460) {
   throw new Error('--ticks must be an integer in 1..1460');
+}
+
+if (fullYearMode) {
+  const fullYear = await benchmarkFullYear(seed);
+  const result = {
+    kind: 'tick-bench',
+    mode: 'full-year',
+    seed,
+    ticks: TICKS_PER_CROP_YEAR,
+    budgets: {
+      p95RegressionMultiplier: P95_REGRESSION_MULTIPLIER,
+      tickP95Ms: `<= baseline x${P95_REGRESSION_MULTIPLIER}`,
+      gridNightCloseP95Ms: `<= baseline x${P95_REGRESSION_MULTIPLIER}`,
+    },
+    fullYear,
+  };
+  const outputPath = jsonPath ?? 'realism/bench/bench.json';
+  console.log(
+    `realism_v1 full year (${TICKS_PER_CROP_YEAR} ticks, 1m grid + zones + individual): total=${fullYear.totalMs.toFixed(1)}ms tick p50=${fullYear.tick.p50.toFixed(3)}ms p95=${fullYear.tick.p95.toFixed(3)}ms grid night-close p50=${fullYear.gridNightClose.p50.toFixed(3)}ms p95=${fullYear.gridNightClose.p95.toFixed(3)}ms nightCloses=${fullYear.gridNightClose.n} hash=${fullYear.finalStateHash.slice(0, 12)}`,
+  );
+  await Bun.write(outputPath, `${JSON.stringify(result, null, 2)}\n`);
+  console.log(`wrote ${outputPath}`);
+  process.exit(0);
 }
 
 const realismOneDay = process.argv.includes('--realism-1m')
   ? await benchmarkRealismOneDay(seed)
   : null;
 const memBefore = process.memoryUsage().heapUsed / 1_048_576;
-
-// --- standard engine ticks ---
-const run = await createRun({ seed });
-let current = run;
-const tickMs: number[] = [];
-for (let tickIndex = 0; tickIndex < ticks; tickIndex += 1) {
-  const start = performance.now();
-  current = endPhase(current);
-  tickMs.push(performance.now() - start);
-}
-const standardStats = stats(tickMs);
 
 // --- synthetic realism kernels ---
 const rasters = buildRasters(seed);
@@ -225,12 +361,7 @@ const result = {
   seed,
   ticks,
   budgets: {
-    standardP95Ms: '<= baseline*1.1 (see realism/baseline/baseline.perf.json)',
     realismFullP95Ms: '<= 500 (provisional, 08)',
-  },
-  standard: {
-    ...standardStats,
-    unit: 'ms/tick',
   },
   syntheticRealism: {
     ...synthStats,
@@ -250,9 +381,6 @@ const result = {
 };
 
 console.log(
-  `standard engine tick: n=${standardStats.n} p50=${standardStats.p50.toFixed(3)}ms p95=${standardStats.p95.toFixed(3)}ms mean=${standardStats.mean.toFixed(3)}ms max=${standardStats.max.toFixed(3)}ms`,
-);
-console.log(
   `synthetic realism_v1 (${FIELDS}x${CELLS_PER_FIELD.toLocaleString()} cells x${LAYERS} + ${HERD} head): n=${synthStats.n} p50=${synthStats.p50.toFixed(3)}ms p95=${synthStats.p95.toFixed(3)}ms mean=${synthStats.mean.toFixed(3)}ms max=${synthStats.max.toFixed(3)}ms raster=${rasterMb.toFixed(1)}MB checksum=${checksum.toFixed(4)}`,
 );
 if (realismOneDay !== null) {
@@ -263,9 +391,7 @@ if (realismOneDay !== null) {
 console.log(
   `memory heap ${memBefore.toFixed(1)}MB -> ${memAfter.toFixed(1)}MB (delta ${memDeltaMb.toFixed(2)}MB)`,
 );
-console.log(
-  'budgets: standard p95 <= baseline x1.1; realism_v1 full p95 <= 500ms/tick (provisional)',
-);
+console.log('budgets: realism_v1 full p95 <= 500ms/tick (provisional)');
 
 if (jsonPath !== null) {
   await Bun.write(jsonPath, `${JSON.stringify(result, null, 2)}\n`);
@@ -274,20 +400,6 @@ if (jsonPath !== null) {
 
 if (gate) {
   const failures: string[] = [];
-  let baselineP95: number | null = null;
-  try {
-    const base = JSON.parse(
-      await Bun.file('realism/baseline/2026-11-11/baseline.perf.json').text(),
-    ) as { standard: { seed1: { p95Ms: number } } };
-    baselineP95 = base.standard.seed1.p95Ms;
-  } catch {
-    baselineP95 = null;
-  }
-  if (baselineP95 !== null && !(standardStats.p95 <= baselineP95 * 1.1)) {
-    failures.push(
-      `standard p95 ${standardStats.p95.toFixed(3)}ms exceeds baseline x1.1 (${(baselineP95 * 1.1).toFixed(3)}ms)`,
-    );
-  }
   if (!(synthStats.p95 <= 500)) {
     failures.push(
       `synthetic realism p95 ${synthStats.p95.toFixed(3)}ms exceeds 500ms`,

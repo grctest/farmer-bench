@@ -209,13 +209,6 @@ export async function recordHarnessFailure(
         ...(options.difficulty === undefined
           ? {}
           : { difficulty: options.difficulty }),
-        ...(options.rulesetId === undefined
-          ? {}
-          : { rulesetId: options.rulesetId }),
-        ...(options.spatial === undefined ? {} : { spatial: options.spatial }),
-        ...(options.livestockDetail === undefined
-          ? {}
-          : { livestockDetail: options.livestockDetail }),
       })
     ).state;
   const score = scoreFarmRun(opening, opening, 'agent_failure');
@@ -335,13 +328,6 @@ function buildAttemptProvenance(input: {
   readonly terminalStateHash: string;
 }): ResultProvenance {
   const observability = input.dayOptions.observability;
-  const runConfig = input.runConfig as
-    | {
-        readonly rulesetId?: 'standard' | 'realism_v1';
-        readonly livestockDetail?: 'herd' | 'cohort' | 'individual';
-        readonly spatial?: { readonly cellM?: 1 | 5 | 10 };
-      }
-    | undefined;
   return buildResultProvenance({
     rulesHash: canonicalHash(input.runConfig ?? {}),
     catalogHash: input.runCatalogHash,
@@ -374,15 +360,6 @@ function buildAttemptProvenance(input: {
     ...(input.dayOptions.perturbation === undefined
       ? {}
       : { perturbation: input.dayOptions.perturbation }),
-    ...(runConfig?.rulesetId === undefined
-      ? {}
-      : { rulesetId: runConfig.rulesetId }),
-    ...(runConfig?.livestockDetail === undefined
-      ? {}
-      : { livestockDetail: runConfig.livestockDetail }),
-    ...(runConfig?.spatial?.cellM === undefined
-      ? {}
-      : { spatialCellM: runConfig.spatial.cellM }),
   });
 }
 
@@ -441,13 +418,6 @@ async function executeAttemptInner(
     ...(options.difficulty === undefined
       ? {}
       : { difficulty: options.difficulty }),
-    ...(options.rulesetId === undefined
-      ? {}
-      : { rulesetId: options.rulesetId }),
-    ...(options.spatial === undefined ? {} : { spatial: options.spatial }),
-    ...(options.livestockDetail === undefined
-      ? {}
-      : { livestockDetail: options.livestockDetail }),
     ...(runObservability === undefined || runObservability === 'missing'
       ? {}
       : { observability: runObservability }),

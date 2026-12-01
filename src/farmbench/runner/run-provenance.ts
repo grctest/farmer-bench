@@ -36,7 +36,6 @@ export interface RunProvenanceOptions {
   readonly difficulty?: DifficultyTier;
   readonly observabilityLevel?: ObservabilityLevel;
   readonly perturbationProfile?: PerturbationProfileId;
-  readonly rulesetId?: RulesetId;
 }
 
 /** Unique profile ids. */
@@ -48,10 +47,8 @@ function uniqueProfileIds(ids: readonly string[]): readonly string[] {
 export function runProvenanceFromConfig(
   config: RunConfigState | undefined,
 ): RunProvenance {
-  const rulesetId: RulesetId =
-    config?.rulesetId === 'realism_v1' ? 'realism_v1' : 'standard';
   return {
-    rulesetId,
+    rulesetId: 'realism_v1',
     difficulty: config?.difficulty ?? DEFAULT_DIFFICULTY,
     observabilityLevel: config?.observability ?? DEFAULT_OBSERVABILITY,
     perturbationProfile: config?.perturbationProfile ?? DEFAULT_PERTURBATION,
@@ -95,9 +92,8 @@ export function mergeRunProvenance(
     options.observabilityLevel ?? base.observabilityLevel;
   const perturbationProfile =
     options.perturbationProfile ?? base.perturbationProfile;
-  const rulesetId = options.rulesetId ?? base.rulesetId;
   return {
-    rulesetId,
+    rulesetId: 'realism_v1',
     difficulty,
     observabilityLevel,
     perturbationProfile,
@@ -148,7 +144,6 @@ export function hasExplicitRunProvenance(
   return (
     options.difficulty !== undefined ||
     options.observabilityLevel !== undefined ||
-    options.perturbationProfile !== undefined ||
-    options.rulesetId !== undefined
+    options.perturbationProfile !== undefined
   );
 }

@@ -30,6 +30,8 @@ Documents carry rules, and label gates reject unsafe or non-compliant applicatio
 
 [[src/farmbench/catalog/documents.ts#MAX_DOCUMENT_WORDS]] caps a document body at 5,000 words, enforced when a reference is decoded so a bloated catalog cannot silently change what an agent reads. [[src/farmbench/engine/spray-ticket-terms.ts#SPRAY_TICKET_PRECISION_FIELDS]] defines which fields make an instruction specific: [[src/farmbench/engine/spray-ticket-terms.ts#SPRAY_TICKET_COMPLETE_DRIFT_FACTOR]] 0.5 applies when all are present, [[src/farmbench/engine/spray-ticket-terms.ts#SPRAY_TICKET_SPECIFIED_DRIFT_FACTOR]] 0.75 when only some are, and a stop-rule breach books [[src/farmbench/engine/spray-ticket-terms.ts#SPRAY_STOP_COST_HOURS]] 2 hours of rework capped by `SPRAY_TICKET_REWORK_HOURS_CAP`. The two checks are deliberately separate: [[src/farmbench/engine/application-constraints.ts#checkApplicationLabel]] decides legality from engine data, while [[src/farmbench/engine/spray-ticket-terms.ts#sprayTicketCompleteness]] grades the quality of the operator's written instruction and drives the priced drift and stop-rule terms. An absent ticket is reported as all fields missing rather than treated as silent consent.
 
+In the single mode label policy is strict: [[src/farmbench/engine/observe.ts#buildObservation]] publishes `strict: true` on the spray-label readout derived from [[src/farmbench/engine/application-constraints.ts#checkApplicationLabel]], and zone-scoped spray bookings pass through [[src/farmbench/tools/work-order-label-checks.ts]] with the same persisted refusal codes.
+
 ## Application label checks
 
 Product labels are enforced as data: rate, crop stage, buffer, pollinator, re-entry, and resistance rules decide whether an application is legal.

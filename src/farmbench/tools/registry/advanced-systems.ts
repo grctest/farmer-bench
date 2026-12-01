@@ -17,6 +17,15 @@ import {
 } from '../../engine/contractor-capacity.ts';
 import { describeManagementZoneSeam } from '../../engine/crop-zones.ts';
 import {
+  createFieldZones,
+  describeFieldZones,
+  FIELD_ZONES_MAX,
+  FIELD_ZONES_MIN,
+  type ZonePlanSpec,
+  type ZoneSample,
+  ZONE_ACRES_TOLERANCE,
+} from '../../engine/field-zones.ts';
+import {
   ecosystemCreditPaymentCents,
   ecosystemEnrollmentRecord,
   ecosystemFieldPracticeEligible,
@@ -1842,6 +1851,380 @@ const settleEcosystemTool: OrderedToolDefinition = {
   },
 };
 
+const DEFINE_MANAGEMENT_ZONES = 'define_management_zones';
+
+const ZONE_DRAINAGE_CLASSES: ReadonlySet<string> = new Set([
+  'poor',
+  'moderate',
+  'good',
+  'excessive',
+]);
+
+function finiteNumberArg(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function zoneRows(
+  value: unknown,
+): readonly Record<string, unknown>[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  if (
+    value.some(
+      (row) =>
+        row === null || typeof row !== 'object' || Array.isArray(row),
+    )
+  ) {
+    return undefined;
+  }
+  return value as readonly Record<string, unknown>[];
+}
+
+type ZoneDefinitionInput = {
+  readonly plan?: readonly ZonePlanSpec[];
+  readonly samples?: readonly ZoneSample[];
+  readonly maxZones?: number;
+};
+
+type ZoneDefinitionCheck =
+  | { readonly ok: true; readonly input: ZoneDefinitionInput }
+  | { readonly ok: false; readonly code: string; readonly reason: string };
+
+/**
+ * Validates a zone plan/sample call before the atomic zone writer runs.
+ * Acres are summed in integer thousandths so the loader tolerance cannot be
+ * crossed by floating-point drift; plan ids must match their ordinal so a
+ * replay cannot invent a different id set.
+ */
+function parseZoneDefinitions(
+  args: Record<string, unknown>,
+  field: FarmState['fields'][number],
+  catalog: ToolInvocationContext['catalog'],
+): ZoneDefinitionCheck {
+  const planRows = zoneRows(args['plan']);
+  const sampleRows = zoneRows(args['samples']);
+  if ((planRows === undefined) === (sampleRows === undefined)) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      reason: 'supply exactly one of plan or samples',
+    };
+  }
+  const maxZones =
+    args['maxZones'] === undefined
+      ? FIELD_ZONES_MAX
+      : numberArg(args, 'maxZones', Number.NaN);
+  if (
+    !Number.isSafeInteger(maxZones) ||
+    maxZones < FIELD_ZONES_MIN ||
+    maxZones > FIELD_ZONES_MAX
+  ) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      reason: `maxZones must be ${FIELD_ZONES_MIN}..${FIELD_ZONES_MAX}`,
+    };
+  }
+  const rows = planRows ?? sampleRows ?? [];
+  const zoneCount =
+    planRows === undefined ? Math.min(rows.length, maxZones) : rows.length;
+  if (zoneCount < FIELD_ZONES_MIN || zoneCount > FIELD_ZONES_MAX) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      reason: `zone count must be ${FIELD_ZONES_MIN}..${FIELD_ZONES_MAX}`,
+    };
+  }
+  const knownCropIds = new Set<string>(
+    (catalog?.crops.crops ?? []).map((crop) => crop.id),
+  );
+  for (const [index, row] of rows.entries()) {
+    const cropId = row['cropId'];
+    if (cropId === undefined) continue;
+    if (typeof cropId !== 'string' || cropId.length === 0) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        reason: `zone ${index + 1} cropId must be a non-empty string`,
+      };
+    }
+    if (knownCropIds.size === 0) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        reason: 'catalog is required to validate crop ids',
+      };
+    }
+    if (!knownCropIds.has(cropId)) {
+      return {
+        ok: false,
+        code: 'UNKNOWN_CROP',
+        reason: `zone ${index + 1} crop ${cropId} is not in the catalog`,
+      };
+    }
+  }
+  if (planRows !== undefined) {
+    const ids = new Set<string>();
+    let acresThousandths = 0;
+    const limitThousandths =
+      Math.round(field.acres * 1000) +
+      Math.round(ZONE_ACRES_TOLERANCE * 1000);
+    for (const [index, row] of planRows.entries()) {
+      const expectedId = `Z-${String(index + 1).padStart(2, '0')}`;
+      if (row['id'] !== expectedId || ids.has(expectedId)) {
+        return {
+          ok: false,
+          code: 'VALIDATION_ERROR',
+          reason: `zone ${index + 1} id must be ${expectedId} for deterministic ids`,
+        };
+      }
+      ids.add(expectedId);
+      const acres = numberArg(row, 'acres', Number.NaN);
+      if (!finiteNumberArg(acres) || acres <= 0) {
+        return {
+          ok: false,
+          code: 'VALIDATION_ERROR',
+          reason: `zone ${expectedId} acres must be finite and positive`,
+        };
+      }
+      acresThousandths += Math.round(acres * 1000);
+      const slopePct = row['slopePct'];
+      if (
+        slopePct !== undefined &&
+        (!finiteNumberArg(slopePct) || slopePct < 0 || slopePct > 100)
+      ) {
+        return {
+          ok: false,
+          code: 'VALIDATION_ERROR',
+          reason: `zone ${expectedId} slopePct must be 0..100`,
+        };
+      }
+      const yieldPotentialPct = row['yieldPotentialPct'];
+      if (
+        yieldPotentialPct !== undefined &&
+        (!finiteNumberArg(yieldPotentialPct) ||
+          yieldPotentialPct < 0 ||
+          yieldPotentialPct > 200)
+      ) {
+        return {
+          ok: false,
+          code: 'VALIDATION_ERROR',
+          reason: `zone ${expectedId} yieldPotentialPct must be 0..200`,
+        };
+      }
+      const drainageClass = row['drainageClass'];
+      if (
+        drainageClass !== undefined &&
+        (typeof drainageClass !== 'string' ||
+          !ZONE_DRAINAGE_CLASSES.has(drainageClass))
+      ) {
+        return {
+          ok: false,
+          code: 'VALIDATION_ERROR',
+          reason: `zone ${expectedId} drainageClass is invalid`,
+        };
+      }
+    }
+    if (acresThousandths > limitThousandths) {
+      return {
+        ok: false,
+        code: 'INVALID_ACRES',
+        reason: 'zone acres exceed field acres plus tolerance',
+      };
+    }
+    return {
+      ok: true,
+      input: {
+        plan: planRows.map((row) => ({
+          id: String(row['id']),
+          acres: numberArg(row, 'acres', 0),
+          ...(typeof row['soilClass'] === 'string' &&
+          row['soilClass'].length > 0
+            ? { soilClass: row['soilClass'] }
+            : {}),
+          ...(finiteNumberArg(row['slopePct'])
+            ? { slopePct: row['slopePct'] }
+            : {}),
+          ...(typeof row['drainageClass'] === 'string' &&
+          ZONE_DRAINAGE_CLASSES.has(row['drainageClass'])
+            ? {
+                drainageClass: row['drainageClass'] as
+                  | 'poor'
+                  | 'moderate'
+                  | 'good'
+                  | 'excessive',
+              }
+            : {}),
+          ...(finiteNumberArg(row['yieldPotentialPct'])
+            ? { yieldPotentialPct: row['yieldPotentialPct'] }
+            : {}),
+        })),
+      },
+    };
+  }
+  for (const [index, row] of (sampleRows ?? []).entries()) {
+    for (const key of ['phosphorusKgHa', 'potassiumKgHa', 'ph'] as const) {
+      const value = numberArg(row, key, Number.NaN);
+      if (!finiteNumberArg(value) || value < 0) {
+        return {
+          ok: false,
+          code: 'VALIDATION_ERROR',
+          reason: `sample ${index + 1} ${key} must be finite and non-negative`,
+        };
+      }
+    }
+    const organicMatterPct = row['organicMatterPct'];
+    if (
+      organicMatterPct !== undefined &&
+      (!finiteNumberArg(organicMatterPct) || organicMatterPct < 0)
+    ) {
+      return {
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        reason: `sample ${index + 1} organicMatterPct must be finite and non-negative`,
+      };
+    }
+  }
+  return {
+    ok: true,
+    input: {
+      samples: (sampleRows ?? []).map((row) => ({
+        phosphorusKgHa: numberArg(row, 'phosphorusKgHa', 0),
+        potassiumKgHa: numberArg(row, 'potassiumKgHa', 0),
+        ph: numberArg(row, 'ph', 0),
+        ...(finiteNumberArg(row['organicMatterPct'])
+          ? { organicMatterPct: row['organicMatterPct'] }
+          : {}),
+        ...(typeof row['id'] === 'string' && row['id'].length > 0
+          ? { id: row['id'] }
+          : {}),
+        ...(finiteNumberArg(row['xM']) ? { xM: row['xM'] } : {}),
+        ...(finiteNumberArg(row['yM']) ? { yM: row['yM'] } : {}),
+      })),
+      maxZones,
+    },
+  };
+}
+
+function zoneDefinitionRefusal(
+  state: FarmState,
+  code: string,
+  reason: string,
+) {
+  return {
+    state,
+    code,
+    data: { reason, enablingTool: DEFINE_MANAGEMENT_ZONES },
+  };
+}
+
+const defineManagementZonesTool: OrderedToolDefinition = {
+  order: 115.5,
+  tool: {
+    name: DEFINE_MANAGEMENT_ZONES,
+    domain: 'management_zones',
+    action: 'define_zones',
+    phase: '*',
+    description:
+      'Commit a deterministic 1..6-zone field layout from soil samples or an explicit plan through the atomic zone writer. Zone ids follow Z-01..Z-06, acres must fit the field within tolerance, and crop ids must be catalog-known.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        fieldId: { type: 'string', minLength: 1 },
+        field_id: { type: 'string' },
+        plan: {
+          type: 'array',
+          minItems: FIELD_ZONES_MIN,
+          maxItems: FIELD_ZONES_MAX,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              id: { type: 'string', pattern: '^Z-[0-9]{2}$' },
+              acres: { type: 'number', exclusiveMinimum: 0 },
+              soilClass: { type: 'string' },
+              slopePct: { type: 'number', minimum: 0, maximum: 100 },
+              drainageClass: {
+                type: 'string',
+                enum: ['poor', 'moderate', 'good', 'excessive'],
+              },
+              yieldPotentialPct: { type: 'number', minimum: 0, maximum: 200 },
+              cropId: { type: 'string' },
+            },
+            required: ['id', 'acres'],
+          },
+        },
+        samples: {
+          type: 'array',
+          minItems: 1,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              phosphorusKgHa: { type: 'number', minimum: 0 },
+              potassiumKgHa: { type: 'number', minimum: 0 },
+              ph: { type: 'number', minimum: 0 },
+              organicMatterPct: { type: 'number', minimum: 0 },
+              id: { type: 'string' },
+              xM: { type: 'number' },
+              yM: { type: 'number' },
+              cropId: { type: 'string' },
+            },
+            required: ['phosphorusKgHa', 'potassiumKgHa', 'ph'],
+          },
+        },
+        maxZones: { type: 'number' },
+      },
+      required: ['fieldId'],
+    },
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const fieldId =
+        stringArg(input, 'fieldId') || stringArg(input, 'field_id');
+      if (fieldId.length === 0) {
+        return zoneDefinitionRefusal(
+          state,
+          'FIELD_REQUIRED',
+          'fieldId is required',
+        );
+      }
+      const field = state.fields.find((candidate) => candidate.id === fieldId);
+      if (field === undefined) {
+        return zoneDefinitionRefusal(
+          state,
+          'UNKNOWN_FIELD',
+          `unknown field ${fieldId}`,
+        );
+      }
+      const checked = parseZoneDefinitions(input, field, context?.catalog);
+      if (!checked.ok) {
+        return zoneDefinitionRefusal(state, checked.code, checked.reason);
+      }
+      let committed: FarmState;
+      try {
+        committed = createFieldZones(state, fieldId, checked.input);
+      } catch (error) {
+        return zoneDefinitionRefusal(
+          state,
+          'VALIDATION_ERROR',
+          errorMessage(error),
+        );
+      }
+      const described = describeFieldZones(committed, fieldId).fields[0];
+      return {
+        state: committed,
+        code: 'OK',
+        data: {
+          fieldId,
+          zoneCount: described?.zoneCount ?? 0,
+          headlandAcres: described?.headlandAcres ?? 0,
+          zones: described?.zones ?? [],
+        },
+      };
+    },
+  },
+};
+
 const managementZonesTool: OrderedToolDefinition = {
   order: 115,
   tool: {
@@ -2166,6 +2549,7 @@ export const advancedSystemsToolEntries: readonly OrderedToolDefinition[] = [
   climateTool,
   humanBaselinesTool,
   managementZonesTool,
+  defineManagementZonesTool,
   optionsTool,
   openOptionTool,
   settleOptionTool,

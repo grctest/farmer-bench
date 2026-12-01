@@ -1994,22 +1994,15 @@ export function auctionSettlement(
 /* ---------------- T8 upkeep defer hookup + odometer (additive) ------- */
 
 /**
- * T8: debt-driven neglect odds resolver.
- *
- * Standard (`rulesetId` absent or `standard`) returns the legacy proxy
- * byte-identically so existing breakdown odds never move. `realism_v1`
- * consumes the ledger's machinery debt points through `neglectUpliftPct`
- * (plus the same overdue-service 0.02 flat the proxy carries) so deferred
- * upkeep, not just overdue hours, drives breakdowns.
+ * T8: debt-driven neglect odds resolver. Every run consumes the ledger's
+ * machinery debt points through `neglectUpliftPct` (plus the same overdue-
+ * service 0.02 flat the proxy carries), so deferred upkeep, not just overdue
+ * hours, drives breakdowns.
  */
 export function machineryNeglectUpliftWithLedger(
   machine: MachineState,
   ledgerMachineryDebtPoints: number,
-  rulesetId?: string,
 ): number {
-  if (rulesetId !== 'realism_v1') {
-    return machineryNeglectUpliftPct(machine);
-  }
   if (
     !Number.isFinite(ledgerMachineryDebtPoints) ||
     ledgerMachineryDebtPoints < 0
@@ -2043,7 +2036,7 @@ export function machineOdometerKm(machine: MachineState): number | null {
 /**
  * Adds field-work distance to the additive odometer at the published seam.
  * Purpose: the ruleset-agnostic accumulation used by the nightly odometer pass
- * so the 500 km service clock is reachable in `standard` as well as realism.
+ * so the 500 km service clock is reachable on every run.
  * Owner: the machinery domain; units are km at `MACHINE_ODOMETER_KM_PER_HOUR`.
  * Sync: callers must pass active field-work hours, never caller-supplied cash.
  */
@@ -2063,19 +2056,16 @@ export function accumulateMachineOdometerKm(
 }
 
 /**
- * Records field-work distance on the additive observer odometer.
- * The explicit-ruleset entry point keeps the legacy contract: only realism_v1
- * accumulates here; the shared nightly pass uses `accumulateMachineOdometerKm`.
+ * Records field-work distance on the additive observer odometer. Every run
+ * accumulates here at the shared nightly scale set by `accumulateMachineOdometerKm`.
  */
 export function recordMachineDistanceKm(
   machine: MachineState,
   hours: number,
-  rulesetId?: string,
 ): MachineState {
   if (!Number.isFinite(hours) || hours < 0) {
     throw new RangeError('operating hours must be finite and non-negative');
   }
-  if (rulesetId !== 'realism_v1') return machine;
   return accumulateMachineOdometerKm(machine, hours);
 }
 

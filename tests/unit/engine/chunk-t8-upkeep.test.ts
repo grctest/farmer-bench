@@ -170,21 +170,16 @@ describe('T8 proxy preserved: upkeepReserve + neglect proxy byte-identical', () 
     const machine = state.machinery.machines[0];
     if (machine === undefined) throw new Error('no starting machine');
     const proxy = machineryNeglectUpliftPct(machine);
-    // Empty ledger in realism resolves to the proxy exactly.
-    expect(machineryNeglectUpliftWithLedger(machine, 0, 'realism_v1')).toBe(
-      proxy,
-    );
+    // Empty ledger resolves to the proxy exactly.
+    expect(machineryNeglectUpliftWithLedger(machine, 0)).toBe(proxy);
     // Absent key reads as zero debt too.
     const items = state.upkeep?.items ?? [];
     expect(items).toEqual([]);
     expect(upkeepDebtByCategory(items).machinery).toBe(0);
-    // Standard resolver never touches the ledger.
-    expect(machineryNeglectUpliftWithLedger(machine, 999, undefined)).toBe(
-      proxy,
-    );
-    expect(machineryNeglectUpliftWithLedger(machine, 999, 'standard')).toBe(
-      proxy,
-    );
+    // The ruleset gate is gone: ledger debt always lifts the resolver result.
+    const withDebt = machineryNeglectUpliftWithLedger(machine, 999);
+    expect(withDebt).toBeGreaterThan(proxy);
+    expect(withDebt - proxy).toBeCloseTo(neglectUpliftPct(999, 'breakdown'), 10);
   });
 });
 
@@ -293,11 +288,7 @@ describe('T8 debt-driven odds: ledger debt lifts breakdowns in realism only', ()
     const machine = state.machinery.machines[0];
     if (machine === undefined) throw new Error('no starting machine');
     const proxy = machineryNeglectUpliftPct(machine);
-    const withDebt = machineryNeglectUpliftWithLedger(
-      machine,
-      20,
-      'realism_v1',
-    );
+    const withDebt = machineryNeglectUpliftWithLedger(machine, 20);
     expect(withDebt).toBeGreaterThanOrEqual(proxy);
     expect(withDebt - proxy).toBeCloseTo(neglectUpliftPct(20, 'breakdown'), 10);
     // Deferred points accrue weekly and round up.
@@ -307,21 +298,22 @@ describe('T8 debt-driven odds: ledger debt lifts breakdowns in realism only', ()
 
 // @lat: [[unit-engine#Engine unit tests#T8 odometer: additive observer, gated to realism]]
 describe('T8 odometer: additive observer, gated to realism', () => {
-  test('absent seam reads null; standard never records', () => {
+  test('absent seam reads null until distance is recorded', () => {
     const state = buildStartingState(catalog);
     const machine = state.machinery.machines[0];
     if (machine === undefined) throw new Error('no starting machine');
     expect(machineOdometerKm(machine)).toBeNull();
-    const same = recordMachineDistanceKm(machine, 3, 'standard');
-    expect(same).toEqual(machine);
-    expect(same.odometerKm).toBeUndefined();
+    const moved = recordMachineDistanceKm(machine, 3);
+    expect(moved).not.toBe(machine);
+    expect(machineOdometerKm(moved)).toBe(3 * MACHINE_ODOMETER_KM_PER_HOUR);
+    expect(machine.odometerKm).toBeUndefined();
   });
 
   test('realism accumulates hours at the published scale', () => {
     const state = buildStartingState(catalog);
     const machine = state.machinery.machines[0];
     if (machine === undefined) throw new Error('no starting machine');
-    const moved = recordMachineDistanceKm(machine, 2, 'realism_v1');
+    const moved = recordMachineDistanceKm(machine, 2);
     expect(moved.odometerKm).toBe(2 * MACHINE_ODOMETER_KM_PER_HOUR);
     expect(machineOdometerKm(moved)).toBe(2 * MACHINE_ODOMETER_KM_PER_HOUR);
   });

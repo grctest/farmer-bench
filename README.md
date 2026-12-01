@@ -10,8 +10,7 @@ Implementation status and acceptance gates are tracked in the [programming plan]
 
 ## Rulesets
 
-- `standard` (default): legacy whole-field/herd behavior. This is the leaderboard default until an explicit promotion vote; see [docs/rulesets.md](docs/rulesets.md).
-- `realism_v1` (opt-in): sub-field spatial truth (up to 6 zones/field + 1 m grid reference) and cohort/individual livestock detail, gated behind `--ruleset realism_v1` (with `--cellM 1|5|10` and `--livestock-detail herd|cohort|individual` overrides). `standard` runs are bit-identical with or without the realism code present: absent zone/grid/cohort keys are legacy-identical by contract (`realism/contracts.md`). Never mix rulesets on one leaderboard.
+- **Single mode only:** FarmBench runs one ruleset — the former `realism_v1` physics are now the baseline (1 m grid, 1–6 zones, individual livestock detail, per-cell weather and kernels, plus debt-driven breakdown, automatic lay-up, deferred upkeep, disposal compounding, supply shocks, strict zone label gates and natural HPAI). There is no secondary tier and no `--ruleset` flag; see [docs/rulesets.md](docs/rulesets.md).
 
 ## Requirements
 

@@ -151,6 +151,26 @@ function withStrictTicketPolicy(
   };
 }
 
+/**
+ * Surfaces a zone-scope refusal with get_zone_detail as the enabling tool so
+ * agents can discover valid zone ids instead of retrying blind.
+ */
+function zoneScopeRefusal(
+  state: FarmState,
+  error: { readonly code: string; readonly data: unknown },
+): ToolInvocationResult {
+  const unknownZone =
+    error.code === 'UNKNOWN_ZONE' || error.code === 'ZONE_NOT_FOUND';
+  return {
+    state,
+    code: error.code,
+    data: {
+      ...asRecord(error.data),
+      ...(unknownZone ? { enablingTool: 'get_zone_detail' } : {}),
+    },
+  };
+}
+
 interface ZoneLike {
   readonly id: string;
   readonly acres: number;
@@ -225,7 +245,7 @@ function createZonedTerminateWorkOrder(
     input,
   );
   if (scope.error !== undefined) {
-    return { state, code: scope.error.code, data: scope.error.data };
+    return zoneScopeRefusal(state, scope.error);
   }
   const lines: ZoneOutcomeLine[] = scope.zoneIds.map((zoneId) => {
     const zone = fieldZones.find((fieldZone) => fieldZone.id === zoneId);
@@ -703,11 +723,7 @@ export function createOperationWorkOrder(
   // untouched when no zone keys are present.
   const zoneRequest = acresForZoneCreate(field, input);
   if (zoneRequest.error !== undefined) {
-    return {
-      state,
-      code: zoneRequest.error.code,
-      data: zoneRequest.error.data,
-    };
+    return zoneScopeRefusal(state, zoneRequest.error);
   }
   const acres = zoneRequest.acres;
   if (acres <= 0 || acres > field.acres) {
@@ -1207,12 +1223,11 @@ export function createFertilizerWorkOrder(
     growthStageAtApplication = growthStageRaw;
   }
   // Top-dress cut-off gate: dressing past the crop-stage cut-off burns leaves
-  // for a bonus that never arrives. In realism_v1 a zone-targeted order defers
-  // to the per-zone gate below (same thresholds, per-zone lines); every other
-  // order keeps this field-level refusal untouched.
+  // for a bonus that never arrives. A zone-targeted order defers to the
+  // per-zone gate below (same thresholds, per-zone lines); every other order
+  // keeps this field-level refusal untouched.
   const earlyZones = acresForZoneCreate(field, input);
   const realismZoned =
-    state.runConfig?.rulesetId === 'realism_v1' &&
     earlyZones.error === undefined &&
     earlyZones.zones !== undefined;
   if (
@@ -1395,11 +1410,7 @@ export function createFertilizerWorkOrder(
   // Resolved once above for the §E zone-targeting probe; reused here verbatim.
   const fertilizerZones = earlyZones;
   if (fertilizerZones.error !== undefined) {
-    return {
-      state,
-      code: fertilizerZones.error.code,
-      data: fertilizerZones.error.data,
-    };
+    return zoneScopeRefusal(state, fertilizerZones.error);
   }
   const acres = fertilizerZones.acres;
   if (
@@ -1414,11 +1425,10 @@ export function createFertilizerWorkOrder(
       data: { acres, fieldAcres: field.acres },
     };
   }
-  // REALISM (Phase 2 §E): a zone-targeted top-dress in realism_v1 is cut off
-  // per zone, not by the field roll-up — a late zone blocks even when the
-  // field mean still looks eligible. Whole-field and `standard` orders keep
-  // the field-level check above untouched. (The field-level refusal is
-  // deferred to this gate for zone-targeted realism_v1 orders only.)
+  // A zone-targeted top-dress is cut off per zone, not by the field roll-up —
+  // a late zone blocks even when the field mean still looks eligible.
+  // Whole-field orders keep the field-level check above untouched. (The
+  // field-level refusal is deferred to this gate for zone-targeted orders.)
   if (realismZoned && growthStageAtApplication !== undefined) {
     const pastCutoffZones = (fertilizerZones.zones ?? []).flatMap((target) => {
       // Per-zone stands land with the D-track contract fold-in (RFC 0003);
@@ -1712,7 +1722,7 @@ export function createSprayWorkOrder(
   // REALISM (work-order coverage): zoneId/zones[] scope spray to zone acres.
   const sprayZones = acresForZoneCreate(field, input);
   if (sprayZones.error !== undefined) {
-    return { state, code: sprayZones.error.code, data: sprayZones.error.data };
+    return zoneScopeRefusal(state, sprayZones.error);
   }
   const acres = sprayZones.acres;
   if (
@@ -1872,13 +1882,10 @@ export function createSprayWorkOrder(
   );
   const seed = typeof context?.seed === 'string' ? context.seed : 'farmbench';
   const legal = sprayLegalContextWithBuffer(input, state, field, productId);
-  // REALISM (Phase 2 §E): a zone-targeted spray in realism_v1 refuses on
-  // legal-mirror cuts per zone (PHI/REI/plant-back/setback). Off-label
-  // rates stay on the BOOK path below (priced per zone at commit).
-  if (
-    state.runConfig?.rulesetId === 'realism_v1' &&
-    sprayZones.zones !== undefined
-  ) {
+  // A zone-targeted spray refuses on legal-mirror cuts per zone
+  // (PHI/REI/plant-back/setback). Off-label rates stay on the BOOK path
+  // below (priced per zone at commit).
+  if (sprayZones.zones !== undefined) {
     const zoneBlocks = checkZoneSprayBlocks({
       state,
       field,
@@ -2046,11 +2053,7 @@ export function createIrrigateWorkOrder(
   // REALISM (work-order coverage): zoneId/zones[] scope irrigation to zone acres.
   const irrigateZones = acresForZoneCreate(field, input);
   if (irrigateZones.error !== undefined) {
-    return {
-      state,
-      code: irrigateZones.error.code,
-      data: irrigateZones.error.data,
-    };
+    return zoneScopeRefusal(state, irrigateZones.error);
   }
   const acres = irrigateZones.acres;
   if (

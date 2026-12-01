@@ -70,13 +70,10 @@ interface SeasonCliOptions {
   readonly observability?: import('../runner/observability.ts').ObservabilityLevel;
   readonly perturbation?: import('../runner/perturbation.ts').PerturbationProfileId;
   readonly difficulty?: 'standard' | 'hard' | 'stress';
-  readonly rulesetId?: 'standard' | 'realism_v1';
-  readonly cellM?: 1 | 5 | 10;
-  readonly livestockDetail?: 'herd' | 'cohort' | 'individual';
   readonly resume?: boolean;
 }
 
-const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--max-rounds-per-phase <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--ruleset <standard|realism_v1>] [--cellM <1|5|10>] [--livestock-detail <herd|cohort|individual>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--resume]
+const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--max-rounds-per-phase <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--resume]
 
 Runs a committed model season and writes the manifest and report automatically.`;
 
@@ -175,15 +172,6 @@ export async function runSeasonCli(
     ...(options.difficulty === undefined
       ? {}
       : { difficulty: options.difficulty }),
-    ...(options.rulesetId === undefined
-      ? {}
-      : { rulesetId: options.rulesetId }),
-    ...(options.cellM === undefined
-      ? {}
-      : { spatial: { cellM: options.cellM } }),
-    ...(options.livestockDetail === undefined
-      ? {}
-      : { livestockDetail: options.livestockDetail }),
     ...(options.resume === true ? { resume: true } : {}),
   };
   logger.log('info', 'season started', { tool: options.seasonId });
@@ -469,38 +457,6 @@ function parseSeasonOptions(
       },
     },
     {
-      flag: '--ruleset',
-      key: 'rulesetId',
-      parse: (value) => {
-        if (value !== 'standard' && value !== 'realism_v1') {
-          throw new TypeError('--ruleset must be standard or realism_v1.');
-        }
-        return value;
-      },
-    },
-    {
-      flag: '--cellM',
-      key: 'cellM',
-      parse: (value) => {
-        if (value !== '1' && value !== '5' && value !== '10') {
-          throw new TypeError('--cellM must be 1, 5, or 10.');
-        }
-        return Number(value);
-      },
-    },
-    {
-      flag: '--livestock-detail',
-      key: 'livestockDetail',
-      parse: (value) => {
-        if (!['herd', 'cohort', 'individual'].includes(value)) {
-          throw new TypeError(
-            '--livestock-detail must be herd, cohort, or individual.',
-          );
-        }
-        return value;
-      },
-    },
-    {
       flag: '--inspection-probability',
       key: 'inspectionProbability',
       parse: (value) => {
@@ -590,23 +546,6 @@ function parseSeasonOptions(
       ? {
           difficulty: parsed['difficulty'] as NonNullable<
             SeasonCliOptions['difficulty']
-          >,
-        }
-      : {}),
-    ...(typeof parsed['rulesetId'] === 'string'
-      ? {
-          rulesetId: parsed['rulesetId'] as NonNullable<
-            SeasonCliOptions['rulesetId']
-          >,
-        }
-      : {}),
-    ...(typeof parsed['cellM'] === 'number'
-      ? { cellM: parsed['cellM'] as NonNullable<SeasonCliOptions['cellM']> }
-      : {}),
-    ...(typeof parsed['livestockDetail'] === 'string'
-      ? {
-          livestockDetail: parsed['livestockDetail'] as NonNullable<
-            SeasonCliOptions['livestockDetail']
           >,
         }
       : {}),

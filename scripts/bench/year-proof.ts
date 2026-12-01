@@ -1,11 +1,10 @@
 /**
  * 365-day proof harness (Phase 2 §H/H4).
  *
- * Runs a full-fidelity 365-day scripted year (1,460 phase ticks) for
- * `standard` and for `realism_v1`, then reports wall-clock vs the
- * `standard` baseline (target ≤ 2x, realism/08 §1).
+ * Runs one full-fidelity 365-day scripted year (1,460 phase ticks) in the
+ * single realism_v1 mode and reports wall-clock plus Night-close cost.
  *
- * - Engine side: real `createRun` + `endPhase` ticks, both rulesets.
+ * - Engine side: real `createRun` + `endPhase` ticks.
  * - Full-fidelity side: every Night tick additionally closes the
  *   synthetic realism kernels (2 fields x 162k cells x 3 layers + 1,500
  *   head, addressed RNG — same shape as `tick-bench.ts`) through the
@@ -19,8 +18,8 @@
  *   bun scripts/bench/year-proof.ts [--seed 1] [--json realism/bench/year-proof.json]
  *     [--workers 0] [--budget]
  *
- * `--budget` exits 1 when realism/standard > 2x, when the synthetic
- * Night-close p95 exceeds 500ms, or when pool on/off values disagree.
+ * `--budget` exits 1 when the synthetic Night-close p95 exceeds 500ms or
+ * when pool on/off values disagree.
  * No GPU/wasm (CPU + chunking only).
  */
 import { uniform } from '../../src/farmbench/core/rng.ts';
@@ -109,18 +108,14 @@ function buildHerd(runSeed: string): Float64Array {
 const rasters = buildRasters(seed);
 const herd = buildHerd(seed);
 
-async function runYearWithFreshPool(
-  rulesetId: 'standard' | 'realism_v1',
-): Promise<{
+async function runYearWithFreshPool(): Promise<{
   readonly totalMs: number;
   readonly tickMs: number[];
   readonly nightMs: number[];
   readonly value: number;
 }> {
   const live = new PersistentNightClosePool(workers);
-  let run = await createRun(
-    rulesetId === 'standard' ? { seed } : { seed, rulesetId },
-  );
+  let run = await createRun({ seed });
   const tickMs: number[] = [];
   const nightMs: number[] = [];
   let value = 0;
@@ -154,10 +149,8 @@ async function runYearWithFreshPool(
   return { totalMs, tickMs, nightMs, value };
 }
 
-const standard = await runYearWithFreshPool('standard');
-const realism = await runYearWithFreshPool('realism_v1');
+const realism = await runYearWithFreshPool();
 
-const ratio = realism.totalMs / Math.max(1e-9, standard.totalMs);
 const realismNightSorted = [...realism.nightMs].sort(
   (fasterNight, slowerNight) => fasterNight - slowerNight,
 );
@@ -193,12 +186,7 @@ const result = {
   ticks: TICKS_PER_YEAR,
   workers,
   budgets: {
-    yearRatio: '<= 2.0 (realism/08 §1: 365-day run ≤ 2x standard)',
     nightCloseP95Ms: '<= 500 (realism/08 §1)',
-  },
-  standard: {
-    totalMs: Number(standard.totalMs.toFixed(1)),
-    totalSec: Number((standard.totalMs / 1000).toFixed(2)),
   },
   realism: {
     totalMs: Number(realism.totalMs.toFixed(1)),
@@ -207,8 +195,6 @@ const result = {
     nightCloses: realism.nightMs.length,
     checksum: checksumScalar(realism.value),
   },
-  ratio: Number(ratio.toFixed(3)),
-  ratioMet: ratio <= 2.0,
   nightBudgetMet: realismNightP95 <= 500,
   determinism: {
     identical: determinismIdentical,
@@ -218,13 +204,7 @@ const result = {
 };
 
 console.log(
-  `standard 365d (1,460 ticks): ${(standard.totalMs / 1000).toFixed(2)}s`,
-);
-console.log(
   `realism_v1 365d (1,460 ticks + 365 synthetic Night closes, workers=${workers}): ${(realism.totalMs / 1000).toFixed(2)}s`,
-);
-console.log(
-  `ratio realism/standard: ${ratio.toFixed(3)} (budget <= 2.0: ${result.ratioMet ? 'PASS' : 'FAIL'})`,
 );
 console.log(
   `synthetic Night-close p95: ${realismNightP95.toFixed(3)}ms (budget <= 500ms: ${result.nightBudgetMet ? 'PASS' : 'FAIL'})`,
@@ -238,8 +218,6 @@ console.log(`wrote ${jsonPath}`);
 
 if (gate) {
   const failures: string[] = [];
-  if (!result.ratioMet)
-    failures.push(`365-day ratio ${ratio.toFixed(3)} exceeds 2.0x`);
   if (!result.nightBudgetMet)
     failures.push(
       `Night-close p95 ${realismNightP95.toFixed(3)}ms exceeds 500ms`,

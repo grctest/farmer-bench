@@ -803,7 +803,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_upkeep',
       phase: '*',
       description:
-        'Return upkeep reserve estimate and, under realism_v1, the debt ledger with a vs-clean comparison.',
+        'Return upkeep reserve estimate and the debt ledger with a vs-clean comparison.',
       invoke: (state) => {
         const assetValueCents =
           state.machinery.machines.reduce(
@@ -820,15 +820,6 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           0.05,
           false,
         ).reserveCents;
-        if (state.runConfig?.rulesetId !== 'realism_v1') {
-          return {
-            state,
-            code: 'OK',
-            data: {
-              reserveCents,
-            },
-          };
-        }
         const items = state.upkeep?.items ?? [];
         return {
           state,

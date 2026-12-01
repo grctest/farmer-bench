@@ -12,7 +12,7 @@
   },
   "scripts": {
     "farmbench": "bun src/farmbench/cli.ts",
-    "check": "bun run lint && bun run arch && bun run cycles && bun run file-size && bun run function-size && bun run types && bun run orphans && bun run unused-exports && bun run floating-promises && bun run catalog && bun run realities:check && bun run checklist:check && bun run security && bun run methodology:check && bun run api:check && bun run api:barrels && bun run release-check && bun run reference:check && bun run test",
+    "check": "bun run lint && bun run arch && bun run cycles && bun run file-size && bun run function-size && bun run types && bun run orphans && bun run unused-exports && bun run floating-promises && bun run catalog && bun run realities:check && bun run checklist:check && bun run security && bun run methodology:check && bun run api:check && bun run api:barrels && bun run check-budgets && bun run release-check && bun run reference:check && bun run test",
     "file-size": "bun run scripts/check-file-length.ts",
     "lint": "biome check src tests scripts",
     "types": "tsc --noEmit",
@@ -26,6 +26,8 @@
     "golden": "bun test tests/golden",
     "golden:update": "bun run scripts/generate_noop_golden.ts",
     "bench:tick": "bun scripts/bench/tick-bench.ts",
+    "bench:year": "bun scripts/bench/tick-bench.ts --year --seed 1 --json realism/bench/bench.json",
+    "check-budgets": "bun scripts/bench/check-budgets.ts",
     "docs": "typedoc --out docs/api src/farmbench/index.ts",
     "docs:tools": "bun run scripts/docs_tools.ts",
     "reference:year": "bun run scripts/reference-year.ts",

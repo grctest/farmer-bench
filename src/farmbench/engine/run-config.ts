@@ -1,10 +1,10 @@
 /**
  * Resolves catalog-backed run configuration and applies it to the opening farm.
  *
- * Difficulty and observability are explicit run inputs. They change starting
- * capital, event frequency and observation fidelity, never rules or scoring.
- * The canonical `standard` selection is byte-for-byte identical to the old
- * opening state because its catalog values match the frozen start.
+ * Runs use a single realism mode: 1 m spatial truth with zones and grid enabled
+ * and individual livestock detail. Difficulty and observability are explicit
+ * run inputs that change starting capital, event frequency and observation
+ * fidelity, never rules or scoring.
  */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { DEFAULT_ENABLED_EXTREME_PACK } from './calibrated-weather.ts';
@@ -15,15 +15,12 @@ import type {
   LivestockDetail,
   ObservabilityLevel,
   PerturbationProfileId,
-  RulesetId,
   RunConfigState,
-  SpatialCellM,
   SpatialConfig,
 } from './state/types.ts';
 
 /** Structured run config selection exchanged between run config callers. */
 export interface RunConfigSelection {
-  readonly rulesetId?: RulesetId;
   readonly spatial?: Partial<SpatialConfig>;
   readonly livestockDetail?: LivestockDetail;
   readonly difficulty?: DifficultyTier;
@@ -36,14 +33,6 @@ export interface RunConfigSelection {
     readonly campaignId: string;
     readonly startDay: number;
   };
-  /**
-   * Opt-in flag enabling the nightly disposal-compounding clock under the
-   * `standard` ruleset. Default off: the canonical `standard` scenario keeps
-   * the flat-15k dispose path byte-identical for comparability, while the
-   * Night tick still publishes the deadline/would-be charge/enteric pressure
-   * via `disposalCompoundingPreview`. Set true only for opt-in runs.
-   */
-  readonly enableDisposalCompounding?: boolean;
 }
 
 declare module './state/advanced-systems-state.ts' {
@@ -54,46 +43,24 @@ declare module './state/advanced-systems-state.ts' {
       readonly campaignId: string;
       readonly startDay: number;
     };
-    /**
-     * Opt-in disposal-compounding flag threaded from `RunConfigSelection`.
-     * Absent/false keeps `standard` on the flat dispose path; the resolved
-     * config carries it so `applyRunConfigToState` can stamp extended state.
-     */
-    readonly enableDisposalCompounding?: boolean;
   }
 }
 
 // @lat: [[architecture#Architecture#Rulesets and comparability]]
 // @lat: [[design-decisions#Design decisions#Realism behind data presence]]
 /**
- * Legacy-identical spatial defaults for `standard`: no zones, no grid.
+ * Spatial defaults for the single realism mode: 1 m zones and grid on.
  *
- * Purpose: the absence-of-data contract that keeps standard runs hash-identical
- * with or without realism code. Owner: engine/run-config.ts.
- * Sync: cellM is in metres; keep aligned with REALISM_SPATIAL and the --ruleset
- * / --cellM flags. Never mix rulesets on one leaderboard.
+ * Purpose: the presence contract for realism state and the 1 m cell grid.
+ * Owner: engine/run-config.ts. Sync: cellM is in metres; keep in step with
+ * resolveSpatialConfig and the --cellM flag.
  */
-export const STANDARD_SPATIAL = {
-  cellM: 10,
-  zonesEnabled: false,
-  gridEnabled: false,
-} as const satisfies SpatialConfig;
-
-/**
- * Full-fidelity spatial defaults for `realism_v1`: 1 m zones and grid on.
- *
- * Purpose: the opt-in presence contract for realism state and the 1 m cell
- * grid. Owner: engine/run-config.ts. Sync: cellM is in metres; keep in step
- * with STANDARD_SPATIAL, --ruleset / --cellM and resolveSpatialConfig. Never
- * mix rulesets on one leaderboard.
- */
-export const REALISM_SPATIAL = {
+export const SPATIAL_DEFAULTS = {
   cellM: 1,
   zonesEnabled: true,
   gridEnabled: true,
 } as const satisfies SpatialConfig;
 
-const VALID_RULESETS: ReadonlySet<string> = new Set(['standard', 'realism_v1']);
 const VALID_LIVESTOCK: ReadonlySet<string> = new Set([
   'herd',
   'cohort',
@@ -117,88 +84,24 @@ export function requiredHarvestHorizonDays(
   return undefined;
 }
 
-/**
- * Parses the ruleset id at the CLI/trust boundary, failing closed.
- *
- * Purpose: decides which systems may allocate extended state, so a misspelled
- * ruleset can never silently yield a non-comparable run. Owner:
- * engine/run-config.ts. Sync: accept only 'standard' | 'realism_v1'
- * (VALID_RULESETS, the --ruleset flag); keep in step with the spatial defaults
- * and never mix rulesets on one leaderboard.
- */
-export function parseRulesetId(value: string): RulesetId {
-  if (!VALID_RULESETS.has(value)) {
-    throw new RangeError('--ruleset must be one of standard, realism_v1.');
-  }
-  return value as RulesetId;
-}
-
-/**
- * Parses the grid cell size in metres, failing closed.
- *
- * Purpose: bounds the opt-in spatial grid to published resolutions before it
- * reaches resolveSpatialConfig. Owner: engine/run-config.ts.
- * Sync: accept only 1 | 5 | 10 metres (--cellM, SpatialCellM and the inline
- * guards); realism_v1 defaults to 1 m, standard to 10 m with grid off.
- */
-export function parseSpatialCellM(value: string): SpatialCellM {
-  const parsed = Number(value);
-  if (parsed !== 1 && parsed !== 5 && parsed !== 10) {
-    throw new RangeError('--cellM must be one of 1, 5, 10.');
-  }
-  return parsed;
-}
-
-/**
- * Parses the livestock fidelity level, failing closed.
- *
- * Purpose: selects herd/cohort/individual detail before extended herd state is
- * allocated. Owner: engine/run-config.ts.
- * Sync: accept only 'herd' | 'cohort' | 'individual' (VALID_LIVESTOCK and the
- * --livestock-detail flag); standard runs must stay herd-identical.
- */
-export function parseLivestockDetail(value: string): LivestockDetail {
-  if (!VALID_LIVESTOCK.has(value)) {
-    throw new RangeError(
-      '--livestock-detail must be one of herd, cohort, individual.',
-    );
-  }
-  return value as LivestockDetail;
-}
-
-/**
- * Resolves spatial config with legacy-identical defaults:
- * `standard` forces zones/grid off; `realism_v1` defaults to 1m + enabled.
- * An explicit cellM is honored only for `realism_v1`; standard always keeps
- * the canonical 10 m so an explicit flag stays bit-identical to the default.
- */
+/** Resolves spatial config from realism defaults with a clamped cell size. */
 export function resolveSpatialConfig(
-  ruleset: RulesetId,
   override?: Partial<SpatialConfig>,
 ): SpatialConfig {
-  const base = ruleset === 'realism_v1' ? REALISM_SPATIAL : STANDARD_SPATIAL;
-  const cellM = override?.cellM ?? base.cellM;
+  const cellM = override?.cellM ?? SPATIAL_DEFAULTS.cellM;
   if (cellM !== 1 && cellM !== 5 && cellM !== 10) {
     throw new RangeError('spatial.cellM must be one of 1, 5, 10.');
   }
-  if (ruleset === 'standard') {
-    return {
-      cellM: STANDARD_SPATIAL.cellM,
-      zonesEnabled: false,
-      gridEnabled: false,
-    };
-  }
   return {
     cellM,
-    zonesEnabled: override?.zonesEnabled ?? base.zonesEnabled,
-    gridEnabled: override?.gridEnabled ?? base.gridEnabled,
+    zonesEnabled: override?.zonesEnabled ?? SPATIAL_DEFAULTS.zonesEnabled,
+    gridEnabled: override?.gridEnabled ?? SPATIAL_DEFAULTS.gridEnabled,
   };
 }
 
 // @lat: [[livestock#Livestock and apiary#Detail levels]]
-/** Resolves livestock fidelity with legacy-identical default (`herd`). */
+/** Resolves livestock fidelity with the realism default (`individual`). */
 export function resolveLivestockDetail(
-  ruleset: RulesetId,
   override?: LivestockDetail,
 ): LivestockDetail {
   if (override !== undefined) {
@@ -207,14 +110,9 @@ export function resolveLivestockDetail(
         'livestock.detail must be herd, cohort or individual.',
       );
     }
-    if (ruleset === 'standard' && override !== 'herd') {
-      throw new RangeError(
-        "standard ruleset requires livestock.detail 'herd'; use realism_v1 for cohort or individual detail.",
-      );
-    }
     return override;
   }
-  return ruleset === 'realism_v1' ? 'cohort' : 'herd';
+  return 'individual';
 }
 
 /** Shared fallback shock multiplier constant used across run config calculations. */
@@ -277,21 +175,13 @@ export const FALLBACK_OBSERVABILITY: Readonly<
 // @lat: [[navigation#Navigation guide#Data and configuration]]
 /**
  * Resolves a complete run config from the loaded run-modes catalog.
- * Unknown labels fail closed instead of silently falling back to standard.
+ * Unknown labels fail closed instead of silently falling back to a default.
  */
 export function resolveRunConfig(
   catalog: LoadedCatalogBundle,
   selection: RunConfigSelection = {},
 ): RunConfigState {
-  const rulesetId: RulesetId = selection.rulesetId ?? 'standard';
-  if (!VALID_RULESETS.has(rulesetId)) {
-    throw new RangeError(`unknown ruleset: ${rulesetId}`);
-  }
-  const spatial = resolveSpatialConfig(rulesetId, selection.spatial);
-  const livestockDetail = resolveLivestockDetail(
-    rulesetId,
-    selection.livestockDetail,
-  );
+  const spatial = resolveSpatialConfig(selection.spatial);
   const difficulty = selection.difficulty ?? 'standard';
   const tier = catalog.runModes?.difficulty_tiers.find(
     (candidate) => candidate.id === difficulty,
@@ -318,13 +208,10 @@ export function resolveRunConfig(
     ]),
   ];
   return {
-    rulesetId,
+    rulesetId: 'realism_v1',
     spatial,
-    livestock: { detail: livestockDetail },
+    livestock: { detail: 'individual' },
     difficulty,
-    ...(selection.enableDisposalCompounding === undefined
-      ? {}
-      : { enableDisposalCompounding: selection.enableDisposalCompounding }),
     observability,
     ...(selection.perturbationProfile === undefined
       ? {}
@@ -346,31 +233,6 @@ export function resolveRunConfig(
     missingRecordPct: level?.missing_record_pct ?? noise.missingRecordPct,
     ambiguousAlertPct: level?.ambiguous_alert_pct ?? noise.ambiguousAlertPct,
   };
-}
-
-/**
- * True when a resolved config only restates canonical standard defaults.
- * Such a config must not be stamped onto hashed farm state: an explicitly
- * selected standard run has to stay bit-identical to the default opening.
- */
-export function isCanonicalStandardConfig(config: RunConfigState): boolean {
-  const canonicalProfiles = new Set([
-    'difficulty:standard',
-    'observability:full',
-  ]);
-  return (
-    config.rulesetId === 'standard' &&
-    (config.difficulty ?? 'standard') === 'standard' &&
-    (config.observability ?? 'full') === 'full' &&
-    config.perturbationProfile === undefined &&
-    config.spatial?.cellM === 10 &&
-    config.spatial?.zonesEnabled === false &&
-    config.spatial?.gridEnabled === false &&
-    (config.livestock?.detail ?? 'herd') === 'herd' &&
-    (config.profileIds ?? []).every((id) => canonicalProfiles.has(id)) &&
-    (config.shockFrequencyMultiplier ?? 1) === 1 &&
-    (config.enableDisposalCompounding ?? false) === false
-  );
 }
 
 /** Event-frequency multiplier for a run, deriving higher tiers from `difficulty`. */
@@ -468,20 +330,12 @@ export function applyRunConfigToState(
           ...state.climate,
           enabledExtremePack: config.enabledExtremePack,
         };
-  const extendedSystems =
-    config.enableDisposalCompounding === undefined
-      ? state.extendedSystems
-      : {
-          ...state.extendedSystems,
-          enableDisposalCompounding: config.enableDisposalCompounding,
-        };
   return {
     ...state,
     finance: { ...state.finance, cashCents: targetCash },
     ledger,
     land,
     ...(climate === undefined ? {} : { climate }),
-    ...(extendedSystems === undefined ? {} : { extendedSystems }),
     runConfig: config,
   };
 }

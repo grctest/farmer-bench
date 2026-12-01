@@ -9,9 +9,9 @@
  * source-register provenance with a calibration-review flag.
  *
  * Legacy scalar wrappers (`fertilizer.ts`, `crop-nutrients.ts`,
- * `crop-operations.ts`) keep their exact behaviour for `standard`; the
- * zone/cell overloads in this module are the `realism_v1` path and never
- * mean-dilute partial coverage across the whole field.
+ * `crop-operations.ts`) remain the shared math basis; the zone/cell overloads
+ * in this module are the single-mode spatial path and never mean-dilute
+ * partial coverage across the whole field.
  */
 import {
   CROP_PROTECTION_LABELS,

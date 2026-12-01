@@ -392,7 +392,7 @@ function v6ObservationViews(state: FarmState, seed?: string) {
           (clock.day - labelField.plantBackAppliedDay),
     plantBackRequiredDays: labelField?.plantBackRequiredDays ?? null,
     modeOfAction: labelSeam.effectData?.modeOfAction ?? null,
-    strict: state.runConfig?.rulesetId === 'realism_v1',
+    strict: true,
     reasons: labelCheck.allowed ? [] : [labelCheck.reason ?? 'LABEL'],
     enablingTool: 'get_spray_stop_status',
   };

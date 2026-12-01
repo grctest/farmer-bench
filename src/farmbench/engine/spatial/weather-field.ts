@@ -164,11 +164,10 @@ export function hailSwathForDay(
  * weather stream. Hail intensity falls off linearly from the swath centre;
  * drift exposure is a downwind-edge mask drawn per day (salt 44/45).
  *
- * Ruleset dependency: `standard` applies the day-level field loss only
- * (fieldWeather/day slice), while `realism_v1` diverges per cell through
- * `cellWeatherInputs`/`standardCellWeatherFor` (per-cell precip factor, T
- * deltas, hail/drift masks). Cell divergence never changes the standard
- * field-level result; it only adds sub-field spread under realism_v1.
+ * Single-mode weather: `cellWeatherInputs` converts the day-level field
+ * weather (fieldWeather/day slice) into per-cell simulation inputs through
+ * this module's deltas (per-cell precip factor, T deltas, hail/drift masks).
+ * There is no separate legacy field-level path; per-cell spread is the truth.
  */
 export function cellDelta(
   grid: GridRef,

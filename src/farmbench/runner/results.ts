@@ -576,13 +576,9 @@ export function buildResultProvenance(
     ...(input.perturbation === undefined
       ? {}
       : { perturbation: input.perturbation }),
-    ...(input.rulesetId === undefined ? {} : { rulesetId: input.rulesetId }),
-    ...(input.livestockDetail === undefined
-      ? {}
-      : { livestockDetail: input.livestockDetail }),
-    ...(input.spatialCellM === undefined
-      ? {}
-      : { spatialCellM: input.spatialCellM }),
+    rulesetId: 'realism_v1',
+    livestockDetail: 'cohort',
+    spatialCellM: 1,
   });
 }
 

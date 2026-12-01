@@ -29,11 +29,10 @@ import {
 /** A realism_v1 run carries zones, grid refs, and an allocating grid tick. */
 // @lat: [[unit-engine#Engine unit tests#realism config materializes spatial truth]]
 describe('realism config materializes spatial truth', () => {
-  test('createRun with realism_v1 attaches zones and gridRef', async () => {
+  test('single mode always attaches zones and gridRef', async () => {
     resetGridTickStore();
     const run = await createRun({
       seed: 'realism-material',
-      rulesetId: 'realism_v1',
       spatial: { cellM: 1 },
     });
     expect(run.state.runConfig?.rulesetId).toBe('realism_v1');
@@ -43,6 +42,11 @@ describe('realism config materializes spatial truth', () => {
     expect(field.zones?.length).toBeGreaterThan(0);
     expect(field.gridRef).toBeDefined();
     expect(field.gridRef?.cellM).toBe(1);
+    const plain = await createRun({ seed: 'realism-material-plain' });
+    const plainField = plain.state.fields[0];
+    if (plainField === undefined) throw new TypeError('missing field');
+    expect(plainField.zones?.length).toBeGreaterThan(0);
+    expect(plainField.gridRef?.cellM).toBe(1);
     const session = createSession(run);
     await invokeTool(session, 'end_phase');
     const entry = gridEntryFor(run.seed, field.id, session.gridWorld);
@@ -58,13 +62,11 @@ describe('grid truth is run-scoped', () => {
   test('same seed in two sessions allocates independent rasters', async () => {
     resetGridTickStore();
     const base = await createRun({ seed: 'grid-isolation' });
-    const state = buildStartingState(base.catalog, {
-      rulesetId: 'realism_v1',
-    });
+    const state = buildStartingState(base.catalog);
     const first = createSession({ ...base, state });
     const second = createSession({
       ...base,
-      state: buildStartingState(base.catalog, { rulesetId: 'realism_v1' }),
+      state: buildStartingState(base.catalog),
     });
     const fieldId = first.run.state.fields[0]?.id;
     if (fieldId === undefined) throw new TypeError('missing field');
@@ -76,9 +78,7 @@ describe('grid truth is run-scoped', () => {
   test('snapshot and restore round-trip grid checksums exactly', async () => {
     resetGridTickStore();
     const base = await createRun({ seed: 'grid-restore' });
-    const state = buildStartingState(base.catalog, {
-      rulesetId: 'realism_v1',
-    });
+    const state = buildStartingState(base.catalog);
     const live = createSession({ ...base, state });
     const fieldId = live.run.state.fields[0]?.id;
     if (fieldId === undefined) throw new TypeError('missing field');

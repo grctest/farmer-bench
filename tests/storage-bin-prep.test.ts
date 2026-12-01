@@ -229,7 +229,7 @@ describe('cross-year stamp does not cut Night shrink', () => {
     return {
       ...base,
       clock: { ...base.clock, yearIndex: 1, day: 10, phase: 'night' as const },
-      runConfig: { rulesetId: 'standard' },
+      runConfig: { rulesetId: 'realism_v1' },
       structures: [
         ...base.structures,
         {

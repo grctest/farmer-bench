@@ -72,6 +72,8 @@ Combine settings, header choice, rock ingestion, and rotation history add losses
 
 Plow, residue and mulch persist across the year boundary behind defoliation with 270k crust alerts from day 115. Cover grazing carries rest preconditions via [[src/farmbench/engine/intercropping.ts#grazeCoverCrop]] with yearly credit via [[src/farmbench/engine/scoring.ts#soilServiceCreditCents]] and heating-risk refusal via [[src/farmbench/engine/storage-logistics.ts#siloHeatingRisk]]; cut flowers share the sclerotinia group via [[src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS]].
 
+Zone scope is a first-class argument on the five whole-field verbs in [[src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries]]: `plant_field`, `spray_field`, `harvest_field`, `fertilise_field` and `irrigate_field` accept `zoneId` or `zones[]`, discovered through `get_zone_detail`, with unknown ids refused. A zone-scoped order settles each covered zone on its own acres, stand quality and persisted water or nutrient truth through [[src/farmbench/engine/zone-fanout.ts]].
+
 ## Operation handlers
 
 The work-order completion handlers in [[src/farmbench/engine/crop-operations.ts]] translate accepted operations into crop state changes, keeping the tool layer thin.

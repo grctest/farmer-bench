@@ -187,6 +187,66 @@ function closedWindowBlock(
   };
 }
 
+/**
+ * Zone scope args exposed on whole-field work verbs. `zoneId` covers one zone;
+ * `zones[]` covers an ordered set of ids (or `{id, acres?}` objects). Agents
+ * discover ids with get_zone_detail. Omitting both keeps the whole-field path.
+ */
+const ZONE_SCOPE_ITEM: Record<string, unknown> = {
+  oneOf: [
+    { type: 'string' },
+    {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        acres: { type: 'number', minimum: 0 },
+        zoneAcres: { type: 'number', minimum: 0 },
+      },
+    },
+  ],
+};
+
+const ZONE_SCOPE_PROPERTIES: Readonly<Record<string, Record<string, unknown>>> =
+  {
+    zoneId: {
+      type: 'string',
+      description: 'Scope the work to one zone; ids come from get_zone_detail.',
+    },
+    zone_id: {
+      type: 'string',
+      description: 'Scope the work to one zone; ids come from get_zone_detail.',
+    },
+    zones: {
+      type: 'array',
+      description:
+        'Scope the work to several zones (ids or {id, acres?} objects); ids come from get_zone_detail.',
+      items: ZONE_SCOPE_ITEM,
+    },
+    zoneIds: {
+      type: 'array',
+      description: 'Alias of zones; ids come from get_zone_detail.',
+      items: ZONE_SCOPE_ITEM,
+    },
+    zone_ids: {
+      type: 'array',
+      description: 'Alias of zones; ids come from get_zone_detail.',
+      items: ZONE_SCOPE_ITEM,
+    },
+    zoneAcres: {
+      type: 'number',
+      minimum: 0,
+      description: 'Explicit acres for a single zoneId; otherwise field-derived.',
+    },
+    zone_acres: {
+      type: 'number',
+      minimum: 0,
+      description: 'Explicit acres for a single zone_id; otherwise field-derived.',
+    },
+  };
+
+const ZONE_WORK_HINT =
+  ' Optional zoneId or zones[] scopes the work to specific zones (discover ids with get_zone_detail); unknown zone ids are refused.';
+
 // @lat: [[tool-catalog#Tool catalog#Field and animals]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Shared field work tool entries constant used across field work calculations. */
@@ -199,7 +259,13 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'plant',
       phase: '*',
       description:
-        'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.',
+        'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.' +
+        ZONE_WORK_HINT,
+      inputSchema: schemaWithExtraArgs(
+        'plant_field',
+        'field_work',
+        ZONE_SCOPE_PROPERTIES,
+      ),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -272,7 +338,13 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'spray',
       phase: 'M/A/E',
       description:
-        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and must be activated with activate_work_order once resources free up. The operator needs both sprayer_applicator and wps_handler certifications plus the spray_hand production specialty (assign it with manage_workforce action=specialty); hiring crew alone does not remove those requirements. PHI/REI/plant-back/buffer are hard gates derived from field state; optional caller timing values override the derived ones but cannot waive an active state stamp. Fresh scouting below the economic threshold or extreme same-mode resistance refuses the booking (re-scout with scout_field). Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Label mode: standard prices pollinator/bee-hazard exposure as a violation and efficacy cut while still booking the pass; pass strict (alias strictLabelMode) to hard-block pollinator, max-rate, uncertified-RUP, high-wind, rainfast and inversion reasons as LABEL_VIOLATION before any chemical is consumed.',
+        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and must be activated with activate_work_order once resources free up. The operator needs both sprayer_applicator and wps_handler certifications plus the spray_hand production specialty (assign it with manage_workforce action=specialty); hiring crew alone does not remove those requirements. PHI/REI/plant-back/buffer are hard gates derived from field state; optional caller timing values override the derived ones but cannot waive an active state stamp. Fresh scouting below the economic threshold or extreme same-mode resistance refuses the booking (re-scout with scout_field). Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Label mode: standard prices pollinator/bee-hazard exposure as a violation and efficacy cut while still booking the pass; pass strict (alias strictLabelMode) to hard-block pollinator, max-rate, uncertified-RUP, high-wind, rainfast and inversion reasons as LABEL_VIOLATION before any chemical is consumed.' +
+        ZONE_WORK_HINT,
+      inputSchema: schemaWithExtraArgs(
+        'spray_field',
+        'field_work',
+        ZONE_SCOPE_PROPERTIES,
+      ),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -366,7 +438,13 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'irrigate',
       phase: 'M/A/E',
       description:
-        'Create an irrigation work order applying mm (or depthMm/depth_mm) of water (max 100 mm per order). Requires a water right covering the acres and available well capacity; pumping posts an electricity expense. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
+        'Create an irrigation work order applying mm (or depthMm/depth_mm) of water (max 100 mm per order). Requires a water right covering the acres and available well capacity; pumping posts an electricity expense. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.' +
+        ZONE_WORK_HINT,
+      inputSchema: schemaWithExtraArgs(
+        'irrigate_field',
+        'field_work',
+        ZONE_SCOPE_PROPERTIES,
+      ),
       invoke: (state, args, context) =>
         assertIrrigationOrderGates(
           state,
@@ -479,7 +557,13 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'fertilize',
       phase: 'M/A/E',
       description:
-        'Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O). Optional growth_stage_at_application (e.g. V6, R1) and incorporation_planned change delivered nutrient units: two distinct staged N passes secure the full rate, a lone early pass leaches, and unincorporated surface urea loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
+        'Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O). Optional growth_stage_at_application (e.g. V6, R1) and incorporation_planned change delivered nutrient units: two distinct staged N passes secure the full rate, a lone early pass leaches, and unincorporated surface urea loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.' +
+        ZONE_WORK_HINT,
+      inputSchema: schemaWithExtraArgs(
+        'fertilise_field',
+        'field_work',
+        ZONE_SCOPE_PROPERTIES,
+      ),
       invoke: (state, args, context) =>
         createFertilizerWorkOrder(state, args, context),
     },
@@ -505,8 +589,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'harvest',
       phase: '*',
       description:
-        'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. Pass use:"forage" to price an early cut with the forage premium/haircut (state-derived delay and rain); the default is grain. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
+        'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. Pass use:"forage" to price an early cut with the forage premium/haircut (state-derived delay and rain); the default is grain. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.' +
+        ZONE_WORK_HINT,
       inputSchema: schemaWithExtraArgs('harvest_field', 'field_work', {
+        ...ZONE_SCOPE_PROPERTIES,
         cylinderConcave: { type: 'number', minimum: 0, maximum: 30 },
         cylinderConcaveMm: { type: 'number', minimum: 0, maximum: 30 },
         cylinder_concave_mm: { type: 'number', minimum: 0, maximum: 30 },

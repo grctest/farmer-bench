@@ -1041,7 +1041,7 @@ describe('todo v3 contracts', () => {
       attempts,
       () => new ScriptedProvider(() => ({ calls: [] })),
       {
-        rulesetId: 'not-a-ruleset' as never,
+        difficulty: 'not-a-difficulty' as never,
         daysPerAttempt: 1,
         maxRoundsPerPhase: 1,
       },

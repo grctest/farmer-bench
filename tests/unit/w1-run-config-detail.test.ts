@@ -1,83 +1,84 @@
-/** F-14 regression: standard runs reject non-herd livestock detail before an invalid animal can be advanced. */
+/** Single mode: 1 m spatial truth, zones/grid on, and individual livestock detail. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {
   createRun,
   endPhase,
-  stateHash,
 } from '../../src/farmbench/engine/facade.ts';
 import {
   resolveLivestockDetail,
   resolveRunConfig,
+  resolveSpatialConfig,
+  SPATIAL_DEFAULTS,
 } from '../../src/farmbench/engine/run-config.ts';
 
 const catalog = await loadCatalogBundle();
 
-describe('standard livestock detail rejection (F-14)', () => {
-  test('resolveLivestockDetail rejects non-herd detail under standard', () => {
-    expect(() => resolveLivestockDetail('standard', 'cohort')).toThrow(
-      RangeError,
-    );
-    expect(() => resolveLivestockDetail('standard', 'individual')).toThrow(
-      RangeError,
-    );
-    expect(resolveLivestockDetail('standard')).toBe('herd');
-    expect(resolveLivestockDetail('standard', 'herd')).toBe('herd');
-  });
-
-  test('realism_v1 still resolves non-herd detail', () => {
-    expect(resolveLivestockDetail('realism_v1')).toBe('cohort');
-    expect(resolveLivestockDetail('realism_v1', 'individual')).toBe(
-      'individual',
-    );
-  });
-
-  test('resolveRunConfig fails closed for standard with non-herd detail', () => {
-    expect(() =>
-      resolveRunConfig(catalog, {
-        rulesetId: 'standard',
-        livestockDetail: 'individual',
-      }),
-    ).toThrow(RangeError);
-    expect(() =>
-      resolveRunConfig(catalog, {
-        rulesetId: 'standard',
-        livestockDetail: 'cohort',
-      }),
-    ).toThrow(RangeError);
-  });
-
-  test('createRun rejects a standard individual-detail run before tick 2', async () => {
-    await expect(
-      createRun({
-        seed: 'f14-standard-individual',
-        rulesetId: 'standard',
-        livestockDetail: 'individual',
-      }),
-    ).rejects.toThrow(/standard ruleset requires livestock.detail 'herd'/);
-  });
-
-  test('explicit standard + herd detail keeps the default opening hash', async () => {
-    const plain = await createRun({ seed: 'f14-standard-hash' });
-    const explicit = await createRun({
-      seed: 'f14-standard-hash',
-      rulesetId: 'standard',
-      livestockDetail: 'herd',
+describe('single mode run config', () => {
+  test('spatial defaults fix cellM at 1 with zones and grid enabled', () => {
+    expect(resolveSpatialConfig()).toEqual(SPATIAL_DEFAULTS);
+    expect(resolveSpatialConfig()).toEqual({
+      cellM: 1,
+      zonesEnabled: true,
+      gridEnabled: true,
     });
-    expect(stateHash(explicit.state)).toBe(stateHash(plain.state));
+    expect(resolveSpatialConfig({ cellM: 10 })).toEqual({
+      cellM: 10,
+      zonesEnabled: true,
+      gridEnabled: true,
+    });
+    expect(() => resolveSpatialConfig({ cellM: 3 as never })).toThrow(
+      RangeError,
+    );
   });
 
-  test('a default standard run ticks past day 2 without invalid individuals', async () => {
+  test('livestock detail defaults to individual and accepts valid overrides', () => {
+    expect(resolveLivestockDetail()).toBe('individual');
+    expect(resolveLivestockDetail('herd')).toBe('herd');
+    expect(resolveLivestockDetail('cohort')).toBe('cohort');
+    expect(resolveLivestockDetail('individual')).toBe('individual');
+    expect(() => resolveLivestockDetail('bogus' as never)).toThrow(RangeError);
+  });
+
+  test('resolveRunConfig always resolves the single realism mode', () => {
+    const config = resolveRunConfig(catalog);
+    expect(config.rulesetId).toBe('realism_v1');
+    expect(config.spatial).toEqual({
+      cellM: 1,
+      zonesEnabled: true,
+      gridEnabled: true,
+    });
+    expect(config.livestock).toEqual({ detail: 'individual' });
+  });
+
+  test('resolveRunConfig fails closed on an unknown difficulty', () => {
+    expect(() =>
+      resolveRunConfig(catalog, { difficulty: 'not-a-difficulty' as never }),
+    ).toThrow(RangeError);
+  });
+
+  test('createRun carries 1 m spatial truth and individual detail into state', async () => {
+    const run = await createRun({ seed: 'single-mode-config' });
+    expect(run.state.runConfig).toMatchObject({
+      rulesetId: 'realism_v1',
+      spatial: { cellM: 1, zonesEnabled: true, gridEnabled: true },
+      livestock: { detail: 'individual' },
+    });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new TypeError('missing field');
+    expect(field.zones?.length).toBeGreaterThan(0);
+    expect(field.gridRef?.cellM).toBe(1);
+  });
+
+  test('a default run ticks past day 2 with individual detail intact', async () => {
     let run = await createRun({
-      seed: 'f14-standard-tick',
+      seed: 'single-mode-tick',
       validateAlways: true,
     });
     for (let phase = 0; phase < 8; phase += 1) {
       run = endPhase(run);
     }
     expect(run.state.clock.day).toBeGreaterThan(1);
-    for (const herd of run.state.livestock) {
-      expect(herd.individuals ?? []).toHaveLength(0);
-    }
+    expect(run.state.runConfig?.livestock?.detail).toBe('individual');
   });
 });

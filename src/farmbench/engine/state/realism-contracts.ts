@@ -3,11 +3,11 @@ import type { SpatialCellM } from './advanced-systems-state.ts';
 
 // @lat: [[state-seams#State seams#Realism contracts]]
 /**
- * Sub-field agronomic unit (field zones owner). 1..6 per field in realism_v1;
- * a legacy field maps logically to one zone covering field.acres.
+ * Sub-field agronomic unit (field zones owner). 1..6 per field, always
+ * materialized in the single realism mode.
  *
  * REALISM (D, RFC 0003): per-zone crop truth folded verbatim from
- * `ZoneCropExtension` — `standard` omits `zones` so legacy paths are untouched.
+ * `ZoneCropExtension` — zones are now always present, with no legacy omission.
  */
 export interface ZoneState {
   readonly id: string;
@@ -80,7 +80,7 @@ export interface CoverageMask {
   readonly coveragePct: number;
 }
 
-/** One pen/subgroup aggregate (livestock owner). */
+/** One pen/subgroup aggregate (livestock owner); always materialized in the single realism mode. */
 export interface CohortState {
   readonly id: string;
   readonly herdId: string;

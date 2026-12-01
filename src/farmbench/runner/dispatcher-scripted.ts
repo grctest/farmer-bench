@@ -16,7 +16,6 @@ export interface DispatcherScriptedOptions {
   readonly observability?: ObservabilityLevel;
   readonly perturbation?: PerturbationProfileId;
   readonly executionPath?: ScriptedExecutionPath;
-  readonly rulesetId?: import('../engine/state/types.ts').RulesetId;
   readonly spatial?: Partial<import('../engine/state/types.ts').SpatialConfig>;
   readonly livestockDetail?: import('../engine/state/types.ts').LivestockDetail;
 }
@@ -49,9 +48,6 @@ export async function runDispatcherNoopYears(
   }
   const baseRun = await createRun({
     seed,
-    ...(options.rulesetId === undefined
-      ? {}
-      : { rulesetId: options.rulesetId }),
     ...(options.spatial === undefined ? {} : { spatial: options.spatial }),
     ...(options.livestockDetail === undefined
       ? {}

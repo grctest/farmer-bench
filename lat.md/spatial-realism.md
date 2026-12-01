@@ -1,8 +1,8 @@
 # Spatial realism
 
-Realism runs add field zones, raster grid truth, and deterministic sharding without touching standard hashes.
+Every run uses one realism mode: field zones, 1 m raster grid truth, and deterministic sharding.
 
-Zones and grids exist only behind data presence and the realism ruleset. Standard runs never allocate rasters, so their hashes stay legacy-identical. See [[architecture#Rulesets and comparability]] and [[crops]] for the agronomic meaning. The gate is [[src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled]]: it returns false for `standard` and otherwise requires a field carrying both a grid ref and zones.
+There is no standard/realism toggle: [[src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS]] keeps zones and grid on at `cellM: 1`, and [[src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled]] is true when a field carries a grid ref and zones. See [[architecture#Rulesets and comparability]] and [[crops]] for the agronomic meaning. The gate is [[src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled]]: it returns false for `standard` and otherwise requires a field carrying both a grid ref and zones.
 
 ## Field zones
 
@@ -14,7 +14,7 @@ The allowed range is 1..6 zones (`FIELD_ZONES_MIN`/`FIELD_ZONES_MAX`), yield pot
 
 ## Grid truth
 
-Rasters hold per-cell layers advanced on a fixed grid cadence in dirty chunks. Standard runs return state by reference because no field carries a grid ref.
+Rasters hold per-cell layers advanced on a fixed grid cadence in dirty chunks, with one frozen geometry for every run.
 
 [[src/farmbench/engine/spatial/grid.ts#createGridRef]] defines geometry with [[src/farmbench/engine/spatial/grid.ts#CHUNK_CELLS]] chunks, and [[src/farmbench/engine/spatial/layers.ts#LAYER_NAMES]] plus [[src/farmbench/engine/spatial/layers.ts#QUALITY_CHANNELS]] name the tracked fields. [[src/farmbench/engine/spatial/layers.ts#allocFieldGrid]] allocates storage and [[src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState]] advances the world, gated by [[src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled]]. [[src/farmbench/engine/spatial/grid-tick.ts#GridWorld]] and [[src/farmbench/engine/spatial/grid-tick.ts#createGridWorld]] give each run an owned world keyed by `seed::fieldId` with its own rollup cache; [[src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta]] encodes field-level chunk deltas for replay.
 

@@ -26,10 +26,8 @@ Usage:
   [--provider <mock|scripted|openrouter|ollama>] [--model <key>]
  [--observability <full|noisy|delayed|missing>]
  [--perturbation <baseline|reworded|renamed|reordered|units>]
- [--execution-path <direct|dispatcher>]
- [--ruleset <standard|realism_v1>] [--cellM <1|5|10>]
- [--livestock-detail <herd|cohort|individual>]
- farmbench catalog check
+  [--execution-path <direct|dispatcher>]
+  farmbench catalog check
  farmbench leaderboard <season-id>
  farmbench archive-run <dir>
  farmbench export-run <dir> <bundle.tar.gz>

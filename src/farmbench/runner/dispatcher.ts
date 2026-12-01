@@ -448,7 +448,7 @@ export function createSession(
     resources: capacityResources,
     ...catalogSystemOptions(
       sessionRun.catalog,
-      sessionRun.state.runConfig?.rulesetId ?? 'standard',
+      'realism_v1',
       sessionRun.state.runConfig,
     ),
     animals: sessionRun.catalog.animals,
