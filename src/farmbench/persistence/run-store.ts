@@ -260,7 +260,7 @@ export interface RunStoreOptions {
 }
 
 // @lat: [[architecture#Architecture#Run lifecycle]]
-// @lat: [[navigation#Navigation guide#Persistence and providers]]
+// @lat: [[persistence#Run store]]
 export function openRunStore(path: string): RunStore;
 /** Opens run store and prepares it for the requested access mode. */
 export function openRunStore(

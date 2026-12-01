@@ -2,7 +2,7 @@
 
 The individual-entity audits in `entity-readiness/` drove source changes that close the state, gating and settlement gaps they identified across crops, animals, workers, equipment and contractors.
 
-The implementation is source-verified and exercised by 102 acceptance-test files under [[tests/unit/entity-readiness]] (2,143 `test(...)` declarations). Source-first evidence, the seven stage gates and the four evidence labels remain as defined by [[agent-readiness]]; the audits themselves are dated analyses, not runtime proof.
+The implementation is source-verified and exercised by 102 acceptance-test files under [[tests/unit/entity-readiness]] (2,143 `test(...)` declarations). Source-first evidence, the seven stage gates and the four evidence labels remain as defined by the archived audit contract; the audits themselves are dated analyses, not runtime proof.
 
 The tests are black-box at the tool boundary: a typical fixture loads the real catalog bundle, resolves a tool through [[src/farmbench/tools/registry.ts#findTool]], calls `tool.invoke(state, args, { catalog, seed })` and asserts the returned code, `ignoredArgs` and resulting state. That is what makes the source claims checkable — a gate is only "closed" if a forged alias is rejected *and* echoed, and a settlement is only authoritative if the posted ledger moves with the state rather than the caller label.
 

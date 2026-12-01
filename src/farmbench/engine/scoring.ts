@@ -1022,7 +1022,7 @@ function withNpcCapacityAdjustment(
 // @lat: [[architecture#Architecture#Run lifecycle]]
 // @lat: [[design-decisions#Design decisions#Gameability resistance]]
 // @lat: [[land-water#Land, leases, and water#Parcels and ownership]]
-// @lat: [[navigation#Navigation guide#Scoring, seasons, and validity]]
+// @lat: [[scoring#Rankability and validity gates]]
 /** Scores a run using the same NAV components at opening and termination.
  *
  * Both bases are always carried (openingBases/terminalBases) so snapshots, drivers,

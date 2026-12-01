@@ -1666,7 +1666,7 @@ function weedCareLens(
   );
 }
 
-// @lat: [[v6-remediation#Evidence and counterfactual lanes]]
+// @lat: [[scoring#Evidence and counterfactual lanes]]
 /**
  * Fixed-seed persona-mechanic lanes on the same declarative harness. They are
  * deliberately separate from the 113 published lenses so the committed

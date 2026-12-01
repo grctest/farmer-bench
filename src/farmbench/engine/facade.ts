@@ -223,7 +223,7 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
   };
 }
 
-// @lat: [[navigation#Navigation guide#Simulation and state]]
+// @lat: [[architecture#Run lifecycle]]
 /** Advances one phase-end tick. Systems are added milestone by milestone.
  *
  * The default assembly is the standard system set for the run catalog; its exact

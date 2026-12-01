@@ -2539,7 +2539,7 @@ export interface SettlementGradeCap {
   readonly suspect: boolean;
 }
 
-// @lat: [[environmental-sales-remediation#Engine-authoritative settlement]]
+// @lat: [[crops#Engine-authoritative settlement]]
 export function settlementGradeCapForLot(
   lot: {
     readonly productId: string;

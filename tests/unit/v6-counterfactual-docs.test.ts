@@ -97,7 +97,7 @@ describe('v6 persona counterfactual lanes', () => {
 describe('v6 evidence documentation', () => {
   test('links the implemented lanes and catalog authority from the snapshot', () => {
     const snapshot = readFileSync(
-      resolve(ROOT, 'lat.md', 'v6-remediation.md'),
+      resolve(ROOT, 'latest_plans', 'archive', 'v6-remediation.md'),
       'utf8',
     );
     expect(snapshot).toContain(
@@ -109,8 +109,6 @@ describe('v6 evidence documentation', () => {
     expect(snapshot).toContain(
       '[[src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER]]',
     );
-    const index = readFileSync(resolve(ROOT, 'lat.md', 'lat.md'), 'utf8');
-    expect(index).toContain('[[v6-remediation]]');
     const changelog = readFileSync(resolve(ROOT, 'CHANGELOG.md'), 'utf8');
     expect(changelog).toContain('v6 evidence wave');
     expect(changelog).toContain('No runtime test results are claimed');

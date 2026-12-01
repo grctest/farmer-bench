@@ -51,6 +51,29 @@ Example (enrich, do not delete):
  */
 ```
 
+## Knowledge graph (`lat.md/`)
+
+`lat.md/` is a code-grounded knowledge graph, not a place for analysis or work
+tracking. Each section must describe something implemented: module architecture,
+a design decision embodied in `src/farmbench/`, domain or business logic, an
+invariant, or an enforced test spec. Link outward with
+`[[src/farmbench/...#symbol]]` and back with `// @lat:` comments; `lat check`
+must pass.
+
+Do not put these in `lat.md/`:
+
+- audit, readiness, or remediation journals and dated "current state" snapshots
+- code-quality reviews, known-gap lists, improvement proposals, or "deferred work"
+- prompt catalogs, navigation/meta guides, or prose that points at `plans/`,
+  `docs/`, `README.md`, or `CHANGELOG.md` instead of at source symbols
+
+Those belong in `latest_plans/` (audits, analyses and improvement plans, with
+archived history in `latest_plans/archive/`), `plans/` (work items), or
+`CHANGELOG.md` (release history). If a fact is a gap, record only the
+implemented state — for example "X is advisory and has no settlement caller" —
+not a recommendation to change it. Keep every leading paragraph short so search
+snippets stay useful; see `AGENTS.md` for the section structure rules.
+
 ## Architecture boundaries
 
 `src/farmbench/engine/**` must not import from `tools`, `providers`, `runner`,

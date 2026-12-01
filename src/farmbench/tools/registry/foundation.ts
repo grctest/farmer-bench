@@ -221,7 +221,7 @@ interface FoundationAlert {
   readonly requires?: string;
 }
 
-// @lat: [[environmental-sales-remediation#Tool contracts and perception]]
+// @lat: [[tools#Tool contracts and perception]]
 function foundationAlert(input: {
   readonly code: string;
   readonly id: string;

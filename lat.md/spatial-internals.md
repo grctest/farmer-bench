@@ -46,7 +46,7 @@ Chunks are sorted ascending and [[src/farmbench/engine/spatial/parallel/snapshot
 
 ## Coverage masks
 
-Coverage masks prove which cells a pass actually worked, and which chunks were touched so clean chunks can be skipped at tick time. V1 models passes as rectangular strips; arbitrary polygons are deferred.
+Coverage masks prove which cells a pass actually worked, and which chunks were touched so clean chunks can be skipped at tick time. V1 models passes as rectangular strips.
 
 [[src/farmbench/engine/spatial/coverage.ts#rasterizePasses]] rasterizes passes and [[src/farmbench/engine/spatial/coverage.ts#fullCoverPasses]] detects full coverage. [[src/farmbench/engine/spatial/coverage.ts#workedFraction]] measures worked area for roll-ups.
 

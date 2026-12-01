@@ -61,7 +61,7 @@ export const RMA_INSURANCE_DEADLINES = {
  * stay registered in the insurance tool group; standingNeutral records the
  * audit decision not to invent a cosmetic reputation effect.
  */
-// @lat: [[entity-readiness-implementation#Finance, certification and program authority fixes]]
+// @lat: [[compliance-trade#Finance, certification and program authority fixes]]
 export const INSURANCE_ADJUSTER_SERVICE = {
   id: 'farmbench:insurance-adjuster',
   name: 'Insurance adjuster service',

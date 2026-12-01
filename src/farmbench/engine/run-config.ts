@@ -172,7 +172,7 @@ export const FALLBACK_OBSERVABILITY: Readonly<
 };
 
 // @lat: [[catalog#Catalogs and run configuration#Run configuration]]
-// @lat: [[navigation#Navigation guide#Data and configuration]]
+// @lat: [[catalog#Run configuration]]
 /**
  * Resolves a complete run config from the loaded run-modes catalog.
  * Unknown labels fail closed instead of silently falling back to a default.

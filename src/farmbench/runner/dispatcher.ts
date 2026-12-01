@@ -899,7 +899,7 @@ function idempotencyKey(
 }
 
 // @lat: [[architecture#Architecture#Module layers]]
-// @lat: [[navigation#Navigation guide#Tools and agent behavior]]
+// @lat: [[tools#Dispatcher sessions]]
 /** Dispatches a request to the tool handler and returns its result. */
 export function invokeTool(
   session: ToolSession,

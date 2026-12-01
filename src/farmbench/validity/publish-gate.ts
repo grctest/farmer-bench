@@ -24,7 +24,7 @@ export interface PublicationGateResult {
 }
 
 /** Reads a fresh evidence file, verifies it, and decides publication. */
-// @lat: [[remediation-state#Publication and validity]]
+// @lat: [[validity#Publication and validity]]
 export async function evaluatePublicationGate(
   args: readonly string[],
   environment: NodeJS.ProcessEnv = process.env,

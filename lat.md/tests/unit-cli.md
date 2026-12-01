@@ -20,7 +20,7 @@ Verifies scored run persistence: a scripted-farm-year run writes a store, `score
 
 Covers [[tests/unit/cli/args.test.ts]] with 1 test.
 
-[[src/farmbench/cli/commands/run.ts#persistScoredRun]] is side-effect only; see [[remediation-state#Canonical state and persistence]].
+[[src/farmbench/cli/commands/run.ts#persistScoredRun]] is side-effect only; see [[persistence#Canonical state and persistence]].
 
 ## scored run persistence failure stays side-effect only
 

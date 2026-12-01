@@ -73,7 +73,7 @@ export interface RunTickOptions {
 
 // @lat: [[architecture#Architecture#Rulesets and comparability]]
 // @lat: [[architecture#Architecture#Run lifecycle]]
-// @lat: [[navigation#Navigation guide#Simulation and state]]
+// @lat: [[simulation#Tick ordering]]
 /** Advances the clock, runs registered systems in canonical order, then checks invariants.
  *
  * When expected is supplied, the caller's system set must match it exactly (same

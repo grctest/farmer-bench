@@ -125,7 +125,7 @@ export interface LoadedCatalogBundle extends CatalogBundle {
 const ROOT_CROPS = new Set<string>(['potato', 'sugar_beet']);
 
 // @lat: [[architecture#Architecture#Run lifecycle]]
-// @lat: [[navigation#Navigation guide#Data and configuration]]
+// @lat: [[catalog#Catalog bundle]]
 /** Loads every shipped catalog, validates cross-references, and hashes the contents. */
 /** Options for catalog loading; `fresh` bypasses the process cache. */
 export interface LoadCatalogOptions {

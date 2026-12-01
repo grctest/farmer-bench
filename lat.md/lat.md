@@ -2,7 +2,7 @@
 
 This directory defines the high-level concepts, business logic, and architecture of this project using markdown. It is managed by [lat.md](https://www.npmjs.com/package/lat.md) — a tool that anchors source code to these definitions.
 
-Source modules carry `// @lat:` comments that link a concrete section — for example `// @lat: [[navigation]]` — describing their behavior. Start with [[navigation]] when changing a subsystem.
+Source modules carry `// @lat:` comments that link a concrete section — for example `// @lat: [[architecture]]` — describing their behavior. Start with [[architecture]] when changing a subsystem.
 
 - [[architecture]] — module layers, run lifecycle, rulesets.
 - [[simulation]] — tick order, phase clock, determinism, state.
@@ -36,7 +36,6 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[validity-evidence]] — baselines, capabilities, errata, retention, coverage.
 - [[public-api]] — API barrels, versioning, settings, logging.
 - [[scripts-and-tooling]] — checks, calibration, release, bench, docs.
-- [[post-audit-remediation]] — deduplicated post-audit fixes, shared authorities and renewed analyses.
 - [[state-model]] — core/extended state, canonical envelopes, openings.
 - [[weather]] — daily weather, forecasts, field weather, climate regimes.
 - [[precision-agronomy]] — scouting, soil tests, variable rate, trials, pests.
@@ -61,13 +60,4 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[cli-commands]] — catalog, smoke, leaderboard, replay, timeline, report.
 - [[error-model]] — taxonomy, tool codes, boundaries, fallbacks.
 - [[agent-memory]] — sections, patches, scratchpad, archival.
-- [[agent-readiness]] — persona audits of tool reachability, settlement, and profitability.
-- [[testing-readiness]] — failure-path, guard, and horizon audits of the public tool surface.
 - [[provenance-integrity]] — hashing, snapshot, seal, and archive chains.
-- [[navigation]] — task-to-module guide for future sessions.
-- [[remediation-state]] — current implemented state of the extra-readiness fixes.
-- [[v6-remediation]] — implemented v6 evidence lanes, catalog price authority, and comparability state.
-- [[code-quality-improvements]] — code-quality and dead-seam cleanup state.
-- [[entity-readiness-implementation]] — implemented individual-entity audit fixes and wiring.
-- [[environmental-sales-remediation]] — implemented environmental and sales readiness fixes.
-- [[plan-prompts]] — individual-entity audit prompt catalog and output contract.

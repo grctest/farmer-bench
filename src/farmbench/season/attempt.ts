@@ -314,7 +314,7 @@ export function fallbackHarnessManifest(
 }
 
 // @lat: [[architecture#Architecture#Module layers]]
-// @lat: [[navigation#Navigation guide#Scoring, seasons, and validity]]
+// @lat: [[scoring#Season orchestration]]
 
 /** Builds sealed publication provenance for one persisted attempt. */
 function buildAttemptProvenance(input: {

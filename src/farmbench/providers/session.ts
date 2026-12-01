@@ -317,7 +317,7 @@ export async function discoverObservationChars(
   };
 }
 
-// @lat: [[navigation#Navigation guide#Persistence and providers]]
+// @lat: [[providers#Session loop]]
 // @lat: [[scoring#Scoring and benchmark#Season orchestration]]
 /** Bounded non-fatal evidence retained on a provider-day result. */
 function dayEvidenceFields(
