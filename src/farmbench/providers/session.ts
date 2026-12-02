@@ -86,6 +86,7 @@ export interface TranscriptEntry {
   readonly toolCalls: readonly string[];
   /** Canonical argument digests aligned with `toolCalls`. */
   readonly toolCallArgHashes?: readonly string[];
+  readonly toolCallIds?: readonly string[];
   readonly usage: ProviderUsage;
   readonly latencyMs: number;
   readonly errorCode: string | null;
@@ -883,6 +884,14 @@ export async function runProviderDay(
       const toolCallArgHashes = canonicalCalls.map((call) =>
         canonicalHash({ name: call.name, args: call.args ?? {} }),
       );
+      const extractedCallIds = canonicalCalls.flatMap((call) =>
+        typeof call.callId === 'string' ? [call.callId] : [],
+      );
+      const toolCallIds =
+        canonicalCalls.length > 0 &&
+        extractedCallIds.length === canonicalCalls.length
+          ? extractedCallIds
+          : undefined;
       const responseEvidence: ResponseEvidence = {
         channel,
         empty: rawCalls.length === 0 && text.trim().length === 0,
@@ -931,6 +940,7 @@ export async function runProviderDay(
             provider: adapter.name,
             toolCalls: canonicalCalls.map((call) => call.name),
             toolCallArgHashes,
+            ...(toolCallIds === undefined ? {} : { toolCallIds }),
             usage,
             latencyMs,
             errorCode: batchErrorCode,
@@ -976,6 +986,7 @@ export async function runProviderDay(
         provider: adapter.name,
         toolCalls: toolNames,
         toolCallArgHashes,
+        ...(toolCallIds === undefined ? {} : { toolCallIds }),
         usage,
         latencyMs,
         errorCode,

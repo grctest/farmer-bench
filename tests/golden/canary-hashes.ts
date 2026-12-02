@@ -1,7 +1,7 @@
 export const NOOP_GOLDEN_SEED = 'farmbench-noop-golden-v1';
 
 export const NOOP_GOLDEN_CATALOG_HASH =
-  '80aa97cf08bf0d4b09e1919e0a521f5b983d9645473108e5b0c5824c86af50cb';
+  'b4a67a867d8ba0fd552466c8f668b0b07857569410a51fb4d1d1df0ca04d39ac';
 
 export const NOOP_GOLDEN_INITIAL_STATE_HASH =
   '883d2ef4dcd06349aae6dfd130a9667f43a837f93d1f1051f6fdf4423e7be0ff';

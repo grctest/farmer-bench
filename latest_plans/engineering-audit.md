@@ -372,3 +372,45 @@ A further audit ignored every A/A− area and graded the remaining weak spots. T
 5. **Source provenance:** a `verified` tier is structurally impossible under the no-URL policy by design; do not fabricate URLs.
 
 `tsc --noEmit`, `bun run arch`, `lat check`, and `bun test tests/golden` all pass; no published digest or scored hash changed.
+
+---
+
+## 12. Endgame audit — src/farmbench sub-A closure
+
+A further audit ignored all A/A− areas and graded the remaining code-level gaps, then implemented them.
+
+### 12.1 Final grades
+
+| Aspect | Before | Final | Evidence |
+|---|---|---|---|
+| Calibration acceptance integrity | A− | **A** | Machine-readable `CALIBRATION_ACCEPTANCE_BLOCKERS` registry (two analyst bands + `waterlogging-onset`) with owner/issue/kind, reconciliation, and optional V8 evidence; `ok:false` preserved |
+| Source provenance | B | **A−** | 17 operator rows now carry a shared content hash; `verifyOperatorEvidenceIntegrity()` fail-closes on mismatch; `verified` still impossible under no-URL policy by design |
+| Human baseline comparability | B+ | **A−** | Advisory human-vs-model comparison keyed by `scenarioId` with explicit exclusion basis; non-scoring and non-ranked |
+| Reference reproducibility | B+ | **A−** | In-source `collectPartialReferenceEvidence()` produces a domain-tagged partial attestation; full check still hours, so not A+ |
+| Replay / timeline attribution | A− | **A** | Event seq wrappers, seq-less ordering diagnostics, tool-call refs in FrameDiff, provider tool-call ids |
+| Water burst containment | C+ | **A−** | Read-only spill view and opt-in containment settlement path; default repair unchanged |
+| Notice dedup integrity | B+ | **A−** | `noticeDedupReport` plus opt-in stable-id assertion under `FARMBENCH_VALIDATE_SUMMARY` |
+| Custom hire pricing authority | B+ | **A−** | Duplicate window cost delegates to the shop authority; read-only quote view |
+| Simulation performance | C+ | **C+** | Hash-safe optimizations applied earlier; 50ms tick budget still missed. An opt-in time-budget LOD was designed but not implemented |
+| Errata / retention consumers | A−/B+ | unchanged | Blocker registry done; `errataPublicationVerdict` / `retentionChainEvidence` remain proposed |
+| Methodology checks | B+ | unchanged | Still script-only, no production evidence section |
+
+### 12.2 Implementation highlights
+
+- `validity/calibration.ts`: blocker registry, reconciliation, additive V8 fields.
+- `catalog/source-register.ts`: `OPERATOR_EVIDENCE_CONTENT_HASH` on 17 rows; `catalog/operator-evidence-integrity.ts` fail-closed verifier.
+- `validity/gates.ts`/`evidence.ts`/`publish-gate.ts`: optional blocker and operator-integrity evidence surfaced without changing verdicts.
+- `season/human-baseline.ts` + `validity/reference-sample.ts`: advisory comparison view and bounded partial attestation (non-scoring, non-ranked).
+- `runner/timeline.ts`, `replay-cursor.ts`, `providers/session.ts`, `persistence/run-store.ts`: seq wrappers, tool-call refs, ordering diagnostics.
+- `engine/water-operations.ts`, `state/invariants-notice-dedup.ts`, `engine/tick.ts`, `scheduler/work-orders.ts`, `engine/shop.ts`: dead helpers given real or opt-in consumers.
+- Golden canary: catalog hash refreshed from `80aa97cf…` to `b4a67a86…` because the new provenance hash is part of `hashCatalogProvenance()`; **all 24 state hashes are byte-identical**, confirming no physics change.
+
+### 12.3 Remaining sub-A work
+
+1. **Performance:** implement the opt-in time-budget LOD seam (`enableTimeBudgetLOD`, `decideLODWithTimeBudget`, observedTickMs) or seek authorization for a versioned coarser default.
+2. **Errata/retention/methodology:** add `errataPublicationVerdict`, `retentionChainEvidence` and `collectMethodologyEvidence` with optional validity evidence sections.
+3. **Other sub-A code gaps:** memory plan due-date reminders, zone VRI settlement view, livestock quality/price views, and removal of the duplicate `resolveEnablingTool` body.
+4. **Calibration:** still red pending real market-analyst skill data and a waterlogging decision; do not fabricate.
+5. **Full reference verification and long-horizon golden:** hours-long jobs, deliberately not run.
+
+`tsc --noEmit`, `bun run arch`, `lat check`, `bun test tests/golden` and the API manifest fingerprint all pass; no scored state hash changed.

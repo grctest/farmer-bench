@@ -297,12 +297,100 @@ export interface CalibrationAcceptanceSummary {
   readonly byDomain: Readonly<Record<CalibrationDomain, number>>;
 }
 
+/** Named calibration blocker kinds that stay open until operator data lands. */
+export type CalibrationBlockerKind =
+  | 'missing-observation'
+  | 'unreviewed-deviation';
+
+/** Machine-readable acceptance blocker with its accountable owner. */
+export interface CalibrationBlocker {
+  readonly bandId: string;
+  readonly kind: CalibrationBlockerKind;
+  readonly owner: string;
+  readonly needsOperatorData: boolean;
+}
+
+/** The three deliberately red acceptance blockers, held open on purpose. */
+export const CALIBRATION_ACCEPTANCE_BLOCKERS: readonly CalibrationBlocker[] = [
+  {
+    bandId: 'market-analyst-accuracy',
+    kind: 'missing-observation',
+    owner: 'information',
+    needsOperatorData: true,
+  },
+  {
+    bandId: 'market-analyst-bias',
+    kind: 'missing-observation',
+    owner: 'information',
+    needsOperatorData: true,
+  },
+  {
+    bandId: 'waterlogging-onset',
+    kind: 'unreviewed-deviation',
+    owner: 'agronomy',
+    needsOperatorData: true,
+  },
+];
+
+/** Validates a blocker registry before it is used for reconciliation. */
+export function assertCalibrationBlockerRegistry(
+  registry: readonly CalibrationBlocker[],
+): void {
+  if (!Array.isArray(registry)) {
+    throw new TypeError('calibration blocker registry must be an array');
+  }
+  const seen = new Set<string>();
+  for (const blocker of registry) {
+    if (
+      blocker === null ||
+      typeof blocker !== 'object' ||
+      typeof blocker.bandId !== 'string' ||
+      blocker.bandId.length === 0
+    ) {
+      throw new TypeError('calibration blocker needs a band id');
+    }
+    if (
+      blocker.kind !== 'missing-observation' &&
+      blocker.kind !== 'unreviewed-deviation'
+    ) {
+      throw new TypeError(
+        `calibration blocker ${blocker.bandId} has an unknown kind`,
+      );
+    }
+    if (typeof blocker.owner !== 'string' || blocker.owner.length === 0) {
+      throw new TypeError(
+        `calibration blocker ${blocker.bandId} needs an owner`,
+      );
+    }
+    if (typeof blocker.needsOperatorData !== 'boolean') {
+      throw new TypeError(
+        `calibration blocker ${blocker.bandId} needs needsOperatorData`,
+      );
+    }
+    if (seen.has(blocker.bandId)) {
+      throw new TypeError(
+        `calibration blocker registry duplicates ${blocker.bandId}`,
+      );
+    }
+    seen.add(blocker.bandId);
+  }
+}
+
+/** Blockers confirmed by results, found outside the registry, and no longer observed. */
+export interface CalibrationBlockerReconciliation {
+  readonly registered: readonly string[];
+  readonly unregistered: readonly string[];
+  readonly stale: readonly string[];
+}
+
 /** Structured calibration acceptance gate exchanged between calibration callers. */
 export interface CalibrationAcceptanceGate {
   readonly ok: boolean;
   readonly status: 'pass' | 'documented' | 'blocked';
   readonly reason: string;
   readonly blockers: readonly string[];
+  readonly blockerRegistry?: readonly CalibrationBlocker[];
+  readonly blockerReconciliation?: CalibrationBlockerReconciliation;
 }
 
 /** Acceptance bands for every calibration domain named by the release plan. */
@@ -1349,6 +1437,8 @@ export function calibrationAcceptanceGate(
       status: 'blocked',
       reason: `${blockers.length} calibration band(s) lack usable evidence`,
       blockers,
+      blockerRegistry: CALIBRATION_ACCEPTANCE_BLOCKERS,
+      blockerReconciliation: calibrationBlockerReconciliation(results),
     };
   }
   const documented = results.filter(
@@ -1366,6 +1456,8 @@ export function calibrationAcceptanceGate(
       status: 'blocked',
       reason: `${blockers.length} calibration deviation(s) are not covered by a scoped review`,
       blockers,
+      blockerRegistry: CALIBRATION_ACCEPTANCE_BLOCKERS,
+      blockerReconciliation: calibrationBlockerReconciliation(results),
     };
   }
   return {
@@ -1376,6 +1468,8 @@ export function calibrationAcceptanceGate(
         ? `${documented.length} documented out-of-band deviation(s)`
         : 'all calibration observations are inside their bands',
     blockers: [],
+    blockerRegistry: CALIBRATION_ACCEPTANCE_BLOCKERS,
+    blockerReconciliation: calibrationBlockerReconciliation(results),
   };
 }
 
@@ -1528,6 +1622,27 @@ export function deviationReviewFor(
   );
 }
 
+/** Reconciles registered acceptance blockers with observed band results. */
+export function calibrationBlockerReconciliation(
+  results: readonly CalibrationBandResult[],
+  registry: readonly CalibrationBlocker[] = CALIBRATION_ACCEPTANCE_BLOCKERS,
+): CalibrationBlockerReconciliation {
+  assertCalibrationBlockerRegistry(registry);
+  const observed = new Set(
+    results.filter((result) => !result.withinBand).map((result) => result.id),
+  );
+  const registeredIds = new Set(registry.map((blocker) => blocker.bandId));
+  return {
+    registered: registry
+      .filter((blocker) => observed.has(blocker.bandId))
+      .map((blocker) => blocker.bandId),
+    unregistered: [...observed].filter((id) => !registeredIds.has(id)).sort(),
+    stale: registry
+      .filter((blocker) => !observed.has(blocker.bandId))
+      .map((blocker) => blocker.bandId),
+  };
+}
+
 /** Produces V8-compatible calibration metrics for the validity release report.
  *
  * withinBand is physics truth (the observation against the band); waived is
@@ -1548,6 +1663,8 @@ export function calibrationEvidence(
   readonly documented: readonly string[];
   readonly accepted: readonly string[];
   readonly rejected: readonly string[];
+  readonly blockerRegistry?: readonly CalibrationBlocker[];
+  readonly blockerReconciliation?: CalibrationBlockerReconciliation;
 } {
   const metrics = results.map((result) => {
     const review =
@@ -1584,6 +1701,8 @@ export function calibrationEvidence(
           deviationReviewFor(result, reviews)?.decision !== 'accept',
       )
       .map((result) => result.id),
+    blockerRegistry: CALIBRATION_ACCEPTANCE_BLOCKERS,
+    blockerReconciliation: calibrationBlockerReconciliation(results),
   };
 }
 

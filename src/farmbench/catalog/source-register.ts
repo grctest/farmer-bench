@@ -8,6 +8,10 @@ export type EvidenceKind =
   | 'published-reference'
   | 'internal-model';
 
+/** Declared content hash of the checked-in operator calibration evidence file. */
+export const OPERATOR_EVIDENCE_CONTENT_HASH =
+  '7086791c66521f73016de63ead223e41d34b5e8758c4ce2c837521b28da1bc2f';
+
 export interface EvidenceKindCounts {
   readonly retrieval: number;
   readonly 'operator-dataset': number;
@@ -91,6 +95,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'forecast-central-80-coverage',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'forecast-central-80-coverage',
     source: 'internal_forecast_model',
     citation: 'weather behaviour tests',
@@ -168,6 +173,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'soil-n-mineralization-per-day',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'soil-n-mineralization-per-day',
     source: 'user_packet_new_info',
     citation: 'supplemental research notes P2.3 (received 2026-11-06)',
@@ -185,6 +191,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'soil-denitrification-wfps-threshold',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'soil-denitrification-wfps-threshold',
     source: 'user_packet_new_info',
     citation: 'supplemental research notes P2.3 (received 2026-11-06)',
@@ -264,6 +271,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'corn-gdd-to-maturity-c-days',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'corn-gdd-to-maturity-c-days',
     source: 'user_packet_new_info',
     citation: 'supplemental research notes P1.1 (received 2026-11-06)',
@@ -281,6 +289,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'soybean-gdd-to-maturity-c-days',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'soybean-gdd-to-maturity-c-days',
     source: 'user_packet_new_info',
     citation: 'supplemental research notes P1.1 (received 2026-11-06)',
@@ -341,6 +350,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'corn-field-drydown-pct-per-day',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'corn-field-drydown-pct-per-day',
     source: 'isu_extension_pm1563',
     citation: 'supplemental research notes P3.4/P4.1',
@@ -401,6 +411,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'soybean-field-drydown-pct-per-day',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'soybean-field-drydown-pct-per-day',
     source: 'isu_extension_pm1563',
     citation: 'supplemental research notes P3.4/P4.1',
@@ -502,6 +513,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'revenue-guardrail-cents-ac',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'revenue-guardrail-cents-ac',
     source: 'internal_guardrail',
     citation: 'engine calibration',
@@ -621,6 +633,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'options-average-premium-pct',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'options-average-premium-pct',
     source: 'internal_options_model',
     citation: 'provisional exchange-style option premium schedule',
@@ -907,6 +920,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'insurance-average-coverage-pct',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'insurance-average-coverage-pct',
     source: 'internal_insurance_model',
     citation: 'provisional MPCI coverage levels',
@@ -938,6 +952,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'realism-hail-swath-geometry',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'realism-hail-swath-geometry',
     source: 'internal_grid_weather_model',
     citation:
@@ -1086,6 +1101,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'manure-setback-ft',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'manure-setback-ft',
     source: 'iowa_code_459_567_iac_65',
     citation:
@@ -1105,6 +1121,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'manure-winter-spread-rules',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'manure-winter-spread-rules',
     source: 'iowa_code_459_567_iac_65',
     citation:
@@ -1155,6 +1172,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'rma-crop-profiles',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'rma-crop-profiles',
     source: 'rma_story_county_2025_2026',
     citation:
@@ -1173,6 +1191,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'fsa-2026-reference-prices',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'fsa-2026-reference-prices',
     source: 'fsa_2026_framework',
     citation: 'Plan 29 §C effective reference prices, signup, sequestration',
@@ -1220,6 +1239,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'ames-weather-anchor',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'ames-weather-anchor',
     source: 'noaa_ncei_usw00014933_iem_amw',
     citation: 'Plan 29 §D Ames/ISU Agronomy Farm 1991-2020 normals',
@@ -1339,6 +1359,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     constantId: 'calibrated-machinery-values',
     evidenceKind: 'operator-dataset',
     evidenceFile: 'scripts/data/calibration-evidence.json',
+    contentHash: OPERATOR_EVIDENCE_CONTENT_HASH,
     datasetId: 'calibrated-machinery-values',
     source: 'isu_extension_nass_usda_framework',
     citation:
@@ -1790,6 +1811,14 @@ export function assertSourceProvenanceEvidence(
       !retrievalEvidenceFor(record).retrievalBacked
     ) {
       throw new CatalogError(`source ${constantId} has no provenance evidence`);
+    }
+    if (
+      record.evidenceKind === 'operator-dataset' &&
+      record.contentHash !== OPERATOR_EVIDENCE_CONTENT_HASH
+    ) {
+      throw new CatalogError(
+        `source ${constantId} has no matching operator evidence content hash`,
+      );
     }
   }
 }

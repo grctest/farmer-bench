@@ -11,9 +11,10 @@ import {
   assertStateInvariants,
   assertSummaryInvariants,
 } from './state/invariants.ts';
+import { assertNoticeStableIdReemission } from './state/invariants-notice-dedup.ts';
 import type { FarmState } from './state/types.ts';
 
-const VALIDATE_SUMMARY_INVARIANTS =
+const FARMBENCH_VALIDATE_SUMMARY =
   process.env['FARMBENCH_VALIDATE_SUMMARY'] === '1';
 
 // @lat: [[design-decisions#Design decisions#Comparability contracts]]
@@ -105,8 +106,12 @@ export function runTick(
   for (const system of systems) {
     current = system.run(current, systemContext);
   }
-  if (VALIDATE_SUMMARY_INVARIANTS) {
+  if (FARMBENCH_VALIDATE_SUMMARY) {
     assertSummaryInvariants(current);
+    assertNoticeStableIdReemission(
+      `SUMMARY-${current.clock.yearIndex}-${current.clock.day}-${current.clock.phase}`,
+      current.notices,
+    );
   }
   if (options.validate ?? true) {
     assertStateInvariants(current);

@@ -35,7 +35,11 @@ export async function runTimeline(
         }));
         const storedTranscript = store.listTranscriptEntries(runId);
         const providerTurns = store.listProviderTurns(runId);
-        const events = run?.state.events ?? [];
+        const eventEvidence = store.listEventEvidenceWithSeq?.(runId);
+        const events =
+          eventEvidence?.map(({ event }) => event) ?? run?.state.events ?? [];
+        const eventInputs =
+          eventEvidence?.map(({ event, seq }) => ({ event, seq })) ?? events;
         // Transcript plumbing: an optional transcript.json beside the run feeds
         // the chronological timeline; when absent, the transcript persisted
         // alongside phase commits is used instead. Event summaries use
@@ -78,7 +82,7 @@ export async function runTimeline(
         }
         const timeline = buildFullReplayTimeline({
           dayLogs,
-          events,
+          events: eventInputs,
           transcript: transcriptEntries,
         });
         const eventSummaries = summarizeRecordedEvents(events);

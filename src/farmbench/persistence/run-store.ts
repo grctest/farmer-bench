@@ -9,7 +9,7 @@ import {
   scoreFarmRun,
 } from '../engine/scoring.ts';
 import type { GridSnapshotRecord } from '../engine/spatial/grid-tick.ts';
-import type { FarmState } from '../engine/state/types.ts';
+import type { EventState, FarmState } from '../engine/state/types.ts';
 import { readLatestGridSnapshots } from './grid-snapshots.ts';
 import { MIGRATIONS } from './migrations.ts';
 import {
@@ -32,6 +32,11 @@ import {
   writeSnapshotImpl,
 } from './snapshot-storage.ts';
 import { closeStatementCache, statementsFor } from './statement-cache.ts';
+
+export interface EventEvidenceWithSeq {
+  readonly seq: number;
+  readonly event: EventState;
+}
 
 /** Validates a persisted run status against the closed protocol set. */
 function parseRunStatus(value: unknown): RunMeta['status'] {
@@ -171,6 +176,7 @@ export interface RunStore {
   readLedgerEvidence(runId: string): readonly unknown[];
   /** Reads normalized events, verifying each row hash. */
   readEventEvidence(runId: string): readonly unknown[];
+  listEventEvidenceWithSeq?(runId: string): readonly EventEvidenceWithSeq[];
   /** Grid records stored with the newest state snapshot. */
   readLatestGridSnapshots(runId: string): readonly GridSnapshotRecord[];
   readSnapshotStates(
@@ -235,6 +241,7 @@ export type RunStoreReader = Pick<
   | 'readRun'
   | 'readRunScore'
   | 'readOpeningState'
+  | 'listEventEvidenceWithSeq'
   | 'readLatestSnapshot'
   | 'readLatestGridSnapshots'
   | 'readSnapshotStates'
@@ -574,6 +581,9 @@ export function openRunStore(
     readEventEvidence(runId) {
       return readEventRows(db, runId);
     },
+    listEventEvidenceWithSeq(runId) {
+      return readEventEvidenceWithSeqImpl(db, runId);
+    },
     /** Returns grid records stored with the newest state snapshot. */
     readLatestGridSnapshots(runId) {
       return readLatestGridSnapshots(db, runId);
@@ -856,6 +866,35 @@ function assertCurrentSchema(db: Database): void {
       `run store schema ${version} must be migrated to ${latestVersion} before read-only access`,
     );
   }
+}
+
+function readEventEvidenceWithSeqImpl(
+  db: Database,
+  runId: string,
+): readonly EventEvidenceWithSeq[] {
+  const rows = statementsFor(db)
+    .get(
+      'SELECT id, payload_json, row_hash FROM events WHERE run_id = ? ORDER BY id',
+    )
+    .all(runId) as {
+    id: number;
+    payload_json: string;
+    row_hash: string | null;
+  }[];
+  return rows.map((row) => {
+    const decoded = decodeJsonArtifact(row.payload_json, `event ${row.id}`);
+    const stored = row.row_hash ?? null;
+    if (stored !== null) {
+      const recomputed = sha256HexUtf8(canonicalStringify(decoded));
+      if (stored !== recomputed) {
+        throw new PersistedDataError(
+          'ROW_HASH_MISMATCH',
+          `event ${row.id} payload does not match its stored digest`,
+        );
+      }
+    }
+    return { seq: row.id, event: decoded as EventState };
+  });
 }
 
 /** Persists the immutable opening state once per run. */

@@ -27,8 +27,8 @@ import {
   LITRES_PER_ACRE_MM,
 } from './water-rights.ts';
 import {
-  dailyWeather,
   assertFrostHarvestGateParity,
+  dailyWeather,
   type FrostHarvestGate,
   frostHarvestGate,
 } from './weather.ts';
@@ -179,7 +179,7 @@ export function recordWateringRound(
     irrigationEvents: [],
   };
   const id = `WATER-ROUND-${clock.yearIndex}-${clock.day}-${fieldId}`;
-  if ((water.irrigationEvents ?? []).some((event) => event.id === id)) {
+  if ((water.irrigationEvents ?? []).some((candidate) => candidate.id === id)) {
     return { ok: false, state, code: 'ALREADY_CONTAINED' };
   }
   const event: IrrigationEventState = {
@@ -213,6 +213,15 @@ function withOps(state: FarmState, ops: WaterOpsState): FarmState {
   };
 }
 
+export interface BurstSpillContainmentView {
+  readonly fieldId: string;
+  readonly contained: boolean;
+  readonly volumeL: number | null;
+  readonly reportable: boolean | null;
+  readonly containedYearIndex: number | null;
+  readonly containedDay: number | null;
+}
+
 /** Usable farmstead stock water for one herd on one run day. */
 export interface WaterSystemStatus {
   readonly supplyL: number;
@@ -224,6 +233,7 @@ export interface WaterSystemStatus {
   readonly pumpServiceFactor: number;
   /** Failed pump ids that stop stock water from the yard system. */
   readonly failedPumpAssetIds: readonly string[];
+  readonly burstSpillContainment?: BurstSpillContainmentView;
 }
 
 /**
@@ -244,6 +254,7 @@ export function waterSystemStatus(
   },
   seed: string,
   day: number,
+  fieldId?: string,
 ): WaterSystemStatus {
   const structure = state.structures.find((item) => item.id === 'water_system');
   const heaterEffective =
@@ -279,6 +290,9 @@ export function waterSystemStatus(
     failed,
     pumpServiceFactor,
     failedPumpAssetIds,
+    ...(fieldId === undefined
+      ? {}
+      : { burstSpillContainment: burstSpillContainmentView(state, fieldId) }),
   };
 }
 
@@ -779,10 +793,7 @@ export interface BurstSpillOutcome {
 }
 
 /** Deterministic burst-spill waste record id: one release per field and day. */
-export function burstSpillRecordId(
-  fieldId: string,
-  clock: SimClock,
-): string {
+export function burstSpillRecordId(fieldId: string, clock: SimClock): string {
   return `BURST-SP-${fieldId}-${clock.yearIndex}-${clock.day}`;
 }
 
@@ -817,6 +828,39 @@ export function burstSpillOutcome(input: {
     reportable: spillReportable(volumeL, SPILL_REPORT_THRESHOLD_QUANTITY),
     cleanupCostCents: BURST_SPILL_CLEANUP_COST_CENTS,
     soilWaterMm: Math.round(soilWaterMm * 1000) / 1000,
+  };
+}
+
+export function burstSpillContainmentView(
+  state: FarmState,
+  fieldId: string,
+): BurstSpillContainmentView {
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field === undefined) {
+    return {
+      fieldId,
+      contained: false,
+      volumeL: null,
+      reportable: null,
+      containedYearIndex: null,
+      containedDay: null,
+    };
+  }
+  const volumeL = field.burstSpillVolumeL ?? null;
+  const reportable = field.burstSpillReportable ?? null;
+  const containedYearIndex = field.burstSpillContainedYearIndex ?? null;
+  const containedDay = field.burstSpillContainedDay ?? null;
+  return {
+    fieldId,
+    contained:
+      volumeL !== null ||
+      reportable !== null ||
+      containedYearIndex !== null ||
+      containedDay !== null,
+    volumeL,
+    reportable,
+    containedYearIndex,
+    containedDay,
   };
 }
 
@@ -935,7 +979,7 @@ export function clearBurstWithSpillContainment(
               code: 'SPILL_REPORTABLE',
               message:
                 `Burst spill on ${fieldId} released ${outcome.volumeL} L ` +
-                `and meets the reporting threshold; containment recorded`,
+                'and meets the reporting threshold; containment recorded',
             },
           ],
         };
@@ -944,6 +988,17 @@ export function clearBurstWithSpillContainment(
     state: noticed,
     data: { id: spillId, costCents: outcome.cleanupCostCents },
   };
+}
+
+export function applyBurstSpillContainmentIfEnabled(
+  state: FarmState,
+  fieldId: string,
+  enabled: boolean,
+): WaterOpsResult {
+  if (!enabled) {
+    return { ok: false, state, code: 'SPILL_CONTAINMENT_DISABLED' };
+  }
+  return clearBurstWithSpillContainment(state, fieldId, state.clock);
 }
 
 /** Alerts for unresolved frost arms and frozen water. */

@@ -9,7 +9,9 @@ import {
 } from './evidence.ts';
 import {
   authorityEvidenceValid,
+  calibrationEvidenceBlockersValid,
   isStrictReleaseProfile,
+  operatorEvidenceIntegrityValid,
   portableSealsEvidenceValid,
   type ValidityEvidence,
   validityReleaseReport,
@@ -32,6 +34,12 @@ export interface PublicationGateResult {
   readonly authority?: NonNullable<ValidityEvidence['authority']>;
   readonly portableSeals?: NonNullable<ValidityEvidence['portableSeals']>;
   readonly rankedAttemptCount?: number;
+  readonly calibrationBlockers?: NonNullable<
+    NonNullable<ValidityEvidence['v8']>['blockers']
+  >;
+  readonly operatorEvidenceIntegrity?: NonNullable<
+    ValidityEvidence['operatorEvidenceIntegrity']
+  >;
 }
 
 /** Reads a fresh evidence file, verifies it, and decides publication. */
@@ -84,6 +92,8 @@ export async function evaluatePublicationGate(
           : 'all gates and verifiers passed';
   const authority =
     evidence.authority ?? capabilityEnforcementReport({}).authorityLiveness;
+  const calibrationBlockers = evidence.v8?.blockers;
+  const operatorEvidenceIntegrity = evidence.operatorEvidenceIntegrity;
   const declaredSeal = evidence.portableSeals?.declaredSeal;
   const portableSeals =
     declaredSeal === undefined || declaredSeal.length === 0
@@ -105,6 +115,14 @@ export async function evaluatePublicationGate(
       ? { portableSeals }
       : {}),
     ...(rankedAttemptCount === undefined ? {} : { rankedAttemptCount }),
+    ...(calibrationBlockers === undefined ||
+    !calibrationEvidenceBlockersValid(calibrationBlockers)
+      ? {}
+      : { calibrationBlockers }),
+    ...(operatorEvidenceIntegrity === undefined ||
+    !operatorEvidenceIntegrityValid(operatorEvidenceIntegrity)
+      ? {}
+      : { operatorEvidenceIntegrity }),
   };
 }
 

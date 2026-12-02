@@ -13,6 +13,8 @@ import {
   type ToolEnvelope,
   type ToolSession,
 } from '../runner/dispatcher.ts';
+import { isRankable } from '../runner/rankability.ts';
+import type { RunResultRecord } from '../runner/results.ts';
 
 /** Named human cohort variant used across human baseline. */
 export type HumanCohort = 'novice' | 'experienced' | 'expert';
@@ -605,4 +607,156 @@ function assertDataDir(dataDir: string): void {
   if (!isAbsolute(dataDir)) {
     throw new RangeError('run data directory must be an absolute path');
   }
+}
+
+export interface ModelScenarioComparisonRow {
+  readonly scenarioId: string;
+  readonly runId: string;
+  readonly provider: string;
+  readonly modelKey: string;
+  readonly outcome: string;
+  readonly terminalNavCents: number;
+  readonly profitable: boolean;
+}
+
+export interface ModelCohortSummary {
+  readonly attempts: number;
+  readonly models: number;
+  readonly profitableAttempts: number;
+  readonly profitableRatePct: number;
+  readonly medianTerminalNavCents: number;
+}
+
+export interface ScenarioHumanVsModelComparison {
+  readonly scenarioId: string;
+  readonly human: HumanCohortSummary;
+  readonly model: ModelCohortSummary;
+}
+
+export interface HumanVsModelComparisonView {
+  readonly schemaVersion: 1;
+  readonly kind: 'human_vs_model_comparison';
+  readonly generatedAt: string;
+  readonly generatedAtCallerSupplied: boolean;
+  readonly advisory: true;
+  readonly ranked: false;
+  readonly comparableDimensions: readonly ['labelled-only'];
+  readonly modelRowsExclusionBasis: 'rejected-at-ingest' | 'derived-from-kind';
+  readonly scenarios: Readonly<Record<string, ScenarioHumanVsModelComparison>>;
+  readonly unmatchedScenarioIds: readonly string[];
+}
+
+export function modelScenarioRowFromResultRecord(
+  record: RunResultRecord,
+  scenarioId: string,
+): ModelScenarioComparisonRow {
+  if (scenarioId.trim().length === 0) {
+    throw new RangeError('comparison scenario ID must not be empty');
+  }
+  if (!isRankable(record)) {
+    throw new TypeError('model comparison rows must be rankable records');
+  }
+  return {
+    scenarioId,
+    runId: record.runId,
+    provider: record.provider,
+    modelKey: record.modelKey,
+    outcome: record.score.outcome,
+    terminalNavCents: record.score.terminal.total,
+    profitable: record.score.profitable,
+  };
+}
+
+export function modelRowsExclusionBasis(
+  report: HumanBaselineReport,
+): 'rejected-at-ingest' | 'derived-from-kind' {
+  const allHuman = report.entries.every(
+    (entry) => entry.kind === 'human_baseline',
+  );
+  return report.modelRowsExcluded && allHuman
+    ? 'rejected-at-ingest'
+    : 'derived-from-kind';
+}
+
+function summarizeModelRows(
+  rows: readonly ModelScenarioComparisonRow[],
+): ModelCohortSummary {
+  const models = new Set(rows.map((row) => row.modelKey)).size;
+  const profitableAttempts = rows.filter((row) => row.profitable).length;
+  const navs = rows
+    .map((row) => row.terminalNavCents)
+    .sort((left, right) => left - right);
+  const middle = Math.floor(navs.length / 2);
+  const medianTerminalNavCents =
+    navs.length === 0
+      ? 0
+      : navs.length % 2 === 1
+        ? (navs[middle] as number)
+        : Math.round(
+            ((navs[middle - 1] as number) + (navs[middle] as number)) / 2,
+          );
+  return {
+    attempts: rows.length,
+    models,
+    profitableAttempts,
+    profitableRatePct:
+      rows.length === 0
+        ? 0
+        : Math.round((profitableAttempts / rows.length) * 100),
+    medianTerminalNavCents,
+  };
+}
+
+function compareScenarioIds(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+export function buildHumanVsModelComparisonView(
+  report: HumanBaselineReport,
+  modelRows: readonly ModelScenarioComparisonRow[],
+  generatedAt?: string,
+): HumanVsModelComparisonView {
+  const callerSupplied = generatedAt !== undefined;
+  const resolvedAt = generatedAt ?? new Date().toISOString();
+  if (Number.isNaN(Date.parse(resolvedAt))) {
+    throw new RangeError('human-vs-model comparison date must be valid');
+  }
+  const byScenario = new Map<string, ModelScenarioComparisonRow[]>();
+  for (const row of modelRows) {
+    if (row.scenarioId.trim().length === 0) {
+      throw new RangeError(
+        'model comparison row scenario ID must not be empty',
+      );
+    }
+    const group = byScenario.get(row.scenarioId) ?? [];
+    group.push(row);
+    byScenario.set(row.scenarioId, group);
+  }
+  const scenarios: Record<string, ScenarioHumanVsModelComparison> = {};
+  for (const scenarioId of Object.keys(report.scenarios).sort(
+    compareScenarioIds,
+  )) {
+    const human = report.scenarios[scenarioId];
+    if (human === undefined) continue;
+    scenarios[scenarioId] = {
+      scenarioId,
+      human,
+      model: summarizeModelRows(byScenario.get(scenarioId) ?? []),
+    };
+  }
+  const unmatchedScenarioIds = [...byScenario.keys()]
+    .filter((scenarioId) => !Object.hasOwn(report.scenarios, scenarioId))
+    .sort(compareScenarioIds);
+  return {
+    schemaVersion: 1,
+    kind: 'human_vs_model_comparison',
+    generatedAt: resolvedAt,
+    generatedAtCallerSupplied: callerSupplied,
+    advisory: true,
+    ranked: false,
+    comparableDimensions: ['labelled-only'],
+    modelRowsExclusionBasis: modelRowsExclusionBasis(report),
+    scenarios,
+    unmatchedScenarioIds,
+  };
 }

@@ -24,8 +24,10 @@ import {
 import {
   type ArchiveGateEvidence,
   architectureEvidenceValid,
+  type CalibrationBlockerEvidence,
   type CalibrationMetricEvidence,
   type CoverageEvidence,
+  calibrationEvidenceBlockersValid,
   type ExecutedCoverageEvidence,
   type ExploitSuiteEvidence,
   type FairnessModelEvidence,
@@ -55,6 +57,23 @@ import { personaLensSweepEvidence } from './persona-lanes.ts';
 
 export { runPersonaLensSweep } from './persona-lanes.ts';
 
+/** V8 metrics plus optional machine-readable acceptance blockers. */
+export interface CalibrationEvidenceMetrics
+  extends ReadonlyArray<CalibrationMetricEvidence> {
+  readonly blockers?: readonly CalibrationBlockerEvidence[];
+}
+
+function withCalibrationBlockers(
+  metrics: readonly CalibrationMetricEvidence[],
+  blockers?: readonly CalibrationBlockerEvidence[],
+): CalibrationEvidenceMetrics {
+  const result: CalibrationMetricEvidence[] & {
+    blockers?: readonly CalibrationBlockerEvidence[];
+  } = [...metrics];
+  if (blockers !== undefined) result.blockers = blockers;
+  return result;
+}
+
 /** Structured validity evidence input exchanged between evidence callers. */
 export interface ValidityEvidenceInput {
   readonly committedSeedSetHash?: string;
@@ -69,7 +88,8 @@ export interface ValidityEvidenceInput {
     readonly seeds: number;
     readonly obviousRiskFreeDominant: boolean;
   };
-  readonly calibration?: readonly CalibrationMetricEvidence[];
+  readonly calibration?: CalibrationEvidenceMetrics;
+  readonly operatorEvidenceIntegrity?: ValidityEvidence['operatorEvidenceIntegrity'];
   readonly security?: SecurityGateEvidence;
   readonly coverage?: CoverageEvidence;
   readonly stanceSeparability?: StanceSeparabilityReport;
@@ -118,7 +138,14 @@ export function buildValidityEvidence(
     ...(input.dominance === undefined ? {} : { v7: input.dominance }),
     ...(input.calibration === undefined
       ? {}
-      : { v8: { metrics: input.calibration } }),
+      : {
+          v8: {
+            metrics: input.calibration,
+            ...(input.calibration.blockers === undefined
+              ? {}
+              : { blockers: input.calibration.blockers }),
+          },
+        }),
     ...(input.security === undefined ? {} : { v9: input.security }),
     ...(input.coverage === undefined ? {} : { v13: input.coverage }),
     ...(input.stanceSeparability === undefined
@@ -141,6 +168,9 @@ export function buildValidityEvidence(
             sweep: personaLensSweepEvidence(input.runtimeReprobe),
           },
         }),
+    ...(input.operatorEvidenceIntegrity === undefined
+      ? {}
+      : { operatorEvidenceIntegrity: input.operatorEvidenceIntegrity }),
     ...(input.architecture === undefined
       ? {}
       : { architecture: input.architecture }),
@@ -251,6 +281,7 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
     'authority',
     'portableSeals',
     'runtimeReprobe',
+    'operatorEvidenceIntegrity',
     'architecture',
     'committedRulesHash',
     'committedScoringHash',
@@ -281,7 +312,14 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
     ...(sections.v5 === undefined ? {} : { referencePolicy: sections.v5 }),
     ...(sections.v6 === undefined ? {} : { exploits: sections.v6 }),
     ...(sections.v7 === undefined ? {} : { dominance: sections.v7 }),
-    ...(sections.v8 === undefined ? {} : { calibration: sections.v8.metrics }),
+    ...(sections.v8 === undefined
+      ? {}
+      : {
+          calibration: withCalibrationBlockers(
+            sections.v8.metrics,
+            sections.v8.blockers,
+          ),
+        }),
     ...(sections.v9 === undefined ? {} : { security: sections.v9 }),
     ...(sections.v13 === undefined ? {} : { coverage: sections.v13 }),
     ...(sections.v10 === undefined
@@ -302,6 +340,9 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
     ...(sections.runtimeReprobe === undefined
       ? {}
       : { runtimeReprobe: sections.runtimeReprobe }),
+    ...(sections.operatorEvidenceIntegrity === undefined
+      ? {}
+      : { operatorEvidenceIntegrity: sections.operatorEvidenceIntegrity }),
     ...(sections.architecture === undefined
       ? {}
       : { architecture: sections.architecture }),
@@ -479,7 +520,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Parses `calibration:report --evidence-out` JSON into V8 gate metrics. */
 export function parseCalibrationEvidence(
   value: unknown,
-): readonly CalibrationMetricEvidence[] {
+): CalibrationEvidenceMetrics {
   const root =
     value !== null && typeof value === 'object'
       ? (value as Record<string, unknown>)
@@ -492,7 +533,7 @@ export function parseCalibrationEvidence(
   if (!Array.isArray(metrics)) {
     throw new TypeError('calibration evidence must contain a metrics array');
   }
-  return metrics.map((entry, index) => {
+  const parsed = metrics.map((entry, index) => {
     if (entry === null || typeof entry !== 'object') {
       throw new TypeError(`calibration metric ${index} is not an object`);
     }
@@ -510,4 +551,13 @@ export function parseCalibrationEvidence(
       ...(record['waived'] === true ? { waived: true } : {}),
     };
   });
+  const blockers = section?.['blockers'];
+  if (blockers === undefined) return withCalibrationBlockers(parsed);
+  if (!calibrationEvidenceBlockersValid(blockers)) {
+    throw new TypeError('calibration blockers are invalid');
+  }
+  return withCalibrationBlockers(
+    parsed,
+    blockers as readonly CalibrationBlockerEvidence[],
+  );
 }

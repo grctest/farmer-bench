@@ -17,7 +17,6 @@ import {
   repairMachine,
   repairQuoteCents,
 } from './machinery.ts';
-import { customHireWindowAvailable } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Published common parts with provisional cost and lead-time bands. */
@@ -411,7 +410,7 @@ export function completeRepairJob(
   clock: SimClock,
 ): ShopResult {
   const shop = shopFor(state);
-  const index = shop.jobs.findIndex((job) => job.id === jobId);
+  const index = shop.jobs.findIndex((entry) => entry.id === jobId);
   const job = shop.jobs[index];
   if (job === undefined) return { ok: false, state, code: 'NOT_FOUND' };
   if (job.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
@@ -502,7 +501,10 @@ export function shopAlerts(state: FarmState): readonly {
     const downtimeDays =
       Number.isSafeInteger(machine.repairTimeDays) &&
       (machine.repairTimeDays as number) > 0
-        ? Math.min(CUSTOM_HIRE_REPLACEMENT_MAX_DAYS, machine.repairTimeDays as number)
+        ? Math.min(
+            CUSTOM_HIRE_REPLACEMENT_MAX_DAYS,
+            machine.repairTimeDays as number,
+          )
         : 1;
     const acres = state.workOrders
       .filter(
@@ -620,6 +622,55 @@ export function quoteCustomHireReplacement(input: {
   };
 }
 
+export function customHireWindowAvailable(input: {
+  readonly poolCrewDays: number;
+  readonly bookedCrewDays: number;
+  readonly requestedCrewDays?: number;
+}): { readonly available: boolean; readonly freeCrewDays: number } {
+  const pool =
+    Number.isFinite(input.poolCrewDays) && input.poolCrewDays > 0
+      ? input.poolCrewDays
+      : 0;
+  const booked =
+    Number.isFinite(input.bookedCrewDays) && input.bookedCrewDays >= 0
+      ? input.bookedCrewDays
+      : pool;
+  const requested =
+    Number.isSafeInteger(input.requestedCrewDays) &&
+    (input.requestedCrewDays as number) > 0
+      ? (input.requestedCrewDays as number)
+      : 1;
+  const freeCrewDays = Math.max(0, Math.floor(pool - booked));
+  return { available: pool > 0 && freeCrewDays >= requested, freeCrewDays };
+}
+
+export interface CustomHireWindowQuoteView {
+  readonly costCents: number;
+  readonly acres: number;
+  readonly coverDays: number;
+  readonly recordedOnly: true;
+  readonly mintsLots: false;
+  readonly mintsInventory: false;
+}
+
+export function customHireWindowQuoteView(input: {
+  readonly acres: number;
+  readonly quote: CustomHireReplacementQuote;
+}): CustomHireWindowQuoteView {
+  const acres =
+    Number.isFinite(input.acres) && input.acres > 0
+      ? Math.min(640, input.acres)
+      : 0;
+  return {
+    costCents: input.quote.feeCents,
+    acres,
+    coverDays: input.quote.coverDays,
+    recordedOnly: true,
+    mintsLots: false,
+    mintsInventory: false,
+  };
+}
+
 /** Replacement-cover quote with its capacity window and enabling tool. */
 export interface ReplacementCoverQuote extends CustomHireReplacementQuote {
   readonly windowAvailable: boolean;
@@ -663,7 +714,7 @@ export function replacementPoolCrewDays(state: FarmState): number {
       ? Math.min(100, state.contractorCapacityPct as number)
       : 100;
   return Math.round(
-    BASE_POOL_CREW_DAYS.combine_harvest * Math.max(0, pct) / 100,
+    (BASE_POOL_CREW_DAYS.combine_harvest * Math.max(0, pct)) / 100,
   );
 }
 

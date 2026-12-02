@@ -27,12 +27,19 @@ export interface RunTimelineEntry {
   readonly seq?: number;
 }
 
+export interface RunTimelineEventLog {
+  readonly event: EventState;
+  readonly seq?: number;
+}
+
+export type RunTimelineEventInput = EventState | RunTimelineEventLog;
+
 /** Named run timeline input variant used across timeline. */
 export type RunTimelineInput =
   | readonly RunTimelineDayLog[]
   | {
       readonly dayLogs?: readonly RunTimelineDayLog[];
-      readonly events?: readonly EventState[];
+      readonly events?: readonly RunTimelineEventInput[];
     };
 
 const phaseOrder: Record<string, number> = {
@@ -46,7 +53,7 @@ const phaseOrder: Record<string, number> = {
 /** Returns recorded day logs and events in chronological order without causal attribution. */
 export function buildRunTimeline(
   input: RunTimelineInput,
-  events: readonly EventState[] = [],
+  events: readonly RunTimelineEventInput[] = [],
 ): readonly RunTimelineEntry[] {
   const normalized = Array.isArray(input)
     ? { dayLogs: input, events }
@@ -55,8 +62,8 @@ export function buildRunTimeline(
           (input as { readonly dayLogs?: readonly RunTimelineDayLog[] })
             .dayLogs ?? [],
         events:
-          (input as { readonly events?: readonly EventState[] }).events ??
-          events,
+          (input as { readonly events?: readonly RunTimelineEventInput[] })
+            .events ?? events,
       };
   const entries: RunTimelineEntry[] = [];
   for (const log of normalized.dayLogs) {
@@ -73,16 +80,18 @@ export function buildRunTimeline(
       ...(log.seq === undefined ? {} : { seq: log.seq }),
     });
   }
-  for (const event of normalized.events) {
+  for (const eventInput of normalized.events) {
+    const event = 'event' in eventInput ? eventInput : { event: eventInput };
     entries.push({
-      tick: event.startTick,
-      yearIndex: event.yearIndex,
-      day: event.day,
-      phase: event.phase,
+      tick: event.event.startTick,
+      yearIndex: event.event.yearIndex,
+      day: event.event.day,
+      phase: event.event.phase,
       kind: 'event',
-      id: event.id,
-      summary: `${event.name} (${event.eventId}) was recorded with ${event.severity} severity.`,
-      linkedIds: [event.id, event.eventId],
+      id: event.event.id,
+      summary: `${event.event.name} (${event.event.eventId}) was recorded with ${event.event.severity} severity.`,
+      linkedIds: [event.event.id, event.event.eventId],
+      ...(event.seq === undefined ? {} : { seq: event.seq }),
     });
   }
   return entries.sort((left, right) => {
@@ -96,6 +105,26 @@ export function buildRunTimeline(
     if (left.kind !== right.kind) return left.kind < right.kind ? -1 : 1;
     return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
   });
+}
+
+export interface TimelineOrderingCounts {
+  readonly day_log: number;
+  readonly event: number;
+  readonly transcript: number;
+}
+
+export function timelineOrderingDiagnostics(
+  entries: readonly RunTimelineEntry[],
+): TimelineOrderingCounts {
+  const counts: { day_log: number; event: number; transcript: number } = {
+    day_log: 0,
+    event: 0,
+    transcript: 0,
+  };
+  for (const entry of entries) {
+    if (entry.seq === undefined) counts[entry.kind] += 1;
+  }
+  return counts;
 }
 
 /** Structured transcript timeline entry exchanged between timeline callers. */

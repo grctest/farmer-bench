@@ -1,4 +1,5 @@
 /** Deterministic V1-V13 publication gates evaluated from explicit evidence. */
+import type { OperatorEvidenceIntegrity } from '../catalog/operator-evidence-integrity.ts';
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { PHASES } from '../engine/clock.ts';
 import type { StanceSeparabilityReport } from '../runner/conduct.ts';
@@ -175,6 +176,14 @@ export interface CalibrationMetricEvidence {
   readonly waived?: boolean;
 }
 
+/** Machine-readable acceptance blocker carried as additive V8 evidence. */
+export interface CalibrationBlockerEvidence {
+  readonly bandId: string;
+  readonly kind: 'missing-observation' | 'unreviewed-deviation';
+  readonly owner: string;
+  readonly needsOperatorData: boolean;
+}
+
 /** Structured security gate evidence exchanged between gates callers. */
 export interface SecurityGateEvidence {
   readonly declaredToolsOnly: boolean;
@@ -197,7 +206,10 @@ export interface ValidityEvidence {
   readonly v5?: ReferencePolicyEvidence;
   readonly v6?: ExploitSuiteEvidence;
   readonly v7?: DominanceEvidence;
-  readonly v8?: { readonly metrics: readonly CalibrationMetricEvidence[] };
+  readonly v8?: {
+    readonly metrics: readonly CalibrationMetricEvidence[];
+    readonly blockers?: readonly CalibrationBlockerEvidence[];
+  };
   readonly v9?: SecurityGateEvidence;
   readonly v13?: CoverageEvidence;
   readonly authority?: {
@@ -221,6 +233,7 @@ export interface ValidityEvidence {
     readonly matches: boolean;
   };
   readonly runtimeReprobe?: RuntimeReprobeEvidence;
+  readonly operatorEvidenceIntegrity?: OperatorEvidenceIntegrity;
   readonly architecture?: {
     readonly total: number;
     readonly violations: readonly {
@@ -368,6 +381,50 @@ export function architectureEvidenceValid(
         typeof record['from'] === 'string' && typeof record['to'] === 'string'
       );
     })
+  );
+}
+
+/** Shape-checks optional V8 acceptance blockers; a bad row fails closed. */
+export function calibrationEvidenceBlockersValid(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  const seen = new Set<string>();
+  return value.every((entry) => {
+    if (entry === null || typeof entry !== 'object') return false;
+    const record: Readonly<Record<string, unknown>> = entry;
+    const bandId = record['bandId'];
+    if (typeof bandId !== 'string' || bandId.length === 0 || seen.has(bandId)) {
+      return false;
+    }
+    if (
+      record['kind'] !== 'missing-observation' &&
+      record['kind'] !== 'unreviewed-deviation'
+    ) {
+      return false;
+    }
+    if (typeof record['owner'] !== 'string' || record['owner'].length === 0) {
+      return false;
+    }
+    if (typeof record['needsOperatorData'] !== 'boolean') return false;
+    seen.add(bandId);
+    return true;
+  });
+}
+
+/** Shape-checks an operator-evidence integrity report without trusting `matches`. */
+export function operatorEvidenceIntegrityValid(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false;
+  const record = value as Readonly<Record<string, unknown>>;
+  return (
+    typeof record['file'] === 'string' &&
+    record['file'].length > 0 &&
+    typeof record['expectedHash'] === 'string' &&
+    record['expectedHash'].length > 0 &&
+    (record['declaredHash'] === null ||
+      typeof record['declaredHash'] === 'string') &&
+    typeof record['matches'] === 'boolean' &&
+    typeof record['verified'] === 'boolean' &&
+    record['verified'] === record['matches'] &&
+    typeof record['reason'] === 'string'
   );
 }
 

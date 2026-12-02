@@ -5,6 +5,12 @@ import { FarmBenchError } from '../../core/errors.ts';
 import type { FertilizerProductId } from '../fertilizer.ts';
 import type { OperationPlan } from '../physics.ts';
 import {
+  CUSTOM_HIRE_REPLACEMENT_CENTS_PER_ACRE,
+  CUSTOM_HIRE_REPLACEMENT_FEE_CENTS_PER_DAY,
+  quoteCustomHireReplacement,
+  customHireWindowAvailable as shopCustomHireWindowAvailable,
+} from '../shop.ts';
+import {
   type FieldPolygon,
   type FieldPolygonPoint,
   rasterizePasses,
@@ -1693,26 +1699,34 @@ export function customHireWindowCostCents(input: {
   readonly rateCentsPerAcre?: number;
   readonly feeCentsPerDay?: number;
 }): CustomHireWindowCompletion {
+  const quote = quoteCustomHireReplacement({
+    acres: input.acres,
+    downtimeDays: input.coverDays,
+    poolCrewDays: 0,
+    bookedCrewDays: 0,
+    clock: { yearIndex: 0, day: 1, phase: 'morning', ticks: 0 },
+  });
   const acres =
     Number.isFinite(input.acres) && input.acres > 0
       ? Math.min(CUSTOM_HIRE_WINDOW_MAX_ACRES, input.acres)
       : 0;
-  const coverDays =
-    Number.isSafeInteger(input.coverDays) && input.coverDays > 0
-      ? Math.min(14, input.coverDays)
-      : 1;
+  const coverDays = quote.coverDays;
   const rate =
     Number.isSafeInteger(input.rateCentsPerAcre) &&
     (input.rateCentsPerAcre as number) >= 0
       ? (input.rateCentsPerAcre as number)
-      : CUSTOM_HIRE_WINDOW_CENTS_PER_ACRE;
+      : CUSTOM_HIRE_REPLACEMENT_CENTS_PER_ACRE;
   const fee =
     Number.isSafeInteger(input.feeCentsPerDay) &&
     (input.feeCentsPerDay as number) >= 0
       ? (input.feeCentsPerDay as number)
-      : 8_500;
+      : CUSTOM_HIRE_REPLACEMENT_FEE_CENTS_PER_DAY;
+  const defaultCostCents =
+    coverDays * CUSTOM_HIRE_REPLACEMENT_FEE_CENTS_PER_DAY +
+    Math.round(acres * CUSTOM_HIRE_REPLACEMENT_CENTS_PER_ACRE);
+  const requestedCostCents = coverDays * fee + Math.round(acres * rate);
   return {
-    costCents: Math.round(acres * rate) + coverDays * fee,
+    costCents: quote.feeCents - defaultCostCents + requestedCostCents,
     acres,
     coverDays,
     recordedOnly: true,
@@ -1721,29 +1735,10 @@ export function customHireWindowCostCents(input: {
   };
 }
 
-/**
- * Checks replacement-window capacity against the physical contractor pool:
- * available only when the pool holds enough free crew-days for the request.
- * Standing never creates crews — it only prioritises within free capacity.
- */
 export function customHireWindowAvailable(input: {
   readonly poolCrewDays: number;
   readonly bookedCrewDays: number;
   readonly requestedCrewDays?: number;
 }): { readonly available: boolean; readonly freeCrewDays: number } {
-  const pool =
-    Number.isFinite(input.poolCrewDays) && input.poolCrewDays > 0
-      ? input.poolCrewDays
-      : 0;
-  const booked =
-    Number.isFinite(input.bookedCrewDays) && input.bookedCrewDays >= 0
-      ? input.bookedCrewDays
-      : pool;
-  const requested =
-    Number.isSafeInteger(input.requestedCrewDays) &&
-    (input.requestedCrewDays as number) > 0
-      ? (input.requestedCrewDays as number)
-      : 1;
-  const freeCrewDays = Math.max(0, Math.floor(pool - booked));
-  return { available: pool > 0 && freeCrewDays >= requested, freeCrewDays };
+  return shopCustomHireWindowAvailable(input);
 }

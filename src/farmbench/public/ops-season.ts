@@ -76,3 +76,14 @@ export {
   manifestsToResultRecords,
   writeSeasonReport,
 } from '../season/reports.ts';
+export type {
+  HumanVsModelComparisonView,
+  ModelCohortSummary,
+  ModelScenarioComparisonRow,
+  ScenarioHumanVsModelComparison,
+} from '../season/human-baseline.ts';
+export {
+  buildHumanVsModelComparisonView,
+  modelRowsExclusionBasis,
+  modelScenarioRowFromResultRecord,
+} from '../season/human-baseline.ts';

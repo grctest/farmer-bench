@@ -305,3 +305,34 @@ The original plan called for 24 year-spanning samples over a full 1,460-tick adv
 ### 13.4 Verification
 
 `tsc --noEmit`, `bun run arch`, `lat check`, `bun test tests/golden` and the golden-update gate test all pass after the final pass.
+
+---
+
+## 14. Final sub-A programme
+
+### 14.1 Completed
+
+1. **Calibration blockers:** `CALIBRATION_ACCEPTANCE_BLOCKERS` with three typed rows, registry assertions, reconciliation and optional V8 evidence; the gate stays red honestly.
+2. **Operator provenance:** shared content hash attached to 17 source rows and a fail-closed `verifyOperatorEvidenceIntegrity()` verifier; no URLs or invented dates.
+3. **Advisory comparison and partial reference:** human-vs-model view keyed by `scenarioId` and domain-tagged `collectPartialReferenceEvidence()`; both non-scoring, non-ranked, never gate-promoting.
+4. **Replay attribution:** event seq wrappers, ordering diagnostics, tool-call refs in `FrameDiff`, provider tool-call ids; no FarmState or result-schema change.
+5. **Dead domain helpers:** water burst containment view + opt-in settlement, notice dedup report + opt-in assertion, custom hire single pricing authority + quote view.
+6. **Golden canary:** catalog hash refreshed because provenance metadata is part of the catalog hash; all 24 state hashes unchanged.
+
+### 14.2 Not implemented (recorded, not claimed)
+
+- Opt-in time-budget LOD seam (designed, not coded).
+- Errata/retention/methodology evidence consumers.
+- Memory plan reminders, zone VRI view, livestock quality views, duplicate resolver cleanup.
+- Any operator-supplied analyst skill data or waterlogging waiver decision.
+
+### 14.3 Next steps requiring authorization or data
+
+1. Authorize the time-budget LOD seam or a versioned coarser default to close the performance gap.
+2. Supply real market-analyst skill data and a waterlogging decision; then retire the blocker rows.
+3. Implement the remaining evidence consumers listed in §14.2.
+4. Run the full `reference:check` (hours) and, if wanted, generate a year-spanning golden canary (hours).
+
+### 14.4 Verification
+
+`tsc --noEmit`, `bun run arch` (599 files), `lat check`, `bun test tests/golden` (5/5) and the API-manifest fingerprint all pass. No scored state hash, scoring policy hash or published reference digest changed; only the golden canary's catalog-hash pin moved to reflect the catalog provenance metadata.

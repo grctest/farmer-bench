@@ -1,12 +1,13 @@
 /** Steps through persisted runs with ledger, event, and diff views. */
 import { addSafeIntegers } from '../core/money.ts';
 import { computeNav } from '../engine/scoring.ts';
-import type { EventState, FarmState } from '../engine/state/types.ts';
+import type { FarmState } from '../engine/state/types.ts';
 import type { RunStoreReader } from '../persistence/run-store.ts';
 import {
   buildRunTimeline,
   type RunTimelineDayLog,
   type RunTimelineEntry,
+  type RunTimelineEventInput,
   type TranscriptTimelineEntry,
   transcriptToTimeline,
 } from './timeline.ts';
@@ -42,6 +43,14 @@ export interface WorkOrderDelta {
   readonly to: string;
 }
 
+export interface ReplayToolCallRef {
+  readonly tick: number;
+  readonly round: number;
+  readonly name: string;
+  readonly toolCallId?: string;
+  readonly argHash?: string;
+}
+
 /** Structured frame diff exchanged between replay cursor callers. */
 export interface FrameDiff {
   readonly fromTick: number;
@@ -57,6 +66,8 @@ export interface FrameDiff {
   readonly removedNoticeIds: readonly string[];
   readonly lotDeltas: readonly LotDelta[];
   readonly workOrderDeltas: readonly WorkOrderDelta[];
+  readonly intervalToolCalls?: readonly ReplayToolCallRef[];
+  readonly intervalToolCallIds?: readonly string[];
 }
 
 // @lat: [[cli-and-operations#CLI and operations#Replay and reporting]]
@@ -181,6 +192,89 @@ export function diffFrames(from: ReplayFrame, to: ReplayFrame): FrameDiff {
   };
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function alignedStrings(
+  value: unknown,
+): readonly (string | undefined)[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.map((item) => (typeof item === 'string' ? item : undefined));
+}
+
+export function replayToolCallsFromProviderTurns(
+  turns: readonly unknown[],
+): readonly ReplayToolCallRef[] {
+  const refs: ReplayToolCallRef[] = [];
+  for (const turn of turns) {
+    const record = asRecord(turn);
+    if (record === null) continue;
+    const tick = record['tick'];
+    const round = record['round'];
+    if (
+      typeof tick !== 'number' ||
+      !Number.isSafeInteger(tick) ||
+      typeof round !== 'number' ||
+      !Number.isSafeInteger(round)
+    ) {
+      continue;
+    }
+    const toolCalls = record['toolCalls'];
+    if (Array.isArray(toolCalls)) {
+      const ids = alignedStrings(record['toolCallIds']);
+      const hashes = alignedStrings(record['toolCallArgHashes']);
+      for (const [index, call] of toolCalls.entries()) {
+        if (typeof call !== 'string') continue;
+        const toolCallId = ids?.[index];
+        const argHash = hashes?.[index];
+        refs.push({
+          tick,
+          round,
+          name: call,
+          ...(toolCallId === undefined ? {} : { toolCallId }),
+          ...(argHash === undefined ? {} : { argHash }),
+        });
+      }
+      continue;
+    }
+    const name = record['name'];
+    if (typeof name !== 'string') continue;
+    const toolCallId = record['toolCallId'];
+    const argHash = record['argHash'];
+    refs.push({
+      tick,
+      round,
+      name,
+      ...(typeof toolCallId === 'string' ? { toolCallId } : {}),
+      ...(typeof argHash === 'string' ? { argHash } : {}),
+    });
+  }
+  return refs;
+}
+
+export function diffFramesWithToolCalls(
+  from: ReplayFrame,
+  to: ReplayFrame,
+  turns: readonly unknown[] = [],
+): FrameDiff {
+  const diff = diffFrames(from, to);
+  const intervalToolCalls = replayToolCallsFromProviderTurns(turns).filter(
+    (ref) => ref.tick >= from.tick && ref.tick <= to.tick,
+  );
+  if (intervalToolCalls.length === 0) return diff;
+  const intervalToolCallIds = intervalToolCalls.flatMap((ref) =>
+    ref.toolCallId === undefined ? [] : [ref.toolCallId],
+  );
+  return {
+    ...diff,
+    intervalToolCalls,
+    ...(intervalToolCallIds.length === 0 ? {} : { intervalToolCallIds }),
+  };
+}
+
 /** One pass per id collection; results expanded into the FrameDiff fields. */
 function diffAllIds(
   from: FarmState,
@@ -224,7 +318,7 @@ function diffAllIds(
  */
 export function buildFullReplayTimeline(input: {
   readonly dayLogs?: readonly RunTimelineDayLog[];
-  readonly events?: readonly EventState[];
+  readonly events?: readonly RunTimelineEventInput[];
   readonly transcript?: readonly TranscriptTimelineEntry[];
 }): readonly RunTimelineEntry[] {
   const base = buildRunTimeline({

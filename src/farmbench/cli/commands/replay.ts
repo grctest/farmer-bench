@@ -12,7 +12,7 @@ import { decodeJsonArtifact } from '../../persistence/persisted-json.ts';
 import { createSession, invokeTool } from '../../runner/dispatcher.ts';
 import {
   cursorFrame,
-  diffFrames,
+  diffFramesWithToolCalls,
   formatFrameDiff,
   frameEventsView,
   frameLedgerView,
@@ -135,7 +135,11 @@ export async function runReplayDiff(
         const cursor = openReplayCursor(store, runId);
         const from = cursorFrame(seekCursor(cursor, fromTick));
         const to = cursorFrame(seekCursor(cursor, toTick));
-        const diff = diffFrames(from, to);
+        const diff = diffFramesWithToolCalls(
+          from,
+          to,
+          store.listProviderTurns(runId),
+        );
         writeOutput(
           JSON.stringify(
             {
@@ -154,6 +158,12 @@ export async function runReplayDiff(
               removedNoticeIds: diff.removedNoticeIds,
               lotDeltas: diff.lotDeltas,
               workOrderDeltas: diff.workOrderDeltas,
+              ...(diff.intervalToolCalls === undefined
+                ? {}
+                : { intervalToolCalls: diff.intervalToolCalls }),
+              ...(diff.intervalToolCallIds === undefined
+                ? {}
+                : { intervalToolCallIds: diff.intervalToolCallIds }),
               rendered: formatFrameDiff(diff),
             },
             null,
