@@ -1,3 +1,5 @@
+import { canonicalHash } from './canonical.ts';
+
 export const LAYER_ORDER = Object.freeze([
   'core',
   'catalog',
@@ -35,6 +37,55 @@ const ENGINE_FORBIDDEN_SEGMENTS: readonly string[] = Object.freeze([
   'cli',
 ]);
 
+export interface AllowedPeerImport {
+  readonly from: Layer;
+  readonly to: Layer;
+}
+
+export const PEER_IMPORTS_ALLOWED: readonly AllowedPeerImport[] = Object.freeze(
+  [
+    { from: 'runner', to: 'tools' },
+    { from: 'season', to: 'providers' },
+  ],
+);
+
+export interface ArchitectureTableSnapshot {
+  readonly layerOrder: readonly Layer[];
+  readonly layerRanks: Readonly<Record<Layer, number>>;
+  readonly forbiddenSegments: Readonly<Record<Layer, readonly string[]>>;
+  readonly engineForbiddenSegments: readonly string[];
+  readonly peerImportsAllowed: readonly AllowedPeerImport[];
+  readonly ruleSemantics: {
+    readonly builtinImportsAllowed: boolean;
+    readonly unknownLayerLenient: 'allow';
+    readonly unknownLayerStrict: 'forbid';
+    readonly strictForbidsUndeclaredPeers: boolean;
+  };
+}
+
+export function architectureTableSnapshot(): ArchitectureTableSnapshot {
+  const forbiddenSegments = Object.fromEntries(
+    LAYER_ORDER.map((layer) => [layer, forbiddenSegmentsFor(layer)]),
+  ) as Readonly<Record<Layer, readonly string[]>>;
+  return {
+    layerOrder: [...LAYER_ORDER],
+    layerRanks: { ...LAYER_RANKS },
+    forbiddenSegments,
+    engineForbiddenSegments: [...ENGINE_FORBIDDEN_SEGMENTS],
+    peerImportsAllowed: PEER_IMPORTS_ALLOWED.map((edge) => ({ ...edge })),
+    ruleSemantics: {
+      builtinImportsAllowed: true,
+      unknownLayerLenient: 'allow',
+      unknownLayerStrict: 'forbid',
+      strictForbidsUndeclaredPeers: true,
+    },
+  };
+}
+
+export function architectureTableFingerprint(): string {
+  return canonicalHash(architectureTableSnapshot());
+}
+
 function isLayer(value: string): value is Layer {
   return (LAYER_ORDER as readonly string[]).includes(value);
 }
@@ -66,8 +117,14 @@ export function isForbiddenImportStrict(
   if (importPath.startsWith('node:') || importPath.startsWith('bun:'))
     return false;
   const rank = LAYER_RANKS[fromLayer];
+  const allowedPeers = PEER_IMPORTS_ALLOWED.filter(
+    (edge) => edge.from === fromLayer,
+  ).map((edge) => edge.to);
   const peers = LAYER_ORDER.filter(
-    (segment) => segment !== fromLayer && LAYER_RANKS[segment] === rank,
+    (segment) =>
+      segment !== fromLayer &&
+      LAYER_RANKS[segment] === rank &&
+      !allowedPeers.includes(segment),
   );
   const segments = [...new Set([...forbiddenSegmentsFor(fromLayer), ...peers])];
   const pattern = new RegExp(`(?:^|/)(?:${segments.join('|')})(?:/|$)`);

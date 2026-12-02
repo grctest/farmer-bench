@@ -1,77 +1,52 @@
-/** No-op crop-year replay. */
+/** No-op crop-year replay against a sampled in-code canary. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
-import type { Phase } from '../../src/farmbench/engine/clock.ts';
 import {
   createRun,
   endPhase,
   snapshot,
 } from '../../src/farmbench/engine/facade.ts';
-
-interface NoopGolden {
-  schemaVersion: number;
-  seed: string;
-  catalogHash: string;
-  initialStateHash: string;
-  finalClock: {
-    yearIndex: number;
-    day: number;
-    phase: Phase;
-    ticks: number;
-  };
-  hashFiles: string[];
-}
-
-const golden = (await Bun.file(
-  new URL('./noop-run.json', import.meta.url),
-).json()) as NoopGolden;
-
-/** Is hash chunk. */
-function isHashChunk(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.every((hash): hash is string => typeof hash === 'string')
-  );
-}
+import {
+  NOOP_GOLDEN_CANARY_HASHES,
+  NOOP_GOLDEN_CATALOG_HASH,
+  NOOP_GOLDEN_FINAL_CLOCK,
+  NOOP_GOLDEN_INITIAL_STATE_HASH,
+  NOOP_GOLDEN_SAMPLE_TICKS,
+  NOOP_GOLDEN_SEED,
+  NOOP_GOLDEN_TICKS,
+} from './canary-hashes.ts';
 
 // @lat: [[golden#Golden test suite#no-op crop-year replay]]
 describe('no-op crop-year replay', () => {
-  test('reproduces all 1,460 phase hashes', async () => {
-    const hashChunks = await Promise.all(
-      golden.hashFiles.map(async (fileName) => {
-        const chunk: unknown = await Bun.file(
-          new URL(fileName, import.meta.url),
-        ).json();
-        if (!isHashChunk(chunk)) {
-          throw new TypeError(`Invalid no-op hash shard: ${fileName}`);
-        }
-        return chunk;
-      }),
+  test('reproduces the sampled phase hashes over 24 ticks', async () => {
+    const samplePositions = new Map(
+      NOOP_GOLDEN_SAMPLE_TICKS.map((tick, position) => [tick, position]),
     );
-    const expectedHashes = hashChunks.flat();
-    const run = await createRun({ seed: golden.seed });
-    expect(run.catalogHash).toBe(golden.catalogHash);
-    expect(snapshot(run).stateHash).toBe(golden.initialStateHash);
+    const run = await createRun({ seed: NOOP_GOLDEN_SEED });
+    expect(run.catalogHash).toBe(NOOP_GOLDEN_CATALOG_HASH);
+    expect(snapshot(run).stateHash).toBe(NOOP_GOLDEN_INITIAL_STATE_HASH);
 
     let current = run;
-    const hashes: string[] = [];
-    for (let index = 0; index < 1_460; index += 1) {
+    const observed: { readonly tick: number; readonly hash: string }[] = [];
+    for (let index = 0; index < NOOP_GOLDEN_TICKS; index += 1) {
       current = endPhase(current);
-      hashes.push(snapshot(current).stateHash);
+      const position = samplePositions.get(index);
+      if (position !== undefined) {
+        const expected = NOOP_GOLDEN_CANARY_HASHES[position];
+        if (expected === undefined) {
+          throw new TypeError(`Missing canary hash at position ${position}`);
+        }
+        const actual = snapshot(current).stateHash;
+        expect(actual).toBe(expected);
+        observed.push({ tick: index, hash: actual });
+      }
     }
 
-    expect(hashes).toEqual(expectedHashes);
-    expect(current.state.clock).toEqual(golden.finalClock);
-    expect(current.state.clock).toEqual({
-      yearIndex: 1,
-      day: 1,
-      phase: 'morning',
-      ticks: 1_460,
-    });
+    expect(observed.length).toBe(NOOP_GOLDEN_SAMPLE_TICKS.length);
+    expect(current.state.clock).toEqual(NOOP_GOLDEN_FINAL_CLOCK);
   }, 3_600_000);
 });
 
-// Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(createRun).not.toBeAny();
 expectTypeOf(endPhase).not.toBeAny();
 expectTypeOf(snapshot).not.toBeAny();

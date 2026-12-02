@@ -4,16 +4,19 @@ import {
   extremeAnnualProbability,
   extremeEnabled,
   extremeSeverityMidpoint,
+  extremeTriggerBasis,
 } from '../../engine/calibrated-weather.ts';
 import {
   activeHazardCount,
   armCatalogEvent,
   armDisasterCampaign,
   compoundEventFactor,
+  DERECHO_LIVE_WIND_BAND_MPH,
   HEAT_DOME_MIN_DURATION_TICKS,
   HEAT_DOME_REQUIRED_HOT_DAYS,
   HEAT_DOME_TRIGGER_TEMP_C,
   heatDomeArmedForYear,
+  heatDomeLiveBand,
   hotDayStreak,
 } from '../../engine/events.ts';
 import {
@@ -105,6 +108,10 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const eventId = stringArg(input, 'eventId') || 'heat_dome';
+        const includeDeclaredTrigger = input['includeDeclaredTrigger'] === true;
+        const declaredBasis = includeDeclaredTrigger
+          ? extremeTriggerBasis(eventId)
+          : undefined;
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
         const enabledPack =
@@ -148,6 +155,22 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
               : { tMaxUpliftC: dome.tMaxUpliftC }),
             triggered,
             enablingTool: 'get_events',
+            ...(declaredBasis === undefined
+              ? {}
+              : {
+                  declaredTrigger: declaredBasis.declaredTrigger,
+                  triggerBasis: declaredBasis,
+                  aspirational: declaredBasis.aspirational,
+                  liveBand:
+                    declaredBasis.liveTriggerKind === 'wind-band'
+                      ? {
+                          kind: 'wind-band',
+                          thresholdMph: DERECHO_LIVE_WIND_BAND_MPH,
+                        }
+                      : declaredBasis.liveTriggerKind === 'hot-day-streak'
+                        ? heatDomeLiveBand()
+                        : { kind: 'unmodelled' },
+                }),
           },
         };
       },

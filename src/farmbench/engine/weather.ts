@@ -778,9 +778,28 @@ export function frostPocketOffsetForProfile(
   return Math.round((boundedPocket + boundedElevation * 0.01) * 100) / 100;
 }
 
+const MICROCLIMATE_IDENTITY_LOCATION_SALT = 0x9e37_79b9;
+
+export function locationForMicroclimateIdentity(
+  parcelId: string,
+  fieldId: string,
+): FieldLocation {
+  if (fieldId.length === 0) throw new RangeError('fieldId must not be empty');
+  const identity = `${parcelId}:${fieldId}`;
+  let hash = (2166136261 ^ MICROCLIMATE_IDENTITY_LOCATION_SALT) >>> 0;
+  for (let index = 0; index < identity.length; index += 1) {
+    hash = Math.imul(hash ^ identity.charCodeAt(index), 16777619) >>> 0;
+  }
+  return {
+    xM: (hash % 10_000) - 5_000,
+    yM: (Math.floor(hash / 10_000) % 10_000) - 5_000,
+  };
+}
+
 export function microclimateForIdentity(
   fieldId: string,
   parcelId: string,
+  coherentMicroclimateIdentityEnabled = false,
 ): FieldWeatherProfile {
   if (fieldId.length === 0) throw new RangeError('fieldId must not be empty');
   const identity = `${parcelId}:${fieldId}`;
@@ -796,7 +815,21 @@ export function microclimateForIdentity(
     frostPocketOffsetC: entry.frostPocketOffsetC,
     drydownRatePctPerDay: entry.drydownRatePctPerDay,
     hailRiskMultiplier: entry.hailRiskMultiplier,
+    ...(coherentMicroclimateIdentityEnabled
+      ? { locationM: locationForMicroclimateIdentity(parcelId, fieldId) }
+      : {}),
   };
+}
+
+export function microclimateCentroidGapM(field: FieldState): number {
+  const location =
+    field.microclimate?.locationM ?? fieldLocationFromId(field.id);
+  const identity = locationForMicroclimateIdentity(field.parcelId, field.id);
+  return (
+    Math.round(
+      Math.hypot(location.xM - identity.xM, location.yM - identity.yM) * 1000,
+    ) / 1000
+  );
 }
 
 /** Multi-year climate regimes layered over the monthly normals. */

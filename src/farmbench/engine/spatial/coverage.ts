@@ -8,6 +8,15 @@
  */
 import { cellIndex, chunkOfCell, DirtyChunks, type GridRef } from './grid.ts';
 
+export interface FieldPolygonPoint {
+  readonly xM: number;
+  readonly yM: number;
+}
+
+export interface FieldPolygon {
+  readonly points: readonly FieldPolygonPoint[];
+}
+
 /** Structured pass interval exchanged between coverage callers. */
 export interface PassInterval {
   /** Cross-field pass offset in metres from the west edge. */
@@ -62,6 +71,69 @@ export function rasterizePasses(
   return newlyWorked;
 }
 
+export function rasterizePolygon(
+  grid: GridRef,
+  polygon: FieldPolygon,
+  mask: Float32Array,
+  dirty: DirtyChunks,
+): number {
+  if (mask.length !== grid.cells) {
+    throw new RangeError('mask length must equal grid cell count');
+  }
+  let newlyWorked = 0;
+  for (let row = 0; row < grid.rows; row += 1) {
+    const yM = (row + 0.5) * grid.cellM;
+    for (let col = 0; col < grid.cols; col += 1) {
+      const linearIndex = cellIndex(grid, row, col);
+      if (mask[linearIndex] === 1) continue;
+      const xM = (col + 0.5) * grid.cellM;
+      if (!pointInFieldPolygon(xM, yM, polygon.points)) continue;
+      newlyWorked += 1;
+      mask[linearIndex] = 1;
+      dirty.mark(chunkOfCell(grid, linearIndex));
+    }
+  }
+  return newlyWorked;
+}
+
+export function polygonWorkedFraction(
+  grid: GridRef,
+  polygon: FieldPolygon,
+): number {
+  if (grid.cells === 0) return 0;
+  let inside = 0;
+  for (let row = 0; row < grid.rows; row += 1) {
+    const yM = (row + 0.5) * grid.cellM;
+    for (let col = 0; col < grid.cols; col += 1) {
+      if (pointInFieldPolygon((col + 0.5) * grid.cellM, yM, polygon.points)) {
+        inside += 1;
+      }
+    }
+  }
+  return inside / grid.cells;
+}
+
+function pointInFieldPolygon(
+  xM: number,
+  yM: number,
+  points: ReadonlyArray<FieldPolygonPoint>,
+): boolean {
+  let inside = false;
+  let j = points.length - 1;
+  for (let i = 0; i < points.length; j = i, i += 1) {
+    const a = points[i];
+    const b = points[j];
+    if (a === undefined || b === undefined) continue;
+    if (
+      a.yM > yM !== b.yM > yM &&
+      xM < ((b.xM - a.xM) * (yM - a.yM)) / (b.yM - a.yM) + a.xM
+    ) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 /**
  * Builds one-way pass intervals for a full-width job (24 section 6.1:
  * `passes = ceil(field_width_m / implement_width_m)`). Progress caps each
@@ -91,29 +163,33 @@ export function fullCoverPasses(
 export function workedFraction(mask: Float32Array): number {
   if (mask.length === 0) return 0;
   let worked = 0;
-  for (let cellIndex = 0; cellIndex < mask.length; cellIndex += 1) {
-    if (mask[cellIndex] === 1) worked += 1;
+  for (let cell = 0; cell < mask.length; cell += 1) {
+    if (mask[cell] === 1) worked += 1;
   }
   return worked / mask.length;
+}
+
+export interface CoverageMaskGeometry {
+  readonly widthM: number;
+  readonly lengthM: number;
+  readonly polygon?: FieldPolygon;
 }
 
 export interface CoverageMetadata {
   readonly workedFraction: number;
   readonly workedCells: number;
+  readonly coverageMaskGeometry?: CoverageMaskGeometry;
+  readonly headlandCells?: number;
 }
 
 export function coverageMetadata(
   maskOrGrid: Float32Array | GridRef,
+  geometry?: CoverageMaskGeometry,
 ): CoverageMetadata {
-  const mask =
-    maskOrGrid instanceof Float32Array
-      ? maskOrGrid
-      : fullCoverMask(maskOrGrid).mask;
-  const fraction = workedFraction(mask);
-  return {
-    workedFraction: fraction,
-    workedCells: Math.round(fraction * mask.length),
-  };
+  if (!(maskOrGrid instanceof Float32Array)) {
+    return fullCoverCoverageMetadata(maskOrGrid, geometry);
+  }
+  return metadataFromMask(maskOrGrid, geometry);
 }
 
 export function fullCoverMask(grid: GridRef): {
@@ -132,6 +208,33 @@ export function fullCoverMask(grid: GridRef): {
   return { mask, dirty, metadata: coverageMetadata(mask) };
 }
 
-export function fullCoverCoverageMetadata(grid: GridRef): CoverageMetadata {
-  return coverageMetadata(grid);
+export function fullCoverCoverageMetadata(
+  grid: GridRef,
+  geometry?: CoverageMaskGeometry,
+): CoverageMetadata {
+  return metadataFromMask(fullCoverMask(grid).mask, geometry);
+}
+
+function metadataFromMask(
+  mask: Float32Array,
+  geometry?: CoverageMaskGeometry,
+): CoverageMetadata {
+  const fraction = workedFraction(mask);
+  const workedCells = Math.round(fraction * mask.length);
+  return {
+    workedFraction: fraction,
+    workedCells,
+    ...(geometry === undefined
+      ? {}
+      : {
+          coverageMaskGeometry: {
+            widthM: geometry.widthM,
+            lengthM: geometry.lengthM,
+            ...(geometry.polygon === undefined
+              ? {}
+              : { polygon: geometry.polygon }),
+          },
+          headlandCells: mask.length - workedCells,
+        }),
+  };
 }

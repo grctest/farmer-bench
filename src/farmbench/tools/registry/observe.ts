@@ -1,6 +1,9 @@
 /** Defines agent tools for observing farm state, reports, and operational notices. */
 
-import { evidenceStatusReport } from '../../catalog/evidence-status.ts';
+import {
+  evidenceStatusReport,
+  provenanceGapReport,
+} from '../../catalog/evidence-status.ts';
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { uniform } from '../../core/rng.ts';
@@ -313,7 +316,15 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get',
       phase: '*',
       description: 'Return the current agent-visible observation.',
-      invoke: (state, _args, context) => {
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const includeProvenanceGapReport =
+          input['includeProvenanceGapReport'] === true ||
+          (
+            context as
+              | { readonly includeProvenanceGapReport?: boolean }
+              | undefined
+          )?.includeProvenanceGapReport === true;
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
         const yearIndex = state.clock.yearIndex;
@@ -329,6 +340,9 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               ...(context?.seed === undefined ? {} : { seed: context.seed }),
             }),
             evidenceStatusSummary: evidenceStatusReport(),
+            ...(includeProvenanceGapReport
+              ? { provenanceGapReport: provenanceGapReport() }
+              : {}),
             rumours: BRIEFING_RUMOUR_TAGS.flatMap((tag, index) => {
               const claimLag = Math.floor(
                 uniform(

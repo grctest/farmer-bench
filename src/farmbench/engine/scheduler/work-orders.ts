@@ -4,7 +4,13 @@ import { absoluteRunDay } from '../../core/calendar.ts';
 import { FarmBenchError } from '../../core/errors.ts';
 import type { FertilizerProductId } from '../fertilizer.ts';
 import type { OperationPlan } from '../physics.ts';
-import { rasterizePasses, workedFraction } from '../spatial/coverage.ts';
+import {
+  type FieldPolygon,
+  type FieldPolygonPoint,
+  rasterizePasses,
+  rasterizePolygon,
+  workedFraction,
+} from '../spatial/coverage.ts';
 import { createGridRef, DirtyChunks, type GridRef } from '../spatial/grid.ts';
 import type {
   GrowthStageAtApplication,
@@ -332,6 +338,18 @@ export interface WorkOrderCoverage {
   readonly doneRuns: readonly CoverageRun[];
   readonly doneAcres: number;
   readonly dirtyChunks?: readonly number[];
+  readonly polygon?: FieldPolygon;
+}
+
+export interface CoverageGeometryHint {
+  readonly widthM: number;
+  readonly lengthM: number;
+}
+
+export interface AdvanceCoverageOptions {
+  readonly polygonCoverageMaskingEnabled?: boolean;
+  readonly coverageGeometryFromFieldEnabled?: boolean;
+  readonly geometry?: CoverageGeometryHint;
 }
 
 /** Structured work order state exchanged between work orders callers. */
@@ -776,9 +794,9 @@ export const WORK_ORDER_MASK_CELL_CAP = 100_000;
 /** Shared work order mask run cap constant used across work orders calculations. */
 export const WORK_ORDER_MASK_RUN_CAP = 512;
 /**
- * Run-coordinate cap for stored coverage runs (permille bands use ≤100).
- * Grid synthesis keeps the `WORK_ORDER_MASK_CELL_CAP` cell bound; stored runs
- * with wider column coordinates stay valid under the legacy-tolerant guard.
+ * Square-root reference derived from `WORK_ORDER_MASK_CELL_CAP` for the legacy
+ * permille-band column scale (bands use ≤100). Run validation applies the cell
+ * cap directly, so stored runs with wider column coordinates remain valid.
  */
 export const MAX_COVERAGE_COLS = Math.floor(
   Math.sqrt(WORK_ORDER_MASK_CELL_CAP),
@@ -922,6 +940,44 @@ export function rasterizeOrderCoverage(
   return { mask, dirty };
 }
 
+export function zoneStepPolygon(
+  grid: GridRef,
+  zones: readonly WorkOrderZone[],
+  zoneProgress: Readonly<Record<string, number>>,
+  orderAcres: number,
+): FieldPolygon {
+  const slices = coverageColumnSlices(grid, zones, orderAcres);
+  const tops = new Array<number>(grid.cols).fill(0);
+  zones.forEach((zone, index) => {
+    const slice = slices[index];
+    if (slice === undefined || slice.c1 <= slice.c0) return;
+    const pct = Math.max(0, Math.min(100, zoneProgress[zone.id] ?? 0));
+    if (!(pct > 0)) return;
+    const progressM = (pct / 100) * grid.heightM;
+    const topM = Math.min(
+      grid.heightM,
+      Math.ceil(progressM / grid.cellM - 1e-9) * grid.cellM,
+    );
+    for (let col = slice.c0; col < slice.c1 && col < grid.cols; col += 1) {
+      tops[col] = topM;
+    }
+  });
+  const points: FieldPolygonPoint[] = [
+    { xM: 0, yM: 0 },
+    { xM: Math.min(grid.widthM, grid.cols * grid.cellM), yM: 0 },
+  ];
+  let right = grid.cols;
+  while (right > 0) {
+    const top = tops[right - 1] ?? 0;
+    let left = right - 1;
+    while (left > 0 && (tops[left - 1] ?? 0) === top) left -= 1;
+    points.push({ xM: Math.min(grid.widthM, right * grid.cellM), yM: top });
+    points.push({ xM: left * grid.cellM, yM: top });
+    right = left;
+  }
+  return { points };
+}
+
 /** Encodes a worked mask into merged row runs (`r1/c1` exclusive). */
 export function encodeMaskRuns(
   grid: GridRef,
@@ -995,6 +1051,7 @@ export function advanceWorkOrder(
         readonly persistDirtyChunks?: boolean;
         readonly persistCoverageDirtyChunks?: boolean;
       },
+  coverageOptions?: AdvanceCoverageOptions,
 ): WorkOrderState {
   if (order.status !== 'active') {
     throw new TypeError(`cannot advance a ${order.status} work order`);
@@ -1068,14 +1125,39 @@ export function advanceWorkOrder(
       (coverageDirtyChunks.persistDirtyChunks === true ||
         coverageDirtyChunks.persistCoverageDirtyChunks === true));
   let persistedDirtyChunks: readonly number[] | undefined;
-  const grid = coverageGridForOrder(order);
+  let polygon: FieldPolygon | undefined;
+  const suppliedPolygon = order.coverage.polygon;
+  const usePolygon =
+    coverageOptions?.polygonCoverageMaskingEnabled === true ||
+    suppliedPolygon !== undefined;
+  const geometry = coverageOptions?.geometry;
+  const useFieldGeometry =
+    coverageOptions?.coverageGeometryFromFieldEnabled === true &&
+    geometry !== undefined;
+  const grid =
+    useFieldGeometry && geometry !== undefined
+      ? coverageGridForOrder(order, geometry)
+      : coverageGridForOrder(order);
   if (grid !== null) {
-    const { mask, dirty } = rasterizeOrderCoverage(
-      grid,
-      zones,
-      zoneProgress,
-      order.acres,
-    );
+    let mask: Float32Array;
+    let dirty: DirtyChunks;
+    if (usePolygon) {
+      polygon =
+        suppliedPolygon ??
+        zoneStepPolygon(grid, zones, zoneProgress, order.acres);
+      mask = new Float32Array(grid.cells);
+      dirty = new DirtyChunks(grid.chunks);
+      rasterizePolygon(grid, polygon, mask, dirty);
+    } else {
+      const rasterized = rasterizeOrderCoverage(
+        grid,
+        zones,
+        zoneProgress,
+        order.acres,
+      );
+      mask = rasterized.mask;
+      dirty = rasterized.dirty;
+    }
     if (persistDirty) persistedDirtyChunks = dirty.dirtyList();
     // Sanity: mask-implied acres must track acres-exact progress within
     // one cell of quantization; acres math stays authoritative either way.
@@ -1114,6 +1196,7 @@ export function advanceWorkOrder(
       cellM: order.coverage.cellM,
       doneRuns: doneRuns.filter((run) => run.c1 > 0),
       doneAcres,
+      ...(polygon === undefined ? {} : { polygon }),
       ...(persistedDirtyChunks === undefined
         ? {}
         : { dirtyChunks: persistedDirtyChunks }),
@@ -1226,7 +1309,7 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
     throw new RangeError('progressPct must equal doneAcres/orderAcres*100');
   }
   // Accepts both legacy permille bands (r0=zone index, c1<=100) and true
-  // cell-mask runs (global grid rows/cols up to MAX_COVERAGE_COLS).
+  // cell-mask runs (global grid rows/cols up to WORK_ORDER_MASK_CELL_CAP).
   // Ordering is lexicographic (r0, c0); same-row runs must not overlap.
   let prevR0 = -1;
   let prevC0 = -1;
@@ -1242,10 +1325,7 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
       run.r1 <= run.r0 ||
       run.c0 < 0 ||
       run.c1 <= run.c0 ||
-      run.c1 >
-        (run.c1 <= MAX_COVERAGE_COLS
-          ? MAX_COVERAGE_COLS
-          : WORK_ORDER_MASK_CELL_CAP)
+      run.c1 > WORK_ORDER_MASK_CELL_CAP
     ) {
       throw new RangeError('coverage runs must be valid non-empty rectangles');
     }

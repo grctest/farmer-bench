@@ -2,6 +2,7 @@
 
 import { sha256HexUtf8 } from '../../core/canonical.ts';
 import { clockAtTick } from '../../engine/clock.ts';
+import type { RunConfigSelection } from '../../engine/run-config.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { createLogger } from '../../logging.ts';
 import {
@@ -9,7 +10,13 @@ import {
   loadSettings,
   resolveSeed,
 } from '../../settings.ts';
-import { enumFlag, intFlag, parseCliOptions, stringFlag } from '../args.ts';
+import {
+  enumFlag,
+  intFlag,
+  parseCliOptions,
+  RUN_STRICT_SPECS,
+  stringFlag,
+} from '../args.ts';
 
 /** Run-command flag specs; values bind to their own flag by construction. */
 const RUN_SPECS = [
@@ -56,7 +63,16 @@ const RUN_SPECS = [
     ['direct', 'dispatcher'],
     '--execution-path must be either "direct" or "dispatcher".',
   ),
+  ...RUN_STRICT_SPECS,
 ];
+
+type StrictRunFlags = Pick<
+  RunConfigSelection,
+  | 'sprayStandingPricingEnabled'
+  | 'strictLODEnforcementEnabled'
+  | 'shardParityCheckEnabled'
+  | 'variableRegimeEnabled'
+>;
 
 /** Deterministic run id for a scored CLI driver invocation. */
 function scoredRunId(driver: string, seed: string): string {
@@ -80,6 +96,7 @@ async function persistScoredRun(
     readonly score?: import('../../engine/scoring.ts').FarmScoreBreakdown;
     readonly finalState?: FarmState;
   },
+  strictFlags: StrictRunFlags,
   environment: FarmBenchEnvironment,
 ): Promise<void> {
   const settings = loadSettings(environment);
@@ -91,7 +108,7 @@ async function persistScoredRun(
   const { writeRunArchiveManifest } = await import(
     '../../persistence/archive.ts'
   );
-  const opening = await createRun({ seed });
+  const opening = await createRun({ seed, ...strictFlags });
   const runId = scoredRunId(driver, seed);
   const opened = await createManagedRun(
     { dataDir: settings.dataDir },
@@ -149,6 +166,21 @@ export async function runRunCommand(
     writeError(error instanceof Error ? error.message : 'Invalid run options.');
     return 2;
   }
+  const strictFlags: StrictRunFlags = {
+    ...(parsed['sprayStandingPricingEnabled'] === 1
+      ? { sprayStandingPricingEnabled: true }
+      : {}),
+    ...(parsed['strictLODEnforcementEnabled'] === 1
+      ? { strictLODEnforcementEnabled: true }
+      : {}),
+    ...(parsed['shardParityCheckEnabled'] === 1
+      ? { shardParityCheckEnabled: true }
+      : {}),
+    ...(parsed['variableRegimeEnabled'] === 1
+      ? { variableRegimeEnabled: true }
+      : {}),
+  };
+  const hasStrictFlags = Object.keys(strictFlags).length > 0;
   const driver =
     (parsed['driver'] as
       | 'noop_loop'
@@ -227,6 +259,27 @@ export async function runRunCommand(
     const { applyRunProvenanceToState } = await import(
       '../../runner/run-provenance.ts'
     );
+    const transforms: readonly ((state: FarmState) => FarmState)[] = [
+      ...(provenance === undefined
+        ? []
+        : [(state: FarmState) => applyRunProvenanceToState(state, provenance)]),
+      ...(hasStrictFlags
+        ? [
+            (state: FarmState): FarmState => ({
+              ...state,
+              runConfig: { ...state.runConfig, ...strictFlags },
+            }),
+          ]
+        : []),
+    ];
+    const transformState =
+      transforms.length === 0
+        ? undefined
+        : (state: FarmState): FarmState =>
+            transforms.reduce(
+              (current, transform) => transform(current),
+              state,
+            );
     logger.log('info', 'run started', { tool: driver });
     const result =
       driver === 'scripted_farm_year'
@@ -239,12 +292,7 @@ export async function runRunCommand(
               ...(resolvedObservability === undefined
                 ? {}
                 : { observability: resolvedObservability }),
-              ...(provenance === undefined
-                ? {}
-                : {
-                    transformState: (state) =>
-                      applyRunProvenanceToState(state, provenance),
-                  }),
+              ...(transformState === undefined ? {} : { transformState }),
             },
           )
         : await (
@@ -271,6 +319,7 @@ export async function runRunCommand(
               ? { finalState: result.finalState as FarmState }
               : {}),
           },
+          strictFlags,
           environment,
         );
       } catch (error) {

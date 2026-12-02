@@ -1,7 +1,9 @@
 /** Loads all domain catalogs into one validated, deterministically hashed bundle. */
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import { canonicalHash, compareCodeUnits } from '../core/canonical.ts';
 import { loadAnimalCatalog } from './animals.ts';
 import { loadApiaryCatalog } from './apiary.ts';
@@ -159,17 +161,37 @@ async function listCatalogFiles(
   return files;
 }
 
-/** Fingerprints the catalog data by sorted path + mtime + size. */
+/** Fingerprints the catalog data by sorted path + mtime + size + content digest. */
 async function catalogFingerprint(): Promise<string> {
   const files = (await listCatalogFiles(CATALOG_DATA_DIR)).sort(
     compareCodeUnits,
   );
   const parts: string[] = [];
   for (const file of files) {
-    const info = await stat(join(CATALOG_DATA_DIR, file));
-    parts.push(`${file}:${info.mtimeMs}:${info.size}`);
+    const path = join(CATALOG_DATA_DIR, file);
+    const [info, bytes] = await Promise.all([stat(path), readFile(path)]);
+    parts.push(
+      `${file}:${info.mtimeMs}:${info.size}:${bytesToHex(sha256(bytes))}`,
+    );
   }
   return canonicalHash({ dataDir: CATALOG_DATA_DIR, files: parts });
+}
+
+function freezeCatalogBundle(value: unknown, seen: WeakSet<object>): void {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return;
+  seen.add(value);
+  if (ArrayBuffer.isView(value)) return;
+  if (value instanceof Map) {
+    for (const [key, item] of value) {
+      freezeCatalogBundle(key, seen);
+      freezeCatalogBundle(item, seen);
+    }
+  } else if (value instanceof Set) {
+    for (const item of value) freezeCatalogBundle(item, seen);
+  } else {
+    for (const item of Object.values(value)) freezeCatalogBundle(item, seen);
+  }
+  Object.freeze(value);
 }
 
 /** Clears the process cache; tests that mutate catalog data should call this. */
@@ -187,7 +209,8 @@ export async function loadCatalogBundle(
   if (
     fingerprint !== null &&
     catalogCache !== null &&
-    catalogCache.fingerprint === fingerprint
+    catalogCache.fingerprint === fingerprint &&
+    hashCatalogBundle(catalogCache.bundle) === catalogCache.bundle.hash
   ) {
     return catalogCache.bundle;
   }
@@ -294,6 +317,7 @@ export async function loadCatalogBundle(
     chains,
   });
   if (fingerprint !== null) {
+    freezeCatalogBundle(bundle, new WeakSet<object>());
     catalogCache = { fingerprint, bundle };
   }
   return bundle;

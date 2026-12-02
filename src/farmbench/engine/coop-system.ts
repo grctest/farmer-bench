@@ -283,9 +283,7 @@ export function applyCoopCallDefault(
 export function settleOverdueCoopCalls(
   state: FarmState,
   clock: SimClock,
-  navCents?: number,
 ): FarmState {
-  void navCents;
   const overdue = state.scheduled.filter(
     (item) =>
       item.kind === COOP_CAPITAL_CALL_KIND &&

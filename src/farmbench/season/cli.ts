@@ -27,6 +27,10 @@ import {
   resolveSeed,
 } from '../settings.ts';
 import {
+  commitmentCrosswalk,
+  seasonSeedCommitmentRecord,
+} from '../validity/disclosure.ts';
+import {
   appendHumanBaselineRecord,
   buildHumanBaselineReport,
   CURRICULUM_SCENARIOS,
@@ -48,6 +52,7 @@ import {
 } from './manager.ts';
 import {
   isSeasonManifestBundle,
+  readPublicationSeasonManifest,
   readSeasonManifest,
   type SeasonManifestBundle,
   seasonManifestPath,
@@ -150,6 +155,9 @@ export async function runSeasonCli(
         : [resolveSeed(settings, 'season-seed')],
     committedAtIso: committedAt,
   });
+  const seedCommitmentMetadata = seasonSeedCommitmentRecord(
+    commitment.seeds[0] ?? '',
+  );
   const attempts = planSeasonAttempts({
     seasonId: options.seasonId,
     seeds: commitment.seeds,
@@ -287,6 +295,8 @@ export async function runSeasonCli(
         models,
         seedCommitment: commitment.fingerprint,
         effectiveSeedCommitment: effectiveSeeds.fingerprint,
+        seedCommitmentMetadata,
+        commitmentCrosswalk,
         seedCount: commitment.seeds.length,
         manifestPath: result.manifestPath,
         reportPath,
@@ -313,6 +323,7 @@ interface PilotReportOptions {
   readonly dataDir?: string;
   readonly manifestPath?: string;
   readonly priceCentsPerToken?: number;
+  readonly strictArchives?: boolean;
   readonly capabilityEvidence: Readonly<
     Record<string, PilotCapabilityEvidence>
   >;
@@ -334,9 +345,11 @@ export async function runPilotReportCli(
   try {
     const bundle =
       options.manifestPath === undefined
-        ? await readSeasonManifest(dataDir, options.seasonId, {
-            verifyArchives: false,
-          })
+        ? options.strictArchives === true
+          ? await readPublicationSeasonManifest(dataDir, options.seasonId)
+          : await readSeasonManifest(dataDir, options.seasonId, {
+              verifyArchives: false,
+            })
         : readManifestBundle(
             await readFile(options.manifestPath, 'utf8'),
             options.manifestPath,
@@ -398,6 +411,7 @@ function parsePilotReportOptions(
         1_000_000,
         '--capability-evidence is too long.',
       ),
+      switchFlag('--strict-archives', 'strictArchives'),
     ]);
     const evidenceText = parsed['capabilityEvidence'];
     capabilityEvidence =
@@ -424,6 +438,7 @@ function parsePilotReportOptions(
     ...(typeof parsed['priceCentsPerToken'] === 'number'
       ? { priceCentsPerToken: parsed['priceCentsPerToken'] }
       : {}),
+    ...(parsed['strictArchives'] === 1 ? { strictArchives: true } : {}),
     capabilityEvidence,
   };
 }

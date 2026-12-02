@@ -298,6 +298,11 @@ export interface CalibratedExtreme {
   readonly returnIntervalYears: { readonly min: number; readonly max: number };
   readonly severityBands: Readonly<Record<string, readonly [number, number]>>;
   readonly source: string;
+  readonly liveTrigger?: {
+    readonly kind: 'hot-day-streak' | 'wind-band' | 'unmodelled';
+    readonly note: string;
+  };
+  readonly aspirational?: true;
 }
 
 /**
@@ -318,6 +323,11 @@ export const CALIBRATED_EXTREMES: readonly CalibratedExtreme[] = [
       outageDays: [5, 14],
     },
     source: 'Plan 29 §D derecho band',
+    liveTrigger: {
+      kind: 'wind-band',
+      note: 'derived wind band within the generator envelope, not the declared 75 mph',
+    },
+    aspirational: true,
   },
   {
     id: 'major_flood',
@@ -345,6 +355,11 @@ export const CALIBRATED_EXTREMES: readonly CalibratedExtreme[] = [
       livestockHeatMortality: [0.015, 0.015],
     },
     source: 'Plan 29 §D heat-dome band',
+    liveTrigger: {
+      kind: 'hot-day-streak',
+      note: 'July-only hot-day streak at 32 C for 1 day, not the declared 35 C for 5 days',
+    },
+    aspirational: true,
   },
   {
     id: 'severe_hail',
@@ -382,6 +397,40 @@ export const CALIBRATED_EXTREMES: readonly CalibratedExtreme[] = [
     source: 'Plan 29 §D blizzard band',
   },
 ];
+
+export type ExtremeTriggerKind = 'hot-day-streak' | 'wind-band' | 'unmodelled';
+
+export interface ExtremeTriggerBasis {
+  readonly id: string;
+  readonly declaredTrigger: string;
+  readonly liveTriggerKind: ExtremeTriggerKind;
+  readonly liveTriggerNote?: string;
+  readonly aspirational: boolean;
+}
+
+/** Resolves an extreme's declared trigger and its live trigger basis. */
+export function extremeTriggerBasis(id: string): ExtremeTriggerBasis {
+  const extreme = CALIBRATED_EXTREMES.find((item) => item.id === id);
+  if (extreme === undefined) {
+    throw new RangeError(`unknown calibrated extreme: ${String(id)}`);
+  }
+  return {
+    id: extreme.id,
+    declaredTrigger: extreme.trigger,
+    liveTriggerKind: extreme.liveTrigger?.kind ?? 'unmodelled',
+    ...(extreme.liveTrigger === undefined
+      ? {}
+      : { liveTriggerNote: extreme.liveTrigger.note }),
+    aspirational: extreme.aspirational === true,
+  };
+}
+
+/** Ids whose declared trigger is unreachable under the live generator. */
+export function aspirationalExtremeIds(): readonly string[] {
+  return CALIBRATED_EXTREMES.filter((item) => item.aspirational === true).map(
+    (item) => item.id,
+  );
+}
 
 /** Annual occurrence probability at the midpoint of a return interval. */
 export function extremeAnnualProbability(extremeId: string): number {

@@ -44,7 +44,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'weather normals; research note P3.1',
     tolerancePct: 15,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://www.ncei.noaa.gov/access/us-climate-normals/',
+    url: null,
     confidence: 'low',
     unit: 'mm/year',
     edition:
@@ -59,7 +59,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'weather normals; research note P3.1',
     tolerancePct: 10,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://www.ncei.noaa.gov/access/us-climate-normals/',
+    url: null,
     confidence: 'low',
     unit: 'C',
     edition:
@@ -89,7 +89,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'supplemental research notes P2.2',
     tolerancePct: 15,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://websoilsurvey.nrcs.usda.gov/',
+    url: null,
     confidence: 'low',
     unit: 'mm',
     edition:
@@ -104,7 +104,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'supplemental research notes P2.2',
     tolerancePct: 15,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://websoilsurvey.nrcs.usda.gov/',
+    url: null,
     confidence: 'low',
     unit: 'mm',
     edition:
@@ -119,7 +119,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'supplemental research notes P2.2',
     tolerancePct: 20,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://websoilsurvey.nrcs.usda.gov/',
+    url: null,
     confidence: 'low',
     unit: 'mm/hour',
     edition:
@@ -134,7 +134,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'supplemental research notes P2.4',
     tolerancePct: 10,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://shop.iastate.edu/extension/farm-environment/crops-and-soils/soil-fertility-and-management/pm1688.html',
+    url: null,
     confidence: 'low',
     unit: 'pH',
     edition: 'PM 1688 February 2023 revision (accessed 2026-11-10)',
@@ -177,7 +177,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
       'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; N:corn price ratio 0.10',
     tolerancePct: 15,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://www.cornnratecalc.org/',
+    url: null,
     confidence: 'medium',
     unit: 'lb N/ac',
     edition:
@@ -194,7 +194,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
       'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; N:corn price ratio 0.10',
     tolerancePct: 15,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://www.cornnratecalc.org/',
+    url: null,
     confidence: 'low',
     unit: 'lb N/ac',
     edition:
@@ -210,7 +210,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'supplemental research notes P1.1',
     tolerancePct: 5,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://shop.iastate.edu/extension/farm-environment/crops-and-soils/soil-fertility-and-management/pm1688.html',
+    url: null,
     confidence: 'low',
     unit: 'C',
     edition: 'PM 1688 February 2023 revision (accessed 2026-11-10)',
@@ -224,7 +224,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'supplemental research notes P1.1',
     tolerancePct: 5,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://shop.iastate.edu/extension/farm-environment/crops-and-soils/soil-fertility-and-management/pm1688.html',
+    url: null,
     confidence: 'low',
     unit: 'C',
     edition: 'PM 1688 February 2023 revision (accessed 2026-11-10)',
@@ -294,7 +294,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'supplemental research notes P3.4/P4.1',
     tolerancePct: 15,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://quickstats.nass.usda.gov/',
+    url: null,
     confidence: 'low',
     unit: '% moisture',
     edition:
@@ -323,7 +323,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'supplemental research notes P4.3',
     tolerancePct: 10,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://www.ams.usda.gov/grades-standards',
+    url: null,
     confidence: 'low',
     unit: '% moisture',
     edition:
@@ -352,7 +352,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'supplemental research notes P4.2',
     tolerancePct: 25,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://www.extension.iastate.edu/agdm/crops/pdf/a3-10.pdf',
+    url: null,
     confidence: 'low',
     unit: 'cents/bu/moisture point',
     edition: 'Iowa Farm Custom Rate Survey A3-10 PDF (accessed 2026-11-10)',
@@ -422,7 +422,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'supplemental research notes P1.1',
     tolerancePct: 10,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://shop.iastate.edu/extension/farm-environment/crops-and-soils/soil-fertility-and-management/pm1688.html',
+    url: null,
     confidence: 'low',
     unit: 'C',
     edition: 'PM 1688 February 2023 revision (accessed 2026-11-10)',
@@ -778,7 +778,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation: 'land values; USDA NASS Iowa farm real estate value',
     tolerancePct: 25,
     retrievedAtIso: '2026-11-10T04:08:58.000Z',
-    url: 'https://quickstats.nass.usda.gov/',
+    url: null,
     confidence: 'low',
     unit: 'cents/acre',
     edition:
@@ -1627,4 +1627,42 @@ export function summarizeProvenance(records: readonly SourceRecord[]): {
       .length,
     withUnit: records.filter((record) => record.unit !== undefined).length,
   };
+}
+
+export interface SourceRetrievalEvidence {
+  readonly constantId: string;
+  readonly url: string | null;
+  readonly retrievedAtIso: string | null;
+  readonly retrievalBacked: boolean;
+}
+
+export interface SourceRetrievalEvidenceOptions {
+  readonly requireFor: readonly string[];
+}
+
+export function retrievalEvidenceFor(
+  record: SourceRecord,
+): SourceRetrievalEvidence {
+  return {
+    constantId: record.constantId,
+    url: record.url,
+    retrievedAtIso: record.retrievedAtIso,
+    retrievalBacked: record.url !== null && record.retrievedAtIso !== null,
+  };
+}
+
+export function assertSourceRetrievalEvidence(
+  records: readonly SourceRecord[],
+  options: SourceRetrievalEvidenceOptions,
+): void {
+  const byId = new Map(records.map((record) => [record.constantId, record]));
+  for (const constantId of options.requireFor) {
+    const record = byId.get(constantId);
+    if (record === undefined) {
+      throw new CatalogError(`source ${constantId} is not registered`);
+    }
+    if (!retrievalEvidenceFor(record).retrievalBacked) {
+      throw new CatalogError(`source ${constantId} has no retrieval evidence`);
+    }
+  }
 }

@@ -1,5 +1,7 @@
 // @lat: [[engine-support#Engine support utilities#Rules and calibration]]
 // Purpose: calibration helpers are consumed live by engine/machinery-system.ts each tick (fuel, spray, seed error); partsLeadDays, winterisationDue and calibrationAdjustmentCents remain report/test-only.
+import type { SimClock } from './clock.ts';
+import type { FarmState } from './state/types.ts';
 /**
  * Computes adjustments to machinery costs and performance from calibration.
  */
@@ -395,4 +397,99 @@ export function calibrationFuelUpliftPct(input: {
     (input.tyresOverdue ? SOFT_TYRE_FUEL_UPLIFT_PCT : 0) +
     cultivatorDepthFuelUpliftPct(input.cultivatorDepthOverdue === true);
   return Math.round(Math.min(1, uplift) * 10_000) / 10_000;
+}
+
+export interface PartsLeadTimeExposureInput {
+  readonly inStock: boolean;
+  readonly peakSeason: boolean;
+  readonly partsLeadTimeSettlementEnabled?: boolean;
+}
+
+export interface PartsLeadTimeExposure {
+  readonly authority: string;
+  readonly inStock: boolean;
+  readonly peakSeason: boolean;
+  readonly leadDays: number;
+  readonly exposureDays: number;
+  readonly settlementEnabled: boolean;
+  readonly note: string;
+}
+
+export const PARTS_LEAD_TIME_AUTHORITY = 'engine/calibration#partsLeadDays';
+
+export const PARTS_LEAD_TIME_DISCLOSURE =
+  'Lead days come only from partsLeadDays (2 in stock, 14 peak, 7 otherwise). ' +
+  'repairPartsDelayDays (0/5/2), SHOP_PARTS (1-5) and FALLBACK_LEAD_TIME_DAYS ' +
+  '(0/14/28) are separate authorities and are not merged into this projection.';
+
+export function partsLeadTimeExposure(
+  input: PartsLeadTimeExposureInput,
+): PartsLeadTimeExposure {
+  if (typeof input.inStock !== 'boolean') {
+    throw new TypeError('inStock must be a boolean');
+  }
+  if (typeof input.peakSeason !== 'boolean') {
+    throw new TypeError('peakSeason must be a boolean');
+  }
+  const leadDays = partsLeadDays(input.inStock, input.peakSeason);
+  const settlementEnabled = input.partsLeadTimeSettlementEnabled === true;
+  return {
+    authority: PARTS_LEAD_TIME_AUTHORITY,
+    inStock: input.inStock,
+    peakSeason: input.peakSeason,
+    leadDays,
+    exposureDays: settlementEnabled && !input.inStock ? leadDays : 0,
+    settlementEnabled,
+    note: PARTS_LEAD_TIME_DISCLOSURE,
+  };
+}
+
+export interface MachineWinterisationDueOptions {
+  readonly machineWinterisationGateEnabled?: boolean;
+  readonly coldSnap?: boolean;
+}
+
+export interface MachineWinterisationDue {
+  readonly authority: string;
+  readonly coldSnap: boolean;
+  readonly due: boolean;
+  readonly machineIds: readonly string[];
+  readonly gateEnabled: boolean;
+  readonly note: string;
+}
+
+export const MACHINE_WINTERISATION_AUTHORITY =
+  'engine/calibration#winterisationDue';
+
+export const MACHINE_WINTERISATION_DISCLOSURE =
+  'Due machines come only from winterisationDue, with winterDiesel as the ' +
+  'winterised flag and the published freeze-season calendar as the cold-snap ' +
+  'prior; laying up and fuel gelling remain separate authorities.';
+
+export const WINTERISATION_COLD_SNAP_FIRST_DAY = 45;
+export const WINTERISATION_COLD_SNAP_LAST_DAY = 330;
+
+export function machineWinterisationDue(
+  state: FarmState,
+  clock: SimClock,
+  options: MachineWinterisationDueOptions = {},
+): MachineWinterisationDue {
+  const coldSnap =
+    options.coldSnap ??
+    (clock.day <= WINTERISATION_COLD_SNAP_FIRST_DAY ||
+      clock.day >= WINTERISATION_COLD_SNAP_LAST_DAY);
+  const machineIds = state.machinery.machines
+    .filter((machine) =>
+      winterisationDue(machine.winterDiesel === true, coldSnap),
+    )
+    .map((machine) => machine.machineId);
+  const gateEnabled = options.machineWinterisationGateEnabled === true;
+  return {
+    authority: MACHINE_WINTERISATION_AUTHORITY,
+    coldSnap,
+    due: machineIds.length > 0,
+    machineIds,
+    gateEnabled,
+    note: MACHINE_WINTERISATION_DISCLOSURE,
+  };
 }

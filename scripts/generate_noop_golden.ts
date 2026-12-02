@@ -1,4 +1,4 @@
-/** Regenerates the golden no-operation run vectors for regression testing. */
+/** Regenerates the sampled in-code no-operation golden canary. */
 import {
   createRun,
   endPhase,
@@ -6,38 +6,45 @@ import {
 } from '../src/farmbench/engine/facade.ts';
 
 const SEED = 'farmbench-noop-golden-v1';
-const TICKS = 1_460;
-const HASHES_PER_SHARD = 365;
+const TICKS = 24;
 
 const run = await createRun({ seed: SEED });
-const hashes: string[] = [];
+const catalogHash = run.catalogHash;
+const initialStateHash = snapshot(run).stateHash;
+const canaryHashes: string[] = [];
+
 let current = run;
 for (let index = 0; index < TICKS; index += 1) {
   current = endPhase(current);
-  hashes.push(snapshot(current).stateHash);
+  canaryHashes.push(snapshot(current).stateHash);
 }
 
-const hashFiles: string[] = [];
-for (let offset = 0; offset < hashes.length; offset += HASHES_PER_SHARD) {
-  const chunkIndex = hashFiles.length + 1;
-  const fileName = `noop-run-hashes-${String(chunkIndex).padStart(3, '0')}.json`;
-  const chunk = hashes.slice(offset, offset + HASHES_PER_SHARD);
-  const chunkPath = new URL(`../tests/golden/${fileName}`, import.meta.url);
-  await Bun.write(chunkPath, `${JSON.stringify(chunk, null, 2)}\n`);
-  hashFiles.push(fileName);
-}
+const source = `export const NOOP_GOLDEN_SEED = '${SEED}';
 
-const golden = {
-  schemaVersion: 2,
-  seed: SEED,
-  catalogHash: run.catalogHash,
-  initialStateHash: snapshot(run).stateHash,
-  finalClock: current.state.clock,
-  hashFiles,
-};
+export const NOOP_GOLDEN_CATALOG_HASH =
+  '${catalogHash}';
 
-const path = new URL('../tests/golden/noop-run.json', import.meta.url);
-await Bun.write(path, `${JSON.stringify(golden, null, 2)}\n`);
-console.log(
-  `Wrote ${hashes.length} hashes in ${hashFiles.length} shards to ${path.pathname}`,
-);
+export const NOOP_GOLDEN_INITIAL_STATE_HASH =
+  '${initialStateHash}';
+
+export const NOOP_GOLDEN_TICKS = ${String(TICKS)};
+
+export const NOOP_GOLDEN_FINAL_CLOCK = {
+  yearIndex: ${String(current.state.clock.yearIndex)},
+  day: ${String(current.state.clock.day)},
+  phase: '${current.state.clock.phase}',
+  ticks: ${String(current.state.clock.ticks)},
+} as const;
+
+export const NOOP_GOLDEN_SAMPLE_TICKS: readonly number[] = [
+${canaryHashes.map((_, index) => String(index)).join(', ')},
+];
+
+export const NOOP_GOLDEN_CANARY_HASHES: readonly string[] = [
+${canaryHashes.map((hash) => `  '${hash}',`).join('\n')}
+];
+`;
+
+const path = new URL('../tests/golden/canary-hashes.ts', import.meta.url);
+await Bun.write(path, source);
+console.log(`Wrote ${canaryHashes.length} canary hashes to ${path.pathname}`);

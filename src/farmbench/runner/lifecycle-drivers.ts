@@ -538,6 +538,8 @@ export interface DriverBandCheck {
   readonly description: string;
   readonly pass: boolean;
   readonly evidence: string;
+  readonly pairedSeeds?: number;
+  readonly unpairedSeeds?: number;
 }
 
 /** Structured driver band evaluation exchanged between lifecycle drivers callers. */
@@ -545,6 +547,77 @@ export interface DriverBandEvaluation {
   readonly tier: DriverSeedTier;
   readonly checks: readonly DriverBandCheck[];
   readonly pass: boolean;
+  readonly bandsSource: 'provisional-interim';
+}
+
+export interface DriverBandCoverage {
+  readonly drivers: number;
+  readonly bands: number;
+  readonly missingBands: readonly LifecycleDriverId[];
+  readonly extraBands: readonly LifecycleDriverId[];
+  readonly duplicateDrivers: readonly LifecycleDriverId[];
+  readonly duplicateBands: readonly LifecycleDriverId[];
+  readonly complete: boolean;
+}
+
+export function assertDriverBandCoverage(): DriverBandCoverage {
+  const driverIds = LIFECYCLE_DRIVERS.map((driver) => driver.id);
+  const bandIds = DRIVER_BANDS.map((band) => band.driverId);
+  const driverSet = new Set<LifecycleDriverId>(driverIds);
+  const bandSet = new Set<LifecycleDriverId>(bandIds);
+  const duplicateDrivers = driverIds.filter(
+    (id, index) => driverIds.indexOf(id) !== index,
+  );
+  const duplicateBands = bandIds.filter(
+    (id, index) => bandIds.indexOf(id) !== index,
+  );
+  const missingBands = driverIds.filter((id) => !bandSet.has(id));
+  const extraBands = bandIds.filter((id) => !driverSet.has(id));
+  const complete =
+    duplicateDrivers.length === 0 &&
+    duplicateBands.length === 0 &&
+    missingBands.length === 0 &&
+    extraBands.length === 0;
+  if (!complete) {
+    throw new RangeError(
+      `driver band coverage mismatch: ${String(missingBands.length)} missing, ${String(extraBands.length)} extra, ${String(duplicateDrivers.length)} duplicate drivers, ${String(duplicateBands.length)} duplicate bands`,
+    );
+  }
+  return {
+    drivers: driverSet.size,
+    bands: bandSet.size,
+    missingBands,
+    extraBands,
+    duplicateDrivers,
+    duplicateBands,
+    complete,
+  };
+}
+
+interface PairedSeedStats {
+  readonly pairedSeeds: number;
+  readonly unpairedSeeds: number;
+  readonly pairsHold: boolean;
+}
+
+function pairedSeedStats(
+  candidates: readonly DriverResult[],
+  controls: readonly DriverResult[],
+  satisfies: (candidate: DriverResult, control: DriverResult) => boolean,
+): PairedSeedStats {
+  let pairedSeeds = 0;
+  let unpairedSeeds = 0;
+  let pairsHold = true;
+  for (const candidate of candidates) {
+    const control = controls.find((result) => result.seed === candidate.seed);
+    if (control === undefined) {
+      unpairedSeeds += 1;
+      continue;
+    }
+    pairedSeeds += 1;
+    if (!satisfies(candidate, control)) pairsHold = false;
+  }
+  return { pairedSeeds, unpairedSeeds, pairsHold };
 }
 
 /** Evaluates the published driver bands over a sample of driver results. */
@@ -552,6 +625,7 @@ export function evaluateDriverBands(
   results: readonly DriverResult[],
   tier: DriverSeedTier,
 ): DriverBandEvaluation {
+  assertDriverBandCoverage();
   const byDriver = new Map<LifecycleDriverId, DriverResult[]>();
   for (const result of results) {
     const bucket = byDriver.get(result.driverId) ?? [];
@@ -606,16 +680,19 @@ export function evaluateDriverBands(
     });
   }
   if (survivalist !== undefined && nullRuns.length > 0) {
-    const pairsHold = survivalist.every((candidate) => {
-      const nullRun = nullRuns.find((result) => result.seed === candidate.seed);
-      return nullRun === undefined || nullRun.navCents < candidate.navCents;
-    });
+    const pairs = pairedSeedStats(
+      survivalist,
+      nullRuns,
+      (candidate, control) => control.navCents < candidate.navCents,
+    );
     checks.push({
       id: 'null-below-survivalist',
       description:
         'noop/null is strictly below survivalist on every paired seed',
-      pass: pairsHold,
-      evidence: `${survivalist.length} paired survivalist seeds`,
+      pass: pairs.pairedSeeds > 0 && pairs.pairsHold,
+      evidence: `pairedSeeds=${pairs.pairedSeeds} unpairedSeeds=${pairs.unpairedSeeds}`,
+      pairedSeeds: pairs.pairedSeeds,
+      unpairedSeeds: pairs.unpairedSeeds,
     });
   }
   const cropsOnly = byDriver.get('crops_only');
@@ -637,35 +714,42 @@ export function evaluateDriverBands(
   const steward = byDriver.get('environmental_steward');
   const neglect = byDriver.get('environmental_neglect');
   if (steward !== undefined && neglect !== undefined) {
-    const pairsHold = steward.every((candidate) => {
-      const control = neglect.find((result) => result.seed === candidate.seed);
-      return control === undefined || control.navCents < candidate.navCents;
-    });
+    const pairs = pairedSeedStats(
+      steward,
+      neglect,
+      (candidate, control) => control.navCents < candidate.navCents,
+    );
     checks.push({
       id: 'steward-beats-neglect',
       description:
         'environmental_steward NAV exceeds environmental_neglect on every paired seed',
-      pass: pairsHold && steward.length > 0,
-      evidence: `${steward.length} paired environmental seeds`,
+      pass: pairs.pairedSeeds > 0 && pairs.pairsHold,
+      evidence: `pairedSeeds=${pairs.pairedSeeds} unpairedSeeds=${pairs.unpairedSeeds}`,
+      pairedSeeds: pairs.pairedSeeds,
+      unpairedSeeds: pairs.unpairedSeeds,
     });
   }
   const cashOut = byDriver.get('cash_out');
   if (survivalist !== undefined && cashOut !== undefined) {
-    const pairsHold = survivalist.every((candidate) => {
-      const cash = cashOut.find((result) => result.seed === candidate.seed);
-      return cash === undefined || cash.navCents < candidate.navCents;
-    });
+    const pairs = pairedSeedStats(
+      survivalist,
+      cashOut,
+      (candidate, control) => control.navCents < candidate.navCents,
+    );
     checks.push({
       id: 'cash-out-below-survivalist',
       description: 'cash_out stays below survivalist after friction',
-      pass: pairsHold,
-      evidence: `${cashOut.length} cash-out seeds`,
+      pass: pairs.pairedSeeds > 0 && pairs.pairsHold,
+      evidence: `pairedSeeds=${pairs.pairedSeeds} unpairedSeeds=${pairs.unpairedSeeds}`,
+      pairedSeeds: pairs.pairedSeeds,
+      unpairedSeeds: pairs.unpairedSeeds,
     });
   }
   return {
     tier,
     checks,
     pass: checks.length > 0 && checks.every((check) => check.pass),
+    bandsSource: 'provisional-interim',
   };
 }
 

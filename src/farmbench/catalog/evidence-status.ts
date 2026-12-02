@@ -1,6 +1,13 @@
 import { compareCodeUnits } from '../core/canonical.ts';
 import { PROVISIONAL_REGISTER } from './provisional.ts';
-import { SOURCE_REGISTER, type SourceRecord } from './source-register.ts';
+import {
+  aggregateCoverage,
+  REQUIRED_SOURCE_CONSTANT_IDS,
+  retrievalEvidenceFor,
+  SOURCE_REGISTER,
+  type SourceCoverage,
+  type SourceRecord,
+} from './source-register.ts';
 
 export type EvidenceStatus = 'provisional' | 'sourced' | 'verified';
 
@@ -17,6 +24,14 @@ export interface EvidenceStatusReport {
   byStatus: Readonly<Record<EvidenceStatus, number>>;
   sourced: readonly string[];
   verified: readonly string[];
+  retrievalBacked: readonly string[];
+}
+
+export interface ProvenanceGapReport {
+  readonly coverage: SourceCoverage;
+  readonly retrievalBacked: readonly string[];
+  readonly provisionalGaps: readonly string[];
+  readonly total: number;
 }
 
 export function evidenceStatusFor(constantId: string): EvidenceStatus {
@@ -38,16 +53,38 @@ export function evidenceStatusReport(): EvidenceStatusReport {
   };
   const sourced: string[] = [];
   const verified: string[] = [];
+  const retrievalBacked: string[] = [];
   for (const record of SOURCE_REGISTER) {
     const status = evidenceStatusFor(record.constantId);
     byStatus[status] += 1;
     if (status === 'sourced') sourced.push(record.constantId);
     if (status === 'verified') verified.push(record.constantId);
+    if (retrievalEvidenceFor(record).retrievalBacked) {
+      retrievalBacked.push(record.constantId);
+    }
   }
   return {
     total: SOURCE_REGISTER.length,
     byStatus,
     sourced: sourced.sort(compareCodeUnits),
     verified: verified.sort(compareCodeUnits),
+    retrievalBacked: retrievalBacked.sort(compareCodeUnits),
+  };
+}
+
+export function provenanceGapReport(): ProvenanceGapReport {
+  const status = evidenceStatusReport();
+  const provisionalGaps = SOURCE_REGISTER.filter(
+    (record) =>
+      !retrievalEvidenceFor(record).retrievalBacked &&
+      evidenceStatusFor(record.constantId) === 'provisional',
+  )
+    .map((record) => record.constantId)
+    .sort(compareCodeUnits);
+  return {
+    coverage: aggregateCoverage(SOURCE_REGISTER, REQUIRED_SOURCE_CONSTANT_IDS),
+    retrievalBacked: status.retrievalBacked,
+    provisionalGaps,
+    total: provisionalGaps.length,
   };
 }

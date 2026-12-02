@@ -22,6 +22,8 @@ Lifecycle drivers define canonical strategic behavior with provisional-interim t
 
 Every shipped band in [[src/farmbench/runner/lifecycle-drivers.ts#DRIVER_BANDS]] carries `basis: 'provisional-interim'` — the multiples are provisional guardrails rather than calibrated from measured runs. [[src/farmbench/runner/lifecycle-drivers.ts#driverRealismReport]] and the optional `driverCallTrace` on `DriverResult` expose which tools a driver actually exercised without changing any band or default result.
 
+[[src/farmbench/runner/lifecycle-drivers.ts#assertDriverBandCoverage]] enforces 1:1 coverage between `LIFECYCLE_DRIVERS` ids and `DRIVER_BANDS` ids: it reports `drivers`, `bands`, `missingBands`, `extraBands`, `duplicateDrivers`, `duplicateBands` and `complete`, and throws a `RangeError` on any missing, extra or duplicate id. [[src/farmbench/runner/lifecycle-drivers.ts#evaluateDriverBands]] calls it before evaluating, so a band cannot drift from the driver list. The paired checks (`null-below-survivalist`, `steward-beats-neglect`, `cash-out-below-survivalist`) match candidate and control results by seed through a private `pairedSeedStats` helper: they require at least one real pair (`pairedSeeds > 0`) and every pair to hold, report `pairedSeeds`/`unpairedSeeds` in evidence and on the check, and count a candidate seed with no matching control as unpaired. `DriverBandEvaluation.bandsSource` is `'provisional-interim'`, and no numeric bands were added — the 22 provisional bands stay guardrails only.
+
 ## Personas and scenarios
 
 Personas probe narrow behaviors; scenarios package seeds, drivers, and horizons.

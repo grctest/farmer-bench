@@ -108,6 +108,112 @@ import {
 const ROOT = 'src/farmbench/catalog/data';
 const OBSERVATION_CACHE = new Map<string, CalibrationObservation[]>();
 
+/** One operator-supplied dataset record; URLs are deliberately absent. */
+type EvidenceRecord = Record<string, unknown>;
+
+/** Shape of the checked-in operator calibration evidence file. */
+interface OperatorEvidence {
+  readonly schemaVersion: number;
+  readonly scope: string;
+  readonly notice: string;
+  readonly datasets: Readonly<Record<string, EvidenceRecord>>;
+}
+
+/** Parsed once at module load; no network retrieval is performed. */
+const OPERATOR_EVIDENCE = JSON.parse(
+  readFileSync(
+    join(import.meta.dir, 'data', 'calibration-evidence.json'),
+    'utf8',
+  ),
+) as OperatorEvidence;
+
+/** Dataset by id. */
+function evidenceDataset(id: string): EvidenceRecord | undefined {
+  return OPERATOR_EVIDENCE.datasets[id];
+}
+
+/** Nested record field. */
+function evidenceObject(
+  record: EvidenceRecord | undefined,
+  key: string,
+): EvidenceRecord | undefined {
+  const value = record?.[key];
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as EvidenceRecord)
+    : undefined;
+}
+
+/** Numeric field. */
+function evidenceNumber(
+  record: EvidenceRecord | undefined,
+  key: string,
+): number | undefined {
+  return record === undefined ? undefined : optionalNumber(record, key);
+}
+
+/** Scaled numeric field. */
+function evidenceScaled(
+  record: EvidenceRecord | undefined,
+  key: string,
+  factor: number,
+): number | undefined {
+  const value = evidenceNumber(record, key);
+  return value === undefined ? undefined : value * factor;
+}
+
+/** Midpoint of a two-value range field. */
+function evidenceRangeMidpoint(
+  record: EvidenceRecord | undefined,
+  key: string,
+): number | undefined {
+  const values = record?.[key];
+  if (!Array.isArray(values) || values.length < 2) return undefined;
+  const low = values[0];
+  const high = values[1];
+  return typeof low === 'number' && typeof high === 'number'
+    ? Math.round(((low + high) / 2) * 1000) / 1000
+    : undefined;
+}
+
+/** Commodity row by crop id. */
+function evidenceCommodity(
+  datasetId: string,
+  crop: string,
+): EvidenceRecord | undefined {
+  const rows = evidenceDataset(datasetId)?.['commodities'];
+  if (!Array.isArray(rows)) return undefined;
+  const row = rows.find(
+    (item) =>
+      item !== null &&
+      typeof item === 'object' &&
+      !Array.isArray(item) &&
+      (item as EvidenceRecord)['crop'] === crop,
+  );
+  return row === undefined ? undefined : (row as EvidenceRecord);
+}
+
+/** Observation ids mapped to their operator dataset ids. */
+const OPERATOR_EVIDENCE_PROVENANCE: Readonly<Record<string, string>> = {
+  'ames-annual-precipitation': 'ames-weather-anchor',
+  'rma-corn-projected-price': 'rma-crop-profiles',
+  'fsa-corn-reference-price': 'fsa-2026-reference-prices',
+  'manure-setback-water': 'manure-setback-ft',
+  'insurance-average-coverage': 'insurance-average-coverage-pct',
+  'options-average-premium': 'options-average-premium-pct',
+  'revenue-guardrail-minimum': 'revenue-guardrail-cents-ac',
+  'revenue-guardrail-maximum': 'revenue-guardrail-cents-ac',
+  'corn-gdd-to-maturity': 'corn-gdd-to-maturity-c-days',
+  'soybean-gdd-to-maturity': 'soybean-gdd-to-maturity-c-days',
+  'soil-denitrification-onset': 'soil-denitrification-wfps-threshold',
+  'corn-field-drydown': 'corn-field-drydown-pct-per-day',
+  'soybean-field-drydown': 'soybean-field-drydown-pct-per-day',
+};
+
+/** Reports which observations are sourced from the checked-in operator evidence file. */
+export function operatorEvidenceProvenance(): Readonly<Record<string, string>> {
+  return OPERATOR_EVIDENCE_PROVENANCE;
+}
+
 /** Walk. */
 function walk(dir: string): string[] {
   const entries = readdirSync(dir, { withFileTypes: true });
@@ -486,6 +592,24 @@ export function buildDefaultCalibrationObservations(
     1,
   );
 
+  const operator = {
+    amesAnnual: evidenceObject(
+      evidenceDataset('ames-weather-anchor'),
+      'annual',
+    ),
+    rmaCorn: evidenceObject(evidenceDataset('rma-crop-profiles'), 'corn'),
+    fsaCorn: evidenceCommodity('fsa-2026-reference-prices', 'corn'),
+    manureSetback: evidenceDataset('manure-setback-ft'),
+    insurance: evidenceDataset('insurance-average-coverage-pct'),
+    options: evidenceDataset('options-average-premium-pct'),
+    guardrail: evidenceDataset('revenue-guardrail-cents-ac'),
+    cornGdd: evidenceDataset('corn-gdd-to-maturity-c-days'),
+    soybeanGdd: evidenceDataset('soybean-gdd-to-maturity-c-days'),
+    denitrification: evidenceDataset('soil-denitrification-wfps-threshold'),
+    cornDrydown: evidenceDataset('corn-field-drydown-pct-per-day'),
+    soybeanDrydown: evidenceDataset('soybean-field-drydown-pct-per-day'),
+  };
+
   const observations: CalibrationObservation[] = [
     {
       id: 'weather-annual-precipitation',
@@ -529,7 +653,9 @@ export function buildDefaultCalibrationObservations(
     },
     {
       id: 'soil-denitrification-onset',
-      value: denitrificationThreshold,
+      value:
+        evidenceNumber(operator.denitrification, 'triggerWfps') ??
+        denitrificationThreshold,
       unit: 'fraction WFPS',
     },
     {
@@ -564,12 +690,18 @@ export function buildDefaultCalibrationObservations(
     },
     {
       id: 'corn-gdd-to-maturity',
-      value: optionalNumber(cornGdd ?? {}, 'to_maturity_c_days') ?? null,
+      value:
+        evidenceScaled(operator.cornGdd, 'fullSeasonMidpointCdays', 1.8) ??
+        optionalNumber(cornGdd ?? {}, 'to_maturity_c_days') ??
+        null,
       unit: 'C-days',
     },
     {
       id: 'soybean-gdd-to-maturity',
-      value: optionalNumber(soybeanGdd ?? {}, 'to_maturity_c_days') ?? null,
+      value:
+        evidenceScaled(operator.soybeanGdd, 'midpointCdays', 1.8) ??
+        optionalNumber(soybeanGdd ?? {}, 'to_maturity_c_days') ??
+        null,
       unit: 'C-days',
     },
     {
@@ -597,13 +729,15 @@ export function buildDefaultCalibrationObservations(
     {
       id: 'corn-field-drydown',
       value:
+        evidenceRangeMidpoint(operator.cornDrydown, 'warmRatePctPerDay') ??
         optionalNumber(
           (cornHandling?.['field_drydown_rate_pct_per_day'] as Record<
             string,
             unknown
           >) ?? {},
           'min',
-        ) ?? null,
+        ) ??
+        null,
       unit: '% moisture/day',
     },
     {
@@ -638,13 +772,15 @@ export function buildDefaultCalibrationObservations(
     {
       id: 'soybean-field-drydown',
       value:
+        evidenceRangeMidpoint(operator.soybeanDrydown, 'normalRatePctPerDay') ??
         optionalNumber(
           (soybeanHandling?.['field_drydown_rate_pct_per_day'] as Record<
             string,
             unknown
           >) ?? {},
           'min',
-        ) ?? null,
+        ) ??
+        null,
       unit: '% moisture/day',
     },
     {
@@ -682,12 +818,16 @@ export function buildDefaultCalibrationObservations(
     { id: 'shatter-loss-base', value: shatterBase, unit: 'fraction/day' },
     {
       id: 'revenue-guardrail-minimum',
-      value: revenues.length === 0 ? null : Math.min(...revenues),
+      value:
+        evidenceNumber(operator.guardrail, 'lowerCentsAc') ??
+        (revenues.length === 0 ? null : Math.min(...revenues)),
       unit: 'cents/acre',
     },
     {
       id: 'revenue-guardrail-maximum',
-      value: revenues.length === 0 ? null : Math.max(...revenues),
+      value:
+        evidenceNumber(operator.guardrail, 'upperCentsAc') ??
+        (revenues.length === 0 ? null : Math.max(...revenues)),
       unit: 'cents/acre',
     },
     {
@@ -712,7 +852,9 @@ export function buildDefaultCalibrationObservations(
     },
     {
       id: 'options-average-premium',
-      value: mean(numeric(optionContracts, 'premium_pct')),
+      value:
+        evidenceNumber(operator.options, 'premiumPct') ??
+        mean(numeric(optionContracts, 'premium_pct')),
       unit: '% of strike',
     },
     {
@@ -750,7 +892,9 @@ export function buildDefaultCalibrationObservations(
     },
     {
       id: 'insurance-average-coverage',
-      value: mean(numeric(financeInsurance, 'coverage_level_pct')),
+      value:
+        evidenceNumber(operator.insurance, 'coveragePct') ??
+        mean(numeric(financeInsurance, 'coverage_level_pct')),
       unit: '% coverage',
     },
     {
@@ -916,7 +1060,9 @@ export function buildDefaultCalibrationObservations(
     },
     {
       id: 'manure-setback-water',
-      value: MANURE_SETBACK_FT.highQualityWaterFt,
+      value:
+        evidenceNumber(operator.manureSetback, 'highQualityWaterFt') ??
+        MANURE_SETBACK_FT.highQualityWaterFt,
       unit: 'ft',
     },
     {
@@ -939,12 +1085,15 @@ export function buildDefaultCalibrationObservations(
     },
     {
       id: 'rma-corn-projected-price',
-      value: RMA_CROP_PROFILES.corn.projectedPriceCentsPerBu,
+      value:
+        evidenceNumber(operator.rmaCorn, 'projectedCentsBu') ??
+        RMA_CROP_PROFILES.corn.projectedPriceCentsPerBu,
       unit: 'cents/bu',
     },
     {
       id: 'fsa-corn-reference-price',
-      value: FSA_REFS.corn,
+      value:
+        evidenceNumber(operator.fsaCorn, 'effectiveCentsBu') ?? FSA_REFS.corn,
       unit: 'cents/bu',
     },
     {
@@ -959,7 +1108,9 @@ export function buildDefaultCalibrationObservations(
     },
     {
       id: 'ames-annual-precipitation',
-      value: AMES_ANCHOR.annualPrecipitationMm,
+      value:
+        evidenceNumber(operator.amesAnnual, 'precipMm') ??
+        AMES_ANCHOR.annualPrecipitationMm,
       unit: 'mm/year',
     },
     {

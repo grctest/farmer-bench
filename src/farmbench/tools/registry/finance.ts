@@ -985,7 +985,6 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             ...upcomingObligationItems(state, requested),
             deadlines: upcomingNamedDeadlines(state, requested),
             planningDeadlines,
-            deadlineObservation: planningDeadlines,
             deadlineBasis: FSA_DEADLINE_BASIS_DAY,
             programSignupWindow: {
               startDay: FSA_CALIBRATED_RULES.signupStartDay,

@@ -41,6 +41,9 @@ export function commonSeasonSeedForModels(
   if (!Array.isArray(models)) {
     throw new TypeError('models must be an array of model keys');
   }
+  if (typeof seed !== 'string' || seed.length === 0) {
+    throw new RangeError('season seed must be a non-empty string');
+  }
   const result: Record<string, string> = {};
   for (const model of models) {
     if (typeof model !== 'string' || model.length === 0) {
@@ -56,9 +59,25 @@ export function containsSeasonSeed(payload: unknown, seed: string): boolean {
   if (typeof seed !== 'string' || seed.length === 0) {
     return false;
   }
-  const serialized =
-    typeof payload === 'string' ? payload : JSON.stringify(payload);
-  return serialized.includes(seed);
+  let serialized: string | undefined;
+  if (typeof payload === 'string') {
+    serialized = payload;
+  } else {
+    try {
+      serialized = JSON.stringify(payload);
+    } catch {
+      return false;
+    }
+  }
+  if (typeof serialized !== 'string') {
+    return false;
+  }
+  const quoted = JSON.stringify(seed);
+  return (
+    serialized.includes(seed) ||
+    serialized.includes(quoted.slice(1, -1)) ||
+    serialized.includes(quoted)
+  );
 }
 
 /** Shared season seed commitment constant used across season seed calculations. */

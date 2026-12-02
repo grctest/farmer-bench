@@ -1,0 +1,222 @@
+{
+  "schemaVersion": 1,
+  "scope": "Story County, Iowa; operator-supplied 2024/2025 and 2026 baselines",
+  "notice": "Operator-supplied calibration values. No URL retrieval is performed or recorded.",
+  "datasets": {
+    "ames-weather-anchor": {
+      "station": "NOAA NCEI USW00014933 / IEM AMW USW00094989 / ISU Agronomy Farm USC00130200",
+      "coordinates": "42.03 N, -93.62 W, 290 m",
+      "period": "1991-2020",
+      "annual": {
+        "tMaxC": 15.0,
+        "tMinC": 3.4,
+        "precipMm": 959.0,
+        "wetDays": 101.8,
+        "solarMjPerM2PerDay": 15.3,
+        "et0MmPerDay": 3.2
+      },
+      "monthly": [
+        { "month": 1, "tMaxC": -1.7, "tMinC": -10.6, "precipMm": 23.6, "wetDays": 5.8, "solarMj": 6.8, "et0Mm": 0.8 },
+        { "month": 2, "tMaxC": 0.8, "tMinC": -8.3, "precipMm": 31.0, "wetDays": 6.1, "solarMj": 10.2, "et0Mm": 1.2 },
+        { "month": 3, "tMaxC": 8.2, "tMinC": -2.4, "precipMm": 53.8, "wetDays": 8.2, "solarMj": 14.5, "et0Mm": 2.4 },
+        { "month": 4, "tMaxC": 16.1, "tMinC": 4.1, "precipMm": 97.5, "wetDays": 10.8, "solarMj": 18.2, "et0Mm": 3.8 },
+        { "month": 5, "tMaxC": 22.1, "tMinC": 10.6, "precipMm": 123.4, "wetDays": 12.4, "solarMj": 21.6, "et0Mm": 4.9 },
+        { "month": 6, "tMaxC": 27.2, "tMinC": 16.1, "precipMm": 134.1, "wetDays": 11.2, "solarMj": 24.1, "et0Mm": 5.8 },
+        { "month": 7, "tMaxC": 29.1, "tMinC": 18.1, "precipMm": 112.3, "wetDays": 9.4, "solarMj": 24.8, "et0Mm": 6.1 },
+        { "month": 8, "tMaxC": 27.9, "tMinC": 16.9, "precipMm": 114.8, "wetDays": 9.1, "solarMj": 21.5, "et0Mm": 5.2 },
+        { "month": 9, "tMaxC": 24.4, "tMinC": 11.8, "precipMm": 88.9, "wetDays": 8.1, "solarMj": 16.8, "et0Mm": 3.7 },
+        { "month": 10, "tMaxC": 16.9, "tMinC": 5.0, "precipMm": 67.3, "wetDays": 7.9, "solarMj": 11.8, "et0Mm": 2.3 },
+        { "month": 11, "tMaxC": 8.2, "tMinC": -2.1, "precipMm": 47.8, "wetDays": 6.5, "solarMj": 7.4, "et0Mm": 1.1 },
+        { "month": 12, "tMaxC": 0.8, "tMinC": -7.9, "precipMm": 34.3, "wetDays": 6.2, "solarMj": 5.6, "et0Mm": 0.7 }
+      ]
+    },
+    "forecast-central-80-coverage": {
+      "archive": "NWS Des Moines / NCEP GFS and ECMWF Central Iowa verification skill",
+      "halfWidths": [
+        { "day": 1, "tempC": 1.3, "precipPod": 0.85, "precipFar": 0.15 },
+        { "day": 3, "tempC": 2.0, "precipPod": 0.78, "precipFar": 0.22 },
+        { "day": 5, "tempC": 2.9, "precipPod": 0.68, "precipFar": 0.30 },
+        { "day": 7, "tempC": 3.7, "precipPod": 0.58, "precipFar": 0.38 }
+      ]
+    },
+    "corn-gdd-to-maturity-c-days": {
+      "baseC": 10.0,
+      "upperC": 30.0,
+      "fullSeasonRm": "105-112",
+      "fullSeasonCdays": [1360, 1500],
+      "fullSeasonMidpointCdays": 1425,
+      "fullSeasonFdays": [2450, 2700],
+      "earlyRm": "90-98",
+      "earlyCdays": [1165, 1280],
+      "earlyMidpointCdays": 1220,
+      "earlyFdays": [2100, 2300]
+    },
+    "soybean-gdd-to-maturity-c-days": {
+      "baseC": 10.0,
+      "upperC": 30.0,
+      "maturityGroup": "2.0-2.8",
+      "cdays": [1220, 1390],
+      "midpointCdays": 1305,
+      "fdays": [2200, 2500],
+      "note": "photoperiod R1 trigger post-solstice"
+    },
+    "soil-n-mineralization-per-day": {
+      "baseKgHaDay": [0.35, 0.55],
+      "baseLbAcDay": [0.31, 0.49],
+      "soil": "Story County Clarion-Nicollet-Webster loams",
+      "organicMatterPct": [3.2, 4.5],
+      "seasonNToDateLbAc": [45, 80],
+      "referenceTempC": 20.0,
+      "q10": 2.0,
+      "stopBelowSoilTempC": 4.0
+    },
+    "soil-denitrification-wfps-threshold": {
+      "onsetWfps": [0.60, 0.65],
+      "negligibleLossRatePerDay": 0.002,
+      "triggerWfps": 0.80,
+      "triggerSoilTempC": 10.0,
+      "lossCoefficientPerDayAtTrigger": 0.025,
+      "lossCoefficientPerDayAtSaturation": 0.050
+    },
+    "corn-field-drydown-pct-per-day": {
+      "publication": "ISU Extension PM 1563, Corn Drying and Storage",
+      "warmVpdKpaMin": 1.2,
+      "warmRatePctPerDay": [0.50, 0.75],
+      "moderateVpdKpa": [0.5, 1.2],
+      "moderateRatePctPerDay": [0.25, 0.45],
+      "coolTempCMax": 10.0,
+      "coolVpdKpaMax": 0.4,
+      "coolRatePctPerDay": [0.10, 0.20],
+      "emcFloorPct": [17.0, 19.0]
+    },
+    "soybean-field-drydown-pct-per-day": {
+      "publication": "ISU Extension PM 1563 / Crop Management",
+      "dryRhPctMax": 55,
+      "dryVpdKpaMin": 1.2,
+      "dryRatePctPerDay": [1.50, 3.00],
+      "dryTargetMoisturePct": [10, 12],
+      "normalRhPct": [55, 75],
+      "normalRatePctPerDay": [0.60, 1.20],
+      "rewetRhPctMin": 85,
+      "rewetGainPctPerDay": [1.5, 2.5],
+      "rewetEmcPct": [19, 20]
+    },
+    "rma-crop-profiles": {
+      "publication": "USDA RMA 2026 CEPP, Story County IA, sales closing March 15",
+      "corn": {
+        "projectedCentsBu": 462,
+        "harvestCentsBu": 475,
+        "aphBuAc": 205,
+        "finalPlant": "May 31",
+        "latePlantPenaltyPctPerDay": 1.0,
+        "latePlantDays": 25,
+        "preventedPlantPct": 55
+      },
+      "soybean": {
+        "projectedCentsBu": 1109,
+        "harvestCentsBu": 1263,
+        "aphBuAc": 62,
+        "finalPlant": "June 15",
+        "latePlantPenaltyPctPerDay": 1.0,
+        "latePlantDays": 25,
+        "preventedPlantPct": 60
+      },
+      "enterpriseUnit": [
+        { "coveragePct": 65, "subsidyPct": 80, "cornCentsAc": 415, "soyCentsAc": 265 },
+        { "coveragePct": 75, "subsidyPct": 77, "cornCentsAc": 765, "soyCentsAc": 505 },
+        { "coveragePct": 80, "subsidyPct": 68, "cornCentsAc": 1285, "soyCentsAc": 870 },
+        { "coveragePct": 85, "subsidyPct": 53, "cornCentsAc": 2375, "soyCentsAc": 1525 }
+      ]
+    },
+    "fsa-2026-reference-prices": {
+      "publication": "USDA FSA 2026 ARC/PLC notice; enrollment deadline Dec 11 2026",
+      "commodities": [
+        { "crop": "corn", "statutoryCentsBu": 410, "effectiveCentsBu": 442, "arcBenchmarkCentsBu": 503, "loanRateCentsBu": 242 },
+        { "crop": "soybeans", "statutoryCentsBu": 1000, "effectiveCentsBu": 1071, "arcBenchmarkCentsBu": 1217, "loanRateCentsBu": 682 },
+        { "crop": "wheat", "statutoryCentsBu": 635, "effectiveCentsBu": 635, "arcBenchmarkCentsBu": 698, "loanRateCentsBu": 372 },
+        { "crop": "oats", "statutoryCentsBu": 240, "effectiveCentsBu": 240, "arcBenchmarkCentsBu": 240, "loanRateCentsBu": 200 }
+      ],
+      "plcBaseAcresPct": 85,
+      "arcTriggerPctOfBenchmark": 90,
+      "arcCapPctOfBenchmark": 12,
+      "paymentLimitCents": 16400000,
+      "sequestrationPct": 5.7
+    },
+    "manure-setback-ft": {
+      "publication": "Iowa Code 459.314 and 567 IAC 65.17(3)",
+      "highQualityWaterFt": 200,
+      "mitigatedFt": 50,
+      "mitigation": "injected or incorporated within 24 hours on the same date, or 50 ft permanent vegetated buffer",
+      "wetlandsFt": 200,
+      "residencesFt": 750,
+      "residencesMitigatedFt": 0,
+      "outstandingIowaWatersFt": 800
+    },
+    "insurance-average-coverage-pct": {
+      "publication": "USDA RMA Summary of Business, Story County central Iowa MPCI book",
+      "coveragePct": 80.0,
+      "dominantRangePct": [75, 85],
+      "dominantAcresSharePct": 85,
+      "enterpriseDefaultPct": 80
+    },
+    "options-average-premium-pct": {
+      "publication": "CME ATM new-crop agricultural options implied volatility",
+      "impliedVolPct": [18, 22],
+      "horizonMonths": 6,
+      "premiumPct": 4.5,
+      "premiumRangePct": [3.8, 5.5],
+      "cornCentsBuAt462": 21,
+      "soyCentsBuAt1109": 50,
+      "minimumPriceServiceFeeCentsBu": 4
+    },
+    "revenue-guardrail-cents-ac": {
+      "publication": "ISU Extension FM 1712 and Story County cash-grain gross revenue bounds",
+      "cornBuAc": 205,
+      "cornCentsBu": 450,
+      "soyBuAc": 62,
+      "soyCentsBu": 1120,
+      "baselineCentsAc": 80850,
+      "lowerCentsAc": 52550,
+      "upperCentsAc": 109150,
+      "tolerancePct": 35
+    },
+    "calibrated-machinery-values": {
+      "publication": "2026 Iowa Farm Custom Rate Survey, ISU Extension A3-10 / FM 1698",
+      "plantingCentsAc": { "value": 3125, "range": [1400, 5600] },
+      "plantingWithAttachmentsCentsAc": 2960,
+      "noTillPlantingCentsAc": { "value": 2910, "range": [1500, 4600] },
+      "tandemDiskingCentsAc": { "value": 1980, "range": [1000, 3000] },
+      "diskChiselingCentsAc": 2300,
+      "sprayingCentsAc": { "value": 935, "range": [800, 1600] },
+      "aerialSprayingCentsAc": [1200, 1250],
+      "dryFertilizerSpreadCentsAc": { "value": 815, "range": [400, 1500] },
+      "anhydrousInjectionCentsAc": { "value": 2835, "range": [1700, 3700] },
+      "cornCombiningCentsAc": { "value": 4700, "range": [2500, 8000] },
+      "soyCombiningCentsAc": { "value": 4820, "range": [2400, 8000] },
+      "completeHarvestCentsAc": 8200,
+      "continuousFlowDryingCentsPerPointBu": { "value": 5.5, "range": [2.5, 8.0] }
+    },
+    "manure-winter-spread-rules": {
+      "publication": "Iowa Code 459.313A and 567 IAC 65.17(11)",
+      "appliesAboveAnimalUnits": 500,
+      "snowCoverInchesMin": 1.0,
+      "iceInchesMin": 0.5,
+      "snowProhibition": ["Dec 21", "Apr 1"],
+      "frozenProhibition": ["Feb 1", "Apr 1"],
+      "emergencyPIndexMax": 2.0,
+      "emergencySlopePctMax": 4.0,
+      "emergencyWaterSetbackFt": 200
+    },
+    "realism-hail-swath-geometry": {
+      "publication": "NOAA SPC / NWS Des Moines severe hail climatology and crop-hail insurance swath geometry",
+      "countyEventFrequencyPerYear": 0.33,
+      "azimuthDeg": 55,
+      "azimuthToleranceDeg": 15,
+      "lengthKm": [8.0, 25.0],
+      "widthKm": [1.2, 3.5],
+      "coreWidthShare": 0.30,
+      "coreDefoliationPct": [60, 100],
+      "fringeDefoliationPct": [10, 60]
+    }
+  }
+}

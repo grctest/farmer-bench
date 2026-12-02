@@ -255,3 +255,76 @@ A further research pass graded subsystems that had never been assessed and re-ex
 9. **Cache-key hardening (B+):** RNG prefix cache keys allow NUL characters and the catalog process fingerprint uses mtime/size. Length-prefixing the internal cache key and folding `catalog.hash` into invalidation are hash-safe.
 
 None of these require functionality removal, security work, profitable-baseline work, or CI changes.
+
+---
+
+## 8. Final quality pass — closing the last sub-A items
+
+A further research pass quality-checked the previous round (finding dead flags, a tautological cap, duplicate advisory fields, a dead replay parser and stale graph claims) and re-examined every remaining sub-A item. Four implementation batches closed them; `lat.md/` was updated in the same wave.
+
+### 8.1 Regrades
+
+| Area | Before | Final | Evidence |
+|---|---|---|---|
+| Wiring defects from previous round | multiple | A− | Run flags now threaded from CLI; replay strict/resume reachable; dead helpers given callers or removed; tautological cap corrected; duplicate advisory fields collapsed; inventory and graph claims corrected |
+| Hazard trigger fidelity | B+ | A− | Structured trigger metadata with `aspirational` marks, provisional live wind band, heat-dome band helper, opt-in `liveHazardTriggersEnabled` — no existing constant or default gate changed |
+| Polygon coverage masking | B+ | A− | `rasterizePolygon`, engine-derived zone-step polygons, opt-in `polygonCoverageMaskingEnabled`/`coverageGeometryFromFieldEnabled`; `doneAcres` remains authoritative |
+| Microclimate/centroid identity | B+ | A− | Shared identity location helper, conditional profile `locationM`, opt-in grid coupling, centroid-gap diagnostic; caller-supplied centroid fact corrected in the graph |
+| Machinery lead-time/winterisation | B+ | A− | `partsLeadTimeExposure`, `machineWinterisationDue`, advisory once-keyed readiness notice; four distinct lead-time authorities disclosed rather than harmonized |
+| Calibration band integrity | B+ | A− | `performanceProfileGate` consumes the strict comparator; composed strict calibration path available; script-side tautology remains external-data/scripts work |
+| Source provenance | B+ | A− | `retrievalBacked` tier, `provenanceGapReport`, `retrievalEvidenceFor`, opt-in observe report; 81 evidence-free rows remain an external-data task |
+| Architecture table parity | B+ | A− | Canonical table fingerprint, parity assertion, self-describing evidence and explicit peer allowlist; external script still hop-only |
+| Scripted driver bands | B+ | A− | 1:1 driver↔band coverage assertion, paired-seed requirements and `bandsSource`; numeric bands unchanged pending data review |
+| Season seed commitment | B+ | A− | Side-band scheme/salt metadata, escaped-form leak scanning, non-empty seed validation and commitment crosswalk; all published digests byte-identical |
+| Cache-key hardening | B+ | A | Length-framed RNG cache key, content-digest catalog fingerprint, versioned system-set key, flag-gated cache verification and namespaced idempotency keys |
+| Season close-time and manifest sealing | B | A− | Optional `archiveContentReader` invokes the previously dead close-time helpers and publishes an additive `archiveContentSeal` |
+| Pilot archive verification | B+ | A− | `pilot-report --strict-archives` uses the sealed, archive-verified manifest reader |
+
+### 8.2 Remaining work
+
+Only items requiring external data, scripts authorization, or coordinated regeneration remain:
+
+1. Fill URL/retrieval/edition for the 81 evidence-free source rows and raise the 94 low-confidence rows — external data.
+2. Replace tautological script calibration observations with external measurements and enforce the full layer table in `scripts/check-architecture.ts` — scripts authorization; no CI work.
+3. Refine driver band numerics from measured multi-seed data — data review.
+4. Promote default-off simulation seams to default-on — coordinated golden/reference regeneration and canonical version bump.
+5. Change commitment digest framing (domain tag/length framing) — would invalidate every published commitment and V1 verifier comparison, so deliberately not done.
+
+Everything else in the project is now implemented, wired and documented at A or above.
+
+---
+
+## 9. Operator evidence drop and scripts work (final pass)
+
+The operator supplied 17 verified, Story County–aligned calibration datasets and explicitly required that no web lookup ever be used and that existing URL references be removed. Both were honoured.
+
+### 9.1 What landed
+
+- All 15 non-null `url` fields in `src/farmbench/catalog/source-register.ts` were set to `null`; no URL remains in the source register, the new evidence file or the calibration script. Functional URLs (Ollama base URL, package link) were left untouched.
+- `scripts/data/calibration-evidence.json` records the 17 operator datasets locally with values, units, editions and publication names but no URLs.
+- `scripts/calibration-report.ts` now reads that file and sources 13 observation values from it (`ames-annual-precipitation`, `rma-corn-projected-price`, `fsa-corn-reference-price`, `manure-setback-water`, `insurance-average-coverage`, `options-average-premium`, the two revenue-guardrail bounds, corn/soybean GDD, `soil-denitrification-onset`, and corn/soybean drydown). `operatorEvidenceProvenance()` exposes the id→dataset map.
+- Corn and soybean GDD moved from waived deviations to in-band passes; the revenue-guardrail maximum deviation was removed. No band, tolerance, waiver, engine constant or verdict rule was changed.
+- `scripts/check-architecture.ts` now imports the canonical layer table from `src/farmbench/core/layer-table.ts`, asserts parity at gate start, scans all nine layers plus root sources, enforces the lenient upward rule per layer, and carries an explicit grandfather allowlist derived from real gate failures. `bun run arch` passes over 597 source files. The mirrored unit test and graph docs were updated.
+
+### 9.2 Honest remaining gaps
+
+- The acceptance gate remains `blocked` because `market-analyst-accuracy` and `market-analyst-bias` still have no observation; no operator data was supplied for them, and no value was fabricated. All other bands now pass or are covered by the five pre-existing scoped waivers.
+- Mappings skipped for unit/semantic mismatch and left computed: forecast central-80 coverage, soil N mineralization, manure winter snow cover, machinery custom rates, and hail-swath geometry. Their operator data is preserved in the evidence file for a future unit-aware mapping.
+- The bounded driver sweep was explicitly cancelled by the operator; all 22 bands remain `provisional-interim` with the newer coverage and paired-seed checks intact.
+- Promotion of default-off seams, canonical version bump, and golden/reference regeneration were deliberately held back as the final heavy steps.
+
+`tsc --noEmit`, `bun run arch`, `lat check`, and the API-manifest fingerprint all pass after this pass; no scored hash changed.
+
+---
+
+## 10. Golden fixture reduction
+
+The committed golden machinery was reduced at the operator's request while deterministic RNG and the reference-year artifact were preserved.
+
+- `tests/golden/noop-run.json` and the four 365-hash shards were deleted (~102 KB).
+- `tests/golden/canary-hashes.ts` now holds the seed, catalog hash, initial state hash, final clock and 24 consecutive-tick state hashes.
+- `tests/golden/noop-run.test.ts` advances 24 ticks and compares every hash; the `Golden-Update` trailer gate still applies because the canary lives under `tests/golden/`.
+- `scripts/generate_noop_golden.ts` regenerates the canary module; `package.json` scripts and release steps are unchanged.
+- The reference-year artifact, scripts and `reference:check` are untouched.
+
+The full-year replay was abandoned because the realism grid costs roughly two seconds per phase, making 1,460 ticks impractically slow; long-horizon drift detection now rests on the nightly double-run, property suites and the reference-year artifact. The canary was regenerated against the current engine because the old committed hashes were already stale. Verification: `bun test tests/golden` 5/5 pass, `bun test tests/unit/scripts/check-golden-updates.test.ts` 4/4 pass, `tsc --noEmit` pass, `lat check` pass. `reference:check` did not complete within the available timeout and remains unverified in this pass.

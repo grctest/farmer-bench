@@ -47,6 +47,8 @@ export const DRIFT_EXPOSURE_FACTOR = 0.08;
 export interface CellDeltaOptions {
   readonly windDirectionDeg?: number;
   readonly hailRiskMultiplier?: number;
+  readonly locationM?: FieldLocation;
+  readonly frostPocketOffsetC?: number;
 }
 
 /** Structured cell weather delta exchanged between weather field callers. */
@@ -212,10 +214,16 @@ export function cellDelta(
   if (windDirectionDeg !== undefined) {
     options = { ...options, windDirectionDeg };
   }
+  if (location === undefined && options.locationM !== undefined) {
+    location = options.locationM;
+  }
   const chunkKey = chunkPhase(grid, chunkId);
   const salt = cellRngIndex(grid, cellIndex, 10);
+  const frostPocketOffsetC = options.frostPocketOffsetC ?? 0;
   const tempDeltaC =
-    (uniform(seed, 'weather', day, `${chunkKey}/${phase}/t`, salt) - 0.5) * 1.0;
+    (uniform(seed, 'weather', day, `${chunkKey}/${phase}/t`, salt) - 0.5) *
+      1.0 +
+    (Number.isFinite(frostPocketOffsetC) ? frostPocketOffsetC : 0);
   const col = cellIndex % grid.cols;
   const row = Math.floor(cellIndex / grid.cols);
   const geometry = cellGeometryFor({

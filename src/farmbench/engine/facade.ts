@@ -2,6 +2,7 @@
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import {
+  CanonicalCacheMutationError,
   canonicalHash,
   isCacheVerificationEnabled,
 } from '../core/canonical.ts';
@@ -38,11 +39,35 @@ import {
 import type { RunTickOptions, TickSystem, TickSystemName } from './tick.ts';
 import { runTick } from './tick.ts';
 
-/** Cached stateless system sets keyed by catalog identity + competitor flag. */
+/** Cached stateless system sets keyed by catalog identity + assembly options. */
 const SYSTEM_SET_CACHE = new Map<string, readonly TickSystem[]>();
 /** Cached NAV-only view, so NAV callers do not pay for a full state hash. */
 const NAV_CACHE = new WeakMap<FarmState, RunNavSnapshot>();
+const NAV_VERIFICATION_HASHES = new WeakMap<FarmState, string>();
 const SYSTEM_SET_CACHE_LIMIT = 16;
+const SYSTEM_SET_CACHE_VERSION = 'farmbench-system-set-v1';
+
+function assemblyOptionsDigest(options: StandardSystemOptions): string {
+  return canonicalHash({
+    resources: options.resources ?? null,
+    inspectionProbability: options.inspectionProbability ?? null,
+    climateHook: options.climate === undefined ? null : options.climate.name,
+    supplyShockHook:
+      options.supplyShocks === undefined ? null : options.supplyShocks.name,
+    competitorHook:
+      options.competitors === undefined ? null : options.competitors.name,
+    hasAnimals: options.animals !== undefined,
+    hasApiary: options.apiary !== undefined,
+    hasCrops: options.crops !== undefined,
+    hasGrainHandling: options.grainHandling !== undefined,
+    hasEvents: options.events !== undefined,
+    hasEquipment: options.equipment !== undefined,
+    hasClimateCatalog: options.climateCatalog !== undefined,
+    hasEcosystemPrograms: options.ecosystemPrograms !== undefined,
+    hasCertificationDefinitions: options.certificationDefinitions !== undefined,
+    hasGridWorld: options.gridWorld !== undefined,
+  });
+}
 
 function deepFreeze(value: unknown, seen: WeakSet<object>): void {
   if (value === null || typeof value !== 'object' || seen.has(value)) return;
@@ -144,6 +169,21 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       ...(options.disasterCampaign === undefined
         ? {}
         : { disasterCampaign: options.disasterCampaign }),
+      ...(options.sprayStandingPricingEnabled === true
+        ? { sprayStandingPricingEnabled: true }
+        : {}),
+      ...(options.strictLODEnforcementEnabled === true
+        ? { strictLODEnforcementEnabled: true }
+        : {}),
+      ...(options.shardParityCheckEnabled === true
+        ? { shardParityCheckEnabled: true }
+        : {}),
+      ...(options.variableRegimeEnabled === true
+        ? { variableRegimeEnabled: true }
+        : {}),
+      ...(options.enableVariableRegime === true
+        ? { enableVariableRegime: true }
+        : {}),
     }),
     options.runConfig,
   );
@@ -265,9 +305,6 @@ export function endPhase(
   options: RunTickOptions = {},
 ): FarmRun {
   assertNoCatalogReferences(run.state, run.catalog);
-  const cacheKey = `${run.catalog.hash}:${run.catalog.competitors === undefined ? 0 : 1}`;
-  const cached =
-    systems === undefined ? SYSTEM_SET_CACHE.get(cacheKey) : undefined;
   const defaultOptions: StandardSystemOptions = {
     ...catalogSystemOptions(run.catalog, 'realism_v1', run.state.runConfig),
     animals: run.catalog.animals,
@@ -279,13 +316,16 @@ export function endPhase(
       ? {}
       : { competitors: createCompetitorSystem(run.catalog.competitors) }),
   };
+  const cacheKey = `${SYSTEM_SET_CACHE_VERSION}:${run.catalog.hash}:${assemblyOptionsDigest(defaultOptions)}`;
+  const cached =
+    systems === undefined ? SYSTEM_SET_CACHE.get(cacheKey) : undefined;
   const resolvedSystems =
     systems ?? cached ?? createStandardSystems(defaultOptions);
   if (systems === undefined && cached === undefined) {
     if (SYSTEM_SET_CACHE.size >= SYSTEM_SET_CACHE_LIMIT) {
       SYSTEM_SET_CACHE.clear();
     }
-    SYSTEM_SET_CACHE.set(cacheKey, resolvedSystems);
+    SYSTEM_SET_CACHE.set(cacheKey, Object.freeze([...resolvedSystems]));
   }
   const resolvedExpected =
     expected ??
@@ -359,16 +399,38 @@ export function applyFieldZones(
  * the number so snapshots, observations, and season manifests cannot silently
  * disagree about which valuation they carry.
  */
-export function navSnapshot(run: FarmRun): RunNavSnapshot {
-  const cached = NAV_CACHE.get(run.state);
-  if (cached !== undefined) return cached;
-  const navBasis: NavBasis = isBankrupt(run.state) ? 'forced' : 'holding';
+function computeNavSnapshot(state: FarmState): RunNavSnapshot {
+  const navBasis: NavBasis = isBankrupt(state) ? 'forced' : 'holding';
   const navCents =
     navBasis === 'holding'
-      ? computeNav(run.state).total
-      : forcedLiquidationNav(run.state);
-  const snap: RunNavSnapshot = { navCents, navBasis };
+      ? computeNav(state).total
+      : forcedLiquidationNav(state);
+  return { navCents, navBasis };
+}
+
+export function navSnapshot(run: FarmRun): RunNavSnapshot {
+  const cached = NAV_CACHE.get(run.state);
+  const verify = isCacheVerificationEnabled();
+  if (cached !== undefined) {
+    if (!verify) return cached;
+    const freshHash = canonicalHash(run.state);
+    const storedHash = NAV_VERIFICATION_HASHES.get(run.state);
+    if (storedHash !== undefined && storedHash !== freshHash) {
+      throw new CanonicalCacheMutationError();
+    }
+    NAV_VERIFICATION_HASHES.set(run.state, freshHash);
+    if (storedHash === undefined) {
+      const fresh = computeNavSnapshot(run.state);
+      NAV_CACHE.set(run.state, fresh);
+      return fresh;
+    }
+    return cached;
+  }
+  const snap = computeNavSnapshot(run.state);
   NAV_CACHE.set(run.state, snap);
+  if (verify) {
+    NAV_VERIFICATION_HASHES.set(run.state, canonicalHash(run.state));
+  }
   return snap;
 }
 

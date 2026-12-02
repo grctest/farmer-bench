@@ -147,10 +147,6 @@ export function storeTranscriptFingerprint(
   return canonicalHash(fields);
 }
 
-export const derivePromptFingerprint = storeTranscriptFingerprint;
-
-export const transcriptPromptFingerprint = storeTranscriptFingerprint;
-
 /** Shape-checks one decoded transcript timeline entry from an external file. */
 export function isTranscriptTimelineEntry(
   value: unknown,

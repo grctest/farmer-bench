@@ -7,6 +7,7 @@ import {
 } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { MPH_PER_MS, windMphFromMs } from './application-constraints.ts';
 import {
   DEFAULT_ENABLED_EXTREME_PACK,
   extremeAnnualProbability,
@@ -38,7 +39,10 @@ import {
   reportStormGridOutage,
   stormOutageDays,
 } from './power-system.ts';
-import { shockFrequencyMultiplierFor } from './run-config.ts';
+import {
+  liveHazardTriggersEnabledFor,
+  shockFrequencyMultiplierFor,
+} from './run-config.ts';
 import type { ClimateState, EventState, FarmState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
@@ -46,6 +50,7 @@ import {
   activeCompoundDisasters,
   COMPOUND_DISASTER_CAMPAIGNS,
   weatherForRunDay,
+  weatherMonthForRunDay,
 } from './weather.ts';
 
 /** Event rows carry the active-hazard amplification and campaign provenance. */
@@ -545,6 +550,35 @@ export function heatDomeTriggerBand(): {
   };
 }
 
+const PROVISIONAL_WIND_ENVELOPE_MAX_MS = (2 + 3 + 1 + 0.45 * 14) * 1.2;
+
+export const DERECHO_LIVE_WIND_BAND_MPH =
+  Math.round(PROVISIONAL_WIND_ENVELOPE_MAX_MS * MPH_PER_MS * 10) / 10;
+
+export function liveWindBandMphForDay(
+  seed: string,
+  day: number,
+  climate?: ClimateState | undefined,
+): number {
+  return windMphFromMs(
+    weatherForRunDay({ seed, climate, yearIndex: 0, day }).windMs,
+  );
+}
+
+export const HEAT_DOME_LIVE_MONTHS: readonly number[] = [7];
+
+export function heatDomeLiveBand(): {
+  readonly months: readonly number[];
+  readonly triggerTempC: number;
+  readonly requiredHotDays: number;
+} {
+  return {
+    months: [...HEAT_DOME_LIVE_MONTHS],
+    triggerTempC: HEAT_DOME_TRIGGER_TEMP_C,
+    requiredHotDays: HEAT_DOME_REQUIRED_HOT_DAYS,
+  };
+}
+
 export function armedEventIds(state: FarmState): readonly string[] {
   return state.events
     .filter((event) => event.id.includes('-armed-'))
@@ -726,6 +760,9 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         state.climate?.enabledExtremePack ??
         state.runConfig?.enabledExtremePack ??
         DEFAULT_ENABLED_EXTREME_PACK;
+      const liveHazardTriggersEnabled = liveHazardTriggersEnabledFor(
+        state.runConfig,
+      );
       for (const definition of catalog.events) {
         const isHeatDome = definition.id === 'heat_dome';
         const annualProbability = isHeatDome
@@ -768,6 +805,21 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
               ) < tickProbability;
         }
         if (!triggeredNow) {
+          continue;
+        }
+        if (
+          liveHazardTriggersEnabled &&
+          isHeatDome &&
+          !HEAT_DOME_LIVE_MONTHS.includes(weatherMonthForRunDay(clock.day))
+        ) {
+          continue;
+        }
+        if (
+          liveHazardTriggersEnabled &&
+          definition.id === 'derecho' &&
+          liveWindBandMphForDay(seed, clock.day, state.climate) <
+            DERECHO_LIVE_WIND_BAND_MPH
+        ) {
           continue;
         }
         const event: EventState = {

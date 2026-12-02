@@ -2,7 +2,7 @@
 
 Tests protect determinism, scoring comparability, and architectural boundaries across unit, integration, property, and golden suites.
 
-The suite is unusually strict for a simulator: parallel paths must match single-threaded results bit-for-bit, and golden no-op hashes pin whole-run identity. See [[simulation#Determinism]] for why this matters. Test files use `bun:test` with `expect-type` guards that are checked by `tsc --noEmit` and erased at runtime, so a type regression fails the type gate rather than quietly passing a runtime assertion.
+The suite is unusually strict for a simulator: parallel paths must match single-threaded results bit-for-bit, and the sampled golden canary pins early-run identity at 24 consecutive ticks. See [[simulation#Determinism]] for why this matters. Test files use `bun:test` with `expect-type` guards that are checked by `tsc --noEmit` and erased at runtime, so a type regression fails the type gate rather than quietly passing a runtime assertion.
 
 ## Test layout
 
@@ -10,7 +10,7 @@ Unit, integration, property, and golden suites each guard a different contract. 
 
 [[tests/unit]] covers engine, runner, tools, catalog, persistence, providers, season, scoring, validity, and CLI modules. [[tests/integration]] holds opt-in live-provider checks. [[tests/property]] uses generated inputs for engine and core invariants, and [[tests/golden]] pins whole-run hashes.
 
-The split is by failure mode, not by directory convenience. `tests/property/core` and `tests/property/engine` generate inputs to probe invariants that hand-picked fixtures miss; `tests/integration/providers-live.test.ts` is opt-in because it needs live provider credentials; and the golden shard files are split so a full-year replay can be checked in parallel. Each unit test file ends with a compile-time block, and each top-level `describe` maps to a spec leaf listed in [[tests#Test specifications]] — see [[testing#Test specifications]]. The unit tree also holds nested suites such as `tests/unit/entity-readiness`, so a directory link is not always one file; the spec index enumerates each suite separately.
+The split is by failure mode, not by directory convenience. `tests/property/core` and `tests/property/engine` generate inputs to probe invariants that hand-picked fixtures miss; `tests/integration/providers-live.test.ts` is opt-in because it needs live provider credentials; and the golden canary stores 24 consecutive-tick hashes in code rather than four committed shard files. Each unit test file ends with a compile-time block, and each top-level `describe` maps to a spec leaf listed in [[tests#Test specifications]] — see [[testing#Test specifications]]. The unit tree also holds nested suites such as `tests/unit/entity-readiness`, so a directory link is not always one file; the spec index enumerates each suite separately.
 
 ## Test specifications
 
@@ -22,11 +22,11 @@ The `require-code-mention: true` frontmatter appears on each leaf-bearing spec f
 
 ## Golden runs
 
-Golden no-op run hashes pin full-run identity so any physics or ordering drift fails loudly. Fixture edits are gated independently of the test run.
+The 24-tick golden canary pins early-run identity so physics or ordering drift fails loudly in that window; later drift is covered by nightly and property suites. Canary edits are gated independently of the test run.
 
-[[tests/golden/noop-run.test.ts]] compares generated hashes against committed fixtures such as `noop-run-hashes-001.json`. Updates require the golden-update trailer and a changelog comparability note, enforced by [[scripts/check-golden-updates.ts]].
+[[tests/golden/noop-run.test.ts]] compares generated hashes against the in-code canary in [[tests/golden/canary-hashes.ts]]. Updates require the golden-update trailer and a changelog comparability note, enforced by [[scripts/check-golden-updates.ts]].
 
-The golden test advances an empty run 1,460 phases (4 × 365 ticks) and compares every `snapshot(run).stateHash` against the flattened hash shards, plus the seed, catalog hash, initial state hash and final clock (`yearIndex: 1, day: 1, phase: 'morning', ticks: 1_460`). `isHashChunk` validates each shard before flattening. [[scripts/check-golden-updates.ts#validateGoldenUpdate]] is a diff-time gate: a change under `tests/golden/` needs a `Golden-Update: true` commit trailer, a `CHANGELOG.md` edit and an `Unreleased` bullet carrying a `comparability:` note, so a silent hash rewrite cannot slip into a comparability-sensitive release. The fixture is loaded through `Bun.file`, hash shards are fetched in parallel, and a malformed shard throws `TypeError` before any comparison rather than comparing garbage.
+The golden test advances an empty run 24 phases and compares every `snapshot(run).stateHash` against [[tests/golden/canary-hashes.ts]], plus the seed, catalog hash, initial state hash and final clock. The previous 1,460-tick committed shards were removed because a full-year replay is impractically slow on the realism grid; long-horizon drift detection now rests on the nightly double-run, property suites and the separate reference-year artifact. [[scripts/check-golden-updates.ts#validateGoldenUpdate]] is a diff-time gate: a change under `tests/golden/` needs a `Golden-Update: true` commit trailer, a `CHANGELOG.md` edit and an `Unreleased` bullet carrying a `comparability:` note, so a silent hash rewrite cannot slip into a comparability-sensitive release. The published economic anchor remains [[docs/reference/scripted-year-baseline.json]], checked by `reference:check`.
 
 ## Determinism and parallelism
 

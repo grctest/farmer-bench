@@ -33,12 +33,16 @@ export interface RunConfigSelection {
   readonly enableReservedRasterKernels?: boolean;
   /** Opt in to deriving the NAV power availability bucket from power state. */
   readonly enablePowerAvailabilityBucket?: boolean;
+  readonly polygonCoverageMaskingEnabled?: boolean;
+  readonly coverageGeometryFromFieldEnabled?: boolean;
+  readonly liveHazardTriggersEnabled?: boolean;
   readonly strictResumeObservedEnabled?: boolean;
   readonly autoActivateIrrigationEnabled?: boolean;
   readonly choreReserveEnabled?: boolean;
   readonly sprayStandingPricingEnabled?: boolean;
   readonly strictLODEnforcementEnabled?: boolean;
   readonly shardParityCheckEnabled?: boolean;
+  readonly microclimateGridCouplingEnabled?: boolean;
   readonly variableRegimeEnabled?: boolean;
   readonly enableVariableRegime?: boolean;
   readonly disasterCampaign?: {
@@ -52,12 +56,16 @@ declare module './state/advanced-systems-state.ts' {
     readonly enabledExtremePack?: readonly string[];
     readonly enableReservedRasterKernels?: boolean;
     readonly enablePowerAvailabilityBucket?: boolean;
+    readonly liveHazardTriggersEnabled?: boolean;
+    readonly polygonCoverageMaskingEnabled?: boolean;
+    readonly coverageGeometryFromFieldEnabled?: boolean;
     readonly strictResumeObservedEnabled?: boolean;
     readonly autoActivateIrrigationEnabled?: boolean;
     readonly choreReserveEnabled?: boolean;
     readonly sprayStandingPricingEnabled?: boolean;
     readonly strictLODEnforcementEnabled?: boolean;
     readonly shardParityCheckEnabled?: boolean;
+    readonly microclimateGridCouplingEnabled?: boolean;
     readonly variableRegimeEnabled?: boolean;
     readonly enableVariableRegime?: boolean;
     readonly weatherSeed?: string;
@@ -246,6 +254,15 @@ export function resolveRunConfig(
     ...(selection.enablePowerAvailabilityBucket === true
       ? { enablePowerAvailabilityBucket: true }
       : {}),
+    ...(selection.polygonCoverageMaskingEnabled === true
+      ? { polygonCoverageMaskingEnabled: true }
+      : {}),
+    ...(selection.coverageGeometryFromFieldEnabled === true
+      ? { coverageGeometryFromFieldEnabled: true }
+      : {}),
+    ...(selection.liveHazardTriggersEnabled === true
+      ? { liveHazardTriggersEnabled: true }
+      : {}),
     ...(selection.strictResumeObservedEnabled === true
       ? { strictResumeObservedEnabled: true }
       : {}),
@@ -263,6 +280,9 @@ export function resolveRunConfig(
       : {}),
     ...(selection.shardParityCheckEnabled === true
       ? { shardParityCheckEnabled: true }
+      : {}),
+    ...(selection.microclimateGridCouplingEnabled === true
+      ? { microclimateGridCouplingEnabled: true }
       : {}),
     ...(selection.variableRegimeEnabled === true ||
     selection.enableVariableRegime === true
@@ -296,6 +316,22 @@ export function powerAvailabilityBucketEnabled(
   return config?.enablePowerAvailabilityBucket === true;
 }
 
+export function liveHazardTriggersEnabledFor(config?: RunConfigState): boolean {
+  return config?.liveHazardTriggersEnabled === true;
+}
+
+export function polygonCoverageMaskingEnabledFor(
+  config?: RunConfigState,
+): boolean {
+  return config?.polygonCoverageMaskingEnabled === true;
+}
+
+export function coverageGeometryFromFieldEnabledFor(
+  config?: RunConfigState,
+): boolean {
+  return config?.coverageGeometryFromFieldEnabled === true;
+}
+
 export function strictResumeObservedEnabled(config?: RunConfigState): boolean {
   return config?.strictResumeObservedEnabled === true;
 }
@@ -320,6 +356,12 @@ export function strictLODEnforcementEnabledFor(
 
 export function shardParityCheckEnabledFor(config?: RunConfigState): boolean {
   return config?.shardParityCheckEnabled === true;
+}
+
+export function microclimateGridCouplingEnabledFor(
+  config?: RunConfigState,
+): boolean {
+  return config?.microclimateGridCouplingEnabled === true;
 }
 
 export function variableRegimeEnabledFor(config?: RunConfigState): boolean {

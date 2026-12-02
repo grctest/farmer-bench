@@ -22,10 +22,12 @@ import {
   recordHarnessFailure,
 } from './attempt.ts';
 import {
+  assertSeasonCloseable,
   completeSeasonAttempt,
   failSeasonAttempt,
   type SeasonFailureClass,
   type SeasonModelAttempt,
+  sealSeasonArchives,
   startSeasonAttempt,
 } from './manager.ts';
 import { writeSeasonManifest } from './manifests.ts';
@@ -137,6 +139,7 @@ export interface OrchestrationOptions
   readonly preflightTimeoutMs?: number;
   /** Reuse terminal attempts recorded in the season progress journal. */
   readonly resume?: boolean;
+  readonly archiveContentReader?: (path: string) => Promise<Uint8Array>;
 }
 
 /** Preflight evidence recorded once per model before the season matrix. */
@@ -458,6 +461,10 @@ export async function orchestrateSeason(
         ? 1
         : 0,
   );
+  const archiveContentSeal =
+    options.archiveContentReader === undefined
+      ? undefined
+      : await closeSeasonArchiveContent(live, options.archiveContentReader);
   const manifestPath =
     options.dataDir === undefined
       ? null
@@ -466,6 +473,7 @@ export async function orchestrateSeason(
           resolveSeasonId(ordered, manifests),
           manifests,
           options.manifestGeneratedAt,
+          archiveContentSeal,
         );
   return {
     attempts: live,
@@ -478,6 +486,31 @@ export async function orchestrateSeason(
       ? {}
       : { progressErrors: [...progressErrors] }),
   };
+}
+
+async function closeSeasonArchiveContent(
+  attempts: readonly SeasonModelAttempt[],
+  readContent: (path: string) => Promise<Uint8Array>,
+): Promise<string> {
+  const contents = new Map<string, string>();
+  for (const path of new Set(
+    attempts
+      .map((attempt) => attempt.archivePath)
+      .filter(
+        (archivePath): archivePath is string => archivePath !== undefined,
+      ),
+  )) {
+    contents.set(path, new TextDecoder().decode(await readContent(path)));
+  }
+  const readArchiveContent = (archivePath: string): string => {
+    const content = contents.get(archivePath);
+    if (content === undefined) {
+      throw new Error(`No archive content available for ${archivePath}`);
+    }
+    return content;
+  };
+  assertSeasonCloseable(attempts, readArchiveContent);
+  return sealSeasonArchives(attempts, readArchiveContent).archiveSeal;
 }
 
 /**

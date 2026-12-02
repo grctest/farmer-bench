@@ -1,4 +1,5 @@
 /** Implements the farmbench command-line interface for running, inspecting, and managing benchmarks. */
+import { parseReplayOptions } from './cli/args.ts';
 import { runArchiveRun } from './cli/commands/archive-run.ts';
 import { runCatalogCommand } from './cli/commands/catalog.ts';
 import { runExportRun } from './cli/commands/export-run.ts';
@@ -148,12 +149,19 @@ export async function runCli(
       return runReplayDiff(dir, fromTick, toTick, writeOutput, writeError);
     }
     const flags = args.slice(2);
-    const strict = flags.includes('--strict');
+    const { strict } = parseReplayOptions(
+      flags.filter((flag) => flag === '--strict'),
+    );
     const frames = flags.includes('--frames');
+    const resume = flags.includes('--resume');
     const offsetIndex = flags.indexOf('--offset');
     const limitIndex = flags.indexOf('--limit');
-    const offset = offsetIndex >= 0 ? Number(flags[offsetIndex + 1]) : undefined;
+    const untilDayIndex = flags.indexOf('--until-day');
+    const offset =
+      offsetIndex >= 0 ? Number(flags[offsetIndex + 1]) : undefined;
     const limit = limitIndex >= 0 ? Number(flags[limitIndex + 1]) : undefined;
+    const untilDay =
+      untilDayIndex >= 0 ? Number(flags[untilDayIndex + 1]) : undefined;
     if (
       (offsetIndex >= 0 && !Number.isSafeInteger(offset)) ||
       (limitIndex >= 0 && !Number.isSafeInteger(limit))
@@ -164,15 +172,19 @@ export async function runCli(
     const options: {
       readonly strict?: boolean;
       readonly frames?: boolean;
+      readonly resume?: boolean;
+      readonly untilDay?: number;
       readonly offset?: number;
       readonly limit?: number;
     } = {
       ...(strict ? { strict: true } : {}),
       ...(frames ? { frames: true } : {}),
+      ...(resume ? { resume: true } : {}),
+      ...(untilDay !== undefined ? { untilDay } : {}),
       ...(offset !== undefined ? { offset } : {}),
       ...(limit !== undefined ? { limit } : {}),
     };
-    if (frames || strict) {
+    if (frames || strict || resume) {
       return runReplay(dir, writeOutput, writeError, options);
     }
     if (flags.length !== 0) {

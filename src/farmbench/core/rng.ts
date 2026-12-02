@@ -147,7 +147,7 @@ function framePart(
 
 /** Returns the framed domain/seed/stream prefix, byte-identical on every call. */
 function prefixBytes(seed: string, stream: string): Uint8Array {
-  const key = `farmbench-rng-v2-blake2b-64\0${seed}\0${stream}`;
+  const key = JSON.stringify([seed, stream]);
   const cached = prefixCache.get(key);
   if (cached !== undefined) {
     return cached;

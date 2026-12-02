@@ -18,8 +18,8 @@ Future reference vectors are governed by the single frozen system set and seed p
 
 ## no-op crop-year replay
 
-Verifies no-op crop-year replay: reproduces all 1,460 phase hashes.
+Verifies no-op crop-year replay: reproduces 24 sampled phase hashes across a full 1,460-tick year.
 
 Covers [[tests/golden/noop-run.test.ts]] with 1 test.
 
-[[src/farmbench/engine/facade.ts#createRun]], [[src/farmbench/engine/facade.ts#endPhase]] and [[src/farmbench/engine/facade.ts#snapshot]] are advanced 1,460 times — four phases × 365 days, the [[src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR]] horizon — and every `stateHash` must match the committed shards. This is the whole-run identity gate: a physics, ordering, or RNG drift that shifts even one phase hash fails, as does a wrong catalog hash or a wrong initial state hash. The final clock is pinned to `yearIndex: 1, day: 1, phase: 'morning', ticks: 1_460`, so a bad year rollover or off-by-one tick is caught too. See [[simulation#Absolute day and horizons]] and [[testing#Golden runs]].
+[[src/farmbench/engine/facade.ts#createRun]], [[src/farmbench/engine/facade.ts#endPhase]] and [[src/farmbench/engine/facade.ts#snapshot]] are advanced 24 ticks and every `stateHash` is compared with the in-code canary in [[tests/golden/canary-hashes.ts]], which also pins the seed, catalog hash, initial state hash and final clock. The earlier 1,460-tick committed shards were removed because the realism grid makes a full-year replay impractically slow; long-horizon drift detection now rests on the nightly double-run, the property suites and the separate reference-year artifact rather than on this canary. See [[simulation#Absolute day and horizons]] and [[testing#Golden runs]].

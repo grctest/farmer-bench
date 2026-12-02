@@ -14,7 +14,6 @@ export interface SeasonRunCountOptions {
 }
 
 export interface SeasonRunCountSettings {
-  readonly dataDir?: string;
   readonly runs?: number;
 }
 
@@ -25,9 +24,13 @@ export interface SeasonRunCountResolution {
 
 export function resolveSeasonRunCount(
   options: SeasonRunCountOptions,
-  settings: SeasonRunCountSettings,
+  settings: object,
 ): SeasonRunCountResolution {
-  const runCount = options.runs ?? options.runCount ?? settings.runs ?? 1;
+  const configuredRuns =
+    'runs' in settings && typeof settings.runs === 'number'
+      ? settings.runs
+      : undefined;
+  const runCount = options.runs ?? options.runCount ?? configuredRuns ?? 1;
   const warning =
     runCount < PILOT_OFFICIAL_N
       ? `Season run count ${runCount} is below the official pilot N=${PILOT_OFFICIAL_N}; pass --runs ${PILOT_OFFICIAL_N} for a publishable season.`
@@ -45,12 +48,21 @@ export type SeasonAttemptStatus =
 /** Named season failure class variant used across manager. */
 export type SeasonFailureClass = FailureClass;
 
+export interface SeasonSeedCommitmentSideBand {
+  readonly digest: string;
+  readonly scheme: string;
+  readonly kind: string;
+  readonly saltPresent: boolean;
+  readonly saltDigest: string;
+}
+
 /** Structured season seed set exchanged between manager callers. */
 export interface SeasonSeedSet {
   readonly seasonId: string;
   readonly seeds: readonly string[];
   readonly committedAtIso: string;
   readonly fingerprint: string;
+  readonly commitmentMetadata?: SeasonSeedCommitmentSideBand;
 }
 
 /** Structured season model attempt exchanged between manager callers. */

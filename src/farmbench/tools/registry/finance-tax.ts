@@ -287,7 +287,6 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
           creditPledgeView: creditPledgeView(taxState),
           prepaidTaxCents: prepaidAppliedReadCents,
           cashBasisTaxableIncomeCents: cashBasisIncomeCents,
-          cashBasisTaxableIncome: cashBasisIncomeCents,
         };
         let ledger = taxState.ledger;
         if (prepaid - refund > 0) {

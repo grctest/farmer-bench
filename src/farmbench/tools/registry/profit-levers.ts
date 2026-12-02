@@ -60,7 +60,6 @@ export const profitLeversToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             levers,
             opportunityReport,
-            fullOpportunityReport: opportunityReport,
             ...(advisoryBand === null
               ? {}
               : {

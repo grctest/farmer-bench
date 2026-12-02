@@ -631,3 +631,24 @@ export function comparePerformanceProfileStrict(
   }
   return { pass: failures.length === 0, failures };
 }
+
+export interface PerformanceProfileGateOptions {
+  readonly strict?: boolean;
+}
+
+export interface PerformanceProfileGateResult {
+  readonly pass: boolean;
+  readonly failures: readonly string[];
+  readonly strict: boolean;
+}
+
+export function performanceProfileGate(
+  profile: PerformanceProfile,
+  options: PerformanceProfileGateOptions = {},
+): PerformanceProfileGateResult {
+  const strict = options.strict === true;
+  const verdict = strict
+    ? comparePerformanceProfileStrict(profile)
+    : comparePerformanceProfile(profile);
+  return { ...verdict, strict };
+}

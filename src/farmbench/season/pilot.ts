@@ -61,6 +61,7 @@ export interface PilotModelStats {
   readonly meanLatencyMs: number;
   readonly batchedItemsRate: number | null;
   readonly multiDaySleepRate: number | null;
+  readonly capabilityEvidence?: PilotCapabilityEvidence;
 }
 
 /** Structured pilot recommendation exchanged between pilot callers. */
@@ -149,6 +150,9 @@ export function evaluatePilot(attempts: readonly PilotAttempt[]): PilotReport {
         .filter((cost): cost is number => cost !== null);
       const batched = group.filter((attempt) => attempt.batchedItems !== null);
       const slept = group.filter((attempt) => attempt.multiDaySleep !== null);
+      const evidence = group.find(
+        (attempt) => attempt.capabilityEvidence !== undefined,
+      )?.capabilityEvidence;
       return {
         modelKey,
         runCount: group.length,
@@ -182,6 +186,7 @@ export function evaluatePilot(attempts: readonly PilotAttempt[]): PilotReport {
             ? null
             : slept.filter((attempt) => attempt.multiDaySleep === true).length /
               slept.length,
+        ...(evidence === undefined ? {} : { capabilityEvidence: evidence }),
       };
     },
   );

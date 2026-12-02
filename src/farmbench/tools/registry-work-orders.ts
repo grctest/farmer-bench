@@ -31,6 +31,7 @@ import {
   spreaderUniformityOutcome,
 } from '../engine/nutrient-timing.ts';
 import { frostBufferC } from '../engine/protected-cultivation.ts';
+import { sprayStandingPricingEnabledFor } from '../engine/run-config.ts';
 import {
   capacityResourcesForState,
   DEFAULT_CAPACITY_RESOURCES,
@@ -388,8 +389,9 @@ export function createOperationWorkOrder(
 ): ToolInvocationResult {
   const input = asRecord(args);
   const trafficOverride = input['trafficOverride'] === true;
-  const sprayStandingPricingEnabled =
-    state.runConfig?.sprayStandingPricingEnabled ?? false;
+  const sprayStandingPricingEnabled = sprayStandingPricingEnabledFor(
+    state.runConfig,
+  );
   const sprayStandingMultiplier =
     operation === 'spray' && sprayStandingPricingEnabled
       ? pricedSprayStandingMultiplier(state)

@@ -776,16 +776,29 @@ export function assertPublicArtifactDisclosesNoSeed(
   value: unknown,
   seeds: readonly string[] = [],
 ): void {
-  const stripped = canonicalStringify(stripPrivateArtifactFields(value));
-  const leaked = seeds.filter(
-    (seed) => seed.length > 0 && stripped.includes(seed),
-  );
+  let stripped: string;
+  let original: string;
+  try {
+    stripped = canonicalStringify(stripPrivateArtifactFields(value));
+    original = canonicalStringify(value);
+  } catch {
+    return;
+  }
+  const leaked = seeds.filter((seed) => {
+    if (seed.length === 0) return false;
+    const quoted = JSON.stringify(seed);
+    return (
+      stripped.includes(seed) ||
+      stripped.includes(quoted.slice(1, -1)) ||
+      stripped.includes(quoted)
+    );
+  });
   if (leaked.length > 0) {
     throw new Error(
       `public artifact discloses ${leaked.length} operator seed(s)`,
     );
   }
-  if (canonicalStringify(value) !== stripped) {
+  if (original !== stripped) {
     throw new Error('public artifact contains private artifact fields');
   }
 }

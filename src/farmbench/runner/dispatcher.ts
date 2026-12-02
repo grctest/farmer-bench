@@ -365,6 +365,7 @@ export interface ToolSession {
     readonly state: FarmState;
     readonly phase: SessionPhase;
     readonly names: readonly string[];
+    readonly hash?: string;
   } | null;
 }
 
@@ -695,6 +696,7 @@ function envelopeStateHash(state: FarmState): string {
 
 /** Returns the cached snapshot, recomputing only when the run state changed. */
 function snapshotCached(session: ToolSession): RunSnapshot {
+  if (isCacheVerificationEnabled()) verifySnapshotCache(session);
   const cached = session.snapshotCache;
   if (cached !== null && cached.state === session.run.state) {
     return {
@@ -926,6 +928,18 @@ function hasUndefinedArg(value: unknown): boolean {
   return false;
 }
 
+function rawCallIdKey(callId: string): string {
+  return `raw-call-id:${callId}`;
+}
+
+function rememberRawCallId(
+  session: ToolSession,
+  callId: string,
+  result: ToolEnvelope,
+): void {
+  session.idempotency.set(rawCallIdKey(callId), result);
+}
+
 /** Content-addressed idempotency key; callId scopes reuse across rounds. */
 function idempotencyKey(
   session: IdempotencySession,
@@ -944,7 +958,7 @@ function idempotencyKey(
   });
   return callId === undefined
     ? `native:${session.roundsUsed}:${digest}`
-    : `${callId}:${digest}`;
+    : `content:${callId}:${digest}`;
 }
 
 // @lat: [[architecture#Architecture#Module layers]]
@@ -1054,7 +1068,7 @@ export function invokeToolCore(
       roundsUsed: session.roundsUsed,
       maxRounds,
     });
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1071,7 +1085,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
   const argsBytes = new TextEncoder().encode(argsText).length;
@@ -1085,7 +1099,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1106,7 +1120,7 @@ export function invokeToolCore(
         },
         { chargeRound: countRound },
       );
-      if (callId !== undefined) session.idempotency.set(callId, result);
+      if (callId !== undefined) rememberRawCallId(session, callId, result);
       return result;
     }
     session.failureCounts.set(failureKey, current + 1);
@@ -1116,7 +1130,7 @@ export function invokeToolCore(
       { name },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1132,7 +1146,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1147,7 +1161,7 @@ export function invokeToolCore(
       { tool: name, reason: 'EXTERNAL_LABOR_DISABLED' },
       { chargeRound: countRound, readOnly: rejectionRead },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
   if (asRecord(args)['dry_run'] === true && !toolAcceptsDryRun(name)) {
@@ -1165,7 +1179,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound, readOnly: rejectionRead },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
   if (hasUndefinedArg(args)) {
@@ -1180,7 +1194,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound, readOnly: rejectionRead },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1202,7 +1216,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1238,7 +1252,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1259,7 +1273,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1271,7 +1285,7 @@ export function invokeToolCore(
       { reason: terminalReason },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1302,7 +1316,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound, readOnly: rejectionRead },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1320,7 +1334,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1336,7 +1350,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
   const normalizedArgs = normalizeToolArgKeys(args);
@@ -1348,7 +1362,7 @@ export function invokeToolCore(
       { tool: name, issues: validatedArgs.issues },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1362,7 +1376,7 @@ export function invokeToolCore(
       previewDigest: snapshotCached(session).stateHash,
       previewChanges: [],
     });
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1392,7 +1406,7 @@ export function invokeToolCore(
       },
       { chargeRound: false },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1418,7 +1432,7 @@ export function invokeToolCore(
       },
       { chargeRound: false },
     );
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1468,7 +1482,7 @@ export function invokeToolCore(
             },
           }),
     });
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1492,7 +1506,7 @@ export function invokeToolCore(
         },
         { chargeRound: countRound },
       );
-      if (callId !== undefined) session.idempotency.set(callId, result);
+      if (callId !== undefined) rememberRawCallId(session, callId, result);
       return result;
     }
     const before = ownerRecoveryGuidance(session.run.state);
@@ -1523,7 +1537,7 @@ export function invokeToolCore(
         ? { clampedToDays: request.wakeInDays }
         : {}),
     });
-    if (callId !== undefined) session.idempotency.set(callId, result);
+    if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
 
@@ -1572,7 +1586,7 @@ export function invokeToolCore(
       },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, rejected);
+    if (callId !== undefined) rememberRawCallId(session, callId, rejected);
     return rejected;
   }
   if (!isKnownToolCode(result.code)) {
@@ -1586,7 +1600,7 @@ export function invokeToolCore(
       { tool: name, message: error.message, harness: true },
       { chargeRound: countRound },
     );
-    if (callId !== undefined) session.idempotency.set(callId, rejected);
+    if (callId !== undefined) rememberRawCallId(session, callId, rejected);
     return rejected;
   }
   if (name === 'end_phase' && result.code === 'OK') {
@@ -1642,7 +1656,7 @@ export function invokeToolCore(
         },
         { chargeRound: countRound },
       );
-      if (callId !== undefined) session.idempotency.set(callId, rejected);
+      if (callId !== undefined) rememberRawCallId(session, callId, rejected);
       return rejected;
     }
   }
@@ -1717,7 +1731,7 @@ export function invokeToolCore(
     args,
     envelope(session, ok, result.code, data),
   );
-  if (callId !== undefined) session.idempotency.set(callId, final);
+  if (callId !== undefined) rememberRawCallId(session, callId, final);
   return final;
 }
 
@@ -1727,16 +1741,24 @@ export function availableTools(session: ToolSession): readonly string[] {
     return [];
   }
   const phase = sessionPhase(session);
+  const verify = isCacheVerificationEnabled();
+  const hash = verify ? envelopeStateHash(session.run.state) : undefined;
   const cached = session.toolNameCache;
   if (
     cached !== null &&
     cached.state === session.run.state &&
-    cached.phase === phase
+    cached.phase === phase &&
+    (!verify || cached.hash === hash)
   ) {
     return cached.names;
   }
   const names = availableToolsForSession(session).map((tool) => tool.name);
-  session.toolNameCache = { state: session.run.state, phase, names };
+  session.toolNameCache = {
+    state: session.run.state,
+    phase,
+    names,
+    ...(hash === undefined ? {} : { hash }),
+  };
   return names;
 }
 

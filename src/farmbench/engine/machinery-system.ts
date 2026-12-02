@@ -7,8 +7,10 @@ import {
   type CalibrationKind,
   calibrationFuelUpliftPct,
   calibrationOverdue,
+  machineWinterisationDue,
   mowerCutQualityLossPct,
   overlapWastePct,
+  partsLeadTimeExposure,
   planterSeedErrorPct,
   sprayerOverapplyPct,
   unevenEmergencePenaltyPct,
@@ -48,6 +50,7 @@ import {
   headerBreakageHazard,
   isHeaderMachine,
   isFreezingSeason,
+  isPeakRepairSeason,
   lowFuelReserveObservation,
   type MachineWeatherContext,
   machineAvailableOrdinal,
@@ -116,6 +119,8 @@ export interface MachineryEquipmentView {
 /** Structured machinery system options exchanged between machinery system callers. */
 export interface MachinerySystemOptions {
   readonly equipment?: MachineryEquipmentView;
+  readonly partsLeadTimeSettlementEnabled?: boolean;
+  readonly machineWinterisationGateEnabled?: boolean;
 }
 
 /**
@@ -739,6 +744,20 @@ export function createMachinerySystem(
           ],
         };
       }
+      next = publishCalibrationReadinessAdvisories(next, clock, {
+        ...(options.partsLeadTimeSettlementEnabled === undefined
+          ? {}
+          : {
+              partsLeadTimeSettlementEnabled:
+                options.partsLeadTimeSettlementEnabled,
+            }),
+        ...(options.machineWinterisationGateEnabled === undefined
+          ? {}
+          : {
+              machineWinterisationGateEnabled:
+                options.machineWinterisationGateEnabled,
+            }),
+      });
       return next;
     },
   };
@@ -2755,4 +2774,54 @@ export function machineryConditionRepairProjection(
     groundedCount: machines.filter((row) => row.grounded).length,
     machines,
   };
+}
+
+function publishCalibrationReadinessAdvisories(
+  state: FarmState,
+  clock: SimClock,
+  flags: {
+    readonly partsLeadTimeSettlementEnabled?: boolean;
+    readonly machineWinterisationGateEnabled?: boolean;
+  } = {},
+): FarmState {
+  const parts = partsLeadTimeExposure({
+    inStock: hasSpareParts(state),
+    peakSeason: isPeakRepairSeason(clock.day),
+    ...(flags.partsLeadTimeSettlementEnabled === undefined
+      ? {}
+      : { partsLeadTimeSettlementEnabled: flags.partsLeadTimeSettlementEnabled }),
+  });
+  const winterisation = machineWinterisationDue(state, clock, {
+    ...(flags.machineWinterisationGateEnabled === undefined
+      ? {}
+      : {
+          machineWinterisationGateEnabled:
+            flags.machineWinterisationGateEnabled,
+        }),
+  });
+  const partsExposure = parts.settlementEnabled && parts.exposureDays > 0;
+  const winterisationExposure =
+    winterisation.gateEnabled && winterisation.due;
+  if (!partsExposure && !winterisationExposure) return state;
+  const messages: string[] = [];
+  if (partsExposure) {
+    messages.push(
+      `Parts lead-time readiness: ${parts.leadDays} day(s) from ` +
+        `${parts.authority}; no settlement debit posted. ${parts.note}`,
+    );
+  }
+  if (winterisationExposure) {
+    messages.push(
+      `Winterisation readiness due for ${winterisation.machineIds.join(', ')} ` +
+        `from ${winterisation.authority}; advisory only, no gate applied.`,
+    );
+  }
+  return addNoticeOnce(state, {
+    id: `NOTICE-CALIBRATION-READINESS-${clock.yearIndex}-${clock.day}`,
+    day: clock.day,
+    yearIndex: clock.yearIndex,
+    phase: clock.phase,
+    code: 'CALIBRATION_READINESS_ADVISORY',
+    message: messages.join(' '),
+  });
 }

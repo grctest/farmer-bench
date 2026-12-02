@@ -4,7 +4,7 @@
  * The operator holds the season seed. Public artifacts may carry a commitment
  * and hashes, but never the seed itself or provider credentials.
  */
-import { canonicalHash } from '../core/canonical.ts';
+import { canonicalHash, sha256HexUtf8 } from '../core/canonical.ts';
 import {
   commitSeasonSeed,
   containsSeasonSeed,
@@ -26,6 +26,36 @@ export {
   writeLeaderboardStrict,
 } from '../runner/results.ts';
 export { assertSameAdapterEntry } from './bundles.ts';
+
+export const SEED_RECOMPUTATION_SCHEME_V1 = 'sha256-salt-nul-seed-v1';
+export const SEASON_PUBLICATION_DIGEST_SCHEME = 'farmbench-canonical-json-v1';
+export const SEASON_SEED_COMMITMENT_KIND = 'season-seed-commitment';
+
+export const commitmentCrosswalk: Readonly<Record<string, string>> = {
+  [SEASON_PUBLICATION_DIGEST_SCHEME]: SEED_RECOMPUTATION_SCHEME_V1,
+};
+
+export interface SeasonSeedCommitmentRecord {
+  readonly digest: string;
+  readonly scheme: string;
+  readonly kind: string;
+  readonly saltPresent: boolean;
+  readonly saltDigest: string;
+}
+
+export function seasonSeedCommitmentRecord(
+  seed: string,
+  salt = '',
+): SeasonSeedCommitmentRecord {
+  const resolvedSalt = typeof salt === 'string' ? salt : '';
+  return {
+    digest: commitSeasonSeed(seed, resolvedSalt),
+    scheme: SEED_RECOMPUTATION_SCHEME_V1,
+    kind: SEASON_SEED_COMMITMENT_KIND,
+    saltPresent: resolvedSalt.length > 0,
+    saltDigest: sha256HexUtf8(resolvedSalt),
+  };
+}
 
 /** Structured seed disclosure input exchanged between disclosure callers. */
 export interface SeedDisclosureInput {

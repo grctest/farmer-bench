@@ -56,6 +56,7 @@ import {
 } from '../nutrient-demand.ts';
 import { pestQuality } from '../pests.ts';
 import {
+  microclimateGridCouplingEnabledFor,
   reservedRasterKernelsEnabled,
   shardParityCheckEnabledFor,
   strictLODEnforcementEnabledFor,
@@ -67,7 +68,11 @@ import {
 import type { NoticeState } from '../state/record-state.ts';
 import type { FarmState } from '../state/types.ts';
 import { effectiveDrainageCoefficientMmPerDay } from '../tile-drainage.ts';
-import { fieldWeatherProfileForField, weatherForField } from '../weather.ts';
+import {
+  type FieldLocation,
+  fieldWeatherProfileForField,
+  weatherForField,
+} from '../weather.ts';
 import { frostStressFactor, heatStressFactor } from '../yield.ts';
 import {
   cellsOfChunk,
@@ -125,6 +130,7 @@ import {
   type ReservedCellInput,
 } from './reserved-kernels.ts';
 import {
+  type CellDeltaOptions,
   cellDelta,
   cellWeatherInputs,
   hailSwathForDay,
@@ -586,6 +592,9 @@ function updateDirtyChunks(input: {
   } | null;
   /** Opt-in reserved raster kernels; the five live layers never depend on it. */
   readonly enableReservedKernels: boolean;
+  readonly microclimateLocationM?: FieldLocation;
+  readonly microclimateHailRiskMultiplier?: number;
+  readonly microclimateFrostPocketOffsetC?: number;
   readonly coverageDirtyChunks?: readonly number[];
 }): void {
   const { entry } = input;
@@ -600,12 +609,25 @@ function updateDirtyChunks(input: {
         );
   if (dirtyChunks.length === 0) return;
   const reservedInputs: ReservedCellInput[] = [];
+  const cellDeltaOptions: CellDeltaOptions = {
+    windDirectionDeg: input.windDirectionDeg,
+    ...(input.microclimateLocationM === undefined
+      ? {}
+      : { locationM: input.microclimateLocationM }),
+    ...(input.microclimateHailRiskMultiplier === undefined
+      ? {}
+      : { hailRiskMultiplier: input.microclimateHailRiskMultiplier }),
+    ...(input.microclimateFrostPocketOffsetC === undefined
+      ? {}
+      : { frostPocketOffsetC: input.microclimateFrostPocketOffsetC }),
+  };
   const swath = hailSwathForDay(
     input.seed,
     input.fieldId,
     input.clock.day,
     input.hailActive ? 1 : 0,
     input.windDirectionDeg,
+    input.microclimateLocationM,
   );
   const field = input.field;
   const drainage = field.drainage;
@@ -666,7 +688,7 @@ function updateDirtyChunks(input: {
         input.clock.phase,
         swath,
         input.windMs,
-        { windDirectionDeg: input.windDirectionDeg },
+        cellDeltaOptions,
       );
       const cellInputs = cellWeatherInputs(
         input.dayPrecipMm / 4,
@@ -1042,6 +1064,9 @@ export function applyGridTickToState(
   const shardParityCheckEnabled =
     shardParityCheckEnabledFor(state.runConfig) ||
     options.shardParityCheckEnabled === true;
+  const microclimateGridCouplingEnabled = microclimateGridCouplingEnabledFor(
+    state.runConfig,
+  );
   const maxGridMB = options.maxGridMB ?? DEFAULT_MAX_GRID_MB;
   const notices: NoticeState[] = [];
   const stats: GridFieldStats[] = [];
@@ -1089,13 +1114,14 @@ export function applyGridTickToState(
         notices.push(notice);
       }
     }
+    const profile = fieldWeatherProfileForField(field);
     const local = weatherForField({
       seed,
       ...(state.climate === undefined ? {} : { climate: state.climate }),
       yearIndex: clock.yearIndex,
       day: clock.day,
       fieldId: field.id,
-      profile: fieldWeatherProfileForField(field),
+      profile,
     });
     const dirtyBefore = entry.dirty.dirtyCount;
     if (clock.phase === 'night') {
@@ -1203,6 +1229,13 @@ export function applyGridTickToState(
         upperTempC: activeCrop?.upperTempC ?? 32,
         totals,
         enableReservedKernels,
+        ...(microclimateGridCouplingEnabled
+          ? {
+              microclimateLocationM: profile.locationM,
+              microclimateHailRiskMultiplier: profile.hailRiskMultiplier,
+              microclimateFrostPocketOffsetC: profile.frostPocketOffsetC,
+            }
+          : {}),
         ...(coverageDirtyChunks === undefined ? {} : { coverageDirtyChunks }),
       });
       // No checksum refresh here: the archive checksum refreshes at the

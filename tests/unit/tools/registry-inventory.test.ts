@@ -95,6 +95,7 @@ const EXPECTED_TOOL_NAMES = [
   'delegate_work_order',
   'deliver_to_coop',
   'dip_footbath',
+  'dispose_contaminated_eggs',
   'donate',
   'draw_machine_from_layup',
   'end_day',

@@ -201,3 +201,79 @@ Promoting default-off simulation seams to default-on still requires coordinated 
 ### 9.3 Final verification
 
 `tsc --noEmit` passes; targeted Biome on changed files passes with only pre-existing warnings; `lat check` passes after the graph updates; the API manifest fingerprint still matches; no test suite was run and no default scored hash changed.
+
+---
+
+## 10. Final quality programme — last sub-A items closed
+
+A sixth research pass quality-checked the previous round and regraded every remaining sub-A item. Four implementation batches (max four agents each) closed them, with `lat.md/` updated in the same wave.
+
+### 10.1 What landed
+
+- **Wiring repairs:** CLI `run` flags now reach `resolveRunConfig`; replay `--resume`/`--until-day` and `parseReplayOptions` make `--strict` reachable; dead validity/spatial/timeline helpers have callers or were removed; `MAX_COVERAGE_COLS` tautology corrected; duplicate advisory fields collapsed to one canonical name; inventory and graph claims corrected.
+- **Physical realism:** provisional derived hazard bands with honest aspirational metadata; polygon rasterization behind opt-ins with `doneAcres` authority preserved; shared microclimate identity with opt-in grid coupling; machinery lead-time and winterisation readiness disclosures.
+- **Comparability and provenance:** strict/ opt-in calibration and performance gates; retrieval-backed evidence tier, provenance gap report, self-describing architecture table parity and peer allowlist; 1:1 driver↔band coverage and paired-seed checks; side-band seed commitment scheme metadata, escaped-form leak scanning, crosswalk and safe pilot archive verification; internal cache-key hardening; optional archive-content seal at season close.
+
+### 10.2 Explicitly not done
+
+No published digest changed: no CANONICAL_VERSION bump, no golden/reference regeneration, no new default hashed key, no manifest seal change, no commitment-preimage change. No scripts, tests (beyond one mechanical inventory line), security, profitable-baseline, or CI work.
+
+### 10.3 Remaining next steps
+
+1. External data sourcing: 81 source rows lack URL/retrieval/edition and 94 remain low confidence — code cannot legitimately supply this.
+2. Scripts authorization: replace tautological calibration observations and enforce the canonical layer table in `scripts/check-architecture.ts`. No CI work.
+3. Data review: refine provisional-interim driver bands from measured multi-seed results.
+4. Coordinated authorization: promote default-off simulation seams to default-on (golden + reference + canonical version), or reframe commitment digests (republish all commitments/V1 evidence).
+
+### 10.4 Final verification
+
+`tsc --noEmit` pass; targeted Biome pass on changed files; `lat check` pass after documentation updates; API manifest fingerprint verified; no test suite run; no default scored hash changed.
+
+---
+
+## 11. Operator evidence and scripts implementation (final increment)
+
+### 11.1 Completed
+
+1. **URL removal.** All 15 non-null `url` fields in `catalog/source-register.ts` set to `null`. No `http`/`www` string remains in the source register, the new evidence file or the calibration script. No web lookup was performed.
+2. **Operator evidence file.** `scripts/data/calibration-evidence.json` stores all 17 supplied datasets locally with values, units and editions but no URLs.
+3. **Calibration wiring.** `scripts/calibration-report.ts` sources 13 observations from the operator file and exposes `operatorEvidenceProvenance()`. Corn/soybean GDD and denitrification moved from waived to in-band; one revenue-guardrail deviation was removed. No band or engine constant changed.
+4. **Architecture gate.** `scripts/check-architecture.ts` imports the canonical table, asserts parity, scans all layers, enforces the lenient rule with an explicit grandfather list, and passes over 597 files. Mirrored test and graph docs updated.
+5. **Graph sync.** `lat.md/validity.md`, `validity-evidence.md`, `scripts-and-tooling.md`, `architecture.md` and `runner-scripts.md` describe the new evidence flow and gate semantics.
+
+### 11.2 Deliberately not done
+
+- No bounded or full driver sweep; the operator cancelled seed-run scripts and all bands stay `provisional-interim`.
+- No seam promotion, canonical version bump, golden/reference regeneration or commitment republishing — held back as the final heavy steps.
+- No fabricated values for `market-analyst-accuracy`/`market-analyst-bias`; the acceptance gate honestly remains blocked by those two observations.
+- No URLs reintroduced anywhere in calibration data or code.
+
+### 11.3 Next steps, if authorized later
+
+1. Supply operator values for the two market-analyst bands to unblock the acceptance gate.
+2. Map the five unit-mismatched operator datasets (forecast coverage, soil N mineralization, manure snow cover, machinery custom rates, hail-swath geometry) into matching observations.
+3. Run a bounded driver sweep only if the operator changes their mind.
+4. Promote seams and regenerate artifacts only with a coordinated comparability decision.
+
+Verification after this increment: `tsc --noEmit` pass, `bun run arch` pass, `lat check` pass, manifest fingerprint verified, no scored hash changed.
+
+---
+
+## 12. Golden fixture reduction (operator-approved)
+
+### Completed
+
+1. Deleted `tests/golden/noop-run.json` and the four 365-hash shards.
+2. Added `tests/golden/canary-hashes.ts` with seed, catalog hash, initial state hash, final clock and 24 consecutive-tick hashes.
+3. Rewrote `tests/golden/noop-run.test.ts` to advance 24 ticks and compare every hash; retained its `@lat` spec backlink.
+4. Rewrote `scripts/generate_noop_golden.ts` to emit the canary module.
+5. Updated `lat.md/tests/golden.md`, `lat.md/testing.md` and `lat.md/scripts-and-tooling.md` to describe the short canary honestly, including the loss of full-year coverage.
+6. Kept `package.json` scripts, release steps, `check-golden-updates.ts` and all reference-year machinery unchanged.
+
+### Verification
+
+`bun test tests/golden` 5/5 pass; `bun test tests/unit/scripts/check-golden-updates.test.ts` 4/4 pass; `tsc --noEmit` pass; `lat check` pass. `reference:check` exceeded the available timeout and was not completed. No engine, scoring, catalog or scored-hash change was made; only the regression fixture format changed.
+
+### Note
+
+The original plan called for 24 year-spanning samples over a full 1,460-tick advance. Measurement showed the realism grid costs about two seconds per phase, so a full-year regeneration would take hours. The implemented canary is intentionally short, and the documentation states that long-horizon coverage now comes from the nightly double-run, property suites and the reference-year artifact instead.

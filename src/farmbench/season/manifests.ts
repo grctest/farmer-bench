@@ -20,6 +20,7 @@ export interface SeasonManifestBundle {
    * would hide gaps, so readers must treat absence as unsealed).
    */
   readonly archiveSeal?: string;
+  readonly archiveContentSeal?: string;
   /** Computed on read; legacy manifests stay readable but visibly unsealed. */
   readonly sealStatus?: 'sealed' | 'legacyUnsealed';
 }
@@ -158,6 +159,13 @@ export function createSeasonManifestBundle(
   };
 }
 
+export function manifestWithArchiveContentSeal(
+  bundle: SeasonManifestBundle,
+  seal: string,
+): SeasonManifestBundle {
+  return { ...bundle, archiveContentSeal: seal };
+}
+
 /** Returns the deterministic manifest path under the data directory. */
 export function seasonManifestPath(dataDir: string, seasonId: string): string {
   if (!isAbsolute(dataDir)) {
@@ -180,6 +188,7 @@ export async function writeSeasonManifest(
   seasonId: string,
   manifests: readonly AttemptManifest[],
   generatedAt?: string,
+  archiveContentSeal?: string,
 ): Promise<string> {
   const rawBundle = createSeasonManifestBundle(
     seasonId,
@@ -206,11 +215,14 @@ export async function writeSeasonManifest(
         typeof attempt.contentHash === 'string' &&
         attempt.contentHash.length > 0,
     );
-  const bundle: SeasonManifestBundle = {
+  let bundle: SeasonManifestBundle = {
     ...rest,
     attempts,
     ...(sealed ? { archiveSeal: sealManifestContentHashes(attempts) } : {}),
   };
+  if (archiveContentSeal !== undefined) {
+    bundle = manifestWithArchiveContentSeal(bundle, archiveContentSeal);
+  }
   const path = seasonManifestPath(dataDir, seasonId);
   await mkdir(resolve(path, '..'), { recursive: true });
   const created = await writeFileAtomicExclusive(

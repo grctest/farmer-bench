@@ -1,105 +1,100 @@
-/**
- * Architecture boundary check: rejects imports that point up the layer graph.
- *
- * Layer order, lowest to highest:
- *   core < catalog < engine < {tools, runner} < {providers, season} < cli/public
- *
- * `persistence` and `validity` are cross-cutting leaf-only consumers: they may
- * consume from any layer but nothing should depend on their concrete shape.
- * The table below and `forbiddenSegmentsFor` are shared with the unit test so
- * the gate and the test cannot drift into two different definitions of an
- * "upward" import.
- *
- * TODO(F-01/F-02/F-03/F-04/F-05): only the `engine` hop is enforced today.
- * Several known upward edges (settings -> runner, tools -> runner/season,
- * providers/season -> cli, persistence -> runner/engine) still exist in the
- * tree and are owned by separate source refactors. Enforce the full table once
- * those edges are removed; the helper already returns the per-layer rule.
- */
-export const LAYER_ORDER = [
-  'core',
-  'catalog',
-  'engine',
-  'tools',
-  'runner',
-  'providers',
-  'season',
-  'cli',
-  'public',
-] as const;
+import {
+  architectureTableSnapshot,
+  forbiddenSegmentsFor as canonicalForbiddenSegmentsFor,
+  isForbiddenImport as canonicalIsForbiddenImport,
+  LAYER_ORDER as canonicalLayerOrder,
+  LAYER_RANKS as canonicalLayerRanks,
+  type Layer,
+} from '../src/farmbench/core/layer-table.ts';
+import { assertArchitectureTableParity } from '../src/farmbench/validity/architecture-evidence.ts';
 
-export type Layer = (typeof LAYER_ORDER)[number];
+export type { Layer } from '../src/farmbench/core/layer-table.ts';
 
-export const LAYER_RANKS: Readonly<Record<Layer, number>> = {
-  core: 0,
-  catalog: 1,
-  engine: 2,
-  tools: 3,
-  runner: 3,
-  providers: 4,
-  season: 4,
-  cli: 5,
-  public: 5,
-};
+export const LAYER_ORDER = canonicalLayerOrder;
+export const LAYER_RANKS = canonicalLayerRanks;
+export const forbiddenSegmentsFor = canonicalForbiddenSegmentsFor;
+export const isForbiddenImport = canonicalIsForbiddenImport;
 
 export const CROSS_CUTTING_LEAVES = ['persistence', 'validity'] as const;
 
+export interface GrandfatheredImport {
+  readonly file: string;
+  readonly specifier: string;
+}
+
+export const GRANDFATHERED_IMPORTS: readonly GrandfatheredImport[] = [
+  {
+    file: 'src/farmbench/engine/state/invariants-standing-reload.ts',
+    specifier: '../../persistence/persisted-json.ts',
+  },
+  {
+    file: 'src/farmbench/tools/registry/foundation.ts',
+    specifier: '../../season/manifests.ts',
+  },
+  {
+    file: 'src/farmbench/runner/failure-classification.ts',
+    specifier: '../providers/types.ts',
+  },
+  {
+    file: 'src/farmbench/runner/narrative.ts',
+    specifier: '../providers/session.ts',
+  },
+  {
+    file: 'src/farmbench/runner/play.ts',
+    specifier: '../providers/prompt.ts',
+  },
+  {
+    file: 'src/farmbench/runner/rankability.ts',
+    specifier: '../season/orchestration.ts',
+  },
+  {
+    file: 'src/farmbench/runner/results.ts',
+    specifier: '../providers/types.ts',
+  },
+  {
+    file: 'src/farmbench/runner/results.ts',
+    specifier: '../season/manifests.ts',
+  },
+  {
+    file: 'src/farmbench/runner/results.ts',
+    specifier: '../season/orchestration.ts',
+  },
+  {
+    file: 'src/farmbench/providers/cli.ts',
+    specifier: '../cli/args.ts',
+  },
+  {
+    file: 'src/farmbench/season/cli.ts',
+    specifier: '../cli/args.ts',
+  },
+];
+
 const IMPORT_PATTERN = /(?:from\s*|import\s*\()\s*['"]([^'"]+)['"]/g;
 
-/** Engine sources additionally forbid `observe`, `persistence`, `validity`, `season`, `cli`. */
-const ENGINE_FORBIDDEN_SEGMENTS = [
-  'tools',
-  'providers',
-  'runner',
-  'observe',
-  'persistence',
-  'season',
-  'validity',
-  'cli',
-] as const;
+function isGrandfathered(filePath: string, specifier: string): boolean {
+  return GRANDFATHERED_IMPORTS.some(
+    (edge) => edge.file === filePath && edge.specifier === specifier,
+  );
+}
 
-/** Resolve the layer a repository path belongs to, if it names a known layer. */
-function layerFor(filePath: string): Layer | undefined {
+export function layerFor(filePath: string): Layer | undefined {
   const normalized = filePath.replaceAll('\\', '/');
-  for (const layer of LAYER_ORDER) {
-    if (
+  return LAYER_ORDER.find(
+    (layer) =>
       normalized === `src/farmbench/${layer}` ||
-      normalized.startsWith(`src/farmbench/${layer}/`) ||
-      normalized === `${layer}` ||
-      normalized.startsWith(`${layer}/`)
-    ) {
-      return layer;
-    }
-  }
-  return undefined;
+      normalized.startsWith(`src/farmbench/${layer}/`),
+  );
 }
 
-/**
- * Return the path segments that are forbidden as import targets from `filePath`.
- *
- * For engine sources this is the enforced rule (the five legacy segments plus
- * `season`, `validity`, `cli`). For other layers it is the table-derived rule,
- * exposed for callers and tests but not yet enforced by the gate (see TODO).
- */
-export function forbiddenSegmentsFor(filePath: string): readonly string[] {
-  const layer = layerFor(filePath);
-  if (layer === undefined) return [];
-  if (layer === 'engine') return ENGINE_FORBIDDEN_SEGMENTS;
-  const rank = LAYER_RANKS[layer];
-  return LAYER_ORDER.filter((segment) => LAYER_RANKS[segment] > rank).sort();
-}
-
-/** True when `specifier` is a forbidden upward import from `filePath`. */
-export function isForbiddenImport(
+export function forbiddenImportInFile(
   filePath: string,
   specifier: string,
 ): boolean {
-  if (specifier.startsWith('node:') || specifier.startsWith('bun:'))
-    return false;
-  const forbidden = forbiddenSegmentsFor(filePath);
-  if (forbidden.length === 0) return false;
-  const pattern = new RegExp(`(?:^|/)(?:${forbidden.join('|')})(?:/|$)`);
-  return pattern.test(specifier);
+  const layer = layerFor(filePath);
+  if (layer === undefined) return false;
+  return (
+    isForbiddenImport(layer, specifier) && !isGrandfathered(filePath, specifier)
+  );
 }
 
 /** All import statements in `source`, yielding their raw specifiers. */
@@ -112,8 +107,7 @@ export function importSpecifiers(source: string): string[] {
 }
 
 async function runGate(): Promise<void> {
-  const engineFiles = new Bun.Glob('src/farmbench/engine/**/*.ts');
-  let checkedFiles = 0;
+  assertArchitectureTableParity(architectureTableSnapshot());
 
   const BACKUP_ARTIFACT_GLOB = /(?:\.new|\.bak|\.orig|\.save|\.tmp|-tmp|~)$/;
   const KNOWN_STALE_COPIES = new Set(['src/farmbench/engine/agronomy.ts.new']);
@@ -128,22 +122,36 @@ async function runGate(): Promise<void> {
     }
   }
 
-  for await (const path of engineFiles.scan({ cwd: '.' })) {
-    checkedFiles += 1;
+  const globs = [
+    ...LAYER_ORDER.map(
+      (layer) => new Bun.Glob(`src/farmbench/${layer}/**/*.ts`),
+    ),
+    new Bun.Glob('src/farmbench/*.ts'),
+  ];
+  const paths = new Set<string>();
+  for (const glob of globs) {
+    for await (const path of glob.scan({ cwd: '.' })) paths.add(path);
+  }
+
+  const violations: string[] = [];
+  for (const path of paths) {
     const source = await Bun.file(path).text();
     for (const specifier of importSpecifiers(source)) {
-      if (isForbiddenImport(path, specifier)) {
-        throw new Error(`Forbidden engine dependency in ${path}: ${specifier}`);
+      if (forbiddenImportInFile(path, specifier)) {
+        violations.push(`${path}: ${specifier}`);
       }
     }
   }
 
-  if (checkedFiles === 0) {
-    throw new Error('Architecture check found no engine files');
+  if (paths.size === 0) {
+    throw new Error('Architecture check found no layer source files');
+  }
+  if (violations.length > 0) {
+    throw new Error(`Forbidden upward dependency in ${violations.join('; ')}`);
   }
 
   console.log(
-    `Architecture boundaries passed (${checkedFiles} engine file(s)).`,
+    `Architecture boundaries passed (${paths.size} layer source file(s)).`,
   );
 }
 

@@ -400,8 +400,7 @@ function openingZoneSoilsForField(input: {
       0,
     );
     const offsetPoints = 100 + Math.round(draw * 100);
-    const basisPoints =
-      1000 + (index % 2 === 0 ? offsetPoints : -offsetPoints);
+    const basisPoints = 1000 + (index % 2 === 0 ? offsetPoints : -offsetPoints);
     const scaled = (value: number): number =>
       Math.round((Math.round(value * 1000) * basisPoints) / 10_000) / 1000;
     zoneSoils[zone.id] = {
@@ -494,6 +493,7 @@ export interface StartingStateOptions {
     readonly distanceToWellM?: number;
     readonly distanceToHouseM?: number;
   };
+  readonly coherentMicroclimateIdentityEnabled?: boolean;
 }
 
 /**
@@ -716,7 +716,11 @@ export function buildStartingState(
       soil.texture,
       uniform('farmbench', 'scenario', 0, 'stone-load:F-001', 0),
     ),
-    microclimate: microclimateForIdentity('F-001', lease.id),
+    microclimate: microclimateForIdentity(
+      'F-001',
+      lease.id,
+      options.coherentMicroclimateIdentityEnabled === true,
+    ),
     ...openingSetbacks,
   };
   // Every opening carries a realistic two-strip zone layout + gridRef +

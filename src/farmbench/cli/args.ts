@@ -149,6 +149,13 @@ export const REPLAY_STRICT_SPEC: SwitchCliFlagSpec = switchFlag(
 
 export const REPLAY_SPECS: readonly SwitchCliFlagSpec[] = [REPLAY_STRICT_SPEC];
 
+export const RUN_STRICT_SPECS: readonly SwitchCliFlagSpec[] = [
+  switchFlag('--spray-standing-pricing', 'sprayStandingPricingEnabled'),
+  switchFlag('--strict-lod', 'strictLODEnforcementEnabled'),
+  switchFlag('--shard-parity', 'shardParityCheckEnabled'),
+  switchFlag('--variable-regime', 'variableRegimeEnabled'),
+];
+
 export interface ReplayOptions {
   readonly strict: boolean;
 }

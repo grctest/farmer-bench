@@ -16,7 +16,6 @@ export interface PropertyTaxActivity {
   readonly paymentDueCents: number;
   readonly paymentShortfallCents: number;
   readonly liabilityCents?: number;
-  readonly propertyTaxLiabilityCents?: number;
 }
 
 // @lat: [[finance#Finance and capital#Obligations, tax, and bankruptcy]]
@@ -92,7 +91,6 @@ export function applyPropertyTax(
       paymentDueCents: 0,
       paymentShortfallCents: 0,
       liabilityCents,
-      propertyTaxLiabilityCents: liabilityCents,
     };
   }
 
@@ -115,7 +113,6 @@ export function applyPropertyTax(
       paymentDueCents,
       paymentShortfallCents: 0,
       liabilityCents,
-      propertyTaxLiabilityCents: liabilityCents,
     };
   }
 
@@ -162,6 +159,5 @@ export function applyPropertyTax(
     paymentDueCents,
     paymentShortfallCents,
     liabilityCents,
-    propertyTaxLiabilityCents: liabilityCents,
   };
 }
