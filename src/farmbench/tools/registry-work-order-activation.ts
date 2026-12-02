@@ -55,7 +55,10 @@ import {
   operatorQualifiedForOperation,
   SPECIALTY_FOR_OPERATION,
 } from '../engine/scheduler/index.ts';
-import { machineCapabilityVerdict } from '../engine/scheduler/machine-capability.ts';
+import {
+  type MachineCapabilityVerdict,
+  machineCapabilityVerdict,
+} from '../engine/scheduler/machine-capability.ts';
 import {
   activateWorkOrder,
   boundAttachmentIds,
@@ -947,6 +950,7 @@ export function activateOperationWorkOrder(
     }
   }
   // Shared capability/header gate: the same verdict drives scheduler dispatch.
+  let capabilityVerdict: MachineCapabilityVerdict | undefined;
   if (catalog?.equipment !== undefined) {
     const verdict = machineCapabilityVerdict(
       state,
@@ -960,6 +964,7 @@ export function activateOperationWorkOrder(
         ? {}
         : { attachmentId: binding.attachmentEquipmentId },
     );
+    capabilityVerdict = verdict;
     if (!verdict.ok) {
       return { state, code: verdict.code, data: verdict.data };
     }
@@ -1098,6 +1103,7 @@ export function activateOperationWorkOrder(
               ? order
               : reserveWorkOrder(order, machineId, operatorId),
             gatedState.clock.ticks,
+            { capabilityVerdict },
           );
     // Persist the REI supervisor acknowledgement on the worker/day record.
     if (reiOverrideBy !== undefined) {

@@ -5,15 +5,20 @@ import { fileURLToPath } from 'node:url';
 import { COUNTERFACTUAL_LENSES } from '../src/farmbench/runner/lifecycle-drivers-environmental.ts';
 import {
   assertLensCounterfactualDelta,
+  type LensCounterfactualResult,
   runAllLensCounterfactuals,
+  runLensCounterfactual,
+  selectLensCounterfactualSeed,
 } from '../src/farmbench/runner/scenario-library.ts';
 import {
   runSalesMechanicScenario,
+  runScriptedFarmYears,
   SALES_MECHANIC_CORE_SCENARIOS,
   SALES_MECHANIC_SCENARIOS,
 } from '../src/farmbench/runner/scripted.ts';
 import {
   computeReferenceAttempts,
+  REFERENCE_SEEDS,
   readReferenceArtifact,
 } from './reference-year-common.ts';
 
@@ -25,8 +30,93 @@ const SCENARIO_BAND_BASIS = 'provisional-interim';
 const SCENARIO_MIN_TERMINAL_NAV_RATIO = 0.5;
 const SCENARIO_MAX_TERMINAL_NAV_RATIO = 3;
 
+function positiveIntOption(name: string): number | undefined {
+  const index = process.argv.indexOf(name);
+  if (index < 0) return undefined;
+  const raw = process.argv[index + 1];
+  const value = Number(raw);
+  if (
+    raw === undefined ||
+    !/^\d+$/.test(raw) ||
+    !Number.isSafeInteger(value) ||
+    value < 1
+  ) {
+    throw new Error(`${name} requires a positive integer`);
+  }
+  return value;
+}
+
+type ReferenceAttempts = Awaited<ReturnType<typeof computeReferenceAttempts>>;
+type ReferenceAttempt = ReferenceAttempts['attempts'][number];
+
+async function boundedReferenceAttempts(
+  limit: number,
+  years: number,
+): Promise<ReferenceAttempts> {
+  const attempts: ReferenceAttempt[] = [];
+  for (const seed of REFERENCE_SEEDS.slice(0, limit)) {
+    const result = await runScriptedFarmYears(
+      seed,
+      years,
+      'dispatcher',
+      undefined,
+      { allFields: true },
+    );
+    attempts.push({
+      seed,
+      outcome: result.score.outcome,
+      openingNavCents: result.score.opening.total,
+      terminalNavCents: result.score.terminal.total,
+      profitCents: result.score.profitCents,
+      profitable: result.score.profitable,
+      harvestedCropLots: result.harvestedCropLots,
+      finalHash: result.finalHash,
+    });
+  }
+  return { years, attempts };
+}
+
+async function boundedLensCounterfactuals(
+  limit: number,
+): Promise<LensCounterfactualResult[]> {
+  const seed = await selectLensCounterfactualSeed();
+  const results: LensCounterfactualResult[] = [];
+  for (const spec of COUNTERFACTUAL_LENSES.slice(0, limit)) {
+    results.push(await runLensCounterfactual(spec.id, seed));
+  }
+  return results;
+}
+
+if (process.argv.includes('--help')) {
+  console.log(
+    [
+      'Usage: bun scripts/check-reference-year.ts [options]',
+      '  --seeds N    verify only the first N reference seeds',
+      '  --lenses N   verify only the first N lens counterfactuals',
+      '  --explain    print a JSON diff of committed vs recomputed fields',
+      '  --help       print this message',
+      'With no flags the full reference-year check runs and must pass.',
+      'Partial checks never write the artifact and are not full verification.',
+    ].join('\n'),
+  );
+  process.exit(0);
+}
+
+const seedLimit = positiveIntOption('--seeds');
+const lensLimit = positiveIntOption('--lenses');
+const partial = seedLimit !== undefined || lensLimit !== undefined;
+if (partial) {
+  const parts: string[] = [];
+  if (seedLimit !== undefined) parts.push(`seeds=1..${seedLimit}`);
+  if (lensLimit !== undefined) parts.push(`lenses=1..${lensLimit}`);
+  console.log(`partial — not full verification (${parts.join(', ')})`);
+}
+
 const artifact = readReferenceArtifact();
-const expected = await computeReferenceAttempts();
+const expected =
+  seedLimit === undefined
+    ? await computeReferenceAttempts()
+    : await boundedReferenceAttempts(seedLimit, Number(artifact['years']));
 
 const EXPLAIN = process.argv.includes('--explain');
 const differences: {
@@ -59,13 +149,14 @@ if (artifact['years'] !== expected.years) {
   );
 }
 const committed = artifact['attempts'];
-if (
-  !Array.isArray(committed) ||
-  committed.length !== expected.attempts.length
-) {
+if (!Array.isArray(committed) || committed.length !== REFERENCE_SEEDS.length) {
   problems.push('artifact attempt set is missing or malformed');
 } else {
-  for (const attempt of expected.attempts) {
+  const verifiedAttempts =
+    seedLimit === undefined
+      ? expected.attempts
+      : expected.attempts.slice(0, seedLimit);
+  for (const attempt of verifiedAttempts) {
     if (
       attempt.profitable &&
       attempt.profitCents < PUBLISHED_PROFITABILITY_FLOOR_CENTS
@@ -154,10 +245,14 @@ const proseSources: readonly (readonly [string, string, string])[] = [
     `${publishedProfits} cents profit`,
   ],
 ];
-for (const [label, filePath, expectedText] of proseSources) {
-  const text = readFileSync(join(root, filePath), 'utf8');
-  if (!text.includes(expectedText)) {
-    problems.push(`${label} profit figures drift from the committed artifact`);
+if (!partial) {
+  for (const [label, filePath, expectedText] of proseSources) {
+    const text = readFileSync(join(root, filePath), 'utf8');
+    if (!text.includes(expectedText)) {
+      problems.push(
+        `${label} profit figures drift from the committed artifact`,
+      );
+    }
   }
 }
 
@@ -241,7 +336,10 @@ if (
 ) {
   problems.push('artifact lensCounterfactuals is missing or incomplete');
 } else {
-  const freshLenses = await runAllLensCounterfactuals();
+  const freshLenses =
+    lensLimit === undefined
+      ? await runAllLensCounterfactuals()
+      : await boundedLensCounterfactuals(lensLimit);
   for (const result of freshLenses) {
     const recorded = committedLenses.find(
       (entry) =>
@@ -281,6 +379,20 @@ if (problems.length > 0) {
   );
   process.exit(1);
 }
-console.log(
-  `Reference year verified (${expected.attempts.length} seeds, ${expected.years} fields, ${SALES_MECHANIC_SCENARIOS.length} scenarios).`,
-);
+if (partial) {
+  const checkedSeeds =
+    seedLimit === undefined
+      ? expected.attempts.length
+      : Math.min(seedLimit, expected.attempts.length);
+  const checkedLenses =
+    lensLimit === undefined
+      ? COUNTERFACTUAL_LENSES.length
+      : Math.min(lensLimit, COUNTERFACTUAL_LENSES.length);
+  console.log(
+    `Reference year partial — not full verification (${checkedSeeds} seeds, ${checkedLenses} lenses).`,
+  );
+} else {
+  console.log(
+    `Reference year verified (${expected.attempts.length} seeds, ${expected.years} fields, ${SALES_MECHANIC_SCENARIOS.length} scenarios).`,
+  );
+}

@@ -116,8 +116,31 @@ interface OperatorEvidence {
   readonly schemaVersion: number;
   readonly scope: string;
   readonly notice: string;
+  readonly evidenceKind: string;
+  readonly contentHash: string;
   readonly datasets: Readonly<Record<string, EvidenceRecord>>;
 }
+
+interface OperatorEvidenceBacking {
+  readonly evidenceFile: string;
+  readonly datasetId: string;
+  readonly contentHash: string;
+}
+
+interface OperatorEvidenceSection {
+  readonly evidenceKind: string;
+  readonly evidenceFile: string;
+  readonly contentHash: string;
+  readonly provenance: Readonly<Record<string, string>>;
+  readonly backing: Readonly<Record<string, OperatorEvidenceBacking>>;
+}
+
+type EvidenceClaim = CalibrationClaim & {
+  readonly evidenceKind?: string;
+  readonly datasetId?: string;
+};
+
+const OPERATOR_EVIDENCE_FILE = 'scripts/data/calibration-evidence.json';
 
 /** Parsed once at module load; no network retrieval is performed. */
 const OPERATOR_EVIDENCE = JSON.parse(
@@ -214,6 +237,27 @@ export function operatorEvidenceProvenance(): Readonly<Record<string, string>> {
   return OPERATOR_EVIDENCE_PROVENANCE;
 }
 
+export function operatorEvidenceBackingFor(
+  constantId: string,
+): OperatorEvidenceBacking | undefined {
+  const provenance = operatorEvidenceProvenance();
+  const observationId = Object.keys(provenance).find(
+    (id) => provenance[id] === constantId,
+  );
+  if (observationId === undefined) return undefined;
+  const datasetId = provenance[observationId];
+  if (datasetId === undefined) return undefined;
+  const dataset = evidenceDataset(datasetId);
+  if (dataset === undefined || dataset['sourceId'] !== constantId) {
+    return undefined;
+  }
+  return {
+    evidenceFile: OPERATOR_EVIDENCE_FILE,
+    datasetId,
+    contentHash: OPERATOR_EVIDENCE.contentHash,
+  };
+}
+
 /** Walk. */
 function walk(dir: string): string[] {
   const entries = readdirSync(dir, { withFileTypes: true });
@@ -270,10 +314,8 @@ function parseBand(value: unknown): CalibrationBand | undefined {
 }
 
 /** Collects every catalog provenance block as a calibration claim. */
-export function collectCalibrationClaims(
-  root: string = ROOT,
-): CalibrationClaim[] {
-  const claims: CalibrationClaim[] = [];
+export function collectCalibrationClaims(root: string = ROOT): EvidenceClaim[] {
+  const claims: EvidenceClaim[] = [];
   for (const file of walk(root)) {
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as unknown;
     const visit = (value: unknown, path: string): void => {
@@ -324,6 +366,8 @@ export function collectCalibrationClaims(
           'deviation_pct',
         );
         const reviewer = optionalString(sourceRecord, 'reviewer');
+        const evidenceKind = optionalString(sourceRecord, 'evidenceKind');
+        const datasetId = optionalString(sourceRecord, 'datasetId');
         const band = parseBand(sourceRecord['band']);
         claims.push({
           id: `${relative(root, file)}:${path}`,
@@ -339,6 +383,8 @@ export function collectCalibrationClaims(
             ? {}
             : { measuredDeviationPct }),
           ...(reviewer === undefined ? {} : { reviewer }),
+          ...(evidenceKind === undefined ? {} : { evidenceKind }),
+          ...(datasetId === undefined ? {} : { datasetId }),
         });
       }
       for (const [key, child] of Object.entries(record)) {
@@ -354,19 +400,28 @@ export function collectCalibrationClaims(
 /** Converts each source-register row into a release-gate claim. */
 export function collectSourceRegisterClaims(
   records = SOURCE_REGISTER,
-): CalibrationClaim[] {
-  return records.map((record) => ({
-    id: `source-register:${record.constantId}`,
-    source: record.source,
-    confidence: record.confidence,
-    ...(record.unit === undefined ? {} : { unit: record.unit }),
-    ...(record.edition === undefined ? {} : { edition: record.edition }),
-    ...(record.url === null ? {} : { url: record.url }),
-    ...(record.applicableRange === undefined
-      ? {}
-      : { applicableRange: record.applicableRange }),
-    ...(record.testId === undefined ? {} : { testId: record.testId }),
-  }));
+): EvidenceClaim[] {
+  return records.map((record) => {
+    const backing = operatorEvidenceBackingFor(record.constantId);
+    return {
+      id: `source-register:${record.constantId}`,
+      source: record.source,
+      confidence: record.confidence,
+      ...(record.unit === undefined ? {} : { unit: record.unit }),
+      ...(record.edition === undefined ? {} : { edition: record.edition }),
+      ...(record.url === null ? {} : { url: record.url }),
+      ...(record.applicableRange === undefined
+        ? {}
+        : { applicableRange: record.applicableRange }),
+      ...(record.testId === undefined ? {} : { testId: record.testId }),
+      ...(backing === undefined
+        ? {}
+        : {
+            evidenceKind: OPERATOR_EVIDENCE.evidenceKind,
+            datasetId: backing.datasetId,
+          }),
+    };
+  });
 }
 
 /** Mean. */
@@ -1210,6 +1265,7 @@ export interface CombinedCalibrationRelease {
   readonly acceptanceGate: ReturnType<typeof calibrationAcceptanceGate>;
   readonly deviationReviews: typeof CALIBRATION_DEVIATION_REVIEWS;
   readonly evidence: ReturnType<typeof calibrationEvidence>;
+  readonly operatorEvidence: OperatorEvidenceSection;
 }
 
 /** Builds the full fail-closed calibration release report. */
@@ -1224,6 +1280,20 @@ export function buildCalibrationRelease(
     ),
   );
   assertCalibrationBands(CALIBRATION_BANDS);
+  const operatorEvidenceBacking: Record<string, OperatorEvidenceBacking> = {};
+  for (const record of SOURCE_REGISTER) {
+    const backing = operatorEvidenceBackingFor(record.constantId);
+    if (backing !== undefined) {
+      operatorEvidenceBacking[record.constantId] = backing;
+    }
+  }
+  const operatorEvidence: OperatorEvidenceSection = {
+    evidenceKind: OPERATOR_EVIDENCE.evidenceKind,
+    evidenceFile: OPERATOR_EVIDENCE_FILE,
+    contentHash: OPERATOR_EVIDENCE.contentHash,
+    provenance: operatorEvidenceProvenance(),
+    backing: operatorEvidenceBacking,
+  };
   const claims = [
     ...collectCalibrationClaims(root),
     ...collectSourceRegisterClaims(),
@@ -1316,6 +1386,7 @@ export function buildCalibrationRelease(
     acceptanceGate,
     deviationReviews: CALIBRATION_DEVIATION_REVIEWS,
     evidence,
+    operatorEvidence,
   };
 }
 
@@ -1373,6 +1444,7 @@ export function runCalibrationReport(
           .slice(0, 50),
         deviationReviews: release.deviationReviews,
         evidence: release.evidence,
+        operatorEvidence: release.operatorEvidence,
         blockers: release.blockers.slice(0, 50),
       },
       null,

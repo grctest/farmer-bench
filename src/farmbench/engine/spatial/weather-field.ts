@@ -19,6 +19,7 @@ import {
 import { uniform } from '../../core/rng.ts';
 import { convectiveRainCorrelation } from '../calibrated-weather.ts';
 import {
+  type ConvectiveCell,
   convectiveCellForDay,
   type DailyWeather,
   type FieldLocation,
@@ -95,8 +96,10 @@ export function cellGeometryFor(input: {
   readonly rows: number;
   readonly col: number;
   readonly row: number;
+  readonly centroidM?: FieldLocation;
+  readonly convectiveCell?: ConvectiveCell;
 }): CellGeometry {
-  const centroid = fieldLocationFromId(input.fieldId);
+  const centroid = input.centroidM ?? fieldLocationFromId(input.fieldId);
   const location = input.locationM ?? centroid;
   if (!Number.isFinite(location.xM) || !Number.isFinite(location.yM)) {
     throw new RangeError('field location must be finite');
@@ -105,7 +108,8 @@ export function cellGeometryFor(input: {
     location.xM + ((input.col + 0.5) / input.cols - 0.5) * input.widthM;
   const cellY =
     location.yM + ((input.row + 0.5) / input.rows - 0.5) * input.lengthM;
-  const storm = convectiveCellForDay(input.seed, input.day);
+  const storm =
+    input.convectiveCell ?? convectiveCellForDay(input.seed, input.day);
   const distanceKm = Math.hypot(cellX - storm.xM, cellY - storm.yM) / 1000;
   return {
     cellX,
@@ -193,6 +197,8 @@ export function cellDelta(
   locationM?: FieldLocation | CellDeltaOptions,
   hailRiskMultiplier?: number | CellDeltaOptions,
   windDirectionDeg?: number,
+  centroidM?: FieldLocation,
+  convectiveCell?: ConvectiveCell,
 ): CellWeatherDelta {
   if (phase.length === 0) throw new RangeError('phase must not be empty');
   let location: FieldLocation | undefined;
@@ -231,6 +237,8 @@ export function cellDelta(
     day,
     fieldId: grid.fieldId,
     ...(location === undefined ? {} : { locationM: location }),
+    ...(centroidM === undefined ? {} : { centroidM }),
+    ...(convectiveCell === undefined ? {} : { convectiveCell }),
     widthM: grid.widthM,
     lengthM: grid.heightM,
     cols: grid.cols,

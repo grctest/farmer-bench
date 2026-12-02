@@ -412,6 +412,93 @@ export const PROFIT_OPPORTUNITIES: readonly ProfitOpportunity[] = [
   },
 ];
 
+const AVAILABILITY_CASE_IDS: ReadonlySet<string> = new Set([
+  'crop',
+  'value_added_line',
+  'value_added_batch',
+  'direct_sale',
+  'specialty_sale',
+  'forage',
+  'perennial',
+  'storage',
+  'terminate_intercrop',
+  'graze_cover_crop',
+  'protected_structure',
+  'greenhouse',
+  'postharvest_line',
+  'soil_test',
+  'precision',
+  'beneficials',
+  'programs',
+  'plan',
+  'tax',
+  'herd',
+  'bees',
+  'pollination_contract',
+  'dairy',
+  'livestock_processing',
+  'poultry',
+  'wool',
+  'health',
+  'processing',
+  'agritourism',
+  'energy',
+  'digester',
+  'land_enterprise',
+  'automation',
+  'bootstrap_herd',
+  'bootstrap_crew',
+  'bootstrap_land',
+  'bootstrap_machine',
+  'risk_crop_policy',
+  'risk_noncrop_policy',
+  'risk_loss_claim',
+  'risk_disaster_aid',
+  'coop_capital',
+  'contract_sale',
+  'hedge_futures',
+  'negotiation',
+  'market_rhythm',
+  'custom_work',
+  'custom_capacity',
+  'pond',
+  'sell_spot',
+  'settle_elevator',
+  'advice_sale',
+  'sell_structure',
+  'sell_power_export',
+  'sell_ecosystem_credits',
+  'sell_forage_byproduct',
+  'sell_specialty_ip',
+  'sell_certified_produce',
+  'sell_direct_channel',
+  'sell_cull',
+  'paid_weather_service',
+  'safety_training',
+  'buy_ppe',
+]);
+
+export function assertOpportunityAvailabilityCoverage(
+  ids: readonly string[] = PROFIT_OPPORTUNITIES.map(
+    (opportunity) => opportunity.id,
+  ),
+): void {
+  const missing = ids.filter((id) => !AVAILABILITY_CASE_IDS.has(id));
+  if (missing.length > 0) {
+    throw new TypeError(
+      `opportunity availability missing cases: ${missing.join(', ')}`,
+    );
+  }
+  const stale = [...AVAILABILITY_CASE_IDS].filter((id) => !ids.includes(id));
+  if (stale.length > 0) {
+    throw new TypeError(
+      `opportunity availability stale cases: ${stale.join(', ')}`,
+    );
+  }
+}
+
+assertOpportunityAvailabilityCoverage();
+
 function opportunityAvailable(
   opportunity: ProfitOpportunity,
   state: FarmState,
@@ -615,8 +702,30 @@ function opportunityAvailable(
           0,
         ) <= 0
       );
+    case 'storage':
+      return options.strictAvailability !== true || state.inventory.length > 0;
+    case 'soil_test':
+    case 'precision':
+    case 'beneficials':
+      return (
+        options.strictAvailability !== true ||
+        (state.fields.length > 0 && state.finance.cashCents > 0)
+      );
+    case 'programs':
+      return (
+        options.strictAvailability !== true ||
+        (state.programsState?.applications ?? []).length > 0
+      );
+    case 'plan':
+      return true;
+    case 'tax':
+      return (
+        options.strictAvailability !== true ||
+        (state.clock.day >= 90 &&
+          state.finance.taxLastFiled?.yearIndex !== state.clock.yearIndex)
+      );
     default:
-      return options.strictAvailability !== true;
+      throw new TypeError(`unknown profit opportunity: ${opportunity.id}`);
   }
 }
 

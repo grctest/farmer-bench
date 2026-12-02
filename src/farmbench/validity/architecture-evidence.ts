@@ -1,5 +1,6 @@
 import { canonicalHash } from '../core/canonical.ts';
 import {
+  ARCHITECTURE_TABLE_FINGERPRINT_V1,
   type ArchitectureTableSnapshot,
   architectureTableFingerprint,
   architectureTableSnapshot,
@@ -18,20 +19,24 @@ export interface ArchitectureTableParity {
 
 export function architectureTableParity(
   snapshot: ArchitectureTableSnapshot,
+  expectedFingerprint: string = ARCHITECTURE_TABLE_FINGERPRINT_V1,
 ): ArchitectureTableParity {
-  const expectedFingerprint = architectureTableFingerprint();
   const observedFingerprint = canonicalHash(snapshot);
+  const liveFingerprint = architectureTableFingerprint();
   return {
     expectedFingerprint,
     observedFingerprint,
-    matches: expectedFingerprint === observedFingerprint,
+    matches:
+      expectedFingerprint === liveFingerprint &&
+      expectedFingerprint === observedFingerprint,
   };
 }
 
 export function assertArchitectureTableParity(
   snapshot: ArchitectureTableSnapshot,
+  expectedFingerprint: string = ARCHITECTURE_TABLE_FINGERPRINT_V1,
 ): ArchitectureTableParity {
-  const parity = architectureTableParity(snapshot);
+  const parity = architectureTableParity(snapshot, expectedFingerprint);
   if (!parity.matches) {
     throw new RangeError(
       `architecture table parity mismatch: expected ${parity.expectedFingerprint}, observed ${parity.observedFingerprint}`,

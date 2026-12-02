@@ -324,14 +324,17 @@ export function wetStateForDay(
 const CONVECTIVE_CELL_HALF_EXTENT_M = 10_000;
 
 /** One day's convective-cell centroid/intensity on the shared weather stream. */
-export function convectiveCellForDay(
-  seed: string,
-  day: number,
-): {
+export interface ConvectiveCell {
   readonly xM: number;
   readonly yM: number;
   readonly intensity: number;
-} {
+}
+
+/** One day's convective-cell centroid/intensity on the shared weather stream. */
+export function convectiveCellForDay(
+  seed: string,
+  day: number,
+): ConvectiveCell {
   const xM =
     (uniform(seed, 'weather', day, 'convective-cell', 0) - 0.5) *
     CONVECTIVE_CELL_HALF_EXTENT_M;

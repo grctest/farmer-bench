@@ -69,7 +69,9 @@ import type { NoticeState } from '../state/record-state.ts';
 import type { FarmState } from '../state/types.ts';
 import { effectiveDrainageCoefficientMmPerDay } from '../tile-drainage.ts';
 import {
+  convectiveCellForDay,
   type FieldLocation,
+  fieldLocationFromId,
   fieldWeatherProfileForField,
   weatherForField,
 } from '../weather.ts';
@@ -608,6 +610,8 @@ function updateDirtyChunks(input: {
             chunkId < entry.field.grid.chunks,
         );
   if (dirtyChunks.length === 0) return;
+  const centroidM = fieldLocationFromId(input.fieldId);
+  const convectiveCell = convectiveCellForDay(input.seed, input.clock.day);
   const reservedInputs: ReservedCellInput[] = [];
   const cellDeltaOptions: CellDeltaOptions = {
     windDirectionDeg: input.windDirectionDeg,
@@ -689,6 +693,10 @@ function updateDirtyChunks(input: {
         swath,
         input.windMs,
         cellDeltaOptions,
+        undefined,
+        undefined,
+        centroidM,
+        convectiveCell,
       );
       const cellInputs = cellWeatherInputs(
         input.dayPrecipMm / 4,
@@ -1135,7 +1143,7 @@ export function applyGridTickToState(
           yearIndex: clock.yearIndex,
           day: clock.day,
         };
-        refreshChecksum(entry);
+        if (closed.closed > 0) refreshChecksum(entry);
         qualityFields[field.id] = {
           qDay: closed.fieldQDay,
           qDayByZone: closed.qDayByZone,

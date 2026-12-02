@@ -1156,7 +1156,7 @@ export interface ApiaryObservation {
   };
   /**
    * Persisted honey-lot hold countdown in ticks, separate from taint (A20).
-   * Distinct id `apiary_hold:{colony}:{tick}` with the `get_apiary_status`
+   * Distinct id `apiary_hold:{colony}:{tick}` with the `get_apiary_quality`
    * read tool; derived only from `honeyLotHoldUntilTick` state.
    */
   readonly holdCountdown?: {
@@ -2569,6 +2569,7 @@ import {
   optionalChanges,
   perennialPaybackAlerts,
   resolveDate,
+  resolveEnablingTool,
   valueAddedObservation,
 } from './observe-alerts.ts';
 import {
@@ -3378,7 +3379,7 @@ export function buildObservation(
                     : Math.max(0, holdUntil - clock.ticks),
                 basis: 'persisted-state' as const,
                 settlementInput: true,
-                enablingTool: 'get_apiary_status',
+                enablingTool: resolveEnablingTool('get_apiary_status'),
               },
             };
           }),

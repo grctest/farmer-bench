@@ -1,5 +1,6 @@
 /** Builds the canonical tool catalog and exposes lookup, phase filtering, and schema export. */
 import { hasDomain } from '../engine/active-domains.ts';
+import { enablingToolCoverageReport as enablingToolCoverageFromEngine } from '../engine/enabling-tool-aliases.ts';
 import {
   assertRegisteredToolsInstalled,
   installRegisteredToolNames,
@@ -692,6 +693,16 @@ export function findTool(name: string): ToolDefinition | undefined {
   return (
     TOOL_BY_NAME.get(CONSULTATION_TOOL_ALIASES[name] ?? name) ??
     ENV_ALIAS_TOOLS.get(name)
+  );
+}
+
+export { ENABLING_TOOL_NAME_ALIASES } from '../engine/enabling-tool-aliases.ts';
+
+export function enablingToolCoverageReport(
+  hintNames: readonly string[],
+): import('../engine/enabling-tool-aliases.ts').EnablingToolCoverageReport {
+  return enablingToolCoverageFromEngine(hintNames, (name) =>
+    findTool(name) === undefined ? false : true,
   );
 }
 

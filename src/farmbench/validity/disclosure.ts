@@ -125,8 +125,8 @@ export function assertSeedDisclosureStrict(
     }
     artifactsScanned += 1;
   }
-  if (artifactsScanned === 0) {
-    throw new Error('strict seed disclosure scanned no artifacts');
+  if (artifactsScanned !== artifacts.length) {
+    throw new Error('strict seed disclosure did not validate every artifact');
   }
   return { artifactsScanned, seedAbsent: true, pass: true };
 }

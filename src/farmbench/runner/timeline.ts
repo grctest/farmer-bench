@@ -121,30 +121,32 @@ export interface StoredTranscriptFingerprintInput {
   readonly errorCode: string | null;
 }
 
+const STORED_TRANSCRIPT_FINGERPRINT_DOMAIN =
+  'farmbench-stored-transcript-fingerprint-v1';
+
 export function storeTranscriptFingerprint(
   entry: StoredTranscriptFingerprintInput,
 ): string {
-  const fields: Record<string, unknown> = {};
+  const projection: Record<string, unknown> = {
+    domain: STORED_TRANSCRIPT_FINGERPRINT_DOMAIN,
+    toolCalls: [...entry.toolCalls],
+  };
   if (entry.seq !== undefined && Number.isSafeInteger(entry.seq)) {
-    fields['seq'] = entry.seq;
+    projection['seq'] = entry.seq;
   }
   if (Number.isSafeInteger(entry.tick)) {
-    fields['tick'] = entry.tick;
+    projection['tick'] = entry.tick;
   }
   if (entry.phase.length > 0) {
-    fields['phase'] = entry.phase;
+    projection['phase'] = entry.phase;
   }
   if (Number.isSafeInteger(entry.round)) {
-    fields['round'] = entry.round;
-  }
-  if (entry.toolCalls.length > 0) {
-    fields['toolCalls'] = [...entry.toolCalls];
+    projection['round'] = entry.round;
   }
   if (entry.errorCode !== null) {
-    fields['errorCode'] = entry.errorCode;
+    projection['errorCode'] = entry.errorCode;
   }
-  if (Object.keys(fields).length === 0) return '';
-  return canonicalHash(fields);
+  return canonicalHash(projection);
 }
 
 /** Shape-checks one decoded transcript timeline entry from an external file. */

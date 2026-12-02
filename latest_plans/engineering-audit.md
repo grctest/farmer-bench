@@ -328,3 +328,47 @@ The committed golden machinery was reduced at the operator's request while deter
 - The reference-year artifact, scripts and `reference:check` are untouched.
 
 The full-year replay was abandoned because the realism grid costs roughly two seconds per phase, making 1,460 ticks impractically slow; long-horizon drift detection now rests on the nightly double-run, property suites and the reference-year artifact. The canary was regenerated against the current engine because the old committed hashes were already stale. Verification: `bun test tests/golden` 5/5 pass, `bun test tests/unit/scripts/check-golden-updates.test.ts` 4/4 pass, `tsc --noEmit` pass, `lat check` pass. `reference:check` did not complete within the available timeout and remains unverified in this pass.
+
+---
+
+## 11. Final endgame audit — remaining sub-A areas closed
+
+A further audit ignored every A/A− area and graded the remaining weak spots. The worst finding was operational performance; the others were provenance under URL-free policy and a set of dead/ misleading helpers.
+
+### 11.1 Regrades
+
+| Aspect | Before | Final | Evidence |
+|---|---|---|---|
+| Simulation performance / operational practicality | D | C+ | Hoisted per-cell convective/centroid work, bounded full-coordinate RNG memoization, `Uint32Array` checksum path and zero-dirty checksum skip; golden canary runtime 35s → 24s with identical hashes. Still above the 50ms tick budget because LOD is memory-only |
+| Source provenance | C− | B | URL-free `operator-dataset` evidence kind with 17 documented rows, `operator-supplied` status, gaps 95 → 78, orphan retrieval dates cleared; no row is falsely `verified` |
+| Architecture boundary enforcement | B+ | A− | Pinned architecture-table fingerprint makes parity checks falsifiable; all-layer gate + grandfather list passes over 598 files |
+| Scenario family fidelity | B | A− | `familyFidelityReport` now consumed by `driverRealismReport`, `labelFidelity` published |
+| Opportunity availability | B+ | A− | Explicit predicates for every opportunity id; coverage assertion makes the catch-all unreachable |
+| Season pilot report | B+ | A− | Stability now depends on `repeatsPerSeed` as well as failure rate |
+| Notice-enabling tool integrity | B+ | A | Alias map moved to engine layer, 68/68 hints resolve, no engine→tools edge |
+| Replay / timeline attribution | B+ | A− | Domain-tagged non-empty stored transcript fingerprint; fail-closed seed disclosure |
+| Export / import verification reporting | B+ | A− | Additive verification verdict and round-trip digest in CLI envelopes |
+| Human baseline comparability | B | B+ | Caller-supplied timestamp and derived exclusion flag |
+| Work-order activation parity | B+ | A− | Optional capability verdict shared by engine and tool activation paths |
+| Reference reproducibility | B+ | B+ | Full check still hours; new bounded `reference:check:quick` partial mode is explicitly labelled partial |
+| Long-horizon golden regression | D+ | D+ | Unchanged: 24-tick canary only; adding a year canary is a one-time hours-long generation |
+
+### 11.2 Implementation highlights
+
+- `core/rng.ts`: bounded full-coordinate draw memoization (2048 entries, oldest-first eviction, `FARMBENCH_DISABLE_RNG_CACHE=1` parity opt-out), bit-identical draws.
+- `spatial/weather-field.ts` + `grid-tick.ts` + `weather.ts`: convective envelope and field centroid hoisted out of the 161,800-cell loop; Night checksum skipped when zero dirty chunks.
+- `spatial/grid.ts`: contiguous `Uint32Array` checksum read preserving byte order; digests unchanged.
+- `catalog/source-register.ts` + `evidence-status.ts` + `calibration-evidence.json` + `calibration-report.ts`: URL-free operator provenance model, 17 annotated datasets, content hash, real consumer for `operatorEvidenceProvenance()`.
+- `layer-table.ts` + `architecture-evidence.ts` + `check-architecture.ts`: pinned fingerprint `de2c12e3…`; stale docs corrected.
+- `scenario-library.ts`, `lifecycle-drivers.ts`, `profit-opportunities.ts`, `season/pilot.ts`, `observe-alerts.ts`, `observe.ts`, `enabling-tool-aliases.ts` (new), `timeline.ts`, `results.ts`, `disclosure.ts`, `human-baseline.ts`, export/import CLI, work-order activation: all dead/misleading helpers wired or repaired.
+- `scripts/check-reference-year.ts`: `--seeds N`/`--lenses N` partial modes, `reference:check:quick` script, never writes the artifact.
+
+### 11.3 Remaining next steps
+
+1. **Performance:** obtain authorization for either an opt-in time-budget LOD or a versioned 5m/10m default with coordinated golden/reference regeneration; the current 1m grid still exceeds the nominal tick budget.
+2. **Calibration blockers:** the operator must supply a real `market_analyst` skill sample and decide whether to waive `waterlogging-onset`; both remain honestly red.
+3. **Long-horizon golden:** generate an opt-in year-spanning canary (~hours) if exact mid-year/rollover regression detection is wanted back.
+4. **Full reference verification:** run the unmodified `reference:check` in an environment with several hours available.
+5. **Source provenance:** a `verified` tier is structurally impossible under the no-URL policy by design; do not fabricate URLs.
+
+`tsc --noEmit`, `bun run arch`, `lat check`, and `bun test tests/golden` all pass; no published digest or scored hash changed.

@@ -82,6 +82,9 @@ export function architectureTableSnapshot(): ArchitectureTableSnapshot {
   };
 }
 
+export const ARCHITECTURE_TABLE_FINGERPRINT_V1 =
+  'de2c12e3f4f7f56ed35a90b0ffffcbb80929dde7cf0b7074c58bbc7dab9748b7';
+
 export function architectureTableFingerprint(): string {
   return canonicalHash(architectureTableSnapshot());
 }

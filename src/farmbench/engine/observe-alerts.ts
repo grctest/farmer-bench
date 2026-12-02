@@ -19,6 +19,10 @@ import {
   weekdayForRunDay,
 } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
+import {
+  ENABLING_TOOL_NAME_ALIASES,
+  enablingToolCoverageReport,
+} from './enabling-tool-aliases.ts';
 import { domainCapabilityMap } from './active-domains.ts';
 import { fieldMoaResistance, waterStressKyDiagnostics } from './agronomy.ts';
 import { fishGrade, fishPondStatus } from './animal-enterprises.ts';
@@ -42,35 +46,36 @@ import {
   FSA_DEADLINE_BASIS_DAY,
   fsaAuthoritativeDeadlineDay,
 } from './calibrated-finance.ts';
-import { clockAtTick, type Phase } from './clock.ts';
 import type { SimClock } from './clock.ts';
-import type { CropStand } from './phenology.ts';
-import { honeyLotHoldUntilTick, lotConsumptionBlock } from './food-safety.ts';
-import {
-  COOLER_FULL_CODE,
-  COOLING_REQUIRED_CODE,
-  flowerCoolerCapacityGate,
-  flowerCoolingGate,
-  flowerCoolerSpoilageFactor,
-  flowerCoolerStructures,
-} from './infrastructure-assets.ts';
-import { bushelOnlyLotBlock } from './market-sale-paths.ts';
+import { clockAtTick, type Phase } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import { cancellationPenaltyFromCostCents } from './contractor-capacity.ts';
+import {
+  canolaShatterPct,
+  DRY_BEAN_SHATTER_DEADLINE_DAY,
+  dryBeanPodShatterLb,
+  pumpkinFrostInjuryPct,
+} from './crop-quality.ts';
 import {
   shouldDryOff,
   tankDumpNotice,
   tankDumpShare,
 } from './dairy-operations.ts';
-import {
-  isRegisteredToolReference,
-  validateRegisteredToolReference,
-} from './enabling-tool-integrity.ts';
+import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
 import { farmPlanAlerts } from './farm-plan.ts';
 import { upcomingObligationItems } from './finance/obligations-night.ts';
 import { buildFinancialReport } from './financial-report.ts';
+import { honeyLotHoldUntilTick, lotConsumptionBlock } from './food-safety.ts';
 import { infoNotExpired } from './info-state.ts';
+import {
+  COOLER_FULL_CODE,
+  COOLING_REQUIRED_CODE,
+  flowerCoolerCapacityGate,
+  flowerCoolerSpoilageFactor,
+  flowerCoolerStructures,
+  flowerCoolingGate,
+} from './infrastructure-assets.ts';
 import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
 import { coverTerminationReady } from './intercropping.ts';
 import type { WorkerState } from './labor.ts';
@@ -105,6 +110,7 @@ import {
 } from './livestock-welfare.ts';
 import { GROUNDED_CONDITION, machineServiceOverdue } from './machinery.ts';
 import { adviceSignalFresh } from './market-advice.ts';
+import { bushelOnlyLotBlock } from './market-sale-paths.ts';
 import {
   decodeNonCropPolicy,
   nonCropLapsedYear,
@@ -136,25 +142,12 @@ import {
   pestDegreeDayPressure,
   sclerotiniaDiseasePressure,
 } from './pests.ts';
-import { carryOverFieldMarkers } from './scheduler/carry-over.ts';
-import {
-  advisoryLossFactorLabel,
-  finalPlantingDayForCrop,
-  mulchCarryStateForField,
-  PLANTING_SLOPES,
-  REPLANT_TRIGGERS,
-  soilTemperatureGate,
-} from './timing-curves.ts';
-import { projectWeedSeedbank } from './soil.ts';
+import type { CropStand } from './phenology.ts';
 import {
   type GradedLotState,
   POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
   POSTHARVEST_LINES,
 } from './postharvest.ts';
-import {
-  birdDamagePctForExposure,
-  wildlifeDamageRemainingForSpecies,
-} from './wildlife.ts';
 import { layerProductionFactor, poultryFlockObservation } from './poultry.ts';
 import {
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
@@ -163,21 +156,20 @@ import {
 } from './programs.ts';
 import { SAFETY_INSPECTION_INTERVAL_DAYS } from './safety.ts';
 import { HEAT_STRESS_TEMP_C } from './safety-system.ts';
+import { carryOverFieldMarkers } from './scheduler/carry-over.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
-import { DENITRIFICATION_ONSET_WFPS, waterFilledPoreSpace } from './soil.ts';
-import { limeStaleStatus } from './soil-grading.ts';
+import {
+  DENITRIFICATION_ONSET_WFPS,
+  projectWeedSeedbank,
+  waterFilledPoreSpace,
+} from './soil.ts';
 import {
   COMPACTION_PROJECTION_ID,
   DEEP_COMPACTION_CARRYOVER_ID,
   DEEP_COMPACTION_ENABLING_TOOL,
   deepCompactionCarryover,
+  limeStaleStatus,
 } from './soil-grading.ts';
-import {
-  canolaShatterPct,
-  dryBeanPodShatterLb,
-  DRY_BEAN_SHATTER_DEADLINE_DAY,
-  pumpkinFrostInjuryPct,
-} from './crop-quality.ts';
 import type {
   FarmState,
   ObligationState,
@@ -185,6 +177,14 @@ import type {
 } from './state/types.ts';
 import { stripTrialAlerts } from './strip-trials.ts';
 import { stateDerivedTaxPosition } from './tax.ts';
+import {
+  advisoryLossFactorLabel,
+  finalPlantingDayForCrop,
+  mulchCarryStateForField,
+  PLANTING_SLOPES,
+  REPLANT_TRIGGERS,
+  soilTemperatureGate,
+} from './timing-curves.ts';
 import type { ValueAddedState } from './value-added-processing.ts';
 import { verificationFieldsFor } from './verification.ts';
 import {
@@ -199,6 +199,10 @@ import {
   weatherForRunDay,
 } from './weather.ts';
 import { ownerRecoveryGuidance } from './wellbeing-system.ts';
+import {
+  birdDamagePctForExposure,
+  wildlifeDamageRemainingForSpecies,
+} from './wildlife.ts';
 import { lodgingPercentFromWeather } from './yield.ts';
 
 /** Horizon (days) used when surfacing named deadlines in observations. */
@@ -1018,10 +1022,7 @@ export function daysPastMaturityForStand(
     accruedGdd += record.growthGdd ?? 0;
     if (accruedGdd >= stand.gddTarget * 0.95) {
       const maturityOrdinal = record.yearIndex * 365 + record.day;
-      return Math.max(
-        0,
-        clock.yearIndex * 365 + clock.day - maturityOrdinal,
-      );
+      return Math.max(0, clock.yearIndex * 365 + clock.day - maturityOrdinal);
     }
   }
   return 0;
@@ -1291,7 +1292,9 @@ export function environmentalReadinessAlerts(
             severity: birdRisk >= 15 ? 'high' : 'medium',
             message: `${field.id} sunflower bird exposure is ${birdRisk.toFixed(1)}% past maturity; install netting with install_wildlife_control or cut with harvest_field`,
             enablingTool:
-              nettingRemaining > 0 ? 'harvest_field' : 'install_wildlife_control',
+              nettingRemaining > 0
+                ? 'harvest_field'
+                : 'install_wildlife_control',
           });
         }
       }
@@ -1357,7 +1360,8 @@ export function environmentalReadinessAlerts(
             crustLossPct: stand.crustLossPct ?? 0,
             soilTempC: field.soil.temperatureC,
             minSoilTempC: PLANTING_SLOPES.canola.minSoilTempC,
-            replantFloorPlantsPerAcre: REPLANT_TRIGGERS.canola.thresholdPlantsPerAcre,
+            replantFloorPlantsPerAcre:
+              REPLANT_TRIGGERS.canola.thresholdPlantsPerAcre,
             replantDeadlineDay: Math.max(
               1,
               Math.min(
@@ -2279,8 +2283,8 @@ export function flowerCoolerAlerts(state: FarmState): AlertObservation[] {
         id: `flower_cooler:${structure.id}:${COOLING_REQUIRED_CODE}`,
         kind: 'event',
         severity: 'high',
-        message: `Flower cooler ${structure.id} is not serviceable (${COOLING_REQUIRED_CODE}); hold flowers with hold_flowers before cut`,
-        enablingTool: 'hold_flowers',
+        message: `Flower cooler ${structure.id} is not serviceable (${COOLING_REQUIRED_CODE}); hold flowers with hold_produce before cut`,
+        enablingTool: resolveEnablingTool('hold_flowers'),
         data: {
           structureId: structure.id,
           code: COOLING_REQUIRED_CODE,
@@ -2380,8 +2384,8 @@ export function apiaryStorageAlerts(state: FarmState): AlertObservation[] {
         id: `apiary_hold:${colony.colony.id}:${holdUntil}`,
         kind: 'event',
         severity: remaining > 0 ? 'medium' : 'low',
-        message: `Honey lot for colony ${colony.colony.id} is held until tick ${holdUntil} (${remaining} tick(s) remaining); check with get_apiary_status before sale`,
-        enablingTool: 'get_apiary_status',
+        message: `Honey lot for colony ${colony.colony.id} is held until tick ${holdUntil} (${remaining} tick(s) remaining); check with get_apiary_quality before sale`,
+        enablingTool: resolveEnablingTool('get_apiary_status'),
         data: {
           colonyId: colony.colony.id,
           holdUntilTick: holdUntil,
@@ -3371,11 +3375,17 @@ export type NoticeWithEnablingTool<N extends NoticeEnablingSource> = N & {
   readonly enablingTool?: string;
 };
 
+export function resolveEnablingTool(name: string): string {
+  return ENABLING_TOOL_NAME_ALIASES[name] ?? name;
+}
+
 function mappedNoticeTool(code: string): string | undefined {
   const reference = NOTICE_TOOL_BY_CODE[code];
   if (reference === undefined) return undefined;
-  return isRegisteredToolReference(reference)
-    ? validateRegisteredToolReference(reference).tool
+  const known = new Set(Object.values(NOTICE_TOOL_BY_CODE));
+  return enablingToolCoverageReport([reference], (name) => known.has(name))
+    .resolved === 1
+    ? resolveEnablingTool(reference)
     : undefined;
 }
 
@@ -3393,7 +3403,9 @@ export function noticeEnablingTool(
     salesAlertEnablingTool(source);
   return {
     ...source,
-    ...(enablingTool === undefined ? {} : { enablingTool }),
+    ...(enablingTool === undefined
+      ? {}
+      : { enablingTool: resolveEnablingTool(enablingTool) }),
   };
 }
 
@@ -3418,10 +3430,13 @@ export function salesAlertEnablingTool(alert: {
   if (id.startsWith(DEEP_COMPACTION_CARRYOVER_ID)) return 'get_soil_report';
   if (id.startsWith(COMPACTION_PROJECTION_ID)) return 'get_soil_report';
   if (id.startsWith('apiary_taint:')) return 'get_food_safety_status';
-  if (id.startsWith('apiary_hold:')) return 'get_apiary_status';
+  if (id.startsWith('apiary_hold:')) {
+    return resolveEnablingTool('get_apiary_status');
+  }
   if (id.startsWith('fish_outlet_refusal:')) return 'manage_fish_pond';
   if (id.startsWith('forage_feed_block:')) return 'manage_livestock';
-  if (id.startsWith('flower_cooler:')) return 'hold_flowers';
+  if (id.startsWith('flower_cooler:'))
+    return resolveEnablingTool('hold_flowers');
   if (id.startsWith('flower_capacity:') || id.startsWith('flower_unit:')) {
     return 'sell_product';
   }
@@ -3464,13 +3479,15 @@ function capAlertsByPriority(
 }
 
 function finalizeAlert(alert: AlertObservation): AlertObservation {
-  const reference =
+  const rawReference =
     alert.enablingTool ??
     salesAlertEnablingTool(alert) ??
     (alert.requires === undefined ||
     !validateRegisteredToolReference(alert.requires).ok
       ? undefined
       : alert.requires);
+  const reference =
+    rawReference === undefined ? undefined : resolveEnablingTool(rawReference);
   const enabling =
     reference === undefined
       ? undefined

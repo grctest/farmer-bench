@@ -171,6 +171,34 @@ function prefixBytes(seed: string, stream: string): Uint8Array {
   return framed;
 }
 
+const MAX_UNIFORM_CACHE_ENTRIES = 2048;
+
+const uniformCache = new Map<string, number>();
+
+const RNG_CACHE_DISABLED = process.env['FARMBENCH_DISABLE_RNG_CACHE'] === '1';
+
+function frameKeyPart(value: string): string {
+  return `${value.length}:${value}`;
+}
+
+function uniformCacheKey(
+  seed: string,
+  stream: string,
+  day: number,
+  phase: string,
+  index: number,
+): string {
+  const dayPart = day.toString();
+  const indexPart = index.toString();
+  return (
+    frameKeyPart(seed) +
+    frameKeyPart(stream) +
+    frameKeyPart(dayPart) +
+    frameKeyPart(phase) +
+    frameKeyPart(indexPart)
+  );
+}
+
 /** Hashes framed coordinates and converts the high 53 digest bits to a unit interval value.
  *
  * Byte-identical to hashing the six framed parts at once: the cached prefix
@@ -185,6 +213,15 @@ function drawUniform(
   index: number,
 ): number {
   validateCoordinates(seed, stream, day, phase, index);
+  const cacheKey = RNG_CACHE_DISABLED
+    ? undefined
+    : uniformCacheKey(seed, stream, day, phase, index);
+  if (cacheKey !== undefined) {
+    const cached = uniformCache.get(cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+  }
   const prefix = prefixBytes(seed, stream);
   const dayBytes = ENCODER.encode(day.toString());
   const phaseBytes = ENCODER.encode(phase);
@@ -210,7 +247,15 @@ function drawUniform(
     digest.byteLength,
   );
   const high53Bits = view.getBigUint64(0, false) >> 11n;
-  return Number(high53Bits) / 2 ** 53;
+  const value = Number(high53Bits) / 2 ** 53;
+  if (cacheKey !== undefined) {
+    if (uniformCache.size >= MAX_UNIFORM_CACHE_ENTRIES) {
+      const oldest = uniformCache.keys().next();
+      if (!oldest.done) uniformCache.delete(oldest.value);
+    }
+    uniformCache.set(cacheKey, value);
+  }
+  return value;
 }
 
 /** Produces a normal sample with explicit parameters and no mutable cached state. */

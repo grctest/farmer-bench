@@ -28,6 +28,12 @@ Banded calibration observations now include values sourced from the checked-in `
 
 The `market-analyst-accuracy` and `market-analyst-bias` bands stay unobserved blockers: the evidence file supplies no directional-accuracy or bias value, so no value is fabricated for them. Band bounds, tolerances, waivers, engine constants and the release verdict logic are unchanged.
 
+The in-code LOD decision is memory-based: [[src/farmbench/engine/spatial/parallel/lod.ts#decideLOD]] compares [[src/farmbench/engine/spatial/parallel/lod.ts#estimateGridMB]] with a `maxGridMB` cap that defaults to [[src/farmbench/engine/spatial/parallel/lod.ts#DEFAULT_MAX_GRID_MB]] (256 MB) and keeps the finest `cellM` that fits. At the default cap a 1 m grid fits, so no fidelity downgrade occurs and the guard never trips on wall-clock time.
+
+The live 1 m-grid Night tick was measured far above the nominal 50 ms tick budget in [[src/farmbench/validity/performance.ts#PERFORMANCE_BUDGETS]]: observed wall-clock was on the order of two seconds, so 50 ms is a provisional guardrail rather than an achieved time. [[src/farmbench/validity/performance.ts#liveGridTickReport]] is an optional additive diagnostic that returns cells processed, dirty chunks and measured p50/p95 without changing any budget constant or gate verdict.
+
+[[src/farmbench/engine/spatial/grid.ts#hashCells]] reads a contiguous `Uint32Array` view over each raster `ArrayBuffer` on little-endian platforms and retains the hoisted `DataView` `getUint32` path for big-endian platforms. The mixed word sequence and FNV-1a update order are unchanged, so archive checksums and golden canary hashes stay bit-identical.
+
 ## Exploits, metamorphic, and counterfactual
 
 Adversarial probes prove simple strategies cannot beat the scoring policy.

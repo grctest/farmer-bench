@@ -2,6 +2,20 @@
 import { FarmBenchValidationError as CatalogError } from '../core/errors.ts';
 export type SourceConfidence = 'low' | 'medium' | 'high';
 
+export type EvidenceKind =
+  | 'retrieval'
+  | 'operator-dataset'
+  | 'published-reference'
+  | 'internal-model';
+
+export interface EvidenceKindCounts {
+  readonly retrieval: number;
+  readonly 'operator-dataset': number;
+  readonly 'published-reference': number;
+  readonly 'internal-model': number;
+  readonly none: number;
+}
+
 /** Structured source record exchanged between source register callers. */
 export interface SourceRecord {
   readonly constantId: string;
@@ -21,6 +35,11 @@ export interface SourceRecord {
   readonly testId?: string;
   /** Named owner area accountable for the remaining provisional status. */
   readonly owner?: string;
+  readonly evidenceKind?: EvidenceKind;
+  readonly evidenceFile?: string;
+  readonly datasetId?: string;
+  readonly suppliedAtIso?: string;
+  readonly contentHash?: string;
 }
 
 /** Structured source coverage exchanged between source register callers. */
@@ -43,7 +62,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'noaa_ncei_normals',
     citation: 'weather normals; research note P3.1',
     tolerancePct: 15,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'mm/year',
@@ -58,7 +77,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'noaa_ncei_normals',
     citation: 'weather normals; research note P3.1',
     tolerancePct: 10,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'C',
@@ -70,6 +89,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'forecast-central-80-coverage',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'forecast-central-80-coverage',
     source: 'internal_forecast_model',
     citation: 'weather behaviour tests',
     tolerancePct: 10,
@@ -88,7 +110,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'usda_nrcs_ssurgo',
     citation: 'supplemental research notes P2.2',
     tolerancePct: 15,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'mm',
@@ -103,7 +125,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'usda_nrcs_ssurgo',
     citation: 'supplemental research notes P2.2',
     tolerancePct: 15,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'mm',
@@ -118,7 +140,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'usda_nrcs_ssurgo',
     citation: 'supplemental research notes P2.2',
     tolerancePct: 20,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'mm/hour',
@@ -133,7 +155,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'isu_extension_pm1688',
     citation: 'supplemental research notes P2.4',
     tolerancePct: 10,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'pH',
@@ -144,6 +166,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'soil-n-mineralization-per-day',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'soil-n-mineralization-per-day',
     source: 'user_packet_new_info',
     citation: 'supplemental research notes P2.3 (received 2026-11-06)',
     tolerancePct: 25,
@@ -158,6 +183,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'soil-denitrification-wfps-threshold',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'soil-denitrification-wfps-threshold',
     source: 'user_packet_new_info',
     citation: 'supplemental research notes P2.3 (received 2026-11-06)',
     tolerancePct: 15,
@@ -176,7 +204,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation:
       'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; N:corn price ratio 0.10',
     tolerancePct: 15,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'medium',
     unit: 'lb N/ac',
@@ -193,7 +221,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     citation:
       'Iowa State Extension CROP 3073 / Regional CNRC, Iowa State Edition, 2024/2025; N:corn price ratio 0.10',
     tolerancePct: 15,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'lb N/ac',
@@ -209,7 +237,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'isu_extension_pm1688',
     citation: 'supplemental research notes P1.1',
     tolerancePct: 5,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'C',
@@ -223,7 +251,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'isu_extension_pm1688',
     citation: 'supplemental research notes P1.1',
     tolerancePct: 5,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'C',
@@ -234,6 +262,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'corn-gdd-to-maturity-c-days',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'corn-gdd-to-maturity-c-days',
     source: 'user_packet_new_info',
     citation: 'supplemental research notes P1.1 (received 2026-11-06)',
     tolerancePct: 15,
@@ -248,6 +279,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'soybean-gdd-to-maturity-c-days',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'soybean-gdd-to-maturity-c-days',
     source: 'user_packet_new_info',
     citation: 'supplemental research notes P1.1 (received 2026-11-06)',
     tolerancePct: 15,
@@ -293,7 +327,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'usda_nass',
     citation: 'supplemental research notes P3.4/P4.1',
     tolerancePct: 15,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: '% moisture',
@@ -305,6 +339,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'corn-field-drydown-pct-per-day',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'corn-field-drydown-pct-per-day',
     source: 'isu_extension_pm1563',
     citation: 'supplemental research notes P3.4/P4.1',
     tolerancePct: 20,
@@ -322,7 +359,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'usda_ams_gipsa',
     citation: 'supplemental research notes P4.3',
     tolerancePct: 10,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: '% moisture',
@@ -351,7 +388,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'isu_extension_a3_10',
     citation: 'supplemental research notes P4.2',
     tolerancePct: 25,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'cents/bu/moisture point',
@@ -362,6 +399,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'soybean-field-drydown-pct-per-day',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'soybean-field-drydown-pct-per-day',
     source: 'isu_extension_pm1563',
     citation: 'supplemental research notes P3.4/P4.1',
     tolerancePct: 20,
@@ -421,7 +461,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'isu_extension_pm1688',
     citation: 'supplemental research notes P1.1',
     tolerancePct: 10,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'C',
@@ -460,6 +500,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'revenue-guardrail-cents-ac',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'revenue-guardrail-cents-ac',
     source: 'internal_guardrail',
     citation: 'engine calibration',
     tolerancePct: 100,
@@ -576,6 +619,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'options-average-premium-pct',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'options-average-premium-pct',
     source: 'internal_options_model',
     citation: 'provisional exchange-style option premium schedule',
     tolerancePct: 50,
@@ -777,7 +823,7 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     source: 'usda_nass',
     citation: 'land values; USDA NASS Iowa farm real estate value',
     tolerancePct: 25,
-    retrievedAtIso: '2026-11-10T04:08:58.000Z',
+    retrievedAtIso: null,
     url: null,
     confidence: 'low',
     unit: 'cents/acre',
@@ -859,6 +905,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'insurance-average-coverage-pct',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'insurance-average-coverage-pct',
     source: 'internal_insurance_model',
     citation: 'provisional MPCI coverage levels',
     tolerancePct: 25,
@@ -887,6 +936,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'realism-hail-swath-geometry',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'realism-hail-swath-geometry',
     source: 'internal_grid_weather_model',
     citation:
       'spatial/weather-field.ts; seeded swath half-width 0.05+0.15u, peak 0.35+0.65u',
@@ -1032,6 +1084,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'manure-setback-ft',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'manure-setback-ft',
     source: 'iowa_code_459_567_iac_65',
     citation:
       'Plan 29 §B setbacks: 200 ft high-quality water, 50 ft mitigated, 800 ft Outstanding Iowa Waters',
@@ -1048,6 +1103,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'manure-winter-spread-rules',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'manure-winter-spread-rules',
     source: 'iowa_code_459_567_iac_65',
     citation:
       'Plan 29 §B winter rules: snow Dec 21-Apr 1, frozen Feb 1-Apr 1, liquid CFO >500 AU, DNR variance',
@@ -1095,6 +1153,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'rma-crop-profiles',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'rma-crop-profiles',
     source: 'rma_story_county_2025_2026',
     citation:
       'Plan 29 §C RMA RP prices, APH, enterprise premiums and deadlines',
@@ -1110,6 +1171,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'fsa-2026-reference-prices',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'fsa-2026-reference-prices',
     source: 'fsa_2026_framework',
     citation: 'Plan 29 §C effective reference prices, signup, sequestration',
     tolerancePct: 5,
@@ -1154,6 +1218,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'ames-weather-anchor',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'ames-weather-anchor',
     source: 'noaa_ncei_usw00014933_iem_amw',
     citation: 'Plan 29 §D Ames/ISU Agronomy Farm 1991-2020 normals',
     tolerancePct: 10,
@@ -1270,6 +1337,9 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
   },
   {
     constantId: 'calibrated-machinery-values',
+    evidenceKind: 'operator-dataset',
+    evidenceFile: 'scripts/data/calibration-evidence.json',
+    datasetId: 'calibrated-machinery-values',
     source: 'isu_extension_nass_usda_framework',
     citation:
       'Plan 29 §E ISU rates, NASS wage, bin, fuel, GVW, axle and CDL rules',
@@ -1613,7 +1683,18 @@ export function summarizeProvenance(records: readonly SourceRecord[]): {
   readonly withRetrievalDate: number;
   readonly withTolerance: number;
   readonly withUnit: number;
+  readonly byEvidenceKind: EvidenceKindCounts;
 } {
+  const byEvidenceKind: Record<EvidenceKind | 'none', number> = {
+    retrieval: 0,
+    'operator-dataset': 0,
+    'published-reference': 0,
+    'internal-model': 0,
+    none: 0,
+  };
+  for (const record of records) {
+    byEvidenceKind[record.evidenceKind ?? 'none'] += 1;
+  }
   return {
     total: records.length,
     low: records.filter((record) => record.confidence === 'low').length,
@@ -1626,6 +1707,7 @@ export function summarizeProvenance(records: readonly SourceRecord[]): {
     withTolerance: records.filter((record) => record.tolerancePct !== null)
       .length,
     withUnit: records.filter((record) => record.unit !== undefined).length,
+    byEvidenceKind,
   };
 }
 
@@ -1663,6 +1745,51 @@ export function assertSourceRetrievalEvidence(
     }
     if (!retrievalEvidenceFor(record).retrievalBacked) {
       throw new CatalogError(`source ${constantId} has no retrieval evidence`);
+    }
+  }
+}
+
+export interface SourceProvenanceEvidence {
+  readonly constantId: string;
+  readonly evidenceKind: EvidenceKind | null;
+  readonly documentBacked: boolean;
+}
+
+export interface SourceProvenanceEvidenceOptions {
+  readonly requireFor: readonly string[];
+}
+
+export function provenanceEvidenceFor(
+  record: SourceRecord,
+): SourceProvenanceEvidence {
+  const documentBacked =
+    record.evidenceKind !== undefined &&
+    record.evidenceFile !== undefined &&
+    record.evidenceFile.trim().length > 0 &&
+    (record.evidenceKind !== 'operator-dataset' ||
+      (record.datasetId !== undefined && record.datasetId.trim().length > 0));
+  return {
+    constantId: record.constantId,
+    evidenceKind: record.evidenceKind ?? null,
+    documentBacked,
+  };
+}
+
+export function assertSourceProvenanceEvidence(
+  records: readonly SourceRecord[],
+  options: SourceProvenanceEvidenceOptions,
+): void {
+  const byId = new Map(records.map((record) => [record.constantId, record]));
+  for (const constantId of options.requireFor) {
+    const record = byId.get(constantId);
+    if (record === undefined) {
+      throw new CatalogError(`source ${constantId} is not registered`);
+    }
+    if (
+      !provenanceEvidenceFor(record).documentBacked &&
+      !retrievalEvidenceFor(record).retrievalBacked
+    ) {
+      throw new CatalogError(`source ${constantId} has no provenance evidence`);
     }
   }
 }

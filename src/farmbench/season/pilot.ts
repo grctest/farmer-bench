@@ -219,19 +219,29 @@ export function evaluatePilot(attempts: readonly PilotAttempt[]): PilotReport {
   const unstable = models.filter(
     (model) => model.failureRate > 0.2 || model.runCount < PILOT_OFFICIAL_N,
   );
+  const tooFewRepeats = repeatsPerSeed < 2;
+  const problems: string[] = [];
+  if (unstable.length > 0) {
+    problems.push(
+      `unstable models: ${unstable.map((model) => `${model.modelKey} (n=${model.runCount}, failures=${Math.round(model.failureRate * 100)}%)`).join(', ')}`,
+    );
+  }
+  if (tooFewRepeats) {
+    problems.push(`fewer than 2 shared-seed repeats (${repeatsPerSeed})`);
+  }
   const recommendation: PilotRecommendation =
-    unstable.length === 0
+    problems.length === 0
       ? {
           officialN: PILOT_OFFICIAL_N,
           policy: PILOT_AGGREGATION_POLICY,
           stable: true,
-          reason: `every model finished ${PILOT_OFFICIAL_N}+ attempts with failure rate <= 20%; median-of-${PILOT_OFFICIAL_N} stands`,
+          reason: `every model finished ${PILOT_OFFICIAL_N}+ attempts with failure rate <= 20%; ${repeatsPerSeed} shared-seed repeats; median-of-${PILOT_OFFICIAL_N} stands`,
         }
       : {
           officialN: PILOT_OFFICIAL_N,
           policy: PILOT_AGGREGATION_POLICY,
           stable: false,
-          reason: `unstable models: ${unstable.map((model) => `${model.modelKey} (n=${model.runCount}, failures=${Math.round(model.failureRate * 100)}%)`).join(', ')}; fix harnesses before the full season`,
+          reason: `${problems.join('; ')}; fix harnesses before the full season`,
         };
   return {
     schemaVersion: 1,

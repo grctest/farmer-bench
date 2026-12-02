@@ -1,5 +1,6 @@
 /** Imports a portable run archive into the local run store. */
 import { importRunBundle } from '../../persistence/archive.ts';
+import { verificationFor } from './export-run.ts';
 
 // @lat: [[cli-and-operations#CLI and operations#Archive and verification commands]]
 /** Imports a portable run archive into the local run store. */
@@ -19,6 +20,7 @@ export async function runImportRun(
           entries: archive.entries.length,
           rootHash: archive.rootHash,
           destination,
+          verification: await verificationFor(destination, archive),
         },
         null,
         2,

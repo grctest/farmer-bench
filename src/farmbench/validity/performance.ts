@@ -326,6 +326,50 @@ function sortedMin(values: readonly number[]): number {
   return values.length === 0 ? 0 : Math.min(...values);
 }
 
+export interface LiveGridTickReportInput {
+  readonly cellsProcessed: number;
+  readonly dirtyChunks: number;
+  readonly tick: () => void;
+  readonly samples?: number;
+  readonly warmupSamples?: number;
+}
+
+export interface LiveGridTickReport {
+  readonly cellsProcessed: number;
+  readonly dirtyChunks: number;
+  readonly p50Ms: number;
+  readonly p95Ms: number;
+  readonly samplesMs: readonly number[];
+}
+
+export function liveGridTickReport(
+  input: LiveGridTickReportInput,
+): LiveGridTickReport {
+  if (!Number.isSafeInteger(input.cellsProcessed) || input.cellsProcessed < 0) {
+    throw new RangeError('cellsProcessed must be a non-negative safe integer');
+  }
+  if (!Number.isSafeInteger(input.dirtyChunks) || input.dirtyChunks < 0) {
+    throw new RangeError('dirtyChunks must be a non-negative safe integer');
+  }
+  const warmups = Math.max(0, input.warmupSamples ?? 2);
+  const count = Math.max(1, input.samples ?? 10);
+  for (let index = 0; index < warmups; index += 1) input.tick();
+  const samplesMs: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const started = performance.now();
+    input.tick();
+    samplesMs.push(performance.now() - started);
+  }
+  const measured = percentiles(samplesMs);
+  return {
+    cellsProcessed: input.cellsProcessed,
+    dirtyChunks: input.dirtyChunks,
+    p50Ms: measured.p50,
+    p95Ms: measured.p95,
+    samplesMs,
+  };
+}
+
 /** Deterministic synthetic grid input shared by sync/sharded parity checks. */
 function syntheticNightCloseInput(cells = 1_024): NightCloseInput {
   const rasters = [

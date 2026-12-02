@@ -781,8 +781,11 @@ export function assertPublicArtifactDisclosesNoSeed(
   try {
     stripped = canonicalStringify(stripPrivateArtifactFields(value));
     original = canonicalStringify(value);
-  } catch {
-    return;
+  } catch (cause) {
+    throw new Error(
+      'public artifact cannot be serialized to check that it discloses no seed',
+      { cause },
+    );
   }
   const leaked = seeds.filter((seed) => {
     if (seed.length === 0) return false;

@@ -27,7 +27,10 @@ import {
   mergeRunProvenance,
   type RunProvenance,
 } from './run-provenance.ts';
-import type { familyFidelityReport } from './scenario-library.ts';
+import {
+  type FamilyFidelityReport,
+  familyFidelityReport,
+} from './scenario-library.ts';
 
 import {
   invokeDirectTool,
@@ -450,7 +453,7 @@ export function driverWithinBand(
   return ratio >= band.minTerminalNavRatio && ratio <= band.maxTerminalNavRatio;
 }
 
-export type DriverLabelFidelity = ReturnType<typeof familyFidelityReport>;
+export type DriverLabelFidelity = FamilyFidelityReport;
 
 export interface DriverRealismReport {
   readonly driverId: LifecycleDriverId;
@@ -485,6 +488,7 @@ export function driverRealismReport(
     probeTools: [...new Set(trace.map((entry) => entry.tool))],
     rejectedProbes: trace.filter((entry) => entry.code !== 'OK').length,
     traced: result.driverCallTrace !== undefined,
+    labelFidelity: familyFidelityReport(),
   };
 }
 

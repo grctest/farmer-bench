@@ -653,14 +653,30 @@ export function reserveWorkOrder(
   };
 }
 
+export interface ActivationCapabilityVerdict {
+  readonly ok: boolean;
+  readonly code: string;
+}
+
+export interface ActivateWorkOrderOptions {
+  readonly capabilityVerdict?: ActivationCapabilityVerdict | undefined;
+}
+
 /** Starts a reserved or resumed order. */
 export function activateWorkOrder(
   order: WorkOrderState,
   tick: number,
+  options?: ActivateWorkOrderOptions,
 ): WorkOrderState {
   assertTransition(order, 'active');
   if (order.machineId === null || order.operatorId === null) {
     throw new TypeError('active work order requires a machine and operator');
+  }
+  const verdict = options?.capabilityVerdict;
+  if (verdict !== undefined && !verdict.ok) {
+    throw new TypeError(
+      `active work order failed capability gate: ${verdict.code}`,
+    );
   }
   return {
     ...order,

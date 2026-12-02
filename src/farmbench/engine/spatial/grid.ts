@@ -289,6 +289,9 @@ export class DirtyChunks {
  * to the per-cell-view form, so digests are unchanged — the
  * `parallel-determinism` reference hash still holds.
  */
+const LITTLE_ENDIAN =
+  new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
+
 export function hashCells(
   grid: GridRef,
   layers: ReadonlyArray<Readonly<Float32Array>>,
@@ -311,15 +314,35 @@ export function hashCells(
     fnvHash ^= (word >>> 24) & 0xff;
     fnvHash = Math.imul(fnvHash, 0x01000193);
   };
+  const useWords =
+    LITTLE_ENDIAN &&
+    layers.every((layer) => layer.byteLength >= grid.cells * 4);
+  const words: Uint32Array[] = [];
+  const views: DataView[] = [];
+  if (useWords) {
+    for (const layer of layers) {
+      words.push(
+        new Uint32Array(layer.buffer, layer.byteOffset, layer.byteLength / 4),
+      );
+    }
+  } else {
+    for (const layer of layers) {
+      views.push(
+        new DataView(layer.buffer, layer.byteOffset, layer.byteLength),
+      );
+    }
+  }
   const visit = (cellIndex: number): void => {
-    for (let viewIndex = 0; viewIndex < views.length; viewIndex += 1) {
-      mix((views[viewIndex] as DataView).getUint32(cellIndex * 4, true));
+    if (useWords) {
+      for (let viewIndex = 0; viewIndex < words.length; viewIndex += 1) {
+        mix((words[viewIndex] as Uint32Array)[cellIndex] as number);
+      }
+    } else {
+      for (let viewIndex = 0; viewIndex < views.length; viewIndex += 1) {
+        mix((views[viewIndex] as DataView).getUint32(cellIndex * 4, true));
+      }
     }
   };
-  const views: DataView[] = [];
-  for (const layer of layers) {
-    views.push(new DataView(layer.buffer, layer.byteOffset, layer.byteLength));
-  }
   if (ordered === null) {
     for (let cellIndex = 0; cellIndex < grid.cells; cellIndex += 1)
       visit(cellIndex);

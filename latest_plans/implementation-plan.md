@@ -277,3 +277,31 @@ Verification after this increment: `tsc --noEmit` pass, `bun run arch` pass, `la
 ### Note
 
 The original plan called for 24 year-spanning samples over a full 1,460-tick advance. Measurement showed the realism grid costs about two seconds per phase, so a full-year regeneration would take hours. The implemented canary is intentionally short, and the documentation states that long-horizon coverage now comes from the nightly double-run, property suites and the reference-year artifact instead.
+
+---
+
+## 13. Final endgame programme — sub-A closure
+
+### 13.1 Completed
+
+1. **Performance:** hash-safe hoisting of per-cell convective and centroid work, bounded full-coordinate RNG memoization, contiguous checksum reads and zero-dirty checksum skip. Golden canary runtime fell from ~35s to ~24s with byte-identical hashes. LOD remains memory-based; the live 1m tick is still above the nominal 50ms budget.
+2. **URL-free provenance:** `operator-dataset` evidence kind, 17 annotated source rows, `operator-supplied` status, 17 documented gaps retired, orphan retrieval dates cleared, content hash bound to the operator JSON, and a real consumer for the provenance map. No URLs or invented dates.
+3. **Architecture gate:** pinned table fingerprint, falsifiable parity assertion, all-layer enforcement with grandfather list over 598 files; stale docs corrected.
+4. **Wiring repairs:** family-fidelity and label-fidelity disclosure, explicit opportunity availability with coverage assertion, pilot repeat-based stability, engine-layer enabling-tool aliases (68/68 resolved, no engine→tools edge), non-empty timeline fingerprints, fail-closed seed disclosure, export/import verification envelopes, derived human-baseline fields, work-order capability parity, and bounded `reference:check:quick` partial mode.
+
+### 13.2 Deliberately not changed
+
+- No default scored hash, catalog hash, scoring policy hash, golden canary value, reference artifact, profitability flag, band value, tolerance, waiver or gate verdict.
+- No new URLs, no fabricated analyst skill data, no CI work, no functionality removal, no full test suite, no full reference verification, no year-long golden generation.
+- `SOURCE_REGISTER` still has zero `sourced`/`verified` rows by design under the no-URL policy; `operator-supplied` is the honest distinct tier.
+
+### 13.3 Next steps requiring operator decision
+
+1. Authorize an opt-in time-budget LOD or a versioned grid-resolution default (hash break + coordinated regeneration) to close the performance gap.
+2. Supply a real market-analyst skill sample and rule on the `waterlogging-onset` deviation to clear the calibration acceptance gate.
+3. Authorize a one-time hours-long year-spanning canary generation if exact long-horizon regression detection is required.
+4. Run the full `reference:check` in an environment with several hours available.
+
+### 13.4 Verification
+
+`tsc --noEmit`, `bun run arch`, `lat check`, `bun test tests/golden` and the golden-update gate test all pass after the final pass.

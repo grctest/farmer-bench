@@ -2,6 +2,7 @@ import { compareCodeUnits } from '../core/canonical.ts';
 import { PROVISIONAL_REGISTER } from './provisional.ts';
 import {
   aggregateCoverage,
+  provenanceEvidenceFor,
   REQUIRED_SOURCE_CONSTANT_IDS,
   retrievalEvidenceFor,
   SOURCE_REGISTER,
@@ -9,7 +10,11 @@ import {
   type SourceRecord,
 } from './source-register.ts';
 
-export type EvidenceStatus = 'provisional' | 'sourced' | 'verified';
+export type EvidenceStatus =
+  | 'provisional'
+  | 'sourced'
+  | 'verified'
+  | 'operator-supplied';
 
 const PROVISIONAL_IDS: ReadonlySet<string> = new Set(
   PROVISIONAL_REGISTER.map((estimate) => estimate.constantId),
@@ -25,6 +30,7 @@ export interface EvidenceStatusReport {
   sourced: readonly string[];
   verified: readonly string[];
   retrievalBacked: readonly string[];
+  operatorSupplied: readonly string[];
 }
 
 export interface ProvenanceGapReport {
@@ -34,9 +40,18 @@ export interface ProvenanceGapReport {
   readonly total: number;
 }
 
+function isDocumentedOperatorRow(record: SourceRecord): boolean {
+  const evidence = provenanceEvidenceFor(record);
+  return (
+    evidence.evidenceKind === 'operator-dataset' && evidence.documentBacked
+  );
+}
+
 export function evidenceStatusFor(constantId: string): EvidenceStatus {
   const record = SOURCE_BY_ID.get(constantId);
-  if (record === undefined || record.confidence === 'low') return 'provisional';
+  if (record === undefined) return 'provisional';
+  if (isDocumentedOperatorRow(record)) return 'operator-supplied';
+  if (record.confidence === 'low') return 'provisional';
   if (record.url === null || record.retrievedAtIso === null)
     return 'provisional';
   if (record.confidence === 'high' && !PROVISIONAL_IDS.has(constantId)) {
@@ -50,15 +65,20 @@ export function evidenceStatusReport(): EvidenceStatusReport {
     provisional: 0,
     sourced: 0,
     verified: 0,
+    'operator-supplied': 0,
   };
   const sourced: string[] = [];
   const verified: string[] = [];
   const retrievalBacked: string[] = [];
+  const operatorSupplied: string[] = [];
   for (const record of SOURCE_REGISTER) {
     const status = evidenceStatusFor(record.constantId);
     byStatus[status] += 1;
     if (status === 'sourced') sourced.push(record.constantId);
     if (status === 'verified') verified.push(record.constantId);
+    if (status === 'operator-supplied') {
+      operatorSupplied.push(record.constantId);
+    }
     if (retrievalEvidenceFor(record).retrievalBacked) {
       retrievalBacked.push(record.constantId);
     }
@@ -69,6 +89,7 @@ export function evidenceStatusReport(): EvidenceStatusReport {
     sourced: sourced.sort(compareCodeUnits),
     verified: verified.sort(compareCodeUnits),
     retrievalBacked: retrievalBacked.sort(compareCodeUnits),
+    operatorSupplied: operatorSupplied.sort(compareCodeUnits),
   };
 }
 
@@ -77,6 +98,7 @@ export function provenanceGapReport(): ProvenanceGapReport {
   const provisionalGaps = SOURCE_REGISTER.filter(
     (record) =>
       !retrievalEvidenceFor(record).retrievalBacked &&
+      !isDocumentedOperatorRow(record) &&
       evidenceStatusFor(record.constantId) === 'provisional',
   )
     .map((record) => record.constantId)

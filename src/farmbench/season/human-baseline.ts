@@ -276,14 +276,24 @@ export interface HumanCohortSummary {
   readonly medianScorePct: number;
 }
 
+/** Per-scenario cohort comparison view within a human baseline report. */
+export interface HumanScenarioCohortComparison {
+  readonly scenarioId: string;
+  readonly cohorts: Readonly<Partial<Record<HumanCohort, HumanCohortSummary>>>;
+}
+
 /** Structured human baseline report exchanged between human baseline callers. */
 export interface HumanBaselineReport {
   readonly schemaVersion: 1;
   readonly kind: 'human_baseline';
   readonly generatedAt: string;
-  readonly modelRowsExcluded: true;
+  readonly generatedAtCallerSupplied: boolean;
+  readonly modelRowsExcluded: boolean;
   readonly cohorts: Readonly<Record<HumanCohort, HumanCohortSummary>>;
   readonly scenarios: Readonly<Record<string, HumanCohortSummary>>;
+  readonly cohortComparison: Readonly<
+    Record<string, HumanScenarioCohortComparison>
+  >;
   readonly entries: readonly HumanBaselineRecord[];
 }
 
@@ -331,9 +341,11 @@ export function createHumanBaselineRecord(input: {
 /** Builds a human-only report; AI/model rows are never accepted into this board. */
 export function buildHumanBaselineReport(
   records: readonly HumanBaselineRecord[],
-  generatedAt = new Date().toISOString(),
+  generatedAt?: string,
 ): HumanBaselineReport {
-  if (Number.isNaN(Date.parse(generatedAt))) {
+  const callerSupplied = generatedAt !== undefined;
+  const resolvedAt = generatedAt ?? new Date().toISOString();
+  if (Number.isNaN(Date.parse(resolvedAt))) {
     throw new RangeError('human baseline report date must be valid');
   }
   const invalid = records.find(
@@ -344,23 +356,40 @@ export function buildHumanBaselineReport(
   if (invalid !== undefined) {
     throw new TypeError('human baseline report accepts only human records');
   }
+  const modelRowsExcluded = records.every(
+    (record) => record.kind === 'human_baseline',
+  );
   const byCohort: Record<HumanCohort, HumanBaselineRecord[]> = {
     novice: [],
     experienced: [],
     expert: [],
   };
   const byScenario = new Map<string, HumanBaselineRecord[]>();
+  const byScenarioCohort = new Map<
+    string,
+    Map<HumanCohort, HumanBaselineRecord[]>
+  >();
   for (const record of records) {
     byCohort[record.cohort].push(record);
     const group = byScenario.get(record.scenarioId) ?? [];
     group.push(record);
     byScenario.set(record.scenarioId, group);
+    const cohortMap =
+      byScenarioCohort.get(record.scenarioId) ??
+      new Map<HumanCohort, HumanBaselineRecord[]>();
+    const cohortGroup = cohortMap.get(record.cohort) ?? [];
+    cohortGroup.push(record);
+    cohortMap.set(record.cohort, cohortGroup);
+    byScenarioCohort.set(record.scenarioId, cohortMap);
   }
+  const compareById = (left: string, right: string) =>
+    left < right ? -1 : left > right ? 1 : 0;
   return {
     schemaVersion: 1,
     kind: 'human_baseline',
-    generatedAt,
-    modelRowsExcluded: true,
+    generatedAt: resolvedAt,
+    generatedAtCallerSupplied: callerSupplied,
+    modelRowsExcluded,
     cohorts: {
       novice: summarize(byCohort.novice),
       experienced: summarize(byCohort.experienced),
@@ -368,8 +397,23 @@ export function buildHumanBaselineReport(
     },
     scenarios: Object.fromEntries(
       [...byScenario.entries()]
-        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .sort(([left], [right]) => compareById(left, right))
         .map(([scenarioId, group]) => [scenarioId, summarize(group)]),
+    ),
+    cohortComparison: Object.fromEntries(
+      [...byScenarioCohort.entries()]
+        .sort(([left], [right]) => compareById(left, right))
+        .map(([scenarioId, cohortMap]) => [
+          scenarioId,
+          {
+            scenarioId,
+            cohorts: Object.fromEntries(
+              [...cohortMap.entries()]
+                .sort(([left], [right]) => compareById(left, right))
+                .map(([cohort, group]) => [cohort, summarize(group)]),
+            ),
+          },
+        ]),
     ),
     entries: [...records].sort((left, right) =>
       left.createdAt < right.createdAt

@@ -49,3 +49,11 @@ One helper resolves the database path and enforces exactly one run per command.
 [[src/farmbench/cli/with-single-run.ts#resolveRunDbPath]] locates the store, [[src/farmbench/cli/with-single-run.ts#withSingleRun]] opens and closes it, and [[src/farmbench/cli/with-single-run.ts#SingleRunError]] reports ambiguity. This prevents commands from silently reading the wrong run.
 
 The guard is intentionally read-biased: when `readonly` is true it checks `Bun.file(dbPath).exists()` before importing the store, so a missing database reports `No run found.` instead of being created as a side effect. It is the shared choke for `report`, `replay`, `timeline`, `archive-run` and both verify commands; callers receive only a store and the single `runId`, and the `finally` close makes leaks structurally impossible. The wrong-run-count message includes the command label so operators can tell which command rejected the directory.
+
+## Archive export and import
+
+The export and import envelopes report archive identity and an additive verification verdict with a comparable round-trip digest.
+
+[[src/farmbench/cli/commands/export-run.ts#runExportRun]] prints `kind: 'export_run'` with `runId`, `entries`, `rootHash` and `bundlePath`. [[src/farmbench/cli/commands/import-run.ts#runImportRun]] prints `kind: 'import_run'` with `runId`, `entries`, `rootHash` and `destination`. Both keep those fields and their exit codes unchanged and append a `verification` object carrying `manifestVerified`, `archiveVerified` and `roundTripDigest`.
+
+[[src/farmbench/cli/commands/export-run.ts#verificationFor]] re-checks the saved archive manifest with `verifyRunArchiveManifest` and the archive bytes with `verifyRunArchive` — against the run directory on export and the imported directory on import — so the two booleans reflect an actual verification outcome rather than a literal. [[src/farmbench/cli/commands/export-run.ts#roundTripDigestFor]] computes `roundTripDigest` as a canonical hash of the run id, the path/size/hash tuples of every entry and the root hash, so exporting a run and importing its bundle yield the same digest when the round trip preserved content. The digest is side-band evidence: it changes no exported bytes, field, or success/failure code.
