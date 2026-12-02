@@ -8,14 +8,7 @@ import {
   channelSaleUnit,
   directSalesCounterKey,
 } from '../../engine/direct-channels.ts';
-import {
-  aidFilingFor,
-  DISASTER_AID_DOCUMENT_IDS,
-  DISASTER_AID_NOTICE_DAYS,
-  DISASTER_AID_POOLS_CENTS,
-  FORAGE_DISASTER_EVENTS,
-  farmAcreageForAid,
-} from '../../engine/disaster-aid.ts';
+import { disasterAidStatus } from '../../engine/disaster-aid.ts';
 import {
   CANONICAL_GRADE_DISCOUNTS,
   canonicalGradeDiscountRate,
@@ -911,40 +904,21 @@ const getDisasterAidStatus: Entry = {
       const input = asRecord(args);
       const kind = stringArgAny(input, 'kind') || 'feed';
       const aidKind = kind === 'grazing' ? 'grazing' : 'feed';
-      const pool =
-        state.programsState?.funds[`${aidKind}_disaster`] ??
-        DISASTER_AID_POOLS_CENTS[aidKind];
-      const eligibleEvents = state.events.filter((event) =>
-        (FORAGE_DISASTER_EVENTS as readonly string[]).includes(event.eventId),
-      );
-      const rows = eligibleEvents.map((event) => {
-        const filing = aidFilingFor(
-          state,
-          event.eventId,
-          state.clock.yearIndex,
-        );
-        return {
-          eventId: event.eventId,
-          filed: filing !== undefined,
-          documents: filing?.documents ?? [],
-          requiredDocuments: [...DISASTER_AID_DOCUMENT_IDS],
-          acres: filing?.acres ?? 0,
-          maxAcres: farmAcreageForAid(state),
-          poolRemainingCents: pool,
-          daysToNoticeDeadline: Math.max(
-            0,
-            DISASTER_AID_NOTICE_DAYS -
-              (state.clock.day - (filing?.lossDay ?? state.clock.day)),
-          ),
-        };
-      });
+      const status = disasterAidStatus(state, aidKind);
+      const rows = status.events.map((row) => ({
+        ...row,
+        filed: row.documents.length > 0,
+      }));
       return {
         state,
         code: 'OK',
         data: {
-          kind,
+          kind: status.kind,
           events: rows,
-          enablingTool: 'file_disaster_aid_documents',
+          poolRemainingCents: status.poolRemainingCents,
+          requiredDocuments: status.requiredDocuments,
+          maxAcres: status.maxAcres,
+          enablingTool: status.enablingTool,
         },
       };
     },

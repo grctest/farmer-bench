@@ -24,6 +24,7 @@ import {
 import type { SimClock } from './clock.ts';
 import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { adviceHtaDecision } from './market-advice.ts';
 import { qualityAdjustedPriceCents } from './market-sale-paths.ts';
 import {
   type ContractDeliverySlot,
@@ -700,6 +701,7 @@ export function signForwardContract(
 export function priceHtaContract(
   state: FarmState,
   contractId: string,
+  signalRef?: string,
 ): {
   readonly state: FarmState;
   readonly code: string;
@@ -730,9 +732,26 @@ export function priceHtaContract(
       data: { contractId, reason: 'no reference price available' },
     };
   }
+  const decision =
+    signalRef === undefined || signalRef.length === 0
+      ? undefined
+      : adviceHtaDecision(
+          state,
+          signalRef,
+          { yearIndex: state.clock.yearIndex, day: state.clock.day },
+          spot,
+        );
+  if (decision !== undefined && !decision.ok) {
+    return {
+      state,
+      code: decision.code,
+      data: { contractId, signalRef, reason: decision.reason },
+    };
+  }
+  const lockedPrice = decision?.ok === true ? decision.appliedValue : spot;
   const priced: ForwardMarketingContract = {
     ...contract,
-    priceCentsPerUnit: spot,
+    priceCentsPerUnit: lockedPrice,
     htaPriced: true,
   };
   return {
@@ -746,7 +765,10 @@ export function priceHtaContract(
       },
     },
     code: 'OK',
-    data: priced,
+    data:
+      decision?.ok === true
+        ? { ...priced, signalRef, appliedValue: decision.appliedValue }
+        : priced,
   };
 }
 

@@ -35,7 +35,7 @@ import {
   createWorkOrder,
   reserveWorkOrder,
 } from './scheduler/work-orders.ts';
-import { waterStress } from './soil.ts';
+import { runoffForField, waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
 import { advanceSuccessionNight } from './succession.ts';
 import { drainageNightEffects } from './tile-drainage.ts';
@@ -277,6 +277,12 @@ function chargeAutomationLabourNight(
   };
 }
 
+export interface DrainageContainmentInput {
+  readonly yardRunoffTowardDitch?: boolean;
+  readonly contained?: boolean;
+  readonly useRunoffAuthority?: boolean;
+}
+
 /**
  * Applies the published drainage Night seam once per field: nightly pond depth
  * from live weather, plus the annual maintenance charge and condition decay on
@@ -286,13 +292,23 @@ function advanceDrainageNight(
   state: FarmState,
   clock: SimClock,
   seed: string,
+  containment?: DrainageContainmentInput,
 ): FarmState {
   if (clock.phase !== 'night') return state;
   const weather = dailyWeather(seed, clock.day);
   let annualMaintenanceCents = 0;
   let changed = false;
+  const routedFieldIds: string[] = [];
   const fields = state.fields.map((field) => {
     if (field.drainage === undefined) return field;
+    const runoffAuthority =
+      containment?.useRunoffAuthority === true
+        ? runoffForField({ field, precipMm: weather.precipMm })
+        : undefined;
+    const runoffNutrientLossKgHa =
+      runoffAuthority === undefined
+        ? undefined
+        : runoffAuthority.phosphorusKgHa + runoffAuthority.potassiumKgHa;
     const effects = drainageNightEffects(field.drainage, {
       waterMm: field.soil.waterMm,
       fieldCapacityMm: field.soil.fieldCapacityMm,
@@ -300,12 +316,16 @@ function advanceDrainageNight(
       infiltrationMmPerDay:
         field.drainage.tile?.drainageCoefficientMmPerDay ?? 0,
       rainMm: weather.precipMm,
-      yardRunoffTowardDitch: false,
-      contained: true,
+      yardRunoffTowardDitch: containment?.yardRunoffTowardDitch ?? false,
+      contained: containment?.contained ?? true,
+      ...(runoffNutrientLossKgHa === undefined
+        ? {}
+        : { runoffNutrientLossKgHa }),
       years: clock.day === 1 ? 1 : 0,
     });
     changed = true;
     annualMaintenanceCents += effects.annualMaintenanceCents;
+    if (effects.yardRunoff.routedToDitch) routedFieldIds.push(field.id);
     return {
       ...field,
       drainage: {
@@ -354,6 +374,25 @@ function advanceDrainageNight(
           code: 'DRAINAGE_MAINTENANCE',
           message: `Tile and waterway maintenance charged (${annualMaintenanceCents}c)`,
         },
+      ],
+    };
+  }
+  if (routedFieldIds.length > 0) {
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        ...routedFieldIds.map((fieldId) => ({
+          id: uniqueNoticeId(
+            `NOTICE-YARD-RUNOFF-${fieldId}-${clock.yearIndex}-${clock.day}`,
+            next.notices,
+          ),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'YARD_RUNOFF_TO_DITCH',
+          message: `Yard runoff routed to ditch on ${fieldId}; contain the yard`,
+        })),
       ],
     };
   }
@@ -461,6 +500,7 @@ export function runNightAutomations(
   state: FarmState,
   clock: SimClock,
   seed: string = 'farmbench',
+  containment?: DrainageContainmentInput,
 ): {
   readonly state: FarmState;
   readonly executions: readonly AutomationExecution[];
@@ -469,7 +509,7 @@ export function runNightAutomations(
     advanceInfrastructureNight(state, clock, seed),
     clock,
   );
-  next = advanceDrainageNight(next, clock, seed);
+  next = advanceDrainageNight(next, clock, seed, containment);
   next = advanceWasteInspectionNight(next, clock, seed);
   next = chargeAutomationAnnualMaintenance(next, clock);
   next = chargeAutomationLabourNight(next, clock);

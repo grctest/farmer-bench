@@ -975,6 +975,28 @@ export function residueFateNitrogenCreditKgHa(
 export function residueFateWeedSeedbankFactor(fate: ResidueFate): number {
   return fate === 'removed' ? 1 : 0.85;
 }
+
+export interface ResidueFateCredit {
+  readonly fate: ResidueFate;
+  readonly nitrogenCreditKgHa: number;
+  readonly weedSeedbankFactor: number;
+}
+
+export function residueFateCreditForBiomass(
+  biomassKgHa: number,
+  fate: ResidueFate,
+  nitrogenConcentrationPct: number = 3,
+): ResidueFateCredit {
+  return {
+    fate,
+    nitrogenCreditKgHa: residueFateNitrogenCreditKgHa(
+      biomassKgHa,
+      fate,
+      nitrogenConcentrationPct,
+    ),
+    weedSeedbankFactor: residueFateWeedSeedbankFactor(fate),
+  };
+}
 /** Checks or calculates nutrient mass entering, leaving, and remaining in the soil. */
 export function nutrientMassBalance(
   before: SoilState,

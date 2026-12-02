@@ -7,11 +7,18 @@ export type {
   Weekday,
 } from '../core/calendar.ts';
 export {
+  absoluteRunDay,
   CROP_YEAR_MONTHS,
   calendarDateFromRunDay,
+  DAYS_PER_CROP_YEAR,
   daylightHoursForRunDay,
+  daysInMonth,
+  janDayOfYearFromRunDay,
+  monthDayToOrdinal,
   runDayFromCalendarDate,
+  runDayFromJanDayOfYear,
   seasonForRunDay,
+  TICKS_PER_CROP_YEAR,
   WEEKDAYS,
   weekdayForRunDay,
 } from '../core/calendar.ts';
@@ -19,6 +26,9 @@ export {
   CANONICAL_VERSION,
   canonicalHash,
   canonicalStringify,
+  canonicalStringifyCached,
+  compareCodeUnits,
+  sha256HexUtf8,
 } from '../core/canonical.ts';
 export type { ErrorCode, FarmBenchErrorOptions } from '../core/errors.ts';
 export {
@@ -47,11 +57,23 @@ export type {
   WorkerId,
   WorkOrderId,
 } from '../core/ids.ts';
-export { createId, ID_PREFIXES, idSequence, parseId } from '../core/ids.ts';
+export {
+  createId,
+  ID_PREFIXES,
+  idSequence,
+  nextSequenceAfter,
+  nextSequenceNumber,
+  parseId,
+  stableNoticeId,
+  uniqueNoticeId,
+  uniquePrefixedId,
+} from '../core/ids.ts';
 export type { Money } from '../core/money.ts';
 export {
+  addSafeIntegers,
   allocateMoney,
   applyRatioHalfEven,
+  assertNonNegativeInteger,
   assertSafeInteger,
   formatCents,
   moneyFromCents,
@@ -72,6 +94,7 @@ export {
   normal,
   poisson,
   RNG_STREAMS,
+  rngPhaseCoordinate,
   uniform,
 } from '../core/rng.ts';
 export type { BushelCrop } from '../core/units.ts';

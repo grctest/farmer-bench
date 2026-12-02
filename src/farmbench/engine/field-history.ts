@@ -201,14 +201,37 @@ export function rotationAcceptance(input: {
 /** Crop diversity 0..1 across the bounded history; monoculture scores zero. */
 export function rotationDiversityIndex(
   history: readonly FieldHistoryRecord[] | undefined,
-): number {
+  options?: { readonly emptyValue?: number },
+): number | undefined {
   const records = history ?? [];
-  if (records.length === 0) return 1;
+  if (records.length === 0) return options?.emptyValue;
   const distinct = new Set(records.map((record) => record.cropId)).size;
   return Math.max(
     0,
     Math.min(1, (distinct - 1) / Math.max(1, records.length - 1)),
   );
+}
+
+export interface RotationDiversityAdvisory {
+  readonly fieldId: string;
+  readonly seasons: number;
+  readonly distinctCrops: number;
+  readonly diversityIndex?: number;
+  readonly basis: 'observed-history' | 'empty-history';
+}
+
+export function rotationDiversityAdvisory(
+  field: Pick<FieldState, 'id' | 'fieldHistory'>,
+): RotationDiversityAdvisory {
+  const history = field.fieldHistory ?? [];
+  const index = rotationDiversityIndex(history);
+  return {
+    fieldId: field.id,
+    seasons: history.length,
+    distinctCrops: new Set(history.map((record) => record.cropId)).size,
+    ...(index === undefined ? {} : { diversityIndex: index }),
+    basis: index === undefined ? 'empty-history' : 'observed-history',
+  };
 }
 
 /**
@@ -762,12 +785,11 @@ export function unharvestedCarryoverFitnessFactor(
  * Root crops whose harvested field carries a mandatory next-season plow duty.
  * Mirrors `PLOW_REQUIRED_AFTER_CROPS` without importing the settlement module.
  */
-export const PLOW_OBLIGATION_HISTORY_MARKERS: Readonly<
-  Record<string, string>
-> = Object.freeze({
-  potato: 'potato_plow_due',
-  sugar_beet: 'sugar_beet_plow_due',
-});
+export const PLOW_OBLIGATION_HISTORY_MARKERS: Readonly<Record<string, string>> =
+  Object.freeze({
+    potato: 'potato_plow_due',
+    sugar_beet: 'sugar_beet_plow_due',
+  });
 
 /** Named plow marker for a root crop, or undefined when none is published. */
 export function plowObligationMarkerForCrop(
@@ -808,9 +830,8 @@ export function followerPlantingBlockedByPlow(
   currentYearIndex: number,
   plowRequiredNext: boolean | undefined,
 ): boolean {
-  return plowObligationFromHistory(
-    history,
-    currentYearIndex,
-    plowRequiredNext,
-  ) !== null;
+  return (
+    plowObligationFromHistory(history, currentYearIndex, plowRequiredNext) !==
+    null
+  );
 }

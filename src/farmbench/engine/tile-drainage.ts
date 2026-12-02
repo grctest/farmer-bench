@@ -684,6 +684,7 @@ export function yardRunoffRouting(input: {
   readonly yardRunoffTowardDitch: boolean;
   readonly contained: boolean;
   readonly rainMm: number;
+  readonly runoffNutrientLossKgHa?: number;
 }): YardRunoffRouting {
   if (!Number.isFinite(input.rainMm) || input.rainMm < 0) {
     throw new RangeError('rain must be finite and non-negative');
@@ -691,8 +692,11 @@ export function yardRunoffRouting(input: {
   if (!input.yardRunoffTowardDitch || input.contained) {
     return { routedToDitch: false, contaminationRisk: 0, warnings: [] };
   }
+  const nutrientLoad = Math.max(0, input.runoffNutrientLossKgHa ?? 0);
   const contaminationRisk =
-    Math.round(Math.min(1, 0.3 + input.rainMm / 50) * 100) / 100;
+    Math.round(
+      Math.min(1, 0.3 + input.rainMm / 50 + nutrientLoad / 100) * 100,
+    ) / 100;
   return {
     routedToDitch: true,
     contaminationRisk,
@@ -711,6 +715,7 @@ export interface DrainageNightInput {
   readonly contained: boolean;
   readonly years?: number;
   readonly drainageRetentionFactor?: number;
+  readonly runoffNutrientLossKgHa?: number;
 }
 
 /** Pure drainage effects a night pass can apply without duplicating the curves. */
@@ -768,6 +773,9 @@ export function drainageNightEffects(
       yardRunoffTowardDitch: input.yardRunoffTowardDitch,
       contained: input.contained,
       rainMm: input.rainMm,
+      ...(input.runoffNutrientLossKgHa === undefined
+        ? {}
+        : { runoffNutrientLossKgHa: input.runoffNutrientLossKgHa }),
     }),
     decayed: {
       ...decayTileCondition(field, input.years ?? 1),

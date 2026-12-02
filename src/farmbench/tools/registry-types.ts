@@ -362,14 +362,21 @@ export function normalizeToolArgKeys(args: unknown): unknown {
   const record = args as Record<string, unknown>;
   let copy: Record<string, unknown> | null = null;
   for (const [snake, camel] of Object.entries(TOOL_ARG_ALIASES)) {
-    // Mirror exactly when the legacy stringArgAny fallback would have
-    // selected the snake value: snake is a non-empty string and camel is
-    // not one (absent, empty, or mistyped). Explicit non-empty camelCase
-    // always wins; nothing is ever deleted.
+    // Mirror a non-empty string exactly as the legacy stringArgAny fallback
+    // selected it, or a finite number for numeric aliases. Explicit camelCase
+    // strings/numbers always win; nothing is ever deleted.
     const snakeValue = record[snake];
-    if (typeof snakeValue !== 'string' || snakeValue.length === 0) continue;
+    const snakeString = typeof snakeValue === 'string' && snakeValue.length > 0;
+    const snakeNumber =
+      typeof snakeValue === 'number' && Number.isFinite(snakeValue);
+    if (!snakeString && !snakeNumber) continue;
     const camelValue = record[camel];
-    if (typeof camelValue === 'string' && camelValue.length > 0) continue;
+    if (
+      (typeof camelValue === 'string' && camelValue.length > 0) ||
+      (typeof camelValue === 'number' && Number.isFinite(camelValue))
+    ) {
+      continue;
+    }
     copy ??= { ...record };
     copy[camel] = snakeValue;
   }

@@ -13,8 +13,11 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { BREEDING_WINDOWS, breedingReady } from './livestock-breeding.ts';
-import { resolveCalvingGenetics } from './livestock-genetics.ts';
-import { conceptionProbability } from './livestock-ration.ts';
+import {
+  resolveCalvingGenetics,
+  type SyncConceptionInput,
+  syncProtocolConception,
+} from './livestock-genetics.ts';
 import { conditionScoreFromHealth } from './livestock-reserves.ts';
 import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
 import type {
@@ -225,6 +228,7 @@ export function advanceReproductionNight(
   state: FarmState,
   clock: SimClock,
   seed: string,
+  insemination?: SyncConceptionInput,
 ): FarmState {
   let next = state;
   const nowDate = calendarDateFromRunDay(clock.day);
@@ -246,10 +250,10 @@ export function advanceReproductionNight(
         yearIndex: protocol.aiYearIndex,
         day: protocol.aiDay,
       });
-      const chance = conceptionProbability({
-        semenSku: 'standard',
-        heatDetection: 'synchronized',
+      const chance = syncProtocolConception({
+        args: {},
         tMaxC: aiWx.tMaxC,
+        ...(insemination === undefined ? {} : { insemination }),
       }).probability;
       const phase = rngPhaseCoordinate(
         protocol.aiYearIndex,

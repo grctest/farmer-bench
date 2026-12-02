@@ -110,6 +110,8 @@ Certification enrolment refuses a transition that cannot finish in 365 days unle
 
 FSA acreage reports persist their filing day and the day-137 cutoff is checked by [[src/farmbench/engine/programs.ts#postFsaArcPlc]]; [[src/farmbench/tools/registry/programs.ts#programsToolEntries]] redirects generic CRP submissions to `enroll_crp` and can enforce the published signup window. CRP Night rental prices come from [[src/farmbench/engine/calibrated-finance.ts#crpAnnualPaymentCents]] under the published annual cap. Credit defaults persist a rating band and lender standing through [[src/farmbench/engine/credit.ts#recordLoanDefaultConsequences]], and neighbour interactions mirror standing into one reputation authority through [[src/farmbench/tools/registry/community.ts]].
 
+Read-side program disclosures stay on the same authorities: the read-only `get_disaster_aid_status` delegates to [[src/farmbench/engine/disaster-aid.ts#disasterAidStatus]] so agents see filed documents, the recovery cap, loss day and claimed status, while `get_fsa_payment` publishes a read-only `receivableValuation` from [[src/farmbench/engine/programs.ts#fsaReceivableValuation]] for the target year and day. Neither path posts a ledger entry or changes eligibility.
+
 ## Perception schemas and observation
 
 Provider schemas, observations and alerts expose the gates that settlement enforces.

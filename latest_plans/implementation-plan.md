@@ -336,3 +336,26 @@ The original plan called for 24 year-spanning samples over a full 1,460-tick adv
 ### 14.4 Verification
 
 `tsc --noEmit`, `bun run arch` (599 files), `lat check`, `bun test tests/golden` (5/5) and the API-manifest fingerprint all pass. No scored state hash, scoring policy hash or published reference digest changed; only the golden canary's catalog-hash pin moved to reflect the catalog provenance metadata.
+
+---
+
+## 15. Fresh-domain implementation wave
+
+### 15.1 Completed
+
+1. **Core/tool/state:** 18 documented core helpers re-exported; numeric snake_case tool aliases mirrored; two opt-in invariant validators wired; stale deadstock fallback removed; API manifest regenerated.
+2. **Persistence/runner:** malformed manifest handling, opt-in strict resume, bounded transcript serialization, opt-in strict persisted-state validation, mixed memory-patch rejection, atomic provider-turn retention with requestId preservation.
+3. **Finance/advice:** disaster-aid tool delegates to the engine authority; optional advice signal ref for HTA contracts; price-interval coverage and FSA receivable valuation surfaced read-only.
+4. **Crop/livestock/soil:** advisory pest incidents, water seniority, WFPS scouting index, rotation diversity consumer, optional SEIR treatment ids, sire/semen/nitrogen AI inputs, residue-fate and acidification authority, containment-aware drainage, prior-year resistance flags.
+
+### 15.2 Deferred with reasons
+
+- Night-labour double fatigue/overtime: settlement math change requiring hash verification.
+- Work-order id reuse: persistent sequence seam + hash review.
+- Co-op diversified observation and status-notice figures: advisory-only, lower value.
+- Machinery wear/fuel readout labelling: read-only fix, lower value.
+- Previously deferred: time-budget LOD, errata/retention/methodology consumers, operator analyst data, full reference verification, year-spanning canary.
+
+### 15.3 Verification
+
+`tsc --noEmit`, `bun run arch` (599 files), `lat check`, `bun test tests/golden` (5/5) and the manifest fingerprint all pass. Every addition is optional, read-only, or default-identical; no scored state hash changed.

@@ -414,3 +414,55 @@ A further audit ignored all A/A− areas and graded the remaining code-level gap
 5. **Full reference verification and long-horizon golden:** hours-long jobs, deliberately not run.
 
 `tsc --noEmit`, `bun run arch`, `lat check`, `bun test tests/golden` and the API manifest fingerprint all pass; no scored state hash changed.
+
+---
+
+## 13. Fresh-domain audit — previously unexamined code
+
+A further audit deliberately ignored all covered ground and read lat.md domains not recently scrutinised (finance night, crop/livestock/soil, tool/API/state seams, persistence/scheduler/runner), then verified the code.
+
+### 13.1 Final grades for newly examined aspects
+
+| Aspect | Before | Final | Evidence |
+|---|---|---|---|
+| Core API reachability | B | A− | 18 documented core helpers re-exported through `public/core.ts`; API manifest regenerated |
+| Tool arg alias normalization | B | A | Finite-number snake aliases now mirrored to camel keys; handlers receive advertised values |
+| Invariant hub coverage | B+ | A | `assertPowerAvailabilityParity` and `assertManureStorageMassConservation` wired into the hub |
+| Error taxonomy producers | B+ | A | Dead `DEADSTOCK_NOT_SALEABLE` fallback branches removed |
+| Disaster-aid status | B− | A− | Tool delegates to the full engine authority with recovery-cap and document detail |
+| Advice HTA / basis rails | C+ | A− | Optional `signalRef` routes paid advice into HTA contracts; default quote unchanged |
+| Forecast interval coverage | B− | A− | Price-submission coverage helper wired into `forecastCalibration` |
+| FSA receivable valuation | B− | A− | Read-only valuation surfaced on `get_fsa_payment` |
+| Pest graduated loss | B− | A− | Accumulator exposed as an advisory via `pestIncidentAdvisory`; settlement unchanged |
+| Water seniority | B− | A− | `priorityYear` surfaced in `fieldWaterBudgetView` advisory |
+| Scouting moisture index | B− | A− | WFPS-based read-only index added; legacy proxy retained |
+| Rotation diversity | C+ | A− | `rotationDiversityIndex` given an advisory consumer; empty history marked distinctly |
+| Livestock SEIR treatment | B− | A− | Optional `treatmentIds` threaded from persisted treatments |
+| Timed-AI conception | B | A− | Optional sire/semen/nitrogen inputs routed through `syncProtocolConception` |
+| Soil residue fate / acidification | B | A− | Optional residue-fate credit and single acidification authority |
+| Drainage containment | B | A− | Optional containment input enables `yardRunoffRouting`; `runoffForField` available |
+| Prior-year resistance seeding | B | A− | Under-dose/tank-mix derived from persisted spray history |
+| Manifest verification | B | A− | `PersistedDataError` now returns false for malformed manifests |
+| Strict resume | B | A− | Opt-in `requireSealed` recomputes content hash and requires archivePath |
+| Memory patch integrity | B+ | A | Mixed legacy patch forms rejected as documented |
+| Transcript size bound | B+ | A− | Unserializable payloads no longer bypass the 512 KiB cap |
+| Persisted-state validation | B | A− | Opt-in strict safe-integer/element validation for migrated state |
+| Provider-turn retention | B− | A− | Single-turn insert+prune atomic; requestId preserved |
+
+### 13.2 Not implemented in this pass
+
+- Night labour fatigue/overtime double-charge (`labor-system.ts` two passes) — needs careful settlement-safe dedup and hash verification.
+- Work-order ID reuse after removal (`WO-${length+1}`) — needs a persistent sequence id and hash review.
+- Co-op diversified observation block (`diversifiedObservationBlock`) and status-notice figures.
+- Machinery wear/fuel readout mislabelling and rounding mismatch.
+- Previously recorded: time-budget LOD, errata/retention/methodology consumers, analyst skill data, full reference verification, year-spanning canary.
+
+### 13.3 Next steps
+
+1. Fix night-labour double-counting with an additive dedup key and verify golden hashes.
+2. Replace length-based work-order ids with a monotonic sequence seam (hash review required).
+3. Wire `diversifiedObservationBlock` into `observe-views.ts` and add state-derived figures to status notices.
+4. Correct machinery wear/fuel readouts with a single rounding authority.
+5. Close the previously recorded items in §12.3.
+
+`tsc --noEmit`, `bun run arch` (599 files), `lat check`, `bun test tests/golden` and the manifest fingerprint all pass; no scored state hash changed.

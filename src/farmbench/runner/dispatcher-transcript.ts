@@ -251,12 +251,18 @@ function decisionCriticalPreview(
 
 /** Bounds oversized read payloads without returning the raw state object. */
 export function boundToolResultData(data: unknown): unknown {
-  if (estimateJsonBytes(data) <= MAX_TOOL_RESULT_BYTES) return data;
+  const estimate = estimateJsonBytes(data);
+  if (estimate <= MAX_TOOL_RESULT_BYTES) return data;
   let text: string;
   try {
     text = JSON.stringify(data);
   } catch {
-    return data;
+    return {
+      truncated: true,
+      bytes: estimate,
+      limit: MAX_TOOL_RESULT_BYTES,
+      reason: 'unserializable tool result',
+    };
   }
   const bytes = Buffer.byteLength(text, 'utf8');
   if (bytes <= MAX_TOOL_RESULT_BYTES) return data;

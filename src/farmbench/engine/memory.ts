@@ -424,6 +424,13 @@ export function parseMemoryPatch(input: unknown): MemoryPatchParseResult {
   const hasValue = Object.hasOwn(record, 'value');
   const hasDeleteSection = Object.hasOwn(record, 'deleteSection');
   const hasScratchpad = Object.hasOwn(record, 'scratchpad');
+  if (hasScratchpad && (hasSection || hasValue || hasDeleteSection)) {
+    return {
+      ok: false,
+      field: 'scratchpad',
+      reason: 'scratchpad cannot be combined with section updates or deletion',
+    };
+  }
   if (hasSection !== hasValue) {
     return {
       ok: false,

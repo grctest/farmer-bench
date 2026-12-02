@@ -116,6 +116,7 @@ import {
   FSA_ENROLMENT_DEADLINE_DAY,
   FSA_PAYMENT_DAY,
   FSA_SPOT_CHECK_CODE,
+  fsaReceivableValuation,
   parseAcreageReportKey,
 } from '../../engine/programs.ts';
 import { adjustReputation } from '../../engine/reputation.ts';
@@ -1546,6 +1547,24 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         'Return FSA payment. Calculator mode (baseAcres/rate/enrolled) or ARC/PLC mode (programId arc_plc + crop: uses the recorded election, base acres, APH yield, and the market-vs-reference shortfall).',
       invoke: (state, args) => {
         const input = asRecord(args);
+        const requestedYear = Math.round(
+          numberArg(
+            input,
+            'yearIndex',
+            numberArg(input, 'year', state.clock.yearIndex),
+          ),
+        );
+        const targetYearIndex =
+          Number.isSafeInteger(requestedYear) && requestedYear >= 0
+            ? requestedYear
+            : state.clock.yearIndex;
+        const valueReceivable = (paymentCents: number) =>
+          fsaReceivableValuation(
+            paymentCents,
+            state.clock.yearIndex,
+            state.clock.day,
+            targetYearIndex,
+          );
         if (
           stringArg(input, 'programId') === 'arc_plc' ||
           stringArg(input, 'program') === 'arc_plc'
@@ -1581,6 +1600,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               grossPaymentCents: readout.grossPaymentCents,
               sequestrationCents: readout.sequestrationCents,
               paymentCents: readout.paymentCents,
+              receivableValuation: valueReceivable(readout.paymentCents),
               acreageSpotCheck: readout.verification,
               ...(readout.code === 'OK'
                 ? {}
@@ -1598,7 +1618,14 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'paymentRateCentsPerAcre', 0),
           input['enrolled'] === true,
         );
-        return { state, code: 'OK', data: { paymentCents: payment } };
+        return {
+          state,
+          code: 'OK',
+          data: {
+            paymentCents: payment,
+            receivableValuation: valueReceivable(payment),
+          },
+        };
       },
     },
   },

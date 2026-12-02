@@ -65,6 +65,30 @@ function requireFiniteNumber(value: unknown, label: string): number {
   return value;
 }
 
+function requireSafeInteger(value: unknown, label: string): number {
+  if (!Number.isSafeInteger(value)) {
+    throw new PersistedDataError(
+      'INVALID_PERSISTED_DATA',
+      `${label} must be a safe integer`,
+    );
+  }
+  return value as number;
+}
+
+function requireRecordElements(
+  values: readonly unknown[],
+  label: string,
+): void {
+  for (const [index, element] of values.entries()) {
+    if (!isRecord(element)) {
+      throw new PersistedDataError(
+        'INVALID_PERSISTED_DATA',
+        `${label}[${index}] must be an object`,
+      );
+    }
+  }
+}
+
 /** Decodes a persisted JSON artifact with contextual error evidence. */
 export function decodeJsonArtifact(raw: string, label: string): unknown {
   try {
@@ -79,7 +103,12 @@ export function decodeJsonArtifact(raw: string, label: string): unknown {
 
 // @lat: [[error-model#Error model#Validation boundaries]]
 /** Parses and structurally validates a persisted farm state. */
-export function parsePersistedState(value: unknown): FarmState {
+export function parsePersistedState(
+  value: unknown,
+  options?: { readonly strict?: boolean } | boolean,
+): FarmState {
+  const strict =
+    typeof options === 'boolean' ? options : options?.strict === true;
   const state = requireRecord(value, 'state');
   const clock = requireRecord(state['clock'], 'state.clock');
   requireFiniteNumber(clock['ticks'], 'state.clock.ticks');
@@ -133,6 +162,36 @@ export function parsePersistedState(value: unknown): FarmState {
       'INVALID_PERSISTED_DATA',
       'state.clock.phase must be a simulation phase',
     );
+  }
+  if (strict) {
+    requireSafeInteger(clock['ticks'], 'state.clock.ticks');
+    requireSafeInteger(clock['yearIndex'], 'state.clock.yearIndex');
+    requireSafeInteger(clock['day'], 'state.clock.day');
+    requireSafeInteger(finance['cashCents'], 'state.finance.cashCents');
+    for (const [label, values] of [
+      ['state.ledger.postings', ledger['postings']],
+      ['state.land.parcels', land['parcels']],
+      ['state.machinery.machines', machinery['machines']],
+      ['state.structures', state['structures']],
+      ['state.inventory', state['inventory']],
+      ['state.fields', state['fields']],
+      ['state.livestock', state['livestock']],
+      ['state.apiary', state['apiary']],
+      ['state.events', state['events']],
+      ['state.obligations', state['obligations']],
+      ['state.notices', state['notices']],
+      ['state.scheduled', state['scheduled']],
+      ['state.workOrders', state['workOrders']],
+    ] as const) {
+      requireRecordElements(requireArray(values, label), label);
+    }
+    if (Object.hasOwn(state, 'memory')) {
+      const memory = requireRecord(state['memory'], 'state.memory');
+      if (Object.hasOwn(memory, 'archive')) {
+        const archive = requireArray(memory['archive'], 'state.memory.archive');
+        requireRecordElements(archive, 'state.memory.archive');
+      }
+    }
   }
   return value as FarmState;
 }

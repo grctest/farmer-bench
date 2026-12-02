@@ -83,7 +83,11 @@ export async function verifyRunManifest(
   try {
     assertStateInvariants(state);
   } catch (error) {
-    if (error instanceof TypeError || error instanceof PersistedDataError) {
+    if (
+      error instanceof TypeError ||
+      (error instanceof PersistedDataError &&
+        error.code === 'INVALID_PERSISTED_DATA')
+    ) {
       return false;
     }
     throw error;
@@ -117,6 +121,8 @@ export async function verifyRunManifest(
     // I/O failures must surface: they are operational errors, not evidence.
     if (
       error instanceof SyntaxError ||
+      (error instanceof PersistedDataError &&
+        error.code === 'INVALID_PERSISTED_DATA') ||
       (typeof error === 'object' &&
         error !== null &&
         'code' in error &&

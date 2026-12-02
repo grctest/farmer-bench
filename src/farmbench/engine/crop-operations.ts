@@ -69,10 +69,13 @@ import {
 } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
+  acidificationPhDelta,
   applyLime,
   applyNutrients,
   compactionUplift,
   coverCropNitrogenCredit,
+  type ResidueFate,
+  residueFateCreditForBiomass,
   updatePhosphorusStratification,
   withOrganicMatter,
 } from './soil.ts';
@@ -531,7 +534,10 @@ export function applyFertilizerWorkOrder(
     isNitrogenFertilizerProductId(effectData.productId) && soil.ph > 4.5
       ? {
           ...soil,
-          ph: Math.max(4.5, soil.ph - effectData.rateLbPerAcre * 0.0015),
+          ph: Math.max(
+            4.5,
+            soil.ph - acidificationPhDelta(effectData.rateLbPerAcre),
+          ),
         }
       : soil;
   const ledger =
@@ -1353,6 +1359,7 @@ function applyCoverTermination(
   order: WorkOrderState,
   fieldIndex: number,
   completedClock: SimClock,
+  residueFate?: ResidueFate,
 ): FarmState {
   const field = state.fields[fieldIndex];
   if (field === undefined) return state;
@@ -1382,10 +1389,15 @@ function applyCoverTermination(
     isCoverMix && COVER_MIX_FULL_BIOMASS_KG_HA > 0
       ? Math.max(0, Math.min(1, biomassKgHa / COVER_MIX_FULL_BIOMASS_KG_HA))
       : 0;
+  const residueCredit =
+    residueFate === undefined
+      ? undefined
+      : residueFateCreditForBiomass(biomassKgHa, residueFate);
   const nitrogenKgHa = isCoverMix
     ? Math.round(COVER_MIX_NITROGEN_CREDIT_LB_AC * 1.12085 * biomassFraction)
     : wholeFieldCover
-      ? coverCropNitrogenCredit(biomassKgHa)
+      ? (residueCredit?.nitrogenCreditKgHa ??
+        coverCropNitrogenCredit(biomassKgHa))
       : zonedCredit;
   const { cropStand: _removed, ...rest } = field;
   void _removed;
@@ -1411,7 +1423,11 @@ function applyCoverTermination(
         (wholeFieldCover ? biomassKgHa * 0.6 : zonedCredit * 20),
     ),
     ...(wholeFieldCover
-      ? { weedSeedbank: (field.weedSeedbank ?? 0.15) * 0.85 }
+      ? {
+          weedSeedbank:
+            (field.weedSeedbank ?? 0.15) *
+            (residueCredit?.weedSeedbankFactor ?? 0.85),
+        }
       : {}),
   };
   let next: FarmState = { ...state, fields };
@@ -1492,6 +1508,7 @@ export function applyFieldOperationCompletion(
   completedClock: SimClock,
   seed = 'farmbench',
   forageQuality?: ForageWorkOrderQuality,
+  residueFate?: ResidueFate,
 ): FarmState {
   const effectData = order.effectData;
   if (order.operation === 'construct') {
@@ -1516,6 +1533,7 @@ export function applyFieldOperationCompletion(
       order,
       state.fields.findIndex((field) => field.id === order.fieldId),
       completedClock,
+      residueFate,
     );
     const coverField = covered.fields.find(
       (field) => field.id === order.fieldId,

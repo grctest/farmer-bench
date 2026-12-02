@@ -82,6 +82,7 @@ import {
   assertMarketRhythmState,
   assertOperationsLogState,
   assertOwnerWorkState,
+  assertPowerAvailabilityParity,
   assertScheduledItems,
   assertSecurityState,
   assertShopState,
@@ -106,6 +107,7 @@ import { assertWasteState } from './invariants-waste.ts';
 import {
   assertManureApplicationRecords,
   assertManureManagementPlanState,
+  assertManureStorageMassConservation,
 } from './manure-invariants.ts';
 import type { FarmState } from './types.ts';
 
@@ -129,6 +131,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertConditions(state);
   assertOwnerWorkState(state);
   assertCropAnimalCareState(state);
+  assertPowerAvailabilityParity(state);
   assertDrainageState(state);
   assertHistoryAndGradedLots(state);
   assertLeverageState(state);
@@ -185,6 +188,7 @@ export function assertStateInvariants(state: FarmState): void {
   assertConsultationState(state);
   assertAdviceState(state);
   assertManureStorageState(state);
+  assertManureStorageMassConservation(state);
   assertWaterOpsState(state);
   assertShopState(state);
   assertMarketRhythmState(state);

@@ -529,6 +529,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         return priceHtaContract(
           state,
           stringArgAny(input, 'contractId', 'contract'),
+          stringArgAny(input, 'signalRef'),
         );
       },
     },

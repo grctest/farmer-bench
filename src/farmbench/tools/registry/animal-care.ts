@@ -124,20 +124,9 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
-import { isKnownToolCode } from '../tool-codes.ts';
 
 const CARE_EXPENSE_ACCOUNT: Readonly<Record<string, string>> =
   CARE_EXPENSE_ACCOUNTS;
-
-/** Domain deadstock gate code, forwarded when the engine refuses a sale of dead stock. */
-const DEADSTOCK_GATE_CODE = isKnownToolCode('DEADSTOCK_NOT_SALEABLE')
-  ? 'DEADSTOCK_NOT_SALEABLE'
-  : 'PRECONDITION_FAILED';
-
-/** Forwards the engine sale-gate code, keeping the deadstock rejection distinct. */
-function forwardSaleGateCode(code: string): string {
-  return code === 'DEADSTOCK_NOT_SALEABLE' ? DEADSTOCK_GATE_CODE : code;
-}
 
 /** Approximate calendar month (1-12) for a day-of-year. */
 function seasonalMonth(day: number): number {
@@ -1152,7 +1141,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         if (!gate.allowed) {
           return {
             state: gate.state,
-            code: forwardSaleGateCode(gate.code),
+            code: gate.code,
             data: {
               herdId,
               reason: gate.reason,

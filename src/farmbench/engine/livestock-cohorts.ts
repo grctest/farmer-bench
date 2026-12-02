@@ -507,6 +507,16 @@ export function herdMeans(
   };
 }
 
+export function treatmentIdsFromRecords(
+  treatments: readonly { readonly animalIds?: readonly string[] }[] | undefined,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const record of treatments ?? []) {
+    for (const id of record.animalIds ?? []) ids.add(id);
+  }
+  return ids;
+}
+
 /** Inputs for one SEIR disease tick: clock, seed, and per-pen exposure pressure. */
 export interface SeirTickInput {
   readonly seed: string;

@@ -81,6 +81,7 @@ import {
   manureStorageFor,
   mmpCadenceView,
 } from './manure-storage.ts';
+import { pestIncidentAdvisory } from './pests.ts';
 import { poultryNextActions } from './poultry.ts';
 import {
   opportunityAvailabilityReport,
@@ -804,6 +805,13 @@ export interface FieldObservation {
   readonly id: string;
   /** Present only when fieldDecisionProjection contributed advisory fields. */
   readonly advisoryProjection?: AdvisoryProjectionLabel;
+  readonly pestIncidentAdvisory?: {
+    readonly lossPosted: boolean;
+    readonly lastLossDay?: number;
+    readonly lastLossAbsoluteDay?: number;
+    readonly lossCount: number;
+    readonly consecutiveDays: number;
+  };
   readonly acres: number;
   readonly trafficable: boolean;
   /** Tick of the agronomy pass that last wrote `trafficable`. */
@@ -3310,6 +3318,7 @@ export function buildObservation(
       return {
         ...field,
         evidenceStatus,
+        pestIncidentAdvisory: pestIncidentAdvisory(state, source),
         ...fieldDecisionProjection(source, state),
         advisoryProjection: {
           ...advisoryLabel,

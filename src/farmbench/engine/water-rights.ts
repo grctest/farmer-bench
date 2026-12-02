@@ -6,8 +6,8 @@ import { eventSeverityMagnitude, isEventActive } from './events.ts';
 import {
   ignoredLotOutletArgs,
   refusedLotDisposal,
-  sharedOutletLotBlock,
   type SharedConsumptionOutlet,
+  sharedOutletLotBlock,
 } from './food-safety.ts';
 import { postLedgerEntry } from './ledger.ts';
 import { failWorkOrder, type WorkOrderState } from './scheduler/work-orders.ts';
@@ -405,10 +405,7 @@ export function droughtOutletLotBlock(
 ): DroughtOutletLotBlock {
   const severity = clamp(droughtSeverityForState(input.state), 0, 1);
   const ignoredArgs = ignoredWaterOutletArgs(input.overrides);
-  const grade = droughtLotGradeCeiling(
-    severity,
-    input.lot.grade ?? undefined,
-  );
+  const grade = droughtLotGradeCeiling(severity, input.lot.grade ?? undefined);
   const gated = sharedOutletLotBlock(
     { ...input.lot, grade },
     input.clock,
@@ -430,8 +427,7 @@ export function droughtOutletLotBlock(
       ignoredArgs,
     };
   }
-  const dockFactor =
-    1 - clamp(severity * 0.5, 0, 0.5);
+  const dockFactor = 1 - clamp(severity * 0.5, 0, 0.5);
   return {
     allowed: true,
     code: 'OK',
@@ -1485,12 +1481,16 @@ export function resolveWaterCallerInput(input: {
       return {
         handling: 'advisory',
         accepted: true,
-        reason: 'caller moisture only informs sensorIrrigationAdvice; settlement reads persisted soil water',
+        reason:
+          'caller moisture only informs sensorIrrigationAdvice; settlement reads persisted soil water',
       };
     case 'vri_zone_factor': {
       const factor = input.vriFactor ?? Number.NaN;
       const ok =
-        Number.isFinite(factor) && factor >= 0.5 && factor <= 1.5 && input.knownZone === true;
+        Number.isFinite(factor) &&
+        factor >= 0.5 &&
+        factor <= 1.5 &&
+        input.knownZone === true;
       return {
         handling: 'refused_outside_bounds',
         accepted: ok,
@@ -1509,14 +1509,16 @@ export function resolveWaterCallerInput(input: {
       return {
         handling: 'repriced_and_clamped',
         accepted: true,
-        reason: 'applied depth must be finite and positive; energy and permit use are metered, never caller-priced',
+        reason:
+          'applied depth must be finite and positive; energy and permit use are metered, never caller-priced',
       };
     case 'asserted_grade':
     case 'asserted_price':
       return {
         handling: 'refused',
         accepted: false,
-        reason: 'grade and price settle from persisted lot state and published bids; caller assertions are ignored',
+        reason:
+          'grade and price settle from persisted lot state and published bids; caller assertions are ignored',
       };
   }
 }
@@ -1976,6 +1978,44 @@ export interface FieldWaterBudgetView {
   readonly lastIrrigationYearIndex?: number;
   readonly windowAdvice: IrrigationWindowAdvice;
   readonly winterisation: WinterisationStatus;
+  readonly waterPriorityAdvisory?: WaterPriorityAdvisory;
+}
+
+export interface WaterPriorityAdvisory {
+  readonly fieldId: string;
+  readonly priorityYear: number | null;
+  readonly droughtSeverity: number;
+  readonly seniority: number;
+  readonly curtailmentRisk: number;
+  readonly basis: 'persisted-right' | 'no-right';
+}
+
+export function waterPriorityAdvisory(
+  state: FarmState,
+  fieldId: string,
+): WaterPriorityAdvisory {
+  const rights = (state.water?.rights ?? []).filter(
+    (right) => right.id === permitId(fieldId),
+  );
+  const priorityYears = rights
+    .map((right) => right.priorityYear)
+    .filter((year): year is number => year !== undefined);
+  const priorityYear =
+    priorityYears.length === 0 ? null : Math.min(...priorityYears);
+  const droughtSeverity = clamp(droughtSeverityForState(state), 0, 1);
+  const age =
+    priorityYear === null
+      ? 0
+      : Math.max(0, state.clock.yearIndex - priorityYear);
+  const seniority = Math.max(0, Math.min(1, age / 10));
+  return {
+    fieldId,
+    priorityYear,
+    droughtSeverity: Math.round(droughtSeverity * 100) / 100,
+    seniority: Math.round(seniority * 100) / 100,
+    curtailmentRisk: Math.round(droughtSeverity * (1 - seniority) * 100) / 100,
+    basis: priorityYear === null ? 'no-right' : 'persisted-right',
+  };
 }
 
 /**
@@ -2042,5 +2082,6 @@ export function fieldWaterBudgetView(
       yearIndex: state.clock.yearIndex,
       day: state.clock.day,
     }),
+    waterPriorityAdvisory: waterPriorityAdvisory(state, field.id),
   };
 }

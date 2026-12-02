@@ -12,7 +12,10 @@
 
 import { compareCodeUnits } from '../core/canonical.ts';
 import { firstOrThrow } from '../core/first.ts';
-import { deriveMilkComponents, MILK_SCC_THRESHOLDS } from './dairy-operations.ts';
+import {
+  deriveMilkComponents,
+  MILK_SCC_THRESHOLDS,
+} from './dairy-operations.ts';
 import {
   advanceAnimalsGrowth,
   advanceAnimalsSeir,
@@ -28,6 +31,7 @@ import {
   isFullTableSpecies,
   type LivestockDetail,
   nextStableAnimalId,
+  treatmentIdsFromRecords,
 } from './livestock-cohorts.ts';
 import { REPRODUCTION_CURVES, weightAtAgeKg } from './livestock-growth.ts';
 import type { GeneticsState } from './state/advanced-systems-state.ts';
@@ -58,6 +62,7 @@ export interface HerdDetailTickInput {
   readonly feedShare?: number;
   /** Absolute tick for the per-cow withdrawal check in the dairy roll-up. */
   readonly currentTick?: number;
+  readonly treatmentIds?: ReadonlySet<string>;
 }
 
 /**
@@ -120,15 +125,10 @@ function perHeadDairyAuthority(
     (worst, cow) => Math.max(worst, cow.scc),
     0,
   );
-  const scc = Math.max(
-    0,
-    Math.min(PER_HEAD_SCC_CAP, Math.round(worstScc)),
-  );
+  const scc = Math.max(0, Math.min(PER_HEAD_SCC_CAP, Math.round(worstScc)));
   const mastitis = Math.min(
     perCow.cows.length,
-    perCow.cows.filter(
-      (cow) => cow.scc >= MILK_SCC_THRESHOLDS.mastitis,
-    ).length,
+    perCow.cows.filter((cow) => cow.scc >= MILK_SCC_THRESHOLDS.mastitis).length,
   );
   if (scc <= MILK_SCC_THRESHOLDS.elevated && mastitis === 0) return undefined;
   const components = deriveMilkComponents({
@@ -334,6 +334,11 @@ export function advanceHerdDetail(
       } else if (input.diseaseActive || affected.size > 0) {
         for (const id of affected) penPressure[id] = 0.3;
       }
+      const treatmentIds =
+        input.treatmentIds ??
+        (herd.treatments === undefined
+          ? undefined
+          : treatmentIdsFromRecords(herd.treatments));
       animals = [
         ...advanceAnimalsSeir(animals, {
           seed: input.seed,
@@ -341,6 +346,7 @@ export function advanceHerdDetail(
           day: input.day,
           phase: input.phase,
           penPressure,
+          ...(treatmentIds === undefined ? {} : { treatmentIds }),
         }),
       ];
       seirPrevalencePct = penSeirPrevalencePct(animals);

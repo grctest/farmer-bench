@@ -655,32 +655,35 @@ export function openRunStore(
     },
     /** Persists one provider turn payload for audit/replay. */
     recordProviderTurn(runId, turn) {
-      const statement = db.prepare(
+      const insert = db.prepare(
         'INSERT INTO provider_turn (run_id, request_id, payload_json, created_at) VALUES (?, ?, ?, ?)',
       );
-      try {
-        const record = turn as { readonly requestId?: unknown } | null;
-        const requestId =
-          record !== null && typeof record.requestId === 'string'
-            ? record.requestId
-            : '';
-        statement.run(
-          runId,
-          requestId,
-          canonicalStringify(turn),
-          new Date().toISOString(),
-        );
-      } finally {
-        statement.finalize();
-      }
       const prune = db.prepare(
         `DELETE FROM provider_turn WHERE run_id = ? AND id <= (
            SELECT id FROM provider_turn WHERE run_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?
          )`,
       );
       try {
-        prune.run(runId, runId, PROVIDER_TURN_RETENTION - 1);
+        db.transaction(() => {
+          const record = turn as { readonly requestId?: unknown } | null;
+          const requestId =
+            record !== null &&
+            typeof record === 'object' &&
+            (typeof record.requestId === 'string' ||
+              (typeof record.requestId === 'number' &&
+                Number.isFinite(record.requestId)))
+              ? String(record.requestId)
+              : '';
+          insert.run(
+            runId,
+            requestId,
+            canonicalStringify(turn),
+            new Date().toISOString(),
+          );
+          prune.run(runId, runId, PROVIDER_TURN_RETENTION - 1);
+        })();
       } finally {
+        insert.finalize();
         prune.finalize();
       }
     },

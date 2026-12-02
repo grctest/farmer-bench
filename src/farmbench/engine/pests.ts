@@ -1,6 +1,6 @@
 /** Models pest pressure, crop risk, and the effects of pest-control actions. */
 import { resistanceFactorAfterSpray } from './application-constraints.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, FieldState } from './state/types.ts';
 import { NEUTRAL_RELATIVE_HUMIDITY_PCT } from './weather.ts';
 export interface PestPressure {
   readonly weeds: number;
@@ -212,6 +212,38 @@ export function pestPressureIncidentView(
     lossCount: accumulator.lossCount ?? 0,
     consecutiveDays: accumulator.consecutiveDays,
   };
+}
+
+export function pestIncidentAdvisory(
+  state: FarmState,
+  field: FieldState,
+): ReturnType<typeof pestPressureIncidentView> {
+  const persisted = state.fields.find((candidate) => candidate.id === field.id);
+  const history = [
+    ...(persisted?.scoutingHistory ?? field.scoutingHistory ?? []),
+  ].sort(
+    (left, right) =>
+      left.yearIndex * 365 + left.day - (right.yearIndex * 365 + right.day),
+  );
+  let accumulator = createPestPressureAccumulator();
+  for (const entry of history) {
+    const pressure = Number.isFinite(entry.pressure)
+      ? Math.max(0, Math.min(1, entry.pressure))
+      : 0;
+    accumulator = advancePestPressureAccumulator(
+      accumulator,
+      {
+        untreatedWeedGrowth: pressure,
+        untreatedInsectGrowth: pressure,
+        untreatedDiseaseGrowth: pressure,
+        herbicideEfficacy: 0,
+        insecticideEfficacy: 0,
+        fungicideEfficacy: 0,
+      },
+      { day: entry.day, yearIndex: entry.yearIndex },
+    );
+  }
+  return pestPressureIncidentView(accumulator);
 }
 
 export function pestScoutingAccumulatedPressure(

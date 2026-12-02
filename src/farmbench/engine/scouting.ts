@@ -11,6 +11,7 @@ import {
   type ScoutingObservation,
   type ScoutingRecord,
 } from './info-state.ts';
+import { waterFilledPoreSpace } from './soil.ts';
 import type { FarmState, FieldState } from './state/types.ts';
 import { fieldWeather, weatherForRunDay } from './weather.ts';
 
@@ -46,6 +47,10 @@ export function scoutingOwnerHours(acres: number): number {
     SCOUTING_MAX_OWNER_HOURS,
     Math.max(SCOUTING_MIN_OWNER_HOURS, 0.5 + acres / 160),
   );
+}
+
+export function soilWaterIndexFromState(field: FieldState): number {
+  return Math.round(waterFilledPoreSpace(field.soil) * 100) / 100;
 }
 
 /** The engine-side values a scouting focus is trying to observe. */
@@ -124,6 +129,7 @@ export function scoutingTruth(
       precipitationMm7d: Math.round(precipitationMm * 10) / 10,
       et0Mm7d: Math.round(et0Mm * 10) / 10,
       soilWaterIndex: Math.round((field.soil.organicMatterPct / 5) * 100) / 100,
+      soilWaterIndexWfps: soilWaterIndexFromState(field),
     };
   }
   const stand = field.cropStand;
@@ -163,6 +169,7 @@ const ERROR_PROFILES: Readonly<Record<ScoutingFocus, ScoutingErrorProfile>> = {
       precipitationMm7d: 0.12,
       et0Mm7d: 0.1,
       soilWaterIndex: 0.1,
+      soilWaterIndexWfps: 0.1,
     },
   },
   stand: {

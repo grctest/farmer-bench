@@ -877,6 +877,12 @@ export function syncProtocolSireSelection(input: {
   };
 }
 
+export interface SyncConceptionInput {
+  readonly sireId?: string;
+  readonly semenSku?: string;
+  readonly nitrogenTankLevelPct?: number;
+}
+
 export function syncProtocolConception(input: {
   readonly args: {
     readonly sireId?: unknown;
@@ -886,13 +892,24 @@ export function syncProtocolConception(input: {
   };
   readonly tMaxC?: number;
   readonly nitrogenTankLevelPct?: number;
+  readonly insemination?: SyncConceptionInput;
 }): {
   readonly sireId: string;
   readonly semenSku: string;
   readonly probability: number;
   readonly heatDetection: string;
 } {
-  const selection = syncProtocolSireSelection(input.args);
+  const selection = syncProtocolSireSelection({
+    ...input.args,
+    ...(input.insemination?.sireId === undefined
+      ? {}
+      : { sireId: input.insemination.sireId }),
+    ...(input.insemination?.semenSku === undefined
+      ? {}
+      : { semenSku: input.insemination.semenSku }),
+  });
+  const nitrogenTankLevelPct =
+    input.insemination?.nitrogenTankLevelPct ?? input.nitrogenTankLevelPct;
   const heatDetection = 'synchronized';
   return {
     ...selection,
@@ -900,9 +917,7 @@ export function syncProtocolConception(input: {
       semenSku: selection.semenSku,
       heatDetection,
       ...(input.tMaxC === undefined ? {} : { tMaxC: input.tMaxC }),
-      ...(input.nitrogenTankLevelPct === undefined
-        ? {}
-        : { nitrogenTankLevelPct: input.nitrogenTankLevelPct }),
+      ...(nitrogenTankLevelPct === undefined ? {} : { nitrogenTankLevelPct }),
     }),
     heatDetection,
   };

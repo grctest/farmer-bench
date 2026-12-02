@@ -486,6 +486,112 @@ export function sprayModeOfAction(effectData: {
  */
 export const MECHANICAL_RESISTANCE_RELIEF_PER_PASS = 0.1;
 
+type SprayEffectData = Extract<
+  NonNullable<WorkOrderState['effectData']>,
+  { readonly kind: 'spray_field' }
+>;
+
+function sprayResistanceFlags(effectData: SprayEffectData): {
+  readonly underDosed: boolean;
+  readonly tankMixConflict: boolean;
+  readonly advisory?: string;
+} {
+  const label = CROP_PROTECTION_LABELS[effectData.productId];
+  const underDosed =
+    label === undefined
+      ? false
+      : subLabelRateOutcome(effectData.rateLPerAcre, label.maxRateLPerAcre)
+          .underDosed;
+  const tankMixConflict =
+    firstTankMixConflict(effectData.productId, effectData.tankMixIds) !== null;
+  const missing: string[] = [];
+  if (label === undefined) missing.push('unlabeled product rate');
+  if (
+    effectData.tankMixIds === undefined ||
+    effectData.tankMixIds.length === 0
+  ) {
+    missing.push('absent tank mix record');
+  }
+  return {
+    underDosed,
+    tankMixConflict,
+    ...(missing.length === 0 ? {} : { advisory: missing.join('; ') }),
+  };
+}
+
+function priorYearSpraysByMode(
+  workOrders: readonly WorkOrderState[],
+  fieldId: string,
+): {
+  readonly currentYear: number;
+  readonly byMode: ReadonlyMap<string, readonly SprayEffectData[]>;
+} {
+  const completionYears = workOrders
+    .filter(
+      (order) =>
+        order.fieldId === fieldId &&
+        order.status === 'complete' &&
+        order.lastProgressTick !== null,
+    )
+    .map((order) => clockAtTick(order.lastProgressTick as number).yearIndex);
+  const currentYear = Math.max(-1, ...completionYears);
+  const byMode = new Map<string, SprayEffectData[]>();
+  if (currentYear >= 0) {
+    for (const order of workOrders) {
+      const effect = order.effectData;
+      if (
+        order.fieldId !== fieldId ||
+        order.status !== 'complete' ||
+        effect?.kind !== 'spray_field' ||
+        order.lastProgressTick === null ||
+        clockAtTick(order.lastProgressTick).yearIndex >= currentYear
+      ) {
+        continue;
+      }
+      const mode = sprayModeOfAction(effect);
+      byMode.set(mode, [...(byMode.get(mode) ?? []), effect]);
+    }
+  }
+  return { currentYear, byMode };
+}
+
+export interface PriorYearResistanceAdvisory {
+  readonly fieldId: string;
+  readonly currentYear: number;
+  readonly modes: readonly {
+    readonly mode: string;
+    readonly uses: number;
+    readonly underDosed: boolean;
+    readonly tankMixConflict: boolean;
+    readonly advisory?: string;
+  }[];
+}
+
+export function priorYearResistanceAdvisory(
+  workOrders: readonly WorkOrderState[],
+  fieldId: string,
+): PriorYearResistanceAdvisory {
+  const { currentYear, byMode } = priorYearSpraysByMode(workOrders, fieldId);
+  return {
+    fieldId,
+    currentYear,
+    modes: [...byMode.entries()].flatMap(([mode, sprays]) => {
+      const first = sprays[0];
+      if (first === undefined) return [];
+      const flags = sprayResistanceFlags(first);
+      return [
+        {
+          mode,
+          uses: sprays.length,
+          underDosed: flags.underDosed,
+          tankMixConflict: flags.tankMixConflict,
+          ...(flags.advisory === undefined ? {} : { advisory: flags.advisory }),
+        },
+      ];
+    }),
+  };
+}
+
 /**
  * Peak per-mode resistance from the consecutive same-mode streak of completed
  * sprays, reduced by completed mechanical weed passes on the same field.
@@ -500,34 +606,17 @@ export function fieldMoaResistance(
   const resistance = new Map<string, number>();
   // Prior-year sprays seed the season-opening factor through the published
   // projection, so the advisory trajectory and settlement cannot diverge.
-  const completionYears = workOrders
-    .filter(
-      (order) =>
-        order.fieldId === fieldId &&
-        order.status === 'complete' &&
-        order.lastProgressTick !== null,
-    )
-    .map((order) => clockAtTick(order.lastProgressTick as number).yearIndex);
-  const currentYear = Math.max(-1, ...completionYears);
+  const { currentYear, byMode } = priorYearSpraysByMode(workOrders, fieldId);
   if (currentYear >= 0) {
-    const priorUses = new Map<string, number>();
-    for (const order of workOrders) {
-      if (
-        order.fieldId !== fieldId ||
-        order.status !== 'complete' ||
-        order.effectData?.kind !== 'spray_field' ||
-        order.lastProgressTick === null ||
-        clockAtTick(order.lastProgressTick).yearIndex >= currentYear
-      ) {
-        continue;
-      }
-      const mode = sprayModeOfAction(order.effectData);
-      priorUses.set(mode, (priorUses.get(mode) ?? 0) + 1);
-    }
-    for (const [mode, uses] of priorUses) {
+    for (const [mode, sprays] of byMode) {
+      const first = sprays[0];
+      if (first === undefined) continue;
+      const flags = sprayResistanceFlags(first);
       const trajectory = projectResistanceTrajectory({
-        seasons: uses,
+        seasons: sprays.length,
         sameModeUsesPerSeason: 1,
+        underDosed: flags.underDosed,
+        tankMixConflict: flags.tankMixConflict,
       });
       resistance.set(mode, trajectory.at(-1) ?? 0);
     }

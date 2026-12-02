@@ -32,6 +32,8 @@ Cohort and individual detail add genetics, growth, disease, and welfare resoluti
 
 Determinism is structural: [[src/farmbench/engine/livestock-cohorts.ts#headDraw]] addresses reserved streams (`herd.individual`, `pen.health`, `genetics`, `health.treatment`, `breeding.conception`) by herd id, head index and tick, and inputs are sorted by animal id before any draw. A single cohort rolls up to the legacy means exactly, and SEIR exposure uses only a pen's own pressure, so an outbreak cannot leak into a clean pen or change outcome with worker count. See [[nutrient-herd-detail#Cohort and animal limits]] for the reserve-sharing and mortality caps these tables feed.
 
+Per-head treatment routing is opt-in: [[src/farmbench/engine/livestock-cohorts.ts#treatmentIdsFromRecords]] derives treated animal ids from persisted treatment records, and [[src/farmbench/engine/livestock-detail-tick.ts#HerdDetailTickInput]] accepts an optional `treatmentIds` that [[src/farmbench/engine/livestock-detail-tick.ts#advanceHerdDetail]] forwards to [[src/farmbench/engine/livestock-cohorts.ts#advanceAnimalsSeir]]; omitting it when no records exist keeps SEIR bit-identical. Timed-AI conception now routes through [[src/farmbench/engine/livestock-genetics.ts#syncProtocolConception]], whose optional [[src/farmbench/engine/livestock-genetics.ts#SyncConceptionInput]] carries sire, semen SKU and nitrogen tank level; [[src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight]] supplies none by default, preserving the `standard`/no-nitrogen baseline chance.
+
 ## Apiary
 
 Colonies forage, pollinate crops, and produce honey under weather and placement constraints.

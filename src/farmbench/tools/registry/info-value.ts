@@ -1,12 +1,16 @@
 /** Defines the descriptive value-of-information portfolio tool. */
 
 import { activeSensors, SENSOR_CATALOG } from '../../engine/info-sensors.ts';
-import { infoDate } from '../../engine/info-state.ts';
+import { infoDate, isPriceForecastVariable } from '../../engine/info-state.ts';
 import {
   activeSubscriptions,
   SUBSCRIPTION_CATALOG,
 } from '../../engine/info-subscriptions.ts';
-import { forecastCalibrationReport } from '../../engine/marketing-plan.ts';
+import {
+  forecastCalibrationReport,
+  forecastIntervalCoverageAllVariables,
+  realizedMarketPriceCents,
+} from '../../engine/marketing-plan.ts';
 import {
   scoutingCostCents,
   scoutingOwnerHours,
@@ -95,6 +99,22 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
             : (info.scoutingHistory ?? []).filter(
                 (entry) => entry.fieldId === fieldId,
               );
+        const currentAbsolute = state.clock.yearIndex * 365 + state.clock.day;
+        const priceForecasts = (info.forecastSubmissions ?? []).filter(
+          (entry) =>
+            isPriceForecastVariable(entry.variable) &&
+            entry.targetYearIndex * 365 + entry.targetDay <= currentAbsolute,
+        );
+        const latestPriceForecast = priceForecasts[priceForecasts.length - 1];
+        const realizedPrice =
+          latestPriceForecast === undefined
+            ? null
+            : realizedMarketPriceCents(
+                latestPriceForecast.subjectId ?? latestPriceForecast.variable,
+                latestPriceForecast.targetYearIndex,
+                latestPriceForecast.targetDay,
+                seed,
+              );
         return {
           state,
           code: 'OK',
@@ -118,11 +138,17 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
                 state.clock,
                 seed,
               ),
-              intervalCoverage: forecastIntervalCoverage(
+              intervalCoverage: forecastIntervalCoverageAllVariables(
                 info.forecastSubmissions,
                 state.clock,
                 seed,
               ),
+              legacyIntervalCoverage: forecastIntervalCoverage(
+                info.forecastSubmissions,
+                state.clock,
+                seed,
+              ),
+              ...(realizedPrice === null ? {} : { actual: realizedPrice }),
             },
             pricing: {
               sensors: SENSOR_CATALOG.map((sensor) => ({

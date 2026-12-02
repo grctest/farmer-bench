@@ -22,6 +22,8 @@ Forward contracts and futures positions let agents hedge, with margin and delive
 
 Initial margin is 8% of notional and [[src/farmbench/engine/markets.ts#FUTURES_MAINTENANCE_MARGIN_RATE]] is 6%, so an ordinary adverse move reaches a call. Deferred quotes accrue [[src/farmbench/engine/markets.ts#FUTURES_CARRY_BPS_PER_DAY]] of 0.6 bps per day and converge to the spot close over [[src/farmbench/engine/markets.ts#FUTURES_CONVERGENCE_DAYS]] of 120 days; [[src/farmbench/engine/market-system.ts#futuresMaintenanceFloorCents]] widens the floor for a low-standing broker so reputation cannot defer a call. A missed physical delivery window costs [[src/farmbench/engine/market-system.ts#DELIVERY_MISS_PENALTY_CENTS_PER_BU]] of 8c/bu and docks buyer standing once. Contract pricing variants include forward, deferred-pay, HTA, basis, and min-price; see [[marketing-channels#Forward contracts and collections]].
 
+`price_hta` can pass an optional `signalRef` through [[src/farmbench/tools/registry/markets.ts#marketsToolEntries]] to [[src/farmbench/engine/marketing-contracts.ts#priceHtaContract]], which consults [[src/farmbench/engine/market-advice.ts#adviceHtaDecision]]: a fresh persisted HTA signal locks a bounded `appliedValue` echoed in the result, an absent reference leaves the quote byte-identical, and a stale or wrong-topic reference fails before any state change.
+
 ## Events
 
 Events are rolled, staged, revealed, and scored for response quality.
