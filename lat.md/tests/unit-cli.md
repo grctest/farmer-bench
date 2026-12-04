@@ -20,15 +20,15 @@ Verifies scored run persistence: a scripted-farm-year run writes a store, `score
 
 Covers [[tests/unit/cli/args.test.ts]] with 1 test.
 
-[[src/farmbench/cli/commands/run.ts#persistScoredRun]] is side-effect only; see [[persistence#Canonical state and persistence]].
+[[src/farmbench/cli/commands/run.ts#persistScoredRun]] writes the store, terminal phase, score, manifest and archive together; see [[persistence#Canonical state and persistence]].
 
-## scored run persistence failure stays side-effect only
+## scored run persistence failure is not success
 
-Verifies scored run persistence failure: a blocked data directory logs a warn and leaves the CLI exit status and result envelope unchanged.
+Verifies scored run persistence failure: a blocked data directory logs an error and returns exit status 1 without emitting a successful result envelope.
 
 Covers [[tests/unit/cli/args.test.ts]] with 1 test.
 
-The catch around `persistScoredRun` logs `warn` but never changes the exit status, keeping publication evidence independent of local storage.
+The catch around `persistScoredRun` reports the storage failure and fails the CLI, preventing an incomplete run archive from masquerading as a scored success.
 
 ## with single run
 

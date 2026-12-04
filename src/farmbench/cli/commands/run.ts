@@ -306,7 +306,6 @@ export async function runRunCommand(
               : { perturbation: resolvedPerturbation }),
             executionPath,
           });
-    logger.log('info', 'run completed', { tool: driver });
     if (driver === 'scripted_farm_year') {
       try {
         await persistScoredRun(
@@ -324,11 +323,14 @@ export async function runRunCommand(
         );
       } catch (error) {
         const reason = error instanceof Error ? error.message : 'unknown error';
-        logger.log('warn', `scored run persistence failed: ${reason}`, {
+        logger.log('error', `scored run persistence failed: ${reason}`, {
           tool: driver,
         });
+        writeError(`Scored run persistence failed: ${reason}`);
+        return 1;
       }
     }
+    logger.log('info', 'run completed', { tool: driver });
     writeOutput(
       JSON.stringify(
         provenance === undefined

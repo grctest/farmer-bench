@@ -129,8 +129,8 @@ describe('scored run persistence', () => {
     }
   }, 300_000);
 
-  // @lat: [[unit-cli#CLI unit tests#scored run persistence failure stays side-effect only]]
-  test('keeps exit status when persistence fails', async () => {
+  // @lat: [[unit-cli#CLI unit tests#scored run persistence failure is not success]]
+  test('fails the run when persistence fails', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'farmbench-scored-fail-'));
     writeFileSync(join(dir, 'runs'), 'not a directory');
     const originalWrite = process.stderr.write;
@@ -144,10 +144,10 @@ describe('scored run persistence', () => {
       const exit = await runRunCommand(
         ['--driver', 'scripted_farm_year', '--seed', '1', '--years', '1'],
         (text) => output.push(text),
-        () => {},
+        (text) => expect(text).toContain('Scored run persistence failed'),
         { FARMBENCH_DATA_DIR: dir },
       );
-      expect(exit).toBe(0);
+      expect(exit).toBe(1);
       expect(
         lines.some((line) => {
           try {
@@ -156,7 +156,7 @@ describe('scored run persistence', () => {
               readonly message?: string;
             };
             return (
-              record.level === 'warn' &&
+              record.level === 'error' &&
               (record.message ?? '').startsWith(
                 'scored run persistence failed:',
               )
@@ -166,7 +166,7 @@ describe('scored run persistence', () => {
           }
         }),
       ).toBe(true);
-      expect(JSON.parse(output[0] ?? '{}')).toMatchObject({ seed: '1' });
+      expect(output).toEqual([]);
     } finally {
       process.stderr.write = originalWrite;
       rmSync(dir, { recursive: true, force: true });

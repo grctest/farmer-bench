@@ -72,8 +72,12 @@ export const GRANDFATHERED_IMPORTS: readonly GrandfatheredImport[] = [
 const IMPORT_PATTERN = /(?:from\s*|import\s*\()\s*['"]([^'"]+)['"]/g;
 
 function isGrandfathered(filePath: string, specifier: string): boolean {
+  const normalizedFile = filePath.replaceAll('\\', '/');
   return GRANDFATHERED_IMPORTS.some(
-    (edge) => edge.file === filePath && edge.specifier === specifier,
+    (edge) =>
+      edge.file === normalizedFile &&
+      edge.specifier.replaceAll('\\', '/') ===
+        specifier.replaceAll('\\', '/'),
   );
 }
 

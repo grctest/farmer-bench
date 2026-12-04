@@ -64,11 +64,11 @@ Covers [[tests/unit/persistence/run-directory.test.ts]] with 2 tests.
 
 ## run manager
 
-Verifies run manager: creates, inspects, finishes, and marks failed runs; finishManagedRun carries usage evidence onto the result card.
+Verifies run manager: creates, inspects, finishes, and marks failed runs; managed-run close is repeatable and finishManagedRun carries usage evidence onto the result card.
 
-Covers [[tests/unit/persistence/run-manager.test.ts]] with 3 tests.
+Covers [[tests/unit/persistence/run-manager.test.ts]] with 4 tests.
 
-[[src/farmbench/persistence/run-manager.ts#createManagedRun]] acquires a lock and opens a writable store, while [[src/farmbench/persistence/run-manager.ts#inspectRun]] opens read-only so an inspector cannot mutate status. [[src/farmbench/persistence/run-manager.ts#finishManagedRun]], [[src/farmbench/persistence/run-manager.ts#failManagedRun]] and [[src/farmbench/persistence/run-manager.ts#reconcileManagedRunResult]] write status/score cards idempotently (a repeated finish returns the same card) and a deleted card can be rebuilt from the store. The usage-evidence case pins that token counts are carried onto the result card, and the failure case pins `agent_failure` plus a retained incomplete inference request. See [[persistence-formats#Run lifecycle helpers]] and [[scoring#Failure attribution]].
+[[src/farmbench/persistence/run-manager.ts#createManagedRun]] acquires a lock and opens a writable store, while [[src/farmbench/persistence/run-manager.ts#inspectRun]] opens read-only so an inspector cannot mutate status. [[src/farmbench/persistence/run-manager.ts#finishManagedRun]], [[src/farmbench/persistence/run-manager.ts#failManagedRun]] and [[src/farmbench/persistence/run-manager.ts#reconcileManagedRunResult]] write status/score cards idempotently (a repeated finish returns the same card) and a deleted card can be rebuilt from the store. The close test pins repeatable store/lock cleanup, the usage-evidence case pins that token counts are carried onto the result card, and the failure case pins `agent_failure` plus a retained incomplete inference request. See [[persistence-formats#Run lifecycle helpers]] and [[scoring#Failure attribution]].
 
 ## run manifest
 

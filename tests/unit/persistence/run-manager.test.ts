@@ -21,6 +21,40 @@ const catalog = await loadCatalogBundle();
 
 // @lat: [[unit-persistence#Persistence unit tests#run manager]]
 describe('run manager', () => {
+  test('managed-run close is repeatable and releases the writer lock', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-close-'));
+    try {
+      const state = buildStartingState(catalog);
+      const opened = await createManagedRun(
+        { dataDir },
+        {
+          provider: 'test',
+          modelKey: 'model',
+          runId: 'run-close',
+          seed: 'seed',
+          catalogHash: catalog.hash,
+          state,
+        },
+      );
+      await opened.close();
+      await opened.close();
+      const reopened = await createManagedRun(
+        { dataDir },
+        {
+          provider: 'test',
+          modelKey: 'model',
+          runId: 'run-close-reopened',
+          seed: 'seed',
+          catalogHash: catalog.hash,
+          state,
+        },
+      );
+      await reopened.close();
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   test('creates, inspects, finishes, and marks failed runs', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-data-'));
     try {

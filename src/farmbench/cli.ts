@@ -163,10 +163,16 @@ export async function runCli(
     const untilDay =
       untilDayIndex >= 0 ? Number(flags[untilDayIndex + 1]) : undefined;
     if (
-      (offsetIndex >= 0 && !Number.isSafeInteger(offset)) ||
-      (limitIndex >= 0 && !Number.isSafeInteger(limit))
+      (offsetIndex >= 0 &&
+        (!Number.isSafeInteger(offset) || (offset ?? -1) < 0)) ||
+      (limitIndex >= 0 &&
+        (!Number.isSafeInteger(limit) || (limit ?? -1) < 0)) ||
+      (untilDayIndex >= 0 &&
+        (!Number.isSafeInteger(untilDay) || (untilDay ?? -1) < 0))
     ) {
-      writeError('replay --offset/--limit require non-negative integers');
+      writeError(
+        'replay --offset/--limit/--until-day require non-negative integers',
+      );
       return 2;
     }
     const options: {

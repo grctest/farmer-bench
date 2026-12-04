@@ -33,6 +33,18 @@ describe('architecture boundaries', () => {
     expect(CROSS_CUTTING_LEAVES).toContain('persistence');
     expect(isForbiddenImport('engine', 'tools/example.ts')).toBe(true);
     expect(isForbiddenImport('tools', 'runner/example.ts')).toBe(false);
+    expect(
+      forbiddenImportInFile(
+        'src\\farmbench\\runner\\failure-classification.ts',
+        '../providers/types.ts',
+      ),
+    ).toBe(false);
+    expect(
+      forbiddenImportInFile(
+        'src\\farmbench\\runner\\unlisted.ts',
+        '../providers/types.ts',
+      ),
+    ).toBe(true);
 
     const violations: string[] = [];
     let checkedFiles = 0;

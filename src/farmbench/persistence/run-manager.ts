@@ -105,21 +105,38 @@ export async function createManagedRun(
     throw error;
   }
   let closed = false;
+  let storeClosed = false;
+  let lockReleased = false;
+  let closePromise: Promise<void> | undefined;
   const close = async (): Promise<void> => {
     if (closed) return;
-    closed = true;
-    let closeError: unknown;
+    if (closePromise !== undefined) return closePromise;
+    closePromise = (async (): Promise<void> => {
+      let closeError: unknown;
+      if (!storeClosed) {
+        try {
+          store.close();
+          storeClosed = true;
+        } catch (error) {
+          closeError = error;
+        }
+      }
+      if (!lockReleased) {
+        try {
+          await lock.release();
+          lockReleased = true;
+        } catch (error) {
+          if (closeError === undefined) closeError = error;
+        }
+      }
+      if (closeError !== undefined) throw closeError;
+      closed = true;
+    })();
     try {
-      store.close();
-    } catch (error) {
-      closeError = error;
+      await closePromise;
+    } finally {
+      if (!closed) closePromise = undefined;
     }
-    try {
-      await lock.release();
-    } catch (error) {
-      if (closeError === undefined) closeError = error;
-    }
-    if (closeError !== undefined) throw closeError;
   };
   return {
     directory,

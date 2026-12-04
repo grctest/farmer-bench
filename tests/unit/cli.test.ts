@@ -56,6 +56,32 @@ describe('CLI', () => {
     expect(output[1]).toBe('0.1.0');
   });
 
+  test('rejects malformed replay paging and resume values', async () => {
+    const errors: string[] = [];
+    expect(
+      await runCli(
+        ['replay', 'missing-run', '--offset', '-1'],
+        () => {},
+        (text) => errors.push(text),
+      ),
+    ).toBe(2);
+    expect(errors[0]).toContain(
+      'replay --offset/--limit/--until-day require non-negative integers',
+    );
+
+    errors.length = 0;
+    expect(
+      await runCli(
+        ['replay', 'missing-run', '--resume', '--until-day', 'abc'],
+        () => {},
+        (text) => errors.push(text),
+      ),
+    ).toBe(2);
+    expect(errors[0]).toContain(
+      'replay --offset/--limit/--until-day require non-negative integers',
+    );
+  });
+
   test('runs a deterministic one-day smoke test', async () => {
     const firstOutput: string[] = [];
     const secondOutput: string[] = [];
