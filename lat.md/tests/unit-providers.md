@@ -146,9 +146,9 @@ Covers [[tests/unit/providers/provider.test.ts]] with 3 tests.
 
 ## provider session day loop
 
-Verifies provider session day loop: scripted adapters replay the same recorded day identically; recorded-day fixture covers every phase with template identity.
+Verifies provider session day loop: scripted adapters replay the same recorded day identically; recorded-day fixture covers every phase with template identity; unexpected batch execution faults become harness failures.
 
-Covers [[tests/unit/providers/session-day-loop.test.ts]] with 5 tests.
+Covers [[tests/unit/providers/session-day-loop.test.ts]] with 6 tests.
 
 ## session prompt model boundary
 

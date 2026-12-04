@@ -1,7 +1,11 @@
 /** Session loop depth: scripted parity, recorded-day fixture, prompt assembly. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
 import { ScriptedProvider } from '../../../src/farmbench/providers/scripted.ts';
 import {
   buildDayPrompt,
@@ -99,6 +103,50 @@ describe('provider session day loop', () => {
     expect(result.transcript).toHaveLength(1);
     expect(result.transcript[0]?.errorCode).toBe('RATE_LIMIT');
     expect(result.phasesCompleted).toEqual([]);
+  });
+
+  test('unexpected batch execution faults are harness failures', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'farmbench-session-harness-'));
+    try {
+      const run = await createRun({ seed: 'session-harness-fault' });
+      const store = openRunStore(join(dir, 'run.sqlite'));
+      try {
+        store.createRun(
+          {
+            runId: 'session-harness-fault',
+            seed: run.seed,
+            catalogHash: run.catalogHash,
+            createdAt: '2026-01-01T00:00:00.000Z',
+            status: 'running',
+          },
+          run.state,
+        );
+        const session = createSession(run, undefined, {
+          runId: 'session-harness-fault',
+          store,
+        });
+        store.checkpointRun = () => {
+          throw new Error('checkpoint broke');
+        };
+        session.lastCommitted = null;
+        const result = await runProviderDay(
+          session,
+          new ScriptedProvider([
+            { calls: [{ name: 'get_observation', args: {} }] },
+          ]),
+          { model: 'scripted-harness' },
+        );
+        expect(result.outcome).toBe('agent_failure');
+        expect(result.failureClass).toBe('harness_error');
+        expect(result.harnessErrors).toHaveLength(1);
+        expect(result.harnessErrors?.[0]?.at).toBe('provider:invoke-batch');
+        expect(result.transcript[0]?.failureClass).toBe('harness_error');
+      } finally {
+        store.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('prompt assembly covers only the current day, never silent truncation', async () => {

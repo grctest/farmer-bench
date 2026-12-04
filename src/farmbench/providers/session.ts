@@ -1,7 +1,11 @@
 /** Runs one recorded provider day: fresh context per phase, explicit failures. */
 import { absoluteRunDay } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
-import type { HarnessFault } from '../core/errors.ts';
+import {
+  appendHarnessFault,
+  type HarnessFault,
+  harnessFaultFrom,
+} from '../core/errors.ts';
 import { PHASE_WINDOWS, type Phase } from '../engine/clock.ts';
 import {
   availableTools,
@@ -900,11 +904,65 @@ export async function runProviderDay(
         toolCallCount: rawCalls.length,
       };
       let results: Awaited<ReturnType<typeof invokeBatch>> = [];
+      const malformedTextOnly =
+        parsed.parseError !== null && rawCalls.length === 0 && !useNative;
+      if (promptMismatch || malformedTextOnly) {
+        noActionResponses += 1;
+        const protocolErrorCode = promptMismatch
+          ? 'PROMPT_MISMATCH'
+          : (parsed.parseError as string);
+        notify({
+          requestId,
+          day: session.run.state.clock.day,
+          yearIndex: session.run.state.clock.yearIndex,
+          tick: session.run.state.clock.ticks,
+          phase: session.run.state.clock.phase,
+          round,
+          status: 'failed',
+          errorCode: protocolErrorCode,
+          failureClass: 'no_action_response',
+        });
+        transcript.push({
+          day: session.run.state.clock.day,
+          yearIndex: session.run.state.clock.yearIndex,
+          tick: session.run.state.clock.ticks,
+          phase: expected,
+          round,
+          promptFingerprint: fingerprint,
+          promptTemplateHash: PROMPT_TEMPLATE_HASH,
+          promptChars: prompt.length,
+          ...windowEvidence,
+          channel,
+          contextSource: discovered.source,
+          contextTokens: discovered.contextTokens,
+          responseChars: text.length,
+          ...(text.length === 0
+            ? {}
+            : { responsePreview: responsePreview(text) }),
+          finishReason,
+          actualModel,
+          provider: adapter.name,
+          toolCalls: [],
+          usage,
+          latencyMs,
+          errorCode: protocolErrorCode,
+          promptMismatch: true,
+          requestId,
+          responseEvidence,
+          failureClass: 'no_action_response',
+        });
+        recordTurn(transcript[transcript.length - 1] as TranscriptEntry);
+        return result('agent_failure', 'no_action_response');
+      }
       if (canonicalCalls.length > 0) {
         try {
           results = await invokeBatch(session, canonicalCalls);
           toolNames = canonicalCalls.map((call) => call.name);
         } catch (error) {
+          appendHarnessFault(
+            session.harnessErrors,
+            harnessFaultFrom(error, 'provider:invoke-batch'),
+          );
           const batchErrorCode =
             error instanceof Error ? error.message : 'INVALID_BATCH';
           notify({
@@ -916,7 +974,7 @@ export async function runProviderDay(
             round,
             status: 'failed',
             errorCode: batchErrorCode,
-            failureClass: 'agent_failure',
+            failureClass: 'harness_error',
           });
           transcript.push({
             day: session.run.state.clock.day,
@@ -947,9 +1005,10 @@ export async function runProviderDay(
             promptMismatch,
             requestId,
             responseEvidence,
+            failureClass: 'harness_error',
           });
           recordTurn(transcript[transcript.length - 1] as TranscriptEntry);
-          return result('agent_failure', 'agent_failure');
+          return result('agent_failure', 'harness_error');
         }
       }
       // Completed is emitted only after the batch succeeds: a batch throw

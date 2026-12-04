@@ -43,7 +43,24 @@ function memoryReferenceIndex(state: FarmState): MemoryReferenceIndex {
     }
   };
 
-  for (const field of state.fields) add(field.id);
+  for (const field of state.fields) {
+    add(field.id);
+    for (const zone of field.zones ?? []) add(zone.id);
+  }
+  for (const worker of state.labour?.workers ?? []) {
+    add(worker.id, worker.employed);
+  }
+  for (const loan of state.finance.termLoans ?? []) {
+    add(loan.id, loan.balanceCents > 0);
+  }
+  for (const scheduled of state.scheduled) add(scheduled.id);
+  for (const notice of state.notices) add(notice.id);
+  for (const event of state.events) add(event.id);
+  for (const neighbour of state.neighbours ?? []) add(neighbour.id);
+  for (const rule of state.automation?.rules ?? []) add(rule.id);
+  for (const asset of state.extendedSystems?.automationAssets?.assets ?? []) {
+    add(asset.id);
+  }
   for (const workOrder of state.workOrders) {
     add(
       workOrder.id,
@@ -272,6 +289,16 @@ function parseMemoryRecallQuery(input: unknown): MemoryRecallQuery {
     input !== null && typeof input === 'object' && !Array.isArray(input)
       ? (input as Record<string, unknown>)
       : {};
+  const unknownField = Object.keys(record).find(
+    (field) => field !== 'action' && field !== 'refs',
+  );
+  if (unknownField !== undefined) {
+    return {
+      ok: false,
+      field: unknownField,
+      reason: 'field is not supported',
+    };
+  }
   const refs = record['refs'];
   if (!isStringArrayArg(refs) || refs.length === 0) {
     return {

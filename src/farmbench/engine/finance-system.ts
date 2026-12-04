@@ -195,13 +195,15 @@ export function createFinanceSystem(
       next = statusNoticesNight(next, ctx);
       next = interestAccrualNight(next, ctx);
       next = settlementSweepsNight(next, ctx);
-      next = covenantsNight(next, ctx);
       next = advanceConsultationNight(next, ctx.clock, ctx.seed);
       next = advanceAdviceNight(next, ctx.clock);
       next = advanceManureStorageNight(next, ctx.clock, ctx.seed);
       next = advanceMarketRhythmNight(next, ctx.clock, ctx.seed);
       next = inventoryCarryChargeNight(next, ctx);
       next = settleStripTrialsNight(next, ctx.seed);
+      // Covenant and insolvency finalization must observe the complete Night:
+      // inventory carry and later auxiliary settlements can change cash/NAV.
+      next = covenantsNight(next, ctx);
       return next;
     },
   };

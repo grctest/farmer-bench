@@ -307,6 +307,57 @@ describe('tax underpayment penalty at Night', () => {
   });
 });
 
+// @lat: [[unit-engine#Engine unit tests#night finance settlement order]]
+describe('Night finance settlement order', () => {
+  test('covenants observe inventory carry posted later in the Night', async () => {
+    const run = await createRun({ seed: 'covenant-after-inventory-carry' });
+    const carried = withCash(
+      {
+        ...run.state,
+        supplyShocks: {
+          records: [
+            {
+              id: 'SHOCK-CARRY',
+              shockId: 'parts-rush',
+              category: 'parts',
+              status: 'active',
+              startedYearIndex: 0,
+              startedDay: 1,
+              expiresYearIndex: 0,
+              expiresDay: 30,
+              severity: 1,
+              priceMultiplier: 1,
+            },
+          ],
+          lastUpdateYearIndex: 0,
+          lastUpdateDay: 1,
+        },
+        inventory: [
+          {
+            id: 'LOT-CARRY',
+            productId: 'corn',
+            quantity: 10_000,
+            unit: 'bu',
+            valueCents: 1_000_000_000,
+          },
+        ],
+      },
+      -150_000,
+    );
+    const crafted: FarmState = {
+      ...carried,
+      finance: {
+        ...carried.finance,
+        operatingLineCents: 0,
+        debtCents: 0,
+      },
+    };
+    const next = nightTick(crafted, 10);
+    expect(next.finance.cashCents).toBeLessThan(-200_000);
+    expect(next.finance.negativeCashDays).toBe(1);
+  });
+});
+
 // @lat: [[unit-engine#Engine unit tests#lender seam codecs]]
 describe('lender seam codecs', () => {
   test('lien guard allows unpledged sales and blocks pledged ones', () => {

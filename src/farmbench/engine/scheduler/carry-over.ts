@@ -178,6 +178,24 @@ export function parseResumeConditions(input: unknown): ResumeConditions {
       }
     } else if (typeof value !== 'number' || !Number.isFinite(value)) {
       throw new RangeError(`resume condition ${key} must be a finite number`);
+    } else {
+      const inRange =
+        key === 'min_soil_temp'
+          ? value >= -50 && value <= 50
+          : key === 'max_soil_moisture'
+            ? value >= 0 && value <= 1000
+            : key === 'wind_below'
+              ? value >= 0 && value <= 100
+              : key === 'no_rain_next_ticks'
+                ? value >= 0 && value <= 365
+                : key === 'smoke_index_max'
+                  ? value >= 0 && value <= 100
+                  : true;
+      if (!inRange) {
+        throw new RangeError(
+          `resume condition ${key} is outside its valid range`,
+        );
+      }
     }
     parsed[key] = value;
   }

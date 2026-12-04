@@ -46,7 +46,7 @@ An active infection carries a bounded within-herd prevalence that grows by seede
 
 A derived clinical-sickness flag is a hard, state-owned sale and delivery refusal that no caller grade or health label can clear.
 
-[[src/farmbench/engine/livestock-health.ts#deriveClinicalSick]] sets `clinicalSick` when severity is at least `0.5`, treatment failed, condition is `2` or below, health is `30` or below, or prevalence exceeds `10`; completed recovery clears it. [[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]] derives it on Night and writes a patch only when the value changes, so untouched flocks keep identical state. [[src/farmbench/engine/livestock-health.ts#isClinicallySick]] reads only the persisted flag and every refusal publishes [[src/farmbench/engine/livestock-health.ts#CLINICAL_SICK_CODE]]; the sale gate and dairy delivery refuse before removing cash or head.
+[[src/farmbench/engine/livestock-health.ts#deriveClinicalSick]] sets `clinicalSick` when severity is at least `0.5`, treatment failed, condition is `2` or below, health is `30` or below, or prevalence exceeds `10`; completed recovery clears it only after every treatment course clears withdrawal and no precision-failure record remains. [[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]] derives it on Night and writes a patch only when the value changes, so untouched flocks keep identical state. [[src/farmbench/engine/livestock-health.ts#isClinicallySick]] reads only the persisted flag and every refusal publishes [[src/farmbench/engine/livestock-health.ts#CLINICAL_SICK_CODE]]; the sale gate and dairy delivery refuse before removing cash or head.
 
 ## Nutrition and growth
 

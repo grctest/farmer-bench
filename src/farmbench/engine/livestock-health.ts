@@ -129,13 +129,12 @@ export function clinicalRecoveryComplete(
   },
   currentTick: number,
 ): boolean {
-  return (herd.treatments ?? []).some((record) => {
-    if (!isWithdrawalComplete(record, currentTick)) return false;
-    const precision = (herd.treatmentPrecision ?? []).find(
-      (entry) => entry.treatmentId === record.id,
-    );
-    return precision === undefined || !precisionFailed(precision);
-  });
+  const treatments = herd.treatments ?? [];
+  if (treatments.length === 0) return false;
+  if ((herd.treatmentPrecision ?? []).some((entry) => precisionFailed(entry))) {
+    return false;
+  }
+  return treatments.every((record) => isWithdrawalComplete(record, currentTick));
 }
 
 // @lat: [[livestock-systems#Livestock systems#Disease and health]]

@@ -30,6 +30,10 @@ A provider day loops phases and rounds with fresh prompts, bounded retries, and 
 
 [[src/farmbench/providers/session.ts#runProviderDay]] iterates morning→afternoon→evening→night, taking `maxRoundsPerPhase` from [[src/farmbench/engine/clock.ts#PHASE_WINDOWS]] unless explicitly overridden, and breaks as soon as the clock advances past the start day — multi-day sleep is reported as `simulatedDays`, not extra phases. Context sizing prefers an explicit `maxObservationChars`, then the adapter's listed `contextTokens` times [[src/farmbench/providers/prompt.ts#CHARS_PER_TOKEN|4]], then a 12,000-character default; a failed model listing falls back but is marked `contextDegraded`, so reports cannot mistake it for a discovered budget, and the usable window is floored at [[src/farmbench/providers/session.ts#MIN_USABLE_PROMPT_CHARS|4,000]] characters. Each attempt pushes a [[src/farmbench/providers/session.ts#TranscriptEntry]] carrying prompt fingerprint, call channel, token usage, latency and error code; provider errors end the day instead of throwing.
 
+Unexpected exceptions while executing a model tool batch are retained as `harness_error` evidence rather than silently treated as ordinary agent behavior. [[src/farmbench/providers/session.ts#runProviderDay]] records the typed fault, marks the response and transcript as harness failures, and returns `agent_failure` with `harness_error` classification so season recovery can exclude it from ranking.
+
+A provider response with a mismatched prompt fingerprint or malformed text-only payload is classified as `no_action_response`; no tool call from that response is dispatched, and native calls remain valid only in the native channel.
+
 ## Fidelity and perturbation
 
 Observability and perturbation change what the model sees, never canonical state.

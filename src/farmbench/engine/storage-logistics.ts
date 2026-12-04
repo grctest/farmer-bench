@@ -449,7 +449,6 @@ export function advanceStoragePestsNight(
       pestBaitFresh(structure, clock),
       lots,
     );
-    if (growth <= 0) continue;
     const population = Math.max(
       0,
       Math.min(MAX_STORAGE_PEST_POPULATION, before + growth),

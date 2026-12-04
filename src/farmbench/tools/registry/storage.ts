@@ -1073,7 +1073,14 @@ function dryBatch(
     ...partial.lot,
     quantity: mergedQuantity,
     moisturePct: mergedMoisturePct,
-    valueCents: Math.round(unitPrice * mergedQuantity),
+    valueCents:
+      heatShare > 0
+        ? Math.round(
+            unitPrice *
+              (plan.overflowBu +
+                plan.acceptedBu * Math.max(0, 1 - heatShare)),
+          )
+        : Math.round(unitPrice * mergedQuantity),
     grade: grainGradeAfterDrying(
       lot.grade,
       mergedMoisturePct,
@@ -1086,7 +1093,6 @@ function dryBatch(
     heatShare > 0
       ? {
           ...mergedLot,
-          valueCents: Math.round(mergedLot.valueCents * (1 - heatShare)),
           grade: 'heat_damaged',
           heatDamageShare: heatShare,
           heatDamageApplied: {

@@ -1437,6 +1437,28 @@ export function invokeToolCore(
   }
 
   if (name === 'end_day' || name === 'advance_one_day') {
+    if (
+      name === 'advance_one_day' &&
+      session.horizonEndAbsoluteDay !== null &&
+      absoluteRunDay(
+        session.run.state.clock.yearIndex,
+        session.run.state.clock.day,
+      ) >= session.horizonEndAbsoluteDay
+    ) {
+      const result = rejectedToolEnvelope(
+        session,
+        'LIMIT_REACHED',
+        {
+          tool: name,
+          reason: 'attempt horizon reached',
+          horizonEndAbsoluteDay: session.horizonEndAbsoluteDay,
+          enablingTool: 'end_phase',
+        },
+        { chargeRound: false },
+      );
+      if (callId !== undefined) rememberRawCallId(session, callId, result);
+      return result;
+    }
     const wasReflecting = name === 'end_day';
     if (wasReflecting) {
       rememberReflectionResolution(session);

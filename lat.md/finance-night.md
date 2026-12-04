@@ -46,6 +46,8 @@ Interest accrues, settlements sweep, and covenants can trigger failure finalizat
 
 `interestAccrualNight` derives the operating-line rate from [[src/farmbench/engine/credit.ts#DEFAULT_PRIME_PCT]] (8%) plus the rating spread, any step-up points, and the package spread, then sweeps negative cash into the line up to `operatingLineCents - debtCents`. `settlementSweepsNight` chains fourteen helpers for prevented planting, non-crop premiums, co-op capital calls and failure, compliance sweeps, underpayment penalty, tax extension, FSA, crop share, lease renewal and certification audits; each is a no-op unless its state seam exists, so a default run's hash is unchanged. `covenantsNight` evaluates [[src/farmbench/engine/lender.ts#checkLenderCovenants]] against `computeNav(next).total`, rolls the line, applies overdraft distress, increments `negativeCashDays` and `insolventDays`, and promotes the composer's failure candidate when cash is below -200,000 cents and debt has reached the operating line. It closes with `recordDetectedExploits`.
 
+The covenant pass is the last finance step in the composer. Auxiliary Night settlements, including inventory carry and strip-trial settlement, run before it so lender, overdraft, and insolvency counters see the complete Night cash and NAV state rather than a pre-charge snapshot.
+
 ## Night and work-order wiring
 
 Dormant v6 helpers now have single canonical callers in the Night composer and scheduler.

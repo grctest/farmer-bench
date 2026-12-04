@@ -45,9 +45,9 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
   {
     name: 'harvestIntakeCeiling',
     symbolPath: 'src/farmbench/engine/elevator.ts#harvestIntakeCeiling',
-    authority: 'advisory-no-caller',
+    authority: 'advisory-with-caller',
     rationale:
-      'Published drying-versus-intake ceiling with no production caller; it does not gate harvest-order activation.',
+      'Published through work-order planning and readbacks; it is an operating advisory, not the harvest activation authority.',
     verification: 'grep',
   },
   {
@@ -64,7 +64,7 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
       'src/farmbench/engine/power-system.ts#creditStandalonePowerSurplus',
     authority: 'advisory-no-caller',
     rationale:
-      'Bounded advisory helper with no posting caller; surplus reaches cash only through metered export settlement.',
+      'Bounded standalone-generator surplus helper with no internal caller; metered diversified solar/wind settlement is authority.',
     verification: 'grep',
   },
   {
@@ -159,6 +159,7 @@ const AUTHORITY_CLASSES: ReadonlySet<AuthorityClass> = new Set([
 
 const VERIFIED_LIVE_ENGINE_CALLS: ReadonlySet<string> = new Set([
   'FOREMAN_SPAN_OF_CONTROL',
+  'harvestIntakeCeiling',
   'projectWeedSeedbank',
   'sprayDepositCell',
   'summarizeEventBreadth',

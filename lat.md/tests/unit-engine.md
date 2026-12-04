@@ -994,6 +994,14 @@ Verifies tax underpayment penalty at Night: posts the penalty for a filed return
 
 Covers [[tests/unit/engine/finance-night-wiring.test.ts]] with 1 test.
 
+## Night finance settlement order
+
+Verifies Night finance settlement order: covenant and insolvency counters observe inventory carry posted later in the same Night.
+
+Covers [[tests/unit/engine/finance-night-wiring.test.ts]] with 1 test.
+
+The test makes the final Night cash cross the insolvency threshold only after inventory carry, and pins `negativeCashDays` at the completed-state boundary.
+
 ## lender seam codecs
 
 Verifies lender seam codecs: lien guard allows unpledged sales and blocks pledged ones; reads filed lender documents from the applications seam.
