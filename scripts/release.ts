@@ -50,12 +50,20 @@ export interface ReleaseRerunManifest {
   readonly baseSeed?: string;
   readonly runNumber?: number;
   readonly rulesHash?: string;
+  readonly engineBuildHash?: string;
 }
 
 export interface ReleaseRerunEvidence {
   readonly changedRules: readonly string[];
+  readonly currentEngineBuildHash?: string;
   readonly committedRulesHash?: string;
   readonly manifests: readonly ReleaseRerunManifest[];
+}
+
+export interface LastSuccessfulRelease {
+  readonly version: string;
+  readonly engineVersion: string;
+  readonly revision: string;
 }
 
 export interface ReleaseRerunDecision {
@@ -83,13 +91,22 @@ export function evaluateRuleChangeRerun(
   }
   const isFresh = (manifest: ReleaseRerunManifest): boolean => {
     const seed = manifest.baseSeed ?? manifest.seed;
-    if (seed === undefined || seed.length === 0) {
+    if (
+      typeof manifest.runId !== 'string' ||
+      manifest.runId.trim().length === 0 ||
+      typeof seed !== 'string' ||
+      seed.trim().length === 0 ||
+      typeof evidence.currentEngineBuildHash !== 'string' ||
+      evidence.currentEngineBuildHash.trim().length === 0 ||
+      manifest.engineBuildHash !== evidence.currentEngineBuildHash
+    ) {
       return false;
     }
     return (
-      (evidence.committedRulesHash !== undefined &&
-        manifest.rulesHash === evidence.committedRulesHash) ||
-      (manifest.runNumber !== undefined && manifest.runNumber > 1)
+      evidence.committedRulesHash === undefined ||
+      (typeof evidence.committedRulesHash === 'string' &&
+        evidence.committedRulesHash.trim().length > 0 &&
+        manifest.rulesHash === evidence.committedRulesHash)
     );
   };
   const fresh = evidence.manifests.filter(isFresh);
@@ -187,6 +204,28 @@ export async function runReleaseWorkflow(
   assertMetamorphicCoverage();
   assertExploitBotCoverage();
   const cwd = options.cwd ?? process.cwd();
+  const revision = await readRevision(cwd);
+  const lockHash = await readLockfileSha256(cwd);
+  const releaseManifest = await readJsonObject(
+    join(cwd, 'release-manifest.json'),
+  );
+  if (releaseManifest === undefined) {
+    throw new Error('release-manifest.json is missing or invalid');
+  }
+  const previousRelease = parseLastSuccessfulRelease(
+    releaseManifest['lastSuccessfulRelease'],
+  );
+  const changedRuleFiles =
+    previousRelease === undefined
+      ? []
+      : await readChangedRuleFiles(cwd, previousRelease.revision, revision);
+  const engineVersionChanged =
+    previousRelease !== undefined &&
+    previousRelease.engineVersion !== ENGINE_VERSION;
+  const engineBuildChanged =
+    engineVersionChanged || changedRuleFiles.length > 0;
+  const engineVersionNotBumped =
+    changedRuleFiles.length > 0 && !engineVersionChanged;
   const write = options.write ?? ((line: string) => console.log(line));
   const execute =
     options.execute ??
@@ -198,7 +237,7 @@ export async function runReleaseWorkflow(
       });
       return child.exited;
     });
-  const rerunEvidence =
+  const suppliedRerunEvidence =
     options.rerun ??
     (options.changedRules === undefined
       ? undefined
@@ -209,6 +248,24 @@ export async function runReleaseWorkflow(
             : { committedRulesHash: options.committedRulesHash }),
           manifests: options.manifests ?? [],
         });
+  const rerunEvidence =
+    suppliedRerunEvidence === undefined && !engineBuildChanged
+      ? undefined
+      : {
+          changedRules: [
+            ...new Set([
+              ...(suppliedRerunEvidence?.changedRules ?? []),
+              ...(engineBuildChanged ? ['engine_build'] : []),
+            ]),
+          ],
+          currentEngineBuildHash: ENGINE_VERSION,
+          ...(suppliedRerunEvidence?.committedRulesHash === undefined
+            ? {}
+            : {
+                committedRulesHash: suppliedRerunEvidence.committedRulesHash,
+              }),
+          manifests: suppliedRerunEvidence?.manifests ?? [],
+        };
   const rerun =
     rerunEvidence === undefined
       ? undefined
@@ -223,7 +280,10 @@ export async function runReleaseWorkflow(
         };
   const results: ReleaseCommandResult[] = [];
   let blockedBy: string | undefined;
-  if (rerun !== undefined && !rerun.pass) {
+  if (engineVersionNotBumped) {
+    write('release: engine-version-not-bumped');
+    blockedBy = 'engine-version-not-bumped';
+  } else if (rerun !== undefined && !rerun.pass) {
     write(`release: ${RULE_CHANGE_RERUN_GATE}`);
     blockedBy = RULE_CHANGE_RERUN_GATE;
   } else {
@@ -240,7 +300,16 @@ export async function runReleaseWorkflow(
       }
     }
   }
-  const revision = await readRevision(cwd);
+  const validityCollection = await readJsonObject(
+    join(cwd, VALIDITY_COLLECTION_ARTIFACT),
+  );
+  if (
+    blockedBy === undefined &&
+    results.length === RELEASE_COMMANDS.length &&
+    validityCollection?.['publishable'] !== true
+  ) {
+    blockedBy = 'release-evidence';
+  }
   const result: ReleaseWorkflowResult = {
     ok: blockedBy === undefined && results.length === RELEASE_COMMANDS.length,
     dryRun: true,
@@ -250,7 +319,14 @@ export async function runReleaseWorkflow(
     ...(blockedBy === undefined ? {} : { blockedBy }),
     ...(rerunSummary === undefined ? {} : { rerun: rerunSummary }),
   };
-  await writeReleaseJson(cwd, result);
+  const wroteReleaseArtifact = await writeReleaseJson(cwd, result, lockHash);
+  if (result.ok && wroteReleaseArtifact) {
+    await writeLastSuccessfulRelease(cwd, {
+      version: result.version,
+      engineVersion: ENGINE_VERSION,
+      revision,
+    });
+  }
   return result;
 }
 
@@ -276,46 +352,108 @@ async function flattenValidityEvidence(cwd: string): Promise<void> {
 async function readJsonObject(
   path: string,
 ): Promise<Record<string, unknown> | undefined> {
-  try {
-    const parsed: unknown = JSON.parse(await Bun.file(path).text());
-    return parsed !== null &&
-      typeof parsed === 'object' &&
-      !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  const file = Bun.file(path);
+  if (!(await file.exists())) return undefined;
+  const parsed: unknown = JSON.parse(await file.text());
+  return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : undefined;
 }
 
-/** Read revision. */
-async function readRevision(cwd: string): Promise<string> {
-  try {
-    const child = Bun.spawn(['git', 'rev-parse', 'HEAD'], {
-      cwd,
-      stdout: 'pipe',
-      stderr: 'ignore',
-    });
-    const text = (await new Response(child.stdout).text()).trim();
-    return text.length > 0 ? text : 'unknown';
-  } catch {
-    return 'unknown';
+/** Reads and validates the pinned successful-release record when present. */
+function parseLastSuccessfulRelease(
+  value: unknown,
+): LastSuccessfulRelease | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError(
+      'release-manifest.json lastSuccessfulRelease is invalid',
+    );
   }
+  const record = value as Record<string, unknown>;
+  if (
+    typeof record['version'] !== 'string' ||
+    record['version'].length === 0 ||
+    typeof record['engineVersion'] !== 'string' ||
+    record['engineVersion'].length === 0 ||
+    typeof record['revision'] !== 'string' ||
+    !/^[0-9a-f]{40,64}$/i.test(record['revision'])
+  ) {
+    throw new TypeError(
+      'release-manifest.json lastSuccessfulRelease is invalid',
+    );
+  }
+  return {
+    version: record['version'],
+    engineVersion: record['engineVersion'],
+    revision: record['revision'],
+  };
+}
+
+/** Reads the current revision and refuses to publish dirty-tree provenance. */
+async function readRevision(cwd: string): Promise<string> {
+  const status = await runGit(cwd, [
+    'status',
+    '--porcelain',
+    '--untracked-files=normal',
+  ]);
+  if (status.length > 0) {
+    throw new Error('release provenance requires a clean working tree');
+  }
+  const revision = await runGit(cwd, ['rev-parse', '--verify', 'HEAD']);
+  if (!/^[0-9a-f]{40,64}$/i.test(revision)) {
+    throw new Error('git returned an invalid release revision');
+  }
+  return revision;
+}
+
+async function runGit(cwd: string, args: readonly string[]): Promise<string> {
+  const child = Bun.spawn(['git', ...args], {
+    cwd,
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const [exitCode, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  if (exitCode !== 0) {
+    throw new Error(
+      `git ${args.join(' ')} failed: ${stderr.trim() || `exit code ${exitCode}`}`,
+    );
+  }
+  return stdout.trim();
+}
+
+async function readChangedRuleFiles(
+  cwd: string,
+  previousRevision: string,
+  currentRevision: string,
+): Promise<string[]> {
+  const changedFiles = await runGit(cwd, [
+    'diff',
+    '--name-only',
+    `${previousRevision}..${currentRevision}`,
+    '--',
+    'src/farmbench',
+  ]);
+  return changedFiles.length === 0 ? [] : changedFiles.split(/\r?\n/);
+}
+
+async function readLockfileSha256(cwd: string): Promise<string> {
+  const lockfile = await Bun.file(join(cwd, 'bun.lock')).arrayBuffer();
+  return new Bun.CryptoHasher('sha256')
+    .update(new Uint8Array(lockfile))
+    .digest('hex');
 }
 
 /** Write release json. */
 async function writeReleaseJson(
   cwd: string,
   result: ReleaseWorkflowResult,
-): Promise<void> {
-  const lockHash = await Bun.file(join(cwd, 'bun.lock'))
-    .arrayBuffer()
-    .then((buffer) =>
-      new Bun.CryptoHasher('sha256')
-        .update(new Uint8Array(buffer))
-        .digest('hex'),
-    )
-    .catch(() => 'unknown');
+  lockHash: string,
+): Promise<boolean> {
   const collection = await readJsonObject(
     join(cwd, VALIDITY_COLLECTION_ARTIFACT),
   );
@@ -325,7 +463,7 @@ async function writeReleaseJson(
     console.log(
       'Release is not publishable; dist/release.json was not written.',
     );
-    return;
+    return false;
   }
   const nightly = await readJsonObject(join(cwd, NIGHTLY_REPORT_ARTIFACT));
   const payload = {
@@ -333,7 +471,18 @@ async function writeReleaseJson(
     engineVersion: ENGINE_VERSION,
     version: result.version,
     revision: result.revision,
+    engineBuildHash: ENGINE_VERSION,
     lockfileSha256: lockHash,
+    ok: result.ok,
+    ...(result.ok
+      ? {
+          lastSuccessfulRelease: {
+            version: result.version,
+            engineVersion: ENGINE_VERSION,
+            revision: result.revision,
+          },
+        }
+      : {}),
     generatedAt: new Date().toISOString(),
     dryRun: true,
     checks: result.results.map((step) => ({
@@ -370,10 +519,46 @@ async function writeReleaseJson(
     JSON.stringify(payload, null, 2),
   );
   console.log('Wrote dist/release.json (dry run; nothing published).');
+  return true;
+}
+
+async function writeLastSuccessfulRelease(
+  cwd: string,
+  baseline: LastSuccessfulRelease,
+): Promise<void> {
+  const path = join(cwd, 'release-manifest.json');
+  const manifest = await readJsonObject(path);
+  if (manifest === undefined) {
+    throw new Error(
+      'cannot pin release baseline: release-manifest.json is invalid',
+    );
+  }
+  await Bun.write(
+    path,
+    `${JSON.stringify(
+      { ...manifest, lastSuccessfulRelease: baseline },
+      null,
+      2,
+    )}\n`,
+  );
 }
 
 if (import.meta.main) {
-  const result = await runReleaseWorkflow();
+  const args = process.argv.slice(2);
+  const evidenceIndex = args.indexOf('--rerun-evidence');
+  let rerun: ReleaseRerunEvidence | undefined;
+  if (evidenceIndex >= 0) {
+    const evidencePath = args[evidenceIndex + 1];
+    if (evidencePath === undefined || evidencePath.startsWith('--')) {
+      throw new Error('--rerun-evidence requires a JSON file path');
+    }
+    const parsed = await readJsonObject(evidencePath);
+    if (parsed === undefined) {
+      throw new Error(`rerun evidence ${evidencePath} is missing or invalid`);
+    }
+    rerun = parseRerunEvidence(parsed);
+  }
+  const result = await runReleaseWorkflow(rerun === undefined ? {} : { rerun });
   if (!result.ok) {
     throw new Error('Release dry run failed.');
   }
@@ -381,4 +566,74 @@ if (import.meta.main) {
     version?: string;
   };
   console.log(`Release dry run passed for ${version.version ?? VERSION}.`);
+}
+
+function parseRerunEvidence(
+  value: Record<string, unknown>,
+): ReleaseRerunEvidence {
+  const changedRules = value['changedRules'];
+  const manifests = value['manifests'];
+  const committedRulesHash = value['committedRulesHash'];
+  if (
+    !Array.isArray(changedRules) ||
+    changedRules.some(
+      (rule) => typeof rule !== 'string' || rule.trim().length === 0,
+    ) ||
+    !Array.isArray(manifests)
+  ) {
+    throw new TypeError(
+      'rerun evidence must contain changedRules and manifests arrays',
+    );
+  }
+  const parsedManifests: ReleaseRerunManifest[] = manifests.map(
+    (manifest): ReleaseRerunManifest => {
+      if (
+        manifest === null ||
+        typeof manifest !== 'object' ||
+        Array.isArray(manifest)
+      ) {
+        throw new TypeError('rerun evidence contains an invalid manifest');
+      }
+      const record = manifest as Record<string, unknown>;
+      const runId = record['runId'];
+      const seed = record['seed'];
+      const baseSeed = record['baseSeed'];
+      const runNumber = record['runNumber'];
+      const rulesHash = record['rulesHash'];
+      const engineBuildHash = record['engineBuildHash'];
+      if (
+        typeof runId !== 'string' ||
+        runId.trim().length === 0 ||
+        (seed !== undefined && typeof seed !== 'string') ||
+        (baseSeed !== undefined && typeof baseSeed !== 'string') ||
+        (runNumber !== undefined &&
+          (typeof runNumber !== 'number' ||
+            !Number.isSafeInteger(runNumber))) ||
+        (rulesHash !== undefined && typeof rulesHash !== 'string') ||
+        (engineBuildHash !== undefined && typeof engineBuildHash !== 'string')
+      ) {
+        throw new TypeError('rerun evidence contains an invalid manifest');
+      }
+      return {
+        runId,
+        ...(seed === undefined ? {} : { seed }),
+        ...(baseSeed === undefined ? {} : { baseSeed }),
+        ...(runNumber === undefined ? {} : { runNumber }),
+        ...(rulesHash === undefined ? {} : { rulesHash }),
+        ...(engineBuildHash === undefined ? {} : { engineBuildHash }),
+      };
+    },
+  );
+  if (
+    committedRulesHash !== undefined &&
+    (typeof committedRulesHash !== 'string' ||
+      committedRulesHash.trim().length === 0)
+  ) {
+    throw new TypeError('rerun evidence committedRulesHash must be non-empty');
+  }
+  return {
+    changedRules,
+    manifests: parsedManifests,
+    ...(committedRulesHash === undefined ? {} : { committedRulesHash }),
+  };
 }

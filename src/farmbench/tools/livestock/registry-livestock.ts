@@ -22,7 +22,12 @@ import {
   milkGrade,
 } from '../../engine/dairy-operations.ts';
 import { manureHandlingEconomics } from '../../engine/grazing.ts';
-import { herdWorkFor, runHoofTrimSession } from '../../engine/herd-work.ts';
+import {
+  HERD_CHORE_PHASE_CAP,
+  herdWorkFor,
+  recordDirectHerdChore,
+  runHoofTrimSession,
+} from '../../engine/herd-work.ts';
 import { herdHousingSeams } from '../../engine/housing.ts';
 import {
   applyHerdIncidentTick,
@@ -186,6 +191,35 @@ export const DEADSTOCK_REJECTION_CODE = isKnownToolCode(
   ? 'DEADSTOCK_NOT_SALEABLE'
   : 'VALIDATION_ERROR';
 
+const DIRECT_LIVESTOCK_CHORE_ACTIONS = new Set([
+  'feed',
+  'water',
+  'collect',
+  'treat',
+  'minerals',
+  'mineral',
+  'mineral_supplement',
+  'supplement_minerals',
+  'colostrum',
+  'give_colostrum',
+  'feed_colostrum',
+  'shelter',
+  'microclimate',
+  'parturition',
+  'calving',
+  'footbath',
+  'fly_control',
+  'remove_manure',
+  'clean_incident',
+  'remediate_pen',
+  'breed',
+  'assist_birth',
+  'pregnancy_check',
+  'call_vet',
+  'dry_off',
+  'milk_screen',
+]);
+
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
 /** Applies the requested changes to livestock and reports the resulting state. */
 export function manageLivestock(
@@ -280,15 +314,44 @@ export function manageLivestock(
   const canonicalArgs = isSheepAlias
     ? { ...input, action: canonicalAction }
     : args;
-  const finish = (result: ToolInvocationResult): ToolInvocationResult => {
-    if (action !== 'scrapie_tag' || result.code !== 'OK') return result;
-    const tag = stringArg(input, 'tagId') || stringArg(input, 'animalTag');
-    if (tag === '') return result;
-    const livestock = [...result.state.livestock];
-    const current = livestock[index];
-    if (current === undefined) return result;
-    livestock[index] = { ...current, animalTag: tag };
-    return { ...result, state: { ...result.state, livestock } };
+  const chargeDirectChore = (
+    result: ToolInvocationResult,
+  ): ToolInvocationResult => {
+    if (
+      result.code !== 'OK' ||
+      result.state === state ||
+      !DIRECT_LIVESTOCK_CHORE_ACTIONS.has(action)
+    ) {
+      return result;
+    }
+    const usage = recordDirectHerdChore(result.state, herdId);
+    return {
+      ...result,
+      state: usage.state,
+      data: {
+        ...asRecord(result.data),
+        directCharge: true,
+        choreCount: usage.count,
+        chorePhaseCap: HERD_CHORE_PHASE_CAP,
+        choreCapacityBound: usage.count > HERD_CHORE_PHASE_CAP,
+        overtimeCents: usage.overtimeCents,
+      },
+    };
+  };
+  const finishResult = (result: ToolInvocationResult): ToolInvocationResult => {
+    let finished = result;
+    if (action === 'scrapie_tag' && result.code === 'OK') {
+      const tag = stringArg(input, 'tagId') || stringArg(input, 'animalTag');
+      if (tag !== '') {
+        const livestock = [...result.state.livestock];
+        const current = livestock[index];
+        if (current !== undefined) {
+          livestock[index] = { ...current, animalTag: tag };
+          finished = { ...result, state: { ...result.state, livestock } };
+        }
+      }
+    }
+    return chargeDirectChore(finished);
   };
   // Batch-by-default actions accept cohortId?/animalIds?/tag? scoping.
   if (action === 'feed' || action === 'water' || action === 'shear') {
@@ -307,11 +370,11 @@ export function manageLivestock(
 
   const handler = LIVESTOCK_ACTION_HANDLERS[action];
   if (handler !== undefined) {
-    return handler(state, input, herdId, herd, index, context);
+    return finishResult(handler(state, input, herdId, herd, index, context));
   }
 
   const followup = manageLivestockFollowups(state, canonicalArgs, herd, index);
-  if (followup !== null) return finish(followup);
+  if (followup !== null) return finishResult(followup);
 
   const husbandry = manageLivestockHusbandry(
     state,
@@ -320,7 +383,7 @@ export function manageLivestock(
     index,
     context,
   );
-  if (husbandry !== null) return finish(husbandry);
+  if (husbandry !== null) return finishResult(husbandry);
 
   const depth = manageLivestockDepth(
     state,
@@ -329,7 +392,7 @@ export function manageLivestock(
     index,
     context,
   );
-  if (depth !== null) return finish(depth);
+  if (depth !== null) return finishResult(depth);
 
   return { state, code: 'VALIDATION_ERROR', data: { action } };
 }

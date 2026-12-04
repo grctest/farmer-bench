@@ -979,10 +979,23 @@ export function assertHerdWorkState(state: FarmState): void {
         !['hoof_trim', 'weigh', 'drench'].includes(session.kind) ||
         session.costCents < 0 ||
         session.scheduledDay < 1 ||
-        session.scheduledDay > 365,
+        session.scheduledDay > 365 ||
+        (session.completedPhaseKey !== undefined &&
+          (session.complete !== true ||
+            session.completedPhaseKey.length === 0)),
     )
   ) {
     throw new TypeError('herd work session is invalid');
+  }
+  if (
+    Object.values(work.directChores ?? {}).some(
+      (usage) =>
+        usage.phaseKey.length === 0 ||
+        !Number.isSafeInteger(usage.count) ||
+        usage.count < 1,
+    )
+  ) {
+    throw new TypeError('livestock direct chore usage is invalid');
   }
   if (
     work.fridgeTempC < 0 ||

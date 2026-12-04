@@ -59,6 +59,22 @@ export async function runReleaseCheck(
   ) {
     failures.push('release-manifest.json generatedAt is not a valid date');
   }
+  const baseline = manifest['lastSuccessfulRelease'];
+  if (baseline !== undefined) {
+    const pinned = asRecord(baseline);
+    if (
+      typeof pinned['version'] !== 'string' ||
+      pinned['version'].length === 0 ||
+      typeof pinned['engineVersion'] !== 'string' ||
+      pinned['engineVersion'].length === 0 ||
+      typeof pinned['revision'] !== 'string' ||
+      !/^[0-9a-f]{40,64}$/i.test(pinned['revision'])
+    ) {
+      failures.push(
+        'release-manifest.json lastSuccessfulRelease must pin version, engineVersion, and a git revision',
+      );
+    }
+  }
   const scripts = asRecord(packageJson['scripts']);
   for (const script of REQUIRED_SCRIPTS) {
     if (typeof scripts[script] !== 'string') {

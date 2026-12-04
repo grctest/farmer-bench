@@ -3,11 +3,17 @@
  * fridge cold chain. All state is optional; absent seams are inert.
  */
 // @lat: [[livestock-systems#Herd-work days]]
+import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
+import { loadedWageCentsPerHour } from './calibrated-livestock.ts';
 import { recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { RESIDUE_TESTED_PRODUCTS } from './food-safety.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from './ledger.ts';
 import { DEFAULT_CULL_WEIGHT_KG } from './livestock-breeding.ts';
 import { nextBcsHistory } from './livestock-depth.ts';
 import { recordTreatment } from './livestock-health.ts';
@@ -24,8 +30,8 @@ import {
   phaseCapacity,
   resolveOverheadReserveHours,
 } from './scheduler/capacity.ts';
-import { isOwnerUnavailable } from './wellbeing-system.ts';
 import type { FarmState } from './state/types.ts';
+import { isOwnerUnavailable } from './wellbeing-system.ts';
 
 export { vaccineEfficacy } from './vaccine-efficacy.ts';
 
@@ -42,6 +48,17 @@ export type HerdWorkKind = keyof typeof HERD_WORK_KINDS;
 export const MAX_HERD_SESSIONS = 24;
 export const VACCINE_FRIDGE_TARGET_C = 4;
 export const VACCINE_FRIDGE_EXCURSION_C = 9;
+export const HERD_CHORE_PHASE_CAP = 8;
+export const HERD_CHORE_OVERTIME_HOURS = HERD_WORK_KINDS.weigh.hours;
+
+export function herdChoreOvertimeCostCents(): number {
+  return loadedWageCentsPerHour() * HERD_CHORE_OVERTIME_HOURS;
+}
+
+export interface HerdChorePhaseUsage {
+  readonly phaseKey: string;
+  readonly count: number;
+}
 
 /** One booked herd-work session. */
 export interface HerdWorkSession {
@@ -52,6 +69,7 @@ export interface HerdWorkSession {
   readonly scheduledDay: number;
   readonly costCents: number;
   readonly complete: boolean;
+  readonly completedPhaseKey?: string;
 }
 
 /** Optional herd-work seam. */
@@ -59,6 +77,7 @@ export interface HerdWorkState {
   readonly sessions: readonly HerdWorkSession[];
   readonly drenchResistance: Readonly<Record<string, number>>;
   readonly lastDrenchProduct?: Readonly<Record<string, string>>;
+  readonly directChores?: Readonly<Record<string, HerdChorePhaseUsage>>;
   readonly fridgeTempC: number;
   readonly fridgeExcursions: number;
 }
@@ -90,6 +109,7 @@ export function herdWorkFor(state: FarmState): HerdWorkState {
       sessions: [],
       drenchResistance: {},
       lastDrenchProduct: {},
+      directChores: {},
       fridgeTempC: VACCINE_FRIDGE_TARGET_C,
       fridgeExcursions: 0,
     }
@@ -103,10 +123,86 @@ function withWork(state: FarmState, value: HerdWorkState): FarmState {
   };
 }
 
+/** Records a direct livestock chore and prices each phase over-cap action. */
+export function recordDirectHerdChore(
+  state: FarmState,
+  herdId: string,
+  clock: SimClock = state.clock,
+): {
+  readonly state: FarmState;
+  readonly count: number;
+  readonly overtimeCents: number;
+  readonly overtimeChargePosted: boolean;
+} {
+  const phaseKey = `${clock.yearIndex}-${clock.day}-${clock.phase}`;
+  const current = herdWorkFor(state);
+  const previous = current.directChores?.[herdId];
+  const count = (previous?.phaseKey === phaseKey ? previous.count : 0) + 1;
+  const work = withWork(state, {
+    ...current,
+    directChores: {
+      ...(current.directChores ?? {}),
+      [herdId]: { phaseKey, count },
+    },
+  });
+  if (count <= HERD_CHORE_PHASE_CAP) {
+    return {
+      state: work,
+      count,
+      overtimeCents: 0,
+      overtimeChargePosted: false,
+    };
+  }
+  const costCents = herdChoreOvertimeCostCents();
+  const onceKey = `livestock-chore-overtime:${herdId}:${phaseKey}:${count}`;
+  const posted = postOnceKeyedLedgerEntry(
+    work.ledger,
+    clock,
+    `Livestock chore overtime ${herdId} ${phaseKey}`,
+    [
+      { accountId: 'labor', direction: 'debit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+    onceKey,
+  );
+  const nextState = posted.posted
+    ? {
+        ...work,
+        ledger: posted.ledger,
+        finance: {
+          ...work.finance,
+          cashCents: accountBalanceCents(posted.ledger, 'cash'),
+        },
+        notices: [
+          ...work.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-LIVESTOCK-CHORE-${herdId}-${phaseKey}-${count}`,
+              work.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'CHORE_CAP_EXCEEDED',
+            message: `${herdId}: ${String(count)} direct livestock chores in phase ${phaseKey} exceed the ${String(HERD_CHORE_PHASE_CAP)}-chore cap; ${String(costCents)} cents overtime was charged`,
+            enablingTool: 'manage_herd_work',
+          },
+        ],
+      }
+    : work;
+  return {
+    state: nextState,
+    count,
+    overtimeCents: posted.posted ? costCents : 0,
+    overtimeChargePosted: posted.posted,
+  };
+}
+
 /**
  * Crew hours available to mustered work in the supplied phase. The scheduler
  * module is not a local owner, so this wraps its published capacity pipeline
- * (phase window, live crew, owner capacity and the daily overhead reserve).
+ * (phase window, live crew, owner capacity and the daily overhead reserve),
+ * less mustered work already completed during that phase.
  */
 export function herdWorkPhaseHours(
   state: FarmState,
@@ -117,9 +213,18 @@ export function herdWorkPhaseHours(
     DEFAULT_CAPACITY_RESOURCES,
   );
   const capacity = phaseCapacity(clock, resources);
-  return availableCrewHours(
-    capacity,
-    resolveOverheadReserveHours(state, resources),
+  const phaseKey = `${clock.yearIndex}-${clock.day}-${clock.phase}`;
+  const usedHours = herdWorkFor(state)
+    .sessions.filter(
+      (session) => session.complete && session.completedPhaseKey === phaseKey,
+    )
+    .reduce((hours, session) => hours + HERD_WORK_KINDS[session.kind].hours, 0);
+  return Math.max(
+    0,
+    availableCrewHours(
+      capacity,
+      resolveOverheadReserveHours(state, resources),
+    ) - usedHours,
   );
 }
 
@@ -263,12 +368,20 @@ export function runWeighSession(
           night: true,
         });
   const sessions = [...current.sessions];
-  sessions[index] = { ...session, complete: true };
+  sessions[index] = {
+    ...session,
+    complete: true,
+    completedPhaseKey: `${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}`,
+  };
+  const chore = recordDirectHerdChore(
+    withWork(state, { ...current, sessions }),
+    session.herdId,
+  );
   return {
     ok: true,
     state: {
-      ...withWork(state, { ...current, sessions }),
-      livestock: state.livestock.map((herd) =>
+      ...chore.state,
+      livestock: chore.state.livestock.map((herd) =>
         herd.id === session.herdId
           ? {
               ...herd,
@@ -282,9 +395,11 @@ export function runWeighSession(
     },
     data: {
       id: sessionId,
-      costCents: 0,
+      costCents: chore.overtimeCents,
       avgWeightKg,
       hours: HERD_WORK_KINDS.weigh.hours,
+      directChoresThisPhase: chore.count,
+      choreCapacityBound: chore.count > HERD_CHORE_PHASE_CAP,
     },
   };
 }
@@ -306,15 +421,25 @@ export function runHoofTrimSession(
   const herd = state.livestock.find((item) => item.id === session.herdId);
   if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
   const sessions = [...current.sessions];
-  sessions[index] = { ...session, complete: true };
+  sessions[index] = {
+    ...session,
+    complete: true,
+    completedPhaseKey: `${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}`,
+  };
   const cared = recordCareTask(state, session.herdId, 'foot_trim');
+  const chore = recordDirectHerdChore(
+    withWork(cared, { ...current, sessions }),
+    session.herdId,
+  );
   return {
     ok: true,
-    state: withWork(cared, { ...current, sessions }),
+    state: chore.state,
     data: {
       id: sessionId,
-      costCents: 0,
+      costCents: chore.overtimeCents,
       hours: HERD_WORK_KINDS.hoof_trim.hours,
+      directChoresThisPhase: chore.count,
+      choreCapacityBound: chore.count > HERD_CHORE_PHASE_CAP,
     },
   };
 }
@@ -375,7 +500,11 @@ export function runDrenchDecision(
     Math.min(1, resistance + selectionPressure + (roll < 0.1 ? 0.02 : 0)),
   );
   const sessions = [...current.sessions];
-  sessions[index] = { ...session, complete: true };
+  sessions[index] = {
+    ...session,
+    complete: true,
+    completedPhaseKey: `${clock.yearIndex}-${clock.day}-${clock.phase}`,
+  };
   const withdrawalTicks = rule?.defaultWithdrawalTicks ?? 56;
   const treatment = recordTreatment(
     herd.id,
@@ -385,22 +514,27 @@ export function runDrenchDecision(
     undefined,
     sessionId,
   );
+  const chore = recordDirectHerdChore(
+    withWork(state, {
+      ...current,
+      sessions,
+      drenchResistance: {
+        ...current.drenchResistance,
+        [session.herdId]: nextResistance,
+      },
+      lastDrenchProduct: {
+        ...(current.lastDrenchProduct ?? {}),
+        [session.herdId]: product,
+      },
+    }),
+    session.herdId,
+    clock,
+  );
   return {
     ok: true,
     state: {
-      ...withWork(state, {
-        ...current,
-        sessions,
-        drenchResistance: {
-          ...current.drenchResistance,
-          [session.herdId]: nextResistance,
-        },
-        lastDrenchProduct: {
-          ...(current.lastDrenchProduct ?? {}),
-          [session.herdId]: product,
-        },
-      }),
-      livestock: state.livestock.map((item) =>
+      ...chore.state,
+      livestock: chore.state.livestock.map((item) =>
         item.id === herd.id
           ? { ...item, treatments: [...(item.treatments ?? []), treatment] }
           : item,
@@ -408,7 +542,7 @@ export function runDrenchDecision(
     },
     data: {
       id: sessionId,
-      costCents: 0,
+      costCents: chore.overtimeCents,
       hours: HERD_WORK_KINDS.drench.hours,
       product,
       rotated,
@@ -418,6 +552,8 @@ export function runDrenchDecision(
       note: outcome.note,
       withdrawalTicks,
       residueTestedProducts: [...RESIDUE_TESTED_PRODUCTS].sort(),
+      directChoresThisPhase: chore.count,
+      choreCapacityBound: chore.count > HERD_CHORE_PHASE_CAP,
     },
   };
 }

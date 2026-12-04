@@ -5,6 +5,12 @@ import {
   type CalibrationKind,
   calibrationOverdue,
 } from '../../engine/calibration.ts';
+import {
+  HERD_CHORE_OVERTIME_HOURS,
+  HERD_CHORE_PHASE_CAP,
+  herdChoreOvertimeCostCents,
+  herdWorkFor,
+} from '../../engine/herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { dayOrdinal } from '../../engine/machinery.ts';
 import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
@@ -290,6 +296,22 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                 state.apiary
                   .filter((entry) => entry.choreCount !== undefined)
                   .map((entry) => [entry.colony.id, entry.choreCount ?? 0]),
+              ),
+            },
+            livestockChoreCapacity: {
+              directCharge: true,
+              note: 'routine livestock care is immediate; intensive herd-work also consumes phase crew hours',
+              phaseCap: HERD_CHORE_PHASE_CAP,
+              overtimeHours: HERD_CHORE_OVERTIME_HOURS,
+              overtimeCentsPerChore: herdChoreOvertimeCostCents(),
+              choresThisPhaseByHerd: Object.fromEntries(
+                Object.entries(herdWorkFor(state).directChores ?? {})
+                  .filter(
+                    ([, usage]) =>
+                      usage.phaseKey ===
+                      `${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}`,
+                  )
+                  .map(([herdId, usage]) => [herdId, usage.count]),
               ),
             },
             workOrders: state.workOrders.length,
