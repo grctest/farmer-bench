@@ -49,6 +49,8 @@ export interface LedgerAccountState {
 export interface LedgerState {
   readonly accounts: readonly LedgerAccountState[];
   readonly postings: readonly LedgerPosting[];
+  /** Monotonic next posting sequence; prevents rollback from reusing a posting id. */
+  readonly nextPostingSequence?: number;
   /** Set by closePeriod; a closed ledger rejects further postings. */
   readonly closed?: boolean;
   /** Tick at which the period was closed (period watermark). */
@@ -127,6 +129,7 @@ export function createLedgerState(): LedgerState {
       creditsCents: 0,
     })),
     postings: [],
+    nextPostingSequence: 1,
   };
 }
 
@@ -197,8 +200,45 @@ export function postLedgerEntry(
     };
   });
 
+  let currentSequence =
+    typeof ledger.nextPostingSequence === 'number' &&
+    Number.isSafeInteger(ledger.nextPostingSequence) &&
+    ledger.nextPostingSequence > 0
+      ? ledger.nextPostingSequence
+      : Math.max(
+          ledger.postings.length + 1,
+          ledger.postings.reduce((highest, posting) => {
+            const match = /^POST-(\d{6,})$/.exec(posting.id);
+            if (match === null) return highest;
+            const sequence = Number(match[1]);
+            return Number.isSafeInteger(sequence)
+              ? Math.max(highest, sequence)
+              : highest;
+          }, 0) + 1,
+        );
+  const highestExistingSequence = ledger.postings.reduce(
+    (highest, posting) => {
+      const match = /^POST-(\d{6,})$/.exec(posting.id);
+      if (match === null) return highest;
+      const sequence = Number(match[1]);
+      return Number.isSafeInteger(sequence)
+        ? Math.max(highest, sequence)
+        : highest;
+    },
+    0,
+  );
+  if (currentSequence <= highestExistingSequence) {
+    currentSequence = highestExistingSequence + 1;
+  }
+  if (
+    !Number.isSafeInteger(currentSequence) ||
+    currentSequence <= 0 ||
+    currentSequence >= Number.MAX_SAFE_INTEGER
+  ) {
+    throw new RangeError('ledger posting sequence exceeds safe integer range');
+  }
   const posting: LedgerPosting = {
-    id: `POST-${String(ledger.postings.length + 1).padStart(6, '0')}`,
+    id: `POST-${String(currentSequence).padStart(6, '0')}`,
     day: clock.day,
     phase: clock.phase,
     tick: clock.ticks,
@@ -210,6 +250,7 @@ export function postLedgerEntry(
   const next: LedgerState = {
     accounts,
     postings: [...ledger.postings, posting],
+    nextPostingSequence: currentSequence + 1,
   };
   assertLedgerBalanced(next);
   return next;

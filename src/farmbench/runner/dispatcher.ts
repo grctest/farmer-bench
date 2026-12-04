@@ -1074,7 +1074,7 @@ export function invokeToolCore(
 
   let argsText: string;
   try {
-    argsText = JSON.stringify(args ?? {});
+    argsText = JSON.stringify(args ?? {}) ?? 'undefined';
   } catch {
     const result = rejectedToolEnvelope(
       session,
@@ -1103,7 +1103,13 @@ export function invokeToolCore(
     return result;
   }
 
-  const failureKey = `${name}:${argsText}`;
+  let canonicalFailureArgs: unknown = argsText;
+  try {
+    canonicalFailureArgs = JSON.parse(argsText);
+  } catch {
+    canonicalFailureArgs = argsText;
+  }
+  const failureKey = `${name}:${canonicalHash({ args: canonicalFailureArgs })}`;
   const tool = findTool(name);
   if (tool === undefined) {
     const current = session.failureCounts.get(failureKey) ?? 0;

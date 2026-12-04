@@ -66,7 +66,7 @@ describe('CLI', () => {
       ),
     ).toBe(2);
     expect(errors[0]).toContain(
-      'replay --offset/--limit/--until-day require non-negative integers',
+      'replay --offset requires a non-negative integer',
     );
 
     errors.length = 0;
@@ -78,7 +78,7 @@ describe('CLI', () => {
       ),
     ).toBe(2);
     expect(errors[0]).toContain(
-      'replay --offset/--limit/--until-day require non-negative integers',
+      '--limit/--until-day require positive integers',
     );
   });
 

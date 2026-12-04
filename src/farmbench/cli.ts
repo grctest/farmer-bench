@@ -166,12 +166,12 @@ export async function runCli(
       (offsetIndex >= 0 &&
         (!Number.isSafeInteger(offset) || (offset ?? -1) < 0)) ||
       (limitIndex >= 0 &&
-        (!Number.isSafeInteger(limit) || (limit ?? -1) < 0)) ||
+        (!Number.isSafeInteger(limit) || (limit ?? 0) <= 0)) ||
       (untilDayIndex >= 0 &&
-        (!Number.isSafeInteger(untilDay) || (untilDay ?? -1) < 0))
+        (!Number.isSafeInteger(untilDay) || (untilDay ?? 0) <= 0))
     ) {
       writeError(
-        'replay --offset/--limit/--until-day require non-negative integers',
+        'replay --offset requires a non-negative integer; --limit/--until-day require positive integers',
       );
       return 2;
     }
@@ -190,6 +190,22 @@ export async function runCli(
       ...(offset !== undefined ? { offset } : {}),
       ...(limit !== undefined ? { limit } : {}),
     };
+    if (frames && resume) {
+      writeError('replay --frames and --resume cannot be combined');
+      return 2;
+    }
+    if (strict && !resume) {
+      writeError('replay --strict requires --resume');
+      return 2;
+    }
+    if ((offsetIndex >= 0 || limitIndex >= 0) && !frames) {
+      writeError('replay --offset/--limit require --frames');
+      return 2;
+    }
+    if (untilDayIndex >= 0 && !resume) {
+      writeError('replay --until-day requires --resume');
+      return 2;
+    }
     if (frames || strict || resume) {
       return runReplay(dir, writeOutput, writeError, options);
     }

@@ -316,8 +316,11 @@ export async function loadCatalogBundle(
     supplyShocks,
     chains,
   });
+  // Fresh loads bypass cache identity but must retain the same immutability
+  // contract as cached loads; an unfrozen fresh bundle can be mutated and later
+  // poison callers that assume catalog data is read-only.
+  freezeCatalogBundle(bundle, new WeakSet<object>());
   if (fingerprint !== null) {
-    freezeCatalogBundle(bundle, new WeakSet<object>());
     catalogCache = { fingerprint, bundle };
   }
   return bundle;

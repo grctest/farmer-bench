@@ -1071,7 +1071,9 @@ export function settleDueCropShare(
         storedBonus <= 100
           ? storedBonus
           : 50;
-      let settlement: { readonly landlordCents: number };
+      let settlement: { readonly landlordCents: number } = {
+        landlordCents: agreement.annualRentCents,
+      };
       try {
         settlement = leaseStructureSettlement({
           structure: 'flex',
@@ -1082,7 +1084,10 @@ export function settleDueCropShare(
           bonusSharePct,
         });
       } catch {
-        continue;
+        // Invalid or unavailable commodity evidence cannot suppress the
+        // landlord basis: fail to the agreed annual rent rather than skipping
+        // the obligation silently.
+        settlement = { landlordCents: agreement.annualRentCents };
       }
       // Verifiable state revenue cannot suppress rent below the agreed basis.
       const landlordCents = Math.max(

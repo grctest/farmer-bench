@@ -100,8 +100,23 @@ export async function createManagedRun(
       input.state,
     );
   } catch (error) {
-    store.close();
-    await lock.release();
+    let cleanupError: unknown;
+    try {
+      store.close();
+    } catch (cleanupCause) {
+      cleanupError = cleanupCause;
+    }
+    try {
+      await lock.release();
+    } catch (cleanupCause) {
+      if (cleanupError === undefined) cleanupError = cleanupCause;
+    }
+    if (cleanupError !== undefined) {
+      throw new AggregateError(
+        [error, cleanupError],
+        'Could not initialize or clean up managed run',
+      );
+    }
     throw error;
   }
   let closed = false;

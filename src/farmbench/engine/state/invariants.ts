@@ -1136,6 +1136,30 @@ function assertLedger(state: FarmState): void {
   if (accountBalanceCents(state.ledger, 'cash') !== state.finance.cashCents) {
     throw new TypeError('ledger cash must equal the finance cash balance');
   }
+  const postingIds = new Set<string>();
+  let highestSequence = 0;
+  for (const posting of state.ledger.postings) {
+    if (postingIds.has(posting.id)) {
+      throw new TypeError('ledger posting IDs must be unique');
+    }
+    postingIds.add(posting.id);
+    const match = /^POST-(\d{6,})$/.exec(posting.id);
+    if (match !== null) {
+      const sequence = Number(match[1]);
+      if (Number.isSafeInteger(sequence) && sequence > highestSequence) {
+        highestSequence = sequence;
+      }
+    }
+  }
+  if (
+    state.ledger.nextPostingSequence !== undefined &&
+    (!Number.isSafeInteger(state.ledger.nextPostingSequence) ||
+      state.ledger.nextPostingSequence <= highestSequence)
+  ) {
+    throw new TypeError(
+      'ledger next posting sequence must advance beyond its journal',
+    );
+  }
   const termLoanBalanceCents = (state.finance.termLoans ?? []).reduce(
     (total, loan) => total + loan.balanceCents,
     0,
@@ -1219,6 +1243,14 @@ function assertClock(state: FarmState): void {
     !PHASES.includes(clock.phase)
   ) {
     throw new TypeError('state clock is invalid');
+  }
+  const reconstructed = clockAtTick(clock.ticks);
+  if (
+    reconstructed.yearIndex !== clock.yearIndex ||
+    reconstructed.day !== clock.day ||
+    reconstructed.phase !== clock.phase
+  ) {
+    throw new TypeError('state clock tick/day/phase dimensions disagree');
   }
 }
 

@@ -246,7 +246,10 @@ type RootStructureResolution =
     }
   | {
       readonly ok: false;
-      readonly code: 'INSUFFICIENT_CASH' | 'NO_OPERATOR';
+      readonly code:
+        | 'INSUFFICIENT_CASH'
+        | 'NO_OPERATOR'
+        | 'VALIDATION_ERROR';
       readonly data: Record<string, unknown>;
     };
 
@@ -284,8 +287,12 @@ function findOrCreateRootStructure(
   } catch {
     return {
       ok: false,
-      code: 'INSUFFICIENT_CASH',
-      data: { lotId, reason: 'root store capacity is out of range' },
+      code: 'VALIDATION_ERROR',
+      data: {
+        lotId,
+        field: 'capacity',
+        reason: 'root store capacity is out of range',
+      },
     };
   }
   if (state.finance.cashCents < costCents) {
