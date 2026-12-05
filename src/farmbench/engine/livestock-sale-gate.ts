@@ -77,6 +77,7 @@ export const LIVESTOCK_SALE_GATE_CODES = {
   DEADSTOCK_NOT_SALEABLE: 'DEADSTOCK_NOT_SALEABLE',
   CERTIFICATE_REQUIRED: 'CERTIFICATE_REQUIRED',
   IMMATURE_BATCH: 'IMMATURE_BATCH',
+  ANIMAL_NOT_FOUND: 'ANIMAL_NOT_FOUND',
 } as const;
 
 /** Union of the codes the gate can publish. */
@@ -275,6 +276,8 @@ export interface LivestockSaleGateInput {
   readonly currentTick: number;
   /** Optional per-animal scope for a subset sale. */
   readonly animalIds?: readonly string[];
+  /** Live-animal outlets may sell an immature broiler at its current value. */
+  readonly allowImmatureLiveSale?: boolean;
   /** Evasion marker returned by a movement permit (`permit.evasion`). */
   readonly evasion?: LivestockMovementEvasion | null;
   /** Miles from an infected premises; checked against the persisted standstill radius. */
@@ -641,7 +644,10 @@ export function livestockSaleGate(
     readonly weightKgRemaining: number;
     readonly late: boolean;
   } | null = null;
-  if (herd.speciesId === 'broiler') {
+  if (
+    herd.speciesId === 'broiler' &&
+    input.allowImmatureLiveSale !== true
+  ) {
     const marketWeightKg = COHORT_MARKET_WEIGHT_KG['broiler'] ?? 0;
     const weightKg = herd.avgWeightKg ?? marketWeightKg;
     const ageDays =

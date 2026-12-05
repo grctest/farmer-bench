@@ -56,6 +56,7 @@ import {
 } from '../../engine/livestock-processing.ts';
 import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
 import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
+import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import { removeHeadAndValue } from '../../engine/livestock-value.ts';
 import {
   herdWelfare,
@@ -1539,12 +1540,24 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { species, headCount, payoutCents },
           };
         }
-        const removal = removeHeadAndValue(herd, headCount);
+        const removal = removeHeadAndValue(herd, headCount, {
+          status: 'sold',
+        });
         const livestock = [...state.livestock];
         if (removal.herd.head <= 0) {
           livestock.splice(herdIndex, 1);
         } else {
-          livestock[herdIndex] = removal.herd;
+          livestock[herdIndex] = appendHerdMovement(removal.herd, {
+            kind: 'processing',
+            head: headCount,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+            premisesId: removal.herd.premisesId ?? `PREM-${herd.id}`,
+            note: 'processor delivery',
+            ...(removal.removedAnimalIds.length === 0
+              ? {}
+              : { animalIds: removal.removedAnimalIds.slice(0, 500) }),
+          });
         }
         const dueDay = slot.slotDay;
         const item = {

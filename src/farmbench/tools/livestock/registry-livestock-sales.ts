@@ -1282,12 +1282,29 @@ export function sellLivestockProduct(
   if (pickupItem !== null && headRemoved > 0 && herdIndex >= 0) {
     const herd = state.livestock[herdIndex];
     if (herd !== undefined) {
-      const removal = removeHeadAndValue(herd, headRemoved);
+      const removal = removeHeadAndValue(herd, headRemoved, {
+        status: 'sold',
+      });
       livestock =
         removal.herd.head <= 0
           ? state.livestock.filter((_, index) => index !== herdIndex)
           : state.livestock.map((candidate, index) =>
-              index === herdIndex ? removal.herd : candidate,
+              index === herdIndex
+                ? appendHerdMovement(removal.herd, {
+                    kind: 'sale',
+                    head: headRemoved,
+                    yearIndex: state.clock.yearIndex,
+                    day: state.clock.day,
+                    premisesId:
+                      removal.herd.premisesId ?? `PREM-${herd.id}`,
+                    note: 'processor pickup for livestock product sale',
+                    ...(removal.removedAnimalIds.length === 0
+                      ? {}
+                      : {
+                          animalIds: removal.removedAnimalIds.slice(0, 500),
+                        }),
+                  })
+                : candidate,
             );
     }
   }

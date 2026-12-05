@@ -667,7 +667,12 @@ export function advanceAnimalsGrowth(
       ? 1
       : epdGrowthMultiplier(curve, opts.epds);
   return animals.map((animal) => {
-    if (animal.status === 'dead') return animal;
+    if (
+      (animal.status !== undefined && animal.status !== 'active') ||
+      animal.healthStatus === 'dead'
+    ) {
+      return animal;
+    }
     const ageDays = (animal.ageDays ?? 30) + 0.25;
     const weightKg = animal.weightKg ?? 0;
     const ceiling = dailyGainCeilingKg(speciesId, weightKg);
@@ -676,7 +681,7 @@ export function advanceAnimalsGrowth(
     const gain = Math.min(ceiling * 0.25 * feedShare * epdMultiplier, headroom);
     return {
       ...animal,
-      ageDays: Math.round(ageDays),
+      ageDays: Math.round(ageDays * 4) / 4,
       weightKg: Math.round((weightKg + Math.max(0, gain)) * 100) / 100,
     };
   });
@@ -843,6 +848,14 @@ export function parseAnimalScope(
     animalIds = rawIds
       .filter((v): v is string => typeof v === 'string')
       .slice(0, ANIMAL_IDS_PER_OP_CAP + 1);
+    if (animalIds.length !== rawIds.length || animalIds.length === 0) {
+      return {
+        error: {
+          code: 'VALIDATION_ERROR',
+          detail: { animalIds: 'must contain one or more string ids' },
+        },
+      };
+    }
     if (animalIds.length > ANIMAL_IDS_PER_OP_CAP) {
       return {
         error: {
@@ -851,31 +864,53 @@ export function parseAnimalScope(
         },
       };
     }
+    if (new Set(animalIds).size !== animalIds.length) {
+      return {
+        error: {
+          code: 'VALIDATION_ERROR',
+          detail: { animalIds: 'must not contain duplicates' },
+        },
+      };
+    }
     const known = new Map(
       (herd.individuals ?? []).map((animal) => [animal.id, animal]),
     );
-    if (known.size > 0) {
-      const missing = animalIds.filter((id) => !known.has(id));
-      if (missing.length > 0) {
-        return { error: { code: 'ANIMAL_NOT_FOUND', detail: { missing } } };
-      }
-      const dead = animalIds.filter((id) => {
-        const animal = known.get(id);
-        return animal !== undefined && isDeadAnimal(animal);
-      });
-      if (dead.length > 0) {
-        return {
-          error: { code: 'DEADSTOCK_NOT_SALEABLE', detail: { dead } },
-        };
-      }
+    const missing = animalIds.filter((id) => !known.has(id));
+    if (missing.length > 0) {
+      return { error: { code: 'ANIMAL_NOT_FOUND', detail: { missing } } };
     }
-    if (rawTag !== undefined && (herd.individuals ?? []).length > 0) {
-      const byTag = (herd.individuals ?? []).find(
-        (animal) => animal.tag === rawTag,
+    const dead = animalIds.filter((id) => {
+      const animal = known.get(id);
+      return animal !== undefined && isDeadAnimal(animal);
+    });
+    if (dead.length > 0) {
+      return {
+        error: { code: 'DEADSTOCK_NOT_SALEABLE', detail: { dead } },
+      };
+    }
+    const inactive = animalIds.filter((id) => {
+      const animal = known.get(id);
+      return (
+        animal !== undefined &&
+        animal.status !== undefined &&
+        animal.status !== 'active'
       );
-      if (byTag === undefined) {
-        return { error: { code: 'ANIMAL_NOT_FOUND', detail: { tag: rawTag } } };
-      }
+    });
+    if (inactive.length > 0) {
+      return {
+        error: { code: 'ANIMAL_NOT_FOUND', detail: { inactive } },
+      };
+    }
+  }
+  if (rawTag !== undefined) {
+    const byTag = (herd.individuals ?? []).find(
+      (animal) =>
+        animal.tag === rawTag &&
+        (animal.status === undefined || animal.status === 'active') &&
+        animal.healthStatus !== 'dead',
+    );
+    if (byTag === undefined) {
+      return { error: { code: 'ANIMAL_NOT_FOUND', detail: { tag: rawTag } } };
     }
   }
   const headCount =
@@ -1671,12 +1706,31 @@ export function saleGateForHerd(
     | 'COHORT_MIXED_WITHDRAWAL'
     | 'QUARANTINE_BLOCK'
     | 'STANDSTILL_BLOCK'
-    | 'DEADSTOCK_NOT_SALEABLE';
+    | 'DEADSTOCK_NOT_SALEABLE'
+    | 'ANIMAL_NOT_FOUND';
   readonly blockedIds: readonly string[];
   readonly withdrawalTicksRemaining: number;
   readonly blockingTreatmentId: string | null;
 } {
   if (animalIds !== undefined) {
+    const individuals = herd.individuals ?? [];
+    const byId = new Map(individuals.map((animal) => [animal.id, animal]));
+    const uniqueIds = new Set(animalIds);
+    const missing = animalIds.filter((id) => !byId.has(id));
+    if (
+      animalIds.length === 0 ||
+      uniqueIds.size !== animalIds.length ||
+      missing.length > 0
+    ) {
+      return {
+        allowed: false,
+        code: 'ANIMAL_NOT_FOUND',
+        blockedIds:
+          missing.length > 0 ? missing : [...new Set(animalIds)],
+        withdrawalTicksRemaining: 0,
+        blockingTreatmentId: null,
+      };
+    }
     const dead = (herd.individuals ?? [])
       .filter((animal) => animalIds.includes(animal.id) && isDeadAnimal(animal))
       .map((animal) => animal.id);
@@ -1685,6 +1739,23 @@ export function saleGateForHerd(
         allowed: false,
         code: 'DEADSTOCK_NOT_SALEABLE',
         blockedIds: dead,
+        withdrawalTicksRemaining: 0,
+        blockingTreatmentId: null,
+      };
+    }
+    const inactive = individuals
+      .filter(
+        (animal) =>
+          animalIds.includes(animal.id) &&
+          animal.status !== undefined &&
+          animal.status !== 'active',
+      )
+      .map((animal) => animal.id);
+    if (inactive.length > 0) {
+      return {
+        allowed: false,
+        code: 'ANIMAL_NOT_FOUND',
+        blockedIds: inactive,
         withdrawalTicksRemaining: 0,
         blockingTreatmentId: null,
       };
@@ -1719,15 +1790,28 @@ export function saleGateForHerd(
   }
   let remaining = 0;
   let blocking: string | null = null;
+  const activeIndividualIds = new Set(
+    (herd.individuals ?? [])
+      .filter(
+        (animal) =>
+          (animal.status === undefined || animal.status === 'active') &&
+          animal.healthStatus !== 'dead',
+      )
+      .map((animal) => animal.id),
+  );
   for (const r of groupRecords) {
     if (r.groupId !== herd.id) continue;
     if (
-      animalIds !== undefined &&
       r.animalIds !== undefined &&
       r.animalIds.length > 0
     ) {
-      const wanted = new Set(animalIds);
-      if (!r.animalIds.some((id) => wanted.has(id))) continue;
+      const wanted =
+        animalIds === undefined
+          ? activeIndividualIds
+          : new Set(animalIds);
+      if (wanted.size > 0 && !r.animalIds.some((id) => wanted.has(id))) {
+        continue;
+      }
     }
     // Group courses share the withdrawal clock with the herd-level gate:
     // complete courses are skipped via isWithdrawalComplete, and the
@@ -1750,6 +1834,12 @@ export function saleGateForHerd(
   if (individuals.length > 0) {
     const blocked = individuals
       .filter((animal) => {
+        if (
+          (animal.status !== undefined && animal.status !== 'active') ||
+          animal.healthStatus === 'dead'
+        ) {
+          return false;
+        }
         if (animalIds !== undefined && !new Set(animalIds).has(animal.id))
           return false;
         return !checkAnimalSaleAllowed(animal, currentTick).allowed;

@@ -75,6 +75,7 @@ import {
   resolveMaterialVectorExposure,
   transferMaterialVectorExposure,
 } from '../../engine/livestock-movements.ts';
+import { removeHeadAndValue } from '../../engine/livestock-value.ts';
 import {
   applyCopperPoisoning,
   assessCopperPoisoning,
@@ -2455,6 +2456,7 @@ export function liveHeadSaleGateBlock(
     herd,
     ordinal: state.clock.yearIndex * 365 + state.clock.day,
     currentTick: state.clock.ticks,
+    allowImmatureLiveSale: true,
     ...(animalIds === undefined ? {} : { animalIds }),
   });
   if (!gate.allowed) {
@@ -2617,6 +2619,13 @@ function sellLivestock(
   const rawIds = Array.isArray(animalIdsArg)
     ? animalIdsArg.filter((v): v is string => typeof v === 'string')
     : undefined;
+  if (rawIds !== undefined && rawIds.length !== head) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { herdId, head, selectedAnimalCount: rawIds.length },
+    };
+  }
   const gateResult = liveHeadSaleGateBlock(state, herd, rawIds);
   if (gateResult.block !== null) return gateResult.block;
   state = gateResult.state;
@@ -2735,15 +2744,13 @@ function sellLivestock(
           ],
         );
   const livestock = [...saleState.livestock];
-  const unitValue = Math.round(herd.valueCents / Math.max(1, herd.head));
-  const valueRemoved = Math.min(herd.valueCents, unitValue * netHeadRemoved);
-  const soldHerd = {
-    ...herd,
-    head: herd.head - netHeadRemoved,
-    valueCents: Math.max(0, herd.valueCents - valueRemoved),
-  };
-  const premisesId = soldHerd.premisesId ?? `PREM-${herd.id}`;
-  const afterSale = appendHerdMovement(soldHerd, {
+  const saleRemoval = removeHeadAndValue(herd, head, {
+    status: 'sold',
+    ...(rawIds === undefined ? {} : { animalIds: rawIds }),
+  });
+  const premisesId =
+    saleRemoval.herd.premisesId ?? `PREM-${herd.id}`;
+  const afterSale = appendHerdMovement(saleRemoval.herd, {
     kind: 'sale',
     head,
     yearIndex: state.clock.yearIndex,
@@ -2753,18 +2760,30 @@ function sellLivestock(
       : { counterpartyId: stringArg(input, 'counterpartyId') }),
     premisesId,
     note: 'live-animal sale',
+    ...(saleRemoval.removedAnimalIds.length === 0
+      ? {}
+      : { animalIds: saleRemoval.removedAnimalIds.slice(0, 500) }),
   });
-  livestock[index] =
+  const mortalityRemoval =
     mortalityHead > 0
-      ? appendHerdMovement(afterSale, {
+      ? removeHeadAndValue(afterSale, mortalityHead, { status: 'dead' })
+      : null;
+  const valueRemoved =
+    saleRemoval.valueRemovedCents +
+    (mortalityRemoval?.valueRemovedCents ?? 0);
+  livestock[index] = mortalityRemoval
+    ? appendHerdMovement(mortalityRemoval.herd, {
           kind: 'death',
           head: mortalityHead,
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
           premisesId,
           note: 'transport mortality during live-animal sale',
+          ...(mortalityRemoval.removedAnimalIds.length === 0
+            ? {}
+            : { animalIds: mortalityRemoval.removedAnimalIds.slice(0, 500) }),
         })
-      : afterSale;
+    : afterSale;
   const settled = recordSaleReputation(
     {
       ...saleState,

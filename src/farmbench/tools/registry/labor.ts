@@ -40,6 +40,8 @@ import {
   onboardingRampDaysRemaining,
 } from '../../engine/labour-ramp.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import { appendHerdMovement } from '../../engine/livestock-movements.ts';
+import { removeHeadAndValue } from '../../engine/livestock-value.ts';
 import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import {
   completeSafetyInspection,
@@ -1723,24 +1725,28 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               : undefined) ?? next.livestock.find((herd) => herd.head > 0);
           if (target !== undefined) {
             const lost = Math.min(coveredStockLostHead, target.head);
+            const removal =
+              lost > 0
+                ? removeHeadAndValue(target, lost, { status: 'dead' })
+                : null;
+            const updatedHerd =
+              removal === null
+                ? target
+                : appendHerdMovement(removal.herd, {
+                    kind: 'death',
+                    head: lost,
+                    yearIndex: next.clock.yearIndex,
+                    day: next.clock.day,
+                    premisesId: target.premisesId ?? `PREM-${target.id}`,
+                    note: 'night calving emergency loss',
+                    ...(removal.removedAnimalIds.length === 0
+                      ? {}
+                      : { animalIds: removal.removedAnimalIds.slice(0, 500) }),
+                  });
             next = {
               ...next,
               livestock: next.livestock.map((herd) =>
-                herd.id === target.id
-                  ? {
-                      ...herd,
-                      head: herd.head - lost,
-                      valueCents: Math.max(
-                        0,
-                        target.head <= 0
-                          ? herd.valueCents
-                          : Math.round(
-                              (herd.valueCents * (target.head - lost)) /
-                                target.head,
-                            ),
-                      ),
-                    }
-                  : herd,
+                herd.id === target.id ? updatedHerd : herd,
               ),
             };
           }

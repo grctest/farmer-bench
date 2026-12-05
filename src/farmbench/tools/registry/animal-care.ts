@@ -1,5 +1,4 @@
 /** Agent tools for husbandry duties and animal life-and-death decisions. */
-import { compareCodeUnits } from '../../core/canonical.ts';
 import { uniform } from '../../core/rng.ts';
 import {
   CULL_PRODUCT_BY_SPECIES,
@@ -18,6 +17,7 @@ import {
   recordCareTask,
 } from '../../engine/care.ts';
 import { findNeighbour } from '../../engine/community.ts';
+import { removeHeadAndValue } from '../../engine/livestock-value.ts';
 import { ANTIBIOTIC_WITHDRAWAL_DAYS } from '../../engine/calibrated-livestock.ts';
 import {
   BULK_TANK_CAPACITY_L,
@@ -201,50 +201,39 @@ function removeHead(
   state: FarmState,
   herdId: string,
   headCount: number,
-): { state: FarmState; herdValueCents: number } {
+  animalIds?: readonly string[],
+): {
+  state: FarmState;
+  herdValueCents: number;
+  animalIds: readonly string[];
+} {
   const index = state.livestock.findIndex((herd) => herd.id === herdId);
   const herd = state.livestock[index];
   if (index < 0 || herd === undefined) {
-    return { state, herdValueCents: 0 };
+    return { state, herdValueCents: 0, animalIds: [] };
   }
-  const unitValue = Math.round(herd.valueCents / Math.max(1, herd.head));
-  const herdValueCents = Math.min(herd.valueCents, unitValue * headCount);
-  const remaining = herd.head - headCount;
-  const sourceIndividuals = herd.individuals;
-  let culledIndividuals: HerdState['individuals'] | undefined;
-  if (sourceIndividuals !== undefined && sourceIndividuals.length > 0) {
-    const sorted = [...sourceIndividuals].sort((firstAnimal, secondAnimal) =>
-      compareCodeUnits(firstAnimal.id, secondAnimal.id),
-    );
-    let remainingToCull = headCount;
-    culledIndividuals = sorted.map((animal) => {
-      if (remainingToCull > 0 && animal.status === 'active') {
-        remainingToCull -= 1;
-        return { ...animal, status: 'sold' as const };
-      }
-      return animal;
-    });
-  }
+  const removal = removeHeadAndValue(herd, headCount, {
+    status: 'sold',
+    ...(animalIds === undefined ? {} : { animalIds }),
+  });
+  const remaining = removal.herd.head;
+  const updatedHerd = {
+    ...removal.herd,
+    productUnits: Math.floor(
+      ((herd.productUnits ?? 0) * remaining) / Math.max(1, herd.head),
+    ),
+  };
   const livestock: HerdState[] =
     remaining <= 0
       ? state.livestock.filter((_, position) => position !== index)
       : state.livestock.map((candidate, position) =>
-          position === index
-            ? {
-                ...herd,
-                head: remaining,
-                valueCents: Math.max(0, herd.valueCents - herdValueCents),
-                productUnits: Math.floor(
-                  ((herd.productUnits ?? 0) * remaining) /
-                    Math.max(1, herd.head),
-                ),
-                ...(culledIndividuals === undefined
-                  ? {}
-                  : { individuals: culledIndividuals }),
-              }
-            : candidate,
+          position === index ? updatedHerd : candidate,
         );
-  return { state: { ...state, livestock }, herdValueCents };
+  return {
+    state: { ...state, livestock },
+    herdValueCents: removal.valueRemovedCents,
+    animalIds: removal.removedAnimalIds,
+  };
 }
 
 /** Record sale. */
@@ -917,7 +906,25 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, ...scope.error.detail },
           };
         }
-        const gateResult = liveHeadSaleGateBlock(state, herd);
+        if (
+          scope.animalIds !== undefined &&
+          scope.animalIds.length !== headCount
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              herdId,
+              headCount,
+              selectedAnimalCount: scope.animalIds.length,
+            },
+          };
+        }
+        const gateResult = liveHeadSaleGateBlock(
+          state,
+          herd,
+          scope.animalIds,
+        );
         if (gateResult.block !== null) return gateResult.block;
         state = gateResult.state;
         const ignoredTransportArgs = [
@@ -932,7 +939,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           head: headCount,
           welfareScore: herdWelfare(state, herd).score,
         });
-        const removed = removeHead(state, herdId, headCount);
+        const removed = removeHead(state, herdId, headCount, scope.animalIds);
         // Culls settle at the engine cull value: caller price marks would let
         // the agent set its own cull revenue, so they are accepted for
         // compatibility but never used (no counterparty/contract path exists).
@@ -970,9 +977,9 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           kind: 'sale',
           head: headCount,
           note: 'economic cull',
-          ...(scope.animalIds === undefined
+          ...(removed.animalIds.length === 0
             ? {}
-            : { animalIds: scope.animalIds }),
+            : { animalIds: removed.animalIds.slice(0, 500) }),
         });
         const preSaleState = transport.violation
           ? recordWelfareViolation(movementState, herdId)
@@ -1133,10 +1140,27 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, ...scope.error.detail },
           };
         }
+        if (
+          scope.animalIds !== undefined &&
+          scope.animalIds.length !== headCount
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              herdId,
+              headCount,
+              selectedAnimalCount: scope.animalIds.length,
+            },
+          };
+        }
         const gate = livestockSaleGate(state, {
           herd,
           ordinal: state.clock.yearIndex * 365 + state.clock.day,
           currentTick: state.clock.ticks,
+          ...(scope.animalIds === undefined
+            ? {}
+            : { animalIds: scope.animalIds }),
         });
         if (!gate.allowed) {
           return {
@@ -1269,14 +1293,14 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           lateSaleFeedWaste,
         );
         const settledValueCents = lateSaleSettlement.netCents;
-        const removed = removeHead(state, herdId, headCount);
+        const removed = removeHead(state, herdId, headCount, scope.animalIds);
         const moved = recordHerdMovementInState(removed.state, herdId, {
           kind: 'transfer',
           head: headCount,
           note: `processed to ${productId}`,
-          ...(scope.animalIds === undefined
+          ...(removed.animalIds.length === 0
             ? {}
-            : { animalIds: scope.animalIds }),
+            : { animalIds: removed.animalIds.slice(0, 500) }),
         });
         const lotId = `PROC-${herdId}-${state.clock.yearIndex}-${state.clock.day}-${state.ledger.postings.length + 1}`;
         const ledger = postLedgerEntry(

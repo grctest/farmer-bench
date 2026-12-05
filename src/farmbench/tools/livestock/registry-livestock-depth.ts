@@ -278,6 +278,7 @@ export function manageLivestockDepth(
       herd,
       ordinal: state.clock.yearIndex * 365 + state.clock.day,
       currentTick: state.clock.ticks,
+      allowImmatureLiveSale: true,
     });
     if (!gate.allowed) {
       return {
@@ -415,7 +416,7 @@ export function manageLivestockDepth(
       };
     }
     const livestock = [...state.livestock];
-    const removal = removeHeadAndValue(herd, headCount);
+    const removal = removeHeadAndValue(herd, headCount, { status: 'sold' });
     if (removal.herd.head <= 0) {
       livestock.splice(index, 1);
     } else {
@@ -428,6 +429,9 @@ export function manageLivestockDepth(
         ...(result.buyerId === null ? {} : { counterpartyId: result.buyerId }),
         premisesId: remainingHerd.premisesId ?? `PREM-${herd.id}`,
         note: 'auction sale',
+        ...(removal.removedAnimalIds.length === 0
+          ? {}
+          : { animalIds: removal.removedAnimalIds.slice(0, 500) }),
       });
     }
     const ledger = postLedgerEntry(
@@ -695,7 +699,7 @@ export function manageLivestockDepth(
     );
     const amountCents = lateSaleDeliverySettlement.netCents;
     const livestock = [...gate.state.livestock];
-    const removal = removeHeadAndValue(herd, headCount);
+    const removal = removeHeadAndValue(herd, headCount, { status: 'sold' });
     if (removal.herd.head <= 0) {
       livestock.splice(index, 1);
     } else {
@@ -707,6 +711,9 @@ export function manageLivestockDepth(
         day: state.clock.day,
         premisesId: remainingHerd.premisesId ?? `PREM-${herd.id}`,
         note: 'processor delivery',
+        ...(removal.removedAnimalIds.length === 0
+          ? {}
+          : { animalIds: removal.removedAnimalIds.slice(0, 500) }),
       });
     }
     const ledger = postLedgerEntry(

@@ -52,7 +52,9 @@ import {
   REPORTABLE_STANDSTILL_DAYS,
   standstillStatus,
 } from '../../engine/livestock-reportable.ts';
+import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import { postEvasionFine } from '../../engine/livestock-sale-gate.ts';
+import { removeHeadAndValue } from '../../engine/livestock-value.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -533,15 +535,14 @@ function depopulateFollowup(
     };
   }
   const livestock = [...state.livestock];
-  const remainingHead = plan.remainingHead;
+  const removal = removeHeadAndValue(herd, plan.headCount, {
+    status: 'culled',
+  });
+  const remainingHead = removal.herd.head;
   if (remainingHead <= 0) {
     livestock.splice(index, 1);
   } else {
-    livestock[index] = {
-      ...herd,
-      head: remainingHead,
-      valueCents: Math.max(0, herd.valueCents - plan.valueRemovedCents),
-    };
+    livestock[index] = removal.herd;
   }
   const ledger =
     plan.indemnityCents > 0
@@ -1089,10 +1090,29 @@ function orphanDecisionFollowup(
       : state.ledger;
   const survivors = Math.round(count * budget.survivalShare);
   const livestock = [...state.livestock];
+  const headLost =
+    budget.option === 'cull' ? count : count - survivors;
+  const removal =
+    headLost > 0
+      ? removeHeadAndValue(herd, headLost, {
+          status: budget.option === 'cull' ? 'culled' : 'dead',
+        })
+      : null;
+  const remainingHerd = removal?.herd ?? herd;
   livestock[index] =
-    budget.option === 'cull'
-      ? { ...herd, head: herd.head - count }
-      : { ...herd, head: herd.head - count + survivors };
+    removal === null
+      ? remainingHerd
+      : appendHerdMovement(remainingHerd, {
+          kind: 'death',
+          head: headLost,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          premisesId: herd.premisesId ?? `PREM-${herd.id}`,
+          note: `orphan ${budget.option} loss`,
+          ...(removal.removedAnimalIds.length === 0
+            ? {}
+            : { animalIds: removal.removedAnimalIds.slice(0, 500) }),
+        });
   return {
     state: {
       ...state,

@@ -101,6 +101,7 @@ export interface AnimalState {
   readonly cohortId?: string;
   readonly tag?: string;
   readonly sex?: 'male' | 'female' | 'unknown';
+  /** Age in days, retained at the simulation's quarter-day tick resolution. */
   readonly ageDays?: number;
   readonly weightKg?: number;
   readonly bodyConditionScore?: number;

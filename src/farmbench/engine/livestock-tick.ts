@@ -491,6 +491,11 @@ function finalizeHerdTick(input: {
   readonly notices: NoticeState[];
   readonly ledger: FarmState['ledger'];
   readonly tick: LivestockHerdTickContext;
+  readonly feedHeadCount: number;
+  readonly feedQuality: number;
+  readonly pastureFeedKgPerHead: number;
+  readonly winterTopUpKg: number;
+  readonly winterTopUpCents: number;
 }): {
   readonly avgWeightKg: number | undefined;
   readonly thermallyStressed: LivestockGroup;
@@ -518,20 +523,32 @@ function finalizeHerdTick(input: {
     nextDaysSinceBirth,
     notices,
     tick,
+    feedHeadCount,
+    feedQuality,
+    pastureFeedKgPerHead,
+    winterTopUpKg,
+    winterTopUpCents,
   } = input;
   let { ledger } = input;
   const START_WEIGHT_KG = tick.startWeightKg;
   const CAP_WEIGHT_KG = tick.capWeightKg;
-  // Growth-species gain from today's consumed feed (provisional FCR).
-  const feedConsumedKg = (herd.feedReserveKg ?? 0) - updated.feedReserveKg;
+  // Gain follows usable intake from reserves and pasture. Winter forage moved
+  // into the reserve this tick is consumed feed too, not a negative drawdown.
+  const reserveFeedConsumedKg = Math.max(
+    0,
+    (herd.feedReserveKg ?? 0) + winterTopUpKg - updated.feedReserveKg,
+  );
+  const feedConsumedKg =
+    reserveFeedConsumedKg * feedQuality +
+    pastureFeedKgPerHead * feedHeadCount;
   const ratio = growthRatio;
   const cap = CAP_WEIGHT_KG[herd.speciesId];
   const startingWeightKg =
     herd.avgWeightKg ?? START_WEIGHT_KG[herd.speciesId] ?? 0;
   const feedGainKg =
-    ratio === undefined || herd.head <= 0
+    ratio === undefined || feedHeadCount <= 0
       ? 0
-      : feedConversionGainKg(feedConsumedKg / herd.head, ratio);
+      : feedConversionGainKg(feedConsumedKg / feedHeadCount, ratio);
   const gainKg =
     ratio === undefined
       ? 0
@@ -651,7 +668,9 @@ function finalizeHerdTick(input: {
     }
   }
   const feedConsumedCents =
-    (herd.feedReserveValueCents ?? 0) - (updated.feedReserveValueCents ?? 0);
+    (herd.feedReserveValueCents ?? 0) +
+    winterTopUpCents -
+    (updated.feedReserveValueCents ?? 0);
   if (feedConsumedCents > 0) {
     ledger = postLedgerEntry(
       ledger,
@@ -1301,7 +1320,8 @@ export function advanceHerdForTick(
         feedNeedPerHead = storedPerHeadDay / 4;
         const shortfallKg = Math.max(
           0,
-          feedNeedPerHead * headAfterFox - (herd.feedReserveKg ?? 0),
+          (feedNeedPerHead - pastureFeedKgPerHead) * headAfterFox -
+            (herd.feedReserveKg ?? 0),
         );
         if (shortfallKg > 1e-9) {
           const topped = topUpWinterReserve(
@@ -1612,6 +1632,11 @@ export function advanceHerdForTick(
       notices,
       ledger,
       tick,
+      feedHeadCount: headAfterFox,
+      feedQuality,
+      pastureFeedKgPerHead,
+      winterTopUpKg,
+      winterTopUpCents,
     });
     ledger = finalized.ledger;
     if (night && herd.speciesId === 'swine' && headAfterFox > 0) {

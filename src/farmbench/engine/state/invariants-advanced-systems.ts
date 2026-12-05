@@ -363,7 +363,7 @@ function assertRealismContracts(state: FarmState): void {
           ids.has(animal.id) ||
           animal.herdId !== herd.id ||
           (animal.ageDays !== undefined &&
-            !isBoundedInteger(animal.ageDays, 0, 20_000)) ||
+            !isBoundedQuarterDay(animal.ageDays, 0, 20_000)) ||
           !optionalNonNegative(animal.weightKg, 5_000) ||
           (animal.status !== undefined &&
             !['active', 'sold', 'dead', 'culled'].includes(animal.status))
@@ -1142,6 +1142,17 @@ function isBoundedInteger(
   maximum: number,
 ): boolean {
   return Number.isSafeInteger(value) && value >= minimum && value <= maximum;
+}
+
+/** Is a bounded value representable in quarter-day ticks. */
+function isBoundedQuarterDay(
+  value: number,
+  minimum: number,
+  maximum: number,
+): boolean {
+  return (
+    Number.isSafeInteger(value * 4) && value >= minimum && value <= maximum
+  );
 }
 
 /** Is non negative integer. */

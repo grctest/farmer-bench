@@ -6,6 +6,7 @@
  * counts follow the same remaining head so a partial delivery cannot leave a
  * phantom batch behind.
  */
+import { compareCodeUnits } from '../core/canonical.ts';
 import { weanedHeadPremiumCents } from './livestock-growth.ts';
 import type { HerdState } from './state/herd-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
@@ -42,6 +43,14 @@ export interface HeadValueRemoval {
   readonly herd: HerdState;
   readonly headRemoved: number;
   readonly valueRemovedCents: number;
+  /** Tracked individual ids retired by this removal, in stable order. */
+  readonly removedAnimalIds: readonly string[];
+}
+
+/** Optional per-head retirement details for a sale or processing removal. */
+export interface HeadValueRemovalOptions {
+  readonly status?: 'sold' | 'dead' | 'culled';
+  readonly animalIds?: readonly string[];
 }
 
 /** Stable apportionment of `total` across weights, with deterministic remainders. */
@@ -129,6 +138,7 @@ function withUpdatedBatchCounts(
 export function removeHeadAndValue(
   herd: HerdState,
   requestedHead: number,
+  options: HeadValueRemovalOptions = {},
 ): HeadValueRemoval {
   if (!Number.isSafeInteger(requestedHead) || requestedHead < 0) {
     throw new RangeError('head removal must be a non-negative integer');
@@ -137,9 +147,55 @@ export function removeHeadAndValue(
     throw new RangeError('herd head is invalid');
   }
   if (requestedHead === 0) {
-    return { herd, headRemoved: 0, valueRemovedCents: 0 };
+    return {
+      herd,
+      headRemoved: 0,
+      valueRemovedCents: 0,
+      removedAnimalIds: [],
+    };
   }
   const headRemoved = Math.min(requestedHead, herd.head);
+  const activeIndividuals = (herd.individuals ?? [])
+    .filter(
+      (animal) =>
+        (animal.status === undefined || animal.status === 'active') &&
+        animal.healthStatus !== 'dead',
+    )
+    .sort((left, right) => compareCodeUnits(left.id, right.id));
+  const retirementStatus = options.status;
+  let removedAnimalIds: readonly string[] = [];
+  if (retirementStatus !== undefined && activeIndividuals.length > 0) {
+    if (options.animalIds !== undefined) {
+      const requestedIds = [...new Set(options.animalIds)].sort(
+        compareCodeUnits,
+      );
+      if (
+        requestedIds.length !== options.animalIds.length ||
+        requestedIds.length !== headRemoved
+      ) {
+        throw new RangeError('animal ids must be unique and match removed head');
+      }
+      const activeIds = new Set(activeIndividuals.map((animal) => animal.id));
+      if (requestedIds.some((id) => !activeIds.has(id))) {
+        throw new RangeError('animal removal requires active tracked ids');
+      }
+      removedAnimalIds = requestedIds;
+    } else {
+      const remainingTrackedHead =
+        herd.head === 0
+          ? 0
+          : Math.round(
+              (activeIndividuals.length * (herd.head - headRemoved)) /
+                herd.head,
+            );
+      removedAnimalIds = activeIndividuals
+        .slice(0, Math.max(0, activeIndividuals.length - remainingTrackedHead))
+        .map((animal) => animal.id);
+    }
+  } else if (options.animalIds !== undefined && options.animalIds.length > 0) {
+    throw new RangeError('animal ids require a tracked individual removal');
+  }
+  const removedIds = new Set(removedAnimalIds);
   const startingValue = Math.max(0, herd.valueCents);
   const proportional = Math.round((startingValue * headRemoved) / herd.head);
   const valueRemovedCents =
@@ -159,11 +215,20 @@ export function removeHeadAndValue(
     throw new RangeError('herd value write-down invariant failed');
   }
   const updated = withUpdatedBatchCounts(herd, remainingHead);
+  const individuals =
+    retirementStatus === undefined || herd.individuals === undefined
+      ? updated.individuals
+      : herd.individuals.map((animal) =>
+          removedIds.has(animal.id)
+            ? { ...animal, status: retirementStatus }
+            : animal,
+        );
   return {
     herd: {
       ...updated,
       head: remainingHead,
       valueCents: remainingValueCents,
+      ...(individuals === undefined ? {} : { individuals }),
       ...(remainingHead === 0
         ? {
             cohorts: [],
@@ -173,6 +238,7 @@ export function removeHeadAndValue(
     },
     headRemoved,
     valueRemovedCents,
+    removedAnimalIds,
   };
 }
 
