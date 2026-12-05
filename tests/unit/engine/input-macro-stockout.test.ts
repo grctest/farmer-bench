@@ -108,6 +108,10 @@ describe('macro-index coupling', () => {
     const data = ordered.data as Record<string, unknown>;
     // Fertilizer beta 0.35 scales the corn deviation into the 55c quote.
     expect(data['commodityMovePct']).toBe(Math.round(expectedMove * 100) / 100);
+    expect(data['priceIndexId']).toBe('fertilizer');
+    expect(data['betaCommodity']).toBe(0.35);
+    expect(data['betaEnergy']).toBe(0.25);
+    expect(data['energyMovePct']).toBe(0);
     // The trusted supplier's published standing fee applies on top of the
     // macro-indexed quote; neutral standing leaves this multiplier at 1.
     expect(data['unitPriceCents']).toBe(

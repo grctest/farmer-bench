@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { adviceObservation } from '../../../src/farmbench/engine/info-network.ts';
 import {
   activeSubscriptions,
   createActiveSubscription,
@@ -153,17 +154,52 @@ describe('contractors/market-analyst entity-readiness fixes', () => {
     expect(rejected.state).toBe(beforeSale);
   });
 
+  // @lat: [[unit-engine#Engine unit tests#delivered advice source dates]]
   test('MA-02 positive: the persisted signal is delivered on its due day, not at request', async () => {
     const bought = buy(rich(await base()));
     expect(infoOf(bought.state)?.pendingAdviceRequests?.length).toBe(1);
     expect(infoOf(bought.state)?.lastPriceSignal).toBeUndefined();
     expect(infoOf(night(bought.state, 1))?.lastPriceSignal).toBeUndefined();
-    const due = night(bought.state, 2);
+    const request = infoOf(bought.state)?.pendingAdviceRequests?.[0];
+    if (request?.groundedValue === undefined) {
+      throw new Error('request-day price truth was not captured');
+    }
+    const market = bought.state.market;
+    if (market === undefined) throw new Error('market state is missing');
+    const expected = adviceObservation(
+      request.sourceId,
+      request.groundedValue,
+      request.noise,
+      request.fidelity,
+    );
+    const movedMarket = {
+      ...market,
+      pricesCents: {
+        ...market.pricesCents,
+        corn: (market.pricesCents['corn'] ?? 0) + 10_000,
+      },
+    };
+    const due = {
+      ...night({ ...bought.state, market: movedMarket }, 2),
+      clock: clockAtTick(4),
+    };
     const signal = infoOf(due)?.lastPriceSignal;
     if (signal === undefined) throw new Error('signal was not delivered');
     expect(signal.observedAt.day).toBe(2);
+    expect(signal.truthObservedAt).toEqual({ yearIndex: 0, day: 1 });
+    expect(signal.observation).toMatchObject({
+      value: expected.value,
+      errorBand: expected.errorBand,
+    });
     expect(signal.expiresDay).toBe(5);
     expect(adviceSignalFresh(signal, { yearIndex: 0, day: 5 })).toBe(true);
+    const signalRead = invoke('get_advice', due, {
+      signalRef: signal.signalRef,
+    });
+    expect(signalRead.code).toBe('OK');
+    expect(
+      (signalRead.data as Record<string, unknown>)['truthObservedAt'],
+    ).toEqual({ yearIndex: 0, day: 1 });
   });
 
   test('MA-02 negative: a claimed day cannot bypass the due day and a stale signal is rejected', async () => {

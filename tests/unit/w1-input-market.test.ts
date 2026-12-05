@@ -1,6 +1,12 @@
 /** Regression tests for the state-grounded get_input_market tool. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { uniform } from '../../src/farmbench/core/rng.ts';
+import {
+  placeInputOrder,
+  SUPPLIER_PRICE_SHOCK_PROBABILITY,
+  SUPPLIER_STRIKE_PROBABILITY,
+} from '../../src/farmbench/engine/input-market.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
@@ -9,10 +15,17 @@ const catalog = await loadCatalogBundle();
 
 interface MarketQuote {
   readonly productId: string;
+  readonly priceIndexId: string | null;
   readonly unit: string;
   readonly supplierId: string | null;
   readonly basePriceCents: number;
   readonly unitPriceCents: number;
+  readonly commodityMovePct: number;
+  readonly betaCommodity: number | null;
+  readonly betaEnergy: number | null;
+  readonly energyMovePct: number | null;
+  readonly priceShockApplied: boolean;
+  readonly strikeExpected: boolean;
   readonly priceMultiplier: number;
   readonly capUnits: number;
   readonly onHand: number;
@@ -31,10 +44,15 @@ interface MarketData {
   readonly activeShocks: readonly unknown[];
 }
 
-function marketData(state: FarmState, args: unknown = {}): MarketData {
+function marketData(
+  state: FarmState,
+  args: unknown = {},
+  seed?: string,
+): MarketData {
   const tool = findTool('get_input_market');
   if (tool === undefined) throw new Error('get_input_market tool is missing');
-  const result = tool.invoke(state, args, { catalog });
+  const context = seed === undefined ? { catalog } : { catalog, seed };
+  const result = tool.invoke(state, args, context);
   if (result.code !== 'OK') {
     throw new Error(`get_input_market returned ${result.code}`);
   }
@@ -82,6 +100,33 @@ describe('get_input_market is state-grounded', () => {
     expect(quote.capUnits).toBeGreaterThan(0);
   });
 
+  test('indexed quotes disclose the applied macro terms', () => {
+    const quote = quoteFor(
+      marketData(buildStartingState(catalog)),
+      'fertilizer-n',
+    );
+    expect(quote.priceIndexId).toBe('fertilizer');
+    expect(quote.betaCommodity).toBe(0.35);
+    expect(quote.betaEnergy).toBe(0.25);
+    expect(quote.energyMovePct).toBe(0);
+    expect(Number.isFinite(quote.commodityMovePct)).toBe(true);
+  });
+
+  test('unindexed quotes mark macro terms as unavailable', () => {
+    const product = catalog.products.products.find(
+      (candidate) => candidate.price_index === null,
+    );
+    if (product === undefined) throw new Error('no unindexed product exists');
+    const quote = quoteFor(
+      marketData(buildStartingState(catalog)),
+      product.id,
+    );
+    expect(quote.priceIndexId).toBeNull();
+    expect(quote.betaCommodity).toBeNull();
+    expect(quote.betaEnergy).toBeNull();
+    expect(quote.energyMovePct).toBeNull();
+  });
+
   test('an active shock raises the price and tightens rationing', () => {
     const state = buildStartingState(catalog);
     const baseline = quoteFor(marketData(state), 'fertilizer-n');
@@ -114,6 +159,96 @@ describe('get_input_market is state-grounded', () => {
     expect(quote.unitPriceCents).toBeGreaterThan(baseline.unitPriceCents);
     expect(quote.rationingPct).toBe(25);
     expect(quote.available).toBeLessThan(baseline.available);
+  });
+
+  test('cross-category shocks are named on quotes for affected products', () => {
+    const state = buildStartingState(catalog);
+    const affected: FarmState = {
+      ...state,
+      supplyShocks: {
+        records: [
+          {
+            id: 'SHOCK-SOIL-AMENDMENT',
+            shockId: 'fertilizer-shock',
+            category: 'fertilizer',
+            affectedProductCategories: ['fertilizer', 'soil_amendment'],
+            affectedProductIds: ['lime'],
+            status: 'active',
+            startedYearIndex: state.clock.yearIndex,
+            startedDay: state.clock.day,
+            expiresYearIndex: state.clock.yearIndex,
+            expiresDay: state.clock.day + 5,
+            severity: 1,
+            priceMultiplier: 1.8,
+            rationingPct: 75,
+            substitutes: ['manure'],
+          },
+        ],
+      },
+    };
+
+    const quote = quoteFor(marketData(affected), 'lime');
+    expect(quote.priceMultiplier).toBe(1.8);
+    expect(quote.shockIds).toContain('fertilizer-shock');
+  });
+
+  test('supplier quote matches the seeded order price and shock outcome', () => {
+    const state = buildStartingState(catalog);
+    const supplier = catalog.products.supplier_policies.find(
+      (candidate) =>
+        candidate.price_shock_events === true &&
+        catalog.products.products.some(
+          (product) =>
+            product.supplier_id === candidate.id && product.category !== 'seed',
+        ),
+    );
+    if (supplier === undefined) {
+      throw new Error('catalog has no supplier with price-shock exposure');
+    }
+    const product = catalog.products.products.find(
+      (candidate) =>
+        candidate.supplier_id === supplier.id && candidate.category !== 'seed',
+    );
+    if (product === undefined) throw new Error('supplier product missing');
+
+    let seed: string | undefined;
+    for (let index = 0; index < 256; index += 1) {
+      const candidate = `w1-input-quote-${index}`;
+      const strike = uniform(
+        candidate,
+        'markets',
+        state.clock.day,
+        `supplier_strike:${state.clock.yearIndex}:${supplier.id}`,
+        0,
+      );
+      const priceShock = uniform(
+        candidate,
+        'markets',
+        state.clock.day,
+        `supplier_price_shock:${state.clock.yearIndex}:${supplier.id}`,
+        0,
+      );
+      if (
+        strike >= SUPPLIER_STRIKE_PROBABILITY &&
+        priceShock < SUPPLIER_PRICE_SHOCK_PROBABILITY
+      ) {
+        seed = candidate;
+        break;
+      }
+    }
+    if (seed === undefined) throw new Error('no deterministic shock seed found');
+
+    const quote = quoteFor(marketData(state, {}, seed), product.id);
+    const order = placeInputOrder(state, product, supplier, 1, { seed });
+    expect(order.code).toBe('OK');
+    const orderData = order.data as {
+      unitPriceCents: number;
+      priceShockApplied: boolean;
+    };
+    expect(quote.strikeExpected).toBe(false);
+    expect(quote.priceShockApplied).toBe(true);
+    expect(quote.unitPriceCents).toBe(orderData.unitPriceCents);
+    expect(quote.priceShockApplied).toBe(orderData.priceShockApplied);
   });
 
   test('live inventory and scheduled deliveries supply stock and ETA', () => {

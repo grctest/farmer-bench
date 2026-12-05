@@ -6,7 +6,11 @@ import {
   resolveBinEntrySafety,
 } from '../../engine/bin-entry.ts';
 import { energyCapacityFactor } from '../../engine/diversified-enterprises.ts';
-import { heatDamageShare, MAX_DRYING_AIR_TEMP_C } from '../../engine/drying.ts';
+import {
+  binEntryAllowed,
+  heatDamageShare,
+  MAX_DRYING_AIR_TEMP_C,
+} from '../../engine/drying.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import {
   addInfrastructureAsset,
@@ -451,7 +455,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_bin_safety_status',
       phase: '*',
       description:
-        "Read pre-entry dust/fire and mycotoxin risk per lot from the lot moisture plus today's weather temperature and humidity.",
+        "Read pre-entry confined-space gates plus dust/fire and mycotoxin risk per lot from lot moisture and today's weather.",
       invoke: (state, args, context) => {
         let daily:
           | {
@@ -488,6 +492,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             data: { lotId, enablingTool: 'manage_storage' },
           };
         }
+        const entrySafety = resolveBinEntrySafety(state, {});
         return {
           state,
           code: 'OK',
@@ -495,13 +500,33 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             airSource: air.source,
             airTemperatureC: air.airTemperatureC,
             relativeHumidityPct: air.relativeHumidityPct,
-            lots: lots.map((lot) =>
-              binSafetyStatus(
-                lot,
-                lot.grainTemperatureC ?? air.airTemperatureC,
-                lot.grainHumidityPct ?? air.relativeHumidityPct,
-              ),
-            ),
+            entrySafety: {
+              oxygenPct: entrySafety.oxygenPct,
+              oxygenSource: entrySafety.sources.oxygen,
+              harnessUsed: entrySafety.harnessUsed,
+              standbyObserver: entrySafety.standbyObserver,
+              standbyObserverId:
+                state.extendedSystems?.binEntrySafety?.standbyObserverId ??
+                null,
+            },
+            lots: lots.map((lot) => {
+              const crustedGrain =
+                lot.wetHoldingLimitHours !== undefined &&
+                (lot.wetHoldingHours ?? 0) > lot.wetHoldingLimitHours;
+              return {
+                ...binSafetyStatus(
+                  lot,
+                  lot.grainTemperatureC ?? air.airTemperatureC,
+                  lot.grainHumidityPct ?? air.relativeHumidityPct,
+                ),
+                binEntry: binEntryAllowed(
+                  entrySafety.oxygenPct,
+                  crustedGrain,
+                  entrySafety.harnessUsed,
+                  entrySafety.standbyObserver,
+                ),
+              };
+            }),
           },
         };
       },

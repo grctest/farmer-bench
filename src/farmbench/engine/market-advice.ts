@@ -74,6 +74,9 @@ export interface PriceSignal {
   readonly topic: string;
   readonly signalRef: string;
   readonly observation: AdviceObservation;
+  /** Date the grounded value was sampled when the request stored a snapshot. */
+  readonly truthObservedAt?: InfoDate;
+  /** Date the delivered information became available to the agent. */
   readonly observedAt: InfoDate;
   readonly dueAt: InfoDate;
   readonly expiresYearIndex: number;
@@ -115,7 +118,7 @@ export interface PendingAdviceRequest {
   readonly signalRef: string;
   /** Read-side freshness clock carried from the purchase-day read. */
   readonly readExpiresAt?: InfoDate;
-  /** Pre-grounded truth for topics without a market-truth lookup. */
+  /** Request-time truth snapshot retained when a topic must not refresh. */
   readonly groundedValue?: number;
   readonly subjectId?: string;
 }
@@ -149,13 +152,16 @@ export function adviceRequestId(
   return `advice:${sourceId}:${topic}:${current.yearIndex}:${current.day}`;
 }
 
-/** Idempotency key for one source/topic/day, independent of call id. */
+/** Idempotency key for one source/topic/subject/day, independent of call id. */
 export function adviceRequestKey(
   sourceId: string,
   topic: string,
   current: InfoDate,
+  subjectId?: string,
 ): string {
-  return `${current.yearIndex}:${current.day}:${sourceId}:${topic}`;
+  return `${current.yearIndex}:${current.day}:${sourceId}:${topic}${
+    subjectId === undefined ? '' : `:${subjectId}`
+  }`;
 }
 
 /** Owner hours already spent on advice today, including legacy states. */
@@ -236,7 +242,8 @@ export function adviceTopicTruth(
   readonly standingBand?: string;
 } {
   const market = state.market ?? createMarketState();
-  const price = marketPrice(market, marketCrop('corn'));
+  const crop = marketCrop(subjectId ?? 'corn');
+  const price = marketPrice(market, crop);
   if (topic === 'yield') {
     return {
       truth: state.fields.reduce(
@@ -255,13 +262,13 @@ export function adviceTopicTruth(
             price * 0.02 + basisLockFeeCentsPerBu(),
           ) * 100,
         ) / 100,
-      subjectId: marketCrop('corn'),
+      subjectId: crop,
     };
   }
   if (topic === 'hta') {
     return {
       truth: Math.round((price + htaLockFeeCentsPerBu()) * 100) / 100,
-      subjectId: marketCrop('corn'),
+      subjectId: crop,
     };
   }
   if (topic === 'options') {
@@ -273,7 +280,7 @@ export function adviceTopicTruth(
             minimumPriceServiceFeeCentsPerBu()) *
             100,
         ) / 100,
-      subjectId: marketCrop('corn'),
+      subjectId: crop,
     };
   }
   if (topic === 'supply_shock') {
@@ -283,7 +290,7 @@ export function adviceTopicTruth(
     });
     return {
       truth: Math.round(price * (shock.priceMultiplier ?? 1) * 100) / 100,
-      subjectId: marketCrop('corn'),
+      subjectId: crop,
     };
   }
   if (topic === 'buyer_reputation') {
@@ -298,7 +305,6 @@ export function adviceTopicTruth(
     };
   }
   if (topic === 'price') {
-    const crop = marketCrop(subjectId ?? 'corn');
     return {
       truth: marketPrice(market, crop),
       subjectId: crop,
@@ -368,7 +374,7 @@ export function advanceAdviceNight(
   for (const request of due) {
     const grounded =
       request.groundedValue === undefined
-        ? adviceTopicTruth(state, request.topic)
+        ? adviceTopicTruth(state, request.topic, request.subjectId)
         : {
             truth: request.groundedValue,
             ...(request.subjectId === undefined
@@ -387,6 +393,9 @@ export function advanceAdviceNight(
       topic: request.topic,
       signalRef: request.signalRef,
       observation,
+      ...(request.groundedValue === undefined
+        ? {}
+        : { truthObservedAt: request.requestedAt }),
       observedAt: request.dueAt,
       dueAt: request.dueAt,
       expiresYearIndex: request.expiresYearIndex,
@@ -595,6 +604,7 @@ function adviceContractDecision(
     };
   }
   const value = signal.observation.value;
+  const accuracy = signal.accuracy ?? signal.observation.accuracy;
   const appliedValue =
     topic === 'basis'
       ? Math.round(
@@ -604,7 +614,7 @@ function adviceContractDecision(
               FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu,
               Number.isFinite(value) ? value : 0,
             ),
-          ) * (signal.accuracy ?? 1),
+          ) * accuracy,
         )
       : Math.round(
           enginePriceCentsPerUnit *
@@ -680,6 +690,7 @@ export function adviceSignalView(state: FarmState): {
   readonly topic: string;
   readonly value: number;
   readonly errorBand: number;
+  readonly truthObservedAt?: InfoDate;
   readonly observedDay: number;
   readonly expiresDay: number;
   readonly expiresAt: InfoDate;
@@ -703,6 +714,9 @@ export function adviceSignalView(state: FarmState): {
     topic: signal.topic,
     value: signal.observation.value,
     errorBand: signal.observation.errorBand,
+    ...(signal.truthObservedAt === undefined
+      ? {}
+      : { truthObservedAt: signal.truthObservedAt }),
     observedDay: signal.observedAt.day,
     expiresDay: signal.expiresDay,
     expiresAt: signal.expiresAt ?? expiry,

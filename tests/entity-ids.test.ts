@@ -9,6 +9,7 @@ import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 import {
   raiseTransplants,
+  restoreTransplantBatchAfterAbandonedPlanting,
   useTransplantBatch,
 } from '../src/farmbench/engine/transplants.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
@@ -126,6 +127,93 @@ describe('monotonic entity ids', () => {
     expect(next.ok).toBe(true);
     if (!next.ok || next.batch === undefined) throw new Error('raise failed');
     expect(next.batch.id).toBe(`TRANS-${yearIndex}-3`);
+  });
+
+  test('cancelled transplant planting restores its reserved batch', async () => {
+    const { state, fieldId } = withNursery(await base());
+    const raised = raiseTransplants(state, fieldId, 'pumpkin', 10, state.clock);
+    if (!raised.ok || raised.batch === undefined) throw new Error('raise failed');
+    const readyClock = {
+      ...state.clock,
+      yearIndex: raised.batch.readyYearIndex,
+      day: raised.batch.readyDay,
+    };
+    const used = useTransplantBatch(
+      raised.state,
+      fieldId,
+      raised.batch.id,
+      readyClock,
+    );
+    if (!used.ok) throw new Error('use failed');
+    const order = {
+      id: 'WO-transplant-cancel',
+      fieldId,
+      operation: 'plant',
+      status: 'active',
+      effectData: {
+        kind: 'plant_crop',
+        cropId: 'pumpkin',
+        transplantBatchSnapshot: raised.batch,
+      },
+    } as FarmState['workOrders'][number];
+    const boundState = {
+      ...used.state,
+      workOrders: [...used.state.workOrders, order],
+    };
+    const recovered = restoreTransplantBatchAfterAbandonedPlanting(
+      boundState,
+      order,
+    );
+    expect(
+      recovered.extendedSystems?.transplants?.batches.some(
+        (batch) => batch.id === raised.batch?.id,
+      ),
+    ).toBe(true);
+    expect(
+      recovered.fields.find((field) => field.id === fieldId)
+        ?.transplantBonusPct,
+    ).toBeUndefined();
+    expect(recovered.extendedSystems?.transplants?.sequence).toBe(1);
+  });
+
+  test('in-flight batches retain a slot in the nursery record cap', async () => {
+    const { state, fieldId } = withNursery(await base());
+    const raised = raiseTransplants(state, fieldId, 'pumpkin', 10, state.clock);
+    if (!raised.ok || raised.batch === undefined) throw new Error('raise failed');
+    const used = useTransplantBatch(
+      raised.state,
+      fieldId,
+      raised.batch.id,
+      {
+        ...state.clock,
+        yearIndex: raised.batch.readyYearIndex,
+        day: raised.batch.readyDay,
+      },
+    );
+    if (!used.ok) throw new Error('use failed');
+    const order = {
+      id: 'WO-transplant-reserve',
+      fieldId,
+      operation: 'plant',
+      status: 'active',
+      effectData: {
+        kind: 'plant_crop',
+        cropId: 'pumpkin',
+        transplantBatchSnapshot: raised.batch,
+      },
+    } as FarmState['workOrders'][number];
+    let filled: FarmState = {
+      ...used.state,
+      workOrders: [...used.state.workOrders, order],
+    };
+    for (let index = 0; index < 11; index += 1) {
+      const next = raiseTransplants(filled, fieldId, 'pumpkin', 10, state.clock);
+      if (!next.ok) throw new Error('expected reserved batch capacity');
+      filled = next.state;
+    }
+    const full = raiseTransplants(filled, fieldId, 'pumpkin', 10, state.clock);
+    expect(full.ok).toBe(false);
+    if (!full.ok) expect(full.code).toBe('RECORD_CAP_EXCEEDED');
   });
 
   test('procedure ids carry year and herd and never repeat in the ring', async () => {

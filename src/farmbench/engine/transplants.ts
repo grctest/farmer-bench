@@ -9,6 +9,7 @@ import { nextSequenceAfter } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { greenhouseDiseaseFactorForDay } from './greenhouse-climate.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 import { weatherForRunDay } from './weather.ts';
 
@@ -113,6 +114,54 @@ export function clearTransplantFieldMarkers(
   return { ...state, fields };
 }
 
+/** Restores a batch and clears its one-shot effects when planting is abandoned. */
+export function restoreTransplantBatchAfterAbandonedPlanting(
+  state: FarmState,
+  order: WorkOrderState,
+): FarmState {
+  const effectData = order.effectData;
+  if (effectData?.kind !== 'plant_crop') return state;
+
+  let restored = state;
+  const snapshot = effectData.transplantBatchSnapshot;
+  if (snapshot !== undefined) {
+    const field = state.fields.find(
+      (candidate) => candidate.id === order.fieldId,
+    );
+    const cropWasPlanted =
+      field?.cropStand?.cropId === effectData.cropId &&
+      field.cropStand.stage !== 'failed';
+    const orderZoneIds = order.zones?.map((zone) => zone.id);
+    const zoneCropWasPlanted = (field?.zones ?? []).some(
+      (zone) =>
+        (orderZoneIds === undefined || orderZoneIds.includes(zone.id)) &&
+        zone.cropStand?.cropId === effectData.cropId &&
+        zone.cropStand.stage !== 'failed',
+    );
+    const batches = state.extendedSystems?.transplants?.batches ?? [];
+    if (
+      !cropWasPlanted &&
+      !zoneCropWasPlanted &&
+      !batches.some((batch) => batch.id === snapshot.id)
+    ) {
+      const transplants = state.extendedSystems?.transplants ?? {
+        batches: [],
+      };
+      restored = {
+        ...state,
+        extendedSystems: {
+          ...state.extendedSystems,
+          transplants: {
+            ...transplants,
+            batches: [...transplants.batches, snapshot],
+          },
+        },
+      };
+    }
+  }
+  return clearTransplantFieldMarkers(restored, order.fieldId);
+}
+
 /** Transplant collection on extended state. */
 export interface TransplantState {
   readonly batches: readonly TransplantBatchState[];
@@ -215,7 +264,23 @@ export function raiseTransplants(
     (batch) =>
       now <= absoluteDay(batch.readyThroughYearIndex, batch.readyThroughDay),
   );
-  if (existing.length >= MAX_TRANSPLANT_BATCHES) {
+  const existingIds = new Set(allExisting.map((batch) => batch.id));
+  const reservedBatchCount = state.workOrders.filter((order) => {
+    const effectData = order.effectData;
+    if (
+      effectData?.kind !== 'plant_crop' ||
+      effectData.transplantBatchSnapshot === undefined ||
+      existingIds.has(effectData.transplantBatchSnapshot.id)
+    ) {
+      return false;
+    }
+    return (
+      order.status !== 'complete' &&
+      order.status !== 'cancelled' &&
+      order.status !== 'failed'
+    ) || order.settlementFailedReason !== undefined;
+  }).length;
+  if (existing.length + reservedBatchCount >= MAX_TRANSPLANT_BATCHES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   const costCents = cells * profile.costPerCellCents;

@@ -1403,7 +1403,8 @@ export interface FrostHarvestGate {
  * into the bin discounts the grade instead of killing a stand, so the gate
  * warns with an explicit override and a bounded quality risk rather than
  * blocking the pass. Uses the planting gate's tender list and 2 C trigger.
- * Wiring into harvest creation belongs to the harvest owner (seam request).
+ * Whole-field and zoned harvest booking persist accepted quality risk on the
+ * work-order effect.
  * The field-level `frostHarvestGateForField` (water-operations) is a thin
  * delegate that resolves crop + protection and forwards here, so both gates
  * return an identical verdict for identical inputs. Use

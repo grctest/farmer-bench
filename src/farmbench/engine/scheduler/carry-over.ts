@@ -19,7 +19,7 @@ import {
 } from '../field-history.ts';
 import { postLedgerEntry } from '../ledger.ts';
 import type { FarmState } from '../state/types.ts';
-import { clearTransplantFieldMarkers } from '../transplants.ts';
+import { restoreTransplantBatchAfterAbandonedPlanting } from '../transplants.ts';
 import type { WorkOrderState } from './work-orders.ts';
 import {
   absoluteDueDay,
@@ -764,10 +764,10 @@ export function applyResumeCancel(
   sunkCostCents: number,
 ): FarmState {
   const cancelled = cancelWorkOrder(order, reason);
-  const cleanedState =
-    order.effectData?.kind === 'plant_crop'
-      ? clearTransplantFieldMarkers(state, order.fieldId)
-      : state;
+  const cleanedState = restoreTransplantBatchAfterAbandonedPlanting(
+    state,
+    order,
+  );
   const cost = Math.max(0, Math.round(sunkCostCents));
   const ledger =
     cost > 0

@@ -1252,7 +1252,7 @@ Covers [[tests/unit/engine/implementation-gaps-closure.test.ts]] with 10 tests.
 
 ## macro-index coupling
 
-Verifies macro-index coupling: fertilizer quote co-moves with the corn rally; null and unknown indices pass through.
+Verifies macro-index coupling: fertilizer quotes co-move with corn, disclose applied beta terms, and null or unknown indices pass through.
 
 Covers [[tests/unit/engine/input-macro-stockout.test.ts]] with 5 tests.
 
@@ -2644,9 +2644,9 @@ Covers [[tests/unit/engine/storage-transaction-depth.test.ts]] with 4 tests.
 
 ## supply-shock tick and revalidation
 
-Verifies supply-shock tick and revalidation: rolls shocks once per year, expires them and emits notices; advances shocks from the markets tick when the catalog is wired.
+Verifies supply-shock tick and revalidation: rolls shocks once per year, expires them and emits notices; advances shocks from the markets tick when the catalog is wired; and stops work-order fuel surcharges on the shock expiry date.
 
-Covers [[tests/unit/engine/supply-shock-lifecycle-expiry.test.ts]] with 4 tests.
+Covers [[tests/unit/engine/supply-shock-lifecycle-expiry.test.ts]] with 5 tests.
 
 ## automatic lifecycle expiry and settlement
 
@@ -2770,9 +2770,15 @@ Covers [[tests/unit/engine/waste-rumour-ancillary.test.ts]] with 2 tests.
 
 ## briefing rumours
 
-Verifies briefing rumours: one seeded item per tag with the published reliability bands; reliability bands match the published table.
+Verifies briefing rumours: each tag is seeded with published reliability, and a price item carries a directional claim grounded in dated closes without changing farm state.
 
-Covers [[tests/unit/engine/waste-rumour-ancillary.test.ts]] with 3 tests.
+Covers [[tests/unit/engine/waste-rumour-ancillary.test.ts]] with 4 tests.
+
+## delivered advice source dates
+
+Verifies request-snapshotted price advice reports its truth-sample date separately from delivery time, including through `get_advice` readback.
+
+Covers the signal-date assertions in [[tests/unit/entity-readiness/contractors-market-analyst.test.ts]].
 
 ## ancillary income wiring
 
@@ -3116,9 +3122,9 @@ Covers [[tests/unit/engine/shop.test.ts]] with 4 tests.
 
 ## Market report rhythm
 
-Verifies seeded bounded report steps, one-time price application, noisy cash bids, weight-class advice, alerts and tool reachability.
+Verifies seeded bounded report steps, one-time price application, unit-aware cash bids, lot quote parity and unit gates, persisted herd weight advice, alerts and tool reachability.
 
-Covers [[tests/unit/engine/market-rhythm.test.ts]] with 5 tests.
+Covers [[tests/unit/engine/market-rhythm.test.ts]].
 
 ## Harvest logistics
 

@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
+import { neighbourSaleBlock } from '../../src/farmbench/engine/community.ts';
 import {
   COLLATERAL_PLEDGE_PREFIX,
   LIEN_PAYOFF_PREFIX,
@@ -231,6 +232,34 @@ describe('processing fixes: graded lot sale gate', () => {
     });
     expect(sale.code).toBe('EXPIRED_PRODUCT');
     expect(sale.data).toMatchObject({ lotId: 'L-GRADED-POTATO' });
+  });
+
+  test('a spoiled graded lot cannot be sold to a neighbour and can be disposed', async () => {
+    const session = await gradedLotSession('graded-neighbour-spoiled', true);
+    const state = session.run.state;
+    const lot = state.inventory.find(
+      (candidate) => candidate.id === 'L-GRADED-POTATO',
+    );
+    if (lot === undefined) throw new Error('graded lot missing');
+    expect(
+      neighbourSaleBlock(state, lot.productId, lot, 'graded-neighbour-spoiled'),
+    ).toMatchObject({
+      code: 'EXPIRED_PRODUCT',
+      enablingTool: 'dispose_expired_finished_good',
+    });
+
+    const cashBefore = state.finance.cashCents;
+    const disposal = await invokeTool(
+      session,
+      'dispose_expired_finished_good',
+      { lotId: lot.id },
+    );
+    expect(disposal.code).toBe('OK');
+    expect(
+      session.run.state.inventory.some((candidate) => candidate.id === lot.id),
+    ).toBe(false);
+    expect(session.run.state.finance.cashCents).toBeLessThan(cashBefore);
+    expect(disposal.data).toMatchObject({ lotId: lot.id, productId: 'potato' });
   });
 
   test('a clean graded lot settles from its engine-controlled register', async () => {

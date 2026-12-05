@@ -39,6 +39,7 @@ import { cullClassForHerd } from '../../engine/livestock-cohorts.ts';
 import { feedConversionAtWeight } from '../../engine/livestock-growth.ts';
 import { COHORT_MARKET_WEIGHT_KG } from '../../engine/livestock-health.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
+import { adviceBasisLockDecision } from '../../engine/market-advice.ts';
 import {
   applyLateSaleDiscountCents,
   beefCarcassGradeForHerd,
@@ -390,7 +391,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sign_contract',
       phase: 'M/A/E',
       description:
-        'Sign an engine-priced crop contract: forward, deferred_pay, hta (price later at delivery or via price_hta), basis (needs basisCentsPerUnit over the delivery reference), or min_price (floor plus provisional fee).',
+        'Sign an engine-priced crop contract: forward, deferred_pay, hta (price later at delivery or via price_hta), basis (bounded basisCentsPerUnit or a delivered basis signalRef), or min_price (floor plus provisional fee).',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const cropId = stringArg(input, 'crop');
@@ -471,6 +472,70 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const signalRef = stringArgAny(input, 'signalRef');
+        if (signalRef.length > 0 && type !== 'basis') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              signalRef,
+              reason: 'signalRef is supported only for basis contracts',
+            },
+          };
+        }
+        if (
+          signalRef.length > 0 &&
+          (input['basisCentsPerUnit'] !== undefined ||
+            input['basis'] !== undefined)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              signalRef,
+              reason:
+                'provide either a basis signalRef or a caller basis value, not both',
+            },
+          };
+        }
+        const basisDecision =
+          signalRef.length === 0
+            ? undefined
+            : adviceBasisLockDecision(state, signalRef, {
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+              });
+        if (basisDecision !== undefined && !basisDecision.ok) {
+          return {
+            state,
+            code: basisDecision.code,
+            data: {
+              crop: cropId,
+              signalRef,
+              reason: basisDecision.reason,
+              enablingTool: 'get_advice',
+            },
+          };
+        }
+        if (
+          basisDecision?.ok === true &&
+          marketCrop(basisDecision.signal.subjectId ?? 'corn') !==
+            marketCrop(cropId)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              crop: marketCrop(cropId),
+              signalSubjectId: marketCrop(
+                basisDecision.signal.subjectId ?? 'corn',
+              ),
+              signalRef,
+              rejectionCode: 'ADVICE_SUBJECT_MISMATCH',
+              reason: 'basis advice must be grounded in the contracted crop',
+            },
+          };
+        }
         const basisValue = input['basisCentsPerUnit'] ?? input['basis'];
         const floorValue = input['floorPriceCentsPerUnit'] ?? input['floor'];
         const capacityValue = input['capacityBu'] ?? input['capacity'];
@@ -478,7 +543,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           input['maxMoisturePct'] ??
           input['maxMoisture'] ??
           input['max_moisture_pct'];
-        return signForwardContract(state, {
+        const signed = signForwardContract(state, {
           type,
           cropId,
           buyer: channel.id,
@@ -506,13 +571,26 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
                 ),
               }
             : {}),
-          ...(type === 'basis' && typeof basisValue === 'number'
-            ? { basisCentsPerUnit: Math.trunc(basisValue) }
-            : {}),
+          ...(type === 'basis' && basisDecision?.ok === true
+            ? { basisCentsPerUnit: basisDecision.appliedValue }
+            : type === 'basis' && typeof basisValue === 'number'
+              ? { basisCentsPerUnit: Math.trunc(basisValue) }
+              : {}),
           ...(type === 'min_price' && typeof floorValue === 'number'
             ? { floorPriceCentsPerUnit: Math.trunc(floorValue) }
             : {}),
         });
+        if (signed.code !== 'OK' || basisDecision?.ok !== true) return signed;
+        return {
+          ...signed,
+          data: {
+            ...asRecord(signed.data),
+            signalRef,
+            basisSignalAppliedValue: basisDecision.appliedValue,
+            basisSignalAccuracy: basisDecision.accuracy,
+            basisSignalCapBps: basisDecision.capBps,
+          },
+        };
       },
     },
   },
@@ -1750,7 +1828,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_input_market',
       phase: '*',
       description:
-        'Return catalog-priced input quotes with live stock, delivery ETAs, supplier bulk tiers and active shock rationing.',
+        'Return state-derived input quotes with live stock, delivery ETAs, supplier standing, seeded supplier price/strike outcomes, published macro-index terms, bulk tiers and active shock rationing.',
       invoke: (state, _args, context) => {
         const products = context?.catalog?.products.products ?? [];
         const suppliers = context?.catalog?.products.supplier_policies ?? [];
@@ -1773,6 +1851,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             suppliers,
             activeShocks,
             commodityMove,
+            typeof context?.seed === 'string' ? context.seed : undefined,
           ),
         );
         return {

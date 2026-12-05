@@ -587,6 +587,7 @@ export function advanceSprayStandingDuties(
       next = {
         ...next,
         labour: {
+          ...next.labour,
           workers: (next.labour?.workers ?? []).map((worker) =>
             worker.id === workerId
               ? {
@@ -741,6 +742,7 @@ export function advanceStandingDuties(
       next = {
         ...next,
         labour: {
+          ...next.labour,
           workers: (next.labour?.workers ?? []).map((worker) =>
             worker.id === workerId
               ? {

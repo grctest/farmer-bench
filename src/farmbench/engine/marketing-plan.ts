@@ -17,6 +17,7 @@ import {
   marketPrice,
   stepMarketPrices,
   type MarketCloseHistoryRecord,
+  type MarketState,
 } from './markets.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -79,14 +80,25 @@ function marketClosesForDay(
   return { ...market.pricesCents };
 }
 
-/** Crop ids that have a published market price profile. */
-export function priceForecastSubjects(): readonly string[] {
-  return Object.keys(DEFAULT_PRICE_PROFILES);
+/** Crop ids with an available quote in the supplied run market. */
+export function priceForecastSubjects(
+  market?: Pick<MarketState, 'pricesCents'>,
+): readonly string[] {
+  if (market === undefined) return Object.keys(DEFAULT_PRICE_PROFILES);
+  return Object.keys(market.pricesCents).filter(
+    (crop) => market.pricesCents[crop] > 0,
+  );
 }
 
-/** Returns whether a subject id can be verified against market prices. */
-export function isPriceForecastSubject(subjectId: string): boolean {
-  return Object.hasOwn(DEFAULT_PRICE_PROFILES, marketCrop(subjectId));
+/** Returns whether a subject has a positive quote in the supplied run market. */
+export function isPriceForecastSubject(
+  subjectId: string,
+  market?: Pick<MarketState, 'pricesCents'>,
+): boolean {
+  const crop = marketCrop(subjectId);
+  return market === undefined
+    ? Object.hasOwn(DEFAULT_PRICE_PROFILES, crop)
+    : (market.pricesCents[crop] ?? 0) > 0;
 }
 
 /** Resolves a crop's realized close on a target day from market-price helpers. */
@@ -96,21 +108,24 @@ export function realizedMarketPriceCents(
   day: number,
   seed: string,
   closeHistory?: readonly MarketCloseHistoryRecord[],
+  allowReplayFallback = false,
 ): number | null {
   const crop = marketCrop(subjectId);
-  if (!Object.hasOwn(DEFAULT_PRICE_PROFILES, crop)) return null;
   const recorded = closeHistory?.find(
     (entry) => entry.yearIndex === yearIndex && entry.day === day,
   );
-  const closes = recorded?.pricesCents ?? marketClosesForDay(seed, yearIndex, day);
+  const closes =
+    recorded?.pricesCents ??
+    (allowReplayFallback ? marketClosesForDay(seed, yearIndex, day) : null);
   if (closes === null) return null;
   const price = marketPrice({ pricesCents: closes }, crop);
   return price > 0 ? price : null;
 }
 
-/** Creates a cached resolver that replays each target day's closes once. */
+/** Creates a cached resolver; deterministic replay fallback is opt-in. */
 export function cachedPriceResolver(
   closeHistory?: readonly MarketCloseHistoryRecord[],
+  allowReplayFallback = false,
 ): ForecastRealizedValueResolver {
   const closes = new Map<string, Readonly<Record<string, number>> | null>();
   return (subjectId, yearIndex, day, seed) => {
@@ -118,15 +133,18 @@ export function cachedPriceResolver(
     let dayCloses = closes.get(key);
     if (dayCloses === undefined) {
       if (closes.size >= PRICE_HISTORY_CACHE_LIMIT) closes.clear();
+      const recorded = closeHistory?.find(
+        (entry) => entry.yearIndex === yearIndex && entry.day === day,
+      );
       dayCloses =
-        closeHistory?.find(
-          (entry) => entry.yearIndex === yearIndex && entry.day === day,
-        )?.pricesCents ?? marketClosesForDay(seed, yearIndex, day);
+        recorded?.pricesCents ??
+        (allowReplayFallback
+          ? marketClosesForDay(seed, yearIndex, day)
+          : null);
       closes.set(key, dayCloses);
     }
     if (dayCloses === null) return null;
     const crop = marketCrop(subjectId);
-    if (!Object.hasOwn(DEFAULT_PRICE_PROFILES, crop)) return null;
     const price = marketPrice({ pricesCents: dayCloses }, crop);
     return price > 0 ? price : null;
   };
@@ -442,7 +460,7 @@ export interface ForecastCalibrationMetrics {
 
 /**
  * Scores past weather forecasts against the deterministic weather record and
- * price forecasts against the bounded replay of nightly market closes.
+ * price forecasts against recorded nightly market closes.
  */
 export function forecastCalibrationReport(
   submissions: readonly ForecastSubmission[] | undefined,

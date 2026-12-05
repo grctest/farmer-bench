@@ -65,6 +65,23 @@ export const MACRO_COUPLING_BETAS: Readonly<
   feed: { commodity: 0.45, energy: 0.05 },
 };
 
+/** Agent-facing decomposition of the macro terms applied to an input quote. */
+export function macroCouplingReadout(priceIndexId: string | null): {
+  readonly betaCommodity: number | null;
+  readonly betaEnergy: number | null;
+  readonly energyMovePct: number | null;
+} {
+  const betas =
+    priceIndexId === null ? undefined : MACRO_COUPLING_BETAS[priceIndexId];
+  return betas === undefined
+    ? { betaCommodity: null, betaEnergy: null, energyMovePct: null }
+    : {
+        betaCommodity: betas.commodity,
+        betaEnergy: betas.energy,
+        energyMovePct: 0,
+      };
+}
+
 /** Seeded supplier price-shock probability per order when the policy flags it. */
 export const SUPPLIER_PRICE_SHOCK_PROBABILITY = 0.2;
 
@@ -982,9 +999,11 @@ export function placeInputOrder(
       discountCents: savedSeedOrder ? 0 : discountCents,
       unitPriceCents,
       priceMultiplier,
-      // Macro-index coupling + supplier shock surfacing: the commodity-leg
-      // move and whether the seeded supplier shock fired on this order.
+      // Quote readout: the commodity move, applied index terms, and whether
+      // the seeded supplier shock fired on this order.
+      priceIndexId: product.price_index ?? null,
       commodityMovePct: Math.round(commodityMove * 100) / 100,
+      ...macroCouplingReadout(product.price_index ?? null),
       priceShockApplied,
       // Seed-order deposit: the non-refundable share inside the prepaid
       // total, forfeited on cancellation.

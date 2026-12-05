@@ -193,6 +193,72 @@ function matureStands(
 
 // @lat: [[unit-runner#Runner unit tests#W2-D zone tools + fan-out + D/E commits]]
 describe('W2-D zone tools + fan-out + D/E commits', () => {
+  test('zoned planting derives population from seed and rejects unsafe overrides', async () => {
+    const run = await createRun({ seed: 'zone-tools-seed-population' });
+    const session = createSession(run);
+    const budget = { count: 0 };
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const { zones } = buildStripField({
+      fieldId: field.id,
+      fieldAcres: field.acres,
+      strips: [{ acres: field.acres / 2 }, { acres: field.acres / 2 }],
+    });
+    setState(session, withZones(session, zones, 120));
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+
+    const targetUnits = 33500 * (zones[0]?.acres ?? 50);
+    const planted = await call(session, budget, 'plant_field', {
+      fieldId: field.id,
+      zoneId: 'Z-01',
+      cropId: 'corn',
+      seedUnits: Math.floor(targetUnits / 2),
+      populationFactor: 1.5,
+      frostOverride: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
+    });
+    expect(planted.code).toBe('OK');
+    expect((planted.data as { ignoredArgs?: string[] }).ignoredArgs).toContain(
+      'populationFactor',
+    );
+    const order = session.run.state.workOrders.at(-1);
+    if (order?.effectData?.kind !== 'plant_crop') {
+      throw new Error('missing persisted plant effect');
+    }
+    expect(order.effectData.populationFactor).toBeCloseTo(0.5);
+
+    const orderCount = session.run.state.workOrders.length;
+    const underseeded = await call(session, budget, 'plant_field', {
+      fieldId: field.id,
+      zoneId: 'Z-02',
+      cropId: 'corn',
+      seedUnits: Math.floor(targetUnits * 0.1),
+      frostOverride: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
+    });
+    expect(underseeded.code).toBe('VALIDATION_ERROR');
+    expect(session.run.state.workOrders).toHaveLength(orderCount);
+
+    const callerOverride = await call(session, budget, 'plant_field', {
+      fieldId: field.id,
+      zoneId: 'Z-02',
+      cropId: 'corn',
+      seedUnits: Math.ceil(targetUnits),
+      finalPlantingOverride: true,
+      frostOverride: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
+    });
+    expect(callerOverride.code).toBe('VALIDATION_ERROR');
+    expect(session.run.state.workOrders).toHaveLength(orderCount);
+  });
+
   test('zone-scoped plant books per-zone orders; scheduler D/E commit plants stands', async () => {
     const run = await createRun({ seed: 'zone-tools-plant' });
     const session = createSession(run);
@@ -357,9 +423,23 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
 
     const res = await call(session, budget, 'harvest_field', {
       fieldId: field.id,
+      cylinderConcaveMm: 1,
+      headerId: 'corn_header_8row',
+      mismatchOverride: true,
       frostOverride: true,
     });
     expect(res.code).toBe('OK');
+    const harvestOrder = session.run.state.workOrders.find(
+      (order) =>
+        order.fieldId === field.id &&
+        order.operation === 'harvest' &&
+        order.effectData?.kind === 'harvest_crop',
+    );
+    expect(harvestOrder?.effectData).toMatchObject({
+      cylinderConcaveMm: 1,
+      headerId: 'corn_header_8row',
+      headerMismatch: true,
+    });
     const data = res.data as {
       zoneResults: { zoneId: string; ok: boolean; code?: string }[];
       notices?: { code: string }[];
@@ -383,6 +463,57 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       frostOverride: true,
     });
     expect(blocked.code).toBe('ZONE_PHI_BLOCKED');
+  });
+
+  test('zoned frost harvest requires override and persists quality risk', async () => {
+    const run = await createRun({ seed: 'zone-tools-frost-harvest' });
+    const session = createSession(run);
+    const budget = { count: 0 };
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    let { zones } = buildStripField({
+      fieldId: field.id,
+      fieldAcres: field.acres,
+      strips: [{ acres: field.acres }],
+    });
+    zones = plantZone(zones, {
+      fieldId: field.id,
+      zoneId: 'Z-01',
+      cropId: 'sugar_beet',
+      day: 120,
+      yearIndex: 0,
+      zoneAcres: field.acres,
+      soilTempC: 12,
+      catalogMaxYield: 30,
+    });
+    zones = matureStands(zones, { sugar_beet: 500 });
+    setState(session, withZones(session, zones, 280));
+
+    const blocked = await call(session, budget, 'harvest_field', {
+      fieldId: field.id,
+      zoneId: 'Z-01',
+      forecastMinC: -2,
+    });
+    expect(blocked.code).toBe('FROST_RISK');
+
+    const harvested = await call(session, budget, 'harvest_field', {
+      fieldId: field.id,
+      zoneId: 'Z-01',
+      forecastMinC: -2,
+      frostOverride: true,
+    });
+    expect(harvested.code).toBe('OK');
+    const harvestOrder = session.run.state.workOrders.find(
+      (order) =>
+        order.fieldId === field.id &&
+        order.operation === 'harvest' &&
+        order.effectData?.kind === 'harvest_crop',
+    );
+    expect(harvestOrder?.effectData).toMatchObject({
+      frostOverride: true,
+      frostQualityRisk: 0.4,
+    });
+    expect(session.run.state.fields[0]?.frostRiskFlag).toBe(true);
   });
 
   test('failed-zone replant beside live neighbor; trait kill is zone-local', async () => {

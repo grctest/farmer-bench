@@ -753,6 +753,24 @@ export function priceHtaContract(
       data: { contractId, signalRef, reason: decision.reason },
     };
   }
+  if (
+    decision?.ok === true &&
+    marketCrop(decision.signal.subjectId ?? 'corn') !==
+      marketCrop(contract.cropId)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        contractId,
+        signalRef,
+        rejectionCode: 'ADVICE_SUBJECT_MISMATCH',
+        contractCrop: marketCrop(contract.cropId),
+        signalSubjectId: marketCrop(decision.signal.subjectId ?? 'corn'),
+        reason: 'HTA advice must be grounded in the contracted crop',
+      },
+    };
+  }
   const lockedPrice = decision?.ok === true ? decision.appliedValue : spot;
   const priced: ForwardMarketingContract = {
     ...contract,

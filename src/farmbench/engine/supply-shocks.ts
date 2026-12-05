@@ -116,20 +116,26 @@ export function supplyShockPriceMultiplier(
 ): number {
   let multiplier = 1;
   for (const record of records ?? []) {
-    if (record.status !== 'active' || !shockAffectsCategory(record, category)) {
-      continue;
-    }
-    if (
-      productId !== undefined &&
-      record.affectedProductIds !== undefined &&
-      record.affectedProductIds.length > 0 &&
-      !record.affectedProductIds.includes(productId)
-    ) {
-      continue;
-    }
+    if (!supplyShockAffectsProduct(record, category, productId)) continue;
     multiplier *= record.priceMultiplier ?? 1;
   }
   return Math.max(1, Math.round(multiplier * 1000) / 1000);
+}
+
+/** Whether an active shock applies to a product category and optional SKU. */
+export function supplyShockAffectsProduct(
+  record: SupplyShockRecordState,
+  category: SupplyShockRecordState['category'],
+  productId?: string,
+): boolean {
+  return (
+    record.status === 'active' &&
+    shockAffectsCategory(record, category) &&
+    (productId === undefined ||
+      record.affectedProductIds === undefined ||
+      record.affectedProductIds.length === 0 ||
+      record.affectedProductIds.includes(productId))
+  );
 }
 
 /** Tightest rationing cap across active shocks for a category. */
@@ -159,12 +165,8 @@ export function activeRationingShock(
 ): SupplyShockRecordState | undefined {
   return activeSupplyShocks(records, clock).find(
     (record) =>
-      shockAffectsCategory(record, category) &&
-      (record.rationingPct ?? 100) < 100 &&
-      (productId === undefined ||
-        record.affectedProductIds === undefined ||
-        record.affectedProductIds.length === 0 ||
-        record.affectedProductIds.includes(productId)),
+      supplyShockAffectsProduct(record, category, productId) &&
+      (record.rationingPct ?? 100) < 100,
   );
 }
 

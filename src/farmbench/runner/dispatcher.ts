@@ -1799,6 +1799,15 @@ export interface BatchCall {
   readonly callId?: string;
 }
 
+function isCertificationExamCall(call: BatchCall): boolean {
+  const args = asRecord(call.args);
+  return (
+    (call.name === 'manage_workforce' && args['action'] === 'certify') ||
+    (call.name === 'train_worker' &&
+      (args['certification'] !== undefined || args['cert'] !== undefined))
+  );
+}
+
 /** Dispatches a request to the batch handler and returns its result. */
 export async function invokeBatch(
   session: ToolSession,
@@ -1829,6 +1838,20 @@ export async function invokeBatch(
       ),
     ];
   }
+  if (calls.length > 1 && calls.some(isCertificationExamCall)) {
+    return [
+      rejectedToolEnvelope(
+        session,
+        'VALIDATION_ERROR',
+        {
+          reason:
+            'certification exams must be invoked alone so a failed exam can commit its fee and retry cooldown',
+          isolatedCallRequired: true,
+        },
+        { chargeRound: false },
+      ),
+    ];
+  }
   const snapshot = snapshotSessionMutable(session);
   const snapshotRun = snapshot.run;
   const snapshotPhase = snapshotPhaseFor(snapshot);
@@ -1849,6 +1872,16 @@ export async function invokeBatch(
     );
     results.push(result);
     if (!result.ok) {
+      if (calls.length === 1 && result.code === 'CERT_EXAM_FAILED') {
+        const maxRounds = maxRoundsForPhase(snapshotPhase);
+        if (
+          hasUncachedCall &&
+          (maxRounds === 0 || snapshot.roundsUsed < maxRounds)
+        ) {
+          chargeSessionRound(session);
+        }
+        break;
+      }
       restoreSessionMutable(session, snapshot);
       const maxRounds = maxRoundsForPhase(snapshotPhase);
       if (
@@ -1872,7 +1905,11 @@ export async function invokeBatch(
   const phaseClosed = hasUncachedCall
     ? closePhaseAtRoundLimit(session)
     : undefined;
-  const failedIndex = results.findIndex((result) => !result.ok);
+  const failedIndex = results.findIndex(
+    (result) =>
+      !result.ok &&
+      !(calls.length === 1 && result.code === 'CERT_EXAM_FAILED'),
+  );
   const restored = failedIndex === -1 ? undefined : snapshotCached(session);
   return results.map((result, index) => {
     const call = calls[index];

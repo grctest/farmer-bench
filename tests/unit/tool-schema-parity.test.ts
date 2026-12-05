@@ -73,7 +73,7 @@ const HANDLER_ARGS: Readonly<Record<string, readonly string[]>> = {
   set_worker_schedule: ['housing'],
   assign_task: ['stopRule', 'hours', 'operator'],
   hire_worker: ['operator'],
-  manage_markets: ['weightKg'],
+  manage_markets: ['weightKg', 'herdId', 'herd_id', 'lotId', 'lot_id'],
   manage_poultry: ['hours'],
   get_winter_ration: ['shelterKind'],
   submit_forecast: ['p10', 'p90'],

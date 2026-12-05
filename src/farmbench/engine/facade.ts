@@ -62,6 +62,7 @@ function assemblyOptionsDigest(options: StandardSystemOptions): string {
     hasGrainHandling: options.grainHandling !== undefined,
     hasEvents: options.events !== undefined,
     hasEquipment: options.equipment !== undefined,
+    hasDieselProduct: options.dieselProduct !== undefined,
     hasClimateCatalog: options.climateCatalog !== undefined,
     hasEcosystemPrograms: options.ecosystemPrograms !== undefined,
     hasCertificationDefinitions: options.certificationDefinitions !== undefined,

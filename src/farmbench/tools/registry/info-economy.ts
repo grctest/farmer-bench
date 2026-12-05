@@ -7,6 +7,7 @@ import {
   FARM_EVENT_OFFERS,
   PUBLISHED_ADVICE_SOURCES,
 } from '../../engine/info-network.ts';
+import { marketPriceUnit } from '../../engine/markets.ts';
 import {
   activeSensors,
   createInstalledSensor,
@@ -1142,7 +1143,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'submit_forecast',
       phase: '*',
       description:
-        'Submit an optional provisional forecast for a future day (tMaxC, tMinC, precipMm, rainProbability or price). A price forecast needs subject_id naming a crop with a market price profile (for example corn); prices are scored in cents per bushel against replayed nightly market closes. Forecasts are provisional estimates with horizon-dependent error and never change farm physics.',
+        'Submit an optional provisional forecast for a future day (tMaxC, tMinC, precipMm, rainProbability or price). A price forecast needs subject_id naming a crop with a positive market quote in this run; it is scored in that crop quote unit after the recorded nightly market close. Forecasts are provisional estimates with horizon-dependent error and never change farm physics.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const subject = stringArgAny(
@@ -1167,14 +1168,17 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const priceSubject = subject.length > 0 ? subject : cropSubject;
-        if (variable === 'price' && !isPriceForecastSubject(priceSubject)) {
+        if (
+          variable === 'price' &&
+          !isPriceForecastSubject(priceSubject, state.market)
+        ) {
           return {
             state,
             code: 'VALIDATION_ERROR',
             data: {
               field: 'subjectId',
               reason: 'price forecasts need a crop subject with a market price',
-              allowed: priceForecastSubjects(),
+              allowed: priceForecastSubjects(state.market),
             },
           };
         }
@@ -1270,7 +1274,12 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             ...withInfo(state, { ...info, forecastSubmissions: submissions }),
             forecasts: [
               ...(state.forecasts ?? []),
-              toForecastRecordState(submission),
+              toForecastRecordState(
+                submission,
+                variable === 'price'
+                  ? marketPriceUnit(priceSubject, state.market?.priceProfiles)
+                  : undefined,
+              ),
             ].slice(-FORECAST_SUBMISSION_LIMIT),
           },
           code: 'OK',
@@ -1305,7 +1314,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_forecast_calibration',
       phase: '*',
       description:
-        'Score submitted provisional forecasts: weather variables against the deterministic weather record and price forecasts against replayed market closes. Reports MAE, RMSE, bias, Brier score for rain probabilities and provisional weather interval coverage.',
+        'Score submitted provisional forecasts: weather variables against the deterministic weather record and price forecasts against recorded market closes. Reports MAE, RMSE, bias, Brier score for rain probabilities and interval coverage.',
       invoke: (state, args, context) => {
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';

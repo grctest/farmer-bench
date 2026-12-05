@@ -128,6 +128,28 @@ describe('briefing rumours', () => {
     expect(rumourItem('price', 1, 100, 100).stale).toBe(false);
   });
 
+  test('price rumours claim a seeded direction from recorded closes', () => {
+    const items = seededBriefingRumours('harness-seed', 0, 101, 100, {
+      pricesCents: { corn: 520 },
+      closeHistory: [
+        { yearIndex: 0, day: 99, pricesCents: { corn: 500 } },
+        { yearIndex: 0, day: 100, pricesCents: { corn: 520 } },
+      ],
+    });
+    const priceRumour = items.find((item) => item.tag === 'price');
+    expect(priceRumour?.claim).toMatchObject({
+      kind: 'price_movement',
+      subjectId: 'corn',
+      from: { yearIndex: 0, day: 99 },
+      to: { yearIndex: 0, day: 100 },
+    });
+    expect(['up', 'down', 'unchanged']).toContain(
+      priceRumour?.claim?.direction,
+    );
+    expect(priceRumour?.claimDay).toBe(100);
+    expect(priceRumour?.stateChange).toBe(false);
+  });
+
   test('reliability bands match the published table', () => {
     expect(RUMOUR_RELIABILITY.price).toBe(0.45);
     expect(rumourReliability('weather_claim')).toBe(0.35);

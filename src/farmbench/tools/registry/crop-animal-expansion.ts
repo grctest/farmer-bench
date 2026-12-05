@@ -43,6 +43,7 @@ import {
 } from '../../engine/protected-cultivation.ts';
 import { sensorIrrigationAdvice } from '../../engine/sensor-irrigation.ts';
 import {
+  clearTransplantFieldMarkers,
   isTransplantCrop,
   raiseTransplants,
   TRANSPLANT_CROPS,
@@ -184,7 +185,10 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                           (graded.gradedAtYearIndex * 365 + graded.gradedAtDay),
                     shelfLifeDays: graded.gradedShelfLifeDays,
                     spoiled: graded.gradedSpoiled === true,
-                    enablingTool: 'sell_direct',
+                    enablingTool:
+                      graded.gradedSpoiled === true
+                        ? 'dispose_expired_finished_good'
+                        : 'sell_direct',
                   };
                 }),
             },
@@ -922,7 +926,11 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               })(),
             },
             context,
-            { transplantBatch: true, transplantCells: batch.cells },
+            {
+              transplantBatch: true,
+              transplantCells: batch.cells,
+              transplantBatchSnapshot: batch,
+            },
           );
           if (created.code === 'QUEUED') {
             return {
@@ -966,8 +974,51 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             typeof context?.seed === 'string' ? context.seed : 'farmbench',
           );
           if (!used.ok) return { state, code: used.code, data: { batchId } };
+          let plantedState = used.state;
+          const destinationField = used.state.fields.find(
+            (field) => field.id === fieldId,
+          );
+          if (destinationField === undefined) {
+            return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          }
+          const establishmentFactorPct =
+            destinationField.transplantHealthPct ?? 100;
+          const establishmentBonusPct =
+            destinationField.transplantBonusPct ?? 0;
+          if ((destinationField?.zones?.length ?? 0) > 0) {
+            const orderIndex = used.state.workOrders.findIndex(
+              (order) => order.id === workOrderId,
+            );
+            const order = used.state.workOrders[orderIndex];
+            if (
+              orderIndex < 0 ||
+              order === undefined ||
+              order.effectData?.kind !== 'plant_crop'
+            ) {
+              return {
+                state,
+                code: 'PLANTING_NOT_BOUND',
+                data: { batchId, workOrderId },
+              };
+            }
+            const workOrders = [...used.state.workOrders];
+            workOrders[orderIndex] = {
+              ...order,
+              effectData: {
+                ...order.effectData,
+                transplantHealthFactor:
+                  (destinationField.transplantHealthPct ?? 100) / 100,
+                transplantBonusPct:
+                  destinationField.transplantBonusPct ?? 0,
+              },
+            };
+            plantedState = clearTransplantFieldMarkers(
+              { ...used.state, workOrders },
+              fieldId,
+            );
+          }
           return {
-            state: used.state,
+            state: plantedState,
             code: 'OK',
             data: {
               batchId,
@@ -977,6 +1028,8 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               workOrderStatus,
               seedSource: 'transplant_batch',
               healthPct: batch.healthPct ?? 100,
+              establishmentFactorPct,
+              establishmentBonusPct,
               profiles: TRANSPLANT_CROPS,
             },
           };

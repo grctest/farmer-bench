@@ -4,14 +4,20 @@ import { createRun } from '../../src/farmbench/engine/facade.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
 const {
+  cachedPriceResolver,
   createForecastSubmission,
   forecastCalibrationReport,
   isExcusedContractStatus,
+  isPriceForecastSubject,
+  priceForecastSubjects,
   realizedMarketPriceCents,
   relievedForwardTerms,
   cancelledForwardTerms,
   forwardReliefNotice,
 } = await import('../../src/farmbench/engine/marketing-plan.ts');
+const { createMarketState, recordMarketClose } = await import(
+  '../../src/farmbench/engine/markets.ts'
+);
 const { hasInsuredAsset } = await import(
   '../../src/farmbench/engine/non-crop-insurance.ts'
 );
@@ -52,6 +58,8 @@ describe('wave 3 price-forecast scoring', () => {
       targetYearIndex,
       targetDay,
       seed,
+      undefined,
+      true,
     );
     expect(realized).not.toBeNull();
 
@@ -83,6 +91,7 @@ describe('wave 3 price-forecast scoring', () => {
         []) as Parameters<typeof forecastCalibrationReport>[0],
       { ...state.clock, day: targetDay + 20 },
       seed,
+      cachedPriceResolver(undefined, true),
     );
     expect(report.verified).toBe(1);
     expect(report.errors[0]).toMatchObject({
@@ -92,6 +101,62 @@ describe('wave 3 price-forecast scoring', () => {
       absoluteError: 37,
     });
     expect(report.meanAbsoluteError).toBe(37);
+  });
+
+  test('run-specific market quotes can be forecast and verified', async () => {
+    const run = await createRun({ seed });
+    const market = createMarketState({ specialty_crop: 725 });
+    const state: FarmState = {
+      ...run.state,
+      clock: { ...run.state.clock, day: targetDay - 20 },
+      market,
+    };
+    expect(isPriceForecastSubject('specialty_crop', market)).toBe(true);
+    expect(priceForecastSubjects(market)).toContain('specialty_crop');
+
+    const submitted = tool(infoEconomyToolEntries, 'submit_forecast').invoke(
+      state,
+      {
+        variable: 'price',
+        subjectId: 'specialty_crop',
+        targetYearIndex,
+        targetDay,
+        value: 700,
+      },
+      { seed },
+    );
+    expect(submitted.code).toBe('OK');
+
+    const close = recordMarketClose(market, {
+      yearIndex: targetYearIndex,
+      day: targetDay,
+    });
+    const report = forecastCalibrationReport(
+      (submitted.state.extendedSystems?.infoNetwork?.forecastSubmissions ??
+        []) as Parameters<typeof forecastCalibrationReport>[0],
+      { ...state.clock, day: targetDay + 1 },
+      seed,
+      cachedPriceResolver(close.closeHistory),
+    );
+    expect(report.verified).toBe(1);
+    expect(report.errors[0]?.actual).toBe(725);
+
+    const flowerForecast = tool(
+      infoEconomyToolEntries,
+      'submit_forecast',
+    ).invoke(
+      state,
+      {
+        variable: 'price',
+        subjectId: 'cut_flowers',
+        targetYearIndex,
+        targetDay,
+        value: 650,
+      },
+      { seed },
+    );
+    expect(flowerForecast.code).toBe('OK');
+    expect(flowerForecast.state.forecasts?.[0]?.unit).toBe('cents/bunch');
   });
 
   test('price submissions require a real crop subject', () => {

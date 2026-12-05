@@ -95,7 +95,7 @@ describe('observation leakage', () => {
       id: 'event-expired',
       day: 1,
       startTick: 0,
-      expiresAtTick: 3,
+      expiresAtTick: 4,
     };
     const state = {
       ...run.state,

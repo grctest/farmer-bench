@@ -9,6 +9,7 @@ import {
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { advanceFinancialLifecycles } from '../../../src/farmbench/engine/financial-lifecycle.ts';
 import { placeInputOrder } from '../../../src/farmbench/engine/input-market.ts';
+import { postWorkOrderCosts } from '../../../src/farmbench/engine/scheduler/index.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
@@ -40,6 +41,48 @@ const tool = (
 
 // @lat: [[unit-engine#Engine unit tests#supply-shock tick and revalidation]]
 describe('supply-shock tick and revalidation', () => {
+  test('work-order fuel costs stop using a shock on its expiry date', async () => {
+    const run = await createRun({ seed: 'shock-expiry-work-order' });
+    const definition = run.catalog.supplyShocks?.shocks.find(
+      (entry) => entry.id === 'shock-fuel-rationing',
+    );
+    if (definition === undefined) throw new TypeError('missing fuel shock');
+    const record = createSupplyShockRecord({
+      id: 'SS-FUEL-EXPIRED',
+      definition,
+      clock: { yearIndex: 0, day: 1 },
+      seed: run.seed,
+    });
+    const expiredRecord = {
+      ...record,
+      expiresYearIndex: 0,
+      expiresDay: 5,
+    };
+    const clock = { ...run.state.clock, yearIndex: 0, day: 5 };
+    const state: FarmState = {
+      ...run.state,
+      clock,
+      supplyShocks: { records: [expiredRecord] },
+    };
+    const baseline = postWorkOrderCosts(
+      { ...state, supplyShocks: { records: [] } },
+      { id: 'WO-EXPIRED-SHOCK' } as never,
+      10,
+      0,
+      clock,
+    );
+    const settled = postWorkOrderCosts(
+      state,
+      { id: 'WO-EXPIRED-SHOCK' } as never,
+      10,
+      0,
+      clock,
+    );
+    expect(accountBalanceCents(settled.ledger, 'fuel')).toBe(
+      accountBalanceCents(baseline.ledger, 'fuel'),
+    );
+  });
+
   test('rolls shocks once per year, expires them and emits notices', async () => {
     const run = await createRun({ seed: 'shock-system' });
     const definitions = run.catalog.supplyShocks?.shocks ?? [];

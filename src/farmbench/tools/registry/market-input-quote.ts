@@ -4,12 +4,22 @@ import type {
   InputProduct,
   InputSupplierPolicy,
 } from '../../catalog/products.ts';
+import { uniform } from '../../core/rng.ts';
+import {
+  getInputSupplierReputationScore,
+  reputationServiceFeeMultiplier,
+} from '../../engine/reputation.ts';
 import {
   bulkDiscountCents,
   INPUT_STOCK_CAPS,
+  inputAvailability,
   inputDeliveryEtaTick,
+  macroCouplingReadout,
   macroAdjustedUnitPriceCents,
-  supplierOrderFill,
+  SUPPLIER_PRICE_SHOCK_PROBABILITY,
+  SUPPLIER_PRICE_SHOCK_PCT,
+  SUPPLIER_STRIKE_PROBABILITY,
+  supplierQuotedUnitPriceCents,
 } from '../../engine/input-market.ts';
 import type {
   FarmState,
@@ -20,6 +30,7 @@ import {
   rationedSupplyQuantity,
   supplyShockPriceMultiplier,
   supplyShockRationingPct,
+  supplyShockAffectsProduct,
   supplyShockSubstitutes,
 } from '../../engine/supply-shocks.ts';
 
@@ -57,10 +68,19 @@ export function inputMarketQuote(
   suppliers: readonly InputSupplierPolicy[],
   activeShocks: readonly SupplyShockRecordState[],
   commodityMovePct: number,
+  seed?: string,
 ) {
   const supplier = suppliers.find(
     (candidate) => candidate.id === product.supplier_id,
   );
+  const supplierScore =
+    supplier === undefined
+      ? 50
+      : getInputSupplierReputationScore(state, supplier.id);
+  const supplierStandingPriceMultiplier =
+    supplier === undefined
+      ? 1
+      : reputationServiceFeeMultiplier(supplierScore);
   const shockCategory = product.category as SupplyShockRecordState['category'];
   const priceMultiplier = supplyShockPriceMultiplier(
     activeShocks,
@@ -75,17 +95,68 @@ export function inputMarketQuote(
     product.price_index,
     commodityMovePct,
   );
+  const strikeExpected =
+    supplier?.strike_exposure === true &&
+    seed !== undefined &&
+    uniform(
+      seed,
+      'markets',
+      state.clock.day,
+      `supplier_strike:${state.clock.yearIndex}:${supplier.id}`,
+      0,
+    ) < SUPPLIER_STRIKE_PROBABILITY;
+  let finalUnitPriceCents = unitPriceCents;
+  let priceShockApplied = false;
+  if (
+    !strikeExpected &&
+    supplier?.price_shock_events === true &&
+    seed !== undefined
+  ) {
+    const shockDraw = uniform(
+      seed,
+      'markets',
+      state.clock.day,
+      `supplier_price_shock:${state.clock.yearIndex}:${supplier.id}`,
+      0,
+    );
+    if (shockDraw < SUPPLIER_PRICE_SHOCK_PROBABILITY) {
+      finalUnitPriceCents = supplierQuotedUnitPriceCents(
+        finalUnitPriceCents,
+        100,
+        true,
+        SUPPLIER_PRICE_SHOCK_PCT,
+      );
+      priceShockApplied = true;
+    }
+  }
+  finalUnitPriceCents = Math.max(
+    1,
+    Math.round(finalUnitPriceCents * supplierStandingPriceMultiplier),
+  );
   const rationingPct = supplyShockRationingPct(activeShocks, shockCategory);
   const substitutes = supplyShockSubstitutes(activeShocks, shockCategory);
   const capUnits =
     INPUT_STOCK_CAPS[product.category] ?? Number.MAX_SAFE_INTEGER;
-  const fill = supplierOrderFill({ quantity: capUnits });
+  const persistedStock = state.extendedSystems?.inputMarket?.stock;
+  const orderStock =
+    typeof persistedStock === 'number' && Number.isFinite(persistedStock)
+      ? Math.min(capUnits, Math.max(0, Math.floor(persistedStock)))
+      : capUnits;
+  const stocked =
+    supplier === undefined
+      ? 0
+      : Math.min(
+          capUnits,
+          inputAvailability(orderStock, capUnits, supplierScore / 100),
+        );
   const rationed = rationedSupplyQuantity({
-    desiredQuantity: fill.fillable,
+    desiredQuantity: stocked,
     rationingPct,
     ...(substitutes.length === 0 ? {} : { substitutes }),
   });
-  const available = Math.max(0, Math.floor(rationed.availableQuantity));
+  const available = strikeExpected
+    ? 0
+    : Math.max(0, Math.floor(rationed.availableQuantity));
   const tier = [...(supplier?.bulk_discounts ?? [])]
     .reverse()
     .find((discount) => available >= discount.minimum_units);
@@ -93,7 +164,7 @@ export function inputMarketQuote(
     tier === undefined
       ? 0
       : bulkDiscountCents(
-          unitPriceCents,
+          finalUnitPriceCents,
           available,
           tier.minimum_units,
           tier.discount_basis_points / 10_000,
@@ -116,9 +187,14 @@ export function inputMarketQuote(
     supplierId: supplier?.id ?? product.supplier_id,
     delivery: supplier?.delivery ?? 'unspecified',
     basePriceCents: product.base_price.amount_cents,
-    unitPriceCents,
+    unitPriceCents: finalUnitPriceCents,
+    supplierStandingPriceMultiplier,
+    priceShockApplied,
+    strikeExpected,
     priceMultiplier,
+    priceIndexId: product.price_index,
     commodityMovePct: Math.round(commodityMovePct * 100) / 100,
+    ...macroCouplingReadout(product.price_index),
     bulkDiscounts: supplier?.bulk_discounts ?? [],
     discountCents,
     capUnits,
@@ -138,7 +214,9 @@ export function inputMarketQuote(
     strikeExposure: supplier?.strike_exposure ?? null,
     priceShockEvents: supplier?.price_shock_events ?? null,
     shockIds: activeShocks
-      .filter((record) => record.category === shockCategory)
+      .filter((record) =>
+        supplyShockAffectsProduct(record, shockCategory, product.id),
+      )
       .map((record) => record.shockId),
   };
 }

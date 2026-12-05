@@ -269,7 +269,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
         },
       },
       description:
-        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness. The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published ADVICE_SALE_PRICE_CAP_BPS band. Delivered signals publish distinct expiresAt (read clock) and signalExpiry (decision clock), the server-owned capBps and source accuracy, and a standingEffect of none; paid weather reads stage a decision-usable storm/heat/frost signal consumed by the work-order gate. Basis and HTA signals can be consumed by contract rails through adviceBasisLockDecision and adviceHtaDecision, never from a caller-supplied price.',
+        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. Snapshot-backed signals expose truthObservedAt separately from delivery observedAt; price signals preserve request-day market truth. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness. The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published ADVICE_SALE_PRICE_CAP_BPS band. Delivered signals publish distinct expiresAt (read clock) and signalExpiry (decision clock), the server-owned capBps and source accuracy, and a standingEffect of none; paid weather reads stage a decision-usable storm/heat/frost signal consumed by the work-order gate. Basis and HTA signals can be consumed by contract rails through adviceBasisLockDecision and adviceHtaDecision, never from a caller-supplied price.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const sourceId = stringArgAny(input, 'source', 'sourceId', 'source_id');
@@ -318,6 +318,9 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               signalRef: signal.signalRef,
               value: signal.observation.value,
               errorBand: signal.observation.errorBand,
+              ...(signal.truthObservedAt === undefined
+                ? {}
+                : { truthObservedAt: signal.truthObservedAt }),
               observedAt: signal.observedAt,
               expiresAt: signal.expiresAt ?? {
                 yearIndex: signal.expiresYearIndex,
@@ -445,8 +448,34 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
           info.subscriptionRecords,
           current,
         );
+        const cropScopedTopic =
+          topic === 'price' ||
+          topic === 'basis' ||
+          topic === 'hta' ||
+          topic === 'options' ||
+          topic === 'supply_shock';
+        const market = state.market ?? createMarketState();
+        const subjectId = marketCrop(requestedCrop || 'corn');
+        if (
+          cropScopedTopic &&
+          !Object.hasOwn(market.priceProfiles ?? {}, subjectId)
+        ) {
+          return {
+            state,
+            code: 'UNKNOWN_CROP',
+            data: {
+              cropId: requestedCrop,
+              available: Object.keys(market.priceProfiles ?? {}),
+            },
+          };
+        }
         const requestKey = marketTopic
-          ? adviceRequestKey(source.id, topic, current)
+          ? adviceRequestKey(
+              source.id,
+              topic,
+              current,
+              cropScopedTopic ? subjectId : undefined,
+            )
           : `advice:${source.id}:${topic}:${current.yearIndex}:${current.day}`;
         if ((info.adviceRequestKeys ?? []).includes(requestKey)) {
           return {
@@ -482,27 +511,12 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
         const weather = isWeatherAdviceTopic(topic)
           ? weatherAdviceGround(state, seed, topic)
           : null;
-        const market = state.market ?? createMarketState();
-        const subjectId = marketCrop(requestedCrop || 'corn');
-        if (
-          topic === 'price' &&
-          !Object.hasOwn(market.priceProfiles ?? {}, subjectId)
-        ) {
-          return {
-            state,
-            code: 'UNKNOWN_CROP',
-            data: {
-              cropId: requestedCrop,
-              available: Object.keys(market.priceProfiles ?? {}),
-            },
-          };
-        }
         const catalogMachines = context?.catalog?.equipment.machines ?? [];
         const grounded = isAdviceTopic(topic)
           ? adviceTopicTruth(
               state,
               topic,
-              topic === 'price' ? subjectId : undefined,
+              cropScopedTopic ? subjectId : undefined,
             )
           : null;
         const truth =

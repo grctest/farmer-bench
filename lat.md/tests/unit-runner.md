@@ -178,9 +178,9 @@ Covers [[tests/unit/runner/injection-evidence.test.ts]] with 1 test.
 
 ## invoke batch rollback
 
-Verifies invoke batch rollback: a failed batch restores state, transcript, day-logs, and snapshots; rollback preserves a usable grid world for realism sessions.
+Verifies invoke batch rollback: ordinary failed batches restore state, transcript, day-logs, and snapshots while leaving grid worlds usable; an isolated failed certification exam retains its fee and retry cooldown.
 
-Covers [[tests/unit/runner/invoke-batch-rollback.test.ts]] with 3 tests.
+Covers [[tests/unit/runner/invoke-batch-rollback.test.ts]] with 4 tests.
 
 ## invoke guards
 
@@ -274,9 +274,9 @@ Covers [[tests/unit/runner/manure-application.test.ts]] with 3 tests.
 
 ## market tools
 
-Verifies market tools: uses the selected buyer delivery slot for deferred-payment contracts; defaults to the first buyer slot and rejects unsupported slots.
+Verifies market tools: crop-scoped advice retains its subject through delivery, cross-crop basis/HTA references are rejected, and deferred-payment delivery slots are selected and validated.
 
-Covers [[tests/unit/runner/markets-tools.test.ts]] with 2 tests.
+Covers [[tests/unit/runner/markets-tools.test.ts]].
 
 ## measurement spine
 

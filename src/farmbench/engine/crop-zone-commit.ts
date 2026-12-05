@@ -11,7 +11,11 @@
 import type { CropCatalog } from '../catalog/schemas.ts';
 import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
 import type { SimClock } from './clock.ts';
-import { residueKgHaForHarvest } from './crop-completion.ts';
+import {
+  clampVarietyGddTarget,
+  residueKgHaForHarvest,
+  seedLotEstablishmentFactor,
+} from './crop-completion.ts';
 import { harvestQualityOverlay } from './crop-quality.ts';
 import {
   abandonZone,
@@ -229,12 +233,67 @@ export function applyZoneDECommit(
         typeof catalogCrop?.yield_ceiling?.quantity === 'number'
           ? catalogCrop.yield_ceiling.quantity
           : 100;
-      const gddTarget = catalogCrop?.gdd.to_maturity_c_days;
+      const gddTarget =
+        catalogCrop === undefined
+          ? undefined
+          : clampVarietyGddTarget(
+              typeof effectData['varietyGddTarget'] === 'number'
+                ? effectData['varietyGddTarget']
+                : undefined,
+              catalogCrop.gdd.to_maturity_c_days,
+            );
       const baseTempC = catalogCrop?.gdd.base_c;
       const zoneAcres =
         order.zones?.find((zoneRow) => zoneRow.id === zoneId)?.acres ??
         zone.acres;
       const replant = (effectData['replant'] as boolean | undefined) === true;
+      const seedLot =
+        typeof effectData['seedLotId'] === 'string'
+          ? state.inventory.find(
+              (lot) => lot.id === effectData['seedLotId'],
+            )?.seedLot
+          : undefined;
+      const rawSeedQuality = effectData['seedQuality'];
+      const frostStandFailed = effectData['frostStandFailed'] === true;
+      const seedQuality = frostStandFailed
+        ? 0
+        : Math.max(
+            0,
+            Math.min(
+              1,
+              (typeof rawSeedQuality === 'number' &&
+              Number.isFinite(rawSeedQuality)
+                ? rawSeedQuality
+                : 1) * seedLotEstablishmentFactor(seedLot, completedClock),
+            ),
+          );
+      const rawTransplantHealthFactor = effectData['transplantHealthFactor'];
+      const transplantHealthFactor =
+        typeof rawTransplantHealthFactor === 'number'
+          ? Math.max(0, Math.min(1, rawTransplantHealthFactor))
+          : 1;
+      const rawPopulationFactor = effectData['populationFactor'];
+      const populationFactor =
+        typeof rawPopulationFactor === 'number'
+          ? Math.max(0, Math.min(1, rawPopulationFactor * transplantHealthFactor))
+          : undefined;
+      const rawTransplantBonusPct = effectData['transplantBonusPct'];
+      const transplantBonusPct =
+        typeof rawTransplantBonusPct === 'number'
+          ? Math.max(0, rawTransplantBonusPct)
+          : 0;
+      const effectiveSeedQuality = Math.min(
+        1,
+        seedQuality * (1 + transplantBonusPct / 100),
+      );
+      const varietyYieldFactor =
+        typeof effectData['varietyYieldFactor'] === 'number'
+          ? effectData['varietyYieldFactor']
+          : undefined;
+      const varietyId =
+        typeof effectData['varietyId'] === 'string'
+          ? effectData['varietyId']
+          : undefined;
       try {
         const planted =
           replant === true
@@ -247,6 +306,7 @@ export function applyZoneDECommit(
                 zoneAcres,
                 soilTempC: field.soil.temperatureC,
                 catalogMaxYield,
+                ...(varietyId === undefined ? {} : { varietyId }),
                 referencePriceCentsPerUnit: zoneReferencePrice(
                   effectData,
                   cropId,
@@ -255,6 +315,9 @@ export function applyZoneDECommit(
                 ),
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
+                ...(varietyYieldFactor === undefined
+                  ? {}
+                  : { varietyYieldFactor }),
                 ...(isFlowerCropId(cropId) && catalogCrop?.cutting !== undefined
                   ? {
                       cuttingPlan: catalogCrop.cutting,
@@ -263,9 +326,10 @@ export function applyZoneDECommit(
                         'bunch',
                     }
                   : {}),
-                ...(typeof effectData['populationFactor'] === 'number'
-                  ? { populationFactor: effectData['populationFactor'] }
-                  : {}),
+                ...(populationFactor === undefined
+                  ? {}
+                  : { populationFactor }),
+                seedQuality: effectiveSeedQuality,
                 ...(typeof effectData['seedLotId'] === 'string'
                   ? { seedLotId: effectData['seedLotId'] }
                   : {}),
@@ -291,6 +355,7 @@ export function applyZoneDECommit(
                 zoneAcres,
                 soilTempC: field.soil.temperatureC,
                 catalogMaxYield,
+                ...(varietyId === undefined ? {} : { varietyId }),
                 referencePriceCentsPerUnit: zoneReferencePrice(
                   effectData,
                   cropId,
@@ -299,6 +364,9 @@ export function applyZoneDECommit(
                 ),
                 ...(gddTarget === undefined ? {} : { gddTarget }),
                 ...(baseTempC === undefined ? {} : { baseTempC }),
+                ...(varietyYieldFactor === undefined
+                  ? {}
+                  : { varietyYieldFactor }),
                 ...(isFlowerCropId(cropId) && catalogCrop?.cutting !== undefined
                   ? {
                       cuttingPlan: catalogCrop.cutting,
@@ -307,9 +375,10 @@ export function applyZoneDECommit(
                         'bunch',
                     }
                   : {}),
-                ...(typeof effectData['populationFactor'] === 'number'
-                  ? { populationFactor: effectData['populationFactor'] }
-                  : {}),
+                ...(populationFactor === undefined
+                  ? {}
+                  : { populationFactor }),
+                seedQuality: effectiveSeedQuality,
                 ...(typeof effectData['seedLotId'] === 'string'
                   ? { seedLotId: effectData['seedLotId'] }
                   : {}),
@@ -326,7 +395,28 @@ export function applyZoneDECommit(
                   ? {}
                   : { plantBackUntilYear: field.plantBackUntilYear }),
               });
-        next = writeZones(next, field.id, planted);
+        next = writeZones(
+          next,
+          field.id,
+          frostStandFailed
+            ? planted.map((candidate) =>
+                candidate.id === zoneId
+                ? {
+                    ...candidate,
+                    standStatus: 'failed' as const,
+                    ...(candidate.cropStand === undefined
+                      ? {}
+                      : {
+                          cropStand: {
+                            ...candidate.cropStand,
+                            stage: 'failed' as const,
+                          },
+                        }),
+                  }
+                  : candidate,
+              )
+            : planted,
+        );
       } catch (error) {
         // Fail loudly: swallowing this converts a programming error into a
         // silently unplanted zone while the order still books. Expected skips

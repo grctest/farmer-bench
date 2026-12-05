@@ -42,6 +42,130 @@ import {
 } from './registry-work-orders.ts';
 import { outsideCatalogWindowWarning } from './work-order-planning.ts';
 
+type HarvestSettingFields = Pick<
+  Extract<WorkOrderEffectData, { readonly kind: 'harvest_crop' }>,
+  | 'cylinderConcaveMm'
+  | 'fanRpm'
+  | 'groundSpeedKph'
+  | 'rotorSpeedRpm'
+  | 'sieveOpeningMm'
+  | 'use'
+  | 'trafficOverride'
+>;
+
+function parseHarvestSettingFields(
+  input: Record<string, unknown>,
+  state: FarmState,
+  fieldId: string,
+):
+  | { readonly fields: HarvestSettingFields }
+  | { readonly error: ToolInvocationResult } {
+  const cylinderConcaveMm =
+    input['cylinderConcaveMm'] ??
+    input['cylinder_concave_mm'] ??
+    input['cylinderConcave'] ??
+    undefined;
+  const fanRpm =
+    input['fanRpm'] ?? input['fan_rpm'] ?? input['fanSpeed'] ?? undefined;
+  const groundSpeedKph =
+    input['groundSpeedKph'] ??
+    input['ground_speed_kph'] ??
+    input['groundSpeed'] ??
+    undefined;
+  const rotorSpeedRpm =
+    input['rotorSpeedRpm'] ??
+    input['rotor_speed_rpm'] ??
+    input['rotorSpeed'] ??
+    undefined;
+  const sieveOpeningMm =
+    input['sieveOpeningMm'] ?? input['sieve_opening_mm'] ?? undefined;
+  if (
+    !combineSettingsInBounds({
+      ...(typeof cylinderConcaveMm === 'number' ? { cylinderConcaveMm } : {}),
+      ...(typeof fanRpm === 'number' ? { fanRpm } : {}),
+      ...(typeof groundSpeedKph === 'number' ? { groundSpeedKph } : {}),
+      ...(typeof rotorSpeedRpm === 'number' ? { rotorSpeedRpm } : {}),
+      ...(typeof sieveOpeningMm === 'number' ? { sieveOpeningMm } : {}),
+    })
+  ) {
+    return {
+      error: {
+        state,
+        code: 'COMBINE_SETTINGS_OUT_OF_BOUNDS',
+        data: {
+          fieldId,
+          bounds: {
+            cylinderConcaveMm: [0, 30],
+            fanRpm: [400, 1500],
+            groundSpeedKph: [2, 12],
+          },
+        },
+      },
+    };
+  }
+  for (const [label, value, min, max] of [
+    ['cylinderConcaveMm', cylinderConcaveMm, 0, 30],
+    ['fanRpm', fanRpm, 400, 1500],
+    ['groundSpeedKph', groundSpeedKph, 2, 12],
+  ] as const) {
+    if (value !== undefined && typeof value !== 'number') {
+      return {
+        error: {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { field: label, reason: 'combine setting must be a number' },
+        },
+      };
+    }
+    if (
+      typeof value === 'number' &&
+      (!Number.isFinite(value) || value < min || value > max)
+    ) {
+      return {
+        error: {
+          state,
+          code: 'COMBINE_SETUP_OUT_OF_BOUNDS',
+          data: { field: label, value, min, max },
+        },
+      };
+    }
+  }
+  for (const [label, value] of [
+    ['rotorSpeedRpm', rotorSpeedRpm],
+    ['sieveOpeningMm', sieveOpeningMm],
+  ] as const) {
+    if (
+      value !== undefined &&
+      (typeof value !== 'number' || !Number.isFinite(value))
+    ) {
+      return {
+        error: {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { field: label, reason: 'combine setting must be finite' },
+        },
+      };
+    }
+  }
+  const use =
+    input['use'] === 'forage' || input['use'] === 'grain'
+      ? input['use']
+      : undefined;
+  return {
+    fields: {
+      ...(typeof cylinderConcaveMm !== 'number' ? {} : { cylinderConcaveMm }),
+      ...(typeof fanRpm !== 'number' ? {} : { fanRpm }),
+      ...(typeof groundSpeedKph !== 'number' ? {} : { groundSpeedKph }),
+      ...(typeof rotorSpeedRpm !== 'number' ? {} : { rotorSpeedRpm }),
+      ...(typeof sieveOpeningMm !== 'number' ? {} : { sieveOpeningMm }),
+      ...(use === undefined ? {} : { use }),
+      ...(input['trafficOverride'] === true
+        ? { trafficOverride: true }
+        : {}),
+    },
+  };
+}
+
 /**
  * True when a booked crew window covers today's hand harvest with enough
  * pickers. Purpose: a hand-picked lot cannot settle free through the machine
@@ -374,107 +498,14 @@ export function createHarvestWorkOrder(
       },
     };
   }
-  const cylinderConcaveMm =
-    input['cylinderConcaveMm'] ??
-    input['cylinder_concave_mm'] ??
-    input['cylinderConcave'] ??
-    undefined;
-  const fanRpm =
-    input['fanRpm'] ?? input['fan_rpm'] ?? input['fanSpeed'] ?? undefined;
-  const groundSpeedKph =
-    input['groundSpeedKph'] ??
-    input['ground_speed_kph'] ??
-    input['groundSpeed'] ??
-    undefined;
-  const rotorSpeedRpm =
-    input['rotorSpeedRpm'] ??
-    input['rotor_speed_rpm'] ??
-    input['rotorSpeed'] ??
-    undefined;
-  const sieveOpeningMm =
-    input['sieveOpeningMm'] ?? input['sieve_opening_mm'] ?? undefined;
-  const maturityAtCut =
-    input['maturityAtCut'] ?? input['maturity_at_cut'] ?? undefined;
-  const use =
-    input['use'] === 'forage' || input['use'] === 'grain'
-      ? input['use']
-      : undefined;
-  // The shared published envelope is the authority for combine setup; the
-  // per-field loop below keeps its named first-bad-field detail for agents.
-  if (
-    !combineSettingsInBounds({
-      ...(typeof cylinderConcaveMm === 'number' ? { cylinderConcaveMm } : {}),
-      ...(typeof fanRpm === 'number' ? { fanRpm } : {}),
-      ...(typeof groundSpeedKph === 'number' ? { groundSpeedKph } : {}),
-      ...(typeof rotorSpeedRpm === 'number' ? { rotorSpeedRpm } : {}),
-      ...(typeof sieveOpeningMm === 'number' ? { sieveOpeningMm } : {}),
-    })
-  ) {
-    return {
-      state,
-      code: 'COMBINE_SETTINGS_OUT_OF_BOUNDS',
-      data: {
-        fieldId,
-        bounds: {
-          cylinderConcaveMm: [0, 30],
-          fanRpm: [400, 1500],
-          groundSpeedKph: [2, 12],
-        },
-      },
-    };
-  }
-  for (const [label, value, min, max] of [
-    ['cylinderConcaveMm', cylinderConcaveMm, 0, 30],
-    ['fanRpm', fanRpm, 400, 1500],
-    ['groundSpeedKph', groundSpeedKph, 2, 12],
-  ] as const) {
-    if (value !== undefined && typeof value !== 'number') {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { field: label, reason: 'combine setting must be a number' },
-      };
-    }
-    if (
-      typeof value === 'number' &&
-      (!Number.isFinite(value) || value < min || value > max)
-    ) {
-      return {
-        state,
-        code: 'COMBINE_SETUP_OUT_OF_BOUNDS',
-        data: { field: label, value, min, max },
-      };
-    }
-  }
-  for (const [label, value] of [
-    ['rotorSpeedRpm', rotorSpeedRpm],
-    ['sieveOpeningMm', sieveOpeningMm],
-    ['maturityAtCut', maturityAtCut],
-  ] as const) {
-    if (
-      value !== undefined &&
-      (typeof value !== 'number' || !Number.isFinite(value))
-    ) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: { field: label, reason: 'combine setting must be finite' },
-      };
-    }
-  }
+  const parsedSettings = parseHarvestSettingFields(input, state, fieldId);
+  if ('error' in parsedSettings) return parsedSettings.error;
   const effectData: WorkOrderEffectData = {
     kind: 'harvest_crop',
     cropId: stand.cropId,
     ...(headerId === undefined ? {} : { headerId }),
     ...(mismatchAcknowledged ? { headerMismatch: true as const } : {}),
-    ...(typeof cylinderConcaveMm !== 'number' ? {} : { cylinderConcaveMm }),
-    ...(typeof fanRpm !== 'number' ? {} : { fanRpm }),
-    ...(typeof groundSpeedKph !== 'number' ? {} : { groundSpeedKph }),
-    ...(typeof rotorSpeedRpm !== 'number' ? {} : { rotorSpeedRpm }),
-    ...(typeof sieveOpeningMm !== 'number' ? {} : { sieveOpeningMm }),
-    ...(typeof maturityAtCut !== 'number' ? {} : { maturityAtCut }),
-    ...(use === undefined ? {} : { use }),
-    ...(trafficOverride ? { trafficOverride: true as const } : {}),
+    ...parsedSettings.fields,
   };
   // Frost gate (08 remainder 1.2): tender crops lifted into forecast frost
   // discount the grade instead of killing a stand, so the gate warns with an
@@ -655,10 +686,6 @@ function createZonedHarvestWorkOrder(
 ): ToolInvocationResult {
   const input = asRecord(args);
   const trafficOverride = input['trafficOverride'] === true;
-  const use =
-    input['use'] === 'forage' || input['use'] === 'grain'
-      ? input['use']
-      : undefined;
   const fieldId = field.id;
   if (!field.trafficable && !trafficOverride) {
     return { state, code: 'FIELD_NOT_TRAFFICABLE', data: { fieldId } };
@@ -749,11 +776,157 @@ function createZonedHarvestWorkOrder(
   }
   const firstZone = fieldZones.find((zone) => zone.id === bookedIds[0]);
   const cropId = firstZone?.cropStand?.cropId ?? firstZone?.cropId ?? 'corn';
+  const parsedSettings = parseHarvestSettingFields(input, state, fieldId);
+  if ('error' in parsedSettings) return parsedSettings.error;
+  const selectedCropIds = Array.from(
+    new Set(
+      bookedZones
+        .map((zone) => zone.cropStand?.cropId ?? zone.cropId)
+        .filter((id): id is string => typeof id === 'string'),
+    ),
+  );
+  const cropIds = selectedCropIds.length > 0 ? selectedCropIds : [cropId];
+  const headerId =
+    stringArgAny(input, 'headerId', 'header_id', 'header') || undefined;
+  const mismatchOverride =
+    (input['mismatchOverride'] ?? input['mismatch_override']) === true;
+  let mismatchAcknowledged = false;
+  if (headerId !== undefined) {
+    const headerRecord = context?.catalog?.equipment.machines.find(
+      (entry) => entry.id === headerId,
+    );
+    if (headerRecord === undefined) {
+      return {
+        state,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: { fieldId, headerId, reason: 'unknown header' },
+      };
+    }
+    const decisions = cropIds.map((selectedCropId) =>
+      headerCompatibilityForCrop(
+        headerRecord.crop_scope,
+        selectedCropId,
+        headerRecord.id,
+      ),
+    );
+    const mismatchCount = decisions.filter(
+      (decision) => !decision.compatible,
+    ).length;
+    if (mismatchCount > 0 && !mismatchOverride) {
+      const mismatchIndex = decisions.findIndex(
+        (candidate) => !candidate.compatible,
+      );
+      const decision = decisions[mismatchIndex];
+      return {
+        state,
+        code: 'IMPLEMENT_INCOMPATIBLE',
+        data: {
+          fieldId,
+          headerId: headerRecord.id,
+          cropId: cropIds[mismatchIndex],
+          detail: decision?.detail,
+        },
+      };
+    }
+    if (mismatchCount > 0 && mismatchCount < cropIds.length) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          fieldId,
+          headerId,
+          cropIds,
+          reason:
+            'split a mixed-crop harvest into crop-specific zone orders before acknowledging a header mismatch',
+          enablingTool: 'harvest_field',
+        },
+      };
+    }
+    mismatchAcknowledged = mismatchCount > 0;
+  }
+  const frostOverrideRaw = input['frostOverride'] ?? input['frost_override'];
+  const frostOverride =
+    typeof frostOverrideRaw === 'boolean' ? frostOverrideRaw : undefined;
+  const frostForecastRaw = input['forecastMinC'] ?? input['forecast_min_c'];
+  const requestedForecastMinC =
+    typeof frostForecastRaw === 'number' ? frostForecastRaw : undefined;
+  let frostQualityRisk = 0;
+  let frostRiskCropId: string | undefined;
+  let frostRiskForecastMinC: number | undefined;
+  const frostWarnings = new Set<string>();
+  for (const selectedCropId of cropIds) {
+    let forecastMinC = requestedForecastMinC;
+    if (
+      forecastMinC === undefined &&
+      typeof context?.seed === 'string' &&
+      context.seed.length > 0
+    ) {
+      const selectedCrop = context.catalog?.crops.crops.find(
+        (candidate) => candidate.id === selectedCropId,
+      );
+      forecastMinC =
+        selectedCropId === 'sugar_beet'
+          ? forwardHarvestForecastMinC(
+              context.seed,
+              state.clock.day,
+              selectedCrop?.harvest.kind === 'date_range'
+                ? cropCalendarWindow(
+                    selectedCrop.harvest.window,
+                    selectedCrop.harvest.year_offset ?? 0,
+                  ).endDay
+                : state.clock.day,
+            )
+          : dailyWeather(context.seed, state.clock.day).tMinC;
+    }
+    const frostGate = frostHarvestGate({
+      cropId: selectedCropId,
+      ...(forecastMinC === undefined ? {} : { forecastMinC }),
+      ...(frostOverride === undefined ? {} : { override: frostOverride }),
+      protectedBufferC: frostBufferC(field),
+    });
+    if (frostGate.requiresOverride) {
+      return {
+        state,
+        code: 'FROST_RISK',
+        data: {
+          fieldId,
+          cropId: selectedCropId,
+          forecastMinC,
+          qualityRisk: frostGate.qualityRisk,
+          warnings: frostGate.warnings,
+          requiresOverride: true,
+          ...(selectedCropId === 'sugar_beet'
+            ? {
+                notice: {
+                  code: 'FROST_BEFORE_COMPLETION',
+                  message:
+                    'A forecast freeze falls inside the remaining sugar-beet harvest horizon; book an explicit frost override to lift with a graded quality risk.',
+                  forecastMinC,
+                  enablingTool: 'harvest_field',
+                },
+              }
+            : {}),
+        },
+      };
+    }
+    if (frostGate.gated) {
+      if (frostGate.qualityRisk > frostQualityRisk) {
+        frostQualityRisk = frostGate.qualityRisk;
+        frostRiskCropId = selectedCropId;
+        frostRiskForecastMinC = forecastMinC;
+      }
+      for (const warning of frostGate.warnings) frostWarnings.add(warning);
+    }
+  }
   const effectData: WorkOrderEffectData = {
     kind: 'harvest_crop',
     cropId,
-    ...(use === undefined ? {} : { use }),
-    ...(trafficOverride ? { trafficOverride: true as const } : {}),
+    ...(headerId === undefined ? {} : { headerId }),
+    ...(mismatchAcknowledged ? { headerMismatch: true as const } : {}),
+    ...parsedSettings.fields,
+    ...(frostQualityRisk > 0
+      ? { frostOverride: true, frostQualityRisk }
+      : {}),
   };
   const zoneArg =
     bookedZones.length === 1
@@ -781,13 +954,35 @@ function createZonedHarvestWorkOrder(
     scope.mode === 'whole' && hetero
       ? [mixedFieldNotice(fieldId, 'harvest', ordered)]
       : [];
+  const frostGated = frostQualityRisk > 0;
   return {
     ...result,
     data: {
       ...asRecord(result.data),
       cropId,
       zoneResults: ordered,
+      ...(frostGated
+        ? {
+            frostRiskCropId,
+            forecastMinC: frostRiskForecastMinC,
+            frostOverride: true,
+            qualityRisk: frostQualityRisk,
+            warnings: Array.from(frostWarnings),
+          }
+        : {}),
       ...(notice.length > 0 ? { notices: notice } : {}),
     },
+    ...(frostGated
+      ? {
+          state: {
+            ...result.state,
+            fields: result.state.fields.map((candidate) =>
+              candidate.id === fieldId
+                ? { ...candidate, frostRiskFlag: true }
+                : candidate,
+            ),
+          },
+        }
+      : {}),
   };
 }

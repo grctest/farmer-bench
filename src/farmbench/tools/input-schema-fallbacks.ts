@@ -265,6 +265,12 @@ const REPRODUCTION_HANDLER_ARG_KEYS: Readonly<
   transfer_embryo: REPRODUCTION_ID_ARG_KEYS,
 };
 
+const MARKETING_CONTRACT_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  sign_marketing_contract: ['signalRef'],
+};
+
 const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   Record<string, readonly string[]>
 >[] = [
@@ -273,6 +279,7 @@ const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   CROSS_CUTTING_HANDLER_ARG_KEYS,
   SPRAY_HANDLER_ARG_KEYS,
   REPRODUCTION_HANDLER_ARG_KEYS,
+  MARKETING_CONTRACT_HANDLER_ARG_KEYS,
   VALUE_ADDED_HANDLER_ARG_KEYS,
 ];
 

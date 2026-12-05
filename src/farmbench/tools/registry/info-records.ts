@@ -141,6 +141,7 @@ export function toMarketingPlanState(
 /** Maps a forecast submission to the bounded public forecast seam. */
 export function toForecastRecordState(
   submission: ForecastSubmission,
+  priceUnit = 'bu',
 ): ForecastRecordState {
   const horizonDays = Math.max(
     1,
@@ -162,7 +163,7 @@ export function toForecastRecordState(
     ...(submission.p10 === undefined ? {} : { p10: submission.p10 }),
     ...(submission.p90 === undefined ? {} : { p90: submission.p90 }),
     unit: isPrice
-      ? 'cents/bu'
+      ? `cents/${priceUnit}`
       : submission.variable === 'rainProbability'
         ? 'pct'
         : submission.variable === 'precipMm'

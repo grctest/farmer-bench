@@ -16,7 +16,7 @@ import { dayOrdinal } from '../../engine/machinery.ts';
 import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
 import { withAutoRecordedWorkOrders } from '../../engine/operations-log.ts';
 import { planOperation } from '../../engine/physics.ts';
-import { clearTransplantFieldMarkers } from '../../engine/transplants.ts';
+import { restoreTransplantBatchAfterAbandonedPlanting } from '../../engine/transplants.ts';
 import {
   CHORE_RESERVE_OPT_IN_KEY,
   capacityResourcesForState,
@@ -511,10 +511,10 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_WORK_ORDER', data: { id } };
         }
         const cancelled = cancelWorkOrder(order, reason);
-        const cleanedState =
-          order.effectData?.kind === 'plant_crop'
-            ? clearTransplantFieldMarkers(state, order.fieldId)
-            : state;
+        const cleanedState = restoreTransplantBatchAfterAbandonedPlanting(
+          state,
+          order,
+        );
         const workOrders = [...cleanedState.workOrders];
         workOrders[index] = cancelled;
         return {
@@ -898,6 +898,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           next = {
             ...next,
             labour: {
+              ...next.labour,
               workers: (next.labour?.workers ?? []).map((candidate) =>
                 candidate.id === worker.id
                   ? {

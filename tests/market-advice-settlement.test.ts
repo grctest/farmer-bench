@@ -241,6 +241,18 @@ describe('T01-03 weather signals and contract bridges', () => {
       expect(basisDecision.standingEffect).toBe('none');
       expect(basisDecision.capBps).toBe(ADVICE_SALE_PRICE_CAP_BPS);
     }
+    const { accuracy: legacyAccuracy, ...legacyBasis } = makeSignal(
+      'basis',
+      900,
+    );
+    expect(legacyAccuracy).toBe(0.6);
+    expect(
+      adviceBasisLockDecision(
+        withDelivered(base(), legacyBasis),
+        legacyBasis.signalRef,
+        current,
+      ),
+    ).toMatchObject({ ok: true, appliedValue: 30 });
     const htaDecision = adviceHtaDecision(state, hta.signalRef, current, 500);
     expect(htaDecision.ok).toBe(true);
     if (htaDecision.ok) expect(htaDecision.appliedValue).toBe(505);

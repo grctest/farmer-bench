@@ -22,6 +22,7 @@ import type {
   GrowthStageAtApplication,
   VerifyCheckKind,
 } from '../state/foundation-seams.ts';
+import type { TransplantBatchState } from '../transplants.ts';
 import type { ResumeConditions } from './carry-over.ts';
 
 // @lat: [[scheduler#Work scheduling#Work orders]]
@@ -145,6 +146,11 @@ export type WorkOrderEffectData =
       readonly trafficLaneId?: string;
       readonly seedQuality?: number;
       readonly trafficOverride?: boolean;
+      /** Original nursery batch retained for cancellation recovery. */
+      readonly transplantBatchSnapshot?: TransplantBatchState;
+      /** One-time nursery establishment effects for zone-scoped planting. */
+      readonly transplantHealthFactor?: number;
+      readonly transplantBonusPct?: number;
       /** Seeded frost-failure outcome resolved by the planting gate. */
       readonly frostStandFailed?: boolean;
       readonly failedStandRisk?: number;
@@ -181,7 +187,6 @@ export type WorkOrderEffectData =
       readonly groundSpeedKph?: number;
       readonly rotorSpeedRpm?: number;
       readonly sieveOpeningMm?: number;
-      readonly maturityAtCut?: number;
       /** Forage use flag: prices an early cut with the forage premium/haircut. */
       readonly use?: 'grain' | 'forage';
       /** Foundation seam (06): rock-trap engagement; damage stays in crop protection. */

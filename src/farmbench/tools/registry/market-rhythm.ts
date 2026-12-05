@@ -7,6 +7,15 @@ import {
   marketRhythmAlerts,
   weightClassAdvice,
 } from '../../engine/market-rhythm.ts';
+import {
+  bushelOnlyCropBlock,
+  bushelOnlyLotBlock,
+} from '../../engine/market-sale-paths.ts';
+import {
+  marketCrop,
+  marketPriceUnit,
+  spotQuoteForLot,
+} from '../../engine/markets.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -15,6 +24,23 @@ import {
   stringArgAny,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+
+function marketRhythmSpecies(
+  speciesId: string,
+): 'cattle' | 'hog' | undefined {
+  if (
+    speciesId === 'cattle' ||
+    speciesId === 'feedlot' ||
+    speciesId === 'beef_cow_calf' ||
+    speciesId === 'dairy_cow'
+  ) {
+    return 'cattle';
+  }
+  if (speciesId === 'hog' || speciesId === 'swine' || speciesId === 'pig') {
+    return 'hog';
+  }
+  return undefined;
+}
 
 /** Single entry point for scheduled market information. */
 export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
@@ -26,7 +52,7 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_markets',
       phase: 'M/A/E',
       description:
-        'Market rhythm: opt into scheduled report days, read the report calendar, read a noisy daily cash bid, or assess a live animal against target-weight marketing classes.',
+        'Market rhythm: opt into scheduled report days, read the report calendar, read a noisy daily cash bid (optionally for a specific sale lot), or assess a live animal by species or persisted herd weight.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -53,26 +79,139 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           case 'bid': {
-            const crop = stringArgAny(input, 'crop', 'cropId', 'crop_id');
+            const requestedCrop = stringArgAny(
+              input,
+              'crop',
+              'cropId',
+              'crop_id',
+            );
+            const lotId = stringArgAny(input, 'lotId', 'lot_id');
+            if (lotId.length === 0) {
+              if (requestedCrop.length === 0) {
+                return {
+                  state,
+                  code: 'VALIDATION_ERROR',
+                  data: { field: 'crop' },
+                };
+              }
+              const crop = marketCrop(requestedCrop);
+              const cropBlock = bushelOnlyCropBlock(requestedCrop);
+              if (cropBlock !== null) {
+                return { state, code: cropBlock.code, data: { ...cropBlock } };
+              }
+              if (state.market?.pricesCents[crop] === undefined) {
+                return {
+                  state,
+                  code: 'UNKNOWN_CROP',
+                  data: {
+                    crop: requestedCrop,
+                    available: Object.keys(state.market?.pricesCents ?? {}),
+                  },
+                };
+              }
+              return {
+                state,
+                code: 'OK' as const,
+                data: {
+                  crop: requestedCrop,
+                  bidCents: cashBidCents(state, crop, seed),
+                  unit: marketPriceUnit(
+                    crop,
+                    state.market?.priceProfiles,
+                  ),
+                  bidBasis: 'market-close',
+                },
+              };
+            }
+            const lot = state.inventory.find(
+              (candidate) =>
+                candidate.id === lotId && candidate.quantity > 0,
+            );
+            if (lot === undefined) {
+              return {
+                state,
+                code: 'UNKNOWN_LOT',
+                data: { lotId },
+              };
+            }
+            const lotBlock = bushelOnlyLotBlock(lot);
+            if (lotBlock !== null) {
+              return { state, code: lotBlock.code, data: { ...lotBlock } };
+            }
+            const crop = marketCrop(lot.productId);
+            if (
+              requestedCrop.length > 0 &&
+              marketCrop(requestedCrop) !== crop
+            ) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  crop: requestedCrop,
+                  lotCrop: crop,
+                  lotId,
+                  reason: 'crop must match the selected inventory lot',
+                },
+              };
+            }
+            const quote = spotQuoteForLot(state, lot.id);
+            const bidCents = cashBidCents(
+              state,
+              crop,
+              seed,
+              quote.priceCentsPerUnit,
+            );
             return {
               state,
               code: 'OK' as const,
-              data: { crop, bidCents: cashBidCents(state, crop, seed) },
+              data: {
+                ...quote,
+                unit: lot.unit,
+                bidCents,
+                spotQuoteCentsPerUnit: quote.priceCentsPerUnit,
+                spreadCentsPerUnit:
+                  bidCents === null
+                    ? null
+                    : bidCents - quote.priceCentsPerUnit,
+                bidBasis: 'lot-quote',
+                enablingTool: 'sell_spot',
+              },
             };
           }
           case 'weight': {
             const speciesArg = stringArgAny(input, 'species');
-            const species =
-              speciesArg === 'cattle' ||
-              speciesArg === 'feedlot' ||
-              speciesArg === 'beef_cow_calf' ||
-              speciesArg === 'dairy_cow'
-                ? ('cattle' as const)
-                : speciesArg === 'hog' ||
-                    speciesArg === 'swine' ||
-                    speciesArg === 'pig'
-                  ? ('hog' as const)
-                  : undefined;
+            const speciesArgClass = marketRhythmSpecies(speciesArg);
+            const herdId = stringArgAny(input, 'herdId', 'herd_id');
+            const herd =
+              herdId.length === 0
+                ? undefined
+                : state.livestock.find((candidate) => candidate.id === herdId);
+            if (herdId.length > 0 && herd === undefined) {
+              return { state, code: 'UNKNOWN_ID', data: { herdId } };
+            }
+            if (speciesArg.length > 0 && speciesArgClass === undefined) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: { species: speciesArg },
+              };
+            }
+            const herdSpecies =
+              herd === undefined
+                ? undefined
+                : marketRhythmSpecies(herd.speciesId);
+            if (herd !== undefined && herdSpecies === undefined) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  herdId,
+                  speciesId: herd.speciesId,
+                  reason: 'weight advice supports cattle and hog herds only',
+                },
+              };
+            }
+            const species = herdSpecies ?? speciesArgClass;
             if (species === undefined) {
               return {
                 state,
@@ -80,17 +219,58 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
                 data: { species: speciesArg },
               };
             }
-            const weightKg = numberArg(input, 'weightKg', 0);
+            if (
+              herd !== undefined &&
+              speciesArgClass !== undefined &&
+              speciesArgClass !== herdSpecies
+            ) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  herdId,
+                  species: speciesArg,
+                  herdSpecies: herdSpecies,
+                  reason: 'species must match the selected herd',
+                },
+              };
+            }
+            const weightKg =
+              herd === undefined
+                ? numberArg(input, 'weightKg', 0)
+                : herd.avgWeightKg;
+            if (
+              herd !== undefined &&
+              (weightKg === undefined ||
+                !Number.isFinite(weightKg) ||
+                weightKg <= 0)
+            ) {
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  herdId,
+                  reason: 'persisted average live weight is unavailable',
+                },
+              };
+            }
+            const assessment = weightClassAdvice(weightKg ?? 0, species);
             return {
               state,
               code: 'OK' as const,
               data: {
                 species,
-                ...(speciesArg === species
-                  ? {}
-                  : { requestedSpecies: speciesArg }),
+                ...(speciesArg.length > 0 && speciesArg !== species
+                  ? { requestedSpecies: speciesArg }
+                  : {}),
                 weightKg,
-                ...weightClassAdvice(weightKg, species),
+                ...(herd === undefined
+                  ? {}
+                  : { herdId, weightSource: 'herd-state' }),
+                ...assessment,
+                ...(assessment.advice === 'sell'
+                  ? { enablingTool: 'send_to_processing' }
+                  : {}),
               },
             };
           }

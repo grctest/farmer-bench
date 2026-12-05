@@ -5,8 +5,8 @@ import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
 import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
-  DIESEL_PRICE_CENTS_PER_L,
-  FUEL_DELIVERY_FEE_CENTS_PER_L,
+  deliveredFuelPriceCentsPerL,
+  dieselQuoteCentsPerL,
 } from '../../../src/farmbench/engine/machinery.ts';
 import { workOrderFuelBurnL } from '../../../src/farmbench/engine/machinery-system.ts';
 import { sellSpotLot } from '../../../src/farmbench/engine/markets.ts';
@@ -59,18 +59,41 @@ describe('fuel integration', () => {
     ).toBeGreaterThan(1);
   });
 
-  test('a work order posts burn litres at the delivered price, not 100c/L', () => {
+  test('work-order fuel costs use the catalog diesel quote and delivered tier', () => {
     const state = buildStartingState(catalog);
     const order = { id: 'WO-FUEL-PRICE' } as never;
-    const posted = postWorkOrderCosts(state, order, 10, 0);
-    expect(accountBalanceCents(posted.ledger, 'fuel')).toBe(
-      Math.round(
-        10 * (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L),
-      ),
+    const dieselProduct = {
+      base_price: { amount_cents: 240 },
+      price_index: 'diesel',
+    } as const;
+    const dieselCentsPerL = dieselQuoteCentsPerL({
+      catalogProduct: dieselProduct,
+      supplyShocks: state.supplyShocks,
+      market: state.market,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    });
+    const posted = postWorkOrderCosts(
+      state,
+      order,
+      10,
+      0,
+      state.clock,
+      dieselProduct,
     );
-    const bulk = postWorkOrderCosts(state, order, 1000, 0);
-    expect(accountBalanceCents(bulk.ledger, 'fuel')).toBeLessThan(
-      1000 * (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L),
+    expect(accountBalanceCents(posted.ledger, 'fuel')).toBe(
+      Math.round(10 * deliveredFuelPriceCentsPerL(10, dieselCentsPerL)),
+    );
+    const bulk = postWorkOrderCosts(
+      state,
+      order,
+      1000,
+      0,
+      state.clock,
+      dieselProduct,
+    );
+    expect(accountBalanceCents(bulk.ledger, 'fuel')).toBe(
+      Math.round(1000 * deliveredFuelPriceCentsPerL(1000, dieselCentsPerL)),
     );
   });
 

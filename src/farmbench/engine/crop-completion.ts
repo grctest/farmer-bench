@@ -846,7 +846,13 @@ function applyPlantCompletion(
   ).seedQuality;
   const baseSeedQuality =
     orderSeedQuality !== undefined && Number.isFinite(orderSeedQuality)
-      ? Math.max(0, Math.min(1, orderSeedQuality))
+      ? Math.max(
+          0,
+          Math.min(
+            1,
+            Math.round(orderSeedQuality * seedLotFactor * 10_000) / 10_000,
+          ),
+        )
       : Math.max(
           0,
           Math.min(

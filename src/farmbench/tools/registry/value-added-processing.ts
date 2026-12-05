@@ -8,11 +8,13 @@ import {
   FRUIT_REFUSED_GRADES,
   isPerennialCropId,
 } from '../../engine/perennial-blocks.ts';
+import { disposeExpiredGradedLot } from '../../engine/postharvest.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   buildProcessingLine,
   disposeExpiredFinishedGood,
   finishedGoodPriceCentsPerKg,
+  isGradedLotId,
   isProcessingLineId,
   PROCESSING_LINES,
   processValueAddedBatch,
@@ -212,14 +214,12 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
       action: 'dispose_expired_finished_good',
       phase: 'M/A/E',
       description:
-        'Dispose of one expired processed lot. Writes off its remaining book value, posts the standard disposal charge and frees its finished-batch record.',
+        'Dispose of one expired processed or post-harvest graded lot. Writes off its remaining book value and posts the standard disposal charge; processed-lot disposal also frees its finished-batch record.',
       invoke: (state, args) => {
         const lotId = stringArgAny(asRecord(args), 'lotId', 'lot_id');
-        const result = disposeExpiredFinishedGood(
-          state,
-          lotId,
-          state.clock,
-        );
+        const result = isGradedLotId(lotId)
+          ? disposeExpiredGradedLot(state, lotId, state.clock)
+          : disposeExpiredFinishedGood(state, lotId, state.clock);
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
           : { state, code: result.code, data: { lotId } };

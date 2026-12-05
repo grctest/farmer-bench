@@ -628,6 +628,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'DUPLICATE_WORKER', data: { id: worker.id } };
         }
         const labour = {
+          ...state.labour,
           workers: hireWorker(existing, worker),
           wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
         };
@@ -772,6 +773,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           state: {
             ...state,
             labour: {
+              ...state.labour,
               workers,
               wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
             },
@@ -1041,23 +1043,16 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               }
             : worker,
         );
+        const labour = {
+          ...state.labour,
+          workers,
+          wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
+        };
         const withContact =
           escalationContact.length === 0
-            ? {
-                ...state,
-                labour: {
-                  workers,
-                  wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
-                },
-              }
+            ? { ...state, labour }
             : upsertWorkerSeam(
-                {
-                  ...state,
-                  labour: {
-                    workers,
-                    wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
-                  },
-                },
+                { ...state, labour },
                 { workerId, escalationContact },
               );
         return {
@@ -1105,6 +1100,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           state: {
             ...state,
             labour: {
+              ...state.labour,
               workers,
               wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
             },
@@ -1424,6 +1420,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         next = {
           ...next,
           labour: {
+            ...next.labour,
             workers: (next.labour?.workers ?? []).map((candidate) =>
               candidate.id === worker.id ? updatedWorker : candidate,
             ),
@@ -2039,6 +2036,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         let next: typeof state = {
           ...state,
           labour: {
+            ...state.labour,
             workers: (state.labour?.workers ?? []).map((candidate) =>
               candidate.id === workerId ? updatedWorker : candidate,
             ),

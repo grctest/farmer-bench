@@ -65,6 +65,10 @@ describe('harvest context and combine settings schema', () => {
       'rotorSpeedRpm',
       'sieveOpeningMm',
       'fan_rpm',
+      'headerId',
+      'mismatchOverride',
+      'frostOverride',
+      'forecastMinC',
     ]) {
       expect(Object.keys(properties), key).toContain(key);
     }
@@ -85,6 +89,7 @@ describe('harvest context and combine settings schema', () => {
     ).toBe(true);
     expect(validateToolArgs(tool, { fanRpm: 50 }).ok).toBe(false);
     expect(validateToolArgs(tool, { mysteryArg: 1 }).ok).toBe(false);
+    expect(validateToolArgs(tool, { maturityAtCut: 0.8 }).ok).toBe(false);
   });
 
   test('settlement yield consumes the full field-history and crop context', () => {

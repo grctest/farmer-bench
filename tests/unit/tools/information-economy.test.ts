@@ -358,6 +358,22 @@ describe('information economy', () => {
     expect(scoredData.meanAbsoluteError).not.toBeNull();
   });
 
+  test('price forecasts wait for a recorded close before verification', async () => {
+    const session = await sessionFor('stream-b-price-close');
+    const submitted = await invokeTool(session, 'submit_forecast', {
+      variable: 'price',
+      subjectId: 'corn',
+      targetDay: session.run.state.clock.day,
+      value: 500,
+    });
+    expect(submitted.code).toBe('OK');
+
+    const calibration = await invokeTool(session, 'get_forecast_calibration', {});
+    const data = calibration.data as { verified: number; pending: number };
+    expect(data.verified).toBe(0);
+    expect(data.pending).toBe(1);
+  });
+
   test('free advice is derived from the settled position and carries a dated expiry', async () => {
     const session = await sessionFor('stream-b-free-advice');
     const result = await invokeTool(session, 'get_advice', {});

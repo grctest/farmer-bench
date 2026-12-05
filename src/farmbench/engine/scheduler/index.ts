@@ -29,10 +29,10 @@ import { accountBalanceCents, postLedgerEntry } from '../ledger.ts';
 import {
   axleLimitLb,
   CALIBRATED_MACHINERY,
-  DIESEL_PRICE_CENTS_PER_L,
-  FUEL_DELIVERY_FEE_CENTS_PER_L,
-  fuelBulkDiscountRate,
+  deliveredFuelPriceCentsPerL,
+  dieselQuoteCentsPerL,
   fuelConsumptionPosting,
+  type DieselCatalogQuote,
   type MachineWeatherContext,
   machineGrounded,
   machineWorkRateFactor,
@@ -67,9 +67,8 @@ import { sprayStopBreach, weatherForSprayStop } from '../spray-ticket-terms.ts';
 import { assertStateInvariants } from '../state/invariants.ts';
 import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
-import { supplyShockPriceMultiplier } from '../supply-shocks.ts';
 import { systemSeed } from '../system-seed.ts';
-import { clearTransplantFieldMarkers } from '../transplants.ts';
+import { restoreTransplantBatchAfterAbandonedPlanting } from '../transplants.ts';
 import {
   cdlGateForHaul,
   FARM_CDL_EXEMPT_MILES,
@@ -146,10 +145,10 @@ function failCropSettlement(
   clock: SimClock,
   reason: string,
 ): FarmState {
-  const cleanedState =
-    order.effectData?.kind === 'plant_crop'
-      ? clearTransplantFieldMarkers(state, order.fieldId)
-      : state;
+  const cleanedState = restoreTransplantBatchAfterAbandonedPlanting(
+    state,
+    order,
+  );
   const noticeId = `NOTICE-CROP-SETTLEMENT-${order.id}`;
   const workOrders = cleanedState.workOrders.map((candidate) => {
     if (candidate.id !== order.id) return candidate;
@@ -1849,14 +1848,6 @@ function forcedWorkWeatherContext(
   };
 }
 
-/** Delivered-diesel price per litre, including the delivery fee and bulk tier. */
-function deliveredFuelPriceCentsPerL(litres: number): number {
-  const discount = fuelBulkDiscountRate(Math.max(0, litres));
-  return (
-    (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L) * (1 - discount)
-  );
-}
-
 /**
  * Reverses the fuel/wear posting for one order exactly once.
  * Purpose: a completion that cannot settle must not leave the tick's cost on
@@ -1948,7 +1939,9 @@ export function requeueBlockedWorkOrder(
  * Purpose: a machine in the on-board fuel regime already paid cash at the pump
  * or on delivery, so its burn credits the diesel inventory instead of cash. A
  * zero-litre pass (an implement with no tank of its own) posts no fuel money at
- * all rather than a one-cent phantom charge. Owner: scheduler cost posting.
+ * all rather than a one-cent phantom charge. Fuel is valued from the shared
+ * catalog, active-shock, and macro quote before the delivery and bulk tiers.
+ * Owner: scheduler cost posting.
  * Sync: the regime flag is `fuelTankL` on the machine; non-regime machines keep
  * the single cash credit, and wear survives a skipped fuel leg.
  */
@@ -1958,29 +1951,30 @@ export function postWorkOrderCosts(
   burnLitres: number,
   wearHoursValue: number,
   postingClock: SimClock = state.clock,
+  dieselProduct?: DieselCatalogQuote,
 ): FarmState {
-  const fuelMultiplier = supplyShockPriceMultiplier(
-    state.supplyShocks?.records,
-    'fuel',
-    'diesel',
-  );
+  const dieselCentsPerL = dieselQuoteCentsPerL({
+    catalogProduct: dieselProduct,
+    supplyShocks: state.supplyShocks,
+    market: state.market,
+    yearIndex: postingClock.yearIndex,
+    day: postingClock.day,
+  });
   const machine = state.machinery.machines.find(
     (candidate) => candidate.machineId === order.machineId,
   );
   const burnsFuel = Number.isFinite(burnLitres) && burnLitres > 0;
   const regimePosting =
     burnsFuel && machine !== undefined && machine.fuelTankL !== undefined
-      ? fuelConsumptionPosting(
-          burnLitres,
-          DIESEL_PRICE_CENTS_PER_L * fuelMultiplier,
-        )
+      ? fuelConsumptionPosting(burnLitres, dieselCentsPerL)
       : undefined;
   const fuelCents = burnsFuel
     ? (regimePosting?.fuelCents ??
       Math.max(
         1,
         Math.round(
-          burnLitres * deliveredFuelPriceCentsPerL(burnLitres) * fuelMultiplier,
+          burnLitres *
+            deliveredFuelPriceCentsPerL(burnLitres, dieselCentsPerL),
         ),
       ))
     : 0;
@@ -2102,6 +2096,7 @@ export interface SchedulerSystemOptions {
   readonly crops?: CropCatalog;
   readonly grainHandling?: GrainHandlingCatalog;
   readonly equipment?: EquipmentCatalog;
+  readonly dieselProduct?: DieselCatalogQuote;
 }
 
 /** Builds a tick system that advances work orders and posts completion fuel costs. */
@@ -2170,7 +2165,8 @@ export function createSchedulerSystem(
           state.extendedSystems?.ownerInjury,
           state.extendedSystems?.ownerLifecycle,
         );
-        const workOrders = working.workOrders.map((order) => {
+        const previousWorkOrders = working.workOrders;
+        const workOrders = previousWorkOrders.map((order) => {
           let carried = order;
           const ownerPaused =
             carried.status === 'paused_operator' &&
@@ -2274,7 +2270,23 @@ export function createSchedulerSystem(
           }
           return carried;
         });
-        working = { ...working, workOrders, notices };
+        let carriedState = working;
+        for (let index = 0; index < previousWorkOrders.length; index += 1) {
+          const previous = previousWorkOrders[index];
+          const carried = workOrders[index];
+          if (
+            previous !== undefined &&
+            carried?.status === 'cancelled' &&
+            previous.status !== 'cancelled'
+          ) {
+            carriedState =
+              restoreTransplantBatchAfterAbandonedPlanting(
+                carriedState,
+                previous,
+              );
+          }
+        }
+        working = { ...carriedState, workOrders, notices };
         const resumableOperators = availableOperatorIds(
           working,
           capacity.windowHours,
@@ -2392,6 +2404,7 @@ export function createSchedulerSystem(
           burnLitres,
           wear,
           completedClock,
+          options.dieselProduct,
         );
       }
       // Completion wear/fuel/breakdown/calibration are deferred to the

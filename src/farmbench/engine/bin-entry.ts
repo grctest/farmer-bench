@@ -84,13 +84,18 @@ export function resolveBinEntrySafety(
   const harnessUsed = harnessLot !== undefined || harnessStocked;
   const observerId = persisted?.standbyObserverId;
   const standbyObserver =
-    state.labour?.workers.some(
+    observerId !== undefined &&
+    observerId !== ORG_OWNER_ID &&
+    (state.labour?.workers.some(
       (worker) =>
+        worker.id === observerId &&
         worker.employed &&
         worker.injury === undefined &&
         worker.resignedDay === undefined &&
-        (observerId === undefined || worker.id === observerId),
-    ) ?? false;
+        (worker.timeOffDays ?? 0) <= 0 &&
+        worker.fatigue < 90,
+    ) ??
+      false);
   return {
     oxygenPct,
     crustedGrain: false,

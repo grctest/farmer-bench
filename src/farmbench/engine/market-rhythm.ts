@@ -137,19 +137,27 @@ export function advanceMarketRhythmNight(
   };
 }
 
-/** A noisy daily cash bid for one crop (read-only, observability-respecting). */
+/** Read-only noisy daily bid around the market close or an authoritative lot quote. */
 export function cashBidCents(
   state: FarmState,
   crop: string,
   seed: string,
+  basePriceCentsPerUnit?: number,
 ): number | null {
-  const current = state.market?.pricesCents[marketCrop(crop)];
-  if (current === undefined) return null;
+  const marketCropId = marketCrop(crop);
+  const current =
+    basePriceCentsPerUnit ?? state.market?.pricesCents[marketCropId];
+  if (
+    current === undefined ||
+    (basePriceCentsPerUnit !== undefined && current <= 0)
+  ) {
+    return null;
+  }
   const cadence = uniform(
     seed,
     'markets.report',
     state.clock.day,
-    `bid:${crop}`,
+    `bid:${marketCropId}`,
     0,
   );
   return Math.max(1, Math.round(current * (0.98 + cadence * 0.04)));

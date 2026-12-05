@@ -19,6 +19,7 @@ import { createFinanceSystem } from './finance-system.ts';
 import { createLaborSystem } from './labor-system.ts';
 import { createLivestockSystem } from './livestock.ts';
 import { createMachinerySystem } from './machinery-system.ts';
+import type { DieselCatalogQuote } from './machinery.ts';
 import { createMarketSystem } from './market-system.ts';
 import { DEFAULT_CAPACITY_RESOURCES } from './scheduler/capacity.ts';
 import { createSchedulerSystem } from './scheduler/index.ts';
@@ -46,6 +47,8 @@ export interface StandardSystemOptions {
   readonly events?: EventsCatalog;
   /** Equipment catalog view for machinery fuel rates and tank sizes. */
   readonly equipment?: EquipmentCatalog;
+  /** Published diesel product used by scheduler fuel-cost quotes. */
+  readonly dieselProduct?: DieselCatalogQuote;
   /** Experiment knob threaded to the Night inspection lottery; not farm state. */
   readonly inspectionProbability?: number;
   /** Optional climate-regime tick hook override; defaults to the standard rollover. */
@@ -67,7 +70,7 @@ export interface StandardSystemOptions {
 /** Catalog-driven options that every standard run must pass through.
  *
  * Centralizing this prevents the facade and dispatcher from silently omitting
- * equipment, supply shocks, or ecosystem programmes.
+ * equipment and diesel quote inputs, supply shocks, or ecosystem programmes.
  */
 export function catalogSystemOptions(
   catalog: LoadedCatalogBundle,
@@ -76,6 +79,7 @@ export function catalogSystemOptions(
 ): Pick<
   StandardSystemOptions,
   | 'equipment'
+  | 'dieselProduct'
   | 'supplyShocks'
   | 'ecosystemPrograms'
   | 'certificationDefinitions'
@@ -89,8 +93,12 @@ export function catalogSystemOptions(
   // Supply shocks are a scored system for every run; the frequency multiplier
   // stays a roll input inside the supply-shock system, not an enablement gate.
   const shocksEnabled = true;
+  const dieselProduct = catalog.products.products.find(
+    (product) => product.id === 'diesel',
+  );
   return {
     equipment: catalog.equipment,
+    ...(dieselProduct === undefined ? {} : { dieselProduct }),
     ...(catalog.climate === undefined
       ? {}
       : { climateCatalog: catalog.climate }),
@@ -170,6 +178,9 @@ export function createStandardSystems(
       ...(options.equipment === undefined
         ? {}
         : { equipment: options.equipment }),
+      ...(options.dieselProduct === undefined
+        ? {}
+        : { dieselProduct: options.dieselProduct }),
     }),
   );
   systems.push(

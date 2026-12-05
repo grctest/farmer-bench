@@ -1458,11 +1458,20 @@ export function buildSalesObservationSlices(
     .slice()
     .sort((left, right) => compareCodeUnits(left.id, right.id))
     .slice(0, SALES_SLICE_LIMIT);
-  if (plan !== undefined || forecasts.length > 0) {
+  const adviceSignal = adviceSignalView(state);
+  if (plan !== undefined || forecasts.length > 0 || adviceSignal !== null) {
+    const enablingTool =
+      adviceSignal?.topic === 'basis'
+        ? 'sign_marketing_contract'
+        : adviceSignal?.topic === 'hta'
+          ? 'price_hta'
+          : adviceSignal?.topic === 'price'
+            ? 'sell_spot'
+            : 'get_advice';
     slices.marketing = {
       planStatus: plan?.status ?? null,
       targets: plan?.targets.length ?? 0,
-      adviceSignal: adviceSignalView(state),
+      adviceSignal,
       forecasts: forecasts.map((record) => ({
         id: record.id,
         topic: record.topic,
@@ -1476,7 +1485,7 @@ export function buildSalesObservationSlices(
           record.resolvedDay !== undefined,
         error: record.error ?? null,
       })),
-      enablingTool: 'sell_spot',
+      enablingTool,
     };
   }
 
@@ -3211,7 +3220,7 @@ export function buildObservationContext(
     .sort(byId);
   const activeEvents = state.events.filter(
     (event) =>
-      event.startTick <= clock.ticks && event.expiresAtTick >= clock.ticks,
+      event.startTick <= clock.ticks && event.expiresAtTick > clock.ticks,
   );
   return {
     externalities,
@@ -4041,7 +4050,10 @@ export function buildObservationTail(
                   graded.gradedShelfLifeDays ??
                   POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
                 spoiled: graded.gradedSpoiled === true,
-                enablingTool: 'sell_direct',
+                enablingTool:
+                  graded.gradedSpoiled === true
+                    ? 'dispose_expired_finished_good'
+                    : 'sell_direct',
               };
             }),
         };

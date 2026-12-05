@@ -198,6 +198,49 @@ describe('sales observation completeness', () => {
     ).toBe(true);
   });
 
+  test('a lone basis signal is visible with its contract action', () => {
+    const observation = buildObservation(
+      isolated({
+        marketingPlan: undefined,
+        forecasts: [],
+        extendedSystems: {
+          infoNetwork: {
+            lastPriceSignal: {
+              id: 'SIG-BASIS',
+              sourceId: 'analyst-1',
+              topic: 'basis',
+              signalRef: 'signal-ref-basis',
+              observation: {
+                sourceId: 'analyst-1',
+                kind: 'analyst',
+                value: 10,
+                errorBand: 2,
+                accuracy: 0.8,
+                bias: 0,
+                conflictOfInterest: false,
+              },
+              observedAt: { yearIndex: 0, day: 1 },
+              dueAt: { yearIndex: 0, day: 1 },
+              expiresYearIndex: 0,
+              expiresDay: 30,
+              costCents: 100,
+              ownerHours: 1,
+            },
+          },
+        },
+      }),
+      { navCents: 0 },
+    );
+
+    expect(observation.sales?.marketing?.adviceSignal?.signalRef).toBe(
+      'signal-ref-basis',
+    );
+    expect(observation.sales?.marketing?.enablingTool).toBe(
+      'sign_marketing_contract',
+    );
+    expect(observation.sales?.marketing?.forecasts).toEqual([]);
+  });
+
   test('blacklist alerts are proactive and carry an enabling tool', () => {
     const state = isolated({
       extendedSystems: {

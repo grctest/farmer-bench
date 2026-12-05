@@ -147,7 +147,7 @@ import {
   finalPlantingDayForCrop,
   PLANTING_SLOPES,
   REPLANT_TRIGGERS,
-  replantFeasible,
+  replantFeasibleForDay,
   replantTriggered,
 } from '../../engine/timing-curves.ts';
 import { varietiesForCrop } from '../../engine/varieties.ts';
@@ -674,6 +674,15 @@ const getFieldStatus: OrderedToolDefinition = {
           frostDamagePct: field.cropStand?.frostDamagePct ?? null,
           floweringHotDays: field.cropStand?.floweringHotDays ?? null,
           predictedFloweringDay: field.cropStand?.predictedFloweringDay ?? null,
+          floweringProjection:
+            field.cropStand?.predictedFloweringDay === undefined
+              ? null
+              : {
+                  day: field.cropStand.predictedFloweringDay,
+                  assumedGddPerDay: CALIBRATED_DAILY_GDD,
+                  basis: 'fixed mean GDD/day from planting',
+                  advisory: true,
+                },
           ...(field.cropStand?.flowerCutting === undefined
             ? {}
             : {
@@ -2670,7 +2679,7 @@ const getReplantAdvice: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Return crusting emergence loss, population versus replant trigger and season feasibility for a stand. Accepts fieldId/field_id, crop and plantingDay.',
+      'Return crusting emergence loss, population versus replant trigger and season feasibility for a stand. Accepts fieldId/field_id and optional crop; planting day and recent rain come from persisted stand data.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -2710,10 +2719,7 @@ const getReplantAdvice: OrderedToolDefinition = {
       const feasible =
         stand === undefined
           ? false
-          : replantFeasible({
-              remainingSeasonGdd: Math.max(0, 365 - state.clock.day) * 12,
-              cropGddToMaturity: stand.gddTarget,
-            });
+          : replantFeasibleForDay(state.clock.day, stand.gddTarget);
       return {
         state,
         code: 'OK',
@@ -2734,7 +2740,7 @@ const getReplantAdvice: OrderedToolDefinition = {
           ...(ignoredCallerFields.length === 0
             ? {}
             : { ignoredArgs: ignoredCallerFields }),
-          enablingTool: 'plant',
+          enablingTool: 'plant_field',
         },
       };
     },

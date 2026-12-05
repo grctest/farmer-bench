@@ -26,11 +26,19 @@ import {
   isFlowerCropId,
   isFlowerLot,
 } from './flower-contract.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { LOT_DISPOSAL_COST_CENTS } from './food-safety.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from './ledger.ts';
 import { cropShareReservedQuantity } from './market-sale-paths.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
-import { SHELF_LIFE_SPOILAGE_SHARE } from './value-added-processing.ts';
+import {
+  isGradedLotId,
+  SHELF_LIFE_SPOILAGE_SHARE,
+} from './value-added-processing.ts';
 
 /** Published post-harvest line profiles (provisional bands). */
 // @lat: [[crop-operations#Crop operations#Hauling and storage]]
@@ -713,5 +721,81 @@ export function advancePostharvestNight(
           }
         : lot,
     ),
+  };
+}
+
+/** Removes one spoiled post-harvest graded lot at a posted disposal cost. */
+export function disposeExpiredGradedLot(
+  state: FarmState,
+  lotId: string,
+  clock: SimClock,
+):
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly lotId: string;
+        readonly productId: string;
+        readonly writtenOffCents: number;
+        readonly disposalCostCents: number;
+      };
+    }
+  | { readonly ok: false; readonly code: 'UNKNOWN_ID' | 'PRECONDITION_FAILED' } {
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (
+    !isGradedLotId(lot.id) ||
+    (lot as GradedLotState).gradedSpoiled !== true
+  ) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+
+  const writtenOffCents = Math.max(0, Math.round(lot.valueCents));
+  const posted = postOnceKeyedLedgerEntry(
+    state.ledger,
+    clock,
+    `Expired post-harvest lot disposal: ${lotId}`,
+    [
+      {
+        accountId: 'losses',
+        direction: 'debit' as const,
+        amountCents: writtenOffCents + LOT_DISPOSAL_COST_CENTS,
+      },
+      ...(writtenOffCents > 0
+        ? [
+            {
+              accountId: 'inventory',
+              direction: 'credit' as const,
+              amountCents: writtenOffCents,
+            },
+          ]
+        : []),
+      {
+        accountId: 'cash',
+        direction: 'credit' as const,
+        amountCents: LOT_DISPOSAL_COST_CENTS,
+      },
+    ],
+    `postharvest-expired-disposal:${lotId}`,
+  );
+  if (!posted.posted) return { ok: false, code: 'PRECONDITION_FAILED' };
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      ledger: posted.ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(posted.ledger, 'cash'),
+      },
+      inventory: state.inventory.filter((candidate) => candidate.id !== lotId),
+    },
+    data: {
+      lotId,
+      productId: lot.productId,
+      writtenOffCents,
+      disposalCostCents: LOT_DISPOSAL_COST_CENTS,
+    },
   };
 }

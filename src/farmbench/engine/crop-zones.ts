@@ -271,6 +271,7 @@ export interface ZonePlantInput {
   readonly fieldId: string;
   readonly zoneId: string;
   readonly cropId: string;
+  readonly varietyId?: string;
   readonly day: number;
   readonly yearIndex: number;
   readonly zoneAcres: number;
@@ -279,6 +280,7 @@ export interface ZonePlantInput {
   readonly yieldUnit?: string;
   readonly referencePriceCentsPerUnit?: number;
   readonly seedQuality?: number;
+  readonly varietyYieldFactor?: number;
   readonly populationFactor?: number;
   readonly targetPopulationPerAcre?: number;
   readonly planterDepthIn?: number;
@@ -376,6 +378,17 @@ export function validateZonePlant(
       };
     }
   }
+  if (
+    input.varietyYieldFactor !== undefined &&
+    (!Number.isFinite(input.varietyYieldFactor) ||
+      input.varietyYieldFactor <= 0 ||
+      input.varietyYieldFactor > 2)
+  ) {
+    return {
+      error: 'VALIDATION_ERROR',
+      detail: 'varietyYieldFactor must be within (0, 2]',
+    };
+  }
   if (input.populationFactor !== undefined) {
     if (
       !Number.isFinite(input.populationFactor) ||
@@ -466,6 +479,7 @@ export function plantZone(
       ? 1
       : plantingDateYieldFactor(slope.crop, janDayOfYearFromRunDay(input.day));
   const seedQuality = input.seedQuality ?? 1;
+  const varietyYieldFactor = input.varietyYieldFactor ?? 1;
   const populationFactor = input.populationFactor ?? 1;
   const zoneFactor =
     (input.yieldPotentialPct ?? validated.zone.yieldPotentialPct ?? 100) / 100;
@@ -486,6 +500,7 @@ export function plantZone(
       seedQuality,
       populationFactor: populationFactor * populationResponse,
     }) * Math.max(0, Math.min(2, zoneFactor));
+  const varietyAdjustedPotential = potential * varietyYieldFactor;
   const gddTarget = input.gddTarget ?? ZONE_GDD_TARGETS[input.cropId] ?? 1200;
   const baseTempC = input.baseTempC ?? ZONE_GDD_BASE_C[input.cropId] ?? 10;
   // Purpose: a repeat-cut flower zone carries the same catalog cutting plan and
@@ -505,6 +520,7 @@ export function plantZone(
   const cutsPerYear = flowerCutting?.expectedCutsPerYear ?? 1;
   const stand = createCropStand({
     cropId: input.cropId,
+    ...(input.varietyId === undefined ? {} : { varietyId: input.varietyId }),
     baseTempC,
     gddTarget,
     plantingDay: input.day,
@@ -523,7 +539,8 @@ export function plantZone(
     seedQuality,
     soilClassMultiplier: 1,
     plantingFitness,
-    yieldPotentialPerAcre: Math.round((potential / cutsPerYear) * 1000) / 1000,
+    yieldPotentialPerAcre:
+      Math.round((varietyAdjustedPotential / cutsPerYear) * 1000) / 1000,
     yieldUnit: input.yieldUnit ?? 'bu',
     ...(flowerCutting === undefined ? {} : { flowerCutting }),
     valuation: zoneValuationFor(input, cutsPerYear),

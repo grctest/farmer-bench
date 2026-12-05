@@ -28,7 +28,10 @@ import type {
   NeighbourState,
 } from './state/types.ts';
 import { FOOD_BANK_DAILY_INTAKE_CAP_UNITS } from './state/types.ts';
-import { finishedGoodSaleGate } from './value-added-processing.ts';
+import {
+  finishedGoodSaleGate,
+  gradedLotSaleGate,
+} from './value-added-processing.ts';
 import { wildlifeCropDamageComplaint } from './wildlife.ts';
 
 /** Upper bound on auto-filed wildlife crop-damage complaints per night. */
@@ -409,7 +412,8 @@ export function neighbourSaleBlock(
   }
   // Finished dairy/livestock goods use the same authoritative withdrawal and
   // traceability gate as every other finished-good outlet. Raw animal products
-  // stay sellable and are priced by the seeded residue test instead.
+  // stay sellable and are priced by the seeded residue test instead. Graded
+  // post-harvest lots also retain their dated shelf-life and withdrawal gate.
   // Every resolved lot first reads the shared lot-level gates with neighbour
   // parity (no bushel enforcement: gifts are not bushel-denominated), so a
   // finished-good lot faces the same hold, residue, grade and traceability
@@ -428,6 +432,17 @@ export function neighbourSaleBlock(
       const disposal = refusedLotDisposal(outletBlock);
       return { ...outletBlock, ...(disposal === null ? {} : { disposal }) };
     }
+  }
+  const gradedBlock =
+    lot === undefined ? null : gradedLotSaleGate(state, lot, state.clock);
+  if (gradedBlock !== null) {
+    return {
+      code: gradedBlock,
+      enablingTool:
+        gradedBlock === 'EXPIRED_PRODUCT'
+          ? 'dispose_expired_finished_good'
+          : 'wait for source herd withdrawal to end',
+    };
   }
   if (!productId.startsWith('processed_')) {
     return null;

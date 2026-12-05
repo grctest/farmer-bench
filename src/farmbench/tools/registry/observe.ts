@@ -6,7 +6,6 @@ import {
 } from '../../catalog/evidence-status.ts';
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
-import { uniform } from '../../core/rng.ts';
 import { standingRating } from '../../engine/advisories.ts';
 import {
   CALIBRATED_PROGRAMS,
@@ -25,10 +24,7 @@ import { crpPaymentDay } from '../../engine/finance/transfers-night.ts';
 import { buildFinancialReport } from '../../engine/financial-report.ts';
 import { fsaPaymentReadout } from '../../engine/fsa.ts';
 import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
-import {
-  BRIEFING_RUMOUR_TAGS,
-  seededBriefingRumours,
-} from '../../engine/info-network.ts';
+import { seededBriefingRumours } from '../../engine/info-network.ts';
 import { weatherSensorMultiplier } from '../../engine/info-sensors.ts';
 import type { InfoEconomyExtension } from '../../engine/info-state.ts';
 import { hasActiveSubscription } from '../../engine/info-subscriptions.ts';
@@ -350,24 +346,13 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             ...(includeProvenanceGapReport
               ? { provenanceGapReport: provenanceGapReport() }
               : {}),
-            rumours: BRIEFING_RUMOUR_TAGS.flatMap((tag, index) => {
-              const claimLag = Math.floor(
-                uniform(
-                  seed,
-                  'advice',
-                  observedDay,
-                  `claimlag:${yearIndex}:${tag}`,
-                  0,
-                ) * 6,
-              );
-              const item = seededBriefingRumours(
-                seed,
-                yearIndex,
-                observedDay,
-                Math.max(0, observedDay - claimLag),
-              )[index];
-              return item === undefined ? [] : [item];
-            }),
+            rumours: seededBriefingRumours(
+              seed,
+              yearIndex,
+              observedDay,
+              undefined,
+              state.market,
+            ),
           },
         };
       },

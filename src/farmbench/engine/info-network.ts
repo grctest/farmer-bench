@@ -6,7 +6,9 @@
  * facts is measurable, and every source carries an explicit accuracy and bias
  * that `get_advice` reports rather than hides.
  */
+import { compareCodeUnits } from '../core/canonical.ts';
 import { uniform } from '../core/rng.ts';
+import type { MarketState } from './markets.ts';
 
 /** Kinds of advice source recognised by `get_advice`. */
 export type AdviceSourceKind =
@@ -30,10 +32,9 @@ export interface AdviceSource {
   /** Cost of a visit or subscription in cents. */
   readonly costCents: number;
   /**
-   * Staleness-to-event lag in days: how far behind the underlying event a read
-   * is. This is not consultation reply latency — the paid agronomist's reply
-   * latency is `SPECIALISTS.agronomist.lagDays` in consultation.ts. Sync: the
-   * two figures are distinct by design and are published separately.
+   * Delay before the decision signal is delivered; it also scales staleness
+   * noise to model how far behind the event the source is. Consultation reply
+   * latency is separately defined by `SPECIALISTS.agronomist.lagDays`.
    */
   readonly lagDays: number;
   /** Owner hours consumed by requesting one read. */
@@ -196,8 +197,19 @@ export interface RumourItem {
   readonly claimDay: number;
   /** Whether the item is older than the published staleness window. */
   readonly stale: boolean;
+  /** Seeded directional price claim when dated market closes support one. */
+  readonly claim?: RumourPriceClaim;
   /** Always false: rumours never mutate engine state. */
   readonly stateChange: false;
+}
+
+/** A rumour's claimed direction between two recorded market closes. */
+export interface RumourPriceClaim {
+  readonly kind: 'price_movement';
+  readonly subjectId: string;
+  readonly direction: 'up' | 'down' | 'unchanged';
+  readonly from: { readonly yearIndex: number; readonly day: number };
+  readonly to: { readonly yearIndex: number; readonly day: number };
 }
 
 /**
@@ -235,6 +247,71 @@ export function rumourItem(
   };
 }
 
+function seededPriceRumourClaim(
+  seed: string,
+  yearIndex: number,
+  observedDay: number,
+  claimDay: number,
+  market: MarketState,
+): RumourPriceClaim | undefined {
+  const closes = (market.closeHistory ?? [])
+    .filter(
+      (close) => close.yearIndex === yearIndex && close.day <= claimDay,
+    )
+    .sort((left, right) => left.day - right.day);
+  if (closes.length < 2) return undefined;
+  const to = closes[closes.length - 1];
+  const from = closes[closes.length - 2];
+  if (to === undefined || from === undefined) return undefined;
+  const subjects = Object.keys(to.pricesCents)
+    .filter((subjectId) => {
+      const before = from.pricesCents[subjectId];
+      const after = to.pricesCents[subjectId];
+      return (
+        typeof before === 'number' &&
+        Number.isFinite(before) &&
+        before > 0 &&
+        typeof after === 'number' &&
+        Number.isFinite(after) &&
+        after > 0
+      );
+    })
+    .sort(compareCodeUnits);
+  if (subjects.length === 0) return undefined;
+  const subjectIndex = Math.floor(
+    uniform(seed, 'advice', observedDay, `rumour:${yearIndex}:price:subject`, 0) *
+      subjects.length,
+  );
+  const subjectId = subjects[subjectIndex];
+  if (subjectId === undefined) return undefined;
+  const before = from.pricesCents[subjectId];
+  const after = to.pricesCents[subjectId];
+  if (before === undefined || after === undefined) return undefined;
+  const actualDirection =
+    after > before ? 'up' : after < before ? 'down' : 'unchanged';
+  const directions = ['up', 'down', 'unchanged'] as const;
+  const isAccurate =
+    uniform(seed, 'advice', observedDay, `rumour:${yearIndex}:price:truth`, 0) <
+    rumourReliability('price');
+  const alternatives = directions.filter(
+    (direction) => direction !== actualDirection,
+  );
+  const falseDirectionIndex = Math.floor(
+    uniform(seed, 'advice', observedDay, `rumour:${yearIndex}:price:false`, 0) *
+      alternatives.length,
+  );
+  const direction = isAccurate
+    ? actualDirection
+    : (alternatives[falseDirectionIndex] ?? actualDirection);
+  return {
+    kind: 'price_movement',
+    subjectId,
+    direction,
+    from: { yearIndex: from.yearIndex, day: from.day },
+    to: { yearIndex: to.yearIndex, day: to.day },
+  };
+}
+
 /**
  * Rumour tags seeded into the Morning briefing, in stable order. The briefing
  * hunk (tools/registry/observe.ts get_observation) draws one rumourItem per
@@ -260,6 +337,7 @@ export function seededBriefingRumours(
   yearIndex: number,
   observedDay: number,
   claimDay?: number,
+  market?: MarketState,
 ): RumourItem[] {
   return BRIEFING_RUMOUR_TAGS.map((tag) => {
     const reportedDay =
@@ -278,12 +356,28 @@ export function seededBriefingRumours(
               ) * 4,
             )),
       );
-    return rumourItem(
+    const item = rumourItem(
       tag,
       uniform(seed, 'advice', observedDay, `rumour:${yearIndex}:${tag}`, 0),
       observedDay,
       reportedDay,
     );
+    if (tag !== 'price' || market === undefined) return item;
+    const claim = seededPriceRumourClaim(
+      seed,
+      yearIndex,
+      observedDay,
+      reportedDay,
+      market,
+    );
+    return claim === undefined
+      ? item
+      : {
+          ...item,
+          claimDay: claim.to.day,
+          stale: observedDay - claim.to.day > 2,
+          claim,
+        };
   });
 }
 

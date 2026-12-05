@@ -626,11 +626,20 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'harvest',
       phase: '*',
       description:
-        'Create a full-field harvest work order for a mature crop. Optional: headerId (must scope the crop), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. Pass use:"forage" to price an early cut with the forage premium/haircut (state-derived delay and rain); the default is grain. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.' +
+        'Create a harvest work order for mature crop stands. Optional: headerId (must scope the crop; mismatchOverride acknowledges priced mismatch loss, and mixed-crop zones must be selected separately when only some crops mismatch), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. frostOverride acknowledges forecast frost and applies a bounded quality risk; forecastMinC may provide the forecast used for that gate. Pass use:"forage" to price an early cut with the forage premium/haircut (state-derived delay and rain); the default is grain. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.' +
         ZONE_WORK_HINT +
         ' Zoned harvests operate on complete eligible zones; if acres is supplied it must equal the selected zone acreage. Unzoned fields require a full-field harvest.',
       inputSchema: schemaWithExtraArgs('harvest_field', 'field_work', {
         ...ZONE_SCOPE_PROPERTIES,
+        headerId: { type: 'string' },
+        header_id: { type: 'string' },
+        header: { type: 'string' },
+        mismatchOverride: { type: 'boolean' },
+        mismatch_override: { type: 'boolean' },
+        frostOverride: { type: 'boolean' },
+        frost_override: { type: 'boolean' },
+        forecastMinC: { type: 'number' },
+        forecast_min_c: { type: 'number' },
         cylinderConcave: { type: 'number', minimum: 0, maximum: 30 },
         cylinderConcaveMm: { type: 'number', minimum: 0, maximum: 30 },
         cylinder_concave_mm: { type: 'number', minimum: 0, maximum: 30 },
@@ -1232,6 +1241,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               ? {}
               : {
                   labour: {
+                    ...state.labour,
                     workers: (state.labour?.workers ?? []).map((candidate) =>
                       candidate.id === sampledWorker.id
                         ? sampledWorker

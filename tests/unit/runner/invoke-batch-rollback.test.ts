@@ -131,6 +131,54 @@ describe('invoke batch rollback', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('an isolated failed certification exam commits its fee and cooldown', async () => {
+    const run = await createRun({ seed: 'batch-certification-failure' });
+    const examWorker = {
+      id: 'W-BATCH-CERT',
+      role: 'field' as const,
+      skill: 0,
+      hourlyWageCents: 2_000,
+      shiftHours: 8,
+      fatigue: 0,
+      payAccruedCents: 0,
+      employed: true,
+    };
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        labour: {
+          workers: [...(run.state.labour?.workers ?? []), examWorker],
+          wagesPayableCents: run.state.labour?.wagesPayableCents ?? 0,
+        },
+      },
+    });
+    const cashBefore = session.run.state.finance.cashCents;
+    const examCall = {
+      name: 'manage_workforce',
+      args: {
+        action: 'certify',
+        workerId: examWorker.id,
+        certification: 'sprayer_applicator',
+      },
+    };
+    const mixed = await invokeBatch(session, [
+      examCall,
+      { name: 'get_observation' },
+    ]);
+    expect(mixed[0]?.data).toMatchObject({ isolatedCallRequired: true });
+    expect(session.run.state.finance.cashCents).toBe(cashBefore);
+
+    const result = await invokeBatch(session, [examCall]);
+    expect(result[0]?.code).toBe('CERT_EXAM_FAILED');
+    expect(session.run.state.finance.cashCents).toBeLessThan(cashBefore);
+    expect(
+      session.run.state.workerSeams?.find(
+        (seam) => seam.workerId === examWorker.id,
+      )?.certAttempts,
+    ).toBe(1);
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

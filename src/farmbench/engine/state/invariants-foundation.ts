@@ -886,9 +886,7 @@ function assertWorkOrderSeams(state: FarmState): void {
           (effect.sieveOpeningMm !== undefined &&
             !nonNegativeFinite(effect.sieveOpeningMm)) ||
           (effect.rockTrapEngaged !== undefined &&
-            typeof effect.rockTrapEngaged !== 'boolean') ||
-          (effect.maturityAtCut !== undefined &&
-            !inRange(effect.maturityAtCut, 0, 1)))) ||
+            typeof effect.rockTrapEngaged !== 'boolean'))) ||
       (effect.kind === 'haul_grain' &&
         effect.cdlExemptMiles !== undefined &&
         !nonNegativeFinite(effect.cdlExemptMiles)) ||

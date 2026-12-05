@@ -50,6 +50,7 @@ import {
   postOnceKeyedLedgerEntry,
 } from '../../engine/ledger.ts';
 import { marketCrop } from '../../engine/markets.ts';
+import { ORG_OWNER_ID } from '../../engine/delegation.ts';
 import type {
   InventoryLotState,
   InventoryStorageQualityState,
@@ -727,6 +728,64 @@ function enterBin(
         ? { ignoredArgs: safety.ignoredArgs }
         : {}),
     },
+  };
+}
+
+function assignBinObserver(
+  state: FarmState,
+  input: Record<string, unknown>,
+  action: string,
+): ToolInvocationResult {
+  const workerId = stringArgAny(input, 'workerId', 'worker_id');
+  if (workerId.length === 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { action, field: 'workerId' },
+    };
+  }
+  const worker = state.labour?.workers.find(
+    (candidate) => candidate.id === workerId,
+  );
+  if (worker === undefined) {
+    return {
+      state,
+      code: 'UNKNOWN_WORKER',
+      data: { action, workerId, enablingTool: 'hire_worker' },
+    };
+  }
+  if (
+    worker.id === ORG_OWNER_ID ||
+    !worker.employed ||
+    worker.injury !== undefined ||
+    worker.resignedDay !== undefined ||
+    (worker.timeOffDays ?? 0) > 0 ||
+    worker.fatigue >= 90
+  ) {
+    return {
+      state,
+      code: 'PREREQUISITE',
+      data: {
+        action,
+        workerId,
+        reason: 'standby observer must be an available hired worker',
+        enablingTool: 'set_worker_schedule',
+      },
+    };
+  }
+  return {
+    state: {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        binEntrySafety: {
+          ...state.extendedSystems?.binEntrySafety,
+          standbyObserverId: workerId,
+        },
+      },
+    },
+    code: 'OK',
+    data: { action, workerId },
   };
 }
 
@@ -1756,11 +1815,14 @@ export const storageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage',
       phase: 'M/A/E',
       description:
-        'Estimate grain drying and storage; report crop profiles or refuse unsupported grain calculations.',
+        'Estimate grain drying and storage, report crop profiles or refuse unsupported grain calculations, and assign an available hired worker as the named standby observer for confined-space bin entry.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const action = stringArg(input, 'action') || 'estimate';
         if (action === 'prep_bin') return prepBin(state, input, action);
+        if (action === 'assign_bin_observer') {
+          return assignBinObserver(state, input, action);
+        }
         if (action === 'bait') {
           const structureId = stringArgAny(input, 'structureId', 'structure_id');
           const result = baitStoragePests(state, structureId, state.clock);

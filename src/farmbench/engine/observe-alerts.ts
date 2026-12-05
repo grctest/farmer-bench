@@ -2097,13 +2097,16 @@ export function postharvestAlerts(state: FarmState): AlertObservation[] {
     );
     const shelfLife =
       graded.gradedShelfLifeDays ?? POSTHARVEST_GRADED_SHELF_LIFE_DAYS;
-    if (graded.gradedSpoiled === true || ageDays > shelfLife) {
+    const spoiled = graded.gradedSpoiled === true;
+    if (spoiled || ageDays > shelfLife) {
       alerts.push({
         id: `postharvest:${graded.id}:shelf_life`,
         kind: 'finance',
         severity: 'medium',
-        message: `Graded lot ${graded.id} is ${ageDays} day(s) old beyond its ${shelfLife}-day shelf life; sell it now with sell_direct`,
-        enablingTool: 'sell_direct',
+        message: spoiled
+          ? `Graded lot ${graded.id} has spoiled after its ${shelfLife}-day shelf life; dispose of it with dispose_expired_finished_good`
+          : `Graded lot ${graded.id} is ${ageDays} day(s) old beyond its ${shelfLife}-day shelf life; sell it now with sell_direct`,
+        enablingTool: spoiled ? 'dispose_expired_finished_good' : 'sell_direct',
       });
     }
   }

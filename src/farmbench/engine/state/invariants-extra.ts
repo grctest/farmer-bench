@@ -1344,6 +1344,12 @@ export function assertAdviceState(state: FarmState): void {
       !Number.isFinite(signal.observation.value) ||
       !Number.isFinite(signal.observation.errorBand) ||
       signal.observation.errorBand < 0 ||
+      (signal.truthObservedAt !== undefined &&
+        (!Number.isSafeInteger(signal.truthObservedAt.yearIndex) ||
+          signal.truthObservedAt.yearIndex < 0 ||
+          !Number.isSafeInteger(signal.truthObservedAt.day) ||
+          signal.truthObservedAt.day < 1 ||
+          signal.truthObservedAt.day > 365)) ||
       signal.observedAt.day < 1 ||
       signal.observedAt.day > 365 ||
       signal.dueAt.day < 1 ||

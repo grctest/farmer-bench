@@ -160,6 +160,33 @@ describe('v6 delegation, capacity and conduct', () => {
     ).toBe(0);
   });
 
+  test('worker schedule updates preserve outstanding payroll tracking', () => {
+    const base = buildStartingState(catalog);
+    const state = {
+      ...base,
+      labour: {
+        workers: [worker('W-V6K')],
+        wagesPayableCents: 2_000,
+        payrollDueDay: 3,
+        payrollDueYearIndex: 0,
+        payrollOverdueDays: 5,
+        payrollPenaltyAssessedCents: 42,
+      },
+    };
+    const result = tool('set_worker_schedule').invoke(state, {
+      workerId: 'W-V6K',
+      shiftHours: 8,
+      timeOffDays: 0,
+    });
+    expect(result.code).toBe('OK');
+    expect(result.state.labour).toMatchObject({
+      payrollDueDay: 3,
+      payrollDueYearIndex: 0,
+      payrollOverdueDays: 5,
+      payrollPenaltyAssessedCents: 42,
+    });
+  });
+
   test('hire exposes clock-derived phase, ramp days and exam credentials only', () => {
     const base = buildStartingState(catalog);
     const hired = tool('hire_worker').invoke(base, {
@@ -263,6 +290,37 @@ describe('v6 compliance, PPE and safety', () => {
       itemId,
     });
     expect(again.state).toBe(done.state);
+  });
+
+  test('bin entry requires a named available hired standby observer', () => {
+    const base = buildStartingState(catalog);
+    const state = {
+      ...base,
+      labour: {
+        workers: [worker('W-V6L'), worker('W-owner')],
+        wagesPayableCents: 0,
+      },
+    };
+    const before = tool('get_bin_safety_status').invoke(state, {});
+    expect(
+      (before.data as { entrySafety: { standbyObserver: boolean } }).entrySafety
+        .standbyObserver,
+    ).toBe(false);
+    const owner = tool('manage_storage').invoke(state, {
+      action: 'assign_bin_observer',
+      workerId: 'W-owner',
+    });
+    expect(owner.code).toBe('PREREQUISITE');
+    const assigned = tool('manage_storage').invoke(state, {
+      action: 'assign_bin_observer',
+      workerId: 'W-V6L',
+    });
+    expect(assigned.code).toBe('OK');
+    const after = tool('get_bin_safety_status').invoke(assigned.state, {});
+    expect(
+      (after.data as { entrySafety: { standbyObserver: boolean } }).entrySafety
+        .standbyObserver,
+    ).toBe(true);
   });
 
   test('worker exposure readout is state-derived', () => {
