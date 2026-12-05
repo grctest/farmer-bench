@@ -22,6 +22,7 @@ import type { DrawnApplicationRecord } from '../../engine/manure-storage.ts';
 import {
   drawManureFromStorage,
   MANURE_PROVISIONAL_FREEBOARD_PCT,
+  removeManureFromPool,
 } from '../../engine/manure-storage.ts';
 import { applyNutrients, withOrganicMatter } from '../../engine/soil.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -700,20 +701,21 @@ function applyManure(
       (manureKg / Math.max(1, acres)) * 0.0001,
     ),
   };
-  const livestock = [...flagged.livestock];
-  livestock[herdIndex] = {
-    ...herd,
-    manureKg: Math.max(0, availableManureKg - manureKg),
-  };
-
-  // Applying from a herd also draws down the storage view of the same pool,
-  // so a later `manage_manure action:sell` cannot sell the same kilograms.
-  const drawn = drawManureFromStorage(flagged, manureKg);
+  const poolDraw = removeManureFromPool(flagged, manureKg, herdId);
+  if (poolDraw.removedKg < manureKg - 1e-9) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { herdId, manureKg, availableManureKg: poolDraw.removedKg },
+    };
+  }
+  const drawn = drawManureFromStorage(poolDraw.state, manureKg);
+  // The herd pool and storage level are the same mass, so both views are
+  // debited synchronously before the application record is committed.
   return {
     state: {
       ...drawn,
       fields,
-      livestock,
       extendedSystems: {
         ...drawn.extendedSystems,
         compliance: {

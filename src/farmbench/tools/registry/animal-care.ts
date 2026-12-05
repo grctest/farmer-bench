@@ -66,6 +66,7 @@ import {
   recordFootbath,
   SHEAR_HEAT_RELIEF_MONTHS,
   shearingYield,
+  stockWaterOutage,
   VET_VISIT_FEE_CENTS,
   vetScriptFor,
 } from '../../engine/livestock-husbandry.ts';
@@ -83,6 +84,7 @@ import { isRationProduct } from '../../engine/livestock-ration.ts';
 import { milkHoldStatus } from '../../engine/livestock-reportable.ts';
 import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
 import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
+import { waterSystemStatus } from '../../engine/water-operations.ts';
 import {
   farmWelfare,
   herdWelfare,
@@ -297,7 +299,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       available: (state) => state.livestock.length > 0,
       prerequisite: 'livestock',
       description:
-        'Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Records the ledger and credits feed/water reserves, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.',
+        'Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Water care requires an operating water system and cannot top reserves beyond current-day need (1.5x during drought). Records the ledger and credits feed/water reserves, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const herdId = stringArg(input, 'herdId');
@@ -329,6 +331,44 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             code: 'VALIDATION_ERROR',
             data: { task: rawTask },
           };
+        }
+        if (rawTask === 'water') {
+          if (stockWaterOutage(state, herd, state.clock.day)) {
+            return {
+              state,
+              code: 'WATER_EMPTY',
+              data: {
+                herdId,
+                enablingTool: 'manage_water_ops',
+                reason: 'stock water outage: restore drinkable water before filling',
+              },
+            };
+          }
+          const waterSystem = state.structures.find(
+            (structure) => structure.id === 'water_system',
+          );
+          const waterStatus =
+            waterSystem === undefined
+              ? null
+              : waterSystemStatus(
+                  state,
+                  herd,
+                  typeof context?.seed === 'string'
+                    ? context.seed
+                    : 'farmbench',
+                  state.clock.day,
+                );
+          if (waterSystem === undefined || waterStatus?.failed === true) {
+            return {
+              state,
+              code: 'PREREQUISITE',
+              data: {
+                herdId,
+                prerequisite: 'water_system',
+                enablingTool: 'repair_infrastructure_asset',
+              },
+            };
+          }
         }
         const spec = CARE_TASK_SPECS[rawTask];
         // A chore binds qualified crew capacity, not just cash. The operator

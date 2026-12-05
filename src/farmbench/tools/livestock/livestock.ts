@@ -102,7 +102,7 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy',
       phase: 'M/A/E',
       description:
-        'Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot or alias beef_feedlot/sheep/swine/dairy_cow) within housing caps; price from animal catalog. Optional housing: confined (default) or range (healthier, exposed to fox raids).',
+        'Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot or alias beef_feedlot/sheep/swine/dairy_cow) within housing caps; animal price comes from the catalog. Each purchase adds a three-day starter feed reserve charged at nominal feed value plus starter water. Optional housing: confined (default) or range (healthier, exposed to fox raids).',
       invoke: (state, args, context) => buyLivestock(state, args, context),
     },
   },
@@ -144,7 +144,7 @@ export const livestockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'water',
       phase: 'M/A/E',
       description:
-        'Manage livestock water: fill reserves, thaw frozen waterers, test quality, treat unsafe water or repair a failed water system. Each action checks source, cash and workers and returns the resulting status.',
+        'Manage livestock water: fill reserves up to current-day need (1.5x during drought), thaw frozen waterers, test quality, treat unsafe water or repair a failed water system. Fill checks the operating source; other actions report their published costs and status.',
       available: (state) => state.livestock.length > 0,
       prerequisite: 'livestock',
       invoke: (state, args, context) =>

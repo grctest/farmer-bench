@@ -62,6 +62,8 @@ export interface DailyMortalityResult {
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Reserves and mortality]]
 /** Reference feed value (cents/kg) at which quality is considered nominal. */
 export const NOMINAL_FEED_VALUE_CENTS_PER_KG = 30;
+/** Extra daily stock-water need during an active drought. */
+export const LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER = 1.5;
 
 /** Productive feed value multiplier from stored value per kg. */
 export function feedQualityFromValue(

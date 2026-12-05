@@ -98,7 +98,9 @@ import {
 } from '../../engine/livestock-ration.ts';
 import { milkHoldStatus } from '../../engine/livestock-reportable.ts';
 import {
+  DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
   feedQualityFromValue,
+  LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER,
   waterFreezeFraction,
   waterQualityFromTest,
 } from '../../engine/livestock-reserves.ts';
@@ -140,6 +142,7 @@ import {
   LB_PER_KG,
   rawInputProductId,
 } from '../../engine/value-added-processing.ts';
+import { droughtActiveForState } from '../../engine/events.ts';
 import { waterSystemStatus } from '../../engine/water-operations.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import {
@@ -2006,6 +2009,22 @@ function waterLivestock(
   const waterAction =
     stringArg(input, 'waterAction') || stringArg(input, 'mode') || 'fill';
   if (
+    waterAction !== 'fill' &&
+    waterAction !== 'test' &&
+    waterAction !== 'treat' &&
+    waterAction !== 'thaw' &&
+    waterAction !== 'repair'
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        waterAction,
+        allowed: ['fill', 'test', 'treat', 'thaw', 'repair'],
+      },
+    };
+  }
+  if (
     waterAction === 'fill' &&
     stockWaterOutage(state, herd, state.clock.day)
   ) {
@@ -2299,6 +2318,42 @@ function waterLivestock(
   }
   if (!Number.isSafeInteger(quantityL) || quantityL <= 0) {
     return { state, code: 'VALIDATION_ERROR', data: { quantityL } };
+  }
+  const catalogAnimal = context?.catalog?.animals.animals.find(
+    (candidate) => candidate.id === herd.speciesId,
+  );
+  const dailyWaterLPerHead = Math.max(
+    0,
+    catalogAnimal?.daily_water_l_per_head ??
+      DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
+  );
+  const dailyNeedL =
+    Math.round(
+      herd.head *
+        dailyWaterLPerHead *
+        (droughtActiveForState(state, state.clock)
+          ? LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER
+          : 1) *
+        100,
+    ) / 100;
+  const heldWaterL = Math.max(0, herd.waterReserveL ?? 0);
+  const maximumFillL = Math.max(
+    0,
+    Math.floor(dailyNeedL - heldWaterL + 1e-9),
+  );
+  if (quantityL > maximumFillL) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'quantityL',
+        quantityL,
+        maximumFillL,
+        heldWaterL,
+        dailyNeedL,
+        reason: 'water reserve may not exceed one current-day need',
+      },
+    };
   }
   // Trough/flow sizing: precise sizing is rewarded with full production;
   // one trough for the whole mob discounts drinkability for shy drinkers.

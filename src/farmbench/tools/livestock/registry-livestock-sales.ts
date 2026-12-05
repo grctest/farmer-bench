@@ -1876,11 +1876,43 @@ export function buyLivestock(
   if (!Number.isSafeInteger(costCents) || costCents <= 0) {
     return { state, code: 'VALIDATION_ERROR', data: { costCents } };
   }
-  if (state.finance.cashCents < costCents) {
+  const starterFeedKg =
+    Math.round(
+      head *
+        animal.daily_feed_kg_per_head *
+        PURCHASE_STARTER_RESERVE_DAYS *
+        100,
+    ) / 100;
+  const starterWaterL =
+    Math.round(
+      head *
+        animal.daily_water_l_per_head *
+        PURCHASE_STARTER_RESERVE_DAYS *
+        100,
+    ) / 100;
+  const starterFeedCostCents = Math.round(
+    starterFeedKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
+  );
+  const totalCostCents = costCents + starterFeedCostCents;
+  if (
+    !Number.isFinite(starterFeedKg) ||
+    !Number.isFinite(starterWaterL) ||
+    !Number.isSafeInteger(starterFeedCostCents) ||
+    starterFeedCostCents < 0 ||
+    !Number.isSafeInteger(totalCostCents)
+  ) {
+    return { state, code: 'VALIDATION_ERROR', data: { totalCostCents } };
+  }
+  if (state.finance.cashCents < totalCostCents) {
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: costCents, cashCents: state.finance.cashCents },
+      data: {
+        requiredCents: totalCostCents,
+        animalCostCents: costCents,
+        starterFeedCostCents,
+        cashCents: state.finance.cashCents,
+      },
     };
   }
   // An optional catalog facility binds the pen to its published design
@@ -1975,7 +2007,16 @@ export function buyLivestock(
     `Buy ${head} ${speciesId}`,
     [
       { accountId: 'livestock', direction: 'debit', amountCents: costCents },
-      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+      ...(starterFeedCostCents > 0
+        ? [
+            {
+              accountId: 'inventory',
+              direction: 'debit' as const,
+              amountCents: starterFeedCostCents,
+            },
+          ]
+        : []),
+      { accountId: 'cash', direction: 'credit', amountCents: totalCostCents },
     ],
   );
   let livestock: FarmState['livestock'];
@@ -1992,6 +2033,10 @@ export function buyLivestock(
             {
               ...herd,
               head: herd.head + head,
+              feedReserveKg: (herd.feedReserveKg ?? 0) + starterFeedKg,
+              feedReserveValueCents:
+                (herd.feedReserveValueCents ?? 0) + starterFeedCostCents,
+              waterReserveL: (herd.waterReserveL ?? 0) + starterWaterL,
               ...(sowHeadForPurchase === undefined
                 ? {}
                 : {
@@ -2021,20 +2066,6 @@ export function buyLivestock(
     );
   } else {
     herdId = createId('herd', nextSequenceNumber('herd', state.livestock));
-    const starterFeedKg =
-      Math.round(
-        head *
-          animal.daily_feed_kg_per_head *
-          PURCHASE_STARTER_RESERVE_DAYS *
-          100,
-      ) / 100;
-    const starterWaterL =
-      Math.round(
-        head *
-          animal.daily_water_l_per_head *
-          PURCHASE_STARTER_RESERVE_DAYS *
-          100,
-      ) / 100;
     const newHerd = {
       id: herdId,
       speciesId,
@@ -2204,6 +2235,10 @@ export function buyLivestock(
       requestedSpecies,
       head,
       costCents,
+      starterFeedKg,
+      starterFeedCostCents,
+      starterWaterL,
+      totalCostCents,
       pricePerHead,
       housing,
       ageDays: ageDays ?? null,

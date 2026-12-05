@@ -8,11 +8,13 @@
  */
 import { compareCodeUnits } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
+import { droughtActiveForState } from './events.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { allDuties } from './lifecycle-chains.ts';
 import {
   DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
   DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
+  LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER,
 } from './livestock-reserves.ts';
 import type { CareTaskRecord, FarmState, HerdState } from './state/types.ts';
 
@@ -631,10 +633,14 @@ export function creditCareReserves(
   );
   const livestock = [...state.livestock];
   if (task === 'water') {
-    // One day's published need is the whole credit: stacking repeated calls
-    // would mint free water without a source or a ledger posting. A herd that
-    // already holds a day of water keeps it; a short herd is topped up to it.
-    const oneDayWaterL = head * waterPerHead;
+    // Keep at most the current day's need in reserves; public water tasks gate
+    // their source before reaching this shared credit path.
+    const oneDayWaterL =
+      head *
+      waterPerHead *
+      (droughtActiveForState(state, state.clock)
+        ? LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER
+        : 1);
     const heldWaterL = Math.max(0, target.waterReserveL ?? 0);
     livestock[index] = {
       ...target,

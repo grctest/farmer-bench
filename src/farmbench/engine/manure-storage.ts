@@ -95,6 +95,9 @@ export const MANURE_STORAGE_KINDS = {
 /** One storage kind id. */
 export type ManureStorageKind = keyof typeof MANURE_STORAGE_KINDS;
 
+/** Destination whose mass counter is incremented by a storage draw. */
+export type ManureStorageDrawKind = 'applied' | 'hauled' | 'windrowFeed';
+
 /** Compost process bands. */
 export const COMPOST_TURNS_REQUIRED = 3;
 export const COMPOST_CURE_DAYS = 60;
@@ -396,6 +399,45 @@ export function herdManureKg(state: FarmState): number {
   );
 }
 
+/** Removes one amount from the canonical herd manure pool. */
+export function removeManureFromPool(
+  state: FarmState,
+  manureKg: number,
+  herdId?: string,
+): { readonly state: FarmState; readonly removedKg: number } {
+  if (!Number.isFinite(manureKg) || manureKg < 0) {
+    throw new RangeError('manure draw must be finite and non-negative');
+  }
+  if (manureKg <= 0) return { state, removedKg: 0 };
+  let remaining = manureKg;
+  let removedKg = 0;
+  const livestock = state.livestock.map((herd) => {
+    if (herdId !== undefined && herd.id !== herdId) return herd;
+    const available = Math.max(0, herd.manureKg ?? 0);
+    const taken = Math.min(available, remaining);
+    if (taken <= 0) return herd;
+    remaining -= taken;
+    removedKg += taken;
+    return { ...herd, manureKg: available - taken };
+  });
+  if (removedKg <= 0) return { state, removedKg: 0 };
+  const storage = manureStorageFor(state);
+  const lastHerdKg = state.extendedSystems?.manureStorageLastHerdKg;
+  const nextState: FarmState = {
+    ...state,
+    livestock,
+    ...((storage?.facilities.length ?? 0) > 0 && lastHerdKg !== undefined
+      ? {
+          extendedSystems: {
+            ...state.extendedSystems,
+            manureStorageLastHerdKg: Math.max(0, lastHerdKg - removedKg),
+          },
+        }
+      : {}),
+  };
+  return { state: nextState, removedKg };
+}
+
 /**
  * Reconciliation view between the herd pool and the storage pool. `fillKg`
  * is the delta the last storage night credited; a negative delta is clamped
@@ -422,33 +464,43 @@ export function manureReconciliation(state: FarmState): {
   };
 }
 
-function facilityCapacityShare(
-  facility: ManureFacilityRecord,
-  facilities: readonly ManureFacilityRecord[],
-): number {
-  const total = facilities.reduce((sum, item) => sum + item.capacityKg, 0);
-  if (total <= 0) return 1 / facilities.length;
-  return facility.capacityKg / total;
-}
-
-/** Draws an applied amount from the same storage pool the sell path reads. */
+/**
+ * Draws existing stored mass in stable facility order, never recording more
+ * outflow than the facilities actually contained.
+ */
 export function drawManureFromStorage(
   state: FarmState,
   manureKg: number,
+  kind: ManureStorageDrawKind = 'applied',
+  facilityId?: string,
 ): FarmState {
+  if (!Number.isFinite(manureKg) || manureKg < 0) {
+    throw new RangeError('manure draw must be finite and non-negative');
+  }
   const current = manureStorageFor(state);
   if (current === undefined || current.facilities.length === 0) return state;
-  const facilities = current.facilities.map((facility) => ({
-    ...facility,
-    levelKg: Math.max(
-      0,
-      facility.levelKg -
-        manureKg * facilityCapacityShare(facility, current.facilities),
-    ),
-  }));
+  const availableKg = current.facilities
+    .filter((facility) => facilityId === undefined || facility.id === facilityId)
+    .reduce((sum, facility) => sum + facility.levelKg, 0);
+  const requestedKg = Math.min(manureKg, availableKg);
+  if (requestedKg <= 0) return state;
+  let remainingKg = requestedKg;
+  const facilities = current.facilities.map((facility) => {
+    if (facilityId !== undefined && facility.id !== facilityId) return facility;
+    const takenKg = Math.min(facility.levelKg, remainingKg);
+    remainingKg -= takenKg;
+    return { ...facility, levelKg: facility.levelKg - takenKg };
+  });
+  const drawnKg = requestedKg - remainingKg;
+  const delta =
+    kind === 'applied'
+      ? { appliedKg: drawnKg }
+      : kind === 'hauled'
+        ? { hauledKg: drawnKg }
+        : { windrowFeedKg: drawnKg };
   return withStorage(
     state,
-    withMassDelta({ ...current, facilities }, { appliedKg: manureKg }),
+    withMassDelta({ ...current, facilities }, delta),
   );
 }
 
@@ -512,19 +564,29 @@ export function advanceManureStorageNight(
   if (current === undefined || current.facilities.length === 0) return state;
   // Fill from the delta of the one herd-authoritative pool rather than a
   // second per-head estimate, so field application and storage cannot diverge.
-  const herdKg = herdManureKg(state);
   const generation = manureReconciliation(state).fillKg;
   const drawdown = appliedTodayKg(state, clock);
-  let next = state;
+  let next = drawManureFromStorage(state, drawdown, 'applied');
+  const storageAfterDraw = manureStorageFor(next) ?? current;
   const marks = new Set(state.extendedSystems?.manureOverflowMarks ?? []);
-  let clampLossKg = 0;
-  const facilities = current.facilities.map((facility) => {
-    const share = facilityCapacityShare(facility, current.facilities);
-    const before = facility.levelKg;
-    const after = Math.max(0, before + generation * share - drawdown * share);
-    const capped = Math.min(facility.capacityKg, after);
-    clampLossKg += after - capped;
-    if (after > facility.capacityKg) {
+  const capacityHeadroomKg = storageAfterDraw.facilities.reduce(
+    (sum, facility) =>
+      sum + Math.max(0, facility.capacityKg - facility.levelKg),
+    0,
+  );
+  const acceptedKg = Math.min(generation, capacityHeadroomKg);
+  const clampLossKg = Math.max(0, generation - acceptedKg);
+  const facilities = storageAfterDraw.facilities.map((facility) => {
+    const headroomKg = Math.max(0, facility.capacityKg - facility.levelKg);
+    const fillKg =
+      capacityHeadroomKg > 0
+        ? acceptedKg * (headroomKg / capacityHeadroomKg)
+        : 0;
+    const levelKg = Math.min(
+      facility.capacityKg,
+      facility.levelKg + fillKg,
+    );
+    if (clampLossKg > 0 && levelKg >= facility.capacityKg - 1e-9) {
       if (!marks.has(facility.id)) {
         marks.add(facility.id);
         next = pay(
@@ -553,14 +615,14 @@ export function advanceManureStorageNight(
         };
       }
     } else if (
-      capped <=
+      levelKg <=
       facility.capacityKg * (1 - MANURE_PROVISIONAL_FREEBOARD_PCT)
     ) {
       marks.delete(facility.id);
     }
-    return { ...facility, levelKg: capped };
+    return { ...facility, levelKg };
   });
-  const windrows = current.windrows.map((windrow) => {
+  const windrows = storageAfterDraw.windrows.map((windrow) => {
     if (windrow.cured) return windrow;
     const roll = bernoulli(
       0.4,
@@ -618,19 +680,20 @@ export function advanceManureStorageNight(
       {
         facilities,
         windrows,
-        hauls: current.hauls,
-        ...(current.massLedger === undefined
+        hauls: storageAfterDraw.hauls,
+        ...(storageAfterDraw.massLedger === undefined
           ? {}
-          : { massLedger: current.massLedger }),
+          : { massLedger: storageAfterDraw.massLedger }),
       },
-      { filledKg: generation, appliedKg: drawdown, clampLossKg },
+      { filledKg: generation, clampLossKg },
     ),
   );
+  const afterOverflow = removeManureFromPool(stored, clampLossKg);
   return {
-    ...stored,
+    ...afterOverflow.state,
     extendedSystems: {
-      ...stored.extendedSystems,
-      manureStorageLastHerdKg: herdKg,
+      ...afterOverflow.state.extendedSystems,
+      manureStorageLastHerdKg: herdManureKg(afterOverflow.state),
       manureOverflowMarks: [...marks],
     },
   };
@@ -693,13 +756,23 @@ export function haulManure(
   if (current === undefined || facility === undefined) {
     return { ok: false, state, code: 'NOT_FOUND' };
   }
-  if (!Number.isFinite(kg) || kg < 1 || kg > facility.levelKg) {
+  if (!Number.isSafeInteger(kg) || kg < 1) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  if (
+    kg > facility.levelKg ||
+    kg > herdManureKg(state)
+  ) {
     return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
   }
   if (!Number.isFinite(distanceKm) || distanceKm < 0) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
-  if (haulsForYear(state, clock.yearIndex).length >= MAX_MANURE_HAULS) {
+  if (sell && (!Number.isFinite(priceCentsPerKg) || priceCentsPerKg < 0)) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  const currentYearHauls = haulsForYear(state, clock.yearIndex);
+  if (currentYearHauls.length >= MAX_MANURE_HAULS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
   const loads = Math.max(1, Math.ceil(kg / MANURE_KG_PER_LOAD));
@@ -709,9 +782,9 @@ export function haulManure(
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
   const record: ManureHaulRecord = {
-    id: `HAUL-${clock.yearIndex}-${clock.day}-${current.hauls.length}`,
+    id: `HAUL-${clock.yearIndex}-${clock.day}-${currentYearHauls.length}`,
     facilityId,
-    kg: Math.floor(kg),
+    kg,
     distanceKm,
     loads,
     costCents,
@@ -720,13 +793,18 @@ export function haulManure(
     day: clock.day,
     saleSettled: sell,
   };
-  const facilities = [...current.facilities];
-  facilities[index as number] = {
-    ...facility,
-    levelKg: Math.max(0, facility.levelKg - Math.floor(kg)),
-  };
+  const poolDraw = removeManureFromPool(state, kg);
+  if (poolDraw.removedKg < kg) {
+    return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
+  }
+  const storageDraw = drawManureFromStorage(
+    poolDraw.state,
+    kg,
+    'hauled',
+    facilityId,
+  );
   const paid = pay(
-    state,
+    storageDraw,
     clock,
     costCents,
     `Manure haul: ${facilityId}`,
@@ -735,27 +813,18 @@ export function haulManure(
   );
   const lotId = sell
     ? uniqueNoticeId(
-        `L-MANURE-${clock.yearIndex}-${clock.day}-${current.hauls.length}`,
+        `L-MANURE-${clock.yearIndex}-${clock.day}-${currentYearHauls.length}`,
         paid.inventory,
       )
     : undefined;
+  const paidStorage = manureStorageFor(paid) ?? current;
   return {
     ok: true,
     state: {
-      ...withStorage(
-        paid,
-        withMassDelta(
-          {
-            facilities,
-            windrows: current.windrows,
-            hauls: [...current.hauls, record],
-            ...(current.massLedger === undefined
-              ? {}
-              : { massLedger: current.massLedger }),
-          },
-          { hauledKg: Math.floor(kg) },
-        ),
-      ),
+      ...withStorage(paid, {
+        ...paidStorage,
+        hauls: [...paidStorage.hauls, record],
+      }),
       ...(lotId === undefined
         ? {}
         : {
@@ -764,9 +833,9 @@ export function haulManure(
               {
                 id: lotId,
                 productId: 'manure',
-                quantity: Math.floor(kg),
+                quantity: kg,
                 unit: 'kg',
-                valueCents: revenueCents,
+                valueCents: 0,
                 saleSettled: true,
               } as SettledManureLotState,
             ],
@@ -798,54 +867,58 @@ export function buildCompostPile(
   if (current === undefined || facility === undefined) {
     return { ok: false, state, code: 'NOT_FOUND' };
   }
-  if (
-    !Number.isFinite(feedstockKg) ||
-    feedstockKg < 1 ||
-    feedstockKg > facility.levelKg
-  ) {
+  if (!Number.isSafeInteger(feedstockKg) || feedstockKg < 1) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  if (feedstockKg > facility.levelKg || feedstockKg > herdManureKg(state)) {
     return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
   }
   if (current.windrows.length >= MAX_COMPOST_WINDROWS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
+  const activeWindrowSequence = current.windrows.reduce((highest, windrow) => {
+    const suffix = Number(windrow.id.slice(windrow.id.lastIndexOf('-') + 1));
+    return Number.isSafeInteger(suffix)
+      ? Math.max(highest, suffix + 1)
+      : highest;
+  }, 0);
+  const windrowSequence = Math.max(
+    Math.floor(current.massLedger?.windrowFeedKg ?? 0),
+    activeWindrowSequence,
+  );
+  const feedstockSpeciesId = dominantManureSpecies(state);
+  const poolDraw = removeManureFromPool(state, feedstockKg);
+  if (poolDraw.removedKg < feedstockKg) {
+    return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
+  }
+  const storageDraw = drawManureFromStorage(
+    poolDraw.state,
+    feedstockKg,
+    'windrowFeed',
+    facilityId,
+  );
+  const storageAfterDraw = manureStorageFor(storageDraw) ?? current;
   const windrow: CompostWindrowRecord = {
-    id: `COMPOST-${clock.yearIndex}-${clock.day}-${current.windrows.length}`,
+    id: `COMPOST-${clock.yearIndex}-${clock.day}-${windrowSequence}`,
     facilityId,
     builtYearIndex: clock.yearIndex,
     builtDay: clock.day,
-    feedstockKg: Math.floor(feedstockKg),
+    feedstockKg,
     turnCount: 0,
     temperatureC: 38,
     cured: false,
     lastTurnDay: clock.day,
-    feedstockSpeciesId: dominantManureSpecies(state),
+    feedstockSpeciesId,
     finishedKg: Math.floor(feedstockKg * COMPOST_FINISHED_SHARE),
-    lostKg:
-      Math.floor(feedstockKg) -
-      Math.floor(feedstockKg * COMPOST_FINISHED_SHARE),
+    lostKg: feedstockKg - Math.floor(feedstockKg * COMPOST_FINISHED_SHARE),
     labourHours: 0,
-  };
-  const facilities = [...current.facilities];
-  facilities[index as number] = {
-    ...facility,
-    levelKg: Math.max(0, facility.levelKg - Math.floor(feedstockKg)),
   };
   return {
     ok: true,
-    state: withStorage(
-      state,
-      withMassDelta(
-        {
-          facilities,
-          windrows: [...current.windrows, windrow],
-          hauls: current.hauls,
-          ...(current.massLedger === undefined
-            ? {}
-            : { massLedger: current.massLedger }),
-        },
-        { windrowFeedKg: Math.floor(feedstockKg) },
-      ),
-    ),
+    state: withStorage(storageDraw, {
+      ...storageAfterDraw,
+      windrows: [...storageAfterDraw.windrows, windrow],
+    }),
     data: { id: windrow.id, costCents: 0 },
   };
 }

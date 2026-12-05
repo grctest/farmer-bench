@@ -1186,10 +1186,33 @@ export function assertWaterOpsState(state: FarmState): void {
 export function assertManureStorageState(state: FarmState): void {
   const storage = state.extendedSystems?.manureStorage;
   if (storage === undefined) return;
+  const haulCountsByYear = new Map<number, number>();
+  const haulIds = new Set<string>();
+  for (const haul of storage.hauls) {
+    if (
+      !Number.isSafeInteger(haul.yearIndex) ||
+      haul.yearIndex < 0 ||
+      haul.yearIndex > state.clock.yearIndex ||
+      haulIds.has(haul.id)
+    ) {
+      throw new TypeError('manure haul record is invalid');
+    }
+    haulIds.add(haul.id);
+    haulCountsByYear.set(
+      haul.yearIndex,
+      (haulCountsByYear.get(haul.yearIndex) ?? 0) + 1,
+    );
+  }
+  const windrowIds = new Set(storage.windrows.map((windrow) => windrow.id));
   if (
     storage.facilities.length > MAX_MANURE_FACILITIES ||
     storage.windrows.length > MAX_COMPOST_WINDROWS ||
-    storage.hauls.length > MAX_MANURE_HAULS
+    storage.hauls.length >
+      MAX_MANURE_HAULS * (state.clock.yearIndex + 1) ||
+    [...haulCountsByYear.values()].some(
+      (count) => count > MAX_MANURE_HAULS,
+    ) ||
+    windrowIds.size !== storage.windrows.length
   ) {
     throw new TypeError('manure storage collections exceed their caps');
   }

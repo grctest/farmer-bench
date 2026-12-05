@@ -7,7 +7,9 @@ import {
   COMPOST_TURN_LABOUR_HOURS,
   dailyManureKg,
   daysToFull,
+  haulsForYear,
   haulManure,
+  MAX_MANURE_HAULS,
   MANURE_PROVISIONAL_CENTS_PER_KG,
   manureAlerts,
   manureReconciliation,
@@ -159,6 +161,8 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                   }),
                 ),
                 hauls: manureStorageFor(state)?.hauls.length ?? 0,
+                haulsThisYear: haulsForYear(state, state.clock.yearIndex).length,
+                haulLimitPerYear: MAX_MANURE_HAULS,
                 mmpCadence: mmpCadenceView(state, state.clock),
                 turnDue: alerts
                   .filter((alert) => alert.id.startsWith('manure:turn_due:'))

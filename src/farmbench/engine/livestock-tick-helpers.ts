@@ -22,6 +22,7 @@ import { sizeWater, type WaterSizing } from './livestock-ration.ts';
 import {
   conditionScoreFromHealth,
   dailyMortality,
+  LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER,
   waterFreezeFraction,
 } from './livestock-reserves.ts';
 import { machineWorkRateFactor } from './machinery.ts';
@@ -329,7 +330,9 @@ export function herdSufficiency(input: {
           ),
         )
       : 1;
-  const waterNeedPerHead = (dailyWaterLPerHead / 4) * (drought ? 1.5 : 1);
+  const waterNeedPerHead =
+    (dailyWaterLPerHead / 4) *
+    (drought ? LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER : 1);
   const waterSufficiency =
     waterNeedPerHead > 0
       ? Math.max(
