@@ -1457,7 +1457,6 @@ export function advanceHerdForTick(
       feedSufficiency,
       waterSufficiency,
       waterNeedPerHead,
-      milkFeedFactor,
       layerCycle,
     } = herdSufficiency({
       herd,
@@ -1557,7 +1556,6 @@ export function advanceHerdForTick(
               basePeakYieldKg: CALIBRATED_PEAK_YIELD_KG,
             })
           : CALIBRATED_PEAK_YIELD_KG,
-      milkFeedFactor,
       yieldMultiplier: effectiveYieldMultiplier,
       wildlife,
       dailyProductUnitsPerHead: animal.daily_product_units_per_head,
@@ -1593,6 +1591,8 @@ export function advanceHerdForTick(
         mortalityHeadLost,
         feedQuality,
         waterAvailability,
+        feedSufficiency,
+        waterSufficiency,
         healthPenalty: dHealth,
         stressLoad: Math.min(
           1,

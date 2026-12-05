@@ -1,2 +1,2 @@
-v6:0d5b27d18c90a06d3435d82070853f70381dffc3
-{"path":"src/farmbench/tools/registry/crop-animal-expansion.ts","symbols":[{"name":"cropAnimalExpansionToolEntries","kind":"const","startLine":69,"endLine":914,"signature":"const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] ="}],"timings":{"readMs":0.3966000000000349,"hashMs":0.10259999999993852,"cacheReadMs":0.2798000000000229,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":4.955199999999877}}
+v6:2b86e08931ae96eec4cb4bb24f79a67c2221831a
+{"path":"src/farmbench/tools/registry/crop-animal-expansion.ts","symbols":[{"name":"cropAnimalExpansionToolEntries","kind":"const","startLine":69,"endLine":966,"signature":"const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] ="}],"timings":{"readMs":0.29189999999994143,"hashMs":0.057299999999941065,"cacheReadMs":0.27070000000003347,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":4.667999999999893}}

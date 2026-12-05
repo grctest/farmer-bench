@@ -6,6 +6,7 @@ import {
   isHeterogeneousField,
   type ZoneWithCrop,
 } from '../engine/crop-zones.ts';
+import { ZONE_ACRES_TOLERANCE } from '../engine/field-zones.ts';
 import {
   combineSettingsInBounds,
   headerMismatchAtOrder,
@@ -261,9 +262,20 @@ export function createHarvestWorkOrder(
       data: { fieldId, acres, fieldAcres: field.acres },
     };
   }
-  // A sub-field lift books only its own acres; the unbooked remainder keeps
-  // standing so a later partial order can harvest it at the stored boundary.
-  const partial = acres < field.acres;
+  if (acres !== field.acres) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        fieldId,
+        field: 'acres',
+        acres,
+        fieldAcres: field.acres,
+        reason:
+          'this field has a whole-field crop stand; omit acres to harvest it completely',
+      },
+    };
+  }
   const headerId =
     stringArgAny(input, 'headerId', 'header_id', 'header') || undefined;
   // Explicit acknowledgement that an incompatible header is being forced
@@ -554,7 +566,6 @@ export function createHarvestWorkOrder(
       code: 'QUEUED',
       data: {
         ...asRecord(proposed.data),
-        ...(partial ? { partial: true, bookedAcres: acres } : {}),
         handHarvestLabour: handLabour,
         reason: 'HAND_HARVEST_CREW_REQUIRED',
         enablingTool: 'activate_work_order',
@@ -575,7 +586,6 @@ export function createHarvestWorkOrder(
       ...result,
       data: {
         ...asRecord(result.data),
-        ...(partial ? { partial: true, bookedAcres: acres } : {}),
         ...(frostForecastMinC === undefined
           ? {}
           : { forecastMinC: frostForecastMinC }),
@@ -600,7 +610,6 @@ export function createHarvestWorkOrder(
   const harvestYearOffset = datedHarvest?.year_offset ?? 0;
   const enriched: Record<string, unknown> = {
     ...data,
-    ...(partial ? { partial: true, bookedAcres: acres } : {}),
     ...(handLabour === null
       ? {}
       : {
@@ -692,6 +701,39 @@ function createZonedHarvestWorkOrder(
   const bookedAcres = bookedZones.reduce((sum, zone) => sum + zone.acres, 0);
   if (!(bookedAcres > 0)) {
     return { state, code: 'NO_CROP', data: { fieldId } };
+  }
+  if (input['acres'] !== undefined) {
+    const requestedAcres = numberArg(input, 'acres', Number.NaN);
+    if (
+      !Number.isFinite(requestedAcres) ||
+      requestedAcres <= 0 ||
+      requestedAcres > field.acres
+    ) {
+      return {
+        state,
+        code:
+          requestedAcres > field.acres
+            ? 'CAPACITY_EXCEEDED'
+            : 'VALIDATION_ERROR',
+        data: { fieldId, acres: requestedAcres, fieldAcres: field.acres },
+      };
+    }
+    if (Math.abs(requestedAcres - bookedAcres) > ZONE_ACRES_TOLERANCE) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          fieldId,
+          field: 'acres',
+          acres: requestedAcres,
+          eligibleZoneAcres: bookedAcres,
+          zoneIds: bookedIds,
+          reason:
+            'zoned harvest acreage is determined by complete eligible zones; use zoneId/zones[] or omit acres',
+          enablingTool: 'get_zone_detail',
+        },
+      };
+    }
   }
   if (
     state.workOrders.some(

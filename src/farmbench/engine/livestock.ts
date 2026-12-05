@@ -108,6 +108,10 @@ export interface LivestockUpdate {
   readonly feedQuality?: number;
   /** Share of the water reserve that is drinkable (unfrozen). Defaults to 1. */
   readonly waterAvailability?: number;
+  /** Total ration sufficiency, including pasture intake, when already resolved. */
+  readonly feedSufficiency?: number;
+  /** Total drinkable-water sufficiency when already resolved. */
+  readonly waterSufficiency?: number;
   /** Thermal/disease stress 0..1 used by condition drift. Defaults to 0. */
   readonly stressLoad?: number;
   /** Active husbandry/thermal health penalty; suppresses recovery while > 0. */
@@ -247,13 +251,25 @@ export function updateLivestock(
   const feedConsumedKg = Math.min(group.feedReserveKg, feedNeeded);
   const waterConsumedL = Math.min(group.waterReserveL, waterNeeded);
   const feedSufficiency =
-    feedNeeded === 0
+    update.feedSufficiency ??
+    (feedNeeded === 0
       ? 1
-      : Math.min(usableFeedReserveKg, feedNeeded) / feedNeeded;
+      : Math.min(usableFeedReserveKg, feedNeeded) / feedNeeded);
   const waterSufficiency =
-    waterNeeded === 0
+    update.waterSufficiency ??
+    (waterNeeded === 0
       ? 1
-      : Math.min(usableWaterReserveL, waterNeeded) / waterNeeded;
+      : Math.min(usableWaterReserveL, waterNeeded) / waterNeeded);
+  if (
+    !Number.isFinite(feedSufficiency) ||
+    feedSufficiency < 0 ||
+    feedSufficiency > 1 ||
+    !Number.isFinite(waterSufficiency) ||
+    waterSufficiency < 0 ||
+    waterSufficiency > 1
+  ) {
+    throw new RangeError('livestock sufficiency must be between 0 and 1');
+  }
   const productionSufficiency = Math.min(feedSufficiency, waterSufficiency);
   const feedReserveKg = group.feedReserveKg - feedConsumedKg;
   const waterReserveL = group.waterReserveL - waterConsumedL;

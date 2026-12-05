@@ -579,7 +579,8 @@ function populationBonusSplitReadout(
   return {
     population: stand.emergedPlantsPerAcre ?? 0,
     target: stand.targetPlantsPerAcre ?? null,
-    establishmentBonusPct: field.transplantBonusPct ?? 0,
+    establishmentBonusPct:
+      field.establishmentBonusPct ?? field.transplantBonusPct ?? 0,
     basis:
       'emerged plants are population truth; transplant establishment bonus is a separate persisted credit',
     enablingTool:

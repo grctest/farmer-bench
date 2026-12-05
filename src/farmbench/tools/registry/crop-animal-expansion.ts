@@ -256,18 +256,24 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           const raw = input['rates'];
           const rates = Array.isArray(raw)
             ? raw
-                .filter(
-                  (entry): entry is Record<string, unknown> =>
-                    typeof entry === 'object' && entry !== null,
-                )
-                .map((entry) => ({
-                  zoneId:
-                    typeof entry['zoneId'] === 'string' ? entry['zoneId'] : '',
-                  factor:
-                    typeof entry['factor'] === 'number'
-                      ? entry['factor']
-                      : Number.NaN,
-                }))
+                .map((entry) => {
+                  const rate: Record<string, unknown> =
+                    typeof entry === 'object' &&
+                    entry !== null &&
+                    !Array.isArray(entry)
+                      ? asRecord(entry)
+                      : {};
+                  return {
+                    zoneId:
+                      typeof rate['zoneId'] === 'string'
+                        ? rate['zoneId']
+                        : '',
+                    factor:
+                      typeof rate['factor'] === 'number'
+                        ? rate['factor']
+                        : Number.NaN,
+                  };
+                })
             : [];
           const result = setVariableIrrigation(
             state,
@@ -343,7 +349,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         action: 'schedule_fertigation',
         phase: 'M/A/E',
         description:
-          'Book an irrigation and a fertilizer work order together so water and nutrients are applied on the same pass window.',
+          'Book irrigation and fertilizer orders for one field as a single scheduling request. Each order retains its own scheduler status; if fertilizer booking fails, neither order is committed.',
         invoke: (state, args, context?: ToolInvocationContext) => {
           const input = asRecord(args);
           const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -355,8 +361,30 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             }),
             context,
           );
-          if (irrigated.code !== 'OK' && irrigated.code !== 'QUEUED')
+          if (irrigated.code !== 'OK' && irrigated.code !== 'QUEUED') {
             return irrigated;
+          }
+          const irrigationData = asRecord(irrigated.data);
+          const irrigationId =
+            typeof irrigationData['workOrderId'] === 'string'
+              ? irrigationData['workOrderId']
+              : typeof irrigationData['id'] === 'string'
+                ? irrigationData['id']
+                : undefined;
+          const irrigationOrder = irrigated.state.workOrders.find(
+            (order) => order.id === irrigationId,
+          );
+          if (irrigationOrder === undefined) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                fieldId,
+                reason:
+                  'irrigation was not persisted as a work order; fertigation was not committed',
+              },
+            };
+          }
           const fertilized = createFertilizerWorkOrder(
             irrigated.state,
             {
@@ -366,27 +394,48 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             },
             context,
           );
-          if (fertilized.code !== 'OK' && fertilized.code !== 'QUEUED') {
-            const productId = stringArgAny(input, 'productId', 'product_id');
+          const fertilizerData = asRecord(fertilized.data);
+          const fertilizerId =
+            typeof fertilizerData['workOrderId'] === 'string'
+              ? fertilizerData['workOrderId']
+              : typeof fertilizerData['id'] === 'string'
+                ? fertilizerData['id']
+                : undefined;
+          const fertilizerOrder = fertilized.state.workOrders.find(
+            (order) => order.id === fertilizerId,
+          );
+          if (
+            (fertilized.code !== 'OK' && fertilized.code !== 'QUEUED') ||
+            fertilizerOrder === undefined
+          ) {
             return {
               state,
-              code: 'INSUFFICIENT_INVENTORY',
+              code:
+                fertilizerOrder === undefined &&
+                (fertilized.code === 'OK' || fertilized.code === 'QUEUED')
+                  ? 'PRECONDITION_FAILED'
+                  : fertilized.code,
               data: {
-                ...asRecord(fertilized.data),
+                ...fertilizerData,
                 fieldId,
-                order_input: productId,
-                codeHint: 'NEEDS_INPUT_DELIVERY',
+                irrigationOrderRolledBack: true,
                 reason:
-                  'fertilizer could not be booked; irrigation was not committed',
+                  'fertilizer was not persisted as a work order; irrigation was not committed',
               },
             };
           }
-          const irrigationId = (irrigated.data as { id?: string }).id;
-          const fertilizerId = (fertilized.data as { id?: string }).id;
+          const queued =
+            irrigationOrder.status === 'queued' ||
+            fertilizerOrder.status === 'queued';
           return {
             state: fertilized.state,
-            code: 'OK',
-            data: { irrigationId, fertilizerId },
+            code: queued ? 'QUEUED' : 'OK',
+            data: {
+              irrigationId: irrigationOrder.id,
+              irrigationStatus: irrigationOrder.status,
+              fertilizerId: fertilizerOrder.id,
+              fertilizerStatus: fertilizerOrder.status,
+            },
           };
         },
       },
@@ -425,7 +474,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         action: 'build_fish_pond',
         phase: 'M/A/E',
         description:
-          'Build a fish pond on an owned, unoccupied field. Requires fieldId and acres.',
+          'Build a fish pond on an owned, unoccupied field. Requires fieldId and acres equal to the full field acreage because ponds reserve the entire field from crop development.',
         invoke: (state, args) => {
           const input = asRecord(args);
           const result = buildFishPond(
@@ -449,8 +498,11 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 code: result.code,
                 data:
                   result.enablingTool === undefined
-                    ? {}
-                    : { enablingTool: result.enablingTool },
+                    ? { ...(result.details ?? {}) }
+                    : {
+                        ...(result.details ?? {}),
+                        enablingTool: result.enablingTool,
+                      },
               };
         },
       },

@@ -260,6 +260,7 @@ export type AnimalEnterpriseResult =
       readonly ok: false;
       readonly code: string;
       readonly enablingTool?: string;
+      readonly details?: Readonly<Record<string, unknown>>;
     };
 
 // @lat: [[livestock-systems#Routine procedures]]
@@ -1151,6 +1152,19 @@ export function buildFishPond(
     return { ok: false, code: 'FIELD_ALREADY_PONDED' };
   }
   if (acres > field.acres) return { ok: false, code: 'CAPACITY_EXCEEDED' };
+  if (Math.abs(acres - field.acres) > 1e-6) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      enablingTool: 'get_field_status',
+      details: {
+        fieldId,
+        requestedAcres: acres,
+        fieldAcres: field.acres,
+        reason: 'fish ponds reserve the entire field from crop development',
+      },
+    };
+  }
   const capitalCents = Math.round(acres * POND_CAPITAL_CENTS_PER_ACRE);
   if (state.finance.cashCents < capitalCents) {
     return {
@@ -1535,13 +1549,13 @@ export function careForFishPond(
 
 /**
  * Fish-grade consumption gate: the shared food-safety gate is authoritative,
- * and the pond/lot grade stamped at harvest is enforced here so a degraded
- * fish lot cannot be priced through any outlet. Refusal codes are stable, so
- * a repeated call publishes the same code and never mutates state.
+ * and the historical lot grade stamped at harvest is enforced here. Later
+ * changes to the source pond cannot retroactively alter a harvested lot.
+ * Refusal codes are stable, so a repeated call publishes the same code and
+ * never mutates state.
  * Owner: animal-enterprises; Sync: never edits the food-safety authority.
  */
 export function fishLotConsumptionBlock(
-  state: FarmState,
   lot: InventoryLotState,
   clock: SimClock,
 ): LotConsumptionBlock | null {
@@ -1552,15 +1566,6 @@ export function fishLotConsumptionBlock(
   if (lot.productId !== 'fish') return null;
   if (lot.grade === 'C') {
     return { code: 'UNSOUND_LOT', enablingTool: 'manage_fish_pond' };
-  }
-  if (lot.sourcePondId !== undefined) {
-    const pond = pondById(state, lot.sourcePondId);
-    if (pond !== undefined) {
-      const status = fishPondStatus(pond, clock);
-      if (fishGrade(status.healthPct) === 'C') {
-        return { code: 'UNSOUND_LOT', enablingTool: 'manage_fish_pond' };
-      }
-    }
   }
   return null;
 }
@@ -1600,7 +1605,7 @@ export function sellFish(
   const inventory = [...state.inventory];
   for (const lot of lots) {
     if (remaining <= 0) break;
-    const block = fishLotConsumptionBlock(state, lot, clock);
+    const block = fishLotConsumptionBlock(lot, clock);
     if (block !== null) {
       return { ok: false, code: block.code, enablingTool: block.enablingTool };
     }

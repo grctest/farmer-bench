@@ -146,6 +146,7 @@ export function setVariableIrrigation(
   }
   const known = irrigationZoneIds(field);
   if (
+    new Set(rates.map((rate) => rate.zoneId)).size !== rates.length ||
     rates.some(
       (rate) =>
         !Number.isFinite(rate.factor) ||

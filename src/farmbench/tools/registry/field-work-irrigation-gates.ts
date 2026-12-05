@@ -34,7 +34,7 @@ export function assertIrrigationOrderGates(
   created: ToolInvocationResult,
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
-  if (created.code !== 'OK') return created;
+  if (created.code !== 'OK' && created.code !== 'QUEUED') return created;
   const order = created.data as WorkOrderState;
   const field = created.state.fields.find(
     (candidate) => candidate.id === order.fieldId,

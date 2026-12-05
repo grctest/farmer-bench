@@ -8,7 +8,6 @@ import {
   CONFINED_OUTBREAK_MORTALITY_PER_DAY,
   FOX_RAID_TAKE_SHARE,
 } from './housing-grazing.ts';
-import { milkResponseToFeedKg } from './livestock-breeding.ts';
 import { bodyConditionScore } from './livestock-depth.ts';
 import {
   COHORT_START_WEIGHT_KG,
@@ -259,7 +258,6 @@ export function herdSufficiency(input: {
   readonly feedSufficiency: number;
   readonly waterSufficiency: number;
   readonly waterNeedPerHead: number;
-  readonly milkFeedFactor: number;
   readonly layerCycle: ReturnType<typeof layerProductionFactor> | null;
 } {
   const {
@@ -345,14 +343,6 @@ export function herdSufficiency(input: {
           ),
         )
       : 1;
-  const milkFeedFactor =
-    herd.speciesId === 'dairy_cow' && feedNeedPerHead > 0
-      ? milkResponseToFeedKg(
-          pastureFeedKgPerHead + reserveIntakePerHead,
-          feedNeedPerHead,
-          1,
-        )
-      : 1;
   const layerCycle =
     herd.speciesId === 'layer' && herd.poultryCycle !== undefined
       ? layerProductionFactor(herd, clock)
@@ -366,7 +356,6 @@ export function herdSufficiency(input: {
     feedSufficiency,
     waterSufficiency,
     waterNeedPerHead,
-    milkFeedFactor,
     layerCycle,
   };
 }
@@ -493,7 +482,6 @@ export function productUnitsPerHead(input: {
   readonly missed: number;
   readonly milkings: number;
   readonly peakYieldKg: number;
-  readonly milkFeedFactor: number;
   readonly yieldMultiplier: number;
   readonly wildlife: boolean;
   readonly dailyProductUnitsPerHead: number;
@@ -513,7 +501,6 @@ export function productUnitsPerHead(input: {
     missed,
     milkings,
     peakYieldKg,
-    milkFeedFactor,
     yieldMultiplier,
     wildlife,
     dailyProductUnitsPerHead,
@@ -538,7 +525,6 @@ export function productUnitsPerHead(input: {
       ) *
         2.20462 *
         missedMilkingFactor(Math.min(3, missed)) *
-        milkFeedFactor *
         (1 - tankDumpShareValue) *
         (herd.fedTMRUntilYear !== undefined &&
         (herd.fedTMRUntilYear > clock.yearIndex ||
