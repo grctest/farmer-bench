@@ -4048,12 +4048,24 @@ export function buildObservationTail(
       ? undefined
       : {
           batchCount: transplantSeam.batches.length,
-          readyBatches: transplantSeam.batches.filter(
-            (batch) =>
-              batch.readyYearIndex < clock.yearIndex ||
-              (batch.readyYearIndex === clock.yearIndex &&
-                batch.readyDay <= clock.day),
-          ).length,
+          readyBatches: transplantSeam.batches.filter((batch) => {
+            const now = clock.yearIndex * 365 + clock.day;
+            const ready = batch.readyYearIndex * 365 + batch.readyDay;
+            const through =
+              batch.readyThroughYearIndex * 365 + batch.readyThroughDay;
+            return now >= ready && now <= through;
+          }).length,
+          batches: transplantSeam.batches.map((batch) => ({
+            batchId: batch.id,
+            cropId: batch.cropId,
+            nurseryFieldId: batch.fieldId,
+            cells: batch.cells,
+            healthPct: batch.healthPct ?? 100,
+            readyYearIndex: batch.readyYearIndex,
+            readyDay: batch.readyDay,
+            readyThroughYearIndex: batch.readyThroughYearIndex,
+            readyThroughDay: batch.readyThroughDay,
+          })),
           alerts: transplantAlerts(state)
             .slice(0, 8)
             .map((alert) => {

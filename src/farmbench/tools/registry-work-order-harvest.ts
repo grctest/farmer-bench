@@ -119,6 +119,19 @@ export function createHarvestWorkOrder(
   if (field === undefined) {
     return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
   }
+  if (field.lastForageCutYearIndex === state.clock.yearIndex) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        fieldId,
+        lastForageCutDay: field.lastForageCutDay,
+        reason:
+          'forage has already been cut this crop-year; normal harvest would double count the stand',
+        enablingTool: 'manage_forage',
+      },
+    };
+  }
   // REALISM (D): zoned path — harvest fans out per mature/unblocked zone.
   // `standard` (no `zones` key) falls through untouched.
   const fieldZones = field.zones as ZoneWithCrop[] | undefined;

@@ -11,6 +11,7 @@ import {
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   buildProcessingLine,
+  disposeExpiredFinishedGood,
   finishedGoodPriceCentsPerKg,
   isProcessingLineId,
   PROCESSING_LINES,
@@ -98,7 +99,7 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
       action: 'process_value_added_batch',
       phase: 'M/A/E',
       description:
-        'Process a raw kg lot or flower bunch lot on an owned line up to remaining daily capacity. Any unprocessed source quantity remains available for a later pass. Charges labour and energy; finished goods spoil after their shelf life. Caller grade and price keys are ignored: lot grade and value come from persisted state and the engine register. Produce an accepted raw lot with manage_livestock collect (action=collect, product=milk or a lb-meat product, unit=kg), or harvest ornamental cut flowers into bunches. Sell finished lots with sell_direct; dairy and meat lines can also use sell_product, which is hidden on produce-only farms.',
+        'Process a raw kg lot or flower bunch lot on an owned line up to remaining daily capacity. Any unprocessed source quantity remains available for a later pass. Charges labour and energy; finished goods spoil after their shelf life and can be removed with dispose_expired_finished_good. Caller grade and price keys are ignored: lot grade and value come from persisted state and the engine register. Produce an accepted raw lot with manage_livestock collect (action=collect, product=milk or a lb-meat product, unit=kg), or harvest ornamental cut flowers into bunches. Sell finished lots with sell_direct; dairy and meat lines can also use sell_product, which is hidden on produce-only farms.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const lineId = stringArgAny(input, 'lineId', 'line_id');
@@ -167,13 +168,23 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
             .map((lot) => {
               const priceCentsPerKg =
                 finishedGoodPriceCentsPerKg(lot.productId) ?? 0;
+              const batch = state.extendedSystems?.valueAdded?.batches.find(
+                (entry) => entry.outputLotId === lot.id,
+              );
               const flower = lot.storageQuality?.flowerQuality;
               return {
                 ...lot,
                 salePriceCentsPerKg: priceCentsPerKg,
-                expectedRevenueCents: Math.round(
-                  priceCentsPerKg * lot.quantity,
-                ),
+                expectedRevenueCents:
+                  batch?.spoiled === true
+                    ? 0
+                    : Math.round(priceCentsPerKg * lot.quantity),
+                ...(batch?.spoiled === true
+                  ? {
+                      spoiled: true,
+                      enablingTool: 'dispose_expired_finished_good',
+                    }
+                  : {}),
                 ...(flower === undefined
                   ? {}
                   : {
@@ -182,12 +193,37 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
                       turgorPct: flower.turgorPct,
                       damagePct: flower.damagePct,
                       sourceUnit: FLOWER_SALE_UNIT,
-                      enablingTool: 'process_value_added_batch',
+                      enablingTool:
+                        batch?.spoiled === true
+                          ? 'dispose_expired_finished_good'
+                          : 'process_value_added_batch',
                     }),
               };
             }),
         },
       }),
+    },
+  },
+  {
+    order: 146.3,
+    tool: {
+      name: 'dispose_expired_finished_good',
+      domain: 'markets',
+      action: 'dispose_expired_finished_good',
+      phase: 'M/A/E',
+      description:
+        'Dispose of one expired processed lot. Writes off its remaining book value, posts the standard disposal charge and frees its finished-batch record.',
+      invoke: (state, args) => {
+        const lotId = stringArgAny(asRecord(args), 'lotId', 'lot_id');
+        const result = disposeExpiredFinishedGood(
+          state,
+          lotId,
+          state.clock,
+        );
+        return result.ok
+          ? { state: result.state, code: 'OK', data: result.data }
+          : { state, code: result.code, data: { lotId } };
+      },
     },
   },
 ];

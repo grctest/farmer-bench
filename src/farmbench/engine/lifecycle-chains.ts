@@ -399,6 +399,14 @@ export const VALUE_ADDED_CHAIN: LifecycleChain = {
       timeCostMinutes: 30,
       consequence: 'Unsold finished goods tie up working capital and spoil.',
     },
+    {
+      id: 'expired_disposal',
+      title: 'Dispose of expired finished goods',
+      toolNames: ['get_value_added_status', 'dispose_expired_finished_good'],
+      timeCostMinutes: 10,
+      consequence:
+        'Expired lots cannot be sold and continue occupying finished-batch capacity until disposed.',
+    },
   ],
 };
 

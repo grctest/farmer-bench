@@ -223,6 +223,19 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                             : 'manage_greenhouse action=climate',
                     };
                   }),
+                transplantBatches: (
+                  state.extendedSystems?.transplants?.batches ?? []
+                ).map((batch) => ({
+                  batchId: batch.id,
+                  cropId: batch.cropId,
+                  nurseryFieldId: batch.fieldId,
+                  cells: batch.cells,
+                  healthPct: batch.healthPct ?? 100,
+                  readyYearIndex: batch.readyYearIndex,
+                  readyDay: batch.readyDay,
+                  readyThroughYearIndex: batch.readyThroughYearIndex,
+                  readyThroughDay: batch.readyThroughDay,
+                })),
                 alerts: greenhouseAlerts(state).map((alert) => alert.id),
                 transplantAlerts: transplantAlerts(state).map((alert) => ({
                   id: alert.id,

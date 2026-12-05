@@ -1168,9 +1168,13 @@ function applyPlantCompletion(
       (field.soil.saturation > 0.85 ? 0.15 : 0) +
       uplift,
   );
-  const { transplantBonusPct: _spentTransplantBonus, ...fieldAfterBonus } =
-    field;
+  const {
+    transplantBonusPct: _spentTransplantBonus,
+    transplantHealthPct: _spentTransplantHealth,
+    ...fieldAfterBonus
+  } = field;
   void _spentTransplantBonus;
+  void _spentTransplantHealth;
   // Tender contamination without a cleanout seeds the next weed flush.
   const weedSeedbank =
     effectData.tenderCleanoutVerified === false

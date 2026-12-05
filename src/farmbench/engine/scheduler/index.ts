@@ -68,6 +68,7 @@ import type { MachineState } from '../state/land-state.ts';
 import type { FarmState } from '../state/types.ts';
 import { supplyShockPriceMultiplier } from '../supply-shocks.ts';
 import { systemSeed } from '../system-seed.ts';
+import { clearTransplantFieldMarkers } from '../transplants.ts';
 import {
   cdlGateForHaul,
   FARM_CDL_EXEMPT_MILES,
@@ -144,8 +145,12 @@ function failCropSettlement(
   clock: SimClock,
   reason: string,
 ): FarmState {
+  const cleanedState =
+    order.effectData?.kind === 'plant_crop'
+      ? clearTransplantFieldMarkers(state, order.fieldId)
+      : state;
   const noticeId = `NOTICE-CROP-SETTLEMENT-${order.id}`;
-  const workOrders = state.workOrders.map((candidate) => {
+  const workOrders = cleanedState.workOrders.map((candidate) => {
     if (candidate.id !== order.id) return candidate;
     if (candidate.status === 'complete') {
       if (candidate.settlementFailedReason === reason) return candidate;
@@ -153,10 +158,10 @@ function failCropSettlement(
     }
     return failWorkOrder(candidate, reason);
   });
-  const notices = state.notices.some((notice) => notice.id === noticeId)
-    ? state.notices
+  const notices = cleanedState.notices.some((notice) => notice.id === noticeId)
+    ? cleanedState.notices
     : [
-        ...state.notices,
+        ...cleanedState.notices,
         {
           id: noticeId,
           day: clock.day,
@@ -166,7 +171,7 @@ function failCropSettlement(
           message: `Work order ${order.id} could not settle: ${reason}`,
         },
       ];
-  return { ...state, workOrders, notices };
+  return { ...cleanedState, workOrders, notices };
 }
 
 /** Structured scheduler result exchanged between index callers. */

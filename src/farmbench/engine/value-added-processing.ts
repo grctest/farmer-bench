@@ -15,11 +15,16 @@ import {
   isFlowerLot,
 } from './flower-contract.ts';
 import {
+  LOT_DISPOSAL_COST_CENTS,
   type FinishedGoodSaleBlock,
   matchingWithdrawalActive,
   traceabilityComplete,
 } from './food-safety.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from './ledger.ts';
 import {
   VALUE_ADDED_CHAIN,
   VALUE_ADDED_PRODUCTION_DUTY_ID,
@@ -505,6 +510,8 @@ export type ValueAddedResult =
         readonly remainingSourceQuantity?: number;
         readonly remainingSourceKg?: number;
         readonly remainingCapacityKg?: number;
+        readonly writtenOffCents?: number;
+        readonly disposalCostCents?: number;
       };
     }
   | {
@@ -982,6 +989,83 @@ export function advanceProcessingNight(
             : batch,
         ),
       },
+    },
+  };
+}
+
+/** Removes one expired finished lot and its batch at a posted disposal cost. */
+export function disposeExpiredFinishedGood(
+  state: FarmState,
+  lotId: string,
+  clock: SimClock,
+): ValueAddedResult {
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (!lot.productId.startsWith('processed_')) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  const valueAdded = state.extendedSystems?.valueAdded;
+  if (valueAdded === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  const batch = valueAdded.batches.find(
+    (candidate) => candidate.outputLotId === lotId,
+  );
+  if (batch === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (!batch.spoiled) return { ok: false, code: 'PRECONDITION_FAILED' };
+
+  const writtenOffCents = Math.max(0, Math.round(lot.valueCents));
+  const entries = [
+    {
+      accountId: 'losses',
+      direction: 'debit' as const,
+      amountCents: writtenOffCents + LOT_DISPOSAL_COST_CENTS,
+    },
+    ...(writtenOffCents > 0
+      ? [
+          {
+            accountId: 'inventory',
+            direction: 'credit' as const,
+            amountCents: writtenOffCents,
+          },
+        ]
+      : []),
+    {
+      accountId: 'cash',
+      direction: 'credit' as const,
+      amountCents: LOT_DISPOSAL_COST_CENTS,
+    },
+  ];
+  const posted = postOnceKeyedLedgerEntry(
+    state.ledger,
+    clock,
+    `Expired finished-good disposal: ${lotId}`,
+    entries,
+    `value-added-expired-disposal:${lotId}`,
+  );
+  if (!posted.posted) return { ok: false, code: 'PRECONDITION_FAILED' };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      ledger: posted.ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(posted.ledger, 'cash'),
+      },
+      inventory: state.inventory.filter((candidate) => candidate.id !== lotId),
+      extendedSystems: {
+        ...state.extendedSystems,
+        valueAdded: {
+          ...valueAdded,
+          batches: valueAdded.batches.filter(
+            (candidate) => candidate.outputLotId !== lotId,
+          ),
+        },
+      },
+    },
+    data: {
+      id: lotId,
+      writtenOffCents,
+      disposalCostCents: LOT_DISPOSAL_COST_CENTS,
     },
   };
 }

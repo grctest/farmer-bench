@@ -499,7 +499,10 @@ export function createPlantingWorkOrder(
   state: FarmState,
   args: unknown,
   context?: ToolInvocationContext,
-  options: { readonly transplantBatch?: boolean } = {},
+  options: {
+    readonly transplantBatch?: boolean;
+    readonly transplantCells?: number;
+  } = {},
 ): ToolInvocationResult {
   const input = asRecord(args);
   const trafficOverride = input['trafficOverride'] === true;
@@ -748,15 +751,28 @@ export function createPlantingWorkOrder(
       data: { reason: 'crop planting currently requires the full field area' },
     };
   }
-  const seedUnits =
-    typeof input['seedUnits'] === 'number'
-      ? input['seedUnits']
-      : numberArg(input, 'seed_units');
   const seedRate = effectivePlantingSeedRate(crop);
+  if (
+    options.transplantBatch === true &&
+    (!Number.isSafeInteger(options.transplantCells) ||
+      (options.transplantCells ?? 0) <= 0)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { field: 'transplantCells', reason: 'must be a positive integer' },
+    };
+  }
+  const seedUnits =
+    options.transplantBatch === true
+      ? seedRate.quantity * field.acres
+      : typeof input['seedUnits'] === 'number'
+        ? input['seedUnits']
+        : numberArg(input, 'seed_units');
   if (
     !Number.isFinite(seedUnits) ||
     seedUnits <= 0 ||
-    !Number.isSafeInteger(seedUnits) ||
+    (options.transplantBatch !== true && !Number.isSafeInteger(seedUnits)) ||
     seedRate.quantity <= 0
   ) {
     return {
@@ -812,16 +828,38 @@ export function createPlantingWorkOrder(
     };
   }
   const targetUnits = seedRate.quantity * field.acres;
-  const populationFactor = Math.min(1, seedUnits / targetUnits);
+  const targetSeedsPerAcre = seedRateSeedsPerAcre(crop.id, seedRate);
+  if (
+    options.transplantBatch === true &&
+    (targetSeedsPerAcre === null || targetSeedsPerAcre <= 0)
+  ) {
+    return {
+      state,
+      code: 'UNSUPPORTED_CROP',
+      data: { cropId: crop.id, reason: 'transplant population is unavailable' },
+    };
+  }
+  // The band is in seeds/ac; convert a caller's seed rate through the
+  // bushel-weight and seeds-per-pound metadata before comparing. Transplants
+  // are counted as plants, not misread as a mass or volume of seed.
+  const effectiveSeedsPerAcre =
+    options.transplantBatch === true
+      ? (options.transplantCells ?? 0) / field.acres
+      : seedRateSeedsPerAcre(crop.id, {
+          ...seedRate,
+          quantity: seedUnits / field.acres,
+        });
+  const populationFactor =
+    options.transplantBatch === true
+      ? Math.min(
+          1,
+          (options.transplantCells ?? 0) /
+            ((targetSeedsPerAcre ?? 0) * field.acres),
+        )
+      : Math.min(1, seedUnits / targetUnits);
   const populationBand = seedPopulationBandFor(
     crop.id as Parameters<typeof seedPopulationBandFor>[0],
   );
-  // The band is in seeds/ac; convert the caller's catalog-unit rate through
-  // the bushel-weight and seeds-per-pound metadata before comparing.
-  const effectiveSeedsPerAcre = seedRateSeedsPerAcre(crop.id, {
-    ...seedRate,
-    quantity: seedUnits / field.acres,
-  });
   const populationWarning =
     populationBand === undefined ||
     effectiveSeedsPerAcre === null ||

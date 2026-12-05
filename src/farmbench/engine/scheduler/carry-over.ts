@@ -19,6 +19,7 @@ import {
 } from '../field-history.ts';
 import { postLedgerEntry } from '../ledger.ts';
 import type { FarmState } from '../state/types.ts';
+import { clearTransplantFieldMarkers } from '../transplants.ts';
 import type { WorkOrderState } from './work-orders.ts';
 import {
   absoluteDueDay,
@@ -763,6 +764,10 @@ export function applyResumeCancel(
   sunkCostCents: number,
 ): FarmState {
   const cancelled = cancelWorkOrder(order, reason);
+  const cleanedState =
+    order.effectData?.kind === 'plant_crop'
+      ? clearTransplantFieldMarkers(state, order.fieldId)
+      : state;
   const cost = Math.max(0, Math.round(sunkCostCents));
   const ledger =
     cost > 0
@@ -777,17 +782,17 @@ export function applyResumeCancel(
         )
       : state.ledger;
   return {
-    ...state,
+    ...cleanedState,
     ledger,
-    workOrders: state.workOrders.map((candidate) =>
+    workOrders: cleanedState.workOrders.map((candidate) =>
       candidate.id === order.id ? cancelled : candidate,
     ),
     notices: [
-      ...state.notices,
+      ...cleanedState.notices,
       {
         id: uniqueNoticeId(
           `RESUME-CANCEL-${clock.yearIndex}-${clock.day}-${order.id}`,
-          state.notices,
+          cleanedState.notices,
         ),
         day: clock.day,
         yearIndex: clock.yearIndex,

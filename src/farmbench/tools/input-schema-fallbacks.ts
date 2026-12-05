@@ -246,6 +246,7 @@ const VALUE_ADDED_HANDLER_ARG_KEYS: Readonly<
   Record<string, readonly string[]>
 > = {
   process_value_added_batch: ['packaged'],
+  dispose_expired_finished_good: ['lotId', 'lot_id'],
 };
 
 // @lat: [[tool-domains#Tool domains#Schema fallbacks]]

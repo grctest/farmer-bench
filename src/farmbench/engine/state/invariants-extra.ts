@@ -174,7 +174,11 @@ export function assertExpansionState(state: FarmState): void {
         batch.cropId.length === 0 ||
         batch.readyDay < 1 ||
         batch.readyDay > 365 ||
-        batch.readyYearIndex < 0,
+        batch.readyYearIndex < 0 ||
+        (batch.healthPct !== undefined &&
+          (!Number.isFinite(batch.healthPct) ||
+            batch.healthPct < 0 ||
+            batch.healthPct > 100)),
     )
   ) {
     throw new TypeError('transplant batches are invalid');

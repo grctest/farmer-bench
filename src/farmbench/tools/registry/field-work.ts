@@ -1427,7 +1427,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               fieldId,
               pastureAcres: field.pastureAcres ?? 0,
               forageKgHa: field.forageKgHa ?? 0,
-              forageKg: (field.forageKgHa ?? 0) * (field.pastureAcres ?? 0),
+              forageKg:
+                (field.forageKgHa ?? 0) *
+                acresToHectares(field.pastureAcres ?? 0),
             },
           };
         }

@@ -204,6 +204,8 @@ export interface FishPondState {
   readonly stockedYearIndex?: number;
   readonly stockedDay?: number;
   readonly growthDays?: number;
+  readonly maturedYearIndex?: number;
+  readonly maturedDay?: number;
   readonly healthPct?: number;
   readonly survivalPct?: number;
   readonly lastCareYearIndex?: number;
@@ -390,12 +392,22 @@ export function fishGrade(healthPct: number | undefined): 'A' | 'B' | 'C' {
 
 /** Read-only grow-out status used by the pond status tool and observation. */
 export function fishPondStatus(pond: FishPondState, clock: SimClock) {
-  const daysGrowing =
+  const daysGrowing = Math.max(
+    0,
     (clock.yearIndex - (pond.stockedYearIndex ?? clock.yearIndex)) * 365 +
-    (clock.day - (pond.stockedDay ?? clock.day));
+      (clock.day - (pond.stockedDay ?? clock.day)),
+  );
   // Growth is driven by real Night ticks, not by wall-clock elapsed days: a
   // ration-stunted pond must not look mature just because the season advanced.
   const growthDays = pond.growthDays ?? 0;
+  const daysPastMaturity =
+    pond.maturedYearIndex === undefined || pond.maturedDay === undefined
+      ? 0
+      : Math.max(
+          0,
+          (clock.yearIndex - pond.maturedYearIndex) * 365 +
+            (clock.day - pond.maturedDay),
+        );
   return {
     id: pond.id,
     fieldId: pond.fieldId,
@@ -403,6 +415,7 @@ export function fishPondStatus(pond: FishPondState, clock: SimClock) {
     fingerlings: pond.fingerlings ?? 0,
     daysGrowing,
     growthDays,
+    daysPastMaturity,
     daysRemaining: Math.max(0, FISH_GROWTH_DAYS - growthDays),
     harvestReady:
       pond.fingerlings !== undefined && growthDays >= FISH_GROWTH_DAYS,
@@ -425,7 +438,7 @@ export function fishPondStatus(pond: FishPondState, clock: SimClock) {
         100 *
           (1 -
             (1 - FISH_DAILY_MORTALITY_RATE) **
-              Math.max(0, growthDays - FISH_GROWTH_DAYS)),
+              daysPastMaturity),
       ),
     ),
   };
@@ -458,22 +471,21 @@ function pondDroughtSeverity(seed: string, day: number): number {
 }
 
 /**
- * Delivered litres for one pond. An absent water system is an unmetered
- * catchment bounded by demand and curtailed by drought; explicit rights or
- * wells are metered, curtailed and drought-cut so a real shortfall can reach
+ * Farm-wide daily pond supply. An absent water system is an unmetered
+ * catchment bounded by total pond demand and curtailed by drought; explicit
+ * rights or wells are shared across stocked ponds so real shortfalls reach
  * growth and health.
  */
-function pondWaterDeliveredL(
+function pondWaterSupplyL(
   state: FarmState,
-  pond: FishPondState,
   droughtSeverity: number,
+  totalDemandL: number,
 ): number {
-  const demandL = pond.acres * POND_WATER_L_PER_ACRE_DAY;
   const water = state.water;
   const wells = water?.wells ?? [];
   const rights = water?.rights ?? [];
   if (wells.length === 0 && rights.length === 0) {
-    return demandL * (1 - droughtSeverity * 0.75);
+    return totalDemandL * (1 - droughtSeverity * 0.75);
   }
   let delivered = 0;
   if (wells.length > 0) {
@@ -758,7 +770,10 @@ export function repairFishPond(
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
       structures,
-      extendedSystems: { ...state.extendedSystems, aquaculture: { ponds } },
+      extendedSystems: {
+        ...state.extendedSystems,
+        aquaculture: { ponds },
+      },
     },
   };
 }
@@ -850,6 +865,22 @@ export function advanceAquacultureNight(
   const weatherDay = Math.max(1, Math.min(365, clock.day));
   const weather = dailyWeather(seed, weatherDay);
   const hotDry = weather.tMaxC >= 30 && weather.precipMm < 1;
+  const totalPondDemandL = aquaculture.ponds.reduce(
+    (total, pond) =>
+      pond.fingerlings === undefined
+        ? total
+        : total + pond.acres * POND_WATER_L_PER_ACRE_DAY,
+    0,
+  );
+  const totalPondWaterSupplyL = pondWaterSupplyL(
+    state,
+    drought,
+    totalPondDemandL,
+  );
+  const waterAllocationFactor =
+    totalPondDemandL > 0
+      ? Math.min(1, totalPondWaterSupplyL / totalPondDemandL)
+      : 0;
   let mortalityDisposalCents = 0;
   const nightDeaths = new Map<string, number>();
   const ponds = aquaculture.ponds.map((pond) => {
@@ -859,14 +890,18 @@ export function advanceAquacultureNight(
       clock.day - (pond.lastCareDay ?? -30) <= 3;
     const ration = pond.ration ?? 'plan';
     const demandL = pond.acres * POND_WATER_L_PER_ACRE_DAY;
-    const deliveredL = pondWaterDeliveredL(state, pond, drought);
+    const deliveredL = demandL * waterAllocationFactor;
     const shortage = Math.max(
       0,
       Math.min(1, (demandL - deliveredL) / Math.max(1, demandL)),
     );
-    const effectiveShortage = Math.min(
+    const resourceStress = Math.min(
       1,
       shortage + (ration === 'over' ? 0.2 : 0),
+    );
+    const diseaseStress = Math.max(
+      0,
+      Math.min(1, (pond.diseasePressurePct ?? 0) / 100),
     );
     const healthPct = Math.max(
       30,
@@ -875,11 +910,15 @@ export function advanceAquacultureNight(
         (pond.healthPct ?? 100) +
           (caredRecently ? 3 : -2) +
           (ration === 'over' ? -3 : 0) -
-          effectiveShortage * 5,
+          resourceStress * 5 -
+          diseaseStress,
       ),
     );
     const stress =
-      (100 - healthPct) / 100 + (hotDry ? 0.5 : 0) + effectiveShortage * 0.5;
+      (100 - healthPct) / 100 +
+      (hotDry ? 0.5 : 0) +
+      resourceStress * 0.5 +
+      diseaseStress;
     const mortality = FISH_DAILY_MORTALITY_RATE * (1 + stress);
     const previousSurvival = pond.survivalPct ?? 100;
     const survivalPct = Math.max(
@@ -901,6 +940,12 @@ export function advanceAquacultureNight(
       (pond.growthDays ?? 0) +
         (healthPct >= 50 ? (ration === 'under' ? 0.5 : 1) : 0),
     );
+    const maturedYearIndex =
+      pond.maturedYearIndex ??
+      (growthDays >= FISH_GROWTH_DAYS ? clock.yearIndex : undefined);
+    const maturedDay =
+      pond.maturedDay ??
+      (growthDays >= FISH_GROWTH_DAYS ? clock.day : undefined);
     // Dissolved oxygen from tonight's heat, rain and stocking density; paid
     // aeration earlier today already lifted the carried level.
     const aeratedToday =
@@ -920,9 +965,11 @@ export function advanceAquacultureNight(
       healthPct,
       survivalPct,
       growthDays,
+      ...(maturedYearIndex === undefined ? {} : { maturedYearIndex }),
+      ...(maturedDay === undefined ? {} : { maturedDay }),
       waterLPerAcreToday: POND_WATER_L_PER_ACRE_DAY,
       waterDeliveredLToday: Math.round(deliveredL),
-      waterShortagePct: Math.round(effectiveShortage * 100),
+      waterShortagePct: Math.round(shortage * 100),
       oxygenPct,
     };
     // Disease pressure is per-pond illness plus shared-water exposure across
@@ -975,6 +1022,12 @@ export function advanceAquacultureNight(
       ? structure
       : { ...structure, condition };
   });
+  const pondsWithCondition = ponds.map((pond) => {
+    const structure = structures.find((entry) => entry.id === pond.id);
+    return structure === undefined
+      ? pond
+      : { ...pond, conditionPct: structure.condition ?? 100 };
+  });
 
   let ledger = state.ledger;
   if (mortalityDisposalCents > 0) {
@@ -1012,7 +1065,8 @@ export function advanceAquacultureNight(
         `${pond.id} disease pressure is ${pond.diseasePressurePct ?? 0}%: treat (treat_fish_pond) before shared water spreads it`,
       );
     }
-    if (mortalityDisposalCents > 0 && pond.survivalPct !== undefined) {
+    const deaths = nightDeaths.get(pond.id) ?? 0;
+    if (deaths > 0) {
       addNotice('POND_MORTALITY', `${pond.id} lost stock overnight`);
     }
     // Mass-mortality threshold: stamp the worst Night on the pond seam for
@@ -1020,7 +1074,6 @@ export function advanceAquacultureNight(
     // the canonical spec prices inventory at net realizable value and dead
     // fish have no bid, so a zero-value lot would only brick sell_fish behind
     // the defensive DEAD_FISH_NOT_SALEABLE guard, which stays refusal-only.
-    const deaths = nightDeaths.get(pond.id) ?? 0;
     const openedWith = (pond.fingerlings ?? 0) + deaths;
     if (
       openedWith > 0 &&
@@ -1053,7 +1106,10 @@ export function advanceAquacultureNight(
     },
     notices,
     structures,
-    extendedSystems: { ...state.extendedSystems, aquaculture: { ponds } },
+    extendedSystems: {
+      ...state.extendedSystems,
+      aquaculture: { ponds: pondsWithCondition },
+    },
   };
 }
 
@@ -1194,8 +1250,12 @@ export function stockFishPond(
     { accountId: 'cash', direction: 'credit', amountCents: costCents },
   ]);
   const stocked = [...ponds];
+  const { maturedYearIndex: _maturedYear, maturedDay: _maturedDay, ...unmatured } =
+    pond;
+  void _maturedYear;
+  void _maturedDay;
   stocked[index] = {
-    ...pond,
+    ...unmatured,
     fingerlings,
     stockedYearIndex: clock.yearIndex,
     stockedDay: clock.day,
@@ -1226,7 +1286,7 @@ export function stockFishPond(
   };
 }
 
-/** Harvests a mature pond into a saleable fish lot against a harvest work order. */
+/** Harvests a stocked pond; immature growth is reflected in weight and grade. */
 export function harvestFishPond(
   state: FarmState,
   pondId: string,
@@ -1350,6 +1410,8 @@ export function harvestFishPond(
                 worstNightDeaths: _worstDeaths,
                 worstNightDeathsYearIndex: _worstYear,
                 worstNightDeathsDay: _worstDay,
+                maturedYearIndex: _maturedYear,
+                maturedDay: _maturedDay,
                 ...rest
               } = entry;
               void _harvested;
@@ -1372,6 +1434,8 @@ export function harvestFishPond(
               void _worstDeaths;
               void _worstYear;
               void _worstDay;
+              void _maturedYear;
+              void _maturedDay;
               // Residue is retained as a bounded nutrient seam; the pond
               // structure keeps its capital resale basis (safe exclusion:
               // the asset is still a real, reusable pond after harvest).

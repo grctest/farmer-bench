@@ -115,6 +115,19 @@ function forageSourceMatches(
     : COVER_FORAGE_STANDS.has(stand.cropId);
 }
 
+function forageStandYieldFraction(stand: CropStand): number {
+  const maturityFraction =
+    Number.isFinite(stand.gddAccrued) &&
+    Number.isFinite(stand.gddTarget) &&
+    stand.gddTarget > 0
+      ? Math.max(0, Math.min(1, stand.gddAccrued / stand.gddTarget))
+      : 0;
+  const plantingFitness = Number.isFinite(stand.plantingFitness)
+    ? Math.max(0, Math.min(1, stand.plantingFitness))
+    : 0;
+  return maturityFraction * plantingFitness;
+}
+
 export {
   FORAGE_STORAGE,
   FORAGE_STORAGE_CAPACITY_KG,
@@ -407,7 +420,8 @@ export function forageCutBlockReason(
   if (
     field.cropStand !== undefined &&
     (!Number.isFinite(field.cropStand.cumulativeQuality) ||
-      field.cropStand.cumulativeQuality <= 0)
+      field.cropStand.cumulativeQuality <= 0 ||
+      forageStandYieldFraction(field.cropStand) <= 0)
   ) {
     return 'NO_FORAGE_STAND';
   }
@@ -475,7 +489,7 @@ function beginForageCut(
   const cutYieldKgHa =
     field.cropStand === undefined
       ? Math.min(profile.yieldKgHa, Math.max(0, field.forageKgHa ?? 0))
-      : profile.yieldKgHa;
+      : profile.yieldKgHa * forageStandYieldFraction(field.cropStand);
   if (cutYieldKgHa <= 0 || standQuality <= 0) {
     return { ok: false, state, code: 'NO_FORAGE_STAND' };
   }
@@ -635,18 +649,21 @@ export function advanceForageNight(
     const dailyLossRate =
       (profile.monthlyLossPct * moistureMultiplier) / 100 / 30;
     const held = inventory.find((item) => item.id === lot.inventoryLotId);
+    const trackedKg = Math.min(
+      Math.max(0, lot.quantityKg),
+      Math.max(0, held?.quantity ?? 0),
+    );
     const lossKg = Math.max(
       0,
       Math.min(
-        Math.floor(lot.quantityKg),
-        Math.floor(held?.quantity ?? 0),
-        Math.floor(lot.quantityKg * dailyLossRate),
+        Math.floor(trackedKg),
+        Math.floor(trackedKg * dailyLossRate),
       ),
     );
     if (lossKg > 0 && held !== undefined) {
       inventory = consumeInventoryQuantity(inventory, held.id, lossKg);
     }
-    let remainingKg = Math.max(0, lot.quantityKg - lossKg);
+    let remainingKg = Math.max(0, trackedKg - lossKg);
     // A wet bale carries a nightly spontaneous-combustion draw on its own
     // isolated stream. A hit consumes inventory and posts a balanced loss;
     // recovery is always actionable through manage_forage/sell_forage.

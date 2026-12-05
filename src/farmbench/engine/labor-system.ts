@@ -16,6 +16,7 @@ import { isFlowerCropId } from './flower-contract.ts';
 import { advanceForageNight } from './forage.ts';
 import { advanceGreenhouseNight } from './greenhouse-climate.ts';
 import { advanceHerdWorkNight } from './herd-work.ts';
+import { advanceTransplantNight } from './transplants.ts';
 import {
   disabilityCoverPays,
   familyObligationOwnerHours,
@@ -838,6 +839,7 @@ function runNightDomainPasses(
     completedTick: clock.ticks,
   });
   next = advanceGreenhouseNight(next, clock, seed);
+  next = advanceTransplantNight(next, clock, seed);
   next = advanceWaterOpsNight(next, clock, seed);
   next = advanceHerdWorkNight(next, clock, seed);
   next = advanceSpeciesChoresNight(next, clock);

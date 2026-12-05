@@ -7,6 +7,7 @@
  */
 import { nextSequenceAfter } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
+import { greenhouseDiseaseFactorForDay } from './greenhouse-climate.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 import { dailyWeather } from './weather.ts';
@@ -86,6 +87,32 @@ declare module './state/field-state.ts' {
   }
 }
 
+/** Removes one-shot transplant establishment data from a field. */
+export function clearTransplantFieldMarkers(
+  state: FarmState,
+  fieldId: string,
+): FarmState {
+  const index = state.fields.findIndex((field) => field.id === fieldId);
+  const field = state.fields[index];
+  if (
+    field === undefined ||
+    (field.transplantBonusPct === undefined &&
+      field.transplantHealthPct === undefined)
+  ) {
+    return state;
+  }
+  const {
+    transplantBonusPct: _bonus,
+    transplantHealthPct: _health,
+    ...clearedField
+  } = field;
+  void _bonus;
+  void _health;
+  const fields = [...state.fields];
+  fields[index] = clearedField;
+  return { ...state, fields };
+}
+
 /** Transplant collection on extended state. */
 export interface TransplantState {
   readonly batches: readonly TransplantBatchState[];
@@ -96,6 +123,10 @@ export interface TransplantState {
 /** Upper bound on retained batches and cells per batch. */
 export const MAX_TRANSPLANT_BATCHES = 12;
 export const MAX_TRANSPLANT_CELLS = 20_000;
+/** Health points lost per Night for each unit of greenhouse disease pressure. */
+export const TRANSPLANT_DISEASE_HEALTH_LOSS_PER_PRESSURE = 1.5;
+/** Daily recovery when a nursery's humidity no longer adds disease pressure. */
+export const TRANSPLANT_HEALTH_RECOVERY_PER_NIGHT = 0.25;
 
 /** Extended-systems augmentation (additive and optional). */
 declare module './state/types.ts' {
@@ -260,7 +291,7 @@ export function useTransplantBatch(
 ): TransplantResult {
   const transplants = state.extendedSystems?.transplants;
   const batch = batches(state).find(
-    (entry) => entry.id === batchId && entry.fieldId === fieldId,
+    (entry) => entry.id === batchId,
   );
   if (batch === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   const now = absoluteDay(clock.yearIndex, clock.day);
@@ -287,9 +318,12 @@ export function useTransplantBatch(
   const profile = TRANSPLANT_CROPS[batch.cropId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_CROP' };
   const healthFactor = transplantHealthPopulationFactor(batch);
+  const { transplantHealthPct: _previousHealth, ...fieldWithoutHealth } =
+    field;
+  void _previousHealth;
   const fields = [...state.fields];
   fields[index] = {
-    ...field,
+    ...fieldWithoutHealth,
     transplantBonusPct: Math.max(
       field.transplantBonusPct ?? 0,
       Math.round(
@@ -318,6 +352,48 @@ export function useTransplantBatch(
   };
 }
 
+/** Advances nursery-batch health from the greenhouse conditions used overnight. */
+export function advanceTransplantNight(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  const transplants = state.extendedSystems?.transplants;
+  if (transplants === undefined || transplants.batches.length === 0) {
+    return state;
+  }
+  let changed = false;
+  const nextBatches = transplants.batches.map((batch) => {
+    const field = state.fields.find((candidate) => candidate.id === batch.fieldId);
+    const climate = field?.greenhouseClimate;
+    const health = batch.healthPct ?? 100;
+    if (climate === undefined || health <= 0) return batch;
+    const diseasePressure = Math.max(
+      0,
+      greenhouseDiseaseFactorForDay(seed, clock.day, climate) - 1,
+    );
+    const delta =
+      diseasePressure > 0
+        ? -diseasePressure * TRANSPLANT_DISEASE_HEALTH_LOSS_PER_PRESSURE
+        : TRANSPLANT_HEALTH_RECOVERY_PER_NIGHT;
+    const healthPct = Math.max(
+      0,
+      Math.min(100, Math.round((health + delta) * 100) / 100),
+    );
+    if (healthPct === health) return batch;
+    changed = true;
+    return { ...batch, healthPct };
+  });
+  if (!changed) return state;
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      transplants: { ...transplants, batches: nextBatches },
+    },
+  };
+}
+
 /** Alerts for transplant batches that are near or past their planting window. */
 export function transplantAlerts(state: FarmState): readonly {
   readonly id: string;
@@ -329,24 +405,48 @@ export function transplantAlerts(state: FarmState): readonly {
 }[] {
   const now = absoluteDay(state.clock.yearIndex, state.clock.day);
   return batches(state)
-    .filter(
-      (batch) => now >= absoluteDay(batch.readyYearIndex, batch.readyDay) - 3,
-    )
+    .filter((batch) => {
+      const readyDay = absoluteDay(batch.readyYearIndex, batch.readyDay);
+      return (
+        now >= readyDay - 3 ||
+        (batch.healthPct ?? 100) < 90
+      );
+    })
     .map((batch) => {
+      const ready = absoluteDay(batch.readyYearIndex, batch.readyDay);
       const through = absoluteDay(
         batch.readyThroughYearIndex,
         batch.readyThroughDay,
       );
       const expired = now > through;
+      const readyNow = now >= ready && !expired;
+      const healthPct = batch.healthPct ?? 100;
+      const healthConcern = healthPct < 90;
       return {
         id: `transplant:${batch.id}`,
         kind: 'event' as const,
         message: expired
           ? `Transplant batch ${batch.id} (${batch.cropId}) is past its planting window; call raise_transplants`
-          : `Transplant batch ${batch.id} (${batch.cropId}) is ready for ${through - now} more day(s); call plant_transplants`,
-        severity: (expired ? 'high' : 'low') as 'high' | 'low',
-        requires: expired ? 'raise_transplants' : 'plant_transplants',
-        enablingTool: expired ? 'raise_transplants' : 'plant_transplants',
+          : healthConcern
+            ? `Transplant batch ${batch.id} (${batch.cropId}) health is ${healthPct}%; manage nursery humidity${readyNow ? ' or plant now' : ''}`
+            : readyNow
+              ? `Transplant batch ${batch.id} (${batch.cropId}) is ready for ${through - now} more day(s); call plant_transplants`
+              : `Transplant batch ${batch.id} (${batch.cropId}) will be ready in ${ready - now} day(s); monitor nursery conditions`,
+        severity: expired || healthPct < 60 ? 'high' : healthConcern ? 'medium' : 'low',
+        requires: expired
+          ? 'raise_transplants'
+          : healthConcern && !readyNow
+            ? 'manage_greenhouse action=climate'
+            : readyNow
+              ? 'plant_transplants'
+              : 'manage_greenhouse action=status',
+        enablingTool: expired
+          ? 'raise_transplants'
+          : healthConcern && !readyNow
+            ? 'manage_greenhouse action=climate'
+            : readyNow
+              ? 'plant_transplants'
+              : 'manage_greenhouse action=status',
       };
     });
 }

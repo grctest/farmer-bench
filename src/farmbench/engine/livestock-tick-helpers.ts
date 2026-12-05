@@ -1,5 +1,6 @@
 /** Cohesive per-herd tick steps split from livestock-tick.ts (CS-01). */
 import { uniqueNoticeId } from '../core/ids.ts';
+import { acresToHectares } from '../core/units.ts';
 import { dairyDryOffDue } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import { dailyMilkKg, missedMilkingFactor } from './dairy-operations.ts';
@@ -141,9 +142,10 @@ export function pastureIntake(input: {
     );
     const pastureField = fields[pastureIndex];
     if (pastureField !== undefined) {
+      const pastureAreaHa = acresToHectares(pastureField.pastureAcres ?? 0);
       const availableKg =
         (pastureField.forageKgHa ?? 0) *
-        (pastureField.pastureAcres ?? 0) *
+        pastureAreaHa *
         0.25;
       const wantedKg = (headAfterFox * dailyFeedKgPerHead * 0.6) / 4;
       const takenKg = Math.min(availableKg, wantedKg);
@@ -155,7 +157,7 @@ export function pastureIntake(input: {
               forageKgHa: Math.max(
                 0,
                 (field.forageKgHa ?? 0) -
-                  takenKg / Math.max(1, field.pastureAcres ?? 1),
+                  takenKg / pastureAreaHa,
               ),
             }
           : field,

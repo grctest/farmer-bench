@@ -532,7 +532,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         action: 'harvest_fish_pond',
         phase: 'M/A/E',
         description:
-          'Harvest a mature pond into a saleable fish lot against an active harvest work order. Books a proposed order when none is supplied; activate it before completing.',
+          'Harvest a stocked pond into a saleable fish lot against an active harvest work order. Early harvest yields less and grades lower. Books a proposed order when none is supplied; activate it before completing.',
         invoke: (state, args) => {
           const input = asRecord(args);
           const pondId = stringArgAny(input, 'pondId');
@@ -649,7 +649,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         action: 'get_fish_pond_status',
         phase: '*',
         description:
-          'Report fish ponds with grow-out days, survival, health, harvest readiness and published provisional economics.',
+          'Report fish ponds with grow-out and late-harvest days, survival, health, condition, harvest readiness and published provisional economics.',
         invoke: (state) => ({
           state,
           code: 'OK',
@@ -815,6 +815,9 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 data: {
                   batchId: result.batch?.id,
                   costCents: result.costCents,
+                  healthPct: result.batch?.healthPct ?? 100,
+                  readyYearIndex: result.batch?.readyYearIndex,
+                  readyDay: result.batch?.readyDay,
                 },
               }
             : { state, code: result.code, data: { cropId } };
@@ -829,14 +832,14 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         action: 'plant_transplants',
         phase: 'M/A/E',
         description:
-          'Plant a ready transplant batch into its nursery field, booking a bounded establishment bonus through the normal planting work order.',
+          'Plant a ready nursery-raised batch into the selected field, booking a population-adjusted establishment bonus through the normal planting work order.',
         invoke: (state, args, context) => {
           const input = asRecord(args);
           const fieldId = stringArgAny(input, 'fieldId', 'field_id');
           const batchId = stringArgAny(input, 'batchId');
           const batch = (
             state.extendedSystems?.transplants?.batches ?? []
-          ).find((entry) => entry.id === batchId && entry.fieldId === fieldId);
+          ).find((entry) => entry.id === batchId);
           if (batch === undefined) {
             return { state, code: 'UNKNOWN_ID', data: { batchId } };
           }
@@ -845,10 +848,9 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             {
               fieldId,
               cropId: batch.cropId,
-              ...(batch.cells > 0 ? { seedUnits: batch.cells } : {}),
             },
             context,
-            { transplantBatch: true },
+            { transplantBatch: true, transplantCells: batch.cells },
           );
           if (created.code === 'QUEUED') {
             return {
@@ -898,9 +900,11 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             data: {
               batchId,
               cropId: batch.cropId,
+              nurseryFieldId: batch.fieldId,
               workOrderId,
               workOrderStatus,
               seedSource: 'transplant_batch',
+              healthPct: batch.healthPct ?? 100,
               profiles: TRANSPLANT_CROPS,
             },
           };
