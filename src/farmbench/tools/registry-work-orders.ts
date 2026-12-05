@@ -1756,10 +1756,24 @@ export function createSprayWorkOrder(
     input['growthStageAtApplication'] ??
     input['growth_stage_at_application'] ??
     input['growthStage'];
-  const growthStageAtApplication =
-    typeof stageTagRaw === 'string' && stageTagRaw.trim().length > 0
-      ? stageTagRaw.trim().slice(0, 32)
-      : undefined;
+  const currentGrowthStage = field.cropStand?.stage;
+  if (
+    stageTagRaw !== undefined &&
+    (typeof stageTagRaw !== 'string' ||
+      currentGrowthStage === undefined ||
+      stageTagRaw.trim() !== currentGrowthStage)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'growthStageAtApplication',
+        reason: "growth stage must match the field's current crop stand",
+        actualStage: currentGrowthStage ?? null,
+      },
+    };
+  }
+  const growthStageAtApplication = currentGrowthStage;
   // Sprayer hygiene: a registered machine carrying a different product class
   // must be cleaned before this load; unregistered machines skip the check.
   const sprayerMachineId =

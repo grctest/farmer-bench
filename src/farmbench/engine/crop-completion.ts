@@ -72,6 +72,7 @@ import {
 } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dayOrdinal } from './machinery.ts';
+import { productMode } from './sprayer-hygiene.ts';
 import {
   type CropNutrientAmounts,
   cropNitrogenFixationFraction,
@@ -1238,7 +1239,7 @@ export function fungicideSprayedAtHead(input: {
   readonly headingOrdinal?: number;
 }): boolean {
   return input.sprays.some((spray) => {
-    if (!spray.productId.includes('fungicide')) return false;
+    if (productMode(spray.productId) !== 'fungicide') return false;
     const stage = spray.growthStageAtApplication?.toLowerCase() ?? '';
     const atHead =
       stage.includes('flower') ||
@@ -1276,26 +1277,33 @@ export function potatoBlightProtectantWindow(input: {
   readonly pressureWindowEndDay: number | null;
 } {
   const fungicideDays = input.sprays
-    .filter((spray) => spray.productId.includes('fungicide'))
+    .filter((spray) => productMode(spray.productId) === 'fungicide')
     .map((spray) => spray.completedOrdinal)
+    .filter(Number.isFinite)
     .sort((a, b) => a - b);
-  const sprayedProtectant = fungicideDays.length > 0;
+  const anyFungicide = fungicideDays.length > 0;
   if (
     input.floweringOrdinal === undefined ||
     Math.max(0, Math.min(1, input.blightPressure)) < 0.3
   ) {
     return {
-      sprayedProtectant,
+      sprayedProtectant: anyFungicide,
       sprayDayOrdinal: null,
       pressureWindowStartDay: null,
       pressureWindowEndDay: null,
     };
   }
+  const pressureWindowStartDay = input.floweringOrdinal - 10;
+  const pressureWindowEndDay = input.floweringOrdinal + 14;
+  const inWindowSprayDays = fungicideDays.filter(
+    (day) => day >= pressureWindowStartDay && day <= pressureWindowEndDay,
+  );
+  const sprayDayOrdinal = inWindowSprayDays.at(-1) ?? null;
   return {
-    sprayedProtectant,
-    sprayDayOrdinal: fungicideDays.at(-1) ?? null,
-    pressureWindowStartDay: input.floweringOrdinal - 10,
-    pressureWindowEndDay: input.floweringOrdinal + 14,
+    sprayedProtectant: sprayDayOrdinal !== null,
+    sprayDayOrdinal,
+    pressureWindowStartDay,
+    pressureWindowEndDay,
   };
 }
 

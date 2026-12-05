@@ -86,12 +86,14 @@ import {
 } from './harvest.ts';
 import { moistureCoupledHarvestLossPct } from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { productMode } from './sprayer-hygiene.ts';
 import {
   COMBINE_ROTOR_LOSS_BASE_PCT,
   dayOrdinal,
   withRecomputedResale,
 } from './machinery.ts';
 import {
+  CROP_SPRAY_WINDOWS,
   PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE,
   PEST_PROFILES,
   pestCropValueCentsPerAcre,
@@ -869,23 +871,42 @@ export function applyHarvestCompletion(
   let fusariumRejected = false;
   let beeHazardLoss = false;
   {
-    const completedSprays = state.workOrders.filter(
-      (past) =>
-        past.fieldId === field.id &&
-        past.operation === 'spray' &&
-        past.status === 'complete' &&
-        past.effectData?.kind === 'spray_field',
-    );
-    const hasFungicide = completedSprays.some((past) =>
-      past.effectData?.kind === 'spray_field'
-        ? past.effectData.productId.includes('fungicide')
-        : false,
-    );
-    const hasInsecticide = completedSprays.some((past) =>
-      past.effectData?.kind === 'spray_field'
-        ? past.effectData.productId.includes('insecticide')
-        : false,
-    );
+    const standStartOrdinal = stand.plantingYear * 365 + stand.plantingDay;
+    const harvestOrdinal = completedClock.yearIndex * 365 + completedClock.day;
+    const completedSprays = state.workOrders.flatMap((past) => {
+      const effectData = past.effectData;
+      const completedTick = past.lastProgressTick;
+      if (
+        past.fieldId !== field.id ||
+        past.operation !== 'spray' ||
+        past.status !== 'complete' ||
+        effectData?.kind !== 'spray_field' ||
+        typeof completedTick !== 'number' ||
+        !Number.isSafeInteger(completedTick)
+      ) {
+        return [];
+      }
+      const applied = clockAtTick(completedTick);
+      const completedOrdinal = applied.yearIndex * 365 + applied.day;
+      if (
+        completedOrdinal < standStartOrdinal ||
+        completedOrdinal > harvestOrdinal
+      ) {
+        return [];
+      }
+      return [
+        {
+          productId: effectData.productId,
+          ...(effectData.growthStageAtApplication === undefined
+            ? {}
+            : {
+                growthStageAtApplication:
+                  effectData.growthStageAtApplication,
+              }),
+          completedOrdinal,
+        },
+      ];
+    });
     const blightPressure = Math.max(
       0,
       Math.min(
@@ -905,26 +926,7 @@ export function applyHarvestCompletion(
       // Only a fungicide booked at the head stage inside the heading window
       // earns the Feekes 10.5.1 protection factor.
       sprayedAtHead = fungicideSprayedAtHead({
-        sprays: completedSprays.flatMap((past) =>
-          past.effectData?.kind === 'spray_field' &&
-          past.lastProgressTick !== null
-            ? [
-                {
-                  productId: past.effectData.productId,
-                  ...(past.effectData.growthStageAtApplication === undefined
-                    ? {}
-                    : {
-                        growthStageAtApplication:
-                          past.effectData.growthStageAtApplication,
-                      }),
-                  completedOrdinal: (() => {
-                    const applied = clockAtTick(past.lastProgressTick);
-                    return applied.yearIndex * 365 + applied.day;
-                  })(),
-                },
-              ]
-            : [],
-        ),
+        sprays: completedSprays,
         ...(stand.predictedFloweringDay === undefined
           ? {}
           : {
@@ -966,20 +968,7 @@ export function applyHarvestCompletion(
       }
     } else if (crop.id === 'potato') {
       const blightTiming = potatoBlightProtectantWindow({
-        sprays: completedSprays.flatMap((past) =>
-          past.effectData?.kind === 'spray_field' &&
-          past.lastProgressTick !== null
-            ? [
-                {
-                  productId: past.effectData.productId,
-                  completedOrdinal: (() => {
-                    const applied = clockAtTick(past.lastProgressTick);
-                    return applied.yearIndex * 365 + applied.day;
-                  })(),
-                },
-              ]
-            : [],
-        ),
+        sprays: completedSprays,
         ...(stand.predictedFloweringDay === undefined
           ? {}
           : {
@@ -1027,11 +1016,25 @@ export function applyHarvestCompletion(
       );
       diseaseGrade = diseaseFactor < 0.92 ? 'US No. 2' : null;
     } else if (crop.id === 'dry_bean' || crop.id === 'sunflower') {
-      sprayedProtectant = hasFungicide;
+      const floweringOrdinal =
+        stand.predictedFloweringDay === undefined
+          ? undefined
+          : stand.plantingYear * 365 + stand.predictedFloweringDay;
+      const sclerotiniaWindow = CROP_SPRAY_WINDOWS.dry_bean;
+      sprayedProtectant =
+        floweringOrdinal !== undefined &&
+        completedSprays.some(
+          (spray) =>
+            productMode(spray.productId) === 'fungicide' &&
+            spray.completedOrdinal >=
+              floweringOrdinal - sclerotiniaWindow.startsBeforeFloweringDays &&
+            spray.completedOrdinal <=
+              floweringOrdinal + sclerotiniaWindow.endsAfterFloweringDays,
+        );
       // Sclerotinia is settled, not merely alerted: an unsprayed wet stand
-      // loses the profile band and drops a grade; a completed label-compliant
-      // fungicide removes the profile's efficacy share of that loss. Sunflower
-      // shares the dry-bean sclerotinia profile as a host-group member.
+      // loses the profile band and drops a grade; a label-compliant fungicide
+      // inside the published flowering window removes the profile's efficacy
+      // share of that loss. Sunflower shares the dry-bean host profile/window.
       diseasePressure = sclerotiniaDiseasePressure({
         infectionPressure: stand.infectionPressure ?? null,
         leafWetnessHours: stand.leafWetnessHours ?? null,
@@ -1041,7 +1044,7 @@ export function applyHarvestCompletion(
         diseasePressure,
         profile?.maxYieldLossPct,
       );
-      diseaseFactor = hasFungicide
+      diseaseFactor = sprayedProtectant
         ? 1 - (1 - untreatedFactor) * (1 - (profile?.treatmentEfficacy ?? 0))
         : untreatedFactor;
       diseaseGrade = diseaseFactor < 0.92 ? 'US No. 2' : null;
@@ -1062,7 +1065,11 @@ export function applyHarvestCompletion(
       maltingGrade = 'feed';
       maltingFactor = Math.min(maltingFactor, 0.7);
     }
-    const bloomSpray = hasInsecticide && stand.cumulativeQuality < 1;
+    const bloomSpray = completedSprays.some(
+      (spray) =>
+        productMode(spray.productId) === 'insecticide' &&
+        spray.growthStageAtApplication?.toLowerCase() === 'flowering',
+    );
     beeHazardLoss = bloomSpray;
     const foragingColonyIds = activePollinationContractColonyIds(
       state.apiaryContracts,

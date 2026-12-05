@@ -50,6 +50,7 @@ import {
   cropWeatherStress,
   floweringHeatGroup,
   HAIL_EVENT_INTENSITY,
+  sprayControlRecently,
   withStandTelemetry,
 } from './crop-zones.ts';
 import {
@@ -1321,7 +1322,7 @@ export function createAgronomySystem(
           field.cropStand !== undefined && !expiredPerennial
             ? applyCropNutrientUptake(amendedSoil, field.cropStand, cropGdd)
             : {
-                soil: soilAfterRunoff,
+                soil: amendedSoil,
                 nutrientQuality: 1,
                 soilUptakeKgHa: {
                   nitrogenKgHa: 0,
@@ -1497,7 +1498,6 @@ export function createAgronomySystem(
           replantRecommended,
           leafWetnessHoursValue,
           infectionPressure,
-          recentFungicide,
         } = cropWeatherStress({
           field,
           weather: localWeather,
@@ -1562,6 +1562,22 @@ export function createAgronomySystem(
                   ? {}
                   : { stage: field.cropStand.stage },
               );
+        const recentTargetedSpray =
+          settledProfile === undefined
+            ? false
+            : sprayControlRecently(
+                state.workOrders,
+                field.id,
+                context.completedClock.ticks,
+                settledProfile.kind,
+              );
+        const recentMechanicalWeeding =
+          settledProfile?.kind === 'weed' &&
+          weededRecently(
+            state.workOrders,
+            field.id,
+            context.completedClock,
+          );
         const pestQ =
           (field.cropStand === undefined
             ? 1
@@ -1571,12 +1587,8 @@ export function createAgronomySystem(
                 field.id,
                 field.cropStand.cropId,
                 plantedDays,
-                recentFungicide,
-                weededRecently(
-                  state.workOrders,
-                  field.id,
-                  context.completedClock,
-                ),
+                recentTargetedSpray,
+                recentMechanicalWeeding,
                 isEventActive(
                   state.events,
                   'pest_outbreak',

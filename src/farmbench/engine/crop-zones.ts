@@ -53,6 +53,7 @@ import {
   diseaseInfectionPressure,
   leafWetnessHours,
   profileForCropState,
+  type PestKind,
 } from './pests.ts';
 import {
   advanceCropStandTick,
@@ -66,6 +67,7 @@ import {
 import type { ZoneState } from './state/realism-contracts.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
+import { productMode } from './sprayer-hygiene.ts';
 import {
   calibratedPlantingCropForCrop,
   calibratedPlantingSoilTempGate,
@@ -1618,7 +1620,12 @@ export function cropWeatherStress(input: {
         );
   const diseaseProfile =
     candidateProfile?.kind === 'disease' ? candidateProfile : undefined;
-  const recentFungicide = sprayedRecently(workOrders, field.id, ticks);
+  const recentFungicide = sprayControlRecently(
+    workOrders,
+    field.id,
+    ticks,
+    'disease',
+  );
   const infectionPressure =
     diseaseProfile === undefined || stand === undefined
       ? 0
@@ -1647,18 +1654,39 @@ export function cropWeatherStress(input: {
   };
 }
 
-/** True when a spray completed on this field within the last 21 days. */
-function sprayedRecently(
+/** True when a recent, timestamped spray matches the active pest profile. */
+export function sprayControlRecently(
   workOrders: FarmState['workOrders'],
   fieldId: string,
   ticks: number,
+  pestKind: PestKind,
 ): boolean {
-  return workOrders.some(
-    (order) =>
-      order.fieldId === fieldId &&
-      order.operation === 'spray' &&
-      order.status === 'complete' &&
-      (order.lastProgressTick === null ||
-        ticks - (order.lastProgressTick ?? ticks) <= 21 * 4),
-  );
+  return workOrders.some((order) => {
+    const effectData = order.effectData;
+    if (
+      order.fieldId !== fieldId ||
+      order.operation !== 'spray' ||
+      order.status !== 'complete' ||
+      effectData?.kind !== 'spray_field'
+    ) {
+      return false;
+    }
+    const mode = productMode(effectData.productId);
+    const targetsPest =
+      pestKind === 'weed'
+        ? mode === 'broadleaf' || mode === 'grass'
+        : pestKind === 'insect'
+          ? mode === 'insecticide'
+          : mode === 'fungicide';
+    const completedTick = order.lastProgressTick;
+    if (
+      !targetsPest ||
+      typeof completedTick !== 'number' ||
+      !Number.isSafeInteger(completedTick)
+    ) {
+      return false;
+    }
+    const ageTicks = ticks - completedTick;
+    return ageTicks >= 0 && ageTicks <= 21 * 4;
+  });
 }

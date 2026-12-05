@@ -5,6 +5,7 @@ import { acresToHectares } from '../../core/units.ts';
 import {
   fieldPestQuality,
   pestPressureComponents,
+  weededRecently,
 } from '../../engine/agronomy.ts';
 import {
   CROP_PROTECTION_LABELS,
@@ -31,6 +32,7 @@ import {
   releaseBeneficials,
 } from '../../engine/beneficials.ts';
 import { clockAtTick } from '../../engine/clock.ts';
+import { sprayControlRecently } from '../../engine/crop-zones.ts';
 import { driftComplaintRisk } from '../../engine/community.ts';
 import {
   cropPlanBudget,
@@ -676,12 +678,6 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           (state.clock.day - stand.plantingDay);
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const treated = state.workOrders.some(
-          (order) =>
-            order.fieldId === fieldId &&
-            (order.operation === 'spray' || order.operation === 'weed') &&
-            order.status === 'complete',
-        );
         const outbreak = isEventActive(
           state.events,
           'pest_outbreak',
@@ -695,6 +691,17 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           Math.max(0, daysPlanted),
         );
         const profile = pestProfileForCrop(stand.cropId, components);
+        const treated =
+          profile !== undefined &&
+          sprayControlRecently(
+            state.workOrders,
+            fieldId,
+            state.clock.ticks,
+            profile.kind,
+          );
+        const recentlyWeeded =
+          profile?.kind === 'weed' &&
+          weededRecently(state.workOrders, fieldId, state.clock);
         const resistance = sprayResistanceDecision(state, fieldId);
         const quality = fieldPestQuality(
           seed,
@@ -703,7 +710,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           stand.cropId,
           Math.max(0, daysPlanted),
           treated,
-          false,
+          recentlyWeeded,
           outbreak,
           false,
           Math.min(0.5, resistance.resistance),
@@ -713,6 +720,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             state.clock,
             profile === undefined ? undefined : profile.id,
           ),
+          1,
+          1,
+          1,
+          profile,
+          stand.stage,
         );
         const expectedLoss = Math.round((1 - quality) * 100);
         const weather = fieldWeather(
@@ -927,7 +939,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'soil_test',
       phase: '*',
       description:
-        'Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time.',
+        'Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Sampling reliability is derived from field history, water and weather; supplied samplingConditions are ignored and echoed. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time.',
       inputSchema: schemaWithExtraArgs('soil_test', 'field_work', {
         samplingConditions: {
           type: 'object',
@@ -1016,11 +1028,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        let samplingConditions: SoilTestSamplingConditions | undefined;
-        if (input['samplingConditions'] !== undefined) {
+        const callerProvidedSamplingConditions =
+          input['samplingConditions'] !== undefined;
+        if (callerProvidedSamplingConditions) {
           try {
-            samplingConditions =
-              soilTestConditionsArg(input['samplingConditions']) ?? undefined;
+            soilTestConditionsArg(input['samplingConditions']);
           } catch (error) {
             return {
               state,
@@ -1032,6 +1044,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
+        const samplingConditions = soilTestSamplingConditions(
+          state,
+          field.id,
+          field.soil,
+          context.seed,
+        );
         const testId = `ST-${field.id}-${state.clock.yearIndex}-${state.clock.day}-${(field.soilTests?.length ?? 0) + 1}`;
         const test = createSoilTestRecord({
           id: testId,
@@ -1043,14 +1061,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           samplingMode,
           widthM: field.widthM,
           lengthM: field.lengthM,
-          samplingConditions:
-            samplingConditions ??
-            soilTestSamplingConditions(
-              state,
-              field.id,
-              field.soil,
-              context.seed,
-            ),
+          samplingConditions,
         });
         const boundWorkerId = stringArgAny(input, 'workerId', 'worker_id');
         const workerHours =
@@ -1219,6 +1230,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             uncertaintyMultiplier: test.uncertaintyMultiplier,
             appliedNitrateCreditKgHa: creditedKgHa,
             resultAvailable: resultsAvailable,
+            ...(callerProvidedSamplingConditions
+              ? { ignoredArgs: ['samplingConditions'] }
+              : {}),
+            samplingConditionsSource: 'field_state',
             invalidatedAnalytes: [...(test.invalidatedAnalytes ?? [])],
             warnings: (test.warnings ?? []).map((warning) => ({
               ...warning,
