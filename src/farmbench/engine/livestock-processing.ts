@@ -511,7 +511,7 @@ export function processorPickupFromSale(input: {
     dueDay: ((requested - 1) % 365) + 1,
     kind: 'processing',
     amountCents: input.amountCents,
-    dueYearIndex: Math.floor((requested - 1) / 365),
+    dueYearIndex: input.yearIndex + Math.floor((requested - 1) / 365),
     productId: input.species,
     quantity: input.head,
     unit: 'head',
