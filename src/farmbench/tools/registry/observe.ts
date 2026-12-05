@@ -11,6 +11,7 @@ import { standingRating } from '../../engine/advisories.ts';
 import {
   CALIBRATED_PROGRAMS,
   FSA_CALIBRATED_RULES,
+  fsaElectionDeadlineFor,
   fsaSignupOpen,
   RMA_CROP_PROFILES,
 } from '../../engine/calibrated-finance.ts';
@@ -54,19 +55,21 @@ import {
   renewalPremiumCents,
 } from '../../engine/non-crop-insurance.ts';
 import {
+  authoritativeCreditedNRecommendation,
   cornMRTNNitrogenBand,
+  recordedManureNitrogenCreditLbNPerAcre,
   rotationNitrogenCredits,
   soybeanNitrogenGuidance,
 } from '../../engine/nutrient-recommendations.ts';
 import { buildObservation } from '../../engine/observe.ts';
 import { ownerLifecycleOf } from '../../engine/owner-lifecycle.ts';
 import {
-  acreageReportDayFor,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
-  FSA_ENROLMENT_DEADLINE_DAY,
   FSA_PAYMENT_DAY,
   filedAcreageFor,
-  fsaEligibility,
+  fsaCropKey,
+  fsaEligibilityForState,
+  fsaProgramYearIndexFor,
 } from '../../engine/programs.ts';
 import { reputationReport } from '../../engine/reputation.ts';
 import { SAFETY_CERTIFICATIONS } from '../../engine/safety.ts';
@@ -702,7 +705,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_nutrient_advice',
       phase: '*',
       description:
-        'Return a provisional corn nitrogen MRTN band for corn after soybean or corn. Optional field_id applies the latest valid nitrate-N soil-test credit; recorded manure, organic-matter, and legume credits are not applied to recommendations.',
+        'Return a provisional corn nitrogen MRTN recommendation for corn after soybean, corn, or alfalfa. When field_id is supplied, apply the shared recorded manure, organic-matter, rotation, and valid nitrate-N credits used by fertilizer work-order guidance.',
       inputSchema: schemaWithExtraArgs('get_corn_mrtn_n_rate_band', 'observe', {
         previousCropId: { type: 'string' },
         previous_crop: { type: 'string' },
@@ -733,7 +736,7 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             code: 'UNSUPPORTED',
             data: {
               previousCropId,
-              supportedPreviousCrops: ['corn', 'soybean'],
+              supportedPreviousCrops: ['corn', 'soybean', 'alfalfa'],
             },
           };
         }
@@ -785,47 +788,62 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               );
         const nitrateCreditLbAc =
           (nitrateCredit?.creditedKgHa ?? 0) * KG_HA_TO_LB_ACRE;
-        // manure/organic/legume credits in the band output.
-        // Recorded manure (multi-year soil pool) and legume/residue history
-        // (one-time) are reported explicitly with their kinds; the band math
-        // below still applies only the nitrate test (provisional).
-        const lastCropId = field?.fieldHistory?.at(-1)?.cropId;
+        // Keep displayed credit provenance aligned with the shared rate
+        // calculation, including soybean's embedded-credit no-double-count.
         const rotationCredits =
-          field === undefined
-            ? null
-            : rotationNitrogenCredits(
-                lastCropId === undefined ? {} : { lastCropId },
-              );
-        const manureRecords = (state.extendedSystems?.compliance
-          ?.manureApplicationRecords ?? []) as readonly {
-          readonly fieldId: string;
-          readonly yearOneAvailableNitrogenLb: number;
-          readonly acres: number;
-          readonly efficacyFactor?: number;
-        }[];
+          rotationNitrogenCredits({ lastCropId: previousCropId });
+        const manureRecords =
+          state.extendedSystems?.compliance?.manureApplicationRecords ?? [];
         const manureLbAc =
           field === undefined
             ? 0
-            : Math.round(
-                manureRecords
-                  .filter((record) => record.fieldId === field.id)
-                  .reduce(
-                    (total, record) =>
-                      total +
-                      (record.yearOneAvailableNitrogenLb /
-                        Math.max(1e-9, record.acres)) *
-                        (record.efficacyFactor ?? 1),
-                    0,
-                  ) * 1000,
-              ) / 1000;
+            : recordedManureNitrogenCreditLbNPerAcre(
+                manureRecords,
+                field.id,
+              );
+        const creditedRecommendation = authoritativeCreditedNRecommendation({
+          previousCropId,
+          ...(field === undefined
+            ? {}
+            : {
+                manureLbNPerAcre: manureLbAc,
+                organicMatterPct: field.soil.organicMatterPct,
+                soilNitrateLbNPerAcre: nitrateCreditLbAc,
+              }),
+        });
+        const appliedCredits = creditedRecommendation.details;
         const adjustedMinimumRateLbNPerAcre = Math.max(
           0,
-          band.minimumRateLbNPerAcre - nitrateCreditLbAc,
+          band.minimumRateLbNPerAcre -
+            creditedRecommendation.appliedCreditLbNPerAcre +
+            appliedCredits.cerealRyeImmobilizationLbNPerAcre,
         );
         const adjustedMaximumRateLbNPerAcre = Math.max(
           0,
-          band.maximumRateLbNPerAcre - nitrateCreditLbAc,
+          band.maximumRateLbNPerAcre -
+            creditedRecommendation.appliedCreditLbNPerAcre +
+            appliedCredits.cerealRyeImmobilizationLbNPerAcre,
         );
+        const adjustmentsApplied = [
+          ...(nitrateCreditLbAc > 0 ? ['soil_test_nitrate'] : []),
+          ...(appliedCredits.legumeLbNPerAcre > 0 ? ['legume_residue'] : []),
+          ...(manureLbAc > 0 ? ['manure_soil_pool'] : []),
+          ...(appliedCredits.organicMatterLbNPerAcre > 0
+            ? ['organic_matter']
+            : []),
+        ];
+        const creditKinds = [
+          ...(nitrateCreditLbAc > 0 ? ['soil_test_nitrate'] : []),
+          ...(rotationCredits.totalLbNPerAcre +
+          appliedCredits.legumeLbNPerAcre >
+          0
+            ? ['legume_residue']
+            : []),
+          ...(manureLbAc > 0 ? ['manure_soil_pool'] : []),
+          ...(appliedCredits.organicMatterLbNPerAcre > 0
+            ? ['organic_matter']
+            : []),
+        ];
         return {
           state,
           code: 'OK',
@@ -836,17 +854,9 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
             ...(field === undefined ? {} : { fieldId: field.id }),
             minimumRateLbNPerAcre: adjustedMinimumRateLbNPerAcre,
             maximumRateLbNPerAcre: adjustedMaximumRateLbNPerAcre,
-            rateLbNPerAcre: Math.round(
-              (adjustedMinimumRateLbNPerAcre + adjustedMaximumRateLbNPerAcre) /
-                2,
-            ),
-            creditKinds: [
-              ...(nitrateCreditLbAc > 0 ? ['soil_test_nitrate'] : []),
-              ...((rotationCredits?.totalLbNPerAcre ?? 0) > 0
-                ? ['legume_residue']
-                : []),
-              ...(manureLbAc > 0 ? ['manure_soil_pool'] : []),
-            ],
+            rateLbNPerAcre: creditedRecommendation.rateLbNPerAcre,
+            creditedRecommendation,
+            creditKinds,
             ...(nitrateCredit === null
               ? {
                   nitrateCredit: {
@@ -865,26 +875,24 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
                     activeGrowingConditions: field?.cropStand !== undefined,
                   },
                 }),
-            basis: 'MRTN band at the published price ratios stated in Plan ',
-            adjustmentsApplied:
-              nitrateCredit === null || nitrateCreditLbAc === 0
-                ? []
-                : ['soil_test_nitrate'],
+            basis: 'MRTN band at the published 0.10 nitrogen-to-corn price ratio',
             nitrogenCredits: {
-              residueOneTimeLbNPerAcre: rotationCredits?.totalLbNPerAcre ?? 0,
+              residueOneTimeLbNPerAcre:
+                rotationCredits.totalLbNPerAcre +
+                appliedCredits.legumeLbNPerAcre,
               residueDetail: rotationCredits,
               manurePoolLbNPerAcre: manureLbAc,
               manureKind: 'soil_pool' as const,
               organicMatterPct: field?.soil.organicMatterPct ?? null,
-              organicMatterCreditLbNPerAcre: 0,
-              organicMatterNote:
-                'organic-matter/lab mineralization is reported, not credited: no calibrated OM-to-N rate table is modeled',
-              appliedToBand: false,
+              organicMatterCreditLbNPerAcre:
+                appliedCredits.organicMatterLbNPerAcre,
+              appliedToBand: true,
               evidenceStatus: 'provisional' as const,
               derivedEvidenceStatus: band.evidenceStatus,
             },
+            adjustmentsApplied,
             limitation:
-              'This provisional band applies only the latest valid nitrate-N test when field_id is supplied. Recorded manure, organic-matter, and legume credits are not applied; the crop-specific target remains uncalibrated.',
+              'The provisional recommendation applies the shared rotation, recorded manure, organic-matter, and nitrate-credit model; unrecorded cover-crop history and unmodeled carryover are not inferred.',
           },
         };
       },
@@ -1315,12 +1323,19 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         'Return program applications and funds plus a derived readout: FSA eligibility, filed acreage, payment, dated deadlines and enabling tools, and the calibrated CRP contract term and payment month.',
       invoke: (state) => {
         const applications = state.programsState?.applications ?? [];
-        const yearIndex = state.clock.yearIndex;
+          const yearIndex = state.clock.yearIndex;
+          const fsaYearIndex = fsaProgramYearIndexFor(
+            state.clock.yearIndex,
+            state.clock.day,
+          );
         const electionCrops = Array.from(
           new Set(
             applications
               .filter((entry) => entry.startsWith('arc_plc:'))
-              .map((entry) => entry.split(':')[2])
+              .map((entry) => {
+                const crop = entry.split(':')[2];
+                return typeof crop === 'string' ? fsaCropKey(crop) : crop;
+              })
               .filter(
                 (crop): crop is string =>
                   typeof crop === 'string' && crop.length > 0,
@@ -1328,32 +1343,29 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           ),
         ).sort();
         const fsaPrograms = electionCrops.map((crop) => {
-          const reportDay = acreageReportDayFor(applications, yearIndex, crop);
-          const eligibility = fsaEligibility({
-            enrolledDay: state.clock.day,
-            acreageReportDay: reportDay,
-            baseAcres: state.programs.baseAcres[crop] ?? 0,
-            adjustedGrossIncomeCents: Math.max(
-              0,
-              state.finance.taxLastFiled?.incomeCents ??
-                state.finance.cashCents,
-            ),
-            conservationCompliant: !(
-              state.extendedSystems?.compliance?.violations ?? []
-            ).some((violation) => violation.kind === 'crp_planting'),
-          });
+          const eligibility = fsaEligibilityForState(
+            state,
+            crop,
+            fsaYearIndex,
+          );
+          const payment = fsaPaymentReadout(state, { crop });
           return {
             programId: 'arc_plc',
             crop,
-            eligible: eligibility.eligible,
-            eligibilityReasons: eligibility.reasons,
+            eligible: eligibility.eligible && payment.documentsComplete,
+            eligibilityReasons: [
+              ...eligibility.reasons,
+              ...(payment.documentsComplete
+                ? []
+                : ['MISSING_PROGRAM_DOCUMENTS']),
+            ],
             baseAcres: state.programs.baseAcres[crop] ?? 0,
-            filedAcreage: filedAcreageFor(applications, yearIndex, crop),
-            payment: fsaPaymentReadout(state, { crop }),
+            filedAcreage: filedAcreageFor(applications, fsaYearIndex, crop),
+            payment,
             deadlines: [
               {
                 id: 'fsa_election',
-                dueDay: FSA_ENROLMENT_DEADLINE_DAY,
+                dueDay: fsaElectionDeadlineFor(state.clock.day),
                 enablingTool: 'apply_grant',
               },
               {

@@ -232,6 +232,26 @@ describe('BG-12 / DCR-06 / F21 replacement target', () => {
       replacementTargetHead: 30,
       replacementDue: true,
     });
+
+    test('replacement assumptions remain advisory and invalid rates return validation', () => {
+      const state = stateWith([], 100);
+      const zeroCullProjection = getGeneticsStatus(state, {
+        herdId: HERD_ID,
+        cullRate: 0,
+      });
+      expect(zeroCullProjection.code).toBe('OK');
+      expect(
+        (zeroCullProjection.data as { replacementRate: number })
+          .replacementRate,
+      ).toBe(0);
+
+      const invalid = getGeneticsStatus(state, {
+        herdId: HERD_ID,
+        cullRate: 2,
+      });
+      expect(invalid.code).toBe('VALIDATION_ERROR');
+      expect(invalid.state).toBe(state);
+    });
   });
 });
 

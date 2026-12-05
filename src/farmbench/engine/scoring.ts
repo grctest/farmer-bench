@@ -39,7 +39,7 @@ import {
   type LedgerState,
   SOIL_SERVICE_CREDIT_MEMO,
 } from './ledger.ts';
-import { weanedHeadPremiumCents } from './livestock-growth.ts';
+import { totalWeanedHeadPremiumCents } from './livestock-value.ts';
 import { futuresMarginAssetCents } from './market-system.ts';
 import { powerAvailable } from './power-system.ts';
 import { zoneCropValues } from './realism/zone-nav.ts';
@@ -592,14 +592,9 @@ function collectRawSums(
     (runningTotal, herd) => runningTotal + herd.valueCents,
     0,
   );
-  const weanedHeadPremium = state.livestock.reduce(
-    (total, herd) =>
-      total +
-      weanedHeadPremiumCents(
-        herd.speciesId,
-        (herd as unknown as { readonly weanedHead?: number }).weanedHead ?? 0,
-      ),
-    0,
+  const weanedHeadPremium = totalWeanedHeadPremiumCents(
+    state.livestock,
+    state.inventory,
   );
   const apiary = state.apiary.reduce(
     (total, colony) => total + colony.valueCents,

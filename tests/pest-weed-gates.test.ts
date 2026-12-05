@@ -144,10 +144,16 @@ describe('pest degree-day pressure', () => {
         150,
       ),
       quality: 0.9,
+      seed: SEED,
+      state: {
+        ...state,
+        clock: { ...state.clock, day: 365 },
+      },
     });
     expect(advice.advisoryOnly).toBe(true);
     expect(advice.degreeDayThreshold).toBe(rootworm.degreeDayThreshold);
     expect(advice.degreeDayShare).toBeCloseTo(0.5, 6);
+    expect(advice.forecastUnavailableReason).toBe('horizon');
   });
 });
 

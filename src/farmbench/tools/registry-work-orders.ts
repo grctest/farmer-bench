@@ -18,6 +18,7 @@ import {
 } from '../engine/market-advice.ts';
 import {
   authoritativeCreditedNRecommendation,
+  recordedManureNitrogenCreditLbNPerAcre,
   smallGrainNitrogenRecommendation,
 } from '../engine/nutrient-recommendations.ts';
 import {
@@ -1253,9 +1254,16 @@ export function createFertilizerWorkOrder(
       data: { field: 'rate_lb_ac', reason: 'rate must be finite and positive' },
     };
   }
-  const plannedPrescriptions = (field.prescriptions ?? []).filter(
-    (line) => line.productId === productId && line.status === 'planned',
+  const pendingGridTest = (field.soilTests ?? []).some(
+    (test) =>
+      test.samplingMode === 'precision_grid' &&
+      !soilTestResultAvailable(test, state.clock),
   );
+  const plannedPrescriptions = pendingGridTest
+    ? []
+    : (field.prescriptions ?? []).filter(
+        (line) => line.productId === productId && line.status === 'planned',
+      );
   const prescriptionRate = prescriptionRatePerAcre({
     prescriptions: plannedPrescriptions,
     zones: field.managementZones,
@@ -1409,11 +1417,13 @@ export function createFertilizerWorkOrder(
     contained: typeof containedRaw === 'boolean' ? containedRaw : true,
     ...(typeof wellheadRaw === 'boolean' ? { nearWellhead: wellheadRaw } : {}),
   });
-  const staging = splitNStagingNotes(state, fieldId, growthStageAtApplication);
+  const staging =
+    productId === 'fertilizer-n'
+      ? splitNStagingNotes(state, fieldId, growthStageAtApplication)
+      : { warnings: [], splitNote: undefined };
   const stagingWarnings = staging.warnings;
   const splitNote = staging.splitNote;
-  // Corn-on-corn uplift at order time: warn when the second corn is budgeted
-  // at the corn-after-soy rate.
+  // Match the advice readout's credited rate for the persisted rotation.
   const cornWarnings: string[] = [];
   let creditedNRecommendation:
     | ReturnType<typeof authoritativeCreditedNRecommendation>
@@ -1444,20 +1454,37 @@ export function createFertilizerWorkOrder(
           ) * 1000,
         ) / 1000;
   const currentCropId = field.cropStand?.cropId;
-  const lastCropId = field.fieldHistory?.at(-1)?.cropId;
+  const history = field.fieldHistory ?? [];
+  const latestHistory = history.at(-1);
+  const lastCropId =
+    latestHistory?.yearIndex === state.clock.yearIndex &&
+    latestHistory.cropId === currentCropId
+      ? history.at(-2)?.cropId
+      : latestHistory?.cropId;
+  const recommendationPreviousCrop =
+    lastCropId === 'corn_early' ? 'corn' : lastCropId;
   if (
     (currentCropId === 'corn' || currentCropId === 'corn_early') &&
-    lastCropId === 'corn' &&
-    productId === 'fertilizer-n'
+    productId === 'fertilizer-n' &&
+    (recommendationPreviousCrop === 'corn' ||
+      recommendationPreviousCrop === 'soybean' ||
+      recommendationPreviousCrop === 'alfalfa')
   ) {
+    const manureRecords =
+      state.extendedSystems?.compliance?.manureApplicationRecords ?? [];
     const recommendation = authoritativeCreditedNRecommendation({
-      previousCropId: 'corn',
+      previousCropId: recommendationPreviousCrop,
+      manureLbNPerAcre: recordedManureNitrogenCreditLbNPerAcre(
+        manureRecords,
+        fieldId,
+      ),
+      organicMatterPct: field.soil.organicMatterPct,
       soilNitrateLbNPerAcre: decayedNitrateCreditLbPerAcre,
     });
     creditedNRecommendation = recommendation;
     if (rateValue < recommendation.rateLbNPerAcre) {
       cornWarnings.push(
-        `corn_on_corn_underfed:rate_${rateValue}_below_credited_rate_${recommendation.rateLbNPerAcre}`,
+        `corn_underfed:rate_${rateValue}_below_credited_rate_${recommendation.rateLbNPerAcre}`,
       );
     }
   }
@@ -1628,6 +1655,9 @@ export function createFertilizerWorkOrder(
         : { growthStageAtApplication }),
       ...(spreaderIdRaw.length === 0 ? {} : { spreaderId: spreaderIdRaw }),
       ...(incorporationPlanned === undefined ? {} : { incorporationPlanned }),
+      ...(productId !== 'fertilizer-n'
+        ? {}
+        : { nitrogenForm: fallNitrogen?.form ?? 'urea' }),
       ...(fallNitrogen === null
         ? {}
         : { nitrogenRetentionFactor: fallNitrogen.retentionFactor }),

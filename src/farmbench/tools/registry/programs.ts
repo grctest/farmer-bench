@@ -1,10 +1,15 @@
 /** Defines agent tools for applying to and managing farm support programs. */
 import { errorMessage } from '../../core/errors.ts';
 import {
+  complianceFiledDay,
+  complianceFiledKey,
+} from '../../engine/compliance.ts';
+import {
   CALIBRATED_PROGRAMS,
   eqipCoverCropRateCentsPerAcre,
   FSA_CALIBRATED_REFERENCE_CENTS,
   FSA_CALIBRATED_RULES,
+  fsaElectionDeadlineFor,
   fsaSignupOpen,
 } from '../../engine/calibrated-finance.ts';
 import {
@@ -26,6 +31,7 @@ import {
 } from '../../engine/ecosystem-markets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
+  acreageReportDayFor,
   acreageReportKey,
   type ExtendedProgramDefinition,
   evaluateExtendedProgram,
@@ -34,11 +40,15 @@ import {
   FSA_PAYMENT_DAY,
   filedAcreageFor,
   filedProgramDocuments,
+  fsaCropKey,
+  fsaElectionDayFor,
   fsaEligibility,
+  fsaProgramYearIndexFor,
   normalizeProgramId,
   parseAcreageReportKey,
   programDocFiledKey,
   programDocsClosedKey,
+  programDocumentClosure,
   programDocumentClosureStatus,
   programStackingAllowed,
 } from '../../engine/programs.ts';
@@ -202,48 +212,12 @@ function stackableApplications(applications: readonly string[]): string[] {
   );
 }
 
-/** Recorded crop day for a filed acreage report, if present. */
-function acreageReportDay(
-  applications: readonly string[],
-  yearIndex: number,
-  crop: string,
-): number | null {
-  const prefix = `fsa_acreage_day:${yearIndex}:${crop}:`;
-  let day: number | null = null;
-  for (const application of applications) {
-    if (!application.startsWith(prefix)) continue;
-    const parsed = Number(application.slice(prefix.length));
-    if (Number.isSafeInteger(parsed) && (day === null || parsed < day)) {
-      day = parsed;
-    }
-  }
-  return day;
-}
-
 /** Conservative gross-income proxy used for the FSA AGI ceiling gate. */
 function fsaAdjustedGrossIncomeCents(state: FarmState): number {
   return Math.max(
     0,
     state.finance.taxLastFiled?.incomeCents ?? state.finance.cashCents,
   );
-}
-
-/** Recorded crop day for an ARC/PLC election, if present. */
-function fsaElectionDay(
-  applications: readonly string[],
-  yearIndex: number,
-  crop: string,
-): number | null {
-  const prefix = `fsa_election_day:${yearIndex}:${crop}:`;
-  let day: number | null = null;
-  for (const application of applications) {
-    if (!application.startsWith(prefix)) continue;
-    const parsed = Number(application.slice(prefix.length));
-    if (Number.isSafeInteger(parsed) && (day === null || parsed < day)) {
-      day = parsed;
-    }
-  }
-  return day;
 }
 
 /** Clamps a caller percentage into the engine's accepted [0, 100] domain. */
@@ -724,7 +698,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           unknown
         >;
         const election = String(answers['election'] ?? '').toUpperCase();
-        const crop = String(answers['crop'] ?? '');
+        const crop = fsaCropKey(String(answers['crop'] ?? ''));
         if (election !== 'ARC' && election !== 'PLC') {
           return {
             state,
@@ -740,6 +714,10 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const signupWindowOpen = fsaSignupOpen(state.clock.day);
+        const programYearIndex = fsaProgramYearIndexFor(
+          state.clock.yearIndex,
+          state.clock.day,
+        );
         const ignoredDeadlineArgs = [
           'deadlineDay',
           'enrolledDay',
@@ -747,9 +725,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         ].filter(
           (key) => answers[key] !== undefined || input[key] !== undefined,
         );
-        const authoritativeDeadlineDay = signupWindowOpen
-          ? FSA_CALIBRATED_RULES.signupEndDay
-          : FSA_ENROLMENT_DEADLINE_DAY;
+        const authoritativeDeadlineDay = fsaElectionDeadlineFor(
+          state.clock.day,
+        );
         if (state.clock.day > authoritativeDeadlineDay) {
           return {
             state,
@@ -789,23 +767,22 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const enrolledDay =
-          fsaElectionDay(applications, state.clock.yearIndex, crop) ??
+          fsaElectionDayFor(applications, programYearIndex, crop) ??
           state.clock.day;
         const reportDay =
-          acreageReportDay(applications, state.clock.yearIndex, crop) ??
-          state.clock.day;
+          acreageReportDayFor(applications, programYearIndex, crop);
         // A signup-window election is made for the next crop year: the legacy
         // day-30 election and day-137 report deadlines are the eligibility
         // basis for that coming year, not the September filing day itself.
         const signupBasis = signupWindowOpen;
         const noFiledReport =
-          acreageReportDay(applications, state.clock.yearIndex, crop) === null;
+          filedAcreageFor(applications, programYearIndex, crop) === null;
         const eligibility = fsaEligibility({
           enrolledDay: signupBasis ? FSA_ENROLMENT_DEADLINE_DAY : enrolledDay,
           acreageReportDay:
             signupBasis && noFiledReport
               ? FSA_ACREAGE_REPORT_DEADLINE_DAY
-              : reportDay,
+              : (reportDay ?? FSA_ACREAGE_REPORT_DEADLINE_DAY),
           baseAcres: state.programs.baseAcres[crop] ?? 0,
           adjustedGrossIncomeCents: fsaAdjustedGrossIncomeCents(state),
           conservationCompliant: !(
@@ -832,10 +809,13 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const key = `arc_plc:${election}:${crop}`;
+        const sameCropElection = (application: string) =>
+          application.startsWith('arc_plc:') &&
+          application.split(':')[2] === crop;
         if (
           !programStackingAllowed([
             ...stackableApplications(applications).filter(
-              (application) => application !== key,
+              (application) => !sameCropElection(application),
             ),
             key,
           ])
@@ -846,46 +826,89 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             data: { programId, crop, conflictsWith: applications },
           };
         }
-        let nextApplications = [...applications];
+        let nextApplications = applications.filter(
+          (application) => !sameCropElection(application),
+        );
         if (!nextApplications.includes(key)) nextApplications.push(key);
         nextApplications = nextApplications.filter(
           (application) =>
             !application.startsWith(
-              `fsa_election_day:${state.clock.yearIndex}:${crop}:`,
+              `fsa_election_day:${programYearIndex}:${crop}:`,
             ),
         );
         nextApplications.push(
-          `fsa_election_day:${state.clock.yearIndex}:${crop}:${enrolledDay}`,
+          `fsa_election_day:${programYearIndex}:${crop}:${state.clock.day}`,
         );
-        if (noFiledReport && !signupBasis) {
-          nextApplications.push(
-            `fsa_acreage_day:${state.clock.yearIndex}:${crop}:${reportDay}`,
-          );
-        }
         if (filedAcres !== null) {
+          const filingYearIndex = state.clock.yearIndex;
+          const priorFiled = filedAcreageFor(
+            applications,
+            filingYearIndex,
+            crop,
+          );
+          if (
+            state.clock.day > FSA_ACREAGE_REPORT_DEADLINE_DAY &&
+            priorFiled === null
+          ) {
+            return {
+              state,
+              code: 'DEADLINE_PASSED',
+              data: {
+                programId,
+                crop,
+                day: state.clock.day,
+                deadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
+                reason: 'ACREAGE_REPORT_LATE',
+              },
+            };
+          }
+          const priorFiledDay = acreageReportDayFor(
+            applications,
+            filingYearIndex,
+            crop,
+          );
+          const filedDay =
+            priorFiled === null
+              ? state.clock.day
+              : (priorFiledDay ?? FSA_ACREAGE_REPORT_DEADLINE_DAY);
+          const priorComplianceFiledDay = complianceFiledDay(
+            applications,
+            'acreage_report',
+            filingYearIndex,
+          );
+          const complianceDay =
+            priorComplianceFiledDay === null
+              ? filedDay
+              : Math.min(filedDay, priorComplianceFiledDay);
           nextApplications = nextApplications.filter((application) => {
             const parsed = parseAcreageReportKey(application);
+            const markerPrefix =
+              `fsa_acreage_day:${filingYearIndex}:${crop}:`;
+            const complianceMarkerPrefix =
+              `filed:acreage_report:${filingYearIndex}:`;
             return !(
-              parsed !== null &&
-              parsed.yearIndex === state.clock.yearIndex &&
-              parsed.crop === crop
+              (parsed !== null &&
+                parsed.yearIndex === filingYearIndex &&
+                parsed.crop === crop) ||
+              application.startsWith(markerPrefix) ||
+              application.startsWith(complianceMarkerPrefix)
             );
           });
-          nextApplications = nextApplications.filter(
-            (application) =>
-              !application.startsWith(
-                `fsa_acreage_day:${state.clock.yearIndex}:${crop}:`,
-              ),
-          );
           nextApplications.push(
             acreageReportKey({
-              yearIndex: state.clock.yearIndex,
+              yearIndex: filingYearIndex,
               crop,
               filedAcres,
+              filedDay,
             }),
           );
           nextApplications.push(
-            `fsa_acreage_day:${state.clock.yearIndex}:${crop}:${state.clock.day}`,
+            `fsa_acreage_day:${filingYearIndex}:${crop}:${filedDay}`,
+            complianceFiledKey(
+              'acreage_report',
+              filingYearIndex,
+              complianceDay,
+            ),
           );
         }
         return {
@@ -1316,8 +1339,23 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             )
           : [];
         const applications = state.programsState?.applications ?? [];
+        const requiredClosure = programDocumentClosure(
+          requiredDocuments,
+          references,
+        );
+        const hasCurrentYearAcreageReport = applications.some((application) => {
+          const report = parseAcreageReportKey(application);
+          return (
+            report !== null && report.yearIndex === state.clock.yearIndex
+          );
+        });
+        const submittedDocuments = documents.filter(
+          (document) =>
+            document !== 'acreage_report' ||
+            hasCurrentYearAcreageReport,
+        );
         const unbacked = unbackedCropProofs(state, applications, [
-          ...documents,
+          ...submittedDocuments,
           ...requiredDocuments,
         ]);
         if (unbacked.length > 0) {
@@ -1332,8 +1370,16 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const filedDocuments = [
-          ...filedProgramDocuments(applications),
-          ...documents,
+          ...filedProgramDocuments(applications).filter(
+            (document) =>
+              document !== 'acreage_report' ||
+              hasCurrentYearAcreageReport,
+          ),
+          ...(requiredClosure.includes('acreage_report') &&
+          hasCurrentYearAcreageReport
+            ? ['acreage_report']
+            : []),
+          ...submittedDocuments,
         ];
         const status = programDocumentClosureStatus({
           requiredDocuments,
@@ -1354,9 +1400,16 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const marker = programDocsClosedKey(programId || 'custom');
+        const docsToPersist = new Set([
+          ...submittedDocuments,
+          ...(requiredClosure.includes('acreage_report') &&
+          hasCurrentYearAcreageReport
+            ? ['acreage_report']
+            : []),
+        ]);
         const nextApplications = [
           ...applications,
-          ...documents.map(programDocFiledKey),
+          ...[...docsToPersist].map(programDocFiledKey),
           ...(applications.includes(marker) ? [] : [marker]),
         ];
         return {

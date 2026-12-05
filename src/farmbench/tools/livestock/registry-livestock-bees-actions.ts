@@ -8,9 +8,9 @@ import {
 import {
   apiaryGeographyFromLandscape,
   BLOOM_CROPS,
+  apiaryExtractionLabour,
   buyerStanding,
   buyerStandingPriceMultiplier,
-  extractionLabour,
   forageIndex,
   geographyForageFactor,
   honeyGradeFromHiveState,
@@ -42,6 +42,7 @@ import {
 } from '../../engine/operational-rule-helpers.ts';
 import { stageForGdd } from '../../engine/phenology.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { isOwnerUnavailable } from '../../engine/wellbeing-system.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   numberArg,
@@ -62,12 +63,18 @@ type ApiaryTreatEntry = FarmState['apiary'][number] & {
   readonly calibratedTreatmentEfficacyPct?: number;
 };
 
-function beeChoreBlocked(
+export function beeChoreBlocked(
   state: FarmState,
   chore: BeeChore,
   colonyId: string,
 ): ToolInvocationResult | undefined {
   if (beeChoreWorkerAvailable(state, chore)) return undefined;
+  const employedWorkers =
+    state.labour?.workers.filter((worker) => worker.employed) ?? [];
+  const ownerUnavailable = isOwnerUnavailable(
+    state.extendedSystems?.ownerInjury,
+    state.extendedSystems?.ownerLifecycle,
+  );
   return {
     state,
     code: 'WORKER_UNAVAILABLE',
@@ -75,7 +82,14 @@ function beeChoreBlocked(
       colonyId,
       chore,
       hours: BEE_CHORE_HOURS[chore],
-      enablingTool: 'hire_worker',
+      enablingTool: ownerUnavailable ? 'rest_until_fit' : 'rest_worker',
+      ...(employedWorkers.length === 0
+        ? {}
+        : { workerIds: employedWorkers.map((worker) => worker.id) }),
+      recoveryTools: [
+        ...(ownerUnavailable ? ['rest_until_fit'] : []),
+        ...(employedWorkers.length > 0 ? ['rest_worker'] : []),
+      ],
     },
   };
 }
@@ -1423,80 +1437,32 @@ export function manageBeesExtraction(
     0,
   );
   const requestedKg = numberArg(input, 'quantityKg', Number.NaN);
-  const extractedKg =
+  const quotedKg =
     Number.isFinite(requestedKg) && requestedKg > 0
       ? Math.min(honeyKg, requestedKg)
-      : 0;
-  const labour = extractionLabour({
-    honeyKg: extractedKg > 0 ? extractedKg : honeyKg,
-    crewSize: numberArg(input, 'crewSize', 1),
-    hourlyWageCents: numberArg(input, 'hourlyWageCents', 1800),
+      : honeyKg;
+  const labour = apiaryExtractionLabour({
+    honeyKg: quotedKg,
+    workers: state.labour?.workers,
+    requiredHours: BEE_CHORE_HOURS.extraction,
   });
-  if (extractedKg <= 0) {
-    return {
-      state,
-      code: 'OK',
-      data: {
-        honeyKg: Math.round(honeyKg * 100) / 100,
-        ...labour,
-        note: 'advisory only: pass quantityKg to book extraction labour',
-        mintsLot: false,
-        enablingTool: 'manage_bees action=harvest',
-      },
-    };
-  }
-  const workerBlocked = beeChoreBlocked(state, 'extraction', '');
-  if (workerBlocked !== undefined) return workerBlocked;
-  if (state.finance.cashCents < labour.costCents) {
-    return {
-      state,
-      code: 'INSUFFICIENT_FUNDS',
-      data: { requiredCents: labour.costCents },
-    };
-  }
-  const ledger = postLedgerEntry(
-    state.ledger,
-    state.clock,
-    `Honey extraction labour: ${Math.round(extractedKg)} kg`,
-    [
-      { accountId: 'labor', direction: 'debit', amountCents: labour.costCents },
-      { accountId: 'cash', direction: 'credit', amountCents: labour.costCents },
-    ],
+  const ignoredCallerArgs = ['crewSize', 'hourlyWageCents'].filter(
+    (key) => input[key] !== undefined,
   );
-  const apiary = state.apiary.map((entry) => {
-    const taken =
-      honeyKg > 0
-        ? Math.min(
-            entry.colony.honeyKg,
-            (extractedKg * entry.colony.honeyKg) / honeyKg,
-          )
-        : 0;
-    return {
-      ...entry,
-      colony: {
-        ...entry.colony,
-        honeyKg: Math.round((entry.colony.honeyKg - taken) * 100) / 100,
-      },
-    };
-  });
   return {
-    state: {
-      ...state,
-      apiary,
-      ledger,
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
-    },
+    state,
     code: 'OK',
     data: {
       honeyKg: Math.round(honeyKg * 100) / 100,
-      extractedKg: Math.round(extractedKg * 100) / 100,
+      quotedKg: Math.round(quotedKg * 100) / 100,
       ...labour,
-      labourCostCents: labour.costCents,
+      advisoryOnly: true,
       mintsLot: false,
       enablingTool: 'manage_bees action=harvest',
+      note: 'quote only; harvest is the state-changing extraction that creates a saleable lot',
+      ...(ignoredCallerArgs.length === 0
+        ? {}
+        : { ignoredArgs: ignoredCallerArgs }),
     },
   };
 }
@@ -1674,46 +1640,12 @@ export function manageBeesStanding(
   }
   const hasOverrides = Object.keys(overrides).length > 0;
   const settledStanding = buyerStanding(counters);
-  const overrideStanding = hasOverrides
-    ? buyerStanding({ ...counters, ...overrides })
-    : undefined;
-  // Caller standing counters are reported as untrusted: they are retained for
-  // scenario compatibility but never used by the honey sale to grant a better
-  // band or capacity. The sale derives its authoritative band from settled
-  // contracts and residue history, and only ever honours a worse band.
+  // Caller counters are advisory only; settled contracts and residue history
+  // are the sole authority and a readout must never rewrite them.
   const rejectedStandingArgs = hasOverrides
     ? (Object.keys(overrides) as string[])
     : [];
-  const deliveredEvidence =
-    (overrides.deliveredContracts ?? 0) > counters.deliveredContracts;
-  const complianceWorsening =
-    overrideStanding !== undefined &&
-    overrideStanding.score < settledStanding.score;
-  const selfDeclaredPreferred =
-    overrideStanding !== undefined &&
-    overrideStanding.band === 'preferred' &&
-    settledStanding.band !== 'preferred';
-  const persist =
-    overrideStanding !== undefined &&
-    (complianceWorsening || deliveredEvidence) &&
-    !selfDeclaredPreferred;
-  const effective =
-    persist && overrideStanding !== undefined
-      ? overrideStanding
-      : settledStanding;
-  const apiary = persist
-    ? state.apiary.map((entry) => ({
-        ...entry,
-        buyerStanding: {
-          score: effective.score,
-          band: effective.band,
-          ...counters,
-          ...overrides,
-          lastUpdateYearIndex: state.clock.yearIndex,
-          lastUpdateDay: state.clock.day,
-        },
-      }))
-    : state.apiary;
+  const effective = settledStanding;
   const honeyProduct = context?.catalog?.products.products.find(
     (candidate) => candidate.id === 'honey_extracted',
   );
@@ -1726,7 +1658,7 @@ export function manageBeesStanding(
       buyerStandingPriceMultiplier(effective.band, effective.premiumPct),
   );
   return {
-    state: { ...state, apiary },
+    state,
     code: 'OK',
     data: {
       ...effective,
@@ -1736,12 +1668,12 @@ export function manageBeesStanding(
         ? {
             rejectedCallerStandingArgs: rejectedStandingArgs,
             ignoredArgs: rejectedStandingArgs,
-            note: 'caller counters are untrusted for pricing; the sale re-derives standing from state',
+            note: 'caller counters are advisory only and are never persisted or used for pricing',
           }
         : {}),
       source: 'settled contracts and residue history (state-derived)',
-      persisted: persist ? apiary.length : 0,
-      colonies: apiary.map((entry) => ({
+      persisted: 0,
+      colonies: state.apiary.map((entry) => ({
         colonyId: entry.colony.id,
         buyerStanding: entry.buyerStanding ?? derived,
       })),

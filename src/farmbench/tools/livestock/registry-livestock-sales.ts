@@ -59,6 +59,7 @@ import {
 } from '../../engine/livestock-breeding.ts';
 import {
   appendGeneticsRecord,
+  nextGeneticsRecordSequence,
   purchaseBirthDate,
 } from '../../engine/livestock-cohorts.ts';
 import {
@@ -70,8 +71,6 @@ import {
   FEEDLOT_PURCHASE_WEIGHT_KG,
   SPECIES_GROWTH_CURVES,
   WEAN_MIN_AGE_DAYS,
-  weanedCalfProductId,
-  weanedHeadPremiumCents,
 } from '../../engine/livestock-growth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
@@ -93,6 +92,7 @@ import {
 import {
   headAlreadyRemovedFromLot,
   removeHeadAndValue,
+  weanedPremiumCentsFromLot,
   weanedHerdNavCents,
 } from '../../engine/livestock-value.ts';
 import {
@@ -166,16 +166,6 @@ export function speciesIdsForLivestockProduct(
  */
 export const NON_ANIMAL_LIVESTOCK_PRODUCTS: ReadonlySet<string> = new Set([
   'honey_extracted',
-]);
-
-/**
- * Live head is already written off at weaning; these lots never remove head
- * again. `weaned_calf` is a premium modifier on a `beef-calf` sale, not a
- * catalog product, so it is deliberately absent from this sellable set.
- */
-export const WEANED_LIVESTOCK_PRODUCTS: ReadonlySet<string> = new Set([
-  'weaned_lamb',
-  'weaned_piglet',
 ]);
 
 /** Every catalogue livestock product has either a source species or an explicit non-animal exemption. */
@@ -1169,37 +1159,8 @@ export function sellLivestockProduct(
   }
 
   let remaining = quantity;
-  // Weaned-head premium is recognised once, from the herd that produced the
-  // weaned product; the same authority feeds the sale value and the NAV helper.
-  // An unweaned herd cannot retrofit the premium onto a sale lot: the required
-  // head count is taken from persisted `weanedHead`, never from caller args.
-  const weanedPremiumProduct =
-    productId === 'beef-calf' ||
-    WEANED_LIVESTOCK_PRODUCTS.has(productId) ||
-    welfareHerds.some(
-      (herd) => weanedCalfProductId(herd.speciesId) === productId,
-    );
-  const availableWeanedHead = welfareHerds.reduce(
-    (total, herd) =>
-      total + Math.min(Math.max(0, herd.weanedHead ?? 0), herd.head),
-    0,
-  );
-  const weanedPremiumCents =
-    weanedPremiumProduct && availableWeanedHead >= quantity
-      ? welfareHerds.reduce(
-          (total, herd) =>
-            total +
-            (weanedCalfProductId(herd.speciesId) === productId ||
-            productId === 'beef-calf'
-              ? weanedHeadPremiumCents(
-                  herd.speciesId,
-                  Math.min(herd.weanedHead ?? 0, herd.head),
-                )
-              : 0),
-          0,
-        )
-      : 0;
-  let bookValueCents = weanedPremiumCents;
+  let weanedPremiumCents = 0;
+  let bookValueCents = 0;
   const inventory = state.inventory.map((lot) => {
     if (
       lot.productId !== productId ||
@@ -1213,12 +1174,21 @@ export function sellLivestockProduct(
       sold === lot.quantity
         ? lot.valueCents
         : Math.round((lot.valueCents * sold) / lot.quantity);
+    const weanedPremiumRemoved = weanedPremiumCentsFromLot(lot, sold);
     remaining -= sold;
+    weanedPremiumCents += weanedPremiumRemoved;
     bookValueCents += valueRemoved;
+    bookValueCents += weanedPremiumRemoved;
     return {
       ...lot,
       quantity: lot.quantity - sold,
       valueCents: lot.valueCents - valueRemoved,
+      ...(lot.weanedPremiumCents === undefined
+        ? {}
+        : {
+            weanedPremiumCents:
+              lot.weanedPremiumCents - weanedPremiumRemoved,
+          }),
     };
   });
   if (remaining !== 0 || !Number.isSafeInteger(bookValueCents)) {
@@ -1238,8 +1208,7 @@ export function sellLivestockProduct(
     (total, lot) => total + headAlreadyRemovedFromLot(lot),
     0,
   );
-  const weanedProduct =
-    WEANED_LIVESTOCK_PRODUCTS.has(productId) || weanedPremiumCents > 0;
+  const headAlreadyRemoved = alreadyRemovedHead > 0 || weanedPremiumCents > 0;
   const productSpecies = speciesForLivestockProduct(productId);
   const isMatchingCullProduct =
     productSpecies !== null &&
@@ -1263,9 +1232,9 @@ export function sellLivestockProduct(
     };
   }
   const ignoredHeadArgs =
-    alreadyRemovedHead > 0 || weanedProduct ? ['head', 'headCount'] : [];
+    headAlreadyRemoved ? ['head', 'headCount'] : [];
   let headRemoved =
-    alreadyRemovedHead > 0 || weanedProduct || !isMatchingCullProduct
+    headAlreadyRemoved || !isMatchingCullProduct
       ? 0
       : Number.isSafeInteger(requestedHead) && requestedHead > 0
         ? Math.min(requestedHead, quantity)
@@ -1555,7 +1524,6 @@ export function breedingSpeciesForHerd(
 ): BreedingSpecies | null {
   switch (speciesId) {
     case 'beef_cow_calf':
-    case 'feedlot':
     case 'dairy_cow':
       return 'cow';
     case 'sheep':
@@ -1819,6 +1787,10 @@ export function buyLivestock(
     'adult',
     'bred',
     'sows',
+    'counterpartyId',
+    'veterinaryCleared',
+    'vetCleared',
+    'veterinary_cleared',
     ...(daysBred === undefined ? ['daysBred'] : []),
   ].filter((key) => input[key] !== undefined);
   // Swine sow count is a purchase/breeding-role seam, not a caller lever: a
@@ -1952,6 +1924,13 @@ export function buyLivestock(
   const existingIndex = state.livestock.findIndex(
     (h) => h.speciesId === speciesId,
   );
+  if (existingIndex >= 0) {
+    ignoredPurchaseArgs.push(
+      ...['lactating', 'lactationDay'].filter(
+        (key) => input[key] !== undefined,
+      ),
+    );
+  }
   // Herd replacement: an optional retired-herd id carries its active health
   // stamps onto the new replacement id. Withdrawals always carry (residue
   // cannot be cleared by paperwork); a veterinary clearance breaks only
@@ -1997,10 +1976,6 @@ export function buyLivestock(
       const lastMovement = movements[movements.length - 1];
       return herd.head <= 0 || lastMovement?.kind === 'death';
     });
-  const veterinaryCleared =
-    input['veterinaryCleared'] === true ||
-    input['vetCleared'] === true ||
-    input['veterinary_cleared'] === true;
   const ledger = postLedgerEntry(
     state.ledger,
     state.clock,
@@ -2021,7 +1996,7 @@ export function buyLivestock(
   );
   let livestock: FarmState['livestock'];
   let herdId: string;
-  const counterpartyId = stringArg(input, 'counterpartyId') || 'breeding_stock';
+  const counterpartyId = 'breeding_stock';
   if (existingIndex >= 0) {
     const existingHerd = state.livestock[existingIndex];
     if (existingHerd === undefined)
@@ -2150,7 +2125,7 @@ export function buyLivestock(
         ? migrateRetiredHerdStamps(retiredSource, migratedTo, {
             currentTick: state.clock.ticks,
             clockOrdinal: state.clock.yearIndex * 365 + state.clock.day,
-            veterinaryCleared,
+          veterinaryCleared: false,
           })
         : herd,
     );
@@ -2163,10 +2138,7 @@ export function buyLivestock(
   // A purchase-sequence segment keeps ids unique when the same herd is bought
   // again on the same day; the invariant hub now actually rejects duplicates.
   const purchasePrefix = `${herdId}-P${state.clock.yearIndex}-${state.clock.day}-`;
-  const purchaseSeq =
-    (genetics?.records ?? []).filter((record) =>
-      record.id.startsWith(purchasePrefix),
-    ).length + 1;
+  const purchaseSeq = nextGeneticsRecordSequence(genetics, purchasePrefix);
   // Catalog reference EPDs travel with a purchased animal: production must be
   // able to read genetic merit from the ledger instead of a fixed peak. A dam
   // reference is preferred (purchased females), with any same-species animal as
@@ -2214,6 +2186,8 @@ export function buyLivestock(
           };
         })()
       : null;
+  const resultingLactationDay =
+    livestock.find((herd) => herd.id === herdId)?.lactationDay ?? 0;
   return {
     state: {
       ...state,
@@ -2242,7 +2216,7 @@ export function buyLivestock(
       pricePerHead,
       housing,
       ageDays: ageDays ?? null,
-      lactationDay,
+      lactationDay: resultingLactationDay,
       bred,
       ...(parturitionItem === null
         ? {}

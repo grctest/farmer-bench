@@ -11,9 +11,14 @@ import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import {
   arcPaymentCents,
+  FSA_AGI_CEILING_CENTS,
+  fsaCropKey,
+  fsaElectionDayFor,
+  fsaProgramYearIndexFor,
   fsaReceivableValuation,
   plcPaymentCents,
 } from '../../../src/farmbench/engine/programs.ts';
+import { fsaPaymentReadout } from '../../../src/farmbench/engine/fsa.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
@@ -145,6 +150,120 @@ describe('FSA ARC/PLC Night posting', () => {
         actualRevenueCentsPerAcre: 50_000,
       }),
     ).toBeGreaterThan(0);
+  });
+
+  // @lat: [[unit-engine#Engine unit tests#FSA state eligibility recheck]]
+  test('rechecks AGI at settlement and in the payment readout', async () => {
+    const run = await createRun({ seed: 'fsa-eligibility-recheck' });
+    const session = createSession(run);
+    const elected = await invokeTool(session, 'apply_grant', {
+      programId: 'arc_plc',
+      answers: { election: 'PLC', crop: 'corn', filedAcres: 20 },
+    });
+    expect(elected.code).toBe('OK');
+    const closed = await invokeTool(session, 'close_program_documents', {
+      programId: 'arc_plc',
+    });
+    expect(closed.code).toBe('OK');
+    const ineligible: FarmState = {
+      ...session.run.state,
+      finance: {
+        ...session.run.state.finance,
+        taxLastFiled: {
+          incomeCents: FSA_AGI_CEILING_CENTS + 1,
+          yearIndex: session.run.state.clock.yearIndex,
+          day: session.run.state.clock.day,
+        },
+      },
+    };
+    const readout = fsaPaymentReadout(ineligible, { crop: 'corn' });
+    expect(readout.eligible).toBe(false);
+    expect(readout.eligibilityReasons).toContain('AGI_CEILING_EXCEEDED');
+    expect(readout.paymentCents).toBe(0);
+
+    const govBefore = accountBalanceCents(ineligible.ledger, 'gov_payments');
+    const settled = nightTick(ineligible, 215);
+    expect(settled.notices.some((notice) => notice.code === 'FSA_PAYMENT')).toBe(
+      false,
+    );
+    expect(
+      settled.notices.some(
+        (notice) => notice.code === 'FSA_PAYMENT_WITHHELD',
+      ),
+    ).toBe(true);
+    expect(accountBalanceCents(settled.ledger, 'gov_payments')).toBe(govBefore);
+  });
+
+  // @lat: [[unit-engine#Engine unit tests#FSA fall signup year]]
+  test('fall signup targets the next crop year and resolves wheat aliases', () => {
+    const applications = [
+      'arc_plc:PLC:winter_wheat',
+      'fsa_election_day:2:winter_wheat:300',
+    ];
+    expect(fsaProgramYearIndexFor(1, 300)).toBe(2);
+    expect(fsaCropKey('wheat')).toBe('winter_wheat');
+    expect(fsaElectionDayFor(applications, 2, 'wheat')).toBe(30);
+    expect(fsaElectionDayFor(applications, 3, 'winter_wheat')).toBe(30);
+  });
+
+  // @lat: [[unit-engine#Engine unit tests#FSA acreage report canonicalization]]
+  test('canonicalizes wheat reports, deduplicates filing days, and rejects other years', async () => {
+    const run = await createRun({ seed: 'fsa-wheat-report' });
+    const session = createSession(run);
+    const yearIndex = session.run.state.clock.yearIndex;
+    const filed = await invokeTool(session, 'file_acreage_report', {
+      crop: 'wheat',
+      filedAcres: 20,
+      yearIndex,
+    });
+    expect(filed.code).toBe('OK');
+    expect(
+      session.run.state.programsState?.applications.some((entry) =>
+        entry.startsWith(`acreage_report:${yearIndex}:winter_wheat:20:`),
+      ),
+    ).toBe(true);
+
+    const refiled = await invokeTool(session, 'file_acreage_report', {
+      crop: 'winter_wheat',
+      filedAcres: 21,
+      yearIndex,
+    });
+    expect(refiled.code).toBe('OK');
+    const dayMarkers = (
+      session.run.state.programsState?.applications ?? []
+    ).filter((entry) =>
+      entry.startsWith(`fsa_acreage_day:${yearIndex}:winter_wheat:`),
+    );
+    expect(dayMarkers).toHaveLength(1);
+
+    const wrongYear = await invokeTool(session, 'file_acreage_report', {
+      crop: 'winter_wheat',
+      filedAcres: 21,
+      yearIndex: yearIndex + 1,
+    });
+    expect(wrongYear.code).toBe('VALIDATION_ERROR');
+  });
+
+  // @lat: [[unit-engine#Engine unit tests#FSA acreage documents require a real filing]]
+  test('does not close a fabricated acreage-report document', async () => {
+    const run = await createRun({ seed: 'fsa-unbacked-document' });
+    const session = createSession(run);
+    const elected = await invokeTool(session, 'apply_grant', {
+      programId: 'arc_plc',
+      answers: { election: 'PLC', crop: 'corn' },
+    });
+    expect(elected.code).toBe('OK');
+
+    const closed = await invokeTool(session, 'close_program_documents', {
+      programId: 'arc_plc',
+      documents: ['acreage_report'],
+    });
+    expect(closed.code).toBe('MISSING_DOCUMENT');
+    expect(
+      session.run.state.programsState?.applications.some((entry) =>
+        entry.startsWith('program_docs_closed:arc_plc'),
+      ),
+    ).toBe(false);
   });
 });
 

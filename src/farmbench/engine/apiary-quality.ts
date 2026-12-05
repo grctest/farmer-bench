@@ -9,6 +9,8 @@
 
 import { FORAGE_DEARTH_GRACE_TICKS } from './apiary-gates.ts';
 import type { ApiaryState } from './bees.ts';
+import { loadedWageCentsPerHour } from './calibrated-livestock.ts';
+import { workerAvailable, type WorkerState } from './labor.ts';
 
 // @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
 /** Calibrated extraction throughput (kg honey per worker-day). */
@@ -199,6 +201,41 @@ export function extractionLabour(input: {
     workerHours,
     workerDays: Math.round((workerHours / 8) * 10) / 10,
     costCents: Math.round(workerHours * wage * crew),
+  };
+}
+
+/** Prices apiary extraction from an employed worker or the loaded owner rate. */
+export function apiaryExtractionLabour(input: {
+  readonly honeyKg: number;
+  readonly workers?: readonly WorkerState[];
+  readonly requiredHours?: number;
+}): {
+  readonly workerHours: number;
+  readonly workerDays: number;
+  readonly costCents: number;
+  readonly crewSize: number;
+  readonly hourlyWageCents: number;
+} {
+  const availableWages = (input.workers ?? [])
+    .filter((worker) => workerAvailable(worker, input.requiredHours ?? 1))
+    .map((worker) => worker.hourlyWageCents)
+    .filter((wage) => Number.isSafeInteger(wage) && wage > 0);
+  const hourlyWageCents =
+    availableWages.length === 0
+      ? loadedWageCentsPerHour()
+      : Math.round(
+          availableWages.reduce((total, wage) => total + wage, 0) /
+            availableWages.length,
+        );
+  const crewSize = 1;
+  return {
+    ...extractionLabour({
+      honeyKg: input.honeyKg,
+      crewSize,
+      hourlyWageCents,
+    }),
+    crewSize,
+    hourlyWageCents,
   };
 }
 

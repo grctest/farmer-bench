@@ -85,6 +85,42 @@ describe('value-added processing', () => {
     expect(processed.state.finance.cashCents).toBeLessThan(cashBefore);
   });
 
+  test('weaned-stock premium transfers into finished-goods book value', () => {
+    const base = wealthy();
+    const built = buildProcessingLine(base, 'curing', base.clock);
+    if (!built.ok) throw new TypeError('build failed');
+    const sourceLot = {
+      id: 'LOT-WEANED-LAMB',
+      productId: 'lamb',
+      quantity: 100,
+      unit: 'lb',
+      valueCents: 500_000,
+      weanedPremiumCents: 75_000,
+    };
+    const state = {
+      ...built.state,
+      inventory: [...built.state.inventory, sourceLot],
+    };
+    const processed = processValueAddedBatch(
+      state,
+      built.data.id,
+      sourceLot.id,
+      state.clock,
+    );
+    expect(processed.ok).toBe(true);
+    if (!processed.ok) throw new TypeError('process failed');
+    const finished = processed.state.inventory.find((lot) =>
+      lot.id.startsWith('VAL-LOT-'),
+    );
+    expect(finished?.weanedPremiumCents).toBeUndefined();
+    expect(finished?.valueCents).toBe(
+      sourceLot.valueCents +
+        sourceLot.weanedPremiumCents +
+        state.finance.cashCents -
+        processed.state.finance.cashCents,
+    );
+  });
+
   test('wrong product and unknown line are refused; oversized lots process up to the daily cap', () => {
     const { state, lineId } = lineAndLot();
     expect(

@@ -24,7 +24,7 @@ import {
 import {
   WEAN_MIN_AGE_DAYS,
   weanEligibility,
-  weanedCalfProductId,
+  weanedSaleProductId,
   weanedHeadPremiumCents,
 } from '../../src/farmbench/engine/livestock-growth.ts';
 import {
@@ -179,7 +179,17 @@ describe('weaned-calf mechanic', () => {
       head: 1,
     });
     expect(eligible.eligible).toBe(true);
-    expect(weanedCalfProductId('beef_cow_calf')).toBe('weaned_calf');
+    expect(
+      weanEligibility({
+        speciesId: 'feedlot',
+        ageDays: 600,
+        weightKg: 650,
+        head: 1,
+      }).eligible,
+    ).toBe(false);
+    expect(weanedSaleProductId('beef_cow_calf')).toBe('beef-calf');
+    expect(weanedSaleProductId('sheep')).toBe('lamb');
+    expect(weanedSaleProductId('swine')).toBe('piglet');
     expect(weanedHeadPremiumCents('beef_cow_calf', 2)).toBeGreaterThan(0);
   });
 });

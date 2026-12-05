@@ -986,6 +986,23 @@ export function appendGeneticsRecord(
   return { ...state, records: rows };
 }
 
+/** Returns the next numeric suffix for a genetics id prefix, even after pruning. */
+export function nextGeneticsRecordSequence(
+  state: GeneticsState | undefined,
+  prefix: string,
+): number {
+  let maximum = 0;
+  for (const record of state?.records ?? []) {
+    if (!record.id.startsWith(prefix)) continue;
+    const suffix = record.id.slice(prefix.length);
+    const match = /^(\d+)(?:-\d+)?$/.exec(suffix);
+    if (match === null) continue;
+    const sequence = Number(match[1]);
+    if (Number.isSafeInteger(sequence)) maximum = Math.max(maximum, sequence);
+  }
+  return maximum + 1;
+}
+
 export {
   PEDIGREE_DEPTH_CAP,
   pedigreeAncestors,
@@ -1577,7 +1594,7 @@ export function cullClassForHerd(
     };
   }
   if (herd.speciesId === 'dairy_cow') {
-    const scc = herd.scc ?? 0;
+    const scc = herd.scc ?? 100;
     const mastitis = herd.mastitis ?? 0;
     const lactationDay = herd.lactationDay ?? 0;
     const age = herd.daysSinceBirth ?? herd.ageDays ?? 0;
@@ -1590,9 +1607,12 @@ export function cullClassForHerd(
       somaticCellCount: scc,
       mastitisCases: mastitis,
     });
-    const highScc = scc >= CALIBRATED_DAIRY.sccPenaltyMinCellsPerMl;
+    const highScc =
+      scc * 1000 >= CALIBRATED_DAIRY.sccPenaltyMinCellsPerMl;
     const chronicMastitis = mastitis >= 3;
-    const lowYield = dailyYieldKg < 15;
+    const lactating =
+      lactationDay > 0 && lactationDay <= CALIBRATED_DAIRY.lactationDays;
+    const lowYield = lactating && dailyYieldKg < 15;
     const openTooLong = herd.breeding?.status === 'open' && daysOpen > 120;
     const agedOut = age >= lifespanDays;
     const cull =
@@ -1619,7 +1639,7 @@ export function cullClassForHerd(
       monthsLate,
       reason: cull
         ? highScc
-          ? `dairy cow cull derived from SCC ${scc} cells/mL`
+          ? `dairy cow cull derived from SCC ${Math.round(scc * 1000)} cells/mL`
           : chronicMastitis
             ? `dairy cow cull derived from ${mastitis} mastitis cases`
             : lowYield

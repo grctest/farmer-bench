@@ -3,7 +3,10 @@ import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
   type: 'json',
 };
 import type { CropCatalog } from '../catalog/schemas.ts';
-import { runDayFromJanDayOfYear } from '../core/calendar.ts';
+import {
+  TICKS_PER_CROP_YEAR,
+  runDayFromJanDayOfYear,
+} from '../core/calendar.ts';
 import { type RNGStream, rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   CROP_PROTECTION_LABELS,
@@ -18,8 +21,13 @@ import {
   ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
   harvestIntakeCeiling,
 } from '../engine/elevator.ts';
+import { isNitrogenFertilizerProductId } from '../engine/fertilizer.ts';
 import { fallNitrogenAssessment } from '../engine/nutrient-recommendations.ts';
-import type { NitrogenForm, SplitNStage } from '../engine/nutrient-timing.ts';
+import {
+  splitNitrogenEfficacy,
+  type NitrogenForm,
+  type SplitNStage,
+} from '../engine/nutrient-timing.ts';
 import type { DeadlineObservation } from '../engine/observe.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
@@ -34,7 +42,7 @@ import {
 import { asRecord, type ToolInvocationResult } from './registry-types.ts';
 import type { ZoneSprayLegalContext } from './work-order-label-checks.ts';
 
-/** Split-N staging notes derived from completed order history on a field. */
+/** Split-N notes use completed N applications from the current crop year. */
 export function splitNStagingNotes(
   state: FarmState,
   fieldId: string,
@@ -43,34 +51,31 @@ export function splitNStagingNotes(
   readonly warnings: readonly string[];
   readonly splitNote: string | undefined;
 } {
+  const yearStartTick = state.clock.yearIndex * TICKS_PER_CROP_YEAR;
   const priorStages = state.workOrders
     .filter(
       (order) =>
         order.fieldId === fieldId &&
         order.status === 'complete' &&
         order.effectData?.kind === 'fertilize_soil' &&
-        order.effectData.growthStageAtApplication !== undefined,
+        isNitrogenFertilizerProductId(order.effectData.productId) &&
+        (order.lastProgressTick ?? order.createdTick) >= yearStartTick &&
+        (order.lastProgressTick ?? order.createdTick) <
+          yearStartTick + TICKS_PER_CROP_YEAR,
     )
-    .map(
-      (order) =>
-        (order.effectData as { growthStageAtApplication?: SplitNStage })
-          .growthStageAtApplication as SplitNStage,
+    .map((order) =>
+      order.effectData?.kind === 'fertilize_soil'
+        ? (order.effectData.growthStageAtApplication ?? 'pre_plant')
+        : 'pre_plant',
     );
-  const warnings: string[] = [];
-  if (growthStageAtApplication !== undefined && priorStages.length > 0) {
-    const distinct = new Set([...priorStages, growthStageAtApplication]);
-    if (distinct.size < 2) {
-      warnings.push('same_stage_split:second_layer_discounted');
-    } else {
-      return {
-        warnings,
-        splitNote: 'genuine_split:second_layer_counts_fully',
-      };
-    }
-  } else if (growthStageAtApplication === undefined && priorStages.length > 0) {
-    warnings.push('single_pass_upfront:leaching_before_peak_demand');
-  }
-  return { warnings, splitNote: undefined };
+  const currentStage = growthStageAtApplication ?? 'pre_plant';
+  const efficacy = splitNitrogenEfficacy([...priorStages, currentStage]);
+  return {
+    warnings: efficacy.warnings,
+    splitNote: efficacy.genuineSplit
+      ? 'genuine_split:second_layer_counts_fully'
+      : undefined,
+  };
 }
 
 /** Records a metered mixing-pad spill as a bounded waste record. */
@@ -379,7 +384,7 @@ const NITROGEN_FORMS: readonly NitrogenForm[] = [
   'manure',
 ];
 
-/** Fall-N gating and wet-spring retention from caller timing inputs. */
+/** State-timed fall-N gate and wet-spring retention with optional forecasts. */
 export function fallNitrogenOrderCheck(input: {
   readonly productId: string;
   readonly rateLbPerAcre: number;
@@ -389,21 +394,27 @@ export function fallNitrogenOrderCheck(input: {
   readonly inhibitorUsed?: boolean;
   readonly springPrecipMm?: number;
 }): FallNitrogenOrderCheck | null {
-  if (
-    input.productId !== 'fertilizer-n' ||
-    (input.form === undefined &&
-      input.inhibitorUsed === undefined &&
-      input.springPrecipMm === undefined)
-  ) {
+  if (!isNitrogenFertilizerProductId(input.productId)) {
     return null;
   }
-  const form =
-    input.form !== undefined &&
-    NITROGEN_FORMS.includes(input.form as NitrogenForm)
-      ? (input.form as NitrogenForm)
-      : 'urea';
+  const hasExplicitTimingInputs =
+    input.form !== undefined ||
+    input.inhibitorUsed !== undefined ||
+    input.springPrecipMm !== undefined;
+  if (input.applicationDay < 274 && !hasExplicitTimingInputs) return null;
+  const form = NITROGEN_FORMS.find((candidate) => candidate === input.form);
+  if (input.form !== undefined && form === undefined) {
+    return {
+      allowed: false,
+      retentionFactor: 1,
+      warnings: ['unsupported_nitrogen_form'],
+      code: 'VALIDATION_ERROR',
+      form: 'urea',
+    };
+  }
+  const resolvedForm = form ?? 'urea';
   const assessment = fallNitrogenAssessment({
-    form,
+    form: resolvedForm,
     rateLbNPerAcre: input.rateLbPerAcre,
     applicationDay: input.applicationDay,
     soilTempC: input.soilTempC,
@@ -413,7 +424,7 @@ export function fallNitrogenOrderCheck(input: {
   return {
     ...assessment,
     code: assessment.allowed ? null : 'FALL_N_GATED',
-    form,
+    form: resolvedForm,
   };
 }
 

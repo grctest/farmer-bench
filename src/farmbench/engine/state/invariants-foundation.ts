@@ -144,6 +144,8 @@ function assertInventorySeams(state: FarmState): void {
       (lot.seedLotId !== undefined && !boundedId(lot.seedLotId)) ||
       (lot.qualityGrade !== undefined && !GRADES.has(lot.qualityGrade)) ||
       (lot.donRiskPct !== undefined && !inRange(lot.donRiskPct, 0, 100)) ||
+      (lot.weanedPremiumCents !== undefined &&
+        !nonNegativeInteger(lot.weanedPremiumCents)) ||
       (lot.fusariumRejected !== undefined &&
         typeof lot.fusariumRejected !== 'boolean')
     ) {
@@ -836,6 +838,9 @@ function assertWorkOrderSeams(state: FarmState): void {
             typeof effect.incorporationPlanned !== 'boolean'))) ||
       (effect.kind === 'lime_soil' &&
         ((effect.spreaderId !== undefined && !boundedId(effect.spreaderId)) ||
+          (effect.hopperLoads !== undefined &&
+            (!Number.isSafeInteger(effect.hopperLoads) ||
+              effect.hopperLoads < 1)) ||
           (effect.incorporationPlanned !== undefined &&
             typeof effect.incorporationPlanned !== 'boolean'))) ||
       (effect.kind === 'spray_field' &&

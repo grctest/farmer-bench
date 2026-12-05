@@ -273,7 +273,16 @@ export function pestEpidemiologyAdvice(input: {
       input.stand.infectionPressure === undefined
         ? 'degree_day'
         : 'persisted_infection',
-    ...(forecast === undefined ? {} : { forecast }),
+    ...(forecast === undefined
+      ? {
+          forecastUnavailableReason:
+            input.seed === undefined ||
+            input.seed.length === 0 ||
+            input.state === undefined
+              ? 'forecast_inputs_unavailable'
+              : 'horizon',
+        }
+      : { forecast }),
     treatment,
   };
 }

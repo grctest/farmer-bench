@@ -22,6 +22,7 @@ import {
   FULL_INDIVIDUAL_TABLE_CAP,
   GENETICS_LEDGER_CAP,
   herdMeans,
+  nextGeneticsRecordSequence,
   paginate,
   pedigreeAncestors,
   pedigreeInbreedingPct,
@@ -245,6 +246,31 @@ describe('livestock cohorts & individuals', () => {
       });
     }
     expect((state?.records ?? []).length).toBe(GENETICS_LEDGER_CAP);
+  });
+
+  test('genetics id sequences continue from the highest retained suffix', () => {
+    const sequence = nextGeneticsRecordSequence(
+      {
+        records: [
+          {
+            id: 'H-P0-10-2-1',
+            herdId: 'H',
+            speciesId: 'layer',
+            role: 'replacement',
+            status: 'active',
+          },
+          {
+            id: 'H-P0-10-5-1',
+            herdId: 'H',
+            speciesId: 'layer',
+            role: 'replacement',
+            status: 'active',
+          },
+        ],
+      },
+      'H-P0-10-',
+    );
+    expect(sequence).toBe(6);
   });
 
   test('flocks above the cap use sentinel sampling with a distribution fallback', () => {

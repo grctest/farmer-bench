@@ -900,6 +900,31 @@ export function getGeneticsStatus(
   if (herd === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { herdId } };
   }
+  const replacementRateDefaults = {
+    cullRate: DEFAULT_REPLACEMENT_RATES[herd.speciesId] ?? 0,
+    mortalityRate: 0,
+    growthRate: 0,
+  } as const;
+  for (const [field, fallback] of Object.entries(replacementRateDefaults)) {
+    const value = input[field];
+    if (
+      value !== undefined &&
+      (typeof value !== 'number' ||
+        !Number.isFinite(value) ||
+        value < 0 ||
+        value > 1)
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { field, value, minimum: 0, maximum: 1, default: fallback },
+      };
+    }
+  }
+  const projectionRate = (field: keyof typeof replacementRateDefaults) => {
+    const value = input[field];
+    return typeof value === 'number' ? value : replacementRateDefaults[field];
+  };
   const goal = DEFAULT_SELECTION_GOALS[herd.speciesId] ?? {
     traitWeights: { weaning_weight: 0.5, calving_ease: 0.5 },
   };
@@ -909,13 +934,9 @@ export function getGeneticsStatus(
   const replacement = replacementTargetForHerd({
     speciesId: herd.speciesId,
     head: herd.head,
-    cullRate: numberArg(
-      input,
-      'cullRate',
-      DEFAULT_REPLACEMENT_RATES[herd.speciesId] ?? 0,
-    ),
-    mortalityRate: numberArg(input, 'mortalityRate', 0),
-    growthRate: numberArg(input, 'growthRate', 0),
+    cullRate: projectionRate('cullRate'),
+    mortalityRate: projectionRate('mortalityRate'),
+    growthRate: projectionRate('growthRate'),
   });
   const cursor = Math.max(0, Math.floor(numberArg(input, 'cursor', 0)));
   const limit = Math.max(

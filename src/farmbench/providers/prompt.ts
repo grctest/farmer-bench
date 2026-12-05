@@ -159,7 +159,7 @@ const CORE_TOOL_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   buy_livestock: ['speciesId', 'headCount'],
   sell_product: ['product', 'qty'],
   process_livestock: ['herdId', 'headCount', 'product'],
-  send_to_processing: ['species', 'headCount'],
+  send_to_processing: ['species', 'headCount', 'herdId'],
   schedule_health_programme: ['herdId', 'kind', 'task'],
   run_herd_diagnostic: ['herdId', 'operatorSkill'],
   get_herd_health_status: ['herdId'],

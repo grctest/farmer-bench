@@ -12,7 +12,11 @@ import {
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { BREEDING_WINDOWS, breedingReady } from './livestock-breeding.ts';
+import {
+  BREEDING_WINDOWS,
+  FEEDLOT_NOT_BREEDABLE,
+  breedingReady,
+} from './livestock-breeding.ts';
 import {
   resolveCalvingGenetics,
   type SyncConceptionInput,
@@ -122,11 +126,7 @@ function isBreedingReady(
 
 /** Species ids with a breeding window that can be synchronised. */
 export function breedable(speciesId: string): 'cow' | 'ewe' | null {
-  if (
-    speciesId === 'dairy_cow' ||
-    speciesId === 'beef_cow_calf' ||
-    speciesId === 'feedlot'
-  ) {
+  if (speciesId === 'dairy_cow' || speciesId === 'beef_cow_calf') {
     return 'cow';
   }
   if (speciesId === 'sheep') return 'ewe';
@@ -166,7 +166,11 @@ export function scheduleSyncProtocol(
   const herd = state.livestock.find((candidate) => candidate.id === herdId);
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
   if (breedable(herd.speciesId) === null) {
-    return { ok: false, code: 'WRONG_SPECIES' };
+    return {
+      ok: false,
+      code:
+        herd.speciesId === 'feedlot' ? FEEDLOT_NOT_BREEDABLE : 'WRONG_SPECIES',
+    };
   }
   if (!isBreedingReady(herd)) {
     return { ok: false, code: 'BREEDING_NOT_READY' };
@@ -236,6 +240,29 @@ export function advanceReproductionNight(
   for (const herd of state.livestock) {
     for (const protocol of herd.advancedReproduction?.protocols ?? []) {
       if (protocol.completed) continue;
+      if (breedable(herd.speciesId) === null) {
+        next = {
+          ...next,
+          livestock: next.livestock.map((candidate) =>
+            candidate.id !== herd.id
+              ? candidate
+              : {
+                  ...candidate,
+                  advancedReproduction: {
+                    protocols:
+                      candidate.advancedReproduction?.protocols.map((entry) =>
+                        entry.id === protocol.id
+                          ? { ...entry, completed: true, succeeded: false }
+                          : entry,
+                      ) ?? [],
+                    transfers:
+                      candidate.advancedReproduction?.transfers ?? [],
+                  },
+                },
+          ),
+        };
+        continue;
+      }
       const dueDate = calendarDateFromRunDay(protocol.aiDay);
       const due = monthDayToOrdinal(
         dueDate.month,
@@ -350,7 +377,13 @@ export function transferEmbryo(
     breedable(donor.speciesId) === null ||
     breedable(donor.speciesId) !== breedable(recipient.speciesId)
   ) {
-    return { ok: false, code: 'WRONG_SPECIES' };
+    return {
+      ok: false,
+      code:
+        donor.speciesId === 'feedlot' || recipient.speciesId === 'feedlot'
+          ? FEEDLOT_NOT_BREEDABLE
+          : 'WRONG_SPECIES',
+    };
   }
   if (
     recipient.breeding !== undefined &&

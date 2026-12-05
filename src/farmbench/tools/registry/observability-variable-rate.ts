@@ -1,11 +1,13 @@
 import type { ZoneApplicationLogEntry } from '../../engine/spatial-nutrients-spray-health.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { soilTestResultAvailable } from '../../engine/soil-test.ts';
 import { OBS_ERRORS } from '../../engine/zone-observability.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import { createLimeVraWorkOrders } from '../registry-work-order-lime.ts';
 
 /** All zone ids on a field, across the realism and management-zone seams. */
 function fieldZoneIds(field: FarmState['fields'][number]): readonly string[] {
@@ -23,8 +25,8 @@ export const variableRateApply: OrderedToolDefinition = {
     action: 'variable_rate',
     phase: 'M/A/E',
     description:
-      'Persist approved per-zone rates as VRA plans feeding per-zone fertilise_field. zoneRates[] capped at 25; idempotent replay; every applied rate is audited in zoneApplicationLogs[].',
-    invoke: (state, args) => {
+      'Persist approved fertilizer per-zone rates as VRA plans feeding per-zone fertilise_field. Lime entries instead create priced, spreader-gated lime work orders from zone pH. zoneRates[] capped at 25; fertilizer plans are idempotent and audited in zoneApplicationLogs[].',
+    invoke: (state, args, context) => {
       const input = asRecord(args);
       const raw = input['zoneRates'] ?? input['zone_rates'] ?? input['items'];
       if (!Array.isArray(raw) || raw.length === 0) {
@@ -58,6 +60,8 @@ export const variableRateApply: OrderedToolDefinition = {
         ratePerAcre: number;
         prescriptionIds: string[];
       }[] = [];
+      let nextState = state;
+      const appliedLimeZones = new Set<string>();
       for (const entry of raw) {
         const rec =
           entry !== null && typeof entry === 'object'
@@ -108,6 +112,43 @@ export const variableRateApply: OrderedToolDefinition = {
           continue;
         }
         if (productId === 'lime' || productId.startsWith('lime:')) {
+          if (productId === 'lime') {
+            const duplicateKey = `${scopeField.id}:${zoneId}`;
+            if (appliedLimeZones.has(duplicateKey)) {
+              results.push({
+                ok: false,
+                code: 'DUPLICATE_ZONE',
+                zoneId,
+                fieldId: scopeField.id,
+                reason: 'lime may be applied only once per zone in a batch',
+              });
+              continue;
+            }
+            appliedLimeZones.add(duplicateKey);
+            const limeResult = createLimeVraWorkOrders(
+              nextState,
+              {
+                ...input,
+                fieldId: scopeField.id,
+                zoneIds: [zoneId],
+              },
+              context,
+            );
+            nextState = limeResult.state;
+            const orders = asRecord(limeResult.data)['orders'];
+            if (!Array.isArray(orders) || orders.length !== 1) {
+              results.push({
+                ok: false,
+                code: 'LIME_VRA_NO_RESULT',
+                zoneId,
+                fieldId: scopeField.id,
+                reason: 'lime work-order planning returned no zone result',
+              });
+              continue;
+            }
+            results.push(orders[0]);
+            continue;
+          }
           results.push({
             ok: false,
             code: 'UNSUPPORTED_PRODUCT',
@@ -129,7 +170,14 @@ export const variableRateApply: OrderedToolDefinition = {
           });
           continue;
         }
-        const planned = (
+        const hasPendingGridTest = (scopeField.soilTests ?? []).some(
+          (test) =>
+            test.samplingMode === 'precision_grid' &&
+            !soilTestResultAvailable(test, state.clock),
+        );
+        const planned = hasPendingGridTest
+          ? []
+          : (
           (scopeField.prescriptions ?? []) as readonly {
             id: string;
             zoneId: string;
@@ -166,16 +214,20 @@ export const variableRateApply: OrderedToolDefinition = {
       ).length;
       if (approved.length === 0) {
         return {
-          state,
+          state: nextState,
           code: 'OK',
-          data: { results, summary: { ok: results.length - failed, failed } },
+          data: {
+            results,
+            summary: { ok: results.length - failed, failed },
+            ...(nextState === state ? {} : { mutated: true }),
+          },
         };
       }
       // §I VRA mutation: persist approved plans + audit log, idempotently.
       // Deterministic ids keyed by (field, zone, product) make replay a no-op:
       // same rate/day reuses the prescription + log line instead of duplicating.
       const { yearIndex, day } = state.clock;
-      const nextFields = state.fields.map((candidate) => {
+      const nextFields = nextState.fields.map((candidate) => {
         const mine = approved.filter(
           (candidateField) => candidateField.fieldId === candidate.id,
         );
@@ -323,7 +375,7 @@ export const variableRateApply: OrderedToolDefinition = {
         return { ...row, prescriptionIds: match.prescriptionIds };
       });
       return {
-        state: { ...state, fields: nextFields },
+        state: { ...nextState, fields: nextFields },
         code: 'OK',
         data: {
           results: enriched,

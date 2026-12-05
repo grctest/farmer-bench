@@ -37,6 +37,8 @@ export const GREENHOUSE_FAULT_CHANCE_PER_NIGHT = 0.004;
 export const GREENHOUSE_FAULT_DURATION_DAYS = 7;
 /** Engine-quoted parts and labour price for one controller service. */
 export const GREENHOUSE_SERVICE_COST_CENTS = 2_500;
+/** Days a greenhouse biological-control release remains active. */
+export const GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS = 28;
 
 /**
  * Bounded residual debit posted when a controller fault self-clears
@@ -128,6 +130,7 @@ export function enableGreenhouseClimate(
       lastScoutYearIndex: clock.yearIndex,
       lastScoutDay: clock.day,
       beneficialReleases: 0,
+      beneficialReleaseRecords: [],
     }),
     data: { id: fieldId, costCents: 0 },
   };
@@ -396,6 +399,8 @@ export function advanceGreenhouseNight(
     const climate = field.greenhouseClimate;
     if (climate === undefined) continue;
     climateFieldIds.add(field.id);
+    const beneficialReleaseRecords =
+      activeGreenhouseBeneficialReleases(climate, clock);
     let fault = climate.fault;
     let autoCleared = false;
     if (fault !== undefined && ordinal > fault.untilDay) {
@@ -462,6 +467,8 @@ export function advanceGreenhouseNight(
       ...(fault === undefined ? {} : { fault }),
       humidityPct: humidity,
       degreeHours: climate.degreeHours + Math.max(0, inside - 10),
+      beneficialReleases: beneficialReleaseRecords.length,
+      beneficialReleaseRecords,
     });
     if (autoCleared) {
       next = postGreenhouseFaultResidual(next, clock, field.id);
@@ -485,6 +492,35 @@ export function advanceGreenhouseNight(
     }
   }
   return next;
+}
+
+/** Returns greenhouse releases still active on the supplied simulation day. */
+export function activeGreenhouseBeneficialReleases(
+  climate: NonNullable<FarmState['fields'][number]['greenhouseClimate']>,
+  clock: SimClock,
+): readonly { readonly releasedOrdinal: number; readonly expiresOrdinal: number }[] {
+  const ordinal = clock.yearIndex * 365 + clock.day;
+  const records =
+    climate.beneficialReleaseRecords ??
+    Array.from(
+      { length: Math.min(MAX_BENEFICIAL_RELEASES_PER_FIELD, climate.beneficialReleases) },
+      () => ({
+        releasedOrdinal: ordinal,
+        expiresOrdinal: ordinal + GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS,
+      }),
+    );
+  return records.filter(
+    (record) =>
+      record.releasedOrdinal <= ordinal && record.expiresOrdinal >= ordinal,
+  );
+}
+
+/** Counts releases that still contribute to greenhouse biological control. */
+export function activeGreenhouseBeneficialReleaseCount(
+  climate: NonNullable<FarmState['fields'][number]['greenhouseClimate']>,
+  clock: SimClock,
+): number {
+  return activeGreenhouseBeneficialReleases(climate, clock).length;
 }
 
 /** Paid sticky-card scouting: noisy counts, never hidden pressure. */
@@ -538,14 +574,27 @@ export function releaseGreenhouseBeneficials(
 ): GreenhouseResult {
   const climate = greenhouseFor(state, fieldId);
   if (climate === undefined) return { ok: false, state, code: 'NOT_FOUND' };
-  if (climate.beneficialReleases >= MAX_BENEFICIAL_RELEASES_PER_FIELD) {
+  const activeReleases = activeGreenhouseBeneficialReleases(
+    climate,
+    state.clock,
+  );
+  if (activeReleases.length >= MAX_BENEFICIAL_RELEASES_PER_FIELD) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
+  const ordinal = state.clock.yearIndex * 365 + state.clock.day;
+  const beneficialReleaseRecords = [
+    ...activeReleases,
+    {
+      releasedOrdinal: ordinal,
+      expiresOrdinal: ordinal + GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS,
+    },
+  ];
   return {
     ok: true,
     state: withClimate(state, fieldId, {
       ...climate,
-      beneficialReleases: climate.beneficialReleases + 1,
+      beneficialReleases: beneficialReleaseRecords.length,
+      beneficialReleaseRecords,
     }),
     data: { id: fieldId, costCents: 0 },
   };

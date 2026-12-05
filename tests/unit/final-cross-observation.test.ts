@@ -10,6 +10,7 @@ import {
 } from '../../src/farmbench/engine/observe-alerts.ts';
 import { createCropStand } from '../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import { createSoilTestRecord } from '../../src/farmbench/engine/soil-test.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
 const catalog = await loadCatalogBundle();
@@ -188,6 +189,42 @@ describe('final-cross field alerts', () => {
       cropLoadPct: 65,
       enablingTool: 'prune_perennial_block',
     });
+  });
+
+  test('lime staleness projection honors a soil test completed after application', () => {
+    const state = riskyState();
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const limedField = {
+      ...field,
+      lime: {
+        status: 'incorporated' as const,
+        appliedYearIndex: state.clock.yearIndex,
+        appliedDay: 1,
+      },
+    };
+    const currentState = {
+      ...state,
+      clock: { ...state.clock, day: 300, ticks: 300 },
+    };
+    const stale = fieldDecisionProjection(limedField, currentState);
+    expect(stale.limeStale).toBe(true);
+
+    const soilTest = createSoilTestRecord({
+      id: 'ST-LIME-RETEST',
+      fieldId: field.id,
+      acres: field.acres,
+      soil: field.soil,
+      clock: { ...state.clock, day: 280, ticks: 280 },
+      seed,
+    });
+    const retestedField = {
+      ...limedField,
+      soilTests: [soilTest],
+    };
+    expect(fieldDecisionProjection(retestedField, currentState).limeStale).toBe(
+      false,
+    );
   });
 });
 

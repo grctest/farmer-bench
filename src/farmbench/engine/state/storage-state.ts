@@ -152,6 +152,8 @@ export interface InventoryLotState {
   };
   readonly sourceHerdId?: string;
   readonly headAlreadyRemoved?: number;
+  /** Weaned-stock premium transferred from live head into this lot. */
+  readonly weanedPremiumCents?: number;
   readonly quarantined?: boolean;
   readonly origin?: {
     readonly herdId: string;

@@ -7,10 +7,9 @@ import type { AnimalDefinition } from '../catalog/schemas.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
+  calibratedFeedConversionRatio,
   calibratedPeakYieldKg,
   dairyDryOffDue,
-  normalizeCalibratedSpeciesId,
-  SPECIES_LIFECYCLE_BASELINES,
 } from './calibrated-livestock.ts';
 import {
   beddingStalenessPenaltyPerDay,
@@ -1475,12 +1474,11 @@ export function advanceHerdForTick(
       dailyWaterLPerHead: animal.daily_water_l_per_head,
       clock: context.completedClock,
     });
-    const calibratedSpecies = normalizeCalibratedSpeciesId(herd.speciesId);
     const growthRatio =
-      calibratedSpecies !== undefined &&
-      GROWTH_RATIO[herd.speciesId] !== undefined
-        ? SPECIES_LIFECYCLE_BASELINES[calibratedSpecies].feedConversionRatio
-        : GROWTH_RATIO[herd.speciesId];
+      GROWTH_RATIO[herd.speciesId] === undefined
+        ? undefined
+        : (calibratedFeedConversionRatio(herd.speciesId) ??
+          GROWTH_RATIO[herd.speciesId]);
     // Graded warm-tank gate: the failure event warms the persisted tank
     // and milk scales with the graded dump share (non-dairy holds 3 C).
     const boundTank =

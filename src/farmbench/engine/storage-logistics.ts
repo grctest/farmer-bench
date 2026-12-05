@@ -883,12 +883,26 @@ export function consumeInventoryQuantity(
     return inventory.filter((candidate) => candidate.id !== lotId);
   }
   const reduction = Math.round((lot.valueCents * take) / lot.quantity);
+  const weanedPremiumReduction =
+    Number.isSafeInteger(lot.weanedPremiumCents) &&
+    (lot.weanedPremiumCents ?? 0) > 0
+      ? Math.round(((lot.weanedPremiumCents ?? 0) * take) / lot.quantity)
+      : undefined;
   return inventory.map((candidate) =>
     candidate.id === lotId
       ? {
           ...candidate,
           quantity: candidate.quantity - take,
           valueCents: Math.max(0, candidate.valueCents - reduction),
+          ...(weanedPremiumReduction === undefined
+            ? {}
+            : {
+                weanedPremiumCents: Math.max(
+                  0,
+                  (candidate.weanedPremiumCents ?? 0) -
+                    weanedPremiumReduction,
+                ),
+              }),
         }
       : candidate,
   );

@@ -18,7 +18,7 @@ import { herdQuarantined } from './livestock-disease.ts';
 import {
   ageFromWeightDays,
   SPECIES_GROWTH_CURVES,
-  weanedCalfProductId,
+  weanedSaleProductId,
   weanedHeadPremiumCents,
 } from './livestock-growth.ts';
 import {
@@ -41,7 +41,7 @@ import {
   insideControlZone,
   insideStandstillRadius,
 } from './livestock-reportable.ts';
-import { weanedHerdNavCents } from './livestock-value.ts';
+import { liveWeanedHead, weanedHerdNavCents } from './livestock-value.ts';
 import { procedureSaleMultiplier } from './livestock-welfare.ts';
 import type { FarmState, HerdState, InventoryLotState } from './state/types.ts';
 
@@ -305,7 +305,7 @@ export interface LivestockSaleGateResult {
   /** Weaned young stock whose value is already recognised on the herd. */
   readonly weanedHead: number;
   readonly weanedHeadPremiumCents: number;
-  readonly weanedCalfProductId: string;
+  readonly weanedCalfProductId: string | null;
   /** NAV basis that readouts and sales both consume. */
   readonly navCents: number;
   /** Procedure-history multiplier applied at every sale outlet. */
@@ -418,18 +418,12 @@ export function livestockSaleGate(
     blockingTreatmentId: null,
     blockedIds: [] as readonly string[],
     certificateId: null as string | null,
-    weanedHead:
-      Number.isSafeInteger(herd.weanedHead) && (herd.weanedHead as number) > 0
-        ? Math.min(herd.head, herd.weanedHead as number)
-        : 0,
-    weanedHeadPremiumCents:
-      Number.isSafeInteger(herd.weanedHead) && (herd.weanedHead as number) > 0
-        ? weanedHeadPremiumCents(
-            herd.speciesId,
-            Math.min(herd.head, herd.weanedHead as number),
-          )
-        : 0,
-    weanedCalfProductId: weanedCalfProductId(herd.speciesId),
+    weanedHead: liveWeanedHead(herd),
+    weanedHeadPremiumCents: weanedHeadPremiumCents(
+      herd.speciesId,
+      liveWeanedHead(herd),
+    ),
+    weanedCalfProductId: weanedSaleProductId(herd.speciesId),
     navCents: weanedHerdNavCents(herd),
     procedureMultiplier: procedureSaleMultiplier(
       herd.procedures,

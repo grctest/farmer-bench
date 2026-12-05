@@ -15,6 +15,7 @@ import {
   dairyMilkEpdReferenceLb,
   dairyPeakYieldKgForHerd,
 } from '../../../src/farmbench/engine/livestock-genetics.ts';
+import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import { herdDiscipline } from '../../../src/farmbench/engine/livestock-husbandry.ts';
 import {
   applyDairyHpaiMilkHold,
@@ -555,6 +556,44 @@ describe('DC-10 cull class is an advisory, not a gate', () => {
     );
     expect(healthy?.code).toBe('OK');
     expect(warned?.code).toBe('OK');
+  });
+});
+
+describe('DC-04 / DC-05 dairy cull integrity', () => {
+  test('same-day partial culls receive distinct genetics ids', () => {
+    const cull = findTool('cull_livestock');
+    if (cull === undefined) throw new Error('missing cull_livestock tool');
+    const first = cull.invoke(withDairy(), {
+      herdId: 'H-D01',
+      headCount: 1,
+    });
+    expect(first.code).toBe('OK');
+    const second = cull.invoke(first.state, {
+      herdId: 'H-D01',
+      headCount: 1,
+    });
+    expect(second.code).toBe('OK');
+    const ids = (second.state.genetics?.records ?? [])
+      .filter(
+        (record) =>
+          record.herdId === 'H-D01' && record.status === 'culled',
+      )
+      .map((record) => record.id);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  test('SCC uses herd units and a non-lactating cow is not low-yield', () => {
+    const highScc = cullClassForHerd(
+      dairyHerd({ scc: 400, lactationDay: 150 }),
+    );
+    expect(highScc.cullClass).toBe('dairy_cow');
+    expect(highScc.reason).toContain('400000 cells/mL');
+
+    const notLactating = cullClassForHerd(
+      dairyHerd({ scc: 100, lactationDay: 0 }),
+    );
+    expect(notLactating.cullClass).toBe('prime');
   });
 });
 

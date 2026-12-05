@@ -14,6 +14,8 @@ Filing deadlines, penalties, and annual nutrient reporting are tracked explicitl
 
 [[src/farmbench/engine/compliance-system.ts#COMPLIANCE_FILING_REQUIREMENTS]] publishes eight obligations — acreage report, insurance sales closing, prevented-planting notice, application records, movement records, two property-tax installments and lease notice — each with due days, daily penalties, caps, reputation hits and a missed outcome. [[src/farmbench/engine/compliance-system.ts#compliancePenaltyCents]] computes `min(cap, max(0, daysLate) * dailyPenaltyCents)` and is re-exported as [[src/farmbench/engine/compliance.ts#filingPenaltyCents]]. Worked values: acreage report due day 137 at 2,500 cents/day capped at 75,000; application records 5,000/day capped at 100,000; movement records 7,500/day capped at 150,000. [[src/farmbench/engine/compliance.ts#FILING_AUDIT_DAY]] is day 330, a late manure plan pays [[src/farmbench/engine/compliance.ts#MMP_LATE_PENALTY_PCT]] 10% up to a [[src/farmbench/engine/compliance.ts#MMP_LATE_PENALTY_CAP_CENTS]] 45,000-cent cap, and construction review triggers above [[src/farmbench/engine/compliance.ts#CONSTRUCTION_REVIEW_AU_THRESHOLD]] 1,000 animal units.
 
+The acreage-report obligation is crop-year scoped: [[src/farmbench/engine/compliance.ts#complianceFiledDay]] reads the current year's filing, and [[src/farmbench/tools/registry/finance.ts#financeToolEntries]] records the same evidence when `file_acreage_report` succeeds. A prior year's report therefore cannot suppress the next year's compliance obligation or its coverage check.
+
 ## Certifications
 
 Certification applications, practice records, audits, premiums, and suspension follow a lifecycle.

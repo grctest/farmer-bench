@@ -46,6 +46,8 @@ export const BREEDING_WINDOWS: Readonly<Record<string, BreedingWindow>> = {
   sow: { minAgeDays: 240, minConditionScore: 2.5, gestationDays: 114 },
 };
 
+export const FEEDLOT_NOT_BREEDABLE = 'FEEDLOT_NOT_BREEDABLE';
+
 /** True when a female is ready to breed in this cycle. */
 export function breedingReady(
   female: BreedingFemale,
@@ -259,6 +261,17 @@ export function advanceHerdGestation(
   >
 > {
   if (phase !== 'night') return {};
+  if (herd.speciesId === 'feedlot') {
+    return herd.breeding?.status === 'bred'
+      ? {
+          breeding: {
+            status: 'open',
+            daysBred: 0,
+            species: herd.breeding.species,
+          },
+        }
+      : {};
+  }
   if (
     herd.speciesId === 'dairy_cow' &&
     herd.breeding?.status !== 'bred' &&
@@ -374,7 +387,6 @@ export function herdBreedingSpecies(
 ): 'cow' | 'ewe' | 'sow' | null {
   switch (speciesId) {
     case 'beef_cow_calf':
-    case 'feedlot':
     case 'dairy_cow':
       return 'cow';
     case 'sheep':

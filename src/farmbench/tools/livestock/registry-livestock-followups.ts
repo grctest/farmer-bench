@@ -13,7 +13,7 @@ import {
 } from '../../engine/livestock-depth.ts';
 import {
   weanEligibility,
-  weanedCalfProductId,
+  weanedSaleProductId,
   weanedHeadPremiumCents,
   weightAtAgeKg,
 } from '../../engine/livestock-growth.ts';
@@ -1317,10 +1317,51 @@ function feedSafetyFollowup(
         data: { replacementLotId: replacementId },
       };
     }
+    if (
+      ((lot.weanedPremiumCents ?? 0) > 0 ||
+        (replacement.weanedPremiumCents ?? 0) > 0) &&
+      (replacement.productId !== lot.productId ||
+        replacement.unit !== lot.unit)
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          inventoryLotId: lot.id,
+          replacementLotId: replacement.id,
+          reason: 'weaned-stock premium can only merge with matching lots',
+        },
+      };
+    }
+    const weanedPremiumCents =
+      (replacement.weanedPremiumCents ?? 0) + (lot.weanedPremiumCents ?? 0);
+    if (!Number.isSafeInteger(weanedPremiumCents)) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          inventoryLotId: lot.id,
+          replacementLotId: replacement.id,
+          reason: 'merged weaned-stock premium exceeds the safe range',
+        },
+      };
+    }
     inventory[replacementIndex] = {
       ...replacement,
       quantity: replacement.quantity + lot.quantity,
       valueCents: replacement.valueCents + lot.valueCents,
+      ...((lot.weanedPremiumCents === undefined &&
+        replacement.weanedPremiumCents === undefined)
+        ? {}
+        : { weanedPremiumCents }),
+      ...((lot.headAlreadyRemoved === undefined &&
+        replacement.headAlreadyRemoved === undefined)
+        ? {}
+        : {
+            headAlreadyRemoved:
+              (replacement.headAlreadyRemoved ?? 0) +
+              (lot.headAlreadyRemoved ?? 0),
+          }),
     };
     inventory.splice(index, 1);
     return {
@@ -1332,7 +1373,7 @@ function feedSafetyFollowup(
   return { state, code: 'VALIDATION_ERROR', data: { action } };
 }
 
-/** Weans a grown calf cohort into a weaned-calf sale product and premium. */
+/** Records eligible young head as weaned for a later processed-product sale. */
 function weanFollowup(
   state: FarmState,
   input: Record<string, unknown>,
@@ -1346,6 +1387,31 @@ function weanFollowup(
   const ignoredArgs = ['daysSinceBirth', 'weightKg'].filter(
     (key) => input[key] !== undefined,
   );
+  if (herd.speciesId === 'feedlot') {
+    return {
+      state,
+      code: 'WEAN_NOT_READY',
+      data: {
+        herdId: herd.id,
+        speciesId: herd.speciesId,
+        reason: 'feedlot finishing stock is not a calf cohort',
+        ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
+      },
+    };
+  }
+  const productId = weanedSaleProductId(herd.speciesId);
+  if (productId === null) {
+    return {
+      state,
+      code: 'WEAN_NOT_READY',
+      data: {
+        herdId: herd.id,
+        speciesId: herd.speciesId,
+        reason: 'species has no supported weaned-stock sale product',
+        ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
+      },
+    };
+  }
   const daysSinceBirth = herd.daysSinceBirth ?? 0;
   const weightKg =
     herd.avgWeightKg ?? weightAtAgeKg(herd.speciesId, daysSinceBirth);
@@ -1366,16 +1432,28 @@ function weanFollowup(
       },
     };
   }
-  const weanedHead = Math.min(Math.floor(head), Math.max(0, herd.head));
+  const previouslyWeanedHead =
+    Number.isSafeInteger(herd.weanedHead) && (herd.weanedHead ?? 0) > 0
+      ? Math.min(herd.head, herd.weanedHead ?? 0)
+      : 0;
+  const availableHead = Math.max(0, herd.head - previouslyWeanedHead);
+  const weanedHead = Math.min(Math.floor(head), availableHead);
   if (weanedHead <= 0) {
-    return { state, code: 'INSUFFICIENT_HEAD', data: { herdId: herd.id } };
+    return {
+      state,
+      code: 'WEAN_NOT_READY',
+      data: {
+        herdId: herd.id,
+        reason: 'all eligible live head has already been recorded as weaned',
+        weanedHead: previouslyWeanedHead,
+      },
+    };
   }
-  const productId = weanedCalfProductId(herd.speciesId);
   const premiumCents = weanedHeadPremiumCents(herd.speciesId, weanedHead);
   const livestock = [...state.livestock];
   livestock[index] = {
     ...herd,
-    weanedHead: (herd.weanedHead ?? 0) + weanedHead,
+    weanedHead: previouslyWeanedHead + weanedHead,
   };
   return {
     state: { ...state, livestock },

@@ -211,6 +211,9 @@ describe('final pest: beneficial suppression follows active pests', () => {
       'waterhemp',
     ]);
     expect(weeds).toBe(1);
+    expect(cropRelevantBeneficialSuppression(field, 'soybean', clock, [])).toBe(
+      1,
+    );
   });
 });
 
@@ -264,5 +267,42 @@ describe('final pest: fresh-scouting economic gate', () => {
     expect(sprayThresholdBlock(stale, FIELD)?.code).toBe(
       'ENABLING_TOOL_REQUIRED',
     );
+  });
+
+  test('a fresh non-pest scouting focus cannot veto an insecticide', () => {
+    const state = planted(buildStartingState(catalog));
+    const nonPestScouted: FarmState = {
+      ...state,
+      fields: state.fields.map((field) =>
+        field.id === FIELD
+          ? {
+              ...field,
+              scoutingHistory: [
+                {
+                  id: 'SCOUT-NUTRIENT',
+                  yearIndex: state.clock.yearIndex,
+                  day: state.clock.day,
+                  focus: 'nutrient' as const,
+                  pressure: 0.1,
+                  uncertainty: 0,
+                  source: 'sensor' as const,
+                  treatment: {
+                    treat: false,
+                    economicThreshold: 0.5,
+                    currentPressure: 0.1,
+                    profileId: 'scouting:nutrient',
+                  },
+                },
+              ],
+            }
+          : field,
+      ) as FarmState['fields'],
+    };
+    expect(
+      sprayThresholdBlock(nonPestScouted, FIELD, 'insecticide-generic'),
+    ).toMatchObject({
+      code: 'ENABLING_TOOL_REQUIRED',
+      data: { code: SCOUT_REQUIRED },
+    });
   });
 });

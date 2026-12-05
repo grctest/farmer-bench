@@ -5,9 +5,9 @@ import {
   splitGate,
 } from '../../engine/apiary-gates.ts';
 import {
+  apiaryExtractionLabour,
   buyerStanding,
   driftExposureForPlacement,
-  extractionLabour,
   forageIndex,
   honeyGradeFromHiveState,
   varroaSeasonFactor,
@@ -17,6 +17,7 @@ import {
   colonyWaterObservation,
   deriveWinterRisk,
 } from '../../engine/bees.ts';
+import { BEE_CHORE_HOURS } from '../../engine/labor-system.ts';
 import {
   careDutyCoverage,
   careStatus,
@@ -790,7 +791,11 @@ function apiaryQuality(state: FarmState, colonyId: string, seed: string) {
       honeyMoisturePct: entry.honeyMoisturePct ?? null,
       honeyFloralPurityPct: entry.honeyFloralPurityPct ?? null,
       buyerStanding: standing,
-      extraction: extractionLabour({ honeyKg: entry.colony.honeyKg }),
+      extraction: apiaryExtractionLabour({
+        honeyKg: entry.colony.honeyKg,
+        workers: state.labour?.workers,
+        requiredHours: BEE_CHORE_HOURS.harvest,
+      }),
       chainAudit: entry.chainAudit ?? [],
       healthPct: entry.colony.healthPct,
       population: entry.colony.population,

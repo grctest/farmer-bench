@@ -915,6 +915,7 @@ export interface CoverageVoidOutcome {
  */
 export function coverageVoidForFilings(
   applications: readonly string[],
+  yearIndex?: number,
 ): CoverageVoidOutcome {
   const reasons: CoverageVoidingFilingId[] = [];
   for (const filingId of COVERAGE_VOIDING_FILING_IDS) {
@@ -922,7 +923,7 @@ export function coverageVoidForFilings(
       (candidate) => candidate.id === filingId,
     );
     if (requirement === undefined) continue;
-    const filedDay = complianceFiledDay(applications, filingId);
+    const filedDay = complianceFiledDay(applications, filingId, yearIndex);
     if (
       filedDay === null ||
       (requirement.dueDay !== undefined && filedDay > requirement.dueDay)

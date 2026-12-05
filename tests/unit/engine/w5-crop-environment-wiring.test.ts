@@ -99,6 +99,46 @@ describe('W5 crop-environment wiring', () => {
     );
   });
 
+  test('corn disease pressure bootstraps from wet weather on a clean stand', () => {
+    const field = cropField({
+      cropId: 'corn',
+      texture: 'loam',
+      stage: 'vegetative',
+    });
+    const stand = {
+      ...field,
+      cropStand: { ...field.cropStand!, gddAccrued: 480 },
+    };
+    const wet = cropWeatherStress({
+      field: stand,
+      weather: {
+        day: 120,
+        precipMm: 12,
+        tMinC: 12,
+        tMaxC: 22,
+        relativeHumidityPct: 90,
+      } as never,
+      drought: false,
+      workOrders: [],
+      ticks: 480,
+    });
+    const dry = cropWeatherStress({
+      field: stand,
+      weather: {
+        day: 120,
+        precipMm: 0,
+        tMinC: 20,
+        tMaxC: 28,
+        relativeHumidityPct: 40,
+      } as never,
+      drought: false,
+      workOrders: [],
+      ticks: 480,
+    });
+    expect(wet.infectionPressure).toBeGreaterThan(0);
+    expect(dry.infectionPressure).toBe(0);
+  });
+
   test('flowering heat group maps catalog ids to calibrated stages', () => {
     expect(floweringHeatGroup('corn_early')).toEqual({
       crop: 'corn',

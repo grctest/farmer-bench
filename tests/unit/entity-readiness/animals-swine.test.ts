@@ -241,6 +241,28 @@ describe('swine readiness — SW-03 farrowing cadence and aged-sow cull', () => 
 });
 
 describe('swine readiness — SW-04 weighted carcass delivery', () => {
+  test('send_to_processing targets the requested herd when species is shared', () => {
+    const first = swineHerd({ id: 'H-SWINE-A' });
+    const second = swineHerd({ id: 'H-SWINE-B' });
+    const state = {
+      ...withHerd(first),
+      livestock: [first, second],
+    };
+    const result = invoke('send_to_processing', state, {
+      species: 'swine',
+      headCount: 2,
+      herdId: second.id,
+    });
+    expect(result.code).toBe('OK');
+    expect((result.data as { herdId: string }).herdId).toBe(second.id);
+    expect(result.state.livestock.find((herd) => herd.id === first.id)?.head).toBe(
+      first.head,
+    );
+    expect(result.state.livestock.find((herd) => herd.id === second.id)?.head).toBe(
+      second.head - 2,
+    );
+  });
+
   test('negative: an unweighed herd is rejected with the weigh-session enabling tool', () => {
     const state = withHerd(unweighedHerd());
     const result = invoke('send_to_processing', state, {

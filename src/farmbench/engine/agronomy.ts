@@ -82,7 +82,6 @@ import {
   pestTreatmentChargeCents,
   pestWeatherGrowthFactor,
   profileForCropState,
-  projectResistanceTrajectory,
 } from './pests.ts';
 import {
   type CropStand,
@@ -525,35 +524,39 @@ function priorYearSpraysByMode(
   fieldId: string,
 ): {
   readonly currentYear: number;
+  readonly orders: readonly WorkOrderState[];
   readonly byMode: ReadonlyMap<string, readonly SprayEffectData[]>;
 } {
-  const completionYears = workOrders
+  const completedOrders = workOrders.filter(
+    (order) =>
+      order.fieldId === fieldId &&
+      order.status === 'complete' &&
+      typeof order.lastProgressTick === 'number',
+  );
+  const completionYears = completedOrders
+    .map(
+      (order) =>
+        clockAtTick(order.lastProgressTick as number).yearIndex,
+    );
+  const currentYear = Math.max(-1, ...completionYears);
+  const orders = completedOrders
     .filter(
       (order) =>
-        order.fieldId === fieldId &&
-        order.status === 'complete' &&
-        order.lastProgressTick !== null,
+        currentYear >= 0 &&
+        clockAtTick(order.lastProgressTick as number).yearIndex < currentYear,
     )
-    .map((order) => clockAtTick(order.lastProgressTick as number).yearIndex);
-  const currentYear = Math.max(-1, ...completionYears);
+    .sort(
+      (left, right) =>
+        (left.lastProgressTick ?? 0) - (right.lastProgressTick ?? 0),
+    );
   const byMode = new Map<string, SprayEffectData[]>();
-  if (currentYear >= 0) {
-    for (const order of workOrders) {
-      const effect = order.effectData;
-      if (
-        order.fieldId !== fieldId ||
-        order.status !== 'complete' ||
-        effect?.kind !== 'spray_field' ||
-        order.lastProgressTick === null ||
-        clockAtTick(order.lastProgressTick).yearIndex >= currentYear
-      ) {
-        continue;
-      }
-      const mode = sprayModeOfAction(effect);
-      byMode.set(mode, [...(byMode.get(mode) ?? []), effect]);
-    }
+  for (const order of orders) {
+    const effect = order.effectData;
+    if (effect?.kind !== 'spray_field') continue;
+    const mode = sprayModeOfAction(effect);
+    byMode.set(mode, [...(byMode.get(mode) ?? []), effect]);
   }
-  return { currentYear, byMode };
+  return { currentYear, orders, byMode };
 }
 
 export interface PriorYearResistanceAdvisory {
@@ -577,16 +580,24 @@ export function priorYearResistanceAdvisory(
     fieldId,
     currentYear,
     modes: [...byMode.entries()].flatMap(([mode, sprays]) => {
-      const first = sprays[0];
-      if (first === undefined) return [];
-      const flags = sprayResistanceFlags(first);
+      if (sprays.length === 0) return [];
+      const flags = sprays.map(sprayResistanceFlags);
+      const advisories = [
+        ...new Set(
+          flags.flatMap((entry) =>
+            entry.advisory === undefined ? [] : [entry.advisory],
+          ),
+        ),
+      ];
       return [
         {
           mode,
           uses: sprays.length,
-          underDosed: flags.underDosed,
-          tankMixConflict: flags.tankMixConflict,
-          ...(flags.advisory === undefined ? {} : { advisory: flags.advisory }),
+          underDosed: flags.some((entry) => entry.underDosed),
+          tankMixConflict: flags.some((entry) => entry.tankMixConflict),
+          ...(advisories.length === 0
+            ? {}
+            : { advisory: advisories.join('; ') }),
         },
       ];
     }),
@@ -605,36 +616,70 @@ export function fieldMoaResistance(
   fieldId: string,
 ): number {
   const resistance = new Map<string, number>();
-  // Prior-year sprays seed the season-opening factor through the published
-  // projection, so the advisory trajectory and settlement cannot diverge.
-  const { currentYear, byMode } = priorYearSpraysByMode(workOrders, fieldId);
+  const { currentYear, orders: priorOrders } = priorYearSpraysByMode(
+    workOrders,
+    fieldId,
+  );
   if (currentYear >= 0) {
-    for (const [mode, sprays] of byMode) {
-      const first = sprays[0];
-      if (first === undefined) continue;
-      const flags = sprayResistanceFlags(first);
-      const trajectory = projectResistanceTrajectory({
-        seasons: sprays.length,
-        sameModeUsesPerSeason: 1,
-        underDosed: flags.underDosed,
-        tankMixConflict: flags.tankMixConflict,
-      });
-      resistance.set(mode, trajectory.at(-1) ?? 0);
+    let priorYear: number | undefined;
+    let lastPriorMode: string | undefined;
+    let priorStreak = 0;
+    for (const order of priorOrders) {
+      const tick = order.lastProgressTick;
+      if (typeof tick !== 'number') continue;
+      const year = clockAtTick(tick).yearIndex;
+      if (year !== priorYear) {
+        priorYear = year;
+        lastPriorMode = undefined;
+        priorStreak = 0;
+      }
+      if (order.operation === 'weed') {
+        for (const [mode, factor] of resistance) {
+          resistance.set(
+            mode,
+            Math.max(
+              0,
+              Math.round(
+                (factor - MECHANICAL_RESISTANCE_RELIEF_PER_PASS) * 1000,
+              ) / 1000,
+            ),
+          );
+        }
+        continue;
+      }
+      const effect = order.effectData;
+      if (order.operation !== 'spray' || effect?.kind !== 'spray_field') {
+        continue;
+      }
+      const mode = sprayModeOfAction(effect);
+      priorStreak = mode === lastPriorMode ? priorStreak + 1 : 1;
+      lastPriorMode = mode;
+      const flags = sprayResistanceFlags(effect);
+      resistance.set(
+        mode,
+        resistanceFactorAfterSpray(resistance.get(mode) ?? 0, {
+          ...flags,
+          sameModeStreak: priorStreak,
+        }),
+      );
     }
   }
   let lastMode: string | undefined;
   let streak = 0;
-  for (const order of workOrders) {
-    if (order.fieldId !== fieldId || order.status !== 'complete') {
-      continue;
-    }
-    if (
-      currentYear >= 0 &&
-      order.lastProgressTick !== null &&
-      clockAtTick(order.lastProgressTick).yearIndex < currentYear
-    ) {
-      continue;
-    }
+  const currentOrders = workOrders
+    .filter(
+      (order) =>
+        order.fieldId === fieldId &&
+        order.status === 'complete' &&
+        typeof order.lastProgressTick === 'number' &&
+        (currentYear < 0 ||
+          clockAtTick(order.lastProgressTick).yearIndex >= currentYear),
+    )
+    .sort(
+      (left, right) =>
+        (left.lastProgressTick ?? 0) - (right.lastProgressTick ?? 0),
+    );
+  for (const order of currentOrders) {
     if (order.operation === 'weed') {
       for (const [mode, factor] of resistance) {
         resistance.set(
@@ -658,21 +703,9 @@ export function fieldMoaResistance(
     const mode = sprayModeOfAction(order.effectData);
     streak = mode === lastMode ? streak + 1 : 1;
     lastMode = mode;
-    // The standard whole-field path now reads the same stamped inputs as the
-    // zone path: applied rate vs the catalog label and the booked tank mix.
-    const label = CROP_PROTECTION_LABELS[order.effectData.productId];
-    const underDosed =
-      label === undefined
-        ? false
-        : subLabelRateOutcome(
-            order.effectData.rateLPerAcre,
-            label.maxRateLPerAcre,
-          ).underDosed;
-    const tankMixConflict =
-      firstTankMixConflict(
-        order.effectData.productId,
-        order.effectData.tankMixIds,
-      ) !== null;
+    const { underDosed, tankMixConflict } = sprayResistanceFlags(
+      order.effectData,
+    );
     resistance.set(
       mode,
       resistanceFactorAfterSpray(resistance.get(mode) ?? 0, {
@@ -846,6 +879,11 @@ export function pestPressureComponents(
     readonly degreeDays?: number;
     readonly advisory?: boolean;
     readonly weather?: PestWeatherGrowthInput;
+    readonly pressureOverride?: {
+      readonly weeds: number;
+      readonly insects: number;
+      readonly disease: number;
+    };
   },
 ): {
   readonly weeds: number;
@@ -878,7 +916,9 @@ export function pestPressureComponents(
             ? { degreeDays: options.degreeDays }
             : {}),
         };
-  const pressure = advancePestPressure(
+  const pressure =
+    options?.pressureOverride ??
+    advancePestPressure(
     { weeds: 0.1, insects: 0.08, disease: 0.05 },
     {
       untreatedWeedGrowth: Math.min(
@@ -924,8 +964,7 @@ export function pestPressureComponents(
         : pressure.disease;
   const value = susceptible ? relevant : 0;
   const share =
-    options?.advisory === true &&
-    typeof options.degreeDays === 'number' &&
+    typeof options?.degreeDays === 'number' &&
     Number.isFinite(options.degreeDays)
       ? pestDegreeDayShare(profile, Math.max(0, options.degreeDays))
       : undefined;
@@ -957,6 +996,16 @@ export function fieldPestQuality(
   sprayEfficacy = 1,
   profile?: PestProfile | undefined,
   stage?: string | undefined,
+  pressureOptions?: {
+    readonly degreeDays?: number;
+    readonly advisory?: boolean;
+    readonly weather?: PestWeatherGrowthInput;
+    readonly pressureOverride?: {
+      readonly weeds: number;
+      readonly insects: number;
+      readonly disease: number;
+    };
+  },
 ): number {
   if (
     !Number.isFinite(wildlifeFactor) ||
@@ -1006,6 +1055,7 @@ export function fieldPestQuality(
     daysPlanted,
     selectedProfile,
     stage,
+    pressureOptions,
   );
   const floor = pestQualityFloor(selectedProfile, pestOutbreakActive);
   return withDisease(
@@ -1607,9 +1657,7 @@ export function createAgronomySystem(
                   field,
                   field.cropStand.cropId,
                   context.completedClock,
-                  settledProfile === undefined
-                    ? undefined
-                    : [settledProfile.id],
+                  settledProfile === undefined ? [] : [settledProfile.id],
                 ),
                 wildlifeFieldFactor(field, context.completedClock, seed),
                 (field.greenhouseClimate === undefined
@@ -1623,6 +1671,7 @@ export function createAgronomySystem(
                 sprayEfficacy,
                 settledProfile,
                 field.cropStand.stage,
+                { degreeDays: field.cropStand.gddAccrued },
               )) *
           (blightPressure === undefined
             ? 1

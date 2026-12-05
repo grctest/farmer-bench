@@ -223,7 +223,7 @@ describe('manure/organic/legume credits in the MRTN band', () => {
     ).toHaveLength(1);
   });
 
-  test('band output reports single-discounted manure pool with kind separation', async () => {
+  test('band output applies the recorded manure pool once with kind separation', async () => {
     const run = await createRun({ seed: 'chunk-b-manure-band' });
     const herd = run.state.livestock.find((herd) => herd.speciesId === 'layer');
     const field = run.state.fields[0];
@@ -272,6 +272,11 @@ describe('manure/organic/legume credits in the MRTN band', () => {
         organicMatterPct: number | null;
         appliedToBand: boolean;
       };
+      rateLbNPerAcre: number;
+      creditedRecommendation: {
+        rateLbNPerAcre: number;
+        details: { manureLbNPerAcre: number };
+      };
     };
     // One discount only: gross per-acre availability times the recorded factor.
     expect(data.nitrogenCredits.manurePoolLbNPerAcre).toBeCloseTo(
@@ -281,7 +286,13 @@ describe('manure/organic/legume credits in the MRTN band', () => {
     );
     // One-time residue vs multi-year pool stay distinct in the output.
     expect(data.nitrogenCredits.manureKind).toBe('soil_pool');
-    expect(data.nitrogenCredits.appliedToBand).toBe(false);
+    expect(data.nitrogenCredits.appliedToBand).toBe(true);
+    expect(data.rateLbNPerAcre).toBe(
+      data.creditedRecommendation.rateLbNPerAcre,
+    );
+    expect(
+      data.creditedRecommendation.details.manureLbNPerAcre,
+    ).toBeCloseTo(data.nitrogenCredits.manurePoolLbNPerAcre);
   });
 
   test('soybean/cover history reports the one-time residue credit', async () => {

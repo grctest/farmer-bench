@@ -5,7 +5,7 @@ import { pairedDisposalClear } from '../../src/farmbench/engine/care.ts';
 import { purchaseLactationDay } from '../../src/farmbench/engine/dairy-operations.ts';
 import { writeHerdCalvingGenetics } from '../../src/farmbench/engine/livestock-cohorts.ts';
 import {
-  weanedCalfProductId,
+  weanedSaleProductId,
   weanedHeadPremiumCents,
 } from '../../src/farmbench/engine/livestock-growth.ts';
 import {
@@ -364,6 +364,118 @@ describe('livestock purchase trust boundary', () => {
       (result.data as Record<string, unknown>)['parturitionId'],
     ).toBeDefined();
   });
+
+  test('restocking preserves the herd lactation state and reports ignored input', () => {
+    const starter = baseState();
+    const withoutDairy: FarmState = {
+      ...starter,
+      livestock: starter.livestock.filter(
+        (herd) => herd.speciesId !== 'dairy_cow',
+      ),
+    };
+    const first = buyLivestock(
+      withoutDairy,
+      {
+        speciesId: 'dairy_cow',
+        head: 6,
+        lactating: true,
+        lactationDay: 55,
+      },
+      { catalog, seed: 'v6-lactating-restock' },
+    );
+    expect(first.code).toBe('OK');
+    const herdId = (first.data as Record<string, unknown>)['herdId'];
+    const restock = buyLivestock(
+      first.state,
+      {
+        speciesId: 'dairy_cow',
+        head: 6,
+        lactating: true,
+        lactationDay: 200,
+      },
+      { catalog, seed: 'v6-lactating-restock' },
+    );
+    expect(restock.code).toBe('OK');
+    expect(
+      restock.state.livestock.find((herd) => herd.id === herdId)?.lactationDay,
+    ).toBe(55);
+    expect((restock.data as Record<string, unknown>)['lactationDay']).toBe(55);
+    expect((restock.data as Record<string, unknown>)['ignoredArgs']).toEqual(
+      expect.arrayContaining(['lactating', 'lactationDay']),
+    );
+  });
+
+  test('purchase ignores caller-supplied counterparty and vet clearance', () => {
+    const starter = baseState();
+    const withoutDairy: FarmState = {
+      ...starter,
+      livestock: starter.livestock.filter(
+        (herd) => herd.speciesId !== 'dairy_cow',
+      ),
+    };
+    const result = buyLivestock(
+      withoutDairy,
+      {
+        speciesId: 'dairy_cow',
+        head: 6,
+        counterpartyId: 'forged_supplier',
+        veterinaryCleared: true,
+      },
+      { catalog, seed: 'v6-purchase-attestation' },
+    );
+    expect(result.code).toBe('OK');
+    const data = result.data as Record<string, unknown>;
+    expect(data['ignoredArgs']).toEqual(
+      expect.arrayContaining(['counterpartyId', 'veterinaryCleared']),
+    );
+    const herd = result.state.livestock.find(
+      (candidate) => candidate.id === data['herdId'],
+    );
+    expect(herd?.movements?.[0]?.counterpartyId).toBe('breeding_stock');
+  });
+
+  test('forged vet clearance cannot shed a retired herd quarantine', () => {
+    const starter = baseState();
+    const template = starter.livestock[0];
+    if (template === undefined) throw new Error('missing starter herd');
+    const active: HerdState = {
+      ...template,
+      id: 'H-DAIRY-ACTIVE',
+      speciesId: 'dairy_cow',
+      head: 1,
+      quarantineUntilDay: undefined,
+    };
+    const retired: HerdState = {
+      ...template,
+      id: 'H-DAIRY-RETIRED',
+      speciesId: 'dairy_cow',
+      head: 0,
+      quarantineUntilDay: 100,
+    };
+    const state: FarmState = {
+      ...starter,
+      livestock: [
+        ...starter.livestock.filter((herd) => herd.speciesId !== 'dairy_cow'),
+        active,
+        retired,
+      ],
+    };
+    const result = buyLivestock(
+      state,
+      {
+        speciesId: 'dairy_cow',
+        head: 6,
+        replacesHerdId: retired.id,
+        veterinaryCleared: true,
+      },
+      { catalog, seed: 'v6-forged-clearance' },
+    );
+    expect(result.code).toBe('OK');
+    expect(
+      result.state.livestock.find((herd) => herd.id === active.id)
+        ?.quarantineUntilDay,
+    ).toBe(100);
+  });
 });
 
 describe('cross-call sale value and food-safety wiring', () => {
@@ -388,7 +500,9 @@ describe('cross-call sale value and food-safety wiring', () => {
     expect(gate.weanedHeadPremiumCents).toBe(
       weanedHeadPremiumCents('beef_cow_calf', 4),
     );
-    expect(gate.weanedCalfProductId).toBe(weanedCalfProductId('beef_cow_calf'));
+    expect(gate.weanedCalfProductId).toBe(
+      weanedSaleProductId('beef_cow_calf'),
+    );
     expect(gate.navCents).toBe(weanedHerdNavCents(weaned));
   });
 

@@ -78,7 +78,7 @@ Covers [[tests/unit/engine/apiary-calibrated-forage.test.ts]] with 2 tests.
 
 ## apiary quality and economics
 
-Verifies apiary quality and economics: honey grades respond to moisture, purity, crystallization and residue; extraction labour scales with honey volume.
+Verifies apiary quality and economics: honey grades respond to moisture, purity, crystallization and residue; extraction labour scales with honey volume and uses state-derived wages.
 
 Covers [[tests/unit/engine/apiary-depth-e.test.ts]] with 6 tests.
 
@@ -96,9 +96,15 @@ Covers [[tests/unit/engine/apiary-hive-management.test.ts]] with 2 tests.
 
 ## extraction, storage and buyer capacity gates
 
-Verifies extraction, storage and buyer capacity gates: thirty colonies with no line or store plan harvest partially; booked extraction and storage clear the whole crop.
+Verifies extraction, storage and buyer capacity gates: a capacity-limited harvest succeeds once and same-day retries are non-mutating; booked extraction and storage clear the whole crop.
 
 Covers [[tests/unit/engine/apiary-hive-management.test.ts]] with 4 tests.
+
+## solo keeper apiary chore labor
+
+Verifies a fit solo owner can cover apiary chores, while an injured owner or unavailable hired crew is blocked with the appropriate recovery action.
+
+Covers [[tests/unit/engine/apiary-hive-management.test.ts]] with 3 tests.
 
 ## beekeeper and spray coordination fallout
 
@@ -756,7 +762,7 @@ Covers [[tests/unit/engine/e2-husbandry-followups.test.ts]] with 4 tests.
 
 ## E2-03 apiary extraction labour and persisted standing
 
-Verifies E2-03 apiary extraction labour and persisted standing: harvest charges labour, grades honey and persists buyer/chain state.
+Verifies E2-03 apiary extraction labour and persisted standing: harvest charges state-derived labour, grades honey and persists buyer/chain state.
 
 Covers [[tests/unit/engine/e2-husbandry-followups.test.ts]] with 1 test.
 
@@ -1024,7 +1030,39 @@ Covers [[tests/unit/engine/foundation-seam-contracts.test.ts]] with 7 tests.
 
 Verifies FSA ARC/PLC Night posting: posts PLC on day 215 with election, report and a clean spot check; withholds payment when the spot check fails.
 
-Covers [[tests/unit/engine/fsa-arc-plc-night.test.ts]] with 4 tests.
+Covers [[tests/unit/engine/fsa-arc-plc-night.test.ts]] with 8 tests.
+
+## FSA state eligibility recheck
+
+Verifies the readout and Day-215 settlement both withhold an elected payment when persisted AGI becomes ineligible.
+
+Covers [[tests/unit/engine/fsa-arc-plc-night.test.ts]] with 1 test.
+
+[[src/farmbench/engine/programs.ts#fsaEligibilityForState]] is shared by [[src/farmbench/engine/fsa.ts#fsaPaymentReadout]] and [[src/farmbench/engine/programs.ts#postFsaArcPlc]].
+
+## FSA fall signup year
+
+Verifies fall signup maps to the following crop year and resolves the winter-wheat market alias to its program crop key.
+
+Covers [[tests/unit/engine/fsa-arc-plc-night.test.ts]] with 1 test.
+
+[[src/farmbench/engine/programs.ts#fsaProgramYearIndexFor]], [[src/farmbench/engine/programs.ts#fsaElectionDayFor]], and [[src/farmbench/engine/programs.ts#fsaCropKey]] provide the shared year and crop-key rules.
+
+## FSA acreage report canonicalization
+
+Verifies wheat aliases file under the canonical FSA crop key, re-filing keeps one filing-day marker, and non-current crop years are rejected.
+
+Covers [[tests/unit/engine/fsa-arc-plc-night.test.ts]] with 1 test.
+
+The public filing route is registered in [[src/farmbench/tools/registry/finance.ts#financeToolEntries]].
+
+## FSA acreage documents require a real filing
+
+Verifies caller-supplied acreage-report document names cannot close an FSA document set without a persisted current-year report.
+
+Covers [[tests/unit/engine/fsa-arc-plc-night.test.ts]] with 1 test.
+
+The closure gate is implemented in [[src/farmbench/tools/registry/programs.ts#programsToolEntries]].
 
 ## §B gate: standard stays bit-identical
 
@@ -2066,9 +2104,15 @@ Covers [[tests/unit/engine/nutrient-split-timing.test.ts]] with 4 tests.
 
 ## split-vs-upfront settling
 
-Verifies split-vs-upfront settling: genuine split beats all-upfront at equal total N; same-stage double is discounted below genuine split.
+Verifies split-vs-upfront settling: untagged single passes receive the upfront loss, prior-year passes do not count as a split, and same-year genuine splits beat all-upfront and same-stage-split.
 
-Covers [[tests/unit/engine/nutrient-split-timing.test.ts]] with 4 tests.
+Covers [[tests/unit/engine/nutrient-split-timing.test.ts]] with 6 tests.
+
+## fertilizer retention composition
+
+Verifies fertilizer retention composition: fall assessment runs without optional hints and independent fall, split, and incorporation factors all reduce retained nitrogen.
+
+Covers [[tests/unit/engine/nutrient-split-timing.test.ts]] with 2 tests.
 
 ## split-N acceptance (no second N model)
 
@@ -2078,7 +2122,7 @@ Covers [[tests/unit/engine/nutrients-manure-irrigation.test.ts]] with 2 tests.
 
 ## manure/organic/legume credits in the MRTN band
 
-Verifies manure/organic/legume credits in the MRTN band: efficacy-cut manure records stay invariant-clean (gross + factor); band output reports single-discounted manure pool with kind separation.
+Verifies manure/organic/legume credits in the MRTN band: efficacy-cut manure records stay invariant-clean (gross + factor), and the shared credited recommendation applies the recorded pool once with kind separation.
 
 Covers [[tests/unit/engine/nutrients-manure-irrigation.test.ts]] with 3 tests.
 
@@ -2660,9 +2704,9 @@ Covers [[tests/unit/engine/tax-compliance-night.test.ts]] with 2 tests.
 
 ## compliance Night sweeper
 
-Verifies compliance Night sweeper: posts penalty and reputation for a filed-late report; never penalizes unfiled requirements at Night.
+Verifies compliance Night sweeper: posts penalty and reputation for a filed-late report, keeps FSA acreage evidence crop-year scoped, and never penalizes unfiled requirements before their deadline.
 
-Covers [[tests/unit/engine/tax-compliance-night.test.ts]] with 3 tests.
+Covers [[tests/unit/engine/tax-compliance-night.test.ts]] with 4 tests.
 
 ## compliance seam codecs
 

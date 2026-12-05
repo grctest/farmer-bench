@@ -68,7 +68,7 @@ import {
   openCovenantBreaches,
   resolveCollateralValueCents,
 } from './lender.ts';
-import { weanedHeadPremiumCents } from './livestock-growth.ts';
+import { totalWeanedHeadPremiumCents } from './livestock-value.ts';
 import { assessCopperRisk } from './livestock-nutrition.ts';
 import { farmWelfare, procedureSaleMultiplier } from './livestock-welfare.ts';
 import {
@@ -600,14 +600,9 @@ function v6ObservationViews(state: FarmState, seed?: string) {
     })),
     enablingTool: 'install_wildlife_control',
   };
-  const weanedHead = state.livestock.reduce(
-    (sum, herd) =>
-      sum +
-      weanedHeadPremiumCents(
-        herd.speciesId,
-        (herd as unknown as { readonly weanedHead?: number }).weanedHead ?? 0,
-      ),
-    0,
+  const weanedHead = totalWeanedHeadPremiumCents(
+    state.livestock,
+    state.inventory,
   );
   return {
     forecast: {

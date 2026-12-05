@@ -66,27 +66,21 @@ function scoutingPressure(record: ScoutingRecord): number {
   return clampUnit(values['cumulativeQuality'] ?? 0);
 }
 
-/** Published economic threshold used by paid scouting to recommend treatment. */
-export const SCOUTING_ECONOMIC_THRESHOLD = 0.5;
-
 /** Maps a scouting visit to the bounded per-field `ScoutingObservationState`. */
 export function toScoutingObservationState(
   record: ScoutingRecord,
+  treatment?: ScoutingObservationState['treatment'],
 ): ScoutingObservationState {
   const pressure = scoutingPressure(record);
   return {
     id: record.id,
     yearIndex: record.observedAt.yearIndex,
     day: record.observedAt.day,
+    focus: record.focus,
     pressure,
     uncertainty: clampUnit(record.noiseMultiplier * 0.25),
     source: record.noiseMultiplier < 1 ? 'sensor' : 'walk',
-    treatment: {
-      treat: pressure >= SCOUTING_ECONOMIC_THRESHOLD,
-      economicThreshold: SCOUTING_ECONOMIC_THRESHOLD,
-      currentPressure: pressure,
-      profileId: `scouting:${record.focus}`,
-    },
+    ...(treatment === undefined ? {} : { treatment }),
   };
 }
 

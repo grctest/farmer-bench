@@ -251,6 +251,37 @@ describe('final biofix: spray scouting gate', () => {
     };
     expect(sprayThresholdBlock(fresh, FIELD)).toBeNull();
   });
+
+  test('legacy generic pest scouting remains eligible for pest sprays', () => {
+    const state = planted(buildStartingState(catalog));
+    const withLegacyRead = {
+      ...state,
+      fields: state.fields.map((field) =>
+        field.id === FIELD
+          ? {
+              ...field,
+              scoutingHistory: [
+                {
+                  id: 'SCOUT-LEGACY',
+                  yearIndex: state.clock.yearIndex,
+                  day: state.clock.day,
+                  pressure: 0.8,
+                  uncertainty: 0.1,
+                  source: 'walk' as const,
+                  treatment: {
+                    treat: true,
+                    economicThreshold: 0.5,
+                    currentPressure: 0.8,
+                    profileId: 'pest',
+                  },
+                },
+              ],
+            }
+          : field,
+      ),
+    };
+    expect(sprayThresholdBlock(withLegacyRead, FIELD)).toBeNull();
+  });
 });
 
 describe('final biofix: scout advice uses the weed ladder and resistance view', () => {

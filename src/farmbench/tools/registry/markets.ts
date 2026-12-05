@@ -812,7 +812,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               product,
               enablingTool: residueViolation
                 ? 'clear_honey_residue'
-                : 'extract_honey',
+                : 'manage_bees action=harvest after withdrawal clears',
             },
           };
         }
@@ -1182,7 +1182,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'process',
       phase: 'M/A/E',
       description:
-        'Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash on the agreed pickup day (default 14 days out). Pass pickupDay to time the delivery around a forecast; the day is validated against processor slot capacity.',
+        'Send livestock to processing. Books a carcass/cull receivable (weight-graded for fed species) collected in cash on the agreed pickup day (default 14 days out). Pass herdId when multiple herds share a species; otherwise the first eligible herd is used. Pass pickupDay to time delivery around a forecast; the day is validated against processor slot capacity.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const processorId = context?.catalog?.markets.processors?.[0]?.id;
@@ -1200,7 +1200,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           1,
           Math.round(14 / processorStanding.termsMultiplier),
         );
-        const species = stringArg(input, 'species');
+        let species = stringArg(input, 'species');
+        const requestedHerdId = stringArg(input, 'herdId');
         const headCount = numberArg(input, 'headCount', 0);
         if (!Number.isSafeInteger(headCount) || headCount <= 0) {
           return {
@@ -1227,9 +1228,55 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const herdIndex = state.livestock.findIndex(
-          (herd) => herd.speciesId === species && herd.head >= headCount,
-        );
+        let herdIndex = -1;
+        if (requestedHerdId.length > 0) {
+          herdIndex = state.livestock.findIndex(
+            (herd) => herd.id === requestedHerdId,
+          );
+          if (herdIndex < 0) {
+            return {
+              state,
+              code: 'UNKNOWN_HERD',
+              data: { herdId: requestedHerdId },
+            };
+          }
+          const requestedHerd = state.livestock[herdIndex];
+          if (requestedHerd === undefined) {
+            return {
+              state,
+              code: 'UNKNOWN_HERD',
+              data: { herdId: requestedHerdId },
+            };
+          }
+          if (species.length > 0 && requestedHerd.speciesId !== species) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                herdId: requestedHerdId,
+                species,
+                actualSpecies: requestedHerd.speciesId,
+              },
+            };
+          }
+          species = requestedHerd.speciesId;
+          if (requestedHerd.head < headCount) {
+            return {
+              state,
+              code: 'INSUFFICIENT_INVENTORY',
+              data: {
+                herdId: requestedHerdId,
+                species,
+                headCount,
+                availableHead: requestedHerd.head,
+              },
+            };
+          }
+        } else {
+          herdIndex = state.livestock.findIndex(
+            (herd) => herd.speciesId === species && herd.head >= headCount,
+          );
+        }
         if (herdIndex < 0) {
           return {
             state,

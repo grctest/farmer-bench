@@ -140,6 +140,16 @@ export function normalizeCalibratedSpeciesId(
   return ENGINE_SPECIES_TO_CALIBRATED[normalizeLivestockSpeciesId(speciesId)];
 }
 
+/** Returns the calibrated feed conversion ratio used by livestock ticks. */
+export function calibratedFeedConversionRatio(
+  speciesId: string,
+): number | undefined {
+  const calibratedSpecies = normalizeCalibratedSpeciesId(speciesId);
+  return calibratedSpecies === undefined
+    ? undefined
+    : SPECIES_LIFECYCLE_BASELINES[calibratedSpecies].feedConversionRatio;
+}
+
 /** Feed required in kg for a target gain in kg at the calibrated FCR. */
 export function feedForGainKg(
   species: CalibratedSpeciesId,

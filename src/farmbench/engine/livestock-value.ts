@@ -13,6 +13,7 @@ import type { InventoryLotState } from './state/storage-state.ts';
 
 declare module './state/herd-state.ts' {
   interface HerdState {
+    readonly weanedHead?: number;
     /** Earliest off-farm arrival, retained when the movement ledger rolls over. */
     readonly purchaseOnFile?: {
       readonly yearIndex: number;
@@ -51,6 +52,8 @@ export interface HeadValueRemoval {
 export interface HeadValueRemovalOptions {
   readonly status?: 'sold' | 'dead' | 'culled';
   readonly animalIds?: readonly string[];
+  /** Exact weaned head moved with a matching processed young-stock lot. */
+  readonly weanedHeadRemoved?: number;
 }
 
 /** Stable apportionment of `total` across weights, with deterministic remainders. */
@@ -203,6 +206,27 @@ export function removeHeadAndValue(
       ? startingValue
       : Math.min(startingValue, Math.max(0, proportional));
   const remainingHead = herd.head - headRemoved;
+  const startingWeanedHead =
+    Number.isSafeInteger(herd.weanedHead) && (herd.weanedHead ?? 0) > 0
+      ? Math.min(herd.head, herd.weanedHead ?? 0)
+      : 0;
+  const proportionalWeanedRemoval =
+    headRemoved >= herd.head
+      ? startingWeanedHead
+      : Math.min(
+          headRemoved,
+          Math.round((startingWeanedHead * headRemoved) / herd.head),
+        );
+  const weanedHeadRemoved =
+    options.weanedHeadRemoved ?? proportionalWeanedRemoval;
+  if (
+    !Number.isSafeInteger(weanedHeadRemoved) ||
+    weanedHeadRemoved < 0 ||
+    weanedHeadRemoved > Math.min(startingWeanedHead, headRemoved)
+  ) {
+    throw new RangeError('weaned head removal must match available head');
+  }
+  const remainingWeanedHead = startingWeanedHead - weanedHeadRemoved;
   const remainingValueCents =
     remainingHead === 0 ? 0 : startingValue - valueRemovedCents;
   if (
@@ -228,6 +252,9 @@ export function removeHeadAndValue(
       ...updated,
       head: remainingHead,
       valueCents: remainingValueCents,
+      ...(herd.weanedHead === undefined
+        ? {}
+        : { weanedHead: remainingWeanedHead }),
       ...(individuals === undefined ? {} : { individuals }),
       ...(remainingHead === 0
         ? {
@@ -248,13 +275,65 @@ export function removeHeadAndValue(
  * valuation path.
  */
 export function weanedHerdNavCents(herd: HerdState): number {
-  const weanedHead =
-    Number.isSafeInteger(herd.weanedHead) && (herd.weanedHead as number) > 0
-      ? Math.min(herd.head, herd.weanedHead as number)
-      : 0;
+  const weanedHead = liveWeanedHead(herd);
   return (
     Math.max(0, herd.valueCents) +
     weanedHeadPremiumCents(herd.speciesId, weanedHead)
+  );
+}
+
+/** Live weaned head is capped at current head so stale state cannot mint NAV. */
+export function liveWeanedHead(herd: HerdState): number {
+  return Number.isSafeInteger(herd.weanedHead) && (herd.weanedHead ?? 0) > 0
+    ? Math.min(herd.head, herd.weanedHead ?? 0)
+    : 0;
+}
+
+/** Premium still held by a lot, allocated proportionally as its units are sold. */
+export function weanedPremiumCentsFromLot(
+  lot: InventoryLotState,
+  soldQuantity: number,
+): number {
+  const premium = lot.weanedPremiumCents;
+  if (
+    !Number.isSafeInteger(premium) ||
+    premium === undefined ||
+    premium <= 0 ||
+    !Number.isFinite(soldQuantity) ||
+    soldQuantity <= 0 ||
+    !Number.isFinite(lot.quantity) ||
+    lot.quantity <= 0
+  ) {
+    return 0;
+  }
+  return soldQuantity >= lot.quantity
+    ? premium
+    : Math.round((premium * soldQuantity) / lot.quantity);
+}
+
+/** Total live-head and inventory premium for scoring and observation. */
+export function totalWeanedHeadPremiumCents(
+  herds: readonly HerdState[],
+  lots: readonly InventoryLotState[],
+): number {
+  const herdPremium = herds.reduce(
+    (total, herd) =>
+      total +
+      weanedHeadPremiumCents(herd.speciesId, liveWeanedHead(herd)),
+    0,
+  );
+  return (
+    herdPremium +
+    lots.reduce(
+      (total, lot) =>
+        total +
+        (Number.isFinite(lot.quantity) &&
+        lot.quantity > 0 &&
+        Number.isSafeInteger(lot.weanedPremiumCents)
+          ? Math.max(0, lot.weanedPremiumCents ?? 0)
+          : 0),
+      0,
+    )
   );
 }
 

@@ -276,6 +276,7 @@ export function insuranceSettlementNight(
     }
     const coverageVoid = coverageVoidForFilings(
       next.programsState?.applications ?? [],
+      clock.yearIndex,
     );
     if (coverageVoid.voided) {
       updatedPolicies[pi] = {

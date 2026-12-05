@@ -126,7 +126,7 @@ describe('crop care expansion', () => {
     expect(expired).toBe(1);
   });
 
-  test('broad-spectrum spray disrupts active beneficial releases', () => {
+  test('selective spray preserves beneficials while insecticide removes them', () => {
     const base = buildStartingState(catalog);
     const field = base.fields[0];
     if (field === undefined) throw new TypeError('no field');
@@ -136,7 +136,7 @@ describe('crop care expansion', () => {
       inventory: [
         {
           id: 'L-SPRAY',
-          productId: 'generic-herbicide',
+          productId: 'herbicide-broadleaf',
           quantity: 50,
           unit: 'L' as const,
           valueCents: 500,
@@ -167,10 +167,34 @@ describe('crop care expansion', () => {
     const next = applySprayWorkOrder(
       withBeneficials,
       order,
-      { kind: 'spray_field', productId: 'generic-herbicide', rateLPerAcre: 1 },
+      {
+        kind: 'spray_field',
+        productId: 'herbicide-broadleaf',
+        rateLPerAcre: 1,
+      },
       clock,
     );
-    expect((next.fields[0]?.beneficials ?? []).length).toBe(0);
+    expect((next.fields[0]?.beneficials ?? []).length).toBe(1);
+    const insecticideState = {
+      ...withBeneficials,
+      inventory: [
+        {
+          ...withBeneficials.inventory[0]!,
+          productId: 'insecticide-generic',
+        },
+      ],
+    };
+    const insecticide = applySprayWorkOrder(
+      insecticideState,
+      { ...order, id: 'WO-INSECTICIDE' },
+      {
+        kind: 'spray_field',
+        productId: 'insecticide-generic',
+        rateLPerAcre: 0.5,
+      },
+      clock,
+    );
+    expect((insecticide.fields[0]?.beneficials ?? []).length).toBe(0);
   });
 
   test('a no-till field refuses new till work orders', async () => {

@@ -44,7 +44,7 @@ import { activeBeneficialReleaseView } from './beneficials.ts';
 import {
   crpPaymentDay,
   FSA_DEADLINE_BASIS_DAY,
-  fsaAuthoritativeDeadlineDay,
+  fsaElectionDeadlineFor,
 } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { clockAtTick, type Phase } from './clock.ts';
@@ -755,7 +755,12 @@ export function namedDeadlines(
   }
   for (const requirement of COMPLIANCE_FILING_REQUIREMENTS) {
     if (requirement.dueDay === undefined) continue;
-    if (complianceFiledDay(applications, requirement.id) !== null) continue;
+    if (
+      complianceFiledDay(applications, requirement.id, state.clock.yearIndex) !==
+      null
+    ) {
+      continue;
+    }
     push(
       `filing:${requirement.id}`,
       'compliance_filing',
@@ -875,7 +880,7 @@ export function namedDeadlines(
   );
   const apps = state.programsState?.applications ?? [];
   const [enrolDay, acreDay, payDay] = [
-    fsaAuthoritativeDeadlineDay(),
+    fsaElectionDeadlineFor(state.clock.day),
     FSA_ACREAGE_REPORT_DEADLINE_DAY,
     FSA_PAYMENT_DAY,
   ];
@@ -898,7 +903,7 @@ export function namedDeadlines(
       'fsa:acreage_report',
       'fsa_acreage_report',
       acreDay,
-      'file_report',
+      'file_acreage_report',
     );
     dayDeadline('fsa:payment', 'fsa_payment', payDay, 'get_fsa_payment');
   }
@@ -2925,6 +2930,7 @@ export function fieldDecisionProjection(
   const rights = state.water?.rights ?? [];
   const stand = field.cropStand;
   const lime = field.lime;
+  const latestSoilTest = field.soilTests?.at(-1)?.availableAt;
   const limeStale =
     lime === undefined
       ? false
@@ -2934,6 +2940,12 @@ export function fieldDecisionProjection(
           appliedDay: lime.appliedDay ?? 1,
           clockYearIndex: state.clock.yearIndex,
           clockDay: state.clock.day,
+          ...(latestSoilTest === undefined
+            ? {}
+            : {
+                lastSoilTestYearIndex: latestSoilTest.yearIndex,
+                lastSoilTestDay: latestSoilTest.day,
+              }),
         }).stale;
   const flowering =
     stand?.stage === 'flowering' && pollinationSensitivity(stand.cropId) > 0;

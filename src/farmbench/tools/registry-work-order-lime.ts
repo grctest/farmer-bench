@@ -3,6 +3,7 @@
  * 1,250-line file-size gate). Pure move with re-export; no behavior change.
  */
 import { applyLime } from '../engine/soil.ts';
+import { soilTestResultAvailable } from '../engine/soil-test.ts';
 import { limeRecommendationTonsPerAcre } from '../engine/soil-variable-rate.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
@@ -92,13 +93,10 @@ export function createLimeWorkOrder(
     };
   }
   const requestedTons = rateValue * acres;
-  if (requestedTons * 1000 > LIME_HOPPER_CAPACITY_KG) {
-    return {
-      state,
-      code: 'SPREADER_CAPACITY_EXCEEDED',
-      data: { requestedTons, limeHopperCapacityKg: LIME_HOPPER_CAPACITY_KG },
-    };
-  }
+  const hopperLoads = Math.max(
+    1,
+    Math.ceil((requestedTons * 1000) / LIME_HOPPER_CAPACITY_KG),
+  );
   const availableTons = state.inventory
     .filter((lot) => lot.productId === productId && lot.unit === 't')
     .reduce((total, lot) => total + lot.quantity, 0);
@@ -183,6 +181,7 @@ export function createLimeWorkOrder(
     {
       kind: 'lime_soil',
       tonsPerAcre: rateValue,
+      hopperLoads,
       spreaderId: limeSpreaderId,
       incorporationPlanned,
     },
@@ -213,6 +212,7 @@ export function createLimeWorkOrder(
       ...bookedData,
       tonsPerAcre: rateValue,
       fieldAcres: acres,
+      hopperLoads,
       workingWidthM: catalogMachine?.working_width_m ?? null,
       limeHopperCapacityKg: LIME_HOPPER_CAPACITY_KG,
       incorporationPlanned,
@@ -232,6 +232,7 @@ export interface LimeVraOrderResult {
   readonly fieldId: string;
   readonly zoneId: string;
   readonly tonsPerAcre: number;
+  readonly hopperLoads?: number;
   readonly enablingTool?: string;
 }
 
@@ -313,6 +314,11 @@ export function createLimeVraWorkOrders(
       .filter((zone) => typeof zone.ph === 'number')
       .map((zone) => [zone.id, zone.ph as number]),
   );
+  const pendingGridTest = (field.soilTests ?? []).find(
+    (test) =>
+      test.samplingMode === 'precision_grid' &&
+      !soilTestResultAvailable(test, state.clock),
+  );
   let nextState = state;
   const orders: LimeVraOrderResult[] = [];
   for (const zoneId of zoneIds) {
@@ -323,6 +329,17 @@ export function createLimeVraWorkOrders(
         fieldId,
         zoneId,
         tonsPerAcre: 0,
+      });
+      continue;
+    }
+    if (pendingGridTest !== undefined) {
+      orders.push({
+        ok: false,
+        code: 'SOIL_TEST_PENDING',
+        fieldId,
+        zoneId,
+        tonsPerAcre: 0,
+        enablingTool: 'get_soil_status',
       });
       continue;
     }
@@ -370,13 +387,16 @@ export function createLimeVraWorkOrders(
       context,
     );
     nextState = result.state;
-    const enablingTool = asRecord(result.data)['enablingTool'];
+    const resultData = asRecord(result.data);
+    const enablingTool = resultData['enablingTool'];
+    const hopperLoads = resultData['hopperLoads'];
     orders.push({
       ok: result.code === 'OK' || result.code === 'QUEUED',
       code: result.code,
       fieldId,
       zoneId,
       tonsPerAcre,
+      ...(typeof hopperLoads === 'number' ? { hopperLoads } : {}),
       ...(typeof enablingTool === 'string' ? { enablingTool } : {}),
     });
   }

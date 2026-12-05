@@ -10,8 +10,10 @@ import {
 import { createApiarySystem } from '../../../src/farmbench/engine/bees.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { beeChoreWorkerAvailable } from '../../../src/farmbench/engine/labor-system.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import { createOwnerInjurySeam } from '../../../src/farmbench/engine/wellbeing-system.ts';
 import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
 import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock-bees.ts';
 import { sellLivestockProduct } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
@@ -248,21 +250,55 @@ describe('extraction, storage and buyer capacity gates', () => {
 
   test('thirty colonies with no line or store plan harvest partially', () => {
     const state = scaleState();
-    const harvested = manageBees(state, { action: 'harvest' }, { catalog });
-    expect(harvested.code).toBe('CAPACITY_EXCEEDED');
+    const harvested = manageBees(
+      state,
+      { action: 'harvest', crewSize: 10, hourlyWageCents: 0 },
+      { catalog },
+    );
+    expect(harvested.code).toBe('OK');
     const data = harvested.data as {
       quantity: number;
       capacityBound: boolean;
       unharvestedKg: number;
+      crewSize: number;
+      hourlyWageCents: number;
+      ignoredArgs: string[];
     };
     expect(data.capacityBound).toBe(true);
     expect(data.unharvestedKg).toBeGreaterThan(300);
+    expect(data.crewSize).toBe(1);
+    expect(data.hourlyWageCents).toBeGreaterThan(0);
+    expect(data.ignoredArgs).toContain('hourlyWageCents');
+    expect(data.ignoredArgs).toContain('crewSize');
     // The supers still hold the rest.
     const remaining = harvested.state.apiary.reduce(
       (total, entry) => total + entry.colony.honeyKg,
       0,
     );
     expect(remaining).toBeGreaterThan(300);
+
+    const retry = manageBees(
+      harvested.state,
+      { action: 'harvest' },
+      { catalog },
+    );
+    expect(retry.code).toBe('CAPACITY_EXCEEDED');
+    expect(retry.state).toBe(harvested.state);
+
+    const nextDayState = {
+      ...harvested.state,
+      clock: {
+        ...harvested.state.clock,
+        day: harvested.state.clock.day + 1,
+        ticks: harvested.state.clock.ticks + 4,
+      },
+    };
+    const nextDayHarvest = manageBees(
+      nextDayState,
+      { action: 'harvest' },
+      { catalog },
+    );
+    expect(nextDayHarvest.code).toBe('OK');
   });
 
   test('booked extraction and storage clear the whole crop', () => {
@@ -318,13 +354,14 @@ describe('extraction, storage and buyer capacity gates', () => {
       },
       { catalog },
     );
-    expect(standing.state.apiary[0]?.buyerStanding?.band).toBe('suspended');
+    expect(standing.state).toBe(traceable);
+    expect((standing.data as { band: string }).band).not.toBe('suspended');
     const blocked = sellLivestockProduct(
       standing.state,
       { product: 'honey_extracted', qty: 3 },
       { catalog },
     );
-    expect(blocked.code).toBe('BUYER_SUSPENDED');
+    expect(blocked.code).toBe('OK');
   });
 
   test('oversize lots exceed the buyer channel and must split', () => {
@@ -335,7 +372,7 @@ describe('extraction, storage and buyer capacity gates', () => {
     );
     const harvested = manageBees(state, { action: 'harvest' }, { catalog });
     // 300 kg is capped by the default line: partial harvest still clears some.
-    expect(['OK', 'CAPACITY_EXCEEDED']).toContain(harvested.code);
+    expect(harvested.code).toBe('OK');
     const lots = harvested.state.inventory.filter(
       (lot) => lot.productId === 'honey_extracted',
     );
@@ -352,6 +389,85 @@ describe('extraction, storage and buyer capacity gates', () => {
     expect(
       (oversize.data as { saleableLb: number }).saleableLb,
     ).toBeLessThanOrEqual(100);
+  });
+});
+
+// @lat: [[unit-engine#Engine unit tests#solo keeper apiary chore labor]]
+describe('solo keeper apiary chore labor', () => {
+  test('an empty hired-worker roster leaves chores available to the owner', () => {
+    const state = {
+      ...baseState(),
+      labour: { workers: [], wagesPayableCents: 0 },
+    };
+    expect(beeChoreWorkerAvailable(state, 'feed')).toBe(true);
+  });
+
+  test('an unavailable solo owner cannot harvest honey', () => {
+    const established = manageBees(
+      baseState(),
+      { action: 'establish' },
+      { catalog },
+    );
+    const base = established.state;
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, phase: 'evening' },
+      extendedSystems: {
+        ...base.extendedSystems,
+        ownerInjury: createOwnerInjurySeam({ unavailable: true }),
+      },
+      apiary: base.apiary.map((entry) => ({
+        ...entry,
+        colony: { ...entry.colony, honeyKg: 12 },
+      })),
+    };
+    const blocked = manageBees(
+      state,
+      { action: 'harvest' },
+      { catalog },
+    );
+    expect(blocked.code).toBe('WORKER_UNAVAILABLE');
+    expect(blocked.state).toBe(state);
+    expect(blocked.data).toMatchObject({
+      enablingTool: 'rest_until_fit',
+    });
+  });
+
+  test('unavailable employed hands receive a worker-rest recovery hint', () => {
+    const base = baseState();
+    const state: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        ownerInjury: createOwnerInjurySeam({ unavailable: true }),
+      },
+      labour: {
+        workers: [
+          {
+            id: 'W-001',
+            role: 'general',
+            skill: 0.5,
+            hourlyWageCents: 2_000,
+            shiftHours: 8,
+            fatigue: 95,
+            payAccruedCents: 0,
+            employed: true,
+          },
+        ],
+        wagesPayableCents: 0,
+      },
+    };
+    const blocked = manageBees(
+      state,
+      { action: 'feed', colonyId: 'B-001' },
+      { catalog },
+    );
+    expect(blocked.code).toBe('WORKER_UNAVAILABLE');
+    expect(blocked.data).toMatchObject({
+      enablingTool: 'rest_until_fit',
+      workerIds: ['W-001'],
+      recoveryTools: ['rest_until_fit', 'rest_worker'],
+    });
   });
 });
 

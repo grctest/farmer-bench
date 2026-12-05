@@ -63,7 +63,10 @@ describe('biofixes: beneficial releases', () => {
     expect(
       expired.every((release) => !isActiveBeneficialRelease(release, clock)),
     ).toBe(true);
-    const state = withField('F-001', { beneficials: expired });
+    const state = withField('F-001', {
+      beneficials: expired,
+      cropStand: { cropId: 'soybean' },
+    });
     const result = releaseBeneficials(state, 'F-001', 'lady_beetle', clock);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -83,7 +86,10 @@ describe('biofixes: beneficial releases', () => {
       releasedDay: 1,
       untilDay: 200,
     }));
-    const state = withField('F-001', { beneficials: active });
+    const state = withField('F-001', {
+      beneficials: active,
+      cropStand: { cropId: 'soybean' },
+    });
     const result = releaseBeneficials(state, 'F-001', 'lady_beetle', clock);
     expect(result).toEqual({ ok: false, code: 'RECORD_CAP_EXCEEDED' });
   });
@@ -92,9 +98,13 @@ describe('biofixes: beneficial releases', () => {
     const base = baseState();
     const field = base.fields[0];
     if (field === undefined) throw new Error('missing field');
+    const plantedField = {
+      ...field,
+      cropStand: { cropId: 'soybean' } as never,
+    };
     const twoFields = {
       ...base,
-      fields: [field, { ...field, id: 'F-002' }],
+      fields: [plantedField, { ...plantedField, id: 'F-002' }],
     };
     const first = releaseBeneficials(twoFields, 'F-001', 'lady_beetle', clock);
     const second = first.ok
@@ -108,8 +118,14 @@ describe('biofixes: beneficial releases', () => {
 
   test('a persisted beneficial input lot is consumed exactly once', () => {
     const productId = beneficialInputProductId('lady_beetle');
+    const base = baseState();
     const state = {
-      ...baseState(),
+      ...base,
+      fields: base.fields.map((field) =>
+        field.id === 'F-001'
+          ? { ...field, cropStand: { cropId: 'soybean' } as never }
+          : field,
+      ),
       inventory: [
         {
           id: 'LOT-BEN-1',
@@ -140,6 +156,46 @@ describe('biofixes: beneficial releases', () => {
   test('the crop/pest gate refuses a beneficial with no target guild', () => {
     const corn = withField('F-001', {
       cropStand: { cropId: 'corn', plantingYear: 1, plantingDay: 1 },
+    });
+
+    test('predatory mites suppress an insect guild, never a fungal disease', () => {
+      const field = {
+        id: 'F-001',
+        beneficials: [
+          {
+            id: 'B-MITE',
+            beneficialId: 'predatory_mite' as const,
+            releasedYearIndex: clock.yearIndex,
+            releasedDay: clock.day,
+            untilDay: clock.day + 20,
+          },
+        ],
+      };
+      expect(BENEFICIAL_PROFILES.predatory_mite.targetPestIds).toEqual([
+        'corn_rootworm',
+      ]);
+      expect(
+        cropRelevantBeneficialSuppression(field as never, 'corn', clock, [
+          'corn_rootworm',
+        ]),
+      ).toBeLessThan(1);
+      expect(
+        cropRelevantBeneficialSuppression(field as never, 'corn', clock, [
+          'gray_leaf_spot',
+        ]),
+      ).toBe(1);
+    });
+
+    test('an empty field cannot accept a paid beneficial release', () => {
+      const state = baseState();
+      const result = releaseBeneficials(
+        state,
+        'F-001',
+        'lady_beetle',
+        clock,
+      );
+      expect(result).toEqual({ ok: false, code: 'NO_ACTIVE_CROP' });
+      expect(state.finance.cashCents).toBeGreaterThan(0);
     });
     expect(releaseBeneficials(corn, 'F-001', 'lady_beetle', clock)).toEqual({
       ok: false,
@@ -248,6 +304,69 @@ describe('biofixes: beneficial releases', () => {
     });
     expect(response.code).toBe('INCOMPATIBLE_BENEFICIAL');
     expect(response.status).toBe('rejected');
+  });
+
+  test('greenhouse releases require a seam and reject same-day duplicates', async () => {
+    const run = await createRun({ seed: 'biofixes-greenhouse-release' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const preparedState = {
+      ...run.state,
+      fields: run.state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              protectedStructure: {
+                kind: 'greenhouse' as const,
+                installedYearIndex: run.state.clock.yearIndex,
+                installedDay: run.state.clock.day,
+              },
+              cropStand: { cropId: 'soybean' } as never,
+            }
+          : candidate,
+      ),
+    };
+    const cashBefore = preparedState.finance.cashCents;
+    const missingSeam = await invokeTool(
+      createSession({ ...run, state: preparedState }),
+      'manage_greenhouse',
+      {
+        action: 'beneficials',
+        fieldId: field.id,
+        beneficialId: 'lady_beetle',
+      },
+    );
+    expect(missingSeam.code).toBe('ENABLING_TOOL_REQUIRED');
+    expect(missingSeam.state.finance.cashCents).toBe(cashBefore);
+
+    const enabled = await invokeTool(
+      createSession({ ...run, state: preparedState }),
+      'manage_greenhouse',
+      { action: 'enable', fieldId: field.id },
+    );
+    expect(enabled.code).toBe('OK');
+    const first = await invokeTool(
+      createSession({ ...run, state: enabled.state }),
+      'manage_greenhouse',
+      {
+        action: 'beneficials',
+        fieldId: field.id,
+        beneficialId: 'lady_beetle',
+      },
+    );
+    expect(first.code).toBe('OK');
+    const duplicate = await invokeTool(
+      createSession({ ...run, state: first.state }),
+      'manage_greenhouse',
+      {
+        action: 'beneficials',
+        fieldId: field.id,
+        beneficialId: 'lady_beetle',
+      },
+    );
+    expect(duplicate.code).toBe('PRECONDITION_FAILED');
+    expect(duplicate.data).toMatchObject({ code: 'DUPLICATE_RELEASE' });
+    expect(duplicate.state.finance.cashCents).toBe(first.state.finance.cashCents);
   });
 
   test('beneficial efficacy bands carry provisional provenance', () => {

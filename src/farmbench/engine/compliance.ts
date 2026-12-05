@@ -4,6 +4,10 @@ import { recordFallbackWarning } from '../core/fallback-warnings.ts';
 import { toScaledInteger } from '../core/units.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import {
+  acreageReportDayFor,
+  parseAcreageReportKey,
+} from './programs.ts';
+import {
   COMPLIANCE_FILING_REQUIREMENTS,
   compliancePenaltyCents,
   evaluateComplianceFiling,
@@ -159,6 +163,24 @@ export const COMPLIANCE_FILED_PREFIX = 'filed:';
 /** Prefix recording a compliance application day for dynamic filings. */
 export const COMPLIANCE_APPLIED_PREFIX = 'applied:';
 
+/** Stable year-scoped marker for an annual acreage-compliance filing. */
+export function complianceFiledKey(
+  filingId: string,
+  yearIndex: number,
+  filedDay: number,
+): string {
+  if (filingId.trim().length === 0) {
+    throw new RangeError('compliance filing id must not be blank');
+  }
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('compliance filing year must be non-negative');
+  }
+  if (!Number.isSafeInteger(filedDay) || filedDay < 1 || filedDay > 365) {
+    throw new RangeError('compliance filing day must be in 1..365');
+  }
+  return `${COMPLIANCE_FILED_PREFIX}${filingId}:${yearIndex}:${filedDay}`;
+}
+
 /** Marker recording a Night-posted compliance penalty for a filing and year. */
 export function compliancePenalizedKey(
   filingId: string,
@@ -175,15 +197,45 @@ export function complianceMissingKey(
   return `missing:${filingId}:${yearIndex}`;
 }
 
-/** Latest filed day recorded for a compliance filing id, or null when unfiled. */
+/** Filed day for a requirement; acreage reports are scoped to one crop year. */
 export function complianceFiledDay(
   applications: readonly string[],
   filingId: string,
+  yearIndex?: number,
 ): number | null {
   let latest: number | null = null;
+  const recordAcreageDay = (day: number) => {
+    if (latest === null || day < latest) latest = day;
+  };
   for (const application of applications) {
     if (!application.startsWith(COMPLIANCE_FILED_PREFIX)) continue;
     const parts = application.split(':');
+    if (filingId === 'acreage_report' && yearIndex !== undefined) {
+      if (parts.length === 4 && parts[1] === filingId) {
+        const markedYearIndex = Number(parts[2]);
+        const day = Number(parts[3]);
+        if (
+          markedYearIndex === yearIndex &&
+          Number.isSafeInteger(day) &&
+          day >= 1 &&
+          day <= 365 &&
+        ) {
+          recordAcreageDay(day);
+        }
+        continue;
+      }
+      if (parts.length === 3 && parts[1] === filingId && yearIndex === 0) {
+        const day = Number(parts[2]);
+        if (
+          Number.isSafeInteger(day) &&
+          day >= 1 &&
+          day <= 365 &&
+        ) {
+          recordAcreageDay(day);
+        }
+      }
+      continue;
+    }
     if (parts.length !== 3 || parts[1] !== filingId) continue;
     const day = Number(parts[2]);
     if (
@@ -193,6 +245,27 @@ export function complianceFiledDay(
       (latest === null || day > latest)
     ) {
       latest = day;
+    }
+  }
+  if (filingId === 'acreage_report' && yearIndex !== undefined) {
+    const defaultDueDay = COMPLIANCE_FILING_REQUIREMENTS.find(
+      (requirement) => requirement.id === filingId,
+    )?.dueDay;
+    for (const application of applications) {
+      const report = parseAcreageReportKey(application);
+      if (report === null || report.yearIndex !== yearIndex) continue;
+      const day =
+        report.filedDay ??
+        acreageReportDayFor(applications, yearIndex, report.crop) ??
+        defaultDueDay;
+      if (
+        day !== undefined &&
+        Number.isSafeInteger(day) &&
+        day >= 1 &&
+        day <= 365
+      ) {
+        recordAcreageDay(day);
+      }
     }
   }
   return latest;
@@ -267,7 +340,11 @@ export function sweepComplianceFilings(
     ) {
       continue;
     }
-    const filedDay = complianceFiledDay(apps, requirement.id);
+    const filedDay = complianceFiledDay(
+      apps,
+      requirement.id,
+      clock.yearIndex,
+    );
     const missing = filedDay === null;
     if (missing && requirement.dueDay === undefined) continue;
     const marker = missing

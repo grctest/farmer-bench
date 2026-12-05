@@ -310,7 +310,7 @@ Covers [[tests/unit/runner/nmp-compliance.test.ts]] with 7 tests.
 
 ## nutrient recommendations
 
-Verifies nutrient recommendations: reports provisional soybean guidance without inventing a numeric N rate; returns only documented corn MRTN bands and labels them provisional.
+Verifies nutrient recommendations: reports provisional soybean guidance without inventing a numeric N rate; corn MRTN guidance applies the shared credited rate for supported rotations and field-backed nutrient credits.
 
 Covers [[tests/unit/runner/nutrient-recommendations.test.ts]] with 3 tests.
 

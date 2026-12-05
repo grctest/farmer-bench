@@ -20,11 +20,15 @@ import {
 import {
   FSA_CALIBRATED_RULES,
   FSA_DEADLINE_BASIS_DAY,
-  fsaAuthoritativeDeadlineDay,
+  fsaElectionDeadlineFor,
 } from '../../engine/calibrated-finance.ts';
 import { certificationOrdinal } from '../../engine/certifications.ts';
 import { adjustNeighbourStanding } from '../../engine/community.ts';
-import { COMPLIANCE_FILED_PREFIX } from '../../engine/compliance.ts';
+import {
+  COMPLIANCE_FILED_PREFIX,
+  complianceFiledDay,
+  complianceFiledKey,
+} from '../../engine/compliance.ts';
 import {
   COOP_DEPARTURE_STANDING_PENALTY,
   COOP_EQUITY_HAIRCUT_PCT,
@@ -108,15 +112,15 @@ import {
   REFINANCE_RATE_STEP_UP_BPS,
   resolveCollateralValueCents,
 } from '../../engine/lender.ts';
-import { marketCrop } from '../../engine/markets.ts';
 import { ownerAvailableFromState } from '../../engine/owner-health.ts';
 import {
+  acreageReportDayFor,
   acreageReportKey,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
-  FSA_ENROLMENT_DEADLINE_DAY,
   FSA_PAYMENT_DAY,
   FSA_SPOT_CHECK_CODE,
   fsaReceivableValuation,
+  fsaCropKey,
   parseAcreageReportKey,
 } from '../../engine/programs.ts';
 import { adjustReputation } from '../../engine/reputation.ts';
@@ -225,8 +229,12 @@ function upcomingNamedDeadlines(
       deadlines.push({ id, dueDay, enablingTool });
     }
   };
-  add('fsa_election', FSA_ENROLMENT_DEADLINE_DAY, 'apply_grant');
-  add('fsa_acreage_report', FSA_ACREAGE_REPORT_DEADLINE_DAY, 'apply_grant');
+  add('fsa_election', fsaElectionDeadlineFor(state.clock.day), 'apply_grant');
+  add(
+    'fsa_acreage_report',
+    FSA_ACREAGE_REPORT_DEADLINE_DAY,
+    'file_acreage_report',
+  );
   add('fsa_payment', FSA_PAYMENT_DAY, 'close_program_documents');
   if ((state.finance.termLoans ?? []).length > 0) {
     add('line_due', OPERATING_LINE_DUE_DAY, 'get_lender_status');
@@ -991,7 +999,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               startDay: FSA_CALIBRATED_RULES.signupStartDay,
               endDay: FSA_CALIBRATED_RULES.signupEndDay,
             },
-            electionDeadlineDay: fsaAuthoritativeDeadlineDay(),
+            electionDeadlineDay: fsaElectionDeadlineFor(state.clock.day),
             ...(coopExposure.unpaidCents > 0 || coopExposure.debtCents > 0
               ? { coopDefaultExposure: coopExposure }
               : {}),
@@ -1544,7 +1552,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_fsa',
       phase: '*',
       description:
-        'Return FSA payment. Calculator mode (baseAcres/rate/enrolled) or ARC/PLC mode (programId arc_plc + crop: uses the recorded election, base acres, APH yield, and the market-vs-reference shortfall).',
+        'Return a non-payable FSA estimate. Calculator mode (baseAcres/rate/enrolled) is arithmetic only; ARC/PLC mode (programId arc_plc + crop) reports state-backed eligibility, acreage evidence, and estimated payment. Settlement occurs during Night.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const requestedYear = Math.round(
@@ -1558,12 +1566,15 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           Number.isSafeInteger(requestedYear) && requestedYear >= 0
             ? requestedYear
             : state.clock.yearIndex;
-        const valueReceivable = (paymentCents: number) =>
+        const valueReceivable = (
+          paymentCents: number,
+          paymentYearIndex = targetYearIndex,
+        ) =>
           fsaReceivableValuation(
             paymentCents,
             state.clock.yearIndex,
             state.clock.day,
-            targetYearIndex,
+            paymentYearIndex,
           );
         if (
           stringArg(input, 'programId') === 'arc_plc' ||
@@ -1587,9 +1598,14 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             code,
             data: {
               programId: 'arc_plc',
+              yearIndex: readout.yearIndex,
               crop: readout.crop,
               election: readout.election,
               enrolled: readout.enrolled,
+              eligible: readout.eligible,
+              documentsComplete: readout.documentsComplete,
+              eligibilityReasons: readout.eligibilityReasons,
+              payable: false,
               baseAcres: readout.baseAcres,
               plantedAcres: readout.plantedAcres,
               plantedSource: readout.plantedSource,
@@ -1600,7 +1616,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               grossPaymentCents: readout.grossPaymentCents,
               sequestrationCents: readout.sequestrationCents,
               paymentCents: readout.paymentCents,
-              receivableValuation: valueReceivable(readout.paymentCents),
+              receivableValuation: valueReceivable(
+                readout.paymentCents,
+                readout.yearIndex,
+              ),
               acreageSpotCheck: readout.verification,
               ...(readout.code === 'OK'
                 ? {}
@@ -1622,6 +1641,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           state,
           code: 'OK',
           data: {
+            calculatorOnly: true,
+            payable: false,
             paymentCents: payment,
             receivableValuation: valueReceivable(payment),
           },
@@ -1640,7 +1661,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         'File the per-crop acreage report directly, including from a lease-only farm. Re-filing the same year and acreage is idempotent.',
       invoke: (state, args) => {
         const input = asRecord(args);
-        const crop = marketCrop(
+        const crop = fsaCropKey(
           stringArgAny(input, 'crop', 'commodity', 'programId') ||
             stringArgAny(input, 'cropId'),
         );
@@ -1649,12 +1670,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           'filedAcres',
           numberArg(input, 'acres', 0),
         );
-        const yearIndex = Math.round(
-          numberArg(
-            input,
-            'year',
-            numberArg(input, 'yearIndex', state.clock.yearIndex),
-          ),
+        const yearIndex = numberArg(
+          input,
+          'year',
+          numberArg(input, 'yearIndex', state.clock.yearIndex),
         );
         if (
           crop.length === 0 ||
@@ -1669,6 +1688,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, filedAcres, yearIndex },
           };
         }
+        if (yearIndex !== state.clock.yearIndex) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              crop,
+              yearIndex,
+              currentYearIndex: state.clock.yearIndex,
+              reason: 'acreage reports can only be filed for the current crop year',
+            },
+          };
+        }
         if (state.clock.day > FSA_ACREAGE_REPORT_DEADLINE_DAY) {
           return {
             state,
@@ -1678,7 +1709,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               filedDay: state.clock.day,
               deadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
               deadlineBasis: FSA_DEADLINE_BASIS_DAY,
-              electionDeadlineDay: fsaAuthoritativeDeadlineDay(),
+              electionDeadlineDay: fsaElectionDeadlineFor(state.clock.day),
               signupWindow: {
                 startDay: FSA_CALIBRATED_RULES.signupStartDay,
                 endDay: FSA_CALIBRATED_RULES.signupEndDay,
@@ -1707,24 +1738,45 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, filedAcres, yearIndex },
           };
         }
+        const filedDay =
+          acreageReportDayFor(applications, yearIndex, crop) ??
+          state.clock.day;
+        const priorComplianceFiledDay = complianceFiledDay(
+          applications,
+          'acreage_report',
+          yearIndex,
+        );
+        const complianceDay =
+          priorComplianceFiledDay === null
+            ? filedDay
+            : Math.min(filedDay, priorComplianceFiledDay);
         const key = acreageReportKey({
           yearIndex,
           crop,
           filedAcres,
-          filedDay: state.clock.day,
+          filedDay,
         });
-        const nextApplications = [
-          ...applications.filter((application) => {
-            const parsed = parseAcreageReportKey(application);
-            return !(
+        const acreageDayMarkerPrefix =
+          `fsa_acreage_day:${yearIndex}:${crop}:`;
+        const complianceAcreageMarkerPrefix =
+          `${COMPLIANCE_FILED_PREFIX}acreage_report:${yearIndex}:`;
+        const nextApplications = applications.filter((application) => {
+          const parsed = parseAcreageReportKey(application);
+          return (
+            !(
               parsed !== null &&
               parsed.yearIndex === yearIndex &&
               parsed.crop === crop
-            );
-          }),
-          key,
-          `fsa_acreage_day:${yearIndex}:${crop}:${state.clock.day}`,
-        ];
+            ) &&
+            !application.startsWith(acreageDayMarkerPrefix) &&
+            !application.startsWith(complianceAcreageMarkerPrefix)
+          );
+        });
+        nextApplications.push(
+          acreageReportKey({ yearIndex, crop, filedAcres, filedDay }),
+          `${acreageDayMarkerPrefix}${filedDay}`,
+          complianceFiledKey('acreage_report', yearIndex, complianceDay),
+        );
         return {
           state: {
             ...state,
@@ -1741,12 +1793,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             key,
             deadlineDay: FSA_ACREAGE_REPORT_DEADLINE_DAY,
             deadlineBasis: FSA_DEADLINE_BASIS_DAY,
-            electionDeadlineDay: fsaAuthoritativeDeadlineDay(),
+            electionDeadlineDay: fsaElectionDeadlineFor(state.clock.day),
             signupWindow: {
               startDay: FSA_CALIBRATED_RULES.signupStartDay,
               endDay: FSA_CALIBRATED_RULES.signupEndDay,
             },
-            filedDay: state.clock.day,
+            filedDay,
           },
         };
       },

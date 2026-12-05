@@ -100,6 +100,7 @@ import {
   OWNER_RECOVERY_DAYS,
   type OwnerCapability,
   type OwnerInjurySeam,
+  isOwnerUnavailable,
   ownerInjuryProbability,
   ownerInjurySeverity,
 } from './wellbeing-system.ts';
@@ -209,9 +210,14 @@ export function beeChoreWorkerAvailable(
   state: FarmState,
   chore: BeeChore,
 ): boolean {
-  if (state.labour === undefined) return true;
   const hours = BEE_CHORE_HOURS[chore];
-  return state.labour.workers.some((worker) => workerAvailable(worker, hours));
+  if (state.labour?.workers.some((worker) => workerAvailable(worker, hours))) {
+    return true;
+  }
+  return !isOwnerUnavailable(
+    state.extendedSystems?.ownerInjury,
+    state.extendedSystems?.ownerLifecycle,
+  );
 }
 
 /** Returns the worker's provisional stress input for job satisfaction. */

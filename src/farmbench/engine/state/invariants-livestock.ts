@@ -473,7 +473,16 @@ function assertApiaryDepth(apiary: FarmState['apiary'][number]): void {
     (apiary.choreCount !== undefined &&
       (!Number.isSafeInteger(apiary.choreCount) || apiary.choreCount < 0)) ||
     (apiary.chorePhaseKey !== undefined &&
-      typeof apiary.chorePhaseKey !== 'string')
+      typeof apiary.chorePhaseKey !== 'string') ||
+    (apiary.lastHoneyHarvestYearIndex !== undefined &&
+      (!Number.isSafeInteger(apiary.lastHoneyHarvestYearIndex) ||
+        apiary.lastHoneyHarvestYearIndex < 0)) ||
+    (apiary.lastHoneyHarvestDay !== undefined &&
+      (!Number.isSafeInteger(apiary.lastHoneyHarvestDay) ||
+        apiary.lastHoneyHarvestDay < 1 ||
+        apiary.lastHoneyHarvestDay > 365)) ||
+    ((apiary.lastHoneyHarvestYearIndex === undefined) !==
+      (apiary.lastHoneyHarvestDay === undefined))
   ) {
     throw new TypeError(`colony ${apiary.colony.id} has invalid quality state`);
   }

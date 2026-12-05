@@ -5,13 +5,15 @@
  * code must stay registered in `tool-codes.ts`. */
 // @lat: [[crops#Greenhouse climate and IPM]]
 import {
-  BENEFICIAL_PROFILES,
+  MAX_BENEFICIAL_RELEASES_PER_FIELD,
+  beneficialReleasedToday,
+  beneficialTargetsCrop,
   type BeneficialId,
-  cropRelevantPestIds,
   isBeneficialId,
   releaseBeneficials,
 } from '../../engine/beneficials.ts';
 import {
+  activeGreenhouseBeneficialReleaseCount,
   disableGreenhouseClimate,
   enableGreenhouseClimate,
   greenhouseAlerts,
@@ -137,26 +139,52 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
               'beneficial',
               'beneficial_id',
             );
-            if (requested.length > 0 && !isBeneficialId(requested)) {
+            if (!isBeneficialId(requested)) {
               return {
                 state,
                 code: 'VALIDATION_ERROR',
                 data: { fieldId, requested },
               };
             }
-            const beneficialId: BeneficialId = isBeneficialId(requested)
-              ? requested
-              : 'lady_beetle';
-            const relevantPests = new Set(
-              cropRelevantPestIds(field.cropStand.cropId),
-            );
-            const targetsRelevantPest = BENEFICIAL_PROFILES[
-              beneficialId
-            ].targetPestIds.some((pestId) => relevantPests.has(pestId));
-            if (!targetsRelevantPest) {
+            const beneficialId: BeneficialId = requested;
+            if (!beneficialTargetsCrop(beneficialId, field.cropStand.cropId)) {
               return {
                 state,
                 code: 'INCOMPATIBLE_BENEFICIAL',
+                data: { fieldId, beneficialId },
+              };
+            }
+            const climate = greenhouseFor(state, fieldId);
+            if (climate === undefined) {
+              return {
+                state,
+                code: 'ENABLING_TOOL_REQUIRED',
+                data: {
+                  fieldId,
+                  enablingTool: 'manage_greenhouse',
+                  requiredAction: 'enable',
+                },
+              };
+            }
+            if (beneficialReleasedToday(field, beneficialId, state.clock)) {
+              return {
+                state,
+                code: 'PRECONDITION_FAILED',
+                data: {
+                  fieldId,
+                  beneficialId,
+                  code: 'DUPLICATE_RELEASE',
+                  reason: 'a release of this beneficial is already recorded today',
+                },
+              };
+            }
+            if (
+              activeGreenhouseBeneficialReleaseCount(climate, state.clock) >=
+              MAX_BENEFICIAL_RELEASES_PER_FIELD
+            ) {
+              return {
+                state,
+                code: 'RECORD_CAP_EXCEEDED',
                 data: { fieldId, beneficialId },
               };
             }

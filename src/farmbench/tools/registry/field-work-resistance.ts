@@ -1,6 +1,7 @@
 /** Shared spray booking and scouting resistance decisions for field work tools. */
 import { fieldMoaResistance } from '../../engine/agronomy.ts';
 import { consultationIsFresh } from '../../engine/consultation.ts';
+import { PEST_PROFILES, type PestKind } from '../../engine/pests.ts';
 import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import { productMode } from '../../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -78,11 +79,12 @@ function scoutingPressureBlock(
   cropId: string,
   fieldId: string,
   scoutedDay: number,
+  guild?: PestKind,
 ): { readonly code: string; readonly data: Record<string, unknown> } | null {
   const profile = pestProfileForCrop(cropId, {
-    weeds: pressure,
-    insects: pressure,
-    disease: pressure,
+    weeds: guild === undefined || guild === 'weed' ? pressure : 0,
+    insects: guild === undefined || guild === 'insect' ? pressure : 0,
+    disease: guild === undefined || guild === 'disease' ? pressure : 0,
   });
   if (profile === undefined || pressure >= profile.actionThreshold) {
     return null;
@@ -99,13 +101,50 @@ function scoutingPressureBlock(
   };
 }
 
+function sprayGuild(productId: string | undefined): PestKind | undefined {
+  const normalized = productId?.toLowerCase() ?? '';
+  if (normalized.startsWith('herbicide-')) return 'weed';
+  if (normalized.startsWith('insecticide-')) return 'insect';
+  if (normalized.startsWith('fungicide-')) return 'disease';
+  return undefined;
+}
+
+function scoutingGuild(
+  profileId: string | undefined,
+): PestKind | undefined {
+  if (profileId === undefined) return undefined;
+  return PEST_PROFILES[profileId]?.kind;
+}
+
 /** Refuses a spray with no fresh scouting or extreme same-mode resistance. */
 export function sprayThresholdBlock(
   state: FarmState,
   fieldId: string,
+  productId?: string,
 ): { readonly code: string; readonly data: Record<string, unknown> } | null {
   const field = state.fields.find((candidate) => candidate.id === fieldId);
   if (field === undefined || field.cropStand === undefined) return null;
+  const guild = sprayGuild(productId);
+  const matchingScout = (entry: NonNullable<typeof field.scoutingHistory>[number]) => {
+    const profileId = entry.treatment?.profileId;
+    const recordedGuild = scoutingGuild(profileId ?? undefined);
+    const focus =
+      entry.focus ??
+      (profileId?.startsWith('scouting:')
+        ? profileId.slice('scouting:'.length)
+        : recordedGuild === 'weed'
+          ? 'weed'
+          : profileId === 'pest' ||
+              (profileId === undefined && entry.source === 'walk')
+            ? 'pest'
+            : recordedGuild === undefined
+              ? undefined
+              : 'pest');
+    if (guild === 'weed' ? focus !== 'weed' : focus !== 'pest') {
+      return false;
+    }
+    return guild === undefined || recordedGuild === undefined || guild === recordedGuild;
+  };
   // Scouting is a pest-threshold decision. On a crop with no published pest
   // profile there is no economic threshold a scout read could decide, so the
   // audit's "scout before spray" rule is not applicable: requiring it would
@@ -119,7 +158,9 @@ export function sprayThresholdBlock(
     }) !== undefined;
   const now = state.clock.yearIndex * 365 + state.clock.day;
   const latest = (field.scoutingHistory ?? []).find(
-    (entry) => now - (entry.yearIndex * 365 + entry.day) >= 0,
+    (entry) =>
+      matchingScout(entry) &&
+      now - (entry.yearIndex * 365 + entry.day) >= 0,
   );
   if (latest === undefined && scoutingApplicable) {
     return {
@@ -171,6 +212,7 @@ export function sprayThresholdBlock(
         field.cropStand.cropId,
         fieldId,
         latest.day,
+        guild,
       );
       if (pressureBlock !== null) return pressureBlock;
     }

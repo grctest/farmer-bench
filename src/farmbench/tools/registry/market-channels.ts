@@ -884,7 +884,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 crop,
                 enablingTool: residueViolation
                   ? 'clear_honey_residue'
-                  : 'extract_honey',
+                  : 'manage_bees action=harvest after withdrawal clears',
               },
             };
           }

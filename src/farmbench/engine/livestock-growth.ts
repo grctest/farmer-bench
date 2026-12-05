@@ -238,13 +238,19 @@ export const WEAN_MIN_AGE_DAYS: Readonly<Record<string, number>> = {
 /** Share of market weight a calf must reach before weaning. */
 export const WEAN_MIN_WEIGHT_SHARE = 0.35;
 
-/** Product minted when a calf is successfully weaned. */
-export function weanedCalfProductId(speciesId: string): string {
-  return speciesId === 'sheep'
-    ? 'weaned_lamb'
-    : speciesId === 'swine'
-      ? 'weaned_piglet'
-      : 'weaned_calf';
+/** Catalog product used when a weaned young animal is processed for sale. */
+export function weanedSaleProductId(speciesId: string): string | null {
+  switch (speciesId) {
+    case 'beef_cow_calf':
+    case 'dairy_cow':
+      return 'beef-calf';
+    case 'sheep':
+      return 'lamb';
+    case 'swine':
+      return 'piglet';
+    default:
+      return null;
+  }
 }
 
 /** Seeded-independent gate for weaning one cohort of young stock. */
@@ -264,6 +270,17 @@ export function weanEligibility(input: {
   const minWeightKg = curve
     ? Math.round(curve.weanWeightKg * WEAN_MIN_WEIGHT_SHARE * 10) / 10
     : 0;
+  if (
+    input.speciesId === 'feedlot' ||
+    !Object.hasOwn(WEAN_MIN_AGE_DAYS, input.speciesId)
+  ) {
+    return {
+      eligible: false,
+      reason: 'species is not eligible for weaning',
+      minAgeDays,
+      minWeightKg,
+    };
+  }
   if (!Number.isFinite(input.ageDays) || input.ageDays < 0) {
     return { eligible: false, reason: 'invalid age', minAgeDays, minWeightKg };
   }

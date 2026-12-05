@@ -12,6 +12,7 @@ import { callVetLivestock } from '../../engine/livestock/call-vet.ts';
 import {
   advanceGestation,
   BREEDING_WINDOWS,
+  FEEDLOT_NOT_BREEDABLE,
   type BreedingSpecies,
   breedingReady,
   defaultSireBirthWeightKg,
@@ -228,7 +229,10 @@ function breedLivestock(
   if (expected === null) {
     return {
       state,
-      code: 'VALIDATION_ERROR',
+      code:
+        herd.speciesId === 'feedlot'
+          ? FEEDLOT_NOT_BREEDABLE
+          : 'VALIDATION_ERROR',
       data: {
         herdId,
         speciesId: herd.speciesId,

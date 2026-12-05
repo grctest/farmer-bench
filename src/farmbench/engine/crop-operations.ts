@@ -3,6 +3,7 @@
 import coverMixCatalog from '../catalog/data/crops/cover_mix.json' with {
   type: 'json',
 };
+import { TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { recordFallbackWarning } from '../core/fallback-warnings.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import {
@@ -477,12 +478,11 @@ export function applyFertilizerWorkOrder(
     quantityLb,
     order.id,
   );
-  // Split-N settling: staged tags consume the timing helpers. A lone tagged
-  // pass leaches before peak demand, a same-stage double discounts the second
-  // layer, and two genuine stages secure the full rate. Untagged legacy
-  // passes keep full availability.
+  // Untagged N passes are treated as pre-plant rather than bypassing the
+  // single-pass loss; only completed applications in this crop year count.
   const isNitrogen = isNitrogenFertilizerProductId(effectData.productId);
-  const currentStage = effectData.growthStageAtApplication;
+  const currentStage = effectData.growthStageAtApplication ?? 'pre_plant';
+  const yearStartTick = state.clock.yearIndex * TICKS_PER_CROP_YEAR;
   const priorStages = state.workOrders
     .filter(
       (past) =>
@@ -490,30 +490,30 @@ export function applyFertilizerWorkOrder(
         past.fieldId === order.fieldId &&
         past.status === 'complete' &&
         past.effectData?.kind === 'fertilize_soil' &&
-        past.effectData.growthStageAtApplication !== undefined,
+        isNitrogenFertilizerProductId(past.effectData.productId) &&
+        (past.lastProgressTick ?? past.createdTick) >= yearStartTick &&
+        (past.lastProgressTick ?? past.createdTick) <
+          yearStartTick + TICKS_PER_CROP_YEAR,
     )
-    .map(
-      (past) =>
-        (past.effectData as { growthStageAtApplication?: SplitNStage })
-          .growthStageAtApplication as SplitNStage,
+    .map((past) =>
+      past.effectData?.kind === 'fertilize_soil'
+        ? (past.effectData.growthStageAtApplication ?? 'pre_plant')
+        : 'pre_plant',
     );
-  const stagedPasses =
-    currentStage === undefined ? [] : [...priorStages, currentStage];
+  const stagedPasses: SplitNStage[] = [...priorStages, currentStage];
   const splitEfficacy =
-    isNitrogen && stagedPasses.length > 0
+    isNitrogen
       ? splitNitrogenEfficacy(stagedPasses).efficacyFactor
       : 1;
   const incorporationEfficacy =
     isNitrogen && effectData.incorporationPlanned === false
       ? ureaIncorporationEfficacy({
-          form: 'urea',
+          form: effectData.nitrogenForm ?? 'urea',
           incorporationPlanned: false,
           rainMmBeforeIncorporation: 0,
         }).efficacyFactor
       : 1;
-  const persistedRetentionFactor = (
-    effectData as unknown as { nitrogenRetentionFactor?: number }
-  ).nitrogenRetentionFactor;
+  const persistedRetentionFactor = effectData.nitrogenRetentionFactor;
   const nitrogenRetention = nitrogenRetentionForApplication({
     ...(persistedRetentionFactor === undefined
       ? {}
@@ -1035,13 +1035,16 @@ function applySprayWorkOrderCore(
     const reiHours = 12;
     const reiUntilTick = reiUntilTickFromHours(completedClock.ticks, reiHours);
     const reiUntilDay = completedClock.day + (reiHours > 6 ? 1 : 0);
-    // Broad-spectrum chemistry disrupts beneficial insects: active releases
-    // end on the spray day, so chemical and biological control trade off.
-    const survivingBeneficials = (field.beneficials ?? []).filter(
-      (release) =>
-        release.releasedYearIndex !== completedClock.yearIndex ||
-        release.untilDay < completedClock.day,
-    );
+    const broadSpectrumInsecticide = effectData.productId
+      .toLowerCase()
+      .startsWith('insecticide-');
+    const survivingBeneficials = broadSpectrumInsecticide
+      ? (field.beneficials ?? []).filter(
+          (release) =>
+            release.releasedYearIndex !== completedClock.yearIndex ||
+            release.untilDay < completedClock.day,
+        )
+      : (field.beneficials ?? []);
     return {
       ...field,
       sprayApplications: (field.sprayApplications ?? 0) + 1 + resistancePasses,
@@ -1053,6 +1056,15 @@ function applySprayWorkOrderCore(
       ...(survivingBeneficials.length >= (field.beneficials ?? []).length
         ? {}
         : { beneficials: survivingBeneficials }),
+      ...(broadSpectrumInsecticide && field.greenhouseClimate !== undefined
+        ? {
+            greenhouseClimate: {
+              ...field.greenhouseClimate,
+              beneficialReleases: 0,
+              beneficialReleaseRecords: [],
+            },
+          }
+        : {}),
       rei: {
         untilTick: reiUntilTick,
         untilDay: reiUntilDay > 365 ? reiUntilDay - 365 : reiUntilDay,

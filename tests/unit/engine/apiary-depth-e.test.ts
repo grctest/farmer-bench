@@ -159,8 +159,26 @@ describe('apiary quality and economics', () => {
       grades: [{ colonyId: 'B-001', grade: 'A' }],
     });
 
-    const extraction = manageBees(state, { action: 'extraction' }, { catalog });
+    const extraction = manageBees(
+      state,
+      {
+        action: 'extraction',
+        quantityKg: 5,
+        crewSize: 10,
+        hourlyWageCents: 0,
+      },
+      { catalog },
+    );
     expect(extraction.code).toBe('OK');
+    expect(extraction.state).toBe(state);
+    expect(
+      (extraction.data as { advisoryOnly: boolean; quotedKg: number })
+        .advisoryOnly,
+    ).toBe(true);
+    expect((extraction.data as { quotedKg: number }).quotedKg).toBe(5);
+    expect((extraction.data as { ignoredArgs: string[] }).ignoredArgs).toEqual(
+      ['crewSize', 'hourlyWageCents'],
+    );
     expect(
       (extraction.data as { workerHours: number }).workerHours,
     ).toBeGreaterThan(0);

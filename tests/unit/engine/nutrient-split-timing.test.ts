@@ -2,8 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { TICKS_PER_CROP_YEAR } from '../../../src/farmbench/core/calendar.ts';
+import { poundsPerAcreToKilogramsPerHectare } from '../../../src/farmbench/core/units.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
-
+import { nitrogenRetentionForApplication } from '../../../src/farmbench/engine/fertilizer.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   isFertilizerProductExpired,
@@ -16,6 +19,7 @@ import {
 } from '../../../src/farmbench/engine/nutrient-timing.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import { createFertilizerWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
+import { fallNitrogenOrderCheck } from '../../../src/farmbench/tools/work-order-planning.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -46,6 +50,33 @@ describe('split-N growth-stage efficacy', () => {
     expect(() => splitNitrogenEfficacy([])).toThrow(RangeError);
     expect(isSplitNStage('top_dress')).toBe(true);
     expect(isSplitNStage('fall')).toBe(false);
+  });
+});
+
+// @lat: [[unit-engine#Engine unit tests#fertilizer retention composition]]
+describe('fertilizer retention composition', () => {
+  test('fall retention is assessed when timing hints are omitted', () => {
+    const assessment = fallNitrogenOrderCheck({
+      productId: 'fertilizer-n',
+      rateLbPerAcre: 100,
+      applicationDay: 280,
+      soilTempC: 15,
+    });
+    expect(assessment).toMatchObject({ allowed: true, form: 'urea' });
+    expect(assessment?.retentionFactor).toBeCloseTo(0.875);
+  });
+
+  test('fall, split, and incorporation factors all reduce retained nitrogen', () => {
+    expect(
+      nitrogenRetentionForApplication({
+        persistedRetentionFactor: 0.75,
+        splitNitrogenEfficacyFactor: 0.67,
+        ureaIncorporationEfficacyFactor: 0.55,
+      }),
+    ).toBeCloseTo(0.75 * 0.67 * 0.55);
+    expect(() =>
+      nitrogenRetentionForApplication({ persistedRetentionFactor: 1.01 }),
+    ).toThrow(RangeError);
   });
 });
 
@@ -231,7 +262,7 @@ describe('split-vs-upfront settling', () => {
     state: Awaited<ReturnType<typeof createRun>>['state'],
     id: string,
     rateLbPerAcre: number,
-    stage: 'pre_plant' | 'side_dress',
+    stage: 'pre_plant' | 'side_dress' | undefined,
   ): WorkOrderState {
     const field = state.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -259,14 +290,14 @@ describe('split-vs-upfront settling', () => {
         kind: 'fertilize_soil',
         productId: 'fertilizer-n',
         rateLbPerAcre,
-        growthStageAtApplication: stage,
+        ...(stage === undefined ? {} : { growthStageAtApplication: stage }),
       },
     };
   }
 
   /** Settle total. */
   async function settleTotal(
-    stages: ('pre_plant' | 'side_dress')[],
+    stages: ('pre_plant' | 'side_dress' | undefined)[],
     rateLbPerAcre = 100,
   ): Promise<number> {
     const run = await createRun({ seed: 'chunk-b-split-settle' });
@@ -315,6 +346,55 @@ describe('split-vs-upfront settling', () => {
     const sameStage = await settleTotal(['side_dress', 'side_dress']);
     const genuine = await settleTotal(['pre_plant', 'side_dress']);
     expect(sameStage).toBeLessThan(genuine);
+  });
+
+  test('an untagged single pass cannot bypass the upfront loss', async () => {
+    const untagged = await settleTotal([undefined], 200);
+    const explicitPrePlant = await settleTotal(['pre_plant'], 200);
+    expect(untagged).toBeCloseTo(explicitPrePlant);
+  });
+
+  test('a completed N pass from the prior crop year is not a split', async () => {
+    const run = await createRun({ seed: 'chunk-b-prior-year-split' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const prior = {
+      ...nitrogenOrder(run.state, 'WO-OLD', 100, 'pre_plant'),
+      createdTick: 0,
+      lastProgressTick: 0,
+    };
+    const state = {
+      ...run.state,
+      clock: clockAtTick(TICKS_PER_CROP_YEAR + 600),
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-N',
+          productId: 'fertilizer-n',
+          quantity: 20_000,
+          unit: 'lb',
+          valueCents: 200_000,
+        },
+      ],
+      workOrders: [prior],
+    };
+    const current = nitrogenOrder(state, 'WO-CURRENT', 100, 'side_dress');
+    const withCurrent = {
+      ...state,
+      workOrders: [...state.workOrders, current],
+    };
+    const settled = applyCropWorkOrderCompletion(
+      withCurrent,
+      current,
+      catalog.crops,
+      { ...state.clock, phase: 'afternoon' as const },
+    );
+    const nitrogenDelta =
+      (settled.fields[0]?.soil.nitrogenKgHa ?? 0) -
+      field.soil.nitrogenKgHa;
+    expect(nitrogenDelta).toBeCloseTo(
+      poundsPerAcreToKilogramsPerHectare(67),
+    );
   });
 
   test('same-stage creation warns instead of blocking', async () => {
@@ -367,12 +447,13 @@ describe('split-vs-upfront settling', () => {
     );
   });
 
-  test('corn-on-corn underfed at the corn-after-soy rate warns', async () => {
+  test('corn after soybean uses the persisted rotation for its credited rate', async () => {
     const run = await createRun({ seed: 'chunk-b-corn-on-corn' });
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
     const state = {
       ...run.state,
+      clock: clockAtTick(600),
       inventory: [
         ...run.state.inventory,
         {
@@ -406,7 +487,10 @@ describe('split-vs-upfront settling', () => {
             yieldPotentialPerAcre: 180,
             yieldUnit: 'bu',
           },
-          fieldHistory: [{ cropId: 'corn', yearIndex: 0 }],
+          fieldHistory: [
+            { cropId: 'soybean', yearIndex: 0 },
+            { cropId: 'corn', yearIndex: 0 },
+          ],
         },
       ],
     };
@@ -416,10 +500,18 @@ describe('split-vs-upfront settling', () => {
       { catalog, seed: run.seed },
     );
     expect(['OK', 'QUEUED']).toContain(created.code);
-    const data = created.data as { warnings?: readonly string[] };
+    const data = created.data as {
+      creditedNRecommendation?: {
+        details?: { previousCropId: string };
+      };
+      warnings?: readonly string[];
+    };
+    expect(data.creditedNRecommendation?.details?.previousCropId).toBe(
+      'soybean',
+    );
     expect(
       data.warnings?.some((warning) =>
-        warning.includes('corn_on_corn_underfed'),
+        warning.includes('corn_underfed'),
       ),
     ).toBe(true);
   });

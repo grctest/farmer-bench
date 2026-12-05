@@ -67,6 +67,20 @@ describe('nutrient recommendations', () => {
       mrtnRateLbNPerAcre: 202,
     });
 
+    const cornAfterAlfalfa = await invokeTool(
+      session,
+      'get_corn_mrtn_n_rate_band',
+      { previousCropId: 'alfalfa' },
+    );
+    expect(cornAfterAlfalfa.code).toBe('OK');
+    expect(cornAfterAlfalfa.data).toMatchObject({
+      previousCropId: 'alfalfa',
+      minimumRateLbNPerAcre: 75,
+      maximumRateLbNPerAcre: 100,
+      rateLbNPerAcre: 87.5,
+      adjustmentsApplied: ['legume_residue'],
+    });
+
     const unsupported = await invokeTool(session, 'get_corn_mrtn_n_rate_band', {
       previous_crop: 'winter_wheat',
     });
@@ -104,15 +118,42 @@ describe('nutrient recommendations', () => {
       maximumRateLbNPerAcre: number;
       nitrateCredit: { available: boolean; lbPerAcre: number };
       adjustmentsApplied: string[];
+      rateLbNPerAcre: number;
+      creditedRecommendation: {
+        rateLbNPerAcre: number;
+        appliedCreditLbNPerAcre: number;
+        details: {
+          cerealRyeImmobilizationLbNPerAcre: number;
+          soilNitrateLbNPerAcre: number;
+        };
+      };
     };
     expect(data.nitrateCredit.available).toBe(true);
-    expect(data.adjustmentsApplied).toEqual(['soil_test_nitrate']);
+    expect(data.adjustmentsApplied).toContain('soil_test_nitrate');
+    expect(data.rateLbNPerAcre).toBe(
+      data.creditedRecommendation.rateLbNPerAcre,
+    );
+    expect(
+      data.creditedRecommendation.details.soilNitrateLbNPerAcre,
+    ).toBeCloseTo(data.nitrateCredit.lbPerAcre);
     expect(data.minimumRateLbNPerAcre).toBeCloseTo(
-      Math.max(0, 135 - data.nitrateCredit.lbPerAcre),
+      Math.max(
+        0,
+        135 -
+          data.creditedRecommendation.appliedCreditLbNPerAcre +
+          data.creditedRecommendation.details
+            .cerealRyeImmobilizationLbNPerAcre,
+      ),
       10,
     );
     expect(data.maximumRateLbNPerAcre).toBeCloseTo(
-      Math.max(0, 160 - data.nitrateCredit.lbPerAcre),
+      Math.max(
+        0,
+        160 -
+          data.creditedRecommendation.appliedCreditLbNPerAcre +
+          data.creditedRecommendation.details
+            .cerealRyeImmobilizationLbNPerAcre,
+      ),
       10,
     );
   });

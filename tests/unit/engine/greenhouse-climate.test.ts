@@ -8,6 +8,7 @@ import {
   greenhouseAlerts,
   greenhouseDiseaseFactor,
   greenhouseFor,
+  GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS,
   releaseGreenhouseBeneficials,
   scoutGreenhouse,
   setGreenhouseClimate,
@@ -232,6 +233,30 @@ describe('greenhouse climate and IPM', () => {
         1,
       );
     }
+  });
+
+  test('greenhouse releases expire and free a later release slot', async () => {
+    const initial = enabled(structured(await base()));
+    const fieldId = initial.fields[0]?.id ?? '';
+    const released = releaseGreenhouseBeneficials(initial, fieldId);
+    expect(released.ok).toBe(true);
+    if (!released.ok) throw new TypeError('release failed');
+    const laterClock = {
+      ...initial.clock,
+      day: initial.clock.day + GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS + 1,
+    };
+    const expired = advanceGreenhouseNight(
+      { ...released.state, clock: laterClock },
+      laterClock,
+      SEED,
+    );
+    expect(greenhouseFor(expired, fieldId)?.beneficialReleases).toBe(0);
+    expect(
+      releaseGreenhouseBeneficials(
+        { ...expired, clock: laterClock },
+        fieldId,
+      ).ok,
+    ).toBe(true);
   });
 });
 

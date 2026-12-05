@@ -29,6 +29,7 @@ import {
   VALUE_ADDED_CHAIN,
   VALUE_ADDED_PRODUCTION_DUTY_ID,
 } from './lifecycle-chains.ts';
+import { weanedPremiumCentsFromLot } from './livestock-value.ts';
 import type {
   InventoryLotState,
   StructureState,
@@ -764,7 +765,12 @@ export function processValueAddedBatch(
     consumedUnits >= source.quantity
       ? source.valueCents
       : Math.round((source.valueCents * consumedUnits) / source.quantity);
-  const outputValueCents = consumedValueCents + totalCostCents;
+  const consumedWeanedPremiumCents = weanedPremiumCentsFromLot(
+    source,
+    consumedUnits,
+  );
+  const outputValueCents =
+    consumedValueCents + consumedWeanedPremiumCents + totalCostCents;
   const processedKgThisBatch = consumedKg;
   const inventory = consumeInventoryQuantity(
     state.inventory,

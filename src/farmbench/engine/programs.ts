@@ -126,18 +126,62 @@ export const FSA_ACREAGE_REPORT_DEADLINE_DAY = 137;
 /** Shared fsa payment day constant used across programs calculations. */
 export const FSA_PAYMENT_DAY = 215;
 
+/** Canonical FSA crop key; market commodities may use a different alias. */
+export function fsaCropKey(crop: string): string {
+  const marketId = marketCrop(crop);
+  return marketId === 'wheat' ? 'winter_wheat' : marketId;
+}
+
+/** Returns the crop year targeted by an election made on this calendar day. */
+export function fsaProgramYearIndexFor(
+  yearIndex: number,
+  day: number,
+): number {
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('FSA year index must be a non-negative integer');
+  }
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('FSA day must be a crop day from 1 to 365');
+  }
+  return fsaSignupOpen(day) ? yearIndex + 1 : yearIndex;
+}
+
 export function fsaElectionDayFor(
   applications: readonly string[],
   yearIndex: number,
   crop: string,
 ): number | null {
-  const prefix = `fsa_election_day:${yearIndex}:${crop}:`;
+  const cropKey = fsaCropKey(crop);
+  let electionYearIndex = -1;
   let day: number | null = null;
   for (const entry of applications) {
-    if (!entry.startsWith(prefix)) continue;
-    const parsed = Number(entry.slice(prefix.length));
-    if (Number.isSafeInteger(parsed) && (day === null || parsed < day)) {
-      day = parsed;
+    const parts = entry.split(':');
+    if (
+      parts.length !== 4 ||
+      parts[0] !== 'fsa_election_day' ||
+      parts[2] !== cropKey
+    ) {
+      continue;
+    }
+    const markedYearIndex = Number(parts[1]);
+    const markedDay = Number(parts[3]);
+    if (
+      !Number.isSafeInteger(markedYearIndex) ||
+      markedYearIndex < 0 ||
+      markedYearIndex > yearIndex ||
+      !Number.isSafeInteger(markedDay) ||
+      markedDay < 1 ||
+      markedDay > 365
+    ) {
+      continue;
+    }
+    if (
+      markedYearIndex > electionYearIndex ||
+      (markedYearIndex === electionYearIndex &&
+        (day === null || markedDay < day))
+    ) {
+      electionYearIndex = markedYearIndex;
+      day = markedDay;
     }
   }
   return day !== null && fsaSignupOpen(day) ? FSA_ENROLMENT_DEADLINE_DAY : day;
@@ -979,6 +1023,45 @@ export function acreageReportDayFor(
   return day;
 }
 
+/** Applies the shared election, report, AGI, base-acre, and conservation gates. */
+export function fsaEligibilityForState(
+  state: FarmState,
+  crop: string,
+  yearIndex = state.clock.yearIndex,
+): ReturnType<typeof fsaEligibility> {
+  const cropKey = fsaCropKey(crop);
+  const applications = state.programsState?.applications ?? [];
+  const hasElection = applications.some(
+    (entry) =>
+      entry === `arc_plc:ARC:${cropKey}` ||
+      entry === `arc_plc:PLC:${cropKey}`,
+  );
+  const filed = filedAcreageFor(applications, yearIndex, cropKey);
+  const recordedReportDay = acreageReportDayFor(
+    applications,
+    yearIndex,
+    cropKey,
+  );
+  return fsaEligibility({
+    enrolledDay: hasElection
+      ? (fsaElectionDayFor(applications, yearIndex, cropKey) ??
+        FSA_ENROLMENT_DEADLINE_DAY)
+      : null,
+    acreageReportDay:
+      filed === null
+        ? null
+        : (recordedReportDay ?? FSA_ACREAGE_REPORT_DEADLINE_DAY),
+    baseAcres: state.programs.baseAcres[cropKey] ?? 0,
+    adjustedGrossIncomeCents: Math.max(
+      0,
+      state.finance.taxLastFiled?.incomeCents ?? state.finance.cashCents,
+    ),
+    conservationCompliant: !(
+      state.extendedSystems?.compliance?.violations ?? []
+    ).some((violation) => violation.kind === 'crp_planting'),
+  });
+}
+
 /** True when a filed report met the published day-137 deadline. */
 export function acreageReportTimely(
   applications: readonly string[],
@@ -1053,7 +1136,8 @@ export function fsaPlantedAcresForCrop(
   crop: string,
   yearIndex: number,
 ): FsaPlantedEvidence {
-  const cropId = marketCrop(crop);
+  const cropKey = fsaCropKey(crop);
+  const cropId = marketCrop(cropKey);
   let standing = 0;
   let history = 0;
   for (const field of state.fields) {
@@ -1074,7 +1158,10 @@ export function fsaPlantedAcresForCrop(
   }
   if (standing > 0) return { acres: standing, source: 'standing' };
   if (history > 0) return { acres: history, source: 'field_history' };
-  return { acres: state.programs.baseAcres[crop] ?? 0, source: 'base_acres' };
+  return {
+    acres: state.programs.baseAcres[cropKey] ?? 0,
+    source: 'base_acres',
+  };
 }
 
 /** Prefix marking a posted FSA ARC/PLC payment for a crop and year. */
@@ -1390,56 +1477,64 @@ function withApplications(
 }
 
 /**
- * FSA ARC/PLC Night posting on day 215: gov_payments/cash gated on the
- * recorded election, a filed acreage report, and a passed acreage spot check
- * (the July-15/enrolment gates live in apply_grant and are reused here by
- * requiring the election and report keys). Uses plcPaymentCents/arcPaymentCents
- * with the fsaReceivableValuation haircut; legacy fsaPaymentCents stays the
- * read-only calculator for get_fsa_payment.
+ * FSA ARC/PLC Night posting on day 215: settlement rechecks the shared
+ * election, report, AGI, base-acre, and conservation gates before paying, then
+ * validates planted-acre evidence and programme document closure.
  */
 export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
   if (clock.day !== FSA_PAYMENT_DAY) return state;
   const applications = state.programsState?.applications ?? [];
-  const elections = applications.filter((entry) =>
-    entry.startsWith('arc_plc:'),
-  );
-  if (elections.length === 0) return state;
+  const elections = new Map<string, 'ARC' | 'PLC'>();
+  for (const entry of applications) {
+    if (!entry.startsWith('arc_plc:')) continue;
+    const [, electionKind, rawCrop] = entry.split(':');
+    if (
+      (electionKind === 'ARC' || electionKind === 'PLC') &&
+      rawCrop !== undefined &&
+      rawCrop.length > 0
+    ) {
+      elections.set(fsaCropKey(rawCrop), electionKind);
+    }
+  }
+  if (elections.size === 0) return state;
   let next = state;
   const apps = [...applications];
-  for (const election of elections) {
-    const [, electionKind, crop] = election.split(':');
-    if (
-      (electionKind !== 'ARC' && electionKind !== 'PLC') ||
-      crop === undefined ||
-      crop.length === 0
-    ) {
-      continue;
-    }
+  for (const [crop, electionKind] of elections) {
     const paidKey = `${FSA_PAID_PREFIX}${clock.yearIndex}:${crop}`;
     if (apps.includes(paidKey)) continue;
-    const baseAcres = next.programs.baseAcres[crop] ?? 0;
-    if (!(baseAcres > 0)) continue;
     const filed = filedAcreageFor(apps, clock.yearIndex, crop);
-    if (filed === null) continue;
-    if (!acreageReportTimely(apps, clock.yearIndex, crop)) {
+    const evidence = fsaPlantedAcresForCrop(next, crop, clock.yearIndex);
+    const eligibility = fsaEligibilityForState(next, crop, clock.yearIndex);
+    if (!eligibility.eligible || filed === null) {
+      const lateReport =
+        filed !== null &&
+        eligibility.reasons.includes('MISSING_ACREAGE_REPORT') &&
+        !acreageReportTimely(apps, clock.yearIndex, crop);
       next = {
         ...next,
         notices: [
           ...next.notices,
           {
-            id: `NOTICE-FSA-LATE-${crop}-${clock.yearIndex}`,
+            id: `NOTICE-FSA-INELIGIBLE-${crop}-${clock.yearIndex}`,
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
-            code: 'ACREAGE_REPORT_LATE',
-            message: `FSA payment withheld for ${crop}: acreage report filed after day ${FSA_ACREAGE_REPORT_DEADLINE_DAY}`,
+            code: lateReport
+              ? 'ACREAGE_REPORT_LATE'
+              : evidence.acres <= 0
+                ? 'FSA_PLANTED_EVIDENCE_MISSING'
+                : 'FSA_PAYMENT_WITHHELD',
+            message: lateReport
+              ? `FSA payment withheld for ${crop}: acreage report filed after day ${FSA_ACREAGE_REPORT_DEADLINE_DAY}`
+              : evidence.acres <= 0
+                ? `FSA payment withheld for ${crop}: no standing crop, field history, or base-acre evidence is available`
+                : `FSA payment withheld for ${crop}: ${eligibility.reasons.join(', ')}`,
           },
         ],
       };
       continue;
     }
-    const evidence = fsaPlantedAcresForCrop(next, crop, clock.yearIndex);
-    if (!(evidence.acres > 0)) continue;
+    const baseAcres = next.programs.baseAcres[crop] ?? 0;
     const spotCheck = acreageSpotCheck({
       filedAcres: filed.filedAcres,
       plantedAcres: evidence.acres,

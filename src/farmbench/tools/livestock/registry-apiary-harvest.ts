@@ -1,10 +1,10 @@
 /** Implements the honey-harvest tool with contract and withdrawal constraints. */
 import {
   apiaryStorageQuality,
+  apiaryExtractionLabour,
   buyerStanding,
   DEFAULT_EXTRACTION_CAPACITY_KG,
   DEFAULT_STORAGE_CAPACITY_KG,
-  extractionLabour,
   harvestCapacity,
   honeyGrade,
 } from '../../engine/apiary-quality.ts';
@@ -21,10 +21,10 @@ import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
-  numberArg,
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+import { beeChoreBlocked } from './registry-livestock-bees-actions.ts';
 
 type InventoryLotWithHold = FarmState['inventory'][number] & HoneyLotHoldState;
 
@@ -53,7 +53,7 @@ export function honeyTradeBlocked(
         : 'honey lot is inside an apiary treatment withdrawal hold',
       enablingTool: residueViolation
         ? 'clear_honey_residue (dispose contaminated honey or pass a verified re-sample)'
-        : 'manage_bees action:harvest honey after withdrawal',
+        : 'manage_bees action=harvest after withdrawal clears',
     },
   };
 }
@@ -70,6 +70,24 @@ export function harvestApiaryHoney(
       state,
       code: 'VALIDATION_ERROR',
       data: { action: 'harvest', requiredPhase: 'evening' },
+    };
+  }
+  if (
+    state.apiary.some(
+      (entry) =>
+        entry.lastHoneyHarvestYearIndex === state.clock.yearIndex &&
+        entry.lastHoneyHarvestDay === state.clock.day,
+    )
+  ) {
+    return {
+      state,
+      code: 'CAPACITY_EXCEEDED',
+      data: {
+        reason: 'the apiary processing line has already been used today',
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+        nextAvailableDay: state.clock.day === 365 ? 1 : state.clock.day + 1,
+      },
     };
   }
   const rentedColonyIds = activePollinationContractColonyIds(
@@ -159,6 +177,20 @@ export function harvestApiaryHoney(
       bookedStorageKg + (unbookedCount > 0 ? DEFAULT_STORAGE_CAPACITY_KG : 0),
   });
   const harvestableKg = gates.harvestableKg;
+  if (totalHoneyKg > 0 && harvestableKg <= 0) {
+    return {
+      state,
+      code: 'CAPACITY_EXCEEDED',
+      data: {
+        honeyKg: totalHoneyKg,
+        extractionCapacityKg: gates.extractionCapacityKg,
+        storageCapacityKg: gates.storageCapacityKg,
+        capacityBound: true,
+        unharvestedKg: totalHoneyKg,
+        capacityNote: gates.note,
+      },
+    };
+  }
   const quantityLb = Math.floor(harvestableKg * 2.2046226218487757);
   const baseValueCents = quantityLb * product.base_price.amount_cents;
   if (
@@ -177,18 +209,16 @@ export function harvestApiaryHoney(
       },
     };
   }
-  const crewSize = Math.max(
-    1,
-    Math.min(10, Math.floor(numberArg(input, 'crewSize', 1))),
+  const workerBlocked = beeChoreBlocked(
+    state,
+    'harvest',
+    state.apiary[0]?.colony.id ?? '',
   );
-  const hourlyWageCents = Math.max(
-    0,
-    Math.min(10_000, numberArg(input, 'hourlyWageCents', 1_800)),
-  );
-  const labour = extractionLabour({
+  if (workerBlocked !== undefined) return workerBlocked;
+  const labour = apiaryExtractionLabour({
     honeyKg: harvestableKg,
-    crewSize,
-    hourlyWageCents,
+    workers: state.labour?.workers,
+    requiredHours: 4,
   });
   if (state.finance.cashCents < labour.costCents) {
     return {
@@ -204,7 +234,7 @@ export function harvestApiaryHoney(
     (entry) =>
       !rentedColonyIds.has(entry.colony.id) && entry.colony.population > 0,
   );
-  const ignoredGradeArgs = [
+  const ignoredCallerArgs = [
     'moisturePct',
     'floralPurityPct',
     'smokeTaintPct',
@@ -212,6 +242,8 @@ export function harvestApiaryHoney(
     'humidityPct',
     'days',
     'crystallized',
+    'crewSize',
+    'hourlyWageCents',
   ].filter((key) => input[key] !== undefined);
   const storageQualityForEntry = (entry: FarmState['apiary'][number]) =>
     apiaryStorageQuality({
@@ -259,8 +291,13 @@ export function harvestApiaryHoney(
     undefined,
   );
   const apiary = state.apiary.map((entry) => {
-    if (rentedColonyIds.has(entry.colony.id)) return entry;
-    if (entry.colony.population <= 0) return entry;
+    const markedEntry = {
+      ...entry,
+      lastHoneyHarvestYearIndex: state.clock.yearIndex,
+      lastHoneyHarvestDay: state.clock.day,
+    };
+    if (rentedColonyIds.has(entry.colony.id)) return markedEntry;
+    if (entry.colony.population <= 0) return markedEntry;
     const grade = gradeForEntry(entry);
     const stored = storageQualityForEntry(entry);
     const entryGrade =
@@ -277,7 +314,7 @@ export function harvestApiaryHoney(
       yearsTrading: prior?.yearsTrading ?? 1,
     });
     return {
-      ...entry,
+      ...markedEntry,
       colony: {
         ...entry.colony,
         honeyKg: Math.max(0, entry.colony.honeyKg * (1 - harvestFraction)),
@@ -363,10 +400,7 @@ export function harvestApiaryHoney(
   );
   return {
     state: nextState,
-    code:
-      gates.extractionBinding || gates.storageBinding
-        ? 'CAPACITY_EXCEEDED'
-        : 'OK',
+    code: 'OK',
     data: {
       lotId,
       productId: product.id,
@@ -378,11 +412,11 @@ export function harvestApiaryHoney(
       ...(lotHoldTick === undefined ? {} : { lotHoldUntilTick: lotHoldTick }),
       extractionLabourHours: labour.workerHours,
       extractionLabourCents: labour.costCents,
-      crewSize,
-      hourlyWageCents,
-      ...(ignoredGradeArgs.length === 0
+      crewSize: labour.crewSize,
+      hourlyWageCents: labour.hourlyWageCents,
+      ...(ignoredCallerArgs.length === 0
         ? {}
-        : { ignoredArgs: ignoredGradeArgs }),
+        : { ignoredArgs: ignoredCallerArgs }),
       extractionCapacityKg: gates.extractionCapacityKg,
       storageCapacityKg: gates.storageCapacityKg,
       capacityBound: gates.extractionBinding || gates.storageBinding,

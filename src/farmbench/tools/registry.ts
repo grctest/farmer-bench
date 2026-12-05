@@ -294,6 +294,10 @@ const REQUIRED_TOOL_ARGS: Readonly<
     ['product_id', 'productId'],
     ['rate_lb_ac', 'rateLbPerAc'],
   ],
+  apply_lime: [
+    ['field_id', 'fieldId'],
+    ['tonsPerAcre', 'rateTonsPerAcre', 'rate_t_ac', 'tons_per_acre'],
+  ],
   harvest_field: [['field_id', 'fieldId']],
   hire_contractor: [
     ['service', 'operation'],

@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
 import { createRun } from '../src/farmbench/engine/facade.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
+import { createSoilTestRecord } from '../src/farmbench/engine/soil-test.ts';
 import {
   applyVariableRateZoneRatesToField,
   limeRecommendationTonsPerAcre,
@@ -22,6 +23,7 @@ import {
   createLimeVraWorkOrders,
   LIME_VRA_TARGET_PH,
 } from '../src/farmbench/tools/registry-work-order-lime.ts';
+import { variableRateApply } from '../src/farmbench/tools/registry/observability-variable-rate.ts';
 
 const GUIDANCE_TOOL = 'get_corn_mrtn_n_rate_band';
 const ALIASES = ['previousCropId', 'previous_crop', 'fieldId', 'field_id'];
@@ -98,6 +100,37 @@ describe('VRA guidance input schema', () => {
       expect(fallbackArgKeysFor(GUIDANCE_TOOL), alias).toContain(alias);
     }
     expect(entry.inputSchema['additionalProperties']).toBe(false);
+  });
+
+  test('apply_lime publishes and requires its field and rate aliases', () => {
+    const entry = exportToolSchemas().find(
+      (candidate) => candidate.name === 'apply_lime',
+    );
+    const tool = findTool('apply_lime');
+    if (entry === undefined || tool === undefined) {
+      throw new Error('missing apply_lime schema');
+    }
+    const properties = (entry.inputSchema['properties'] ?? {}) as Record<
+      string,
+      unknown
+    >;
+    for (const key of [
+      'fieldId',
+      'field_id',
+      'tonsPerAcre',
+      'rateTonsPerAcre',
+      'rate_t_ac',
+      'tons_per_acre',
+      'spreaderId',
+      'zoneId',
+      'zones',
+    ]) {
+      expect(Object.keys(properties), key).toContain(key);
+    }
+    expect(
+      validateToolArgs(tool, { fieldId: 'F-001', tonsPerAcre: 1 }).ok,
+    ).toBe(true);
+    expect(validateToolArgs(tool, { fieldId: 'F-001' }).ok).toBe(false);
   });
 
   test('rejects undeclared keys while accepting either spelling', async () => {
@@ -211,6 +244,66 @@ describe('VRA rate application', () => {
       (order) => order.effectData?.kind === 'lime_soil',
     );
     expect(limeOrders).toHaveLength(2);
+  });
+
+  test('lime VRA waits for pending precision-grid soil results', () => {
+    const state = zonedState();
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const pendingTest = createSoilTestRecord({
+      id: 'ST-PENDING-VRA',
+      fieldId: field.id,
+      acres: field.acres,
+      soil: field.soil,
+      clock: state.clock,
+      seed: 'pending-lime-vra',
+      samplingMode: 'precision_grid',
+      widthM: field.widthM,
+      lengthM: field.lengthM,
+    });
+    const pendingState: FarmState = {
+      ...state,
+      fields: [
+        { ...field, soilTests: [pendingTest] },
+        ...state.fields.slice(1),
+      ],
+    };
+    const result = createLimeVraWorkOrders(
+      pendingState,
+      { fieldId: field.id, zoneIds: ['Z-01'] },
+      { catalog: catalogForTests },
+    );
+    const orders = (result.data as { orders: readonly unknown[] }).orders;
+    expect(orders[0]).toMatchObject({
+      ok: false,
+      code: 'SOIL_TEST_PENDING',
+      enablingTool: 'get_soil_status',
+    });
+    expect(result.state.workOrders).toEqual(pendingState.workOrders);
+  });
+
+  test('variable_rate_apply routes lime zones to priced work orders', () => {
+    const state = zonedState();
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const result = variableRateApply.tool.invoke(
+      state,
+      {
+        fieldId: field.id,
+        zoneRates: [{ zoneId: 'Z-01', productId: 'lime', ratePerAcre: 9 }],
+      },
+      { catalog: catalogForTests },
+    );
+    expect(result.code).toBe('OK');
+    expect(result.data).toMatchObject({
+      results: [{ ok: true, zoneId: 'Z-01' }],
+      summary: { ok: 1, failed: 0 },
+    });
+    expect(
+      result.state.workOrders.some(
+        (order) => order.effectData?.kind === 'lime_soil',
+      ),
+    ).toBe(true);
   });
 
   test('lime VRA surfaces the enabling tool without a kitted spreader', () => {

@@ -17,7 +17,10 @@ import {
   recordCareTask,
 } from '../../engine/care.ts';
 import { findNeighbour } from '../../engine/community.ts';
-import { removeHeadAndValue } from '../../engine/livestock-value.ts';
+import {
+  processedLotProvenance,
+  removeHeadAndValue,
+} from '../../engine/livestock-value.ts';
 import { ANTIBIOTIC_WITHDRAWAL_DAYS } from '../../engine/calibrated-livestock.ts';
 import {
   BULK_TANK_CAPACITY_L,
@@ -45,6 +48,7 @@ import {
 import {
   appendGeneticsRecord,
   cullClassForHerd,
+  nextGeneticsRecordSequence,
   parseAnimalScope,
 } from '../../engine/livestock-cohorts.ts';
 import { bcsTrend } from '../../engine/livestock-depth.ts';
@@ -53,6 +57,8 @@ import {
   ageFromWeightDays,
   feedConversionAtWeight,
   weanEligibility,
+  weanedHeadPremiumCents,
+  weanedSaleProductId,
   weightAtAgeKg,
 } from '../../engine/livestock-growth.ts';
 import {
@@ -204,6 +210,7 @@ function removeHead(
   herdId: string,
   headCount: number,
   animalIds?: readonly string[],
+  weanedHeadRemoved?: number,
 ): {
   state: FarmState;
   herdValueCents: number;
@@ -217,6 +224,7 @@ function removeHead(
   const removal = removeHeadAndValue(herd, headCount, {
     status: 'sold',
     ...(animalIds === undefined ? {} : { animalIds }),
+    ...(weanedHeadRemoved === undefined ? {} : { weanedHeadRemoved }),
   });
   const remaining = removal.herd.head;
   const updatedHerd = {
@@ -1025,14 +1033,17 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           ? recordWelfareViolation(movementState, herdId)
           : movementState;
         let genetics = preSaleState.genetics;
+        const cullPrefix = `${herdId}-C${preSaleState.clock.yearIndex}-${preSaleState.clock.day}-`;
+        let cullSequence = nextGeneticsRecordSequence(genetics, cullPrefix);
         for (let headIndex = 0; headIndex < headCount; headIndex += 1) {
           genetics = appendGeneticsRecord(genetics, {
-            id: `${herdId}-C${preSaleState.clock.yearIndex}-${preSaleState.clock.day}-${headIndex + 1}`,
+            id: `${cullPrefix}${cullSequence}`,
             herdId,
             speciesId: herd.speciesId,
             role: 'offspring',
             status: 'culled',
           });
+          cullSequence += 1;
         }
         const sold = recordSale(
           genetics === undefined ? preSaleState : { ...preSaleState, genetics },
@@ -1140,7 +1151,18 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           'grade',
           'avgWeightKg',
         ].filter((key) => input[key] !== undefined);
-        if (herd.speciesId === 'beef_cow_calf' && productId === 'beef-calf') {
+        const weanedProductId = weanedSaleProductId(herd.speciesId);
+        const isWeanedSaleProduct = productId === weanedProductId;
+        const weanedHeadProcessed = isWeanedSaleProduct
+          ? Math.min(
+              headCount,
+              Number.isSafeInteger(herd.weanedHead) &&
+                (herd.weanedHead ?? 0) > 0
+                ? Math.min(herd.head, herd.weanedHead ?? 0)
+                : 0,
+            )
+          : 0;
+        if (isWeanedSaleProduct) {
           const ageDays =
             herd.daysSinceBirth ??
             (herd.avgWeightKg === undefined
@@ -1333,7 +1355,13 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           lateSaleFeedWaste,
         );
         const settledValueCents = lateSaleSettlement.netCents;
-        const removed = removeHead(state, herdId, headCount, scope.animalIds);
+        const removed = removeHead(
+          state,
+          herdId,
+          headCount,
+          scope.animalIds,
+          isWeanedSaleProduct ? weanedHeadProcessed : undefined,
+        );
         const moved = recordHerdMovementInState(removed.state, herdId, {
           kind: 'transfer',
           head: headCount,
@@ -1374,6 +1402,15 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                 valueCents: settledValueCents,
                 grade,
                 processingQuality,
+                ...processedLotProvenance(herd.id, headCount),
+                ...(weanedHeadProcessed <= 0
+                  ? {}
+                  : {
+                      weanedPremiumCents: weanedHeadPremiumCents(
+                        herd.speciesId,
+                        weanedHeadProcessed,
+                      ),
+                    }),
                 // Lineage is read from the persisted herd record and clock,
                 // never from caller args, so the finished meat lot stays
                 // traceable at every downstream sale outlet.

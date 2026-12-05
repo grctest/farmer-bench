@@ -9,12 +9,15 @@ import {
   type ArcBenchmarkValidation,
   acreageSpotCheck,
   arcPaymentCents,
-  FSA_ENROLMENT_DEADLINE_DAY,
   FSA_PLC_REFERENCE_CENTS,
   FSA_SPOT_CHECK_CODE,
   filedAcreageFor,
+  fsaCropKey,
   fsaElectionDayFor,
+  fsaEligibilityForState,
+  fsaDocumentClosureReady,
   fsaPlantedAcresForCrop,
+  fsaProgramYearIndexFor,
   plcPaymentCents,
   validateArcBenchmarkAgainstState,
 } from './programs.ts';
@@ -28,9 +31,15 @@ export interface FsaPaymentReadoutInput {
 
 /** State-derived FSA payment, sharing settlement's evidence and price tables. */
 export interface FsaPaymentReadout {
+  readonly yearIndex: number;
   readonly crop: string;
   readonly election: 'ARC' | 'PLC' | null;
   readonly enrolled: boolean;
+  readonly eligible: boolean;
+  readonly documentsComplete: boolean;
+  readonly eligibilityReasons: ReturnType<
+    typeof fsaEligibilityForState
+  >['reasons'];
   readonly baseAcres: number;
   readonly plantedAcres: number;
   readonly plantedSource: 'standing' | 'field_history' | 'base_acres';
@@ -42,7 +51,7 @@ export interface FsaPaymentReadout {
   readonly signupWindowOpen: boolean;
   readonly enrolledDay: number;
   readonly signupWindowEnforced: boolean;
-  /** The Sep 16-Dec 11 window is disclosed, not enforced: enrolment still uses the Day-30 election gate. */
+  /** Retained as an explicit inverse for clients that display gate status. */
   readonly signupWindowUnenforced: boolean;
   readonly grossPaymentCents: number;
   readonly sequestrationCents: number;
@@ -55,14 +64,19 @@ export interface FsaPaymentReadout {
  * Computes the FSA ARC/PLC readout from farm state with the same evidence,
  * calibrated reference prices and netting used by the Day-215 settlement pass.
  * A filed/planted variance and a state-invalid ARC benchmark block payment.
- * The signup window is enforced by `apply_grant` (with the legacy Day-30
- * election path retained), so the readout reports it as enforced here.
+ * The signup window targets the next crop year; election, report, AGI, base
+ * acreage, and conservation eligibility use the same state-backed gate as
+ * settlement.
  */
 export function fsaPaymentReadout(
   state: FarmState,
   input: FsaPaymentReadoutInput,
 ): FsaPaymentReadout {
-  const crop = marketCrop(input.crop);
+  const crop = fsaCropKey(input.crop);
+  const yearIndex = fsaProgramYearIndexFor(
+    state.clock.yearIndex,
+    state.clock.day,
+  );
   const applications = state.programsState?.applications ?? [];
   const electionEntry = applications.find(
     (entry) =>
@@ -74,12 +88,15 @@ export function fsaPaymentReadout(
       : (electionEntry.split(':')[1] as 'ARC' | 'PLC');
   const recordedElectionDay = fsaElectionDayFor(
     applications,
-    state.clock.yearIndex,
+    yearIndex,
     crop,
   );
   const enrolledDay = recordedElectionDay ?? state.clock.day;
+  const eligibility = fsaEligibilityForState(state, crop, yearIndex);
   const enrolled =
-    election !== null && enrolledDay <= FSA_ENROLMENT_DEADLINE_DAY;
+    election !== null &&
+    !eligibility.reasons.includes('MISSED_ENROLMENT');
+  const documentsComplete = fsaDocumentClosureReady(applications, crop);
   const baseAcres = state.programs.baseAcres[crop] ?? 0;
   const aphYield = state.programs.aph[crop] ?? 0;
   const referenceCents =
@@ -88,9 +105,10 @@ export function fsaPaymentReadout(
     ] ??
     FSA_PLC_REFERENCE_CENTS[crop] ??
     0;
-  const spot = marketPrice(state.market ?? createMarketState(), crop) ?? 0;
-  const filed = filedAcreageFor(applications, state.clock.yearIndex, crop);
-  const evidence = fsaPlantedAcresForCrop(state, crop, state.clock.yearIndex);
+  const spot =
+    marketPrice(state.market ?? createMarketState(), marketCrop(crop)) ?? 0;
+  const filed = filedAcreageFor(applications, yearIndex, crop);
+  const evidence = fsaPlantedAcresForCrop(state, crop, yearIndex);
   const benchmark =
     state.programsState?.funds?.[`fsa_arc_benchmark_${crop}`] ?? 0;
   const arcBenchmarkValidation = validateArcBenchmarkAgainstState(state, crop);
@@ -103,9 +121,13 @@ export function fsaPaymentReadout(
     });
   }
   const summary: FsaPaymentReadout = {
+    yearIndex,
     crop,
     election,
     enrolled,
+    eligible: eligibility.eligible,
+    documentsComplete,
+    eligibilityReasons: eligibility.reasons,
     baseAcres,
     plantedAcres: evidence.acres,
     plantedSource: evidence.source,
@@ -130,7 +152,11 @@ export function fsaPaymentReadout(
   if (input.spotCheck === true && filed === null) {
     return { ...summary, code: 'ACREAGE_REPORT_MISSING' };
   }
-  if (!enrolled || !(baseAcres > 0) || !(referenceCents > 0)) {
+  if (
+    !eligibility.eligible ||
+    !documentsComplete ||
+    !(referenceCents > 0)
+  ) {
     return summary;
   }
   let gross = 0;

@@ -49,7 +49,7 @@ export const BENEFICIAL_PROFILES = {
   predatory_mite: {
     id: 'predatory_mite',
     name: 'Predatory mites',
-    targetPestIds: ['gray_leaf_spot'],
+    targetPestIds: ['corn_rootworm'],
     efficacy: 0.25,
     costCentsPerAcre: 2000,
     persistenceDays: 28,
@@ -83,6 +83,20 @@ export function isActiveBeneficialRelease(
     release.releasedYearIndex === clock.yearIndex &&
     clock.day >= release.releasedDay &&
     clock.day <= release.untilDay
+  );
+}
+
+/** True when this beneficial has already been released on the field today. */
+export function beneficialReleasedToday(
+  field: FieldState,
+  beneficialId: BeneficialId,
+  clock: SimClock,
+): boolean {
+  return (field.beneficials ?? []).some(
+    (release) =>
+      release.beneficialId === beneficialId &&
+      release.releasedYearIndex === clock.yearIndex &&
+      release.releasedDay === clock.day,
   );
 }
 
@@ -131,7 +145,8 @@ export function releaseBeneficials(
   const profile = BENEFICIAL_PROFILES[beneficialId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const cropId = options.cropId ?? field.cropStand?.cropId;
-  if (cropId !== undefined && !beneficialTargetsCrop(beneficialId, cropId)) {
+  if (cropId === undefined) return { ok: false, code: 'NO_ACTIVE_CROP' };
+  if (!beneficialTargetsCrop(beneficialId, cropId)) {
     return { ok: false, code: 'INCOMPATIBLE_BENEFICIAL' };
   }
   const releases = field.beneficials ?? [];

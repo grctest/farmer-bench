@@ -25,6 +25,7 @@ import {
 import {
   activeBeneficialReleaseView,
   BENEFICIAL_PROFILES,
+  beneficialReleasedToday,
   beneficialFieldFactor,
   beneficialProvenanceId,
   cropRelevantBeneficialSuppression,
@@ -391,11 +392,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const blocked = sprayThresholdBlock(state, fieldId);
+        const productId = stringArgAny(input, 'productId', 'product_id');
+        const blocked = sprayThresholdBlock(state, fieldId, productId);
         if (blocked !== null) {
           return { state, code: blocked.code, data: blocked.data };
         }
-        const productId = stringArgAny(input, 'productId', 'product_id');
         const rateLPerAcre = numberArg(input, 'rateLPerAcre', 0);
         const label = CROP_PROTECTION_LABELS[productId];
         if (
@@ -587,7 +588,32 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'lime',
       phase: 'M/A/E',
       description:
-        'Create a lime work order using tonsPerAcre of soil-amendment lime (product_id defaults to lime). Lime must already be in inventory; raises pH toward neutral.',
+        'Create a lime work order using tonsPerAcre of agricultural lime (product_id defaults to lime). Lime must already be in inventory and requires an owned spreader with lime_spreader_kit; the response reports required hopper loads, and the work order applies the rate across selected acreage.',
+      inputSchema: schemaWithExtraArgs('apply_lime', 'field_work', {
+        ...ZONE_SCOPE_PROPERTIES,
+        fieldId: { type: 'string' },
+        field_id: { type: 'string' },
+        productId: { type: 'string' },
+        product_id: { type: 'string' },
+        product: { type: 'string' },
+        tonsPerAcre: { type: 'number', exclusiveMinimum: 0, maximum: 10 },
+        rateTonsPerAcre: {
+          type: 'number',
+          exclusiveMinimum: 0,
+          maximum: 10,
+        },
+        rate_t_ac: { type: 'number', exclusiveMinimum: 0, maximum: 10 },
+        tons_per_acre: {
+          type: 'number',
+          exclusiveMinimum: 0,
+          maximum: 10,
+        },
+        spreaderId: { type: 'string' },
+        spreader_id: { type: 'string' },
+        incorporationPlanned: { type: 'boolean' },
+        incorporation_planned: { type: 'boolean' },
+        acres: { type: 'number', exclusiveMinimum: 0 },
+      }),
       invoke: (state, args, context) =>
         createLimeWorkOrder(state, args, context),
     },
@@ -659,10 +685,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         const zoneId = stringArgAny(input, 'zoneId', 'zone_id');
         const zones = (field.zones ?? []) as readonly {
           readonly id: string;
+          readonly weedSeedbank?: number;
           readonly pestLevel?: number;
           readonly diseaseLevel?: number;
         }[];
-        if (zoneId.length > 0 && !zones.some((zone) => zone.id === zoneId)) {
+        const zone =
+          zoneId.length === 0
+            ? undefined
+            : zones.find((candidate) => candidate.id === zoneId);
+        if (zoneId.length > 0 && zone === undefined) {
           return { state, code: 'ZONE_NOT_FOUND', data: { fieldId, zoneId } };
         }
         const stand = field.cropStand;
@@ -690,7 +721,17 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           stand.cropId,
           Math.max(0, daysPlanted),
         );
-        const profile = pestProfileForCrop(stand.cropId, components);
+        const scopedComponents =
+          zone === undefined
+            ? components
+            : {
+                weeds: zone.weedSeedbank ?? components.weeds,
+                insects: zone.pestLevel ?? components.insects,
+                disease: zone.diseaseLevel ?? components.disease,
+              };
+        const profile = pestProfileForCrop(stand.cropId, scopedComponents, {
+          stage: stand.stage,
+        });
         const treated =
           profile !== undefined &&
           sprayControlRecently(
@@ -725,6 +766,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           1,
           profile,
           stand.stage,
+          {
+            degreeDays: stand.gddAccrued,
+            ...(zone === undefined
+              ? {}
+              : { pressureOverride: scopedComponents }),
+          },
         );
         const expectedLoss = Math.round((1 - quality) * 100);
         const weather = fieldWeather(
@@ -794,14 +841,17 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             0.12 *
             noiseMultiplier;
         const observed = {
-          weeds: Math.min(1, Math.max(0, components.weeds * noiseFor('weeds'))),
+          weeds: Math.min(
+            1,
+            Math.max(0, scopedComponents.weeds * noiseFor('weeds')),
+          ),
           insects: Math.min(
             1,
-            Math.max(0, components.insects * noiseFor('insects')),
+            Math.max(0, scopedComponents.insects * noiseFor('insects')),
           ),
           disease: Math.min(
             1,
-            Math.max(0, components.disease * noiseFor('disease')),
+            Math.max(0, scopedComponents.disease * noiseFor('disease')),
           ),
         };
         const observedQuality = Math.min(
@@ -818,17 +868,31 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                   Math.max(0, cureBlightPressure * noiseFor('blight')),
                 ) * 1000,
               ) / 1000;
-        const observationId = `SCOUT-${fieldId}-${state.clock.yearIndex}-${state.clock.day}`;
+        const observationPrefix = `SCOUT-${fieldId}-${state.clock.yearIndex}-${state.clock.day}`;
+        const lastSequence = (field.scoutingHistory ?? []).reduce(
+          (highest, entry) => {
+            if (entry.id === observationPrefix) return Math.max(highest, 1);
+            const sequencePrefix = `${observationPrefix}-`;
+            if (!entry.id.startsWith(sequencePrefix)) return highest;
+            const sequence = Number(entry.id.slice(sequencePrefix.length));
+            return Number.isSafeInteger(sequence) && sequence > 0
+              ? Math.max(highest, sequence)
+              : highest;
+          },
+          0,
+        );
+        const observationId = `${observationPrefix}-${lastSequence + 1}`;
         const scoutingEntry = {
           id: observationId,
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
+          focus: profile?.kind === 'weed' ? 'weed' as const : 'pest' as const,
           pressure:
             Math.round(
               Math.max(
-                components.weeds,
-                components.insects,
-                components.disease,
+                scopedComponents.weeds,
+                scopedComponents.insects,
+                scopedComponents.disease,
               ) * 1000,
             ) / 1000,
           uncertainty: 0.08,
@@ -922,9 +986,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                 : epidemiology?.treatment.treat === true && treated
                   ? 'above threshold but recently treated: re-scout before retreating (resistance)'
                   : epidemiology?.treatment.treat === true
-                    ? 'above economic threshold: treatment is expected to pay'
+                    ? 'advisory: model estimates treatment may pay'
                     : expectedLoss >= 15 && !treated
-                      ? 'above threshold: spray or mechanical weeding pays'
+                      ? 'advisory: a crop-protection action may pay'
                       : 'below threshold: hold and re-scout',
           },
         };
@@ -1241,12 +1305,14 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             })),
             ...(zonePlan === undefined
               ? {}
-              : {
-                  managementZones: zonePlan.zones,
-                  prescriptions: zonePlan.prescriptions,
-                  variableRate: zonePlan.variableRate,
-                  ratesByZone: zonePlan.ratesByZone,
-                }),
+              : resultsAvailable
+                ? {
+                    managementZones: zonePlan.zones,
+                    prescriptions: zonePlan.prescriptions,
+                    variableRate: zonePlan.variableRate,
+                    ratesByZone: zonePlan.ratesByZone,
+                  }
+                : { prescriptionsPending: true }),
           },
         };
       },
@@ -1593,15 +1659,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_PRODUCT', data: { beneficialId } };
         }
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
-        const existing = state.fields
-          .find((field) => field.id === fieldId)
-          ?.beneficials?.some(
-            (release) =>
-              release.beneficialId === beneficialId &&
-              release.releasedYearIndex === state.clock.yearIndex &&
-              release.releasedDay === state.clock.day,
-          );
-        if (existing === true) {
+        const field = state.fields.find((candidate) => candidate.id === fieldId);
+        if (
+          field !== undefined &&
+          beneficialReleasedToday(field, beneficialId, state.clock)
+        ) {
           return {
             state,
             code: 'PRECONDITION_FAILED',

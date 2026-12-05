@@ -16,6 +16,7 @@ import {
   epdAdjustedBirthWeightKg,
   epdGrowthMultiplier,
 } from '../../../src/farmbench/engine/livestock-genetics.ts';
+import { weanedHeadPremiumCents } from '../../../src/farmbench/engine/livestock-growth.ts';
 import { calfCullGrade } from '../../../src/farmbench/engine/livestock-processing.ts';
 import { evaluateRation } from '../../../src/farmbench/engine/livestock-ration.ts';
 import { livestockSaleGate } from '../../../src/farmbench/engine/livestock-sale-gate.ts';
@@ -100,12 +101,37 @@ describe('BC-01 / BC-02 wean gates are state-derived', () => {
     expect(data.ignoredArgs).toContain('weightKg');
   });
 
-  test('a grown, genuinely weaned calf processes and sells with the premium', () => {
+  test('repeated weaning cannot tag more live head than remain unweaned', () => {
     let state = withHerd(
       beefHerd({
         daysSinceBirth: 200,
         avgWeightKg: 250,
-        weanedHead: 6,
+        conditionScore: 4,
+      }),
+    );
+    const wean = invoke('manage_livestock', state, {
+      action: 'wean',
+      herdId: 'H-BEEF',
+      headCount: 6,
+    });
+    expect(wean.code).toBe('OK');
+    expect(herdOf(wean.state).weanedHead).toBe(6);
+    state = wean.state;
+    const repeatedWean = invoke('manage_livestock', state, {
+      action: 'wean',
+      herdId: 'H-BEEF',
+      headCount: 6,
+    });
+    expect(repeatedWean.code).toBe('WEAN_NOT_READY');
+    expect(herdOf(repeatedWean.state).weanedHead).toBe(6);
+  });
+
+  test('processed weaned premium transfers to lots and is consumed once', () => {
+    let state = withHerd(
+      beefHerd({
+        head: 8,
+        daysSinceBirth: 200,
+        avgWeightKg: 250,
         conditionScore: 4,
       }),
     );
@@ -118,7 +144,7 @@ describe('BC-01 / BC-02 wean gates are state-derived', () => {
     state = withHerd(herdOf(wean.state));
     const processed = invoke('process_livestock', state, {
       herdId: 'H-BEEF',
-      headCount: 2,
+      headCount: 6,
       product: 'beef-calf',
     });
     expect(processed.code).toBe('OK');
@@ -127,19 +153,41 @@ describe('BC-01 / BC-02 wean gates are state-derived', () => {
     );
     expect(lot).toBeDefined();
     expect(lot?.grade).toBe('A');
-    for (const seed of ['bc01-a', 'bc01-b', 'bc01-c', 'bc01-d', 'bc01-e']) {
-      const sold = invoke(
-        'sell_product',
-        processed.state,
-        { product: 'beef-calf', quantity: 2 },
-        seed,
+    expect(lot?.weanedPremiumCents).toBe(
+      weanedHeadPremiumCents('beef_cow_calf', 6),
+    );
+    expect(herdOf(processed.state).weanedHead).toBe(0);
+    let soldPremiumCents = 0;
+    state = processed.state;
+    for (let batch = 0; batch < 3; batch += 1) {
+      let sale:
+        | ReturnType<typeof invoke>
+        | null = null;
+      for (const suffix of ['a', 'b', 'c', 'd', 'e']) {
+        const attempt = invoke(
+          'sell_product',
+          state,
+          { product: 'beef-calf', quantity: 2 },
+          `bc01-${batch}-${suffix}`,
+        );
+        if (attempt.code === 'OK') {
+          sale = attempt;
+          break;
+        }
+      }
+      if (sale === null) {
+        throw new Error('no seed produced a passing residue test');
+      }
+      const data = sale.data as { weanedHeadPremiumCents?: number };
+      expect(data.weanedHeadPremiumCents).toBe(
+        weanedHeadPremiumCents('beef_cow_calf', 2),
       );
-      if (sold.code !== 'OK') continue;
-      const data = sold.data as { weanedHeadPremiumCents?: number };
-      expect(data.weanedHeadPremiumCents ?? 0).toBeGreaterThan(0);
-      return;
+      soldPremiumCents += data.weanedHeadPremiumCents ?? 0;
+      state = sale.state;
     }
-    throw new Error('no seed produced a passing residue test');
+    expect(soldPremiumCents).toBe(
+      weanedHeadPremiumCents('beef_cow_calf', 6),
+    );
   });
 });
 

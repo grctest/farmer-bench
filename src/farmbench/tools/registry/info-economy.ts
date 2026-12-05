@@ -53,7 +53,15 @@ import {
   scoutingOwnerHours,
   summarizeScoutingHistory,
 } from '../../engine/scouting.ts';
-import type { FarmState } from '../../engine/state/types.ts';
+import {
+  pestCropValueCentsPerAcre,
+  pestTreatmentDecision,
+  profileForCropState,
+} from '../../engine/pests.ts';
+import type {
+  FarmState,
+  ScoutingObservationState,
+} from '../../engine/state/types.ts';
 import {
   createStripTrialRecord,
   STRIP_TRIAL_MAX_REPLICATES,
@@ -657,6 +665,55 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
           noiseMultiplier,
         });
+        const treatment = (() => {
+          const stand = field.cropStand;
+          if (
+            stand === undefined ||
+            (record.focus !== 'pest' && record.focus !== 'weed')
+          ) {
+            return undefined;
+          }
+          const values = record.observation.values;
+          const components = {
+            weeds:
+              record.focus === 'weed'
+                ? Math.max(0, Math.min(1, values['weedPressure'] ?? 0))
+                : 0,
+            insects:
+              record.focus === 'pest'
+                ? Math.max(0, Math.min(1, values['insects'] ?? 0))
+                : 0,
+            disease:
+              record.focus === 'pest'
+                ? Math.max(0, Math.min(1, values['disease'] ?? 0))
+                : 0,
+          };
+          const profile = profileForCropState(stand.cropId, components, {
+            stage: stand.stage,
+            includeProvisional: true,
+          });
+          if (profile === undefined) return undefined;
+          const pressure = components[profile.kind];
+          const crop = context?.catalog?.crops.crops.find(
+            (candidate) => candidate.id === stand.cropId,
+          );
+          const cropValueCentsPerAcre = pestCropValueCentsPerAcre(crop);
+          const economic = pestTreatmentDecision({
+            profile,
+            pressure,
+            cropValueCentsPerAcre:
+              cropValueCentsPerAcre ?? 0,
+            stageSusceptible:
+              profile.susceptibleStages === undefined ||
+              profile.susceptibleStages.includes(stand.stage),
+          });
+          return {
+            treat: economic.treat,
+            economicThreshold: economic.economicThreshold,
+            currentPressure: economic.currentPressure,
+            profileId: profile.id,
+          } satisfies NonNullable<ScoutingObservationState['treatment']>;
+        })();
         const paid = payCash(state, costCents, `Scouting visit: ${field.id}`);
         const nextState = withInfo(addOwnerHours(paid, ownerHours), {
           ...info,
@@ -672,7 +729,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
               candidate.id === field.id
                 ? appendFieldScoutingObservation(
                     candidate,
-                    toScoutingObservationState(record),
+                  toScoutingObservationState(record, treatment),
                   )
                 : candidate,
             ),
@@ -695,23 +752,32 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_scouting_history',
       phase: '*',
       description:
-        'Return bounded per-field scouting history and a latest-read summary for one field or all fields.',
+        'Return paid scouting visits and field-walk observations with a latest-read summary for one field or all fields.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field', 'field_id');
         const info = readInfo(state);
-        const fields =
+        const fieldIds =
           fieldId.length === 0
-            ? (info.scoutingHistory ?? [])
-            : [
-                {
-                  fieldId,
-                  records: fieldScoutingHistory(
-                    info.scoutingHistory ?? [],
-                    fieldId,
-                  ),
-                },
-              ];
+            ? [
+                ...new Set([
+                  ...(info.scoutingHistory ?? []).map((entry) => entry.fieldId),
+                  ...state.fields
+                    .filter((field) => (field.scoutingHistory ?? []).length > 0)
+                    .map((field) => field.id),
+                ]),
+              ].sort()
+            : [fieldId];
+        const fields = fieldIds.map((id) => ({
+          fieldId: id,
+          records: fieldScoutingHistory(info.scoutingHistory ?? [], id),
+        }));
+        const fieldObservations = fields.map((entry) => ({
+          fieldId: entry.fieldId,
+          records:
+            state.fields.find((field) => field.id === entry.fieldId)
+              ?.scoutingHistory ?? [],
+        }));
         const summaries: ScoutingSummary[] = fields.flatMap((entry) =>
           summarizeScoutingHistory(
             [{ fieldId: entry.fieldId, records: entry.records }],
@@ -729,6 +795,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
                 fieldId: entry.fieldId,
                 records: entry.records,
               })),
+              fieldObservations,
               summaries,
             },
           };
@@ -742,7 +809,11 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
         if ('error' in page) {
           return { state, code: 'VALIDATION_ERROR', data: page.error };
         }
-        return { state, code: 'OK', data: page.data };
+        return {
+          state,
+          code: 'OK',
+          data: { ...page.data, fieldObservations },
+        };
       },
     },
   },

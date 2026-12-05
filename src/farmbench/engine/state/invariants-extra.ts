@@ -1085,7 +1085,21 @@ export function assertGreenhouseState(state: FarmState): void {
       climate.degreeHours < 0 ||
       climate.stickyCount < 0 ||
       climate.stickyCount > 40 ||
+      !Number.isSafeInteger(climate.beneficialReleases) ||
       climate.beneficialReleases < 0 ||
+      climate.beneficialReleases > MAX_BENEFICIAL_RELEASES_PER_FIELD ||
+      (climate.beneficialReleaseRecords !== undefined &&
+        (climate.beneficialReleaseRecords.length >
+          MAX_BENEFICIAL_RELEASES_PER_FIELD ||
+          climate.beneficialReleases !==
+            climate.beneficialReleaseRecords.length ||
+          climate.beneficialReleaseRecords.some(
+            (record) =>
+              !Number.isSafeInteger(record.releasedOrdinal) ||
+              !Number.isSafeInteger(record.expiresOrdinal) ||
+              record.releasedOrdinal < 0 ||
+              record.expiresOrdinal < record.releasedOrdinal,
+          ))) ||
       (climate.lastServiceOrdinal !== undefined &&
         (!Number.isSafeInteger(climate.lastServiceOrdinal) ||
           climate.lastServiceOrdinal < 0))

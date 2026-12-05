@@ -247,6 +247,7 @@ function applyWorkerScoutingEffect(
     id,
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
+    focus: 'pest' as const,
     pressure,
     uncertainty: Math.round((1 - observation.precision) * 1000) / 1000,
     source: 'walk' as const,

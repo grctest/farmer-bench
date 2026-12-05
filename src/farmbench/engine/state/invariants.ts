@@ -924,7 +924,10 @@ function assertWorkOrders(state: FarmState): void {
     if (
       order.effectData?.kind === 'lime_soil' &&
       (!Number.isFinite(order.effectData.tonsPerAcre) ||
-        order.effectData.tonsPerAcre <= 0)
+        order.effectData.tonsPerAcre <= 0 ||
+        (order.effectData.hopperLoads !== undefined &&
+          (!Number.isSafeInteger(order.effectData.hopperLoads) ||
+            order.effectData.hopperLoads < 1)))
     ) {
       throw new TypeError(
         `work order ${order.id} has invalid lime application data`,

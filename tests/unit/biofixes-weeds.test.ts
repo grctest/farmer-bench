@@ -109,7 +109,7 @@ describe('biofixes: weed economics and profile authority', () => {
     expect(underDosed).toBeGreaterThan(fullRate);
   });
 
-  test('prior-season work orders seed resistance through the projection', () => {
+  test('prior-season sprays seed resistance in chronological order', () => {
     const label = CROP_PROTECTION_LABELS['herbicide-broadleaf'];
     if (label === undefined) throw new Error('missing label');
     const rate = label.maxRateLPerAcre;
@@ -120,6 +120,20 @@ describe('biofixes: weed economics and profile authority', () => {
     ];
     expect(sprayMode(orders[0])).toBe(sprayMode(orders[2]));
     expect(fieldMoaResistance(orders, 'F-001')).toBeCloseTo(0.1, 6);
+  });
+
+  test('each prior spray contributes its own under-dose flag', () => {
+    const label = CROP_PROTECTION_LABELS['herbicide-broadleaf'];
+    if (label === undefined) throw new Error('missing label');
+    const orders = [
+      sprayOrder('WO-PRIOR-FULL', 100, label.maxRateLPerAcre),
+      sprayOrder('WO-PRIOR-UNDER', 200, label.maxRateLPerAcre * 0.5),
+      sprayOrder('WO-CURRENT', 1500, label.maxRateLPerAcre),
+    ];
+    expect(fieldMoaResistance(orders, 'F-001')).toBeCloseTo(
+      RESISTANCE_UNDERDOSE_INCREMENT + 0.1,
+      6,
+    );
   });
 
   test('a resolved row hoe is charged at the hoe tier', () => {

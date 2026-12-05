@@ -16,6 +16,7 @@ import { createFinanceSystem } from '../../../src/farmbench/engine/finance-syste
 import { LABOUR_FILING_REQUIREMENTS } from '../../../src/farmbench/engine/labour-compliance.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { financeToolEntries } from '../../../src/farmbench/tools/registry/finance.ts';
 import {
   depreciationExpenseCents,
   expensingDeductionCents,
@@ -100,6 +101,13 @@ describe('file_report per requirement id', () => {
         'filed:acreage_report:140',
       ),
     ).toBe(true);
+    expect(
+      complianceFiledDay(
+        filed.state.programsState?.applications ?? [],
+        'acreage_report',
+        0,
+      ),
+    ).toBe(140);
     const requirement = COMPLIANCE_FILING_REQUIREMENTS.find(
       (candidate) => candidate.id === 'acreage_report',
     );
@@ -132,6 +140,32 @@ describe('file_report per requirement id', () => {
 
 // @lat: [[unit-engine#Engine unit tests#compliance Night sweeper]]
 describe('compliance Night sweeper', () => {
+  test('an FSA acreage report satisfies only its crop year compliance filing', async () => {
+    const run = await createRun({ seed: 'fsa-compliance-year-scope' });
+    const state = { ...run.state, clock: { ...run.state.clock, day: 120 } };
+    const filing = financeToolEntries.find(
+      (entry) => entry.tool.name === 'file_acreage_report',
+    );
+    if (filing === undefined) throw new Error('missing acreage filing tool');
+    const filed = filing.tool.invoke(state, {
+      crop: 'corn',
+      filedAcres: state.fields[0]?.acres ?? 20,
+      yearIndex: state.clock.yearIndex,
+    });
+    expect(filed.code).toBe('OK');
+    const applications = filed.state.programsState?.applications ?? [];
+    expect(complianceFiledDay(applications, 'acreage_report', 0)).toBe(120);
+    expect(complianceFiledDay(applications, 'acreage_report', 1)).toBeNull();
+
+    const nextYear = nightTick(filed.state, 138, 1);
+    expect(
+      nextYear.notices.some(
+        (notice) =>
+          notice.id === 'NOTICE-COMPLIANCE-MISSING-PENALTY-acreage_report-1',
+      ),
+    ).toBe(true);
+  });
+
   test('posts penalty and reputation for a filed-late report', async () => {
     const run = await createRun({ seed: 'compliance-sweep' });
     const state = { ...run.state, clock: { ...run.state.clock, day: 140 } };

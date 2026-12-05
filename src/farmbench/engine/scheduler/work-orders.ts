@@ -162,6 +162,9 @@ export type WorkOrderEffectData =
       readonly growthStageAtApplication?: GrowthStageAtApplication;
       readonly spreaderId?: string;
       readonly incorporationPlanned?: boolean;
+      /** Nitrogen timing inputs retained for completion settlement. */
+      readonly nitrogenForm?: 'anhydrous' | 'urea' | 'uan' | 'manure';
+      readonly nitrogenRetentionFactor?: number;
       readonly trafficOverride?: boolean;
     }
   | {
@@ -263,6 +266,8 @@ export type WorkOrderEffectData =
   | {
       readonly kind: 'lime_soil';
       readonly tonsPerAcre: number;
+      /** Hopper loads required for the total prescribed application. */
+      readonly hopperLoads?: number;
       /** Foundation seam (01): lime-capable spreader + incorporation flag. */
       readonly spreaderId?: string;
       readonly incorporationPlanned?: boolean;

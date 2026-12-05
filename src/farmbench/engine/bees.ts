@@ -306,6 +306,9 @@ export interface ApiaryState {
   readonly chorePhaseKey?: string;
   /** Direct-charge apiary chores already performed in this phase. */
   readonly choreCount?: number;
+  /** Date of the last successful honey harvest, limiting processing to once per day. */
+  readonly lastHoneyHarvestYearIndex?: number;
+  readonly lastHoneyHarvestDay?: number;
   readonly lastWaterActionId?: string;
   readonly lastWaterYearIndex?: number;
   readonly lastWaterDay?: number;

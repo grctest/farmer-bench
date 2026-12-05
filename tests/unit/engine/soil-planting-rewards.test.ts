@@ -33,7 +33,10 @@ import {
 } from '../../../src/farmbench/engine/timing-curves.ts';
 import { evaluateVerificationCheck } from '../../../src/farmbench/engine/verification.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
-import { createLimeWorkOrder } from '../../../src/farmbench/tools/registry-work-order-lime.ts';
+import {
+  createLimeWorkOrder,
+  LIME_HOPPER_CAPACITY_KG,
+} from '../../../src/farmbench/tools/registry-work-order-lime.ts';
 import { createPlantingWorkOrder } from '../../../src/farmbench/tools/registry-work-order-planting.ts';
 
 /** Plant order. */
@@ -416,6 +419,22 @@ describe('lime capability and incorporation', () => {
     const catalog = await loadCatalogBundle();
     const run = await createRun({ seed: 'chunk-a-lime' });
     let state = run.state;
+    const firstField = state.fields[0];
+    if (firstField === undefined) throw new Error('missing field');
+    const dimensionScale = Math.sqrt(40 / firstField.acres);
+    state = {
+      ...state,
+      fields: state.fields.map((field) =>
+        field.id === firstField.id
+          ? {
+              ...field,
+              acres: 40,
+              widthM: field.widthM * dimensionScale,
+              lengthM: field.lengthM * dimensionScale,
+            }
+          : field,
+      ),
+    };
     // Give the farm lime inventory and a tractor machine to misuse.
     const limeProduct = {
       id: 'lime-test',
@@ -477,6 +496,16 @@ describe('lime capability and incorporation', () => {
     expect(['OK', 'QUEUED']).toContain(applied.code);
     const pendingOrder = applied.state.workOrders.at(-1);
     if (pendingOrder === undefined) throw new Error('no lime order');
+    const limeEffect = pendingOrder.effectData;
+    if (limeEffect?.kind !== 'lime_soil') {
+      throw new Error('lime order missing its effect');
+    }
+    expect(limeEffect.hopperLoads).toBe(
+      Math.ceil(
+        ((2 * (state.fields[0]?.acres ?? 0)) / LIME_HOPPER_CAPACITY_KG) *
+          1000,
+      ),
+    );
     const completed = {
       ...pendingOrder,
       status: 'complete' as const,

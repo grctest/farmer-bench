@@ -9,6 +9,8 @@ import {
 } from '../../engine/certifications.ts';
 import {
   applicationRecordMatchesHistory,
+  complianceFiledDay,
+  complianceFiledKey,
   filingPenaltyCents,
   latestAnnualNitrogenApplicationFiling,
   nitrogenApplicationsForYear,
@@ -518,9 +520,30 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
               data: { message: errorMessage(error) },
             };
           }
+          const previousApplications = state.programsState?.applications ?? [];
+          const priorAcreageFiledDay =
+            requirement.id === 'acreage_report'
+              ? complianceFiledDay(
+                  previousApplications,
+                  requirement.id,
+                  state.clock.yearIndex,
+                )
+              : null;
+          const annualAcreageFiledKey =
+            requirement.id === 'acreage_report'
+              ? complianceFiledKey(
+                  requirement.id,
+                  state.clock.yearIndex,
+                  priorAcreageFiledDay ?? filedDay,
+                )
+              : null;
           const applications = [
-            ...(state.programsState?.applications ?? []),
+            ...previousApplications,
             `filed:${requirement.id}:${filedDay}`,
+            ...(annualAcreageFiledKey !== null &&
+            !previousApplications.includes(annualAcreageFiledKey)
+              ? [annualAcreageFiledKey]
+              : []),
             ...(applicationDay === undefined
               ? []
               : [`applied:${requirement.id}:${applicationDay}`]),

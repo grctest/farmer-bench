@@ -1,5 +1,6 @@
 /** Tracks livestock treatments, withdrawal timelines, and sale eligibility. */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { calibratedFeedConversionRatio } from './calibrated-livestock.ts';
 import { WELFARE_MINIMUM_STANDARD } from './livestock-constants.ts';
 import {
   ageClassForAge,
@@ -387,7 +388,9 @@ export function cohortStatus(herd: HerdState): CohortStatus | null {
         : Math.ceil(Math.max(0, target - avgWeightKg) / dailyGainKg),
     readyForMarket: avgWeightKg >= target * 0.98,
     dailyMortalityRate: cohortDailyMortalityRate(herd.speciesId, avgWeightKg),
-    feedConversionRatio: curveReport.feedConversionRatio,
+    feedConversionRatio:
+      calibratedFeedConversionRatio(herd.speciesId) ??
+      curveReport.feedConversionRatio,
     matureWeightKg: curveReport.matureWeightKg,
   };
 }

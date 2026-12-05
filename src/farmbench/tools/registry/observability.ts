@@ -66,6 +66,7 @@ import { FLOWER_SALE_UNIT, isFlowerLot } from '../../engine/flower-contract.ts';
 import { herdWithdrawalActive } from '../../engine/food-safety.ts';
 import { sproutDamagePctForHarvest } from '../../engine/harvest.ts';
 import { dairyPerCow } from '../../engine/livestock-cohorts.ts';
+import { soilTestResultAvailable } from '../../engine/soil-test.ts';
 import {
   cropUptakeBaseline,
   nutrientUptakeProfile,
@@ -436,6 +437,13 @@ function weedRiskView(
       enablingTool: 'get_crop_guide',
     });
   }
+  if (pendingZone !== undefined) {
+    return {
+      state,
+      code: 'SOIL_TEST_PENDING',
+      data: { zoneId, ...pendingZone },
+    };
+  }
   return {
     seedbank,
     stage: weedStageFromSeedbank(seedbank),
@@ -501,16 +509,23 @@ const getFieldStatus: OrderedToolDefinition = {
         const detail = described.fields.find(
           (candidateField) => candidateField.fieldId === field.id,
         );
-        const zones = includeZones
-          ? detail?.zones.map((zone) => ({
-              zoneId: zone.id,
-              acres: zone.acres,
-              cropId: zone.cropId,
-              yieldPotentialPct: zone.yieldPotentialPct,
-            }))
-          : undefined;
-        const prescriptions = includeZones
-          ? (
+        const prescriptionsPending = (field.soilTests ?? []).some(
+          (test) =>
+            test.samplingMode === 'precision_grid' &&
+            !soilTestResultAvailable(test, state.clock),
+        );
+        const zones =
+          includeZones && !prescriptionsPending
+            ? detail?.zones.map((zone) => ({
+                zoneId: zone.id,
+                acres: zone.acres,
+                cropId: zone.cropId,
+                yieldPotentialPct: zone.yieldPotentialPct,
+              }))
+            : undefined;
+        const prescriptions =
+          includeZones && !prescriptionsPending
+            ? (
               (field.prescriptions ?? []) as readonly {
                 readonly id: string;
                 readonly zoneId: string;
@@ -519,7 +534,7 @@ const getFieldStatus: OrderedToolDefinition = {
                 readonly status: string;
               }[]
             ).map((prescription) => ({ ...prescription }))
-          : undefined;
+            : undefined;
         const sensors = ((
           state.extendedSystems?.infoNetwork as
             | { sensors?: readonly { fieldId: string | null }[] }
@@ -1101,18 +1116,20 @@ const getFieldStatus: OrderedToolDefinition = {
             };
           })(),
           plowRequiredNext: field.plowRequiredNext === true,
-          zoneCount: detail?.zoneCount ?? 0,
-          headlandAcres:
-            Math.round(
-              Math.max(
-                0,
-                field.acres -
-                  (detail?.zones.reduce((sum, zone) => sum + zone.acres, 0) ??
-                    0),
-              ) * 100,
-            ) / 100,
+          zoneCount: prescriptionsPending ? 0 : (detail?.zoneCount ?? 0),
+          headlandAcres: prescriptionsPending
+            ? field.acres
+            : Math.round(
+                Math.max(
+                  0,
+                  field.acres -
+                    (detail?.zones.reduce((sum, zone) => sum + zone.acres, 0) ??
+                      0),
+                ) * 100,
+              ) / 100,
           ...(zones === undefined ? {} : { zones }),
           ...(prescriptions === undefined ? {} : { prescriptions }),
+          ...(prescriptionsPending ? { prescriptionsPending: true } : {}),
           sensor: sensorScopeNote(sensors, field.id).note,
           waterBudget: water,
           irrigationWindow: irrigationWindowForField(field),
@@ -1194,8 +1211,23 @@ const getZoneDetail: OrderedToolDefinition = {
       if (fieldId.length > 0 && fields.length === 0) {
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
       }
+      let pendingZone:
+        | {
+            readonly fieldId: string;
+            readonly availableAt: { readonly yearIndex: number; readonly day: number };
+          }
+        | undefined;
       for (const field of fields) {
-        const zones = (field.zones ?? field.managementZones ?? []) as readonly {
+        const pendingTest = (field.soilTests ?? []).find(
+          (test) =>
+            test.samplingMode === 'precision_grid' &&
+            !soilTestResultAvailable(test, state.clock),
+        );
+        const availableZones =
+          field.zones ??
+          (pendingTest === undefined ? field.managementZones : undefined) ??
+          [];
+        const zones = availableZones as readonly {
           readonly id: string;
           readonly acres: number;
           readonly cropId?: string;
@@ -1207,16 +1239,30 @@ const getZoneDetail: OrderedToolDefinition = {
           readonly progress?: Readonly<Record<string, number>>;
         }[];
         const zone = zones.find((zone) => zone.id === zoneId);
-        if (zone === undefined) continue;
-        const prescriptions = (
-          (field.prescriptions ?? []) as readonly {
-            readonly id: string;
-            readonly zoneId: string;
-            readonly productId: string;
-            readonly ratePerAcre: number;
-            readonly status: string;
-          }[]
-        ).filter((prescription) => prescription.zoneId === zoneId);
+        if (zone === undefined) {
+          if (
+            pendingTest !== undefined &&
+            field.managementZones?.some((candidate) => candidate.id === zoneId)
+          ) {
+            pendingZone = {
+              fieldId: field.id,
+              availableAt: { ...pendingTest.availableAt },
+            };
+          }
+          continue;
+        }
+        const prescriptionsPending = pendingTest !== undefined;
+        const prescriptions = prescriptionsPending
+          ? []
+          : (
+              (field.prescriptions ?? []) as readonly {
+                readonly id: string;
+                readonly zoneId: string;
+                readonly productId: string;
+                readonly ratePerAcre: number;
+                readonly status: string;
+              }[]
+            ).filter((prescription) => prescription.zoneId === zoneId);
         const gridRef = field.gridRef as
           | {
               readonly widthCells: number;
@@ -1259,6 +1305,7 @@ const getZoneDetail: OrderedToolDefinition = {
                 : null,
             progress: zone.progress ?? {},
             prescriptions,
+            ...(prescriptionsPending ? { prescriptionsPending: true } : {}),
             grid:
               gridRef === undefined
                 ? null

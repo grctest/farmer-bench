@@ -1607,15 +1607,14 @@ export function cropWeatherStress(input: {
           humidityPct:
             weather.relativeHumidityPct ?? NEUTRAL_RELATIVE_HUMIDITY_PCT,
         });
-  // One profile authority for scouting and settlement: a disease profile wins
-  // only when the persisted infection pressure is the leading component, and
-  // the canonical tie-break replaces the former insertion-order `.find`.
+  // Disease infection must bootstrap from weather and inoculum even when the
+  // persisted pressure is still zero; other pest guilds cannot shadow it.
   const candidateProfile =
     stand === undefined
       ? undefined
       : profileForCropState(
           stand.cropId,
-          { weeds: 0, insects: 0, disease: stand.infectionPressure ?? 0 },
+          { weeds: 0, insects: 0, disease: 1 },
           { stage: stand.stage },
         );
   const diseaseProfile =

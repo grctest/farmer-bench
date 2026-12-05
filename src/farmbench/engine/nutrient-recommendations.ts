@@ -466,6 +466,7 @@ export function authoritativeCreditedNRecommendation(
   readonly creditLbNPerAcre: number;
   readonly appliedCreditLbNPerAcre: number;
   readonly creditKinds: readonly NitrogenCreditKind[];
+  readonly details: CornNitrogenRecommendation;
 } {
   const recommendation = cornNitrogenRecommendation(input);
   if (recommendation === null) {
@@ -476,7 +477,30 @@ export function authoritativeCreditedNRecommendation(
     creditLbNPerAcre: recommendation.creditLbNPerAcre,
     appliedCreditLbNPerAcre: recommendation.appliedCreditLbNPerAcre,
     creditKinds: recommendation.creditKinds,
+    details: recommendation,
   };
+}
+
+/** Returns the recorded first-year manure N credit for one field. */
+export function recordedManureNitrogenCreditLbNPerAcre(
+  records: readonly {
+    readonly fieldId: string;
+    readonly yearOneAvailableNitrogenLb: number;
+    readonly acres: number;
+    readonly efficacyFactor?: number;
+  }[],
+  fieldId: string,
+): number {
+  const nitrogenLbPerAcre = records
+    .filter((record) => record.fieldId === fieldId)
+    .reduce(
+      (total, record) =>
+        total +
+        (record.yearOneAvailableNitrogenLb / Math.max(1e-9, record.acres)) *
+          (record.efficacyFactor ?? 1),
+      0,
+    );
+  return Math.round(nitrogenLbPerAcre * 1000) / 1000;
 }
 
 /** Rotation N credits from last-crop residue and preceding cover. */

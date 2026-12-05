@@ -1,8 +1,17 @@
 /** Acceptance regressions for the feedlot-cattle entity readiness fixes. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  scheduleSyncProtocol,
+  transferEmbryo,
+} from '../../../src/farmbench/engine/advanced-reproduction.ts';
+import { cohortStatus } from '../../../src/farmbench/engine/livestock-health.ts';
 import { CALIBRATED_START_WEIGHT_KG } from '../../../src/farmbench/engine/livestock.ts';
 import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
+import {
+  FEEDLOT_NOT_BREEDABLE,
+  advanceHerdGestation,
+} from '../../../src/farmbench/engine/livestock-breeding.ts';
 import {
   FEEDLOT_PURCHASE_WEIGHT_KG,
   WEAN_MIN_AGE_DAYS,
@@ -28,9 +37,12 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 import { forecastWeatherWithConfidence } from '../../../src/farmbench/engine/weather.ts';
 import {
+  breedingSpeciesForHerd,
   buyLivestock,
   canonicalSpeciesId,
 } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
+import { manageLivestockFollowups } from '../../../src/farmbench/tools/livestock/registry-livestock-followups.ts';
+import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 import { housingToolEntries } from '../../../src/farmbench/tools/registry/housing.ts';
 
 const catalog = await loadCatalogBundle();
@@ -56,9 +68,76 @@ function stateWith(herd: HerdState): FarmState {
   return { ...starter(), livestock: [herd] };
 }
 
+describe('feedlot finishing herds cannot breed or wean', () => {
+  test('cohort FCR reports the same calibrated ratio used for tick gain', () => {
+    const light = cohortStatus(feedlotHerd({ avgWeightKg: 380 }));
+    const heavy = cohortStatus(feedlotHerd({ avgWeightKg: 600 }));
+    expect(light?.feedConversionRatio).toBe(6);
+    expect(heavy?.feedConversionRatio).toBe(6);
+  });
+
+  test('breeding tools refuse feedlot stock and legacy pregnancies do not calve', () => {
+    const state = stateWith(feedlotHerd({ daysSinceBirth: 600 }));
+    const breedTool = TOOL_REGISTRY.find(
+      (entry) => entry.name === 'manage_livestock',
+    );
+    if (breedTool === undefined) throw new Error('missing manage_livestock');
+    const breed = breedTool.invoke(
+      state,
+      { action: 'breed', herdId: 'H-FEEDLOT' },
+      { catalog },
+    );
+    expect(breed?.code).toBe(FEEDLOT_NOT_BREEDABLE);
+    expect(
+      scheduleSyncProtocol(state, 'H-FEEDLOT', 'ovsynch', state.clock),
+    ).toMatchObject({ ok: false, code: FEEDLOT_NOT_BREEDABLE });
+
+    const recipient: HerdState = {
+      ...feedlotHerd(),
+      id: 'H-RECIPIENT',
+      speciesId: 'beef_cow_calf',
+    };
+    const donor = state.livestock[0];
+    if (donor === undefined) throw new Error('missing feedlot herd');
+    const transferState = { ...state, livestock: [donor, recipient] };
+    expect(
+      transferEmbryo(
+        transferState,
+        'H-FEEDLOT',
+        'H-RECIPIENT',
+        state.clock,
+        'feedlot-embryo',
+      ),
+    ).toMatchObject({ ok: false, code: FEEDLOT_NOT_BREEDABLE });
+
+    const bredHerd = feedlotHerd({
+      breeding: { status: 'bred', daysBred: 283, species: 'cow' },
+    });
+    const gestation = advanceHerdGestation(bredHerd, 'night', {
+      yearIndex: 0,
+      day: 1,
+    });
+    expect(gestation.head).toBeUndefined();
+    expect(gestation.breeding?.status).toBe('open');
+  });
+
+  test('a finishing herd cannot be recorded as weaned young stock', () => {
+    const state = stateWith(feedlotHerd({ daysSinceBirth: 600 }));
+    const result = manageLivestockFollowups(
+      state,
+      { action: 'wean', headCount: 1 },
+      state.livestock[0]!,
+      0,
+    );
+    expect(result.code).toBe('WEAN_NOT_READY');
+    expect(result.state).toBe(state);
+  });
+});
+
 describe('feedlot readiness — FL-01 species alias', () => {
   test('positive: beef_feedlot resolves to the feedlot catalog id at buy time', () => {
     expect(canonicalSpeciesId('beef_feedlot')).toBe('feedlot');
+    expect(breedingSpeciesForHerd('feedlot')).toBeNull();
     const result = buyLivestock(
       starter(),
       { species: 'beef_feedlot', head: 60 },

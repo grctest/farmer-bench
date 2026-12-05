@@ -64,6 +64,10 @@ export interface FieldState {
     readonly lastScoutYearIndex?: number | undefined;
     readonly lastScoutDay: number;
     readonly beneficialReleases: number;
+    readonly beneficialReleaseRecords?: readonly {
+      readonly releasedOrdinal: number;
+      readonly expiresOrdinal: number;
+    }[];
     /**
      * Active controller fault: the named component cannot hold the setpoint
      * until its absolute day ordinal expires. Purpose: makes the advertised
@@ -398,11 +402,18 @@ export interface ScoutingObservationState {
   readonly id: string;
   readonly yearIndex: number;
   readonly day: number;
+  readonly focus?: 'pest' | 'weed' | 'nutrient' | 'moisture' | 'stand';
   /** Observed pest/weed/disease pressure 0..1. */
   readonly pressure: number;
   /** Observation noise band 0..1; lower is more confident. */
   readonly uncertainty: number;
   readonly source: 'walk' | 'trap' | 'sensor' | 'drone' | 'report';
+  readonly treatment?: {
+    readonly treat: boolean;
+    readonly economicThreshold: number;
+    readonly currentPressure: number;
+    readonly profileId: string;
+  } | null;
   readonly note?: string;
 }
 

@@ -322,8 +322,18 @@ export function fsaNetPaymentCents(grossCents: number): number {
 // @lat: [[information-programs#Information, programs, and insurance#Programs]]
 export const FSA_DEADLINE_BASIS_DAY = 30;
 
+/** Authoritative deadline for an election attempted on the current crop day. */
+export function fsaElectionDeadlineFor(day: number): number {
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('FSA election day must be a crop day from 1 to 365');
+  }
+  return fsaSignupOpen(day)
+    ? FSA_CALIBRATED_RULES.signupEndDay
+    : FSA_DEADLINE_BASIS_DAY;
+}
+
 export function fsaAuthoritativeDeadlineDay(): number {
-  return FSA_CALIBRATED_RULES.signupEndDay;
+  return fsaElectionDeadlineFor(FSA_CALIBRATED_RULES.signupStartDay);
 }
 
 export function eqipReimbursementLagDays(): number {
