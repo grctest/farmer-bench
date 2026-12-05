@@ -89,6 +89,7 @@ declare module './state/field-state.ts' {
 /** Transplant collection on extended state. */
 export interface TransplantState {
   readonly batches: readonly TransplantBatchState[];
+  /** Monotonic id high-water mark retained when expired batches are pruned. */
   readonly sequence?: number;
 }
 
@@ -177,7 +178,12 @@ export function raiseTransplants(
     return { ok: false, code: 'INVALID_HEALTH' };
   }
   const transplants = state.extendedSystems?.transplants;
-  const existing = transplants?.batches ?? [];
+  const allExisting = transplants?.batches ?? [];
+  const now = absoluteDay(clock.yearIndex, clock.day);
+  const existing = allExisting.filter(
+    (batch) =>
+      now <= absoluteDay(batch.readyThroughYearIndex, batch.readyThroughDay),
+  );
   if (existing.length >= MAX_TRANSPLANT_BATCHES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
@@ -194,7 +200,7 @@ export function raiseTransplants(
   const readyThroughDay = throughAbsolute - readyThroughYearIndex * 365;
   const sequence = nextSequenceAfter(
     `TRANS-${clock.yearIndex}`,
-    existing,
+    allExisting,
     transplants?.sequence,
   );
   const batch: TransplantBatchState = {
@@ -252,6 +258,7 @@ export function useTransplantBatch(
   clock: SimClock,
   seed = 'farmbench',
 ): TransplantResult {
+  const transplants = state.extendedSystems?.transplants;
   const batch = batches(state).find(
     (entry) => entry.id === batchId && entry.fieldId === fieldId,
   );
@@ -303,6 +310,7 @@ export function useTransplantBatch(
       extendedSystems: {
         ...state.extendedSystems,
         transplants: {
+          ...transplants,
           batches: batches(state).filter((entry) => entry.id !== batchId),
         },
       },

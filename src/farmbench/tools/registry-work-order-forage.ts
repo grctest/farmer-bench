@@ -8,6 +8,7 @@ import {
   forageAlerts,
   forageCoverDays,
   forageCutWindow,
+  forageCutBlockReason,
   forageFor,
   isForageCropId,
   isForageStorageId,
@@ -56,18 +57,152 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
             if (!isForageCropId(cropId)) {
               return { state, code: 'UNKNOWN_PRODUCT', data: { cropId } };
             }
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            let orderInput: Record<string, unknown> = input;
+            let resolvedCropId = cropId;
+            if (operation === 'mow_forage') {
+              const nonterminal = (status: string): boolean =>
+                status !== 'complete' &&
+                status !== 'cancelled' &&
+                status !== 'failed';
+              const conflictingOrder = state.workOrders.find(
+                (order) =>
+                  order.fieldId === fieldId &&
+                  nonterminal(order.status) &&
+                  (order.operation === 'harvest' ||
+                    (order.effectData?.kind === 'forage_field' &&
+                      order.operation === 'mow_forage')),
+              );
+              if (conflictingOrder !== undefined) {
+                return {
+                  state,
+                  code: 'PRECONDITION_FAILED',
+                  data: {
+                    fieldId,
+                    workOrderId: conflictingOrder.id,
+                    reason:
+                      'finish or cancel the existing harvest/mow before cutting this field',
+                  },
+                };
+              }
+              const field = state.fields.find((item) => item.id === fieldId);
+              const acres =
+                typeof input['acres'] === 'number'
+                  ? input['acres']
+                  : (field?.acres ?? 0);
+              const blockReason = forageCutBlockReason(
+                state,
+                fieldId,
+                cropId,
+                acres,
+                state.clock,
+              );
+              if (blockReason !== null) {
+                return {
+                  state,
+                  code: blockReason,
+                  data: { fieldId, cropId, acres },
+                };
+              }
+            } else {
+              const windrow = forageFor(state)?.fields.find(
+                (item) => item.fieldId === fieldId && item.status !== 'baled',
+              );
+              if (windrow === undefined) {
+                return {
+                  state,
+                  code: 'PREREQUISITE',
+                  data: {
+                    fieldId,
+                    operation,
+                    enablingTool: 'manage_forage',
+                  },
+                };
+              }
+              if (
+                Object.hasOwn(input, 'zoneId') ||
+                Object.hasOwn(input, 'zone_id') ||
+                Object.hasOwn(input, 'zones')
+              ) {
+                return {
+                  state,
+                  code: 'VALIDATION_ERROR',
+                  data: {
+                    fieldId,
+                    reason: 'forage follow-up orders must use the mowed area',
+                  },
+                };
+              }
+              const field = state.fields.find((item) => item.id === fieldId);
+              const cutAcres = windrow.cutAcres ?? field?.acres;
+              if (
+                cutAcres === undefined ||
+                !Number.isFinite(cutAcres) ||
+                cutAcres <= 0
+              ) {
+                return {
+                  state,
+                  code: 'PRECONDITION_FAILED',
+                  data: {
+                    fieldId,
+                    reason: 'windrow has no recorded cut acreage',
+                    enablingTool: 'manage_forage',
+                  },
+                };
+              }
+              const requestedAcres = input['acres'];
+              if (
+                requestedAcres !== undefined &&
+                (typeof requestedAcres !== 'number' ||
+                  !Number.isFinite(requestedAcres) ||
+                  Math.abs(requestedAcres - cutAcres) > 1e-9)
+              ) {
+                return {
+                  state,
+                  code: 'VALIDATION_ERROR',
+                  data: {
+                    fieldId,
+                    acres: requestedAcres,
+                    cutAcres,
+                    reason: 'rake and bale acreage must match the mowed area',
+                  },
+                };
+              }
+              const requestedCropId = stringArgAny(
+                input,
+                'cropId',
+                'crop_id',
+                'forage',
+              );
+              if (
+                requestedCropId.length > 0 &&
+                requestedCropId !== windrow.cropId
+              ) {
+                return {
+                  state,
+                  code: 'VALIDATION_ERROR',
+                  data: {
+                    fieldId,
+                    cropId: requestedCropId,
+                    windrowCropId: windrow.cropId,
+                  },
+                };
+              }
+              resolvedCropId = windrow.cropId;
+              orderInput = { ...input, acres: cutAcres };
+            }
             const storageId =
               stringArgAny(input, 'storageId', 'storage_id') || 'barn';
             if (!isForageStorageId(storageId)) {
               return { state, code: 'UNKNOWN_PRODUCT', data: { storageId } };
             }
-            return createOperationWorkOrder(state, operation, input, {
+            return createOperationWorkOrder(state, operation, orderInput, {
               kind: 'forage_field',
               operation: operation as
                 | 'mow_forage'
                 | 'rake_forage'
                 | 'bale_forage',
-              cropId,
+              cropId: resolvedCropId,
               storageId,
             });
           }

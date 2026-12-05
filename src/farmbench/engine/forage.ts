@@ -1,8 +1,8 @@
 /**
  * Forage enterprise: weather-driven hay making, storage and feed budgeting.
  *
- * The seam is optional. With no forage work order the existing instant
- * `manage_pasture cut` path is unchanged, so standard runs keep their hashes.
+ * The seam is optional; runs that never use forage keep their existing hashes.
+ * The direct pasture-cut tool remains separate but shares the annual cut guard.
  * Baled lots also mint ordinary `hay` inventory so existing ration/feed paths
  * can consume them without a parallel feed economy.
  */
@@ -16,6 +16,7 @@ import {
   uniqueNoticeId,
 } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
+import { acresToHectares } from '../core/units.ts';
 import { balerCalibrationLossPct, calibrationOverdue } from './calibration.ts';
 import type { SimClock } from './clock.ts';
 import { harvestQualityOverlay } from './crop-quality.ts';
@@ -94,20 +95,24 @@ export function isForageCropId(value: string): value is ForageCropId {
   return Object.hasOwn(FORAGE_CROPS, value);
 }
 
-/** Standing crops that may legitimately be cut for forage. */
-const FORAGE_COMPATIBLE_STANDS = new Set([
-  ...Object.keys(FORAGE_CROPS),
+/** Cover-crop stands whose biomass uses the cover-mix handling profile. */
+const COVER_FORAGE_STANDS = new Set([
   'cover_mix',
   'clover',
   'vetch',
   'cereal_rye',
 ]);
 
-/** True when a field stand can be cut for hay (bare fields are legacy-eligible). */
-function standCanBeCut(stand: CropStand | undefined): boolean {
-  if (stand === undefined || stand.stage === 'failed') return true;
-  if (FORAGE_COMPATIBLE_STANDS.has(stand.cropId)) return true;
-  return stand.stage === 'mature';
+/** A forage profile must match a real forage stand or measured pasture biomass. */
+function forageSourceMatches(
+  stand: CropStand | undefined,
+  cropId: ForageCropId,
+): boolean {
+  if (stand === undefined) return cropId === 'cover_mix';
+  if (stand.stage === 'failed') return false;
+  return cropId === 'alfalfa'
+    ? stand.cropId === 'alfalfa'
+    : COVER_FORAGE_STANDS.has(stand.cropId);
 }
 
 export {
@@ -176,6 +181,8 @@ export interface ForageFieldRecord {
   readonly cropId: ForageCropId;
   readonly cutYearIndex: number;
   readonly cutDay: number;
+  readonly cutAcres?: number | undefined;
+  readonly cutYieldKgHa?: number | undefined;
   readonly moisturePct: number;
   readonly qualityPct: number;
   readonly rainHits: number;
@@ -228,6 +235,8 @@ export interface ForageState {
   readonly fields: readonly ForageFieldRecord[];
   readonly lots: readonly ForageLotRecord[];
   readonly tests: readonly ForageTestRecord[];
+  readonly lotSequence?: number | undefined;
+  readonly testSequence?: number | undefined;
   readonly budget?: ForageBudgetRecord | undefined;
 }
 
@@ -292,7 +301,7 @@ export function forageLotSaleBlockReason(
   const lot = forageFor(state)?.lots.find(
     (item) => item.inventoryLotId === inventoryLotId,
   );
-  if (lot === undefined) return null;
+  if (lot === undefined || lot.depleted) return null;
   const holdingHours =
     Math.max(
       0,
@@ -310,11 +319,44 @@ export function forageLotSaleBlockReason(
   return null;
 }
 
+/** Whether this field's crop stand was already cut for forage this crop-year. */
+export function forageFieldCutThisYear(
+  state: FarmState,
+  fieldId: string,
+  cropStandId: string,
+  yearIndex: number,
+): boolean {
+  return (
+    forageFor(state)?.fields.some(
+      (record) =>
+        record.fieldId === fieldId &&
+        record.cutYearIndex === yearIndex &&
+        (record.cropId === cropStandId ||
+          (record.cropId === 'cover_mix' &&
+            COVER_FORAGE_STANDS.has(cropStandId))),
+    ) ?? false
+  );
+}
+
 /** Replaces the forage seam while keeping all other extended seams. */
 function withForage(state: FarmState, forage: ForageState): FarmState {
+  const current = forageFor(state);
   return {
     ...state,
-    extendedSystems: { ...state.extendedSystems, forage },
+    extendedSystems: {
+      ...state.extendedSystems,
+      forage: {
+        ...forage,
+        ...(forage.lotSequence === undefined &&
+        current?.lotSequence !== undefined
+          ? { lotSequence: current.lotSequence }
+          : {}),
+        ...(forage.testSequence === undefined &&
+        current?.testSequence !== undefined
+          ? { testSequence: current.testSequence }
+          : {}),
+      },
+    },
   };
 }
 
@@ -342,31 +384,101 @@ function pay(
 }
 
 /** Starts a cut: standing forage becomes a curing windrow. */
+export function forageCutBlockReason(
+  state: FarmState,
+  fieldId: string,
+  cropId: string,
+  acres: number,
+  clock: SimClock,
+): string | null {
+  const field = state.fields.find((item) => item.id === fieldId);
+  if (field === undefined) return 'UNKNOWN_FIELD';
+  if (!isForageCropId(cropId)) return 'UNKNOWN_PRODUCT';
+  if (
+    !Number.isFinite(acres) ||
+    acres <= 0 ||
+    acres > field.acres ||
+    !forageSourceMatches(field.cropStand, cropId) ||
+    (field.cropStand === undefined &&
+      (!Number.isFinite(field.forageKgHa) || (field.forageKgHa ?? 0) <= 0))
+  ) {
+    return 'NO_FORAGE_STAND';
+  }
+  if (
+    field.cropStand !== undefined &&
+    (!Number.isFinite(field.cropStand.cumulativeQuality) ||
+      field.cropStand.cumulativeQuality <= 0)
+  ) {
+    return 'NO_FORAGE_STAND';
+  }
+  const current = forageFor(state);
+  const existingFields = current?.fields ?? [];
+  if (
+    field.lastForageCutYearIndex === clock.yearIndex ||
+    existingFields.some(
+      (item) =>
+        item.fieldId === fieldId && item.cutYearIndex === clock.yearIndex,
+    )
+  ) {
+    return 'NO_FORAGE_STAND';
+  }
+  if (
+    existingFields.some(
+      (item) => item.fieldId === fieldId && item.status !== 'baled',
+    )
+  ) {
+    return 'ALREADY_CONTAINED';
+  }
+  if (
+    existingFields.filter((item) => item.status !== 'baled').length >=
+    MAX_FORAGE_FIELDS
+  ) {
+    return 'RECORD_CAP_EXCEEDED';
+  }
+  return null;
+}
+
 function beginForageCut(
   state: FarmState,
   fieldId: string,
   cropId: ForageCropId,
+  acres: number,
   clock: SimClock,
   seed: string,
 ): ForageResult {
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
-  if (!isForageCropId(cropId))
-    return { ok: false, state, code: 'UNKNOWN_PRODUCT' };
-  if (!standCanBeCut(field.cropStand))
-    return { ok: false, state, code: 'NO_FORAGE_STAND' };
+  const blockReason = forageCutBlockReason(
+    state,
+    fieldId,
+    cropId,
+    acres,
+    clock,
+  );
+  if (blockReason !== null)
+    return { ok: false, state, code: blockReason };
   const current = forageFor(state);
-  const fields = current?.fields ?? [];
-  if (
-    fields.some((item) => item.fieldId === fieldId && item.status !== 'baled')
-  ) {
-    return { ok: false, state, code: 'ALREADY_CONTAINED' };
-  }
-  if (fields.length >= MAX_FORAGE_FIELDS) {
-    return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
-  }
+  const existingFields = current?.fields ?? [];
+  const fields = existingFields.filter((item) => item.status !== 'baled');
   const weather = dailyWeather(seed, clock.day);
   const profile = FORAGE_CROPS[cropId];
+  const standQuality = Math.max(
+    0,
+    Math.min(
+      1,
+      field.cropStand !== undefined &&
+        Number.isFinite(field.cropStand.cumulativeQuality)
+        ? field.cropStand.cumulativeQuality
+        : 1,
+    ),
+  );
+  const cutYieldKgHa =
+    field.cropStand === undefined
+      ? Math.min(profile.yieldKgHa, Math.max(0, field.forageKgHa ?? 0))
+      : profile.yieldKgHa;
+  if (cutYieldKgHa <= 0 || standQuality <= 0) {
+    return { ok: false, state, code: 'NO_FORAGE_STAND' };
+  }
   const moisturePct = Math.round(
     Math.min(88, Math.max(55, 68 + (weather.relativeHumidityPct - 70) * 0.25)),
   );
@@ -375,24 +487,32 @@ function beginForageCut(
     cropId,
     cutYearIndex: clock.yearIndex,
     cutDay: clock.day,
+    cutAcres: acres,
+    cutYieldKgHa,
     moisturePct,
-    qualityPct: profile.baseQuality,
+    qualityPct: Math.round(profile.baseQuality * standQuality),
     rainHits: 0,
     status: 'curing',
   };
-  const grazedFields =
+  const remainingForageKgHa =
     field.forageKgHa === undefined
-      ? state.fields
-      : state.fields.map((item) =>
-          item.id === fieldId
-            ? {
-                ...item,
-                forageKgHa: 0,
-                lastForageCutYearIndex: clock.yearIndex,
-                lastForageCutDay: clock.day,
-              }
-            : item,
+      ? undefined
+      : Math.max(
+          0,
+          field.forageKgHa * Math.max(0, 1 - acres / field.acres),
         );
+  const grazedFields = state.fields.map((item) =>
+    item.id === fieldId
+      ? {
+          ...item,
+          ...(remainingForageKgHa === undefined
+            ? {}
+            : { forageKgHa: remainingForageKgHa }),
+          lastForageCutYearIndex: clock.yearIndex,
+          lastForageCutDay: clock.day,
+        }
+      : item,
+  );
   return {
     ok: true,
     state: {
@@ -663,8 +783,8 @@ export function advanceForageNight(
       },
       {
         fields,
-        lots: lotsWithResults,
-        tests,
+        lots: lotsWithResults.filter((lot) => !lot.depleted),
+        tests: tests.filter((test) => test.rfv === undefined),
         ...(current.budget === undefined ? {} : { budget: current.budget }),
       },
     ),
@@ -728,7 +848,8 @@ function baleForage(
     return { ok: false, state, code: 'PREREQUISITE' };
   if (!isForageStorageId(storageId))
     return { ok: false, state, code: 'UNKNOWN_ID' };
-  if ((current?.lots.length ?? 0) >= MAX_FORAGE_LOTS) {
+  const activeLots = (current?.lots ?? []).filter((item) => !item.depleted);
+  if (activeLots.length >= MAX_FORAGE_LOTS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
   const field = state.fields.find((item) => item.id === fieldId);
@@ -770,17 +891,18 @@ function baleForage(
         pricingFactor,
     ),
   );
-  const quantityKg = Math.max(
-    100,
-    Math.floor(
-      Math.max(0, acres) *
-        2.47105 *
-        profile.yieldKgHa *
-        0.85 *
-        windrowQualityFactor *
-        (salvage ? 0.7 : 1),
-    ),
+  const cutAcres = windrow.cutAcres ?? acres;
+  const cutYieldKgHa = windrow.cutYieldKgHa ?? profile.yieldKgHa;
+  const quantityKg = Math.floor(
+    acresToHectares(Math.max(0, cutAcres)) *
+      cutYieldKgHa *
+      0.85 *
+      windrowQualityFactor *
+      (salvage ? 0.7 : 1),
   );
+  if (!Number.isFinite(quantityKg) || quantityKg <= 0) {
+    return { ok: false, state, code: 'NO_FORAGE_STAND' };
+  }
   // Bale intake is capacity-gated, not just capped by record count. Occupancy
   // is derived from persisted lots for this storage kind, so a refusal leaves
   // the windrow ready for another destination with no cash or inventory move.
@@ -835,10 +957,11 @@ function baleForage(
       : 0;
   // One canonical id seam mints the row and its provenance record together;
   // neither path allocates a second id or a second inventory row.
+  const sequence = current?.lotSequence ?? current?.lots.length ?? 0;
   const inventoryLotId = canonicalForageInventoryLotId(
     clock.yearIndex,
     clock.day,
-    current?.lots.length ?? 0,
+    sequence,
   );
   const productId =
     (windrow.cropId as string) === 'corn_silage' ? 'silage' : 'hay';
@@ -902,8 +1025,12 @@ function baleForage(
     state: {
       ...withForage(paid, {
         fields,
-        lots: [...(current?.lots ?? []), lot],
+        lots: [
+          ...(current?.lots ?? []).filter((item) => !item.depleted),
+          lot,
+        ],
         tests: current?.tests ?? [],
+        lotSequence: sequence + 1,
         ...(current?.budget === undefined ? {} : { budget: current.budget }),
       }),
       inventory: [
@@ -1029,6 +1156,7 @@ export function applyForageWorkOrderCompletion(
       state,
       order.fieldId,
       effectData.cropId,
+      order.acres,
       clock,
       seed,
     );
@@ -1127,13 +1255,22 @@ export function testForageLot(
   if (!current.lots.some((lot) => lot.id === lotId)) {
     return { ok: false, state, code: 'NOT_FOUND' };
   }
-  if (current.tests.length >= MAX_FORAGE_TESTS) {
+  const lot = current.lots.find((item) => item.id === lotId);
+  const held = lot === undefined
+    ? undefined
+    : state.inventory.find((item) => item.id === lot.inventoryLotId);
+  if (lot === undefined || lot.depleted || (held?.quantity ?? 0) <= 0) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  const pendingTests = current.tests.filter((test) => test.rfv === undefined);
+  if (pendingTests.length >= MAX_FORAGE_TESTS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
   if (state.finance.cashCents < FORAGE_TEST_COST_CENTS) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
-  const id = `FORAGE-TEST-${clock.yearIndex}-${clock.day}-${current.tests.length}`;
+  const sequence = current.testSequence ?? current.tests.length;
+  const id = `FORAGE-TEST-${clock.yearIndex}-${clock.day}-${sequence}`;
   const resultDay =
     clock.yearIndex * 365 + clock.day + FORAGE_TEST_TURNAROUND_DAYS;
   const record: ForageTestRecord = {
@@ -1155,7 +1292,8 @@ export function testForageLot(
     state: withForage(paid, {
       fields: current.fields,
       lots: current.lots,
-      tests: [...current.tests, record],
+      tests: [...pendingTests, record],
+      testSequence: sequence + 1,
       ...(current.budget === undefined ? {} : { budget: current.budget }),
     }),
     data: { id, costCents: FORAGE_TEST_COST_CENTS },

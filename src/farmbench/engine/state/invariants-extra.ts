@@ -163,8 +163,11 @@ export function assertExpansionState(state: FarmState): void {
     }
   }
   const batches = extended?.transplants?.batches ?? [];
+  const transplantSequence = extended?.transplants?.sequence;
   if (
     batches.length > MAX_TRANSPLANT_BATCHES ||
+    (transplantSequence !== undefined &&
+      (!Number.isSafeInteger(transplantSequence) || transplantSequence < 0)) ||
     batches.some(
       (batch) =>
         batch.cells < 1 ||
@@ -902,7 +905,10 @@ export function assertValueAddedState(state: FarmState): void {
   if (valueAdded === undefined) return;
   if (
     valueAdded.lines.length > MAX_PROCESSING_LINES ||
-    valueAdded.batches.length > MAX_PROCESSING_BATCHES
+    valueAdded.batches.length > MAX_PROCESSING_BATCHES ||
+    (valueAdded.batchSequence !== undefined &&
+      (!Number.isSafeInteger(valueAdded.batchSequence) ||
+        valueAdded.batchSequence < 0))
   ) {
     throw new TypeError('valueAdded collections exceed their caps');
   }
@@ -931,7 +937,7 @@ export function assertValueAddedState(state: FarmState): void {
 }
 
 /** Validates bounded security controls and alarm events. */
-const FORAGE_CROP_IDS = ['alfalfa', 'grass_hay', 'corn_silage'] as const;
+const FORAGE_CROP_IDS = ['alfalfa', 'cover_mix'] as const;
 const FORAGE_STORAGE_IDS = ['barn', 'field', 'bag', 'bunker'] as const;
 const MAX_FORAGE_FIELDS_LOCAL = 24;
 const MAX_FORAGE_LOTS_LOCAL = 24;
@@ -1419,24 +1425,40 @@ export function assertForageState(state: FarmState): void {
   if (
     forage.fields.length > MAX_FORAGE_FIELDS_LOCAL ||
     forage.lots.length > MAX_FORAGE_LOTS_LOCAL ||
-    forage.tests.length > MAX_FORAGE_TESTS_LOCAL
+    forage.tests.length > MAX_FORAGE_TESTS_LOCAL ||
+    (forage.lotSequence !== undefined &&
+      (!Number.isSafeInteger(forage.lotSequence) || forage.lotSequence < 0)) ||
+    (forage.testSequence !== undefined &&
+      (!Number.isSafeInteger(forage.testSequence) || forage.testSequence < 0))
   ) {
     throw new TypeError('forage collections exceed their caps');
   }
   const fieldIds = new Set(forage.fields.map((item) => item.fieldId));
+  const fieldsById = new Map(state.fields.map((field) => [field.id, field]));
   if (fieldIds.size !== forage.fields.length) {
     throw new TypeError('forage field ids must be unique');
   }
   if (
     forage.fields.some(
-      (item) =>
+      (item) => {
+        const field = fieldsById.get(item.fieldId);
+        return (
+        field === undefined ||
         !(FORAGE_CROP_IDS as readonly string[]).includes(item.cropId) ||
         item.moisturePct < 0 ||
         item.moisturePct > 100 ||
         item.qualityPct < 0 ||
         item.qualityPct > 100 ||
         item.cutDay < 1 ||
-        item.cutDay > 365,
+        item.cutDay > 365 ||
+        (item.cutAcres !== undefined &&
+          (!Number.isFinite(item.cutAcres) ||
+            item.cutAcres <= 0 ||
+            item.cutAcres > field.acres)) ||
+        (item.cutYieldKgHa !== undefined &&
+          (!Number.isFinite(item.cutYieldKgHa) || item.cutYieldKgHa <= 0))
+        );
+      },
     )
   ) {
     throw new TypeError('forage windrow is invalid');
@@ -1446,7 +1468,10 @@ export function assertForageState(state: FarmState): void {
       (item) =>
         !(FORAGE_CROP_IDS as readonly string[]).includes(item.cropId) ||
         !(FORAGE_STORAGE_IDS as readonly string[]).includes(item.storageId) ||
-        item.quantityKg <= 0 ||
+        !Number.isFinite(item.quantityKg) ||
+        item.quantityKg < 0 ||
+        (!item.depleted && item.quantityKg <= 0) ||
+        (item.depleted && item.quantityKg > 1e-9) ||
         item.valueCentsPerKg < 0 ||
         item.moisturePct < 0 ||
         item.moisturePct > 100,

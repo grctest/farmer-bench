@@ -6,6 +6,7 @@ import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
 import { isHeterogeneousField } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
 import { isFertilizerProductId } from '../engine/fertilizer.ts';
+import { forageFieldCutThisYear } from '../engine/forage.ts';
 import type { StrictPolicy } from '../engine/field-history.ts';
 import { activeAdviceReads } from '../engine/info-state.ts';
 import { CONSTRUCT_CONDITION_GAIN_PCT } from '../engine/infrastructure-assets.ts';
@@ -471,6 +472,43 @@ export function createOperationWorkOrder(
   }
   if (!WORK_ORDER_OPERATIONS.includes(operation as never)) {
     return { state, code: 'VALIDATION_ERROR', data: { operation } };
+  }
+  const pendingForageCut = state.workOrders.find(
+    (candidate) =>
+      candidate.fieldId === field.id &&
+      candidate.operation === 'mow_forage' &&
+      candidate.effectData?.kind === 'forage_field' &&
+      candidate.status !== 'complete' &&
+      candidate.status !== 'cancelled' &&
+      candidate.status !== 'failed',
+  );
+  if (
+    operation === 'harvest' &&
+    field.cropStand !== undefined &&
+    (pendingForageCut !== undefined ||
+      forageFieldCutThisYear(
+        state,
+        field.id,
+        field.cropStand.cropId,
+        state.clock.yearIndex,
+      ))
+  ) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        fieldId,
+        cropId: field.cropStand.cropId,
+        reason:
+          pendingForageCut === undefined
+            ? 'this crop stand was already cut for forage this crop-year'
+            : 'a forage cut is already scheduled for this field',
+        enablingTool: 'manage_forage',
+        ...(pendingForageCut === undefined
+          ? {}
+          : { workOrderId: pendingForageCut.id }),
+      },
+    };
   }
   // A pass below the crop's published stone ceiling has no stone to remove and
   // still tramples a young stand, so refuse it before an order is committed.

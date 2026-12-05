@@ -8,6 +8,7 @@
  */
 
 import { acresToHectares } from '../core/units.ts';
+import { fishPondForField } from './animal-enterprises.ts';
 import type { SimClock } from './clock.ts';
 import {
   checkRotation,
@@ -167,6 +168,9 @@ export function plantIntercrop(
   const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
   const field = state.fields[index];
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  if (fishPondForField(state, fieldId) !== undefined) {
+    return { ok: false, code: 'FIELD_UNAVAILABLE' };
+  }
   const profile = INTERCROP_PROFILES[companionId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   if (

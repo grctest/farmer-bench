@@ -9,6 +9,8 @@ import {
   seedPopulationForCrop,
 } from '../../catalog/seed-populations.ts';
 import {
+  fishPondFieldBuildBlock,
+  fishPondForField,
   fishPondStatus,
   POND_WATER_L_PER_ACRE_DAY,
 } from '../../engine/animal-enterprises.ts';
@@ -104,21 +106,18 @@ export function aquacultureForField(
   state: FarmState,
   field: FarmState['fields'][number],
 ) {
-  const pond = (state.extendedSystems?.aquaculture?.ponds ?? []).find(
-    (candidate) => candidate.fieldId === field.id,
-  );
+  const pond = fishPondForField(state, field.id);
   if (pond !== undefined) return fishPondStatus(pond, state.clock);
   // Pre-build siting preview: publish the water demand and whether a metered
   // source exists before capital is committed. No hidden outcome is revealed.
   const water = state.water;
   const meteredSources =
     (water?.wells?.length ?? 0) + (water?.rights?.length ?? 0);
+  const buildBlock = fishPondFieldBuildBlock(state, field);
   return {
     fieldId: field.id,
-    pondBuildable:
-      field.energyUse === undefined &&
-      field.enterpriseUse === undefined &&
-      field.acres > 0,
+    pondBuildable: buildBlock === null && field.acres > 0,
+    ...(buildBlock === null ? {} : { pondBuildBlocker: buildBlock }),
     acresAvailable: field.acres,
     waterLPerAcreDay: POND_WATER_L_PER_ACRE_DAY,
     waterLPerDay: field.acres * POND_WATER_L_PER_ACRE_DAY,

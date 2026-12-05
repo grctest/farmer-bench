@@ -6,6 +6,7 @@
  * charge a nightly energy cost; they do not reveal hidden weather truth.
  */
 import type { SimClock } from './clock.ts';
+import { fishPondForField } from './animal-enterprises.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -217,6 +218,9 @@ export function buildProtectedStructure(
   const index = state.fields.findIndex((field) => field.id === fieldId);
   const field = state.fields[index];
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
+  if (fishPondForField(state, fieldId) !== undefined) {
+    return { ok: false, code: 'FIELD_UNAVAILABLE' };
+  }
   if (field.energyUse !== undefined) {
     return { ok: false, code: 'FIELD_IS_ENERGY_SITE' };
   }

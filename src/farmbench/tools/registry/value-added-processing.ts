@@ -98,7 +98,7 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
       action: 'process_value_added_batch',
       phase: 'M/A/E',
       description:
-        'Consume one raw kg lot or flower bunch lot on an owned line and mint a graded finished lot. Charges labour and energy; finished goods spoil after their shelf life. Caller grade and price keys are ignored: lot grade and value come from persisted state and the engine register. Produce an accepted raw lot with manage_livestock collect (action=collect, product=milk or a lb-meat product, unit=kg), or harvest ornamental cut flowers into bunches. Sell finished lots with sell_direct; dairy and meat lines can also use sell_product, which is hidden on produce-only farms.',
+        'Process a raw kg lot or flower bunch lot on an owned line up to remaining daily capacity. Any unprocessed source quantity remains available for a later pass. Charges labour and energy; finished goods spoil after their shelf life. Caller grade and price keys are ignored: lot grade and value come from persisted state and the engine register. Produce an accepted raw lot with manage_livestock collect (action=collect, product=milk or a lb-meat product, unit=kg), or harvest ornamental cut flowers into bunches. Sell finished lots with sell_direct; dairy and meat lines can also use sell_product, which is hidden on produce-only farms.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const lineId = stringArgAny(input, 'lineId', 'line_id');

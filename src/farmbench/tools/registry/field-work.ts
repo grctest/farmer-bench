@@ -1,6 +1,7 @@
 /** Defines agent tools for field operations and crop work-order management. */
 import { errorMessage } from '../../core/errors.ts';
 import { uniform } from '../../core/rng.ts';
+import { acresToHectares } from '../../core/units.ts';
 import {
   fieldPestQuality,
   pestPressureComponents,
@@ -1469,10 +1470,27 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               data: { forage, allowed: ['hay', 'silage'] },
             };
           }
+          if (field.lastForageCutYearIndex === state.clock.yearIndex) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                fieldId,
+                reason: 'pasture was already cut this crop-year',
+                enablingTool: 'manage_pasture',
+              },
+            };
+          }
           const pastureAcres = field.pastureAcres ?? 0;
           const standingKgHa = field.forageKgHa ?? 0;
-          const harvestedKg = Math.floor(standingKgHa * pastureAcres * 0.8);
-          if (pastureAcres <= 0 || harvestedKg < 100) {
+          const harvestedKg = Math.floor(
+            standingKgHa * acresToHectares(pastureAcres) * 0.8,
+          );
+          if (
+            pastureAcres <= 0 ||
+            !Number.isFinite(harvestedKg) ||
+            harvestedKg < 100
+          ) {
             return {
               state,
               code: 'INSUFFICIENT_FORAGE',

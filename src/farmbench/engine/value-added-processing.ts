@@ -5,6 +5,7 @@
  * and mints a graded finished lot. Both are optional, so runs without them are
  * byte-identical.
  */
+import { nextSequenceAfter } from '../core/ids.ts';
 import { recordChainAudit } from './chain-audit.ts';
 import type { SimClock } from './clock.ts';
 import {
@@ -280,7 +281,7 @@ export function rawLotQuantityKg(
 /** Upper bound on owned processing lines. */
 export const MAX_PROCESSING_LINES = 6;
 
-/** Upper bound on retained finished-goods batches. */
+/** Upper bound on finished-goods batches whose output lots remain active. */
 export const MAX_PROCESSING_BATCHES = 24;
 
 /** Loss applied once when a finished lot passes its shelf life. */
@@ -465,6 +466,8 @@ export function finishedGoodSaleGate(
 export interface ValueAddedState {
   readonly lines: readonly ProcessingLineState[];
   readonly batches: readonly ProcessingBatchState[];
+  /** Monotonic id high-water mark, retained when sold batches are pruned. */
+  readonly batchSequence?: number;
   /** Day key (`yearIndex-day`) the per-line capacity counters apply to. */
   readonly processedDayKey?: string;
   /** Raw kilograms already booked per line on `processedDayKey`. */
@@ -493,10 +496,15 @@ export type ValueAddedResult =
         readonly id: string;
         readonly costCents?: number;
         readonly processedKg?: number;
+        readonly outputKg?: number;
         readonly packagingCostCents?: number;
         readonly sourceLotId?: string;
         readonly sourceValueCents?: number;
         readonly outputValueCents?: number;
+        readonly sourceUnit?: string;
+        readonly remainingSourceQuantity?: number;
+        readonly remainingSourceKg?: number;
+        readonly remainingCapacityKg?: number;
       };
     }
   | {
@@ -504,6 +512,18 @@ export type ValueAddedResult =
       readonly code: string;
       readonly data?: Readonly<Record<string, number>>;
     };
+
+function activeProcessingBatches(
+  state: FarmState,
+  batches: readonly ProcessingBatchState[],
+): readonly ProcessingBatchState[] {
+  const activeOutputLotIds = new Set(
+    state.inventory
+      .filter((lot) => Number.isFinite(lot.quantity) && lot.quantity > 0)
+      .map((lot) => lot.id),
+  );
+  return batches.filter((batch) => activeOutputLotIds.has(batch.outputLotId));
+}
 
 /**
  * Buys a processing line and records it as a NAV-bearing structure. Purpose:
@@ -569,6 +589,7 @@ export function buildProcessingLine(
       extendedSystems: {
         ...state.extendedSystems,
         valueAdded: {
+          ...state.extendedSystems?.valueAdded,
           lines: [
             ...lines,
             {
@@ -602,18 +623,16 @@ export function processValueAddedBatch(
   if (source === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (source.quantity <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
   const flowerSource = isFlowerLot(source) && source.unit === FLOWER_SALE_UNIT;
-  // One finished batch per source lineage: a second pass would mint another
-  // batch/lot pair and re-post the labour and energy cost.
-  const duplicate = (valueAdded?.batches ?? []).some(
-    (batch) => batch.sourceLotId === source.id,
-  );
-  if (duplicate) return { ok: false, code: 'DUPLICATE_BATCH' };
+  const allBatches = valueAdded?.batches ?? [];
+  const batches = activeProcessingBatches(state, allBatches);
   const sourceQuantityKg = rawLotQuantityKg(
     source.unit,
     source.quantity,
     source.productId,
   );
-  if (sourceQuantityKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
+  if (!Number.isFinite(sourceQuantityKg) || sourceQuantityKg <= 0) {
+    return { ok: false, code: 'INVALID_QUANTITY' };
+  }
   const acceptedInputId =
     rawInputProductId(source.productId) ?? source.productId;
   const aliases = profile.inputAliases as readonly string[];
@@ -665,37 +684,68 @@ export function processValueAddedBatch(
     };
   }
   const batchKg = Math.min(sourceQuantityKg, remainingKg);
-  const batches = valueAdded?.batches ?? [];
   if (batches.length >= MAX_PROCESSING_BATCHES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
-  const labourCostCents = Math.round(
-    (batchKg *
-      profile.labourMinutesPerKg *
-      VALUE_ADDED_LABOUR_CENTS_PER_MINUTE) /
-      60,
-  );
-  const energyCostCents = Math.round(batchKg * profile.energyCentsPerKg);
-  const packagingCostCents = packaged
-    ? Math.round(batchKg * PACKAGING_COST_CENTS_PER_KG)
-    : 0;
-  const totalCostCents = labourCostCents + energyCostCents + packagingCostCents;
-  if (state.finance.cashCents < totalCostCents) {
-    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  const kgPerUnit = sourceQuantityKg / source.quantity;
+  const maximumUnits = Math.min(source.quantity, batchKg / kgPerUnit);
+  const consumedUnits =
+    source.unit === FLOWER_SALE_UNIT
+      ? Math.min(source.quantity, Math.floor(maximumUnits + 1e-9))
+      : maximumUnits;
+  if (!Number.isFinite(consumedUnits) || consumedUnits <= 0) {
+    return {
+      ok: false,
+      code: 'CAPACITY_EXCEEDED',
+      data: {
+        capacityKgPerDay: profile.capacityKgPerDay,
+        remainingKg,
+        minimumBatchKg: kgPerUnit,
+      },
+    };
   }
-  const consumedUnits = Number.isSafeInteger(source.quantity)
-    ? Math.min(
-        source.quantity,
-        Math.max(1, Math.round((source.quantity * batchKg) / sourceQuantityKg)),
-      )
-    : source.quantity;
   const consumedKg = rawLotQuantityKg(
     source.unit,
     consumedUnits,
     source.productId,
   );
-  const outputKg = Math.max(1, Math.round(consumedKg * profile.yieldRatio));
-  if (outputKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
+  if (
+    !Number.isFinite(consumedKg) ||
+    consumedKg <= 0 ||
+    consumedKg > remainingKg + 1e-9
+  ) {
+    return {
+      ok: false,
+      code: 'CAPACITY_EXCEEDED',
+      data: {
+        capacityKgPerDay: profile.capacityKgPerDay,
+        remainingKg,
+      },
+    };
+  }
+  const outputKg =
+    Math.floor(consumedKg * profile.yieldRatio * 1_000) / 1_000;
+  if (outputKg <= 0) {
+    return {
+      ok: false,
+      code: 'INVALID_QUANTITY',
+      data: { consumedKg, yieldRatio: profile.yieldRatio },
+    };
+  }
+  const labourCostCents = Math.round(
+    (consumedKg *
+      profile.labourMinutesPerKg *
+      VALUE_ADDED_LABOUR_CENTS_PER_MINUTE) /
+      60,
+  );
+  const energyCostCents = Math.round(consumedKg * profile.energyCentsPerKg);
+  const packagingCostCents = packaged
+    ? Math.round(consumedKg * PACKAGING_COST_CENTS_PER_KG)
+    : 0;
+  const totalCostCents = labourCostCents + energyCostCents + packagingCostCents;
+  if (state.finance.cashCents < totalCostCents) {
+    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+  }
   // Provenance is the consumed lot's booked value. The published register
   // price is what a conforming batch might *realise on sale*, not a licence to
   // mint inventory value at booking time; without a valued source the batch
@@ -708,15 +758,20 @@ export function processValueAddedBatch(
       ? source.valueCents
       : Math.round((source.valueCents * consumedUnits) / source.quantity);
   const outputValueCents = consumedValueCents + totalCostCents;
-  const processedKgThisBatch = Math.round(consumedKg);
+  const processedKgThisBatch = consumedKg;
   const inventory = consumeInventoryQuantity(
     state.inventory,
     lotId,
     consumedUnits,
   );
-  const outputLotId = `VAL-LOT-${lineId}-${clock.yearIndex}-${clock.day}-${batches.length + 1}`;
+  const sequence = nextSequenceAfter(
+    'VAL-BATCH',
+    allBatches,
+    valueAdded?.batchSequence,
+  );
+  const outputLotId = `VAL-LOT-${lineId}-${clock.yearIndex}-${clock.day}-${sequence}`;
   const batch: ProcessingBatchState = {
-    id: `VAL-BATCH-${batches.length + 1}`,
+    id: `VAL-BATCH-${sequence}`,
     lineId,
     outputLotId,
     sourceLotId: source.id,
@@ -760,6 +815,7 @@ export function processValueAddedBatch(
           ],
         )
       : state.ledger;
+  const remainingSource = inventory.find((lot) => lot.id === lotId);
   return {
     ok: true,
     state: recordChainAudit(
@@ -795,6 +851,7 @@ export function processValueAddedBatch(
           valueAdded: {
             lines: valueAdded?.lines ?? [],
             batches: [...batches, batch],
+            batchSequence: sequence,
             processedDayKey: dayKey,
             processedTodayKgByLine: {
               ...(valueAdded?.processedDayKey === dayKey
@@ -802,7 +859,8 @@ export function processValueAddedBatch(
                 : {}),
               [lineId]: Math.min(
                 profile.capacityKgPerDay,
-                processedKg + processedKgThisBatch,
+                Math.round((processedKg + processedKgThisBatch) * 1_000) /
+                  1_000,
               ),
             },
           },
@@ -820,10 +878,25 @@ export function processValueAddedBatch(
       id: batch.id,
       costCents: totalCostCents,
       processedKg: processedKgThisBatch,
+      outputKg,
       ...(packaged ? { packagingCostCents } : {}),
       sourceLotId: source.id,
       sourceValueCents: consumedValueCents,
       outputValueCents,
+      sourceUnit: source.unit,
+      remainingSourceQuantity: remainingSource?.quantity ?? 0,
+      remainingSourceKg:
+        remainingSource === undefined
+          ? 0
+          : rawLotQuantityKg(
+              remainingSource.unit,
+              remainingSource.quantity,
+              remainingSource.productId,
+            ),
+      remainingCapacityKg: Math.max(
+        0,
+        profile.capacityKgPerDay - processedKg - processedKgThisBatch,
+      ),
     },
   };
 }
@@ -843,13 +916,16 @@ export function advanceProcessingNight(
   const batches = state.extendedSystems?.valueAdded?.batches;
   if (batches === undefined) return state;
   const now = clock.yearIndex * 365 + clock.day;
-  const expired = batches.filter(
+  const retainedBatches = activeProcessingBatches(state, batches);
+  const expired = retainedBatches.filter(
     (batch) =>
       !batch.spoiled &&
       now >=
         batch.producedYearIndex * 365 + batch.producedDay + batch.shelfLifeDays,
   );
-  if (expired.length === 0) return state;
+  if (expired.length === 0 && retainedBatches.length === batches.length) {
+    return state;
+  }
   const spoiledIds = new Set(expired.map((batch) => batch.outputLotId));
   // Cash-neutral write-down: inventory asset falls by exactly the haircut and
   // the matching loss expense is recognised once, so NAV reconciles with the
@@ -900,7 +976,7 @@ export function advanceProcessingNight(
       valueAdded: {
         ...state.extendedSystems?.valueAdded,
         lines: state.extendedSystems?.valueAdded?.lines ?? [],
-        batches: batches.map((batch) =>
+        batches: retainedBatches.map((batch) =>
           spoiledIds.has(batch.outputLotId)
             ? { ...batch, spoiled: true }
             : batch,

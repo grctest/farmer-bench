@@ -5,7 +5,6 @@
  * charges labour and utilities, trims a small loss and raises the lot's grade
  * and value — the premium a real packhouse earns for handling and cooling.
  */
-import { assertSafeInteger } from '../core/money.ts';
 import {
   type BushelCrop,
   bushelsToKilograms,
@@ -209,7 +208,7 @@ export function lotQuantityKg(
   productId: string,
   quantity: number,
 ): number | undefined {
-  if (!Number.isSafeInteger(quantity) || quantity < 0) return undefined;
+  if (!Number.isFinite(quantity) || quantity < 0) return undefined;
   switch (unit) {
     case 'kg':
       return quantity;
@@ -224,13 +223,14 @@ export function lotQuantityKg(
     case 'metric_ton':
       return tonnesToKilograms(quantity);
     case 'bu': {
+      if (!Number.isSafeInteger(quantity)) return undefined;
       const crop = BUSHEL_CROP_ALIASES[productId];
       return crop === undefined
         ? undefined
         : bushelsToKilograms(crop, quantity);
     }
     case FLOWER_SALE_UNIT:
-      return isFlowerCropId(productId)
+      return Number.isSafeInteger(quantity) && isFlowerCropId(productId)
         ? poundsToKilograms(flowerBunchesToPounds(productId, quantity))
         : undefined;
     default:
@@ -244,30 +244,30 @@ export function kgToLotUnit(
   unit: string,
   productId: string,
 ): number | undefined {
-  const positive = Math.max(1, Math.round(kilograms));
+  if (!Number.isFinite(kilograms) || kilograms < 0) return undefined;
   switch (unit) {
     case 'kg':
-      return positive;
+      return kilograms;
     case 'lb':
-      return Math.max(1, Math.round(kilogramsToPounds(kilograms)));
+      return kilogramsToPounds(kilograms);
     case 'cwt':
-      return Math.max(1, Math.round(kilogramsToHundredweights(kilograms)));
+      return kilogramsToHundredweights(kilograms);
     case 't':
     case 'short_ton':
-      return Math.max(1, Math.round(kilogramsToShortTons(kilograms)));
+      return kilogramsToShortTons(kilograms);
     case 'tonne':
     case 'metric_ton':
-      return Math.max(1, Math.round(kilogramsToTonnes(kilograms)));
+      return kilogramsToTonnes(kilograms);
     case 'bu': {
       const crop = BUSHEL_CROP_ALIASES[productId];
       return crop === undefined
         ? undefined
-        : Math.max(1, Math.round(kilogramsToBushels(crop, kilograms)));
+        : Math.floor(kilogramsToBushels(crop, kilograms) + 1e-9);
     }
     case FLOWER_SALE_UNIT: {
       if (!isFlowerCropId(productId)) return undefined;
       const perBunch = FLOWER_NET_WEIGHT_LB_PER_BUNCH[productId] ?? 1;
-      return Math.max(1, Math.round(kilogramsToPounds(kilograms) / perBunch));
+      return Math.floor((kilogramsToPounds(kilograms) / perBunch) + 1e-9);
     }
     default:
       return undefined;
@@ -433,7 +433,7 @@ export function processHarvestLot(
   const index = state.inventory.findIndex((lot) => lot.id === lotId);
   const lot = state.inventory[index];
   if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
-  if (!Number.isSafeInteger(lot.quantity) || lot.quantity <= 0) {
+  if (!Number.isFinite(lot.quantity) || lot.quantity <= 0) {
     return { ok: false, code: 'INVALID_QUANTITY' };
   }
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
@@ -458,11 +458,29 @@ export function processHarvestLot(
     0,
     profile.capacityKgPerDay - (processed[lineId] ?? 0),
   );
-  const consumedKg = assertSafeInteger(Math.round(Math.min(lotKg, remaining)));
-  if (consumedKg <= 0) return { ok: false, code: 'CAPACITY_EXCEEDED' };
-  const consumedUnits = kgToLotUnit(consumedKg, lot.unit, lot.productId);
-  if (consumedUnits === undefined || consumedUnits <= 0) {
+  const consumedUnits = kgToLotUnit(
+    Math.min(lotKg, remaining),
+    lot.unit,
+    lot.productId,
+  );
+  if (consumedUnits === undefined) {
     return { ok: false, code: 'INVALID_UNIT' };
+  }
+  if (consumedUnits <= 0) {
+    return { ok: false, code: 'CAPACITY_EXCEEDED' };
+  }
+  const consumedKg = lotQuantityKg(
+    lot.unit,
+    lot.productId,
+    consumedUnits,
+  );
+  if (
+    consumedKg === undefined ||
+    consumedKg <= 0 ||
+    consumedKg > remaining + 1e-9 ||
+    consumedKg > lotKg + 1e-9
+  ) {
+    return { ok: false, code: 'CAPACITY_EXCEEDED' };
   }
   const labourCents = Math.round(
     (profile.labourMinutesPerKg *
@@ -475,11 +493,17 @@ export function processHarvestLot(
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const keptKg = Math.round(consumedKg * (1 - profile.trimLossPct));
-  if (keptKg <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
-  const keptUnits = kgToLotUnit(keptKg, lot.unit, lot.productId);
-  if (keptUnits === undefined || keptUnits <= 0) {
-    return { ok: false, code: 'INVALID_UNIT' };
+  const targetKeptKg = consumedKg * (1 - profile.trimLossPct);
+  const keptUnits = kgToLotUnit(targetKeptKg, lot.unit, lot.productId);
+  if (keptUnits === undefined) return { ok: false, code: 'INVALID_UNIT' };
+  if (keptUnits <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
+  const keptKg = lotQuantityKg(lot.unit, lot.productId, keptUnits);
+  if (
+    keptKg === undefined ||
+    keptKg <= 0 ||
+    keptKg > targetKeptKg + 1e-9
+  ) {
+    return { ok: false, code: 'INVALID_QUANTITY' };
   }
   const valuePerKg = lot.valueCents / lotKg;
   const processedValue = Math.round(
@@ -527,7 +551,7 @@ export function processHarvestLot(
     gradedSpoiled: false,
     sourceLotId: lot.id,
   };
-  const fullyConsumed = consumedUnits >= lot.quantity;
+  const fullyConsumed = consumedUnits >= lot.quantity - 1e-9;
   const rawLot: InventoryLotState | null = fullyConsumed
     ? null
     : {

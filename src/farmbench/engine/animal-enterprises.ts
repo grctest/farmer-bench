@@ -320,6 +320,65 @@ function pondById(state: FarmState, pondId: string): FishPondState | undefined {
   );
 }
 
+/** Finds the pond that reserves a field for aquaculture. */
+export function fishPondForField(
+  state: FarmState,
+  fieldId: string,
+): FishPondState | undefined {
+  return (state.extendedSystems?.aquaculture?.ponds ?? []).find(
+    (pond) => pond.fieldId === fieldId,
+  );
+}
+
+/** Explains why a field cannot be converted into a pond site. */
+export function fishPondFieldBuildBlock(
+  state: FarmState,
+  field: FarmState['fields'][number],
+): { readonly reason: string; readonly enablingTool: string } | null {
+  if (field.energyUse !== undefined || field.enterpriseUse !== undefined) {
+    return {
+      reason: 'field is assigned to another enterprise',
+      enablingTool: 'get_field_status',
+    };
+  }
+  if (field.cropStand !== undefined) {
+    return {
+      reason: 'field still has a standing crop',
+      enablingTool: 'harvest_field',
+    };
+  }
+  if (field.perennialBlock !== undefined) {
+    return {
+      reason: 'field contains a perennial block',
+      enablingTool: 'remove_perennial_block',
+    };
+  }
+  if (
+    field.protectedStructure !== undefined ||
+    (field.pastureAcres ?? 0) > 0 ||
+    (field.intercrop !== undefined &&
+      field.intercrop.terminatedYearIndex === undefined)
+  ) {
+    return {
+      reason: 'field is occupied by another production system',
+      enablingTool: 'get_field_status',
+    };
+  }
+  if (
+    state.workOrders.some(
+      (order) =>
+        order.fieldId === field.id &&
+        !['complete', 'cancelled', 'failed'].includes(order.status),
+    )
+  ) {
+    return {
+      reason: 'field has pending work',
+      enablingTool: 'cancel_work_order',
+    };
+  }
+  return null;
+}
+
 /** Derives the sale grade from recorded pond health instead of a fixed label. */
 export function fishGrade(healthPct: number | undefined): 'A' | 'B' | 'C' {
   const health = healthPct ?? 100;
@@ -1024,8 +1083,13 @@ export function buildFishPond(
       enablingTool: 'buy_land',
     };
   }
-  if (field.energyUse !== undefined || field.enterpriseUse !== undefined) {
-    return { ok: false, code: 'FIELD_UNAVAILABLE' };
+  const fieldUseBlock = fishPondFieldBuildBlock(state, field);
+  if (fieldUseBlock !== null) {
+    return {
+      ok: false,
+      code: 'FIELD_UNAVAILABLE',
+      enablingTool: fieldUseBlock.enablingTool,
+    };
   }
   if (ponds.some((candidate) => candidate.fieldId === fieldId)) {
     return { ok: false, code: 'FIELD_ALREADY_PONDED' };

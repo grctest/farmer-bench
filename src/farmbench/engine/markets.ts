@@ -4,6 +4,7 @@ import { assertNonNegativeInteger } from '../core/money.ts';
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
 import { effectiveGradeForLot } from './drying.ts';
 import { FLOWER_SALE_UNIT, isFlowerCropId } from './flower-contract.ts';
+import type { ForageState } from './forage.ts';
 import { postLedgerEntry } from './ledger.ts';
 import {
   bushelOnlyCropBlock,
@@ -912,16 +913,43 @@ export function sellSpotLot(
     postingMemo,
     entries,
   );
-  return {
-    state: {
-      ...farm,
-      finance: {
-        ...farm.finance,
-        cashCents,
-      },
-      inventory,
-      ledger,
+  const nextState: FarmState = {
+    ...farm,
+    finance: {
+      ...farm.finance,
+      cashCents,
     },
+    inventory,
+    ledger,
+  };
+  const forage = farm.extendedSystems?.forage;
+  const hasForageLot = forage?.lots.some(
+    (candidate) => candidate.inventoryLotId === lotId,
+  );
+  const settledState =
+    forage === undefined || !hasForageLot
+      ? nextState
+      : {
+          ...nextState,
+          extendedSystems: {
+            ...nextState.extendedSystems,
+            forage: {
+              ...forage,
+              lots: forage.lots.map((candidate) => {
+                if (candidate.inventoryLotId !== lotId) return candidate;
+                const remaining = inventory.find((item) => item.id === lotId);
+                const quantityKg = Math.max(0, remaining?.quantity ?? 0);
+                return {
+                  ...candidate,
+                  quantityKg,
+                  depleted: quantityKg <= 1e-9,
+                };
+              }),
+            } satisfies ForageState,
+          },
+        };
+  return {
+    state: settledState,
     revenueCents,
     grossRevenueCents,
     dryingFeeCents,

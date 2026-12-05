@@ -7,6 +7,7 @@
  */
 import { findSource, SOURCE_REGISTER } from '../catalog/source-register.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { fishPondForField } from './animal-enterprises.ts';
 import type { SimClock } from './clock.ts';
 import {
   perennialBlockHealthFactor,
@@ -342,6 +343,7 @@ export function establishBlock(
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   if (
+    fishPondForField(state, fieldId) !== undefined ||
     field.cropStand !== undefined ||
     field.enterpriseUse !== undefined ||
     field.energyUse !== undefined

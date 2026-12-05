@@ -848,8 +848,21 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               ...(batch.cells > 0 ? { seedUnits: batch.cells } : {}),
             },
             context,
+            { transplantBatch: true },
           );
-          if (created.code !== 'OK') return created;
+          if (created.code === 'QUEUED') {
+            return {
+              state,
+              code: 'PLANTING_NOT_BOUND',
+              data: {
+                batchId,
+                workOrderStatus: 'queued',
+                queuedReason: asRecord(created.data)['queuedReason'],
+                enablingTool: 'get_action_capacity',
+              },
+            };
+          }
+          if (created.code !== 'OK') return { ...created, state };
           const createdData = asRecord(created.data);
           const workOrderId =
             typeof createdData['workOrderId'] === 'string'
@@ -861,9 +874,14 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               : 'unknown';
           if (workOrderStatus !== 'active' && workOrderStatus !== 'reserved') {
             return {
-              state: created.state,
+              state,
               code: 'PLANTING_NOT_BOUND',
-              data: { batchId, workOrderId, workOrderStatus },
+              data: {
+                batchId,
+                workOrderId,
+                workOrderStatus,
+                enablingTool: 'get_action_capacity',
+              },
             };
           }
           const used = useTransplantBatch(
@@ -882,6 +900,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               cropId: batch.cropId,
               workOrderId,
               workOrderStatus,
+              seedSource: 'transplant_batch',
               profiles: TRANSPLANT_CROPS,
             },
           };

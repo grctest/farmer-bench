@@ -14,6 +14,7 @@ import {
   TICKS_PER_CROP_YEAR,
 } from '../core/calendar.ts';
 import { plantBackMet } from '../engine/application-constraints.ts';
+import { fishPondForField } from '../engine/animal-enterprises.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { effectivePlantingSeedRate } from '../engine/crop-completion.ts';
 import { cropOrdinal } from '../engine/crop-operations.ts';
@@ -498,6 +499,7 @@ export function createPlantingWorkOrder(
   state: FarmState,
   args: unknown,
   context?: ToolInvocationContext,
+  options: { readonly transplantBatch?: boolean } = {},
 ): ToolInvocationResult {
   const input = asRecord(args);
   const trafficOverride = input['trafficOverride'] === true;
@@ -514,6 +516,18 @@ export function createPlantingWorkOrder(
         fieldId,
         enterpriseUse: field.enterpriseUse,
         enablingTool: 'terminate_land_enterprise',
+      },
+    };
+  }
+  const pond = fishPondForField(state, fieldId);
+  if (pond !== undefined) {
+    return {
+      state,
+      code: 'FIELD_UNAVAILABLE',
+      data: {
+        fieldId,
+        pondId: pond.id,
+        enablingTool: 'get_fish_pond_status',
       },
     };
   }
@@ -819,15 +833,18 @@ export function createPlantingWorkOrder(
   const seedLotId =
     stringArgAny(input, 'seedLotId', 'seed_lot_id', 'seedLot', 'seed_lot') ||
     undefined;
-  const { seedProductId, isSeedLot, seedInventoryConsumed } =
-    resolveSeedInventory({
-      state,
-      cropId: crop.id,
-      seedRateUnit: seedRate.unit,
-      seedUnits,
-      requestedVarietyId,
-      seedLotId,
-    });
+  const resolvedSeedInventory = resolveSeedInventory({
+    state,
+    cropId: crop.id,
+    seedRateUnit: seedRate.unit,
+    seedUnits,
+    requestedVarietyId,
+    seedLotId,
+  });
+  const { seedProductId, isSeedLot } = resolvedSeedInventory;
+  const seedInventoryConsumed = options.transplantBatch
+    ? null
+    : resolvedSeedInventory.seedInventoryConsumed;
   const provisionalSeedCost = provisionalCropSeedCostCents({
     annualYieldPerAcre: crop.yield_ceiling?.quantity ?? 0,
     referencePriceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
@@ -843,8 +860,9 @@ export function createPlantingWorkOrder(
             baseSeedCostCentsPerAcre: provisionalSeedCost,
           })
         : null;
-  const seedCostCents =
-    seedInventoryConsumed !== null
+  const seedCostCents = options.transplantBatch
+    ? 0
+    : seedInventoryConsumed !== null
       ? seedInventoryConsumed.valueCents
       : (varietyFlatCost ?? provisionalSeedCost);
   if (
@@ -1342,7 +1360,7 @@ export function createPlantingWorkOrder(
     seedUnit: seedRate.unit,
   };
   let stateSeedConsumption: { readonly valueCents: number } | undefined;
-  if (context?.catalog !== undefined) {
+  if (context?.catalog !== undefined && !options.transplantBatch) {
     const gate = requireSeedInventoryForPlantOrder(proposed.state, seedRequest);
     if (!gate.ok) return { state, code: gate.code, data: gate.data };
   }
@@ -1383,7 +1401,11 @@ export function createPlantingWorkOrder(
   // slot. A QUEUED order keeps its seed until the scheduler binds it, so an
   // auto-cancelled queue cannot strand a deducted lot.
   let settledResult = result;
-  if (context?.catalog !== undefined && isBoundWorkOrder(result)) {
+  if (
+    context?.catalog !== undefined &&
+    isBoundWorkOrder(result) &&
+    !options.transplantBatch
+  ) {
     const consumed = consumeSeedInventoryForPlantOrder(
       result.state,
       seedRequest,
@@ -1393,6 +1415,27 @@ export function createPlantingWorkOrder(
     }
     settledResult = { ...result, state: consumed.state };
     stateSeedConsumption = consumed.data as { readonly valueCents: number };
+  }
+  if (options.transplantBatch) {
+    const transplantState = frostGate.gated
+      ? {
+          ...settledResult.state,
+          fields: settledResult.state.fields.map((candidate) =>
+            candidate.id === fieldId
+              ? { ...candidate, frostRiskFlag: true }
+              : candidate,
+          ),
+        }
+      : settledResult.state;
+    return {
+      ...settledResult,
+      state: transplantState,
+      data: {
+        ...asRecord(settledResult.data),
+        seedCostCents: 0,
+        seedSource: 'transplant_batch',
+      },
+    };
   }
   if (
     seedCostCents === 0 ||
@@ -1426,8 +1469,9 @@ export function createPlantingWorkOrder(
     data: {
       ...asRecord(result.data),
       seedCostCents: effectiveSeedCostCents,
-      seedSource:
-        seedInventoryConsumed !== null || stateSeedConsumption !== undefined
+      seedSource: options.transplantBatch
+        ? 'transplant_batch'
+        : seedInventoryConsumed !== null || stateSeedConsumption !== undefined
           ? 'inventory'
           : 'provisional',
       seedbedWetnessFactor: seedbedWetnessFactor(field.soil),
