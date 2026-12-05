@@ -29,6 +29,28 @@ export function assertInsuranceState(state: FarmState): void {
       );
     }
     if (
+      (policy.status !== undefined &&
+        policy.status !== 'active' &&
+        policy.status !== 'cancelled') ||
+      (policy.coverageYearIndex !== undefined &&
+        (!Number.isSafeInteger(policy.coverageYearIndex) ||
+          policy.coverageYearIndex < 0 ||
+          policy.coverageYearIndex > state.clock.yearIndex)) ||
+      (policy.coverageStartDay !== undefined &&
+        (!Number.isSafeInteger(policy.coverageStartDay) ||
+          policy.coverageStartDay < 1 ||
+          policy.coverageStartDay > 365 ||
+          policy.coverageYearIndex === undefined)) ||
+      (policy.premiumBilledYearIndex !== undefined &&
+        (!Number.isSafeInteger(policy.premiumBilledYearIndex) ||
+          policy.premiumBilledYearIndex < 0 ||
+          policy.premiumBilledYearIndex > state.clock.yearIndex))
+    ) {
+      throw new TypeError(
+        `insurance policy ${policy.policyId} has invalid coverage dates`,
+      );
+    }
+    if (
       policy.settledCents !== undefined &&
       (!Number.isSafeInteger(policy.settledCents) || policy.settledCents < 0)
     ) {

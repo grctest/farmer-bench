@@ -64,51 +64,65 @@ export function insuranceBillingNight(
   let next = state;
   const policies = next.insurance?.policies ?? [];
   for (const policy of policies) {
-    if (policy.premiumDueDay === clock.day) {
-      const farmerPaid = insuranceSubsidyCents(
-        policy.premiumCents,
-        policy.subsidyPct,
-      );
-      if (!Number.isSafeInteger(farmerPaid) || farmerPaid <= 0) {
-        continue;
-      }
-      next = applyEffects(
-        next,
-        [
-          {
-            type: 'post',
-            memo: `Insurance premium ${policy.policyId} (gross ${policy.premiumCents}c, farmer-paid ${farmerPaid}c)`,
-            entries: [
-              {
-                accountId: 'insurance',
-                direction: 'debit',
-                amountCents: farmerPaid,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: farmerPaid,
-              },
-            ],
-          },
-        ],
-        clock,
-      );
-      next = {
-        ...next,
-        notices: [
-          ...next.notices,
-          {
-            id: `NOTICE-INS-${policy.policyId}-${clock.yearIndex}-${clock.day}`,
-            day: clock.day,
-            yearIndex: clock.yearIndex,
-            phase: clock.phase,
-            code: 'INSURANCE_PREMIUM_DUE',
-            message: `Insurance premium due for ${policy.policyId}`,
-          },
-        ],
-      };
+    if (
+      policy.premiumDueDay !== clock.day ||
+      (policy.coverageYearIndex !== undefined &&
+        policy.coverageYearIndex !== clock.yearIndex) ||
+      policy.premiumBilledYearIndex === clock.yearIndex
+    ) {
+      continue;
     }
+    const farmerPaid = insuranceSubsidyCents(
+      policy.premiumCents,
+      policy.subsidyPct,
+    );
+    if (!Number.isSafeInteger(farmerPaid) || farmerPaid <= 0) continue;
+    next = applyEffects(
+      next,
+      [
+        {
+          type: 'post',
+          memo: `Insurance premium ${policy.policyId} (gross ${policy.premiumCents}c, farmer-paid ${farmerPaid}c)`,
+          entries: [
+            {
+              accountId: 'insurance',
+              direction: 'debit',
+              amountCents: farmerPaid,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: farmerPaid,
+            },
+          ],
+        },
+      ],
+      clock,
+    );
+    next = {
+      ...next,
+      insurance: {
+        policies: (next.insurance?.policies ?? []).map((candidate) =>
+          candidate.policyId === policy.policyId
+            ? {
+                ...candidate,
+                premiumBilledYearIndex: clock.yearIndex,
+              }
+            : candidate,
+        ),
+      },
+      notices: [
+        ...next.notices,
+        {
+          id: `NOTICE-INS-${policy.policyId}-${clock.yearIndex}-${clock.day}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'INSURANCE_PREMIUM_DUE',
+          message: `Insurance premium due for ${policy.policyId}`,
+        },
+      ],
+    };
   }
   return next;
 }
@@ -130,7 +144,12 @@ export function insuranceSettlementNight(
   const updatedPolicies = [...(next.insurance?.policies ?? [])];
   for (let pi = 0; pi < updatedPolicies.length; pi += 1) {
     const policy = updatedPolicies[pi];
-    if (policy === undefined || policy.settledYear === clock.yearIndex) {
+    if (
+      policy === undefined ||
+      policy.settledYear === clock.yearIndex ||
+      (policy.coverageYearIndex !== undefined &&
+        policy.coverageYearIndex !== clock.yearIndex)
+    ) {
       continue;
     }
     const cropId = policy.cropId ?? 'corn';
@@ -235,6 +254,14 @@ export function insuranceSettlementNight(
                 : ''),
           },
         ],
+      };
+      continue;
+    }
+    if (policy.status === 'cancelled') {
+      updatedPolicies[pi] = {
+        ...policy,
+        settledYear: clock.yearIndex,
+        settledCents: 0,
       };
       continue;
     }

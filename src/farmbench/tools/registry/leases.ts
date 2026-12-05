@@ -38,6 +38,7 @@ import {
 } from '../../engine/leases.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import { cropShareReservedQuantity } from '../../engine/market-sale-paths.ts';
 import {
   negotiationAcceptedOffer,
   negotiationAgreedPriceCents,
@@ -1372,7 +1373,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'settle_crop_share',
       phase: 'M/A/E',
       description:
-        'Schedule a crop-share or flex lease settlement; the Night pass delivers bushels x share as a crop_sales split (crop-share) or posts flex rent. The lease structure is derived from the agreement, so fixed leases cannot be double-charged.',
+        'Schedule a crop-share or flex lease settlement; the Night pass delivers bushels x share as a crop_sales split (crop-share) or posts flex rent. Crop-share bushels are reserved until settlement, so do not sell, haul, or process them first. The lease structure is derived from the agreement, so fixed leases cannot be double-charged.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -1560,19 +1561,49 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const delivered = Math.round(numberArg(input, 'quantity', 0));
+        const pendingHaul = state.workOrders.find(
+          (order) =>
+            order.effectData?.kind === 'haul_grain' &&
+            order.effectData.lotId === lot.id &&
+            order.status !== 'complete' &&
+            order.status !== 'cancelled' &&
+            order.status !== 'failed',
+        );
+        if (pendingHaul !== undefined) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              leaseId,
+              lotId: lot.id,
+              workOrderId: pendingHaul.id,
+              reason: 'lot is already committed to a haul work order',
+              enablingTool: 'cancel_work_order',
+            },
+          };
+        }
+        const reservedQuantity = cropShareReservedQuantity(state, lot.id);
+        const availableQuantity = Math.max(
+          0,
+          Math.floor(lot.quantity - reservedQuantity + 1e-9),
+        );
+        const delivered = numberArg(input, 'quantity', 0);
         if (
           !Number.isSafeInteger(delivered) ||
           delivered <= 0 ||
-          delivered > lot.quantity
+          delivered > availableQuantity
         ) {
           return {
             state,
-            code: 'VALIDATION_ERROR',
+            code:
+              Number.isSafeInteger(delivered) && delivered > availableQuantity
+                ? 'INSUFFICIENT_INVENTORY'
+                : 'VALIDATION_ERROR',
             data: {
               lotId: lot.id,
               quantity: delivered,
-              availableQuantity: lot.quantity,
+              availableQuantity,
+              reservedQuantity,
               ignoredArgs,
             },
           };

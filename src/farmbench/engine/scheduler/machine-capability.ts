@@ -628,6 +628,88 @@ export function machineCapabilityVerdict(
       },
     };
   }
+  if (
+    attachmentMachine !== undefined &&
+    attachmentMachine.machineId !== machine.machineId
+  ) {
+    if (
+      attachmentMachine.condition <= 0 ||
+      attachmentMachine.outOfService === true ||
+      machineGrounded(attachmentMachine)
+    ) {
+      return {
+        ok: false,
+        code: 'MACHINE_OUT_OF_SERVICE',
+        data: {
+          operation: order.operation,
+          machineId: attachmentMachine.machineId,
+          ...(attachmentMachine.equipmentId === undefined
+            ? {}
+            : { attachmentId: attachmentMachine.equipmentId }),
+          reason: 'attachment is grounded or out of service',
+          enablingTool: 'repair_machine',
+          condition: attachmentMachine.condition,
+        },
+      };
+    }
+    if (
+      attachmentMachine.leased === true &&
+      attachmentMachine.leaseExpiryYearIndex !== undefined &&
+      attachmentMachine.leaseExpiryDay !== undefined &&
+      (attachmentMachine.leaseExpiryYearIndex < state.clock.yearIndex ||
+        (attachmentMachine.leaseExpiryYearIndex === state.clock.yearIndex &&
+          attachmentMachine.leaseExpiryDay <= state.clock.day))
+    ) {
+      return {
+        ok: false,
+        code: 'MACHINE_NOT_DELIVERED',
+        data: {
+          operation: order.operation,
+          machineId: attachmentMachine.machineId,
+          ...(attachmentMachine.equipmentId === undefined
+            ? {}
+            : { attachmentId: attachmentMachine.equipmentId }),
+          reason: 'lease_expired',
+          enablingTool: 'buy_machine',
+        },
+      };
+    }
+    if (
+      !machineDelivered(
+        attachmentMachine,
+        state.clock.yearIndex,
+        state.clock.day,
+      )
+    ) {
+      return {
+        ok: false,
+        code: 'MACHINE_NOT_DELIVERED',
+        data: {
+          operation: order.operation,
+          machineId: attachmentMachine.machineId,
+          ...(attachmentMachine.equipmentId === undefined
+            ? {}
+            : { attachmentId: attachmentMachine.equipmentId }),
+          availableDay: attachmentMachine.availableDay ?? null,
+          availableYearIndex: attachmentMachine.availableYearIndex ?? null,
+        },
+      };
+    }
+    if (machineServiceOverdue(attachmentMachine)) {
+      return {
+        ok: false,
+        code: 'DUE_SERVICE',
+        data: {
+          operation: order.operation,
+          machineId: attachmentMachine.machineId,
+          ...(attachmentMachine.equipmentId === undefined
+            ? {}
+            : { attachmentId: attachmentMachine.equipmentId }),
+          enablingTool: 'schedule_maintenance',
+        },
+      };
+    }
+  }
   // Lime settles on the bound spreader, never on the fleet-wide `fertilize`
   // capability: a bare tractor (or an un-kitted spreader) must not execute a
   // lime order just because some other machine in the fleet could.

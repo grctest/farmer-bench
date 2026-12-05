@@ -33,17 +33,18 @@ export function cropPolicyActiveFor(
   cropId?: string,
 ): boolean {
   const policies = state.insurance?.policies ?? [];
-  if (cropId === undefined) return policies.length > 0;
+  const activePolicies = policies.filter(
+    (policy) =>
+      cropPolicyCoversDay(policy, state.clock.yearIndex, state.clock.day) &&
+      policy.settledYear !== state.clock.yearIndex &&
+      state.clock.day <= policy.premiumDueDay,
+  );
+  if (cropId === undefined) return activePolicies.length > 0;
   // Ornamental bunches have no RMA bushel policy. Purpose: a policy label
   // cannot make one insurable. Owner: insurance-engine. Sync: flower identity
   // comes from flower-contract; the shared rejection code is canonical.
   if (isFlowerCropId(cropId)) return false;
-  return policies.some(
-    (policy) =>
-      (policy.cropId ?? 'corn') === cropId &&
-      policy.settledYear !== state.clock.yearIndex &&
-      state.clock.day <= policy.premiumDueDay,
-  );
+  return activePolicies.some((policy) => (policy.cropId ?? 'corn') === cropId);
 }
 
 /** RMA calendar deadlines used by catalog-bound crop policies. */
@@ -140,6 +141,24 @@ export interface InsurancePolicy {
   readonly status?: 'active' | 'cancelled';
   /** Crop year this policy was enrolled or renewed for. */
   readonly coverageYearIndex?: number;
+  /** First day this crop-year's coverage is effective. */
+  readonly coverageStartDay?: number;
+  /** Crop year for which the premium due day was already billed. */
+  readonly premiumBilledYearIndex?: number;
+}
+
+/** True when a policy's persisted status and effective day cover this date. */
+export function cropPolicyCoversDay(
+  policy: InsurancePolicy,
+  yearIndex: number,
+  day: number,
+): boolean {
+  return (
+    policy.status !== 'cancelled' &&
+    (policy.coverageYearIndex === undefined ||
+      policy.coverageYearIndex === yearIndex) &&
+    (policy.coverageStartDay === undefined || day >= policy.coverageStartDay)
+  );
 }
 
 // @lat: [[information-programs#Information, programs, and insurance#Insurance]]
@@ -802,6 +821,9 @@ export function reportCropLossNotice(
   if (policy.settledYear === yearIndex) {
     throw new RangeError('a settled policy cannot accept a new loss report');
   }
+  if (!cropPolicyCoversDay(policy, yearIndex, input.lossDay)) {
+    throw new RangeError('loss occurred outside the policy coverage window');
+  }
   const timeliness = rmaClaimTimeliness({
     lossDay: input.lossDay,
     reportedDay: input.reportedDay,
@@ -846,9 +868,11 @@ export function cropClaimReadiness(
   documentsFiled?: boolean,
 ): CropClaimReadiness {
   if (
-    policy.status === 'cancelled' ||
-    (policy.coverageYearIndex !== undefined &&
-      policy.coverageYearIndex !== yearIndex) ||
+    !cropPolicyCoversDay(
+      policy,
+      yearIndex,
+      policy.claimLossDay ?? day,
+    ) ||
     policy.claimYearIndex !== yearIndex ||
     policy.claimLossDay === undefined ||
     policy.claimReportedDay === undefined

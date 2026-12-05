@@ -380,10 +380,10 @@ export function advancePowerNight(state: FarmState): FarmState {
     ),
   };
   const fuelExhausted =
-    !power.gridUp &&
-    power.generatorKw > 0 &&
-    power.autoTransfer &&
-    power.generatorFuelL <= 0;
+    !next.gridUp &&
+    next.generatorKw > 0 &&
+    next.autoTransfer &&
+    next.generatorFuelL <= 0;
   const notices = fuelExhausted
     ? [
         ...state.notices,

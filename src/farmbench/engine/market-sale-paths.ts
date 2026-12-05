@@ -24,12 +24,33 @@ import {
   DRY_BEAN_SEVERE_MOISTURE_PCT,
   MALTING_DON_REJECT_RISK_PCT,
 } from './crop-quality.ts';
+import type { FarmState } from './state/types.ts';
 
 // @lat: [[events-markets#Markets and risks]]
 export const NO_CONTRACT_CODE = 'NO_CONTRACT';
 export const UNSELLABLE_CROP_CODE = 'UNSELLABLE_CROP';
 export const CROP_QUALITY_REFUSED_CODE = 'CROP_QUALITY_REFUSED';
 export const STRAW_INCOME_POST_KEY = 'straw-bedding:other_income';
+export const CROP_SHARE_SETTLEMENT_KIND = 'crop_share_settlement';
+
+/** Quantity already promised to pending crop-share deliveries for one lot. */
+export function cropShareReservedQuantity(
+  state: FarmState,
+  inventoryLotId: string,
+  exceptScheduledId?: string,
+): number {
+  return state.scheduled.reduce((total, item) => {
+    if (
+      item.kind !== CROP_SHARE_SETTLEMENT_KIND ||
+      item.inventoryLotId !== inventoryLotId ||
+      item.id === exceptScheduledId
+    ) {
+      return total;
+    }
+    const quantity = item.quantity ?? 0;
+    return total + (Number.isFinite(quantity) && quantity > 0 ? quantity : 0);
+  }, 0);
+}
 
 export interface SaleRefusal {
   readonly code:

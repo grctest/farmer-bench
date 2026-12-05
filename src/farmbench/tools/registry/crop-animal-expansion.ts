@@ -106,7 +106,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         action: 'process_harvest_lot',
         phase: 'M/A/E',
         description:
-          'Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium.',
+          'Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium. A lot reserved for a crop-share settlement must be settled first.',
         invoke: (state, args) => {
           const input = asRecord(args);
           const result = processHarvestLot(
@@ -125,7 +125,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                   lotId: result.lotId,
                 },
               }
-            : { state, code: result.code, data: {} };
+            : { state, code: result.code, data: result.data ?? {} };
         },
       },
     },

@@ -27,6 +27,7 @@ import {
   isFlowerLot,
 } from './flower-contract.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { cropShareReservedQuantity } from './market-sale-paths.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { SHELF_LIFE_SPOILAGE_SHARE } from './value-added-processing.ts';
@@ -332,7 +333,11 @@ export type PostharvestResult =
       readonly costCents: number;
       readonly lotId?: string;
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Record<string, unknown> | undefined;
+    };
 
 /**
  * Buys a line and adds it to structures so NAV already includes it. Purpose:
@@ -435,6 +440,18 @@ export function processHarvestLot(
   if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (!Number.isFinite(lot.quantity) || lot.quantity <= 0) {
     return { ok: false, code: 'INVALID_QUANTITY' };
+  }
+  const reservedCropShareQuantity = cropShareReservedQuantity(state, lotId);
+  if (reservedCropShareQuantity > 0) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        lotId,
+        reservedCropShareQuantity,
+        enablingTool: 'settle_crop_share',
+      },
+    };
   }
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const flowerLot = isFlowerLot(lot) && lot.unit === FLOWER_SALE_UNIT;

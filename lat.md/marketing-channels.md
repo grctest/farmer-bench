@@ -122,6 +122,8 @@ Crop sale routing chooses channels that can physically accept the lot's unit.
 
 Bushel grain can reach the elevator, while weight-unit lots such as roots, hay and produce must use spot or direct channels because `haul_load` refuses non-`bu` lots. See [[marketing-channels#Elevator and freight]] for the receiving path.
 
+[[src/farmbench/engine/markets.ts#sellSpotLot]] validates sale precision against the persisted lot unit: kilograms, pounds and litres allow fractional quantities, while bushels, bunches, heads and other discrete units remain whole. This keeps fractional post-harvest mass saleable without relaxing count-based or bushel settlement.
+
 The shared gate is [[src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock]], which returns [[src/farmbench/engine/market-sale-paths.ts#NON_BUSHEL_LOT_CODE]] for flower or ornamental lots with [[src/farmbench/engine/market-sale-paths.ts#BUSHEL_ONLY_UNIT]] as the expected unit. It is fail-closed and reused by spot, limit, futures, drying and insurance paths, so a bunch can never be read as a bushel or a ton by an outlet that forgot its own unit check.
 
 The redirect is advisory only: it executes no sale and mutates no inventory, and it returns `OK` with a spot/direct suggestion even when there are no lots, leaving the final unit check to the sale tool. That is why a root-weight lot must not be sent to `settle_elevator` — the elevator reads per-bushel line items and would misprice a ton or a bunch.

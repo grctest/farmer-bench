@@ -1199,7 +1199,7 @@ export function failedStorageSpoilageFactor(
   return Math.min(2, 1 + failed * FAILED_BIN_SPOILAGE_STEP);
 }
 
-/** Failed asset kinds that block work on a field. */
+/** Failed asset kinds scoped to a field, for service-specific gates. */
 export function failedInfrastructureKinds(
   state: FarmState,
   fieldId: string,
@@ -1220,6 +1220,7 @@ export function infrastructureBlocksField(
   return (state.extendedSystems?.infrastructure?.assets ?? []).some(
     (asset) =>
       asset.failed === true &&
+      DRAINAGE_ASSET_KINDS.some((kind) => kind === asset.kind) &&
       (asset.fieldId === fieldId || asset.fieldId === undefined),
   );
 }

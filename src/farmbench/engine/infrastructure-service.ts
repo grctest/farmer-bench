@@ -310,11 +310,11 @@ export type InfrastructureFieldGate =
     };
 
 /**
- * Explains a field block with the failed asset ids, kinds and repair tool.
+ * Explains a field block with the failed access-asset ids, kinds and repair tool.
  * Purpose: a generic weather pause hides the cause; callers need one authority
  * that names the failed assets even when the asset is farm-wide. Owner:
- * infrastructure. Sync: mirrors `infrastructureBlocksField` so the gate can
- * never block where the boolean helper would not.
+ * infrastructure. Sync: mirrors `infrastructureBlocksField` so unrelated
+ * failures such as a barn, pump or generator cannot block field work.
  */
 export function infrastructureFieldGate(
   state: FarmState,
@@ -323,6 +323,7 @@ export function infrastructureFieldGate(
   const failed = (state.extendedSystems?.infrastructure?.assets ?? []).filter(
     (asset) =>
       asset.failed === true &&
+      DRAINAGE_ASSET_KINDS.some((kind) => kind === asset.kind) &&
       (asset.fieldId === fieldId || asset.fieldId === undefined),
   );
   if (failed.length === 0) return { blocked: false };

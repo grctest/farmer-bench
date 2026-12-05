@@ -2,6 +2,7 @@
 import { errorMessage } from '../../core/errors.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 
+import { clockAtTick } from '../../engine/clock.ts';
 import {
   RMA_CROP_PROFILES,
   type RmaCoverageLevel,
@@ -13,6 +14,7 @@ import {
   CROP_CLAIM_NOTICE_DAYS,
   claimDocumentsFiledForCrop,
   createInsurancePolicy,
+  cropPolicyCoversDay,
   cropClaimReadiness,
   findInsuranceClaimDenial,
   insuranceAppealAlreadyGranted,
@@ -116,7 +118,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'enroll',
       phase: 'M/A/E',
       description:
-        'Enroll crop insurance: coverage is honored against harvested bushels at year end (indemnity on shortfall vs APH × coverage); insured acres beyond planted acres trigger a fraud finding at settlement. Optional crop (default corn). Pass action=cancel with policyId to cancel an unreported crop policy (non-refundable, blocks later claims and settlement), or action=renew to restore coverage for the current crop year; premiums are still billed on the published renewal day.',
+        'Enroll crop insurance: coverage is honored against harvested bushels at year end (indemnity on shortfall vs APH × coverage); insured acres beyond planted acres trigger a fraud finding at settlement. Optional crop (default corn). Pass action=cancel with policyId to cancel only before any current-year claim is filed (non-refundable, blocks later claims); action=renew restores coverage only through the sales-closing day and coverage starts on the renewal day, so earlier losses are not covered. The enrolled crop-year premium remains due on its published renewal day.',
       invoke: (state, args) => {
         const input = asRecord(args);
         if (stringArgAny(input, 'action', 'verb') === 'cancel') {
@@ -134,6 +136,30 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               state,
               code: 'PRECONDITION_FAILED',
               data: { policyId, reason: 'policy already cancelled' },
+            };
+          }
+          const currentYearPreventedClaim = PREVENTED_PLANTING_EVENT_IDS.some(
+            (eventId) =>
+              (state.programsState?.funds?.[
+                preventedPlantingClaimKey(
+                  policyId,
+                  eventId,
+                  state.clock.yearIndex,
+                )
+              ] ?? 0) > 0,
+          );
+          if (
+            target.claimYearIndex === state.clock.yearIndex ||
+            currentYearPreventedClaim
+          ) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                policyId,
+                reason:
+                  'a policy with a current-year claim cannot be cancelled',
+              },
             };
           }
           const updated = [...policies];
@@ -162,6 +188,17 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           if (target === undefined) {
             return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
           }
+          if (state.clock.day > RMA_INSURANCE_DEADLINES.salesClosingDay) {
+            return {
+              state,
+              code: 'DEADLINE_PASSED',
+              data: {
+                policyId,
+                currentDay: state.clock.day,
+                salesClosingDay: RMA_INSURANCE_DEADLINES.salesClosingDay,
+              },
+            };
+          }
           if (
             target.status !== 'cancelled' &&
             target.coverageYearIndex === state.clock.yearIndex
@@ -180,6 +217,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             ...target,
             status: 'active' as const,
             coverageYearIndex: state.clock.yearIndex,
+            coverageStartDay: state.clock.day,
           };
           return {
             state: { ...state, insurance: { policies: updated } },
@@ -279,6 +317,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           ...policy,
           status: 'active' as const,
           coverageYearIndex: state.clock.yearIndex,
+          coverageStartDay: currentDay,
         };
         const policies = [...(state.insurance?.policies ?? []), enrolled];
         return {
@@ -431,6 +470,22 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        if (
+          policy.coverageYearIndex === yearIndex &&
+          policy.coverageStartDay !== undefined &&
+          lossDay < policy.coverageStartDay
+        ) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              policyId,
+              lossDay,
+              coverageStartDay: policy.coverageStartDay,
+              reason: 'loss predates the policy effective day',
+            },
+          };
+        }
         const reportedDay = currentDay;
         const noticeId = `NOTICE-INS-CLAIM-${policyId}-${yearIndex}-${reportedDay}`;
         const existing = state.notices.find(
@@ -543,7 +598,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'claim_prevented_planting',
       phase: 'M/A/E',
       description:
-        'File a prevented-planting claim; the Night pass settles it as other-income indemnity via preventedPlantingCents.',
+        'File a prevented-planting claim on a current, effective policy for an active eligible event; the Night pass settles it as other-income indemnity via preventedPlantingCents.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
@@ -572,6 +627,24 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'UNLINKED_EVENT',
             data: { eventId, allowed: [...PREVENTED_PLANTING_EVENT_IDS] },
+          };
+        }
+        const eventStart = clockAtTick(event.startTick);
+        if (
+          eventStart.yearIndex !== state.clock.yearIndex ||
+          !cropPolicyCoversDay(policy, state.clock.yearIndex, eventStart.day)
+        ) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              policyId,
+              eventId,
+              eventStartDay: eventStart.day,
+              coverageYearIndex: policy.coverageYearIndex ?? null,
+              coverageStartDay: policy.coverageStartDay ?? null,
+              reason: 'policy was not in force when the event began',
+            },
           };
         }
         const acres = numberArg(input, 'acres', 0);

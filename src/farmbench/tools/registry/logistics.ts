@@ -71,6 +71,7 @@ import { moistureSettlementPreview } from '../../engine/harvest.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
+  cropShareReservedQuantity,
   gradeDiscountFromPriceCents,
   MALTING_FEED_DISCOUNT_CENTS_PER_BU,
   MALTING_PREMIUM_CENTS_PER_BU,
@@ -904,7 +905,7 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'haul',
       phase: 'M/A/E',
       description:
-        'Haul a grain lot to buyer storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; charges truck-load freight, reports the deterministic elevator queue, and moves grain into buyer storage for settle_elevator.',
+        'Haul a grain lot to buyer storage. Requires a same-day delivery booking (schedule_delivery) covering the bushels; charges truck-load freight, reports the deterministic elevator queue, and moves grain into buyer storage for settle_elevator. Lots reserved for crop-share settlement cannot be hauled until that reservation clears.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -947,6 +948,23 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_INVENTORY',
             data: { lotId: lot.id, bushels, available: lot.quantity },
+          };
+        }
+        const reservedCropShareBushels = cropShareReservedQuantity(
+          state,
+          lot.id,
+        );
+        if (reservedCropShareBushels > 0) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              lotId: lot.id,
+              reservedCropShareBushels,
+              reason:
+                'the lot is reserved for a pending crop-share settlement',
+              enablingTool: 'settle_crop_share',
+            },
           };
         }
         const requestedDest = stringArgAny(input, 'dest', 'destination');

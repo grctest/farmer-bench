@@ -9,6 +9,7 @@ import { postLedgerEntry } from './ledger.ts';
 import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
+  cropShareReservedQuantity,
   settledLotPriceCents,
 } from './market-sale-paths.ts';
 import { COUNTERPARTY, getReputationScore } from './reputation.ts';
@@ -692,6 +693,7 @@ export function sellSpot(
   if (lot === undefined) {
     throw new RangeError(`no inventory lot for ${crop}`);
   }
+  assertSaleAmounts(quantity, priceCentsPerUnit, lot.unit);
   return sellSpotLot(
     farm,
     lot.id,
@@ -840,6 +842,13 @@ export function sellSpotLot(
   ) {
     throw new RangeError(`insufficient ${crop} inventory`);
   }
+  assertSaleAmounts(quantity, priceCentsPerUnit, lot.unit);
+  const reservedQuantity = cropShareReservedQuantity(farm, lotId);
+  if (quantity > lot.quantity - reservedQuantity + 1e-9) {
+    throw new RangeError(
+      `sale quantity exceeds unreserved inventory for ${crop} lot ${lotId}`,
+    );
+  }
   const authoritativeQuote = spotQuoteForLot(
     farm,
     lotId,
@@ -960,10 +969,21 @@ export function sellSpotLot(
 }
 
 /** Checks the sale amounts invariant and throws if the state is inconsistent. */
-function assertSaleAmounts(quantity: number, priceCentsPerUnit: number): void {
-  assertNonNegativeInteger(quantity, 'sale quantity');
-  if (quantity === 0) {
-    throw new RangeError('sale quantity must be positive');
+function assertSaleAmounts(
+  quantity: number,
+  priceCentsPerUnit: number,
+  unit?: string,
+): void {
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    throw new RangeError('sale quantity must be finite and positive');
+  }
+  if (
+    unit !== undefined &&
+    unit !== 'kg' &&
+    unit !== 'lb' &&
+    unit !== 'L'
+  ) {
+    assertNonNegativeInteger(quantity, 'sale quantity');
   }
   if (!Number.isSafeInteger(priceCentsPerUnit) || priceCentsPerUnit <= 0) {
     throw new RangeError('sale price must be positive whole cents');

@@ -392,7 +392,24 @@ function applyManure(
     }
   }
   const incorporationInput =
-    input['hoursToIncorporation'] ?? input['hours_to_incorporation'];
+    input['hoursToIncorporation'] !== undefined
+      ? input['hoursToIncorporation']
+      : input['hours_to_incorporation'];
+  if (
+    incorporationInput !== undefined &&
+    (typeof incorporationInput !== 'number' ||
+      !Number.isFinite(incorporationInput) ||
+      incorporationInput < 0)
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'hours_to_incorporation',
+        reason: 'hours to incorporation must be finite and non-negative',
+      },
+    };
+  }
   const hoursToIncorporation =
     typeof incorporationInput === 'number' ? incorporationInput : undefined;
   const calculation = calculateManureNutrients({

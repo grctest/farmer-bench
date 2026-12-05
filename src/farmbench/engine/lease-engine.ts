@@ -1,5 +1,6 @@
 /** Defines lease agreements and calculates their active terms and obligations. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import { errorMessage, ToolInputError } from '../core/errors.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { STORY_COUNTY_LAND } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
@@ -12,7 +13,11 @@ import {
   missedNoticeRecurrenceDay,
 } from './lease-shared.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { settledLotPriceCents } from './market-sale-paths.ts';
+import {
+  CROP_SHARE_SETTLEMENT_KIND,
+  cropShareReservedQuantity,
+  settledLotPriceCents,
+} from './market-sale-paths.ts';
 import {
   createMarketState,
   type MarketState,
@@ -1021,9 +1026,50 @@ export function closeExpiredLandAuctions(
 }
 
 /** Scheduled-item kind for a pending crop-share/flex lease settlement. */
-export const CROP_SHARE_KIND = 'crop_share_settlement';
+export const CROP_SHARE_KIND = CROP_SHARE_SETTLEMENT_KIND;
 
 /** Settles due crop-share/flex lease settlements via the lease engine. */
+function releaseCropShareSchedule(
+  state: FarmState,
+  scheduledId: string,
+): FarmState {
+  const funds = { ...(state.programsState?.funds ?? {}) };
+  for (const key of Object.keys(funds)) {
+    if (key.startsWith(`cropshare_${scheduledId}_`)) delete funds[key];
+  }
+  return {
+    ...state,
+    programsState: {
+      applications: [...(state.programsState?.applications ?? [])],
+      funds,
+    },
+    scheduled: state.scheduled.filter((item) => item.id !== scheduledId),
+  };
+}
+
+function closeCropShareSchedule(
+  state: FarmState,
+  scheduledId: string,
+  clock: SimClock,
+  code: string,
+  message: string,
+): FarmState {
+  const released = releaseCropShareSchedule(state, scheduledId);
+  const notice = {
+    id: uniqueNoticeId(
+      `NOTICE-${code}-${scheduledId}`,
+      released.notices,
+    ),
+    day: clock.day,
+    yearIndex: clock.yearIndex,
+    phase: clock.phase,
+    code,
+    message,
+    enablingTool: 'settle_crop_share',
+  };
+  return { ...released, notices: [...released.notices, notice] };
+}
+
 export function settleDueCropShare(
   state: FarmState,
   clock: SimClock,
@@ -1041,12 +1087,28 @@ export function settleDueCropShare(
     const agreement = (next.leases?.agreements ?? []).find(
       (candidate) => candidate.leaseId === leaseId,
     );
-    if (agreement === undefined || leaseId === undefined) continue;
+    if (agreement === undefined || leaseId === undefined) {
+      next = closeCropShareSchedule(
+        next,
+        item.id,
+        clock,
+        'CROP_SHARE_SETTLEMENT_BLOCKED',
+        `Crop-share settlement ${item.id} has no matching lease agreement; reservation released`,
+      );
+      continue;
+    }
     if (item.unit === 'flex') {
       const cycle = commodityCycleIndex(next.market);
       const funds = next.programsState?.funds ?? {};
       const storedYear = funds[`cropshare_${item.id}_yearIndex`];
       if (typeof storedYear === 'number' && storedYear !== clock.yearIndex) {
+        next = closeCropShareSchedule(
+          next,
+          item.id,
+          clock,
+          'CROP_SHARE_SETTLEMENT_BLOCKED',
+          `Flex settlement ${item.id} belongs to another crop year; reservation released`,
+        );
         continue;
       }
       const storedRevenue = funds[`cropshare_${item.id}_revenueCents`];
@@ -1094,7 +1156,16 @@ export function settleDueCropShare(
         settlement.landlordCents,
         agreement.annualRentCents,
       );
-      if (landlordCents <= 0) continue;
+      if (landlordCents <= 0) {
+        next = closeCropShareSchedule(
+          next,
+          item.id,
+          clock,
+          'CROP_SHARE_SETTLEMENT_BLOCKED',
+          `Flex settlement ${item.id} resolved to no payable rent; reservation released`,
+        );
+        continue;
+      }
       next = applyEffects(
         next,
         [
@@ -1125,25 +1196,55 @@ export function settleDueCropShare(
           : next.inventory.find(
               (candidate) => candidate.id === lotId && candidate.unit === 'bu',
             );
-      const delivered = Math.round(item.quantity ?? 0);
+      const requested = item.quantity ?? 0;
       const sharePct = CROP_SHARE_FIFTY_FIFTY_PCT / 100;
-      if (
-        lot === undefined ||
-        !Number.isSafeInteger(delivered) ||
-        delivered <= 0 ||
-        delivered > lot.quantity ||
-        !(sharePct > 0 && sharePct < 1)
-      ) {
+      if (lot === undefined || !Number.isSafeInteger(requested) || requested <= 0) {
+        next = closeCropShareSchedule(
+          next,
+          item.id,
+          clock,
+          'CROP_SHARE_SETTLEMENT_BLOCKED',
+          `Crop-share settlement ${item.id} has no valid deliverable grain lot; reservation released`,
+        );
+        continue;
+      }
+      const reservedByOthers = cropShareReservedQuantity(
+        next,
+        lot.id,
+        item.id,
+      );
+      const availableForThisSettlement = Math.max(
+        0,
+        Math.floor(lot.quantity - reservedByOthers + 1e-9),
+      );
+      const delivered = Math.min(requested, availableForThisSettlement);
+      if (delivered <= 0 || !(sharePct > 0 && sharePct < 1)) {
+        next = closeCropShareSchedule(
+          next,
+          item.id,
+          clock,
+          'CROP_SHARE_SETTLEMENT_BLOCKED',
+          `Crop-share settlement ${item.id} has no unreserved bushels to deliver; reservation released`,
+        );
         continue;
       }
       const priced = cropShareLotPriceCents(next, lot);
-      if (!(priced.priceCentsPerUnit > 0)) continue;
+      if (!(priced.priceCentsPerUnit > 0)) {
+        next = closeCropShareSchedule(
+          next,
+          item.id,
+          clock,
+          'CROP_SHARE_SETTLEMENT_BLOCKED',
+          `Crop-share settlement ${item.id} has no current market quote; reservation released`,
+        );
+        continue;
+      }
       let sold: ReturnType<typeof sellSpotLot>;
       try {
         // The canonical sale path consumes the delivered lot once and credits
         // crop_sales only for the bushels actually delivered.
         sold = sellSpotLot(
-          next,
+          releaseCropShareSchedule(next, item.id),
           lot.id,
           priced.crop,
           delivered,
@@ -1154,7 +1255,17 @@ export function settleDueCropShare(
           `Crop-share delivery ${leaseId}: ${delivered}bu`,
           'cash',
         );
-      } catch {
+      } catch (error) {
+        if (!(error instanceof RangeError || error instanceof ToolInputError)) {
+          throw error;
+        }
+        next = closeCropShareSchedule(
+          next,
+          item.id,
+          clock,
+          'CROP_SHARE_SETTLEMENT_BLOCKED',
+          `Crop-share settlement ${item.id} could not sell its reserved lot: ${errorMessage(error)}; reservation released`,
+        );
         continue;
       }
       next = sold.state;
@@ -1187,32 +1298,24 @@ export function settleDueCropShare(
           clock,
         );
       }
+      if (delivered < requested) {
+        next = closeCropShareSchedule(
+          next,
+          item.id,
+          clock,
+          'CROP_SHARE_SHORTFALL',
+          `Lease ${leaseId} settlement delivered ${delivered} of ${requested} reserved bushels after inventory loss`,
+        );
+        continue;
+      }
     }
-    const cleanedFunds = { ...(next.programsState?.funds ?? {}) };
-    for (const key of Object.keys(cleanedFunds)) {
-      if (key.startsWith(`cropshare_${item.id}_`)) delete cleanedFunds[key];
-    }
-    next = {
-      ...next,
-      programsState: {
-        applications: [...(next.programsState?.applications ?? [])],
-        funds: cleanedFunds,
-      },
-      scheduled: next.scheduled.filter(
-        (scheduledItem) => scheduledItem.id !== item.id,
-      ),
-      notices: [
-        ...next.notices,
-        {
-          id: `NOTICE-CROP-SHARE-${item.id}`,
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: 'CROP_SHARE_SETTLED',
-          message: `Lease ${leaseId} settlement posted (${item.unit === 'flex' ? 'flex' : 'crop-share'})`,
-        },
-      ],
-    };
+    next = closeCropShareSchedule(
+      next,
+      item.id,
+      clock,
+      'CROP_SHARE_SETTLED',
+      `Lease ${leaseId} settlement posted (${item.unit === 'flex' ? 'flex' : 'crop-share'})`,
+    );
   }
   return next;
 }
