@@ -36,6 +36,7 @@ import {
   FLOWER_SALE_UNIT,
   isFlowerLot,
 } from '../../engine/flower-contract.ts';
+import { haulReservedQuantity } from '../../engine/market-sale-paths.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import {
   failedStorageSpoilageFactor,
@@ -742,6 +743,19 @@ function dryBatch(
       state,
       code: 'VALIDATION_ERROR',
       data: { lotId, reason: 'inventory lot must exist' },
+    };
+  }
+  const reservedHaulBushels = haulReservedQuantity(state, lotId);
+  if (reservedHaulBushels > 0) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        lotId,
+        reservedHaulBushels,
+        reason: 'drying would change quantity reserved by a pending haul',
+        enablingTool: 'activate_work_order or cancel_work_order',
+      },
     };
   }
   if (lot.unit !== 'bu') {

@@ -35,7 +35,10 @@ import {
 } from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
-import { dailyForageAllowanceKgPerHead } from './livestock-nutrition.ts';
+import {
+  dailyForageAllowanceKgPerHead,
+  dailyWinterStoredForageRationKgPerHead,
+} from './livestock-nutrition.ts';
 import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from './livestock-reserves.ts';
 import type { CropStand } from './phenology.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
@@ -625,16 +628,28 @@ function applyForageBudgetClosure(
       },
     ],
   );
-  const inventory = [
-    ...state.inventory,
-    {
+  const emergencyLots: FarmState['inventory'][number][] = [];
+  if (closure.emergencyHayKg > 0) {
+    emergencyLots.push({
       id: inventoryLotId,
       productId: 'hay',
-      quantity: closure.emergencyFeedKg,
+      quantity: closure.emergencyHayKg,
       unit: 'kg',
-      valueCents: closure.emergencyFeedCostCents,
-    },
-  ];
+      valueCents:
+        closure.emergencyHayKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
+    });
+  }
+  if (closure.emergencySilageKg > 0) {
+    emergencyLots.push({
+      id: uniqueNoticeId(`${key}-SILAGE`, [...state.inventory, ...emergencyLots]),
+      productId: 'silage',
+      quantity: closure.emergencySilageKg,
+      unit: 'kg',
+      valueCents:
+        closure.emergencySilageKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
+    });
+  }
+  const inventory = [...state.inventory, ...emergencyLots];
   return {
     ...state,
     ledger,
@@ -653,8 +668,9 @@ function applyForageBudgetClosure(
         code: 'FORAGE_FEED_COVER_SHORTFALL',
         message:
           `Winter feed cover is ${closure.coverShortfallHeadDays} head-days short of budget; ` +
-          `purchased ${closure.emergencyFeedKg} kg of hay for ${closure.emergencyFeedCostCents}¢ ` +
-          `(lot ${inventoryLotId})`,
+          `purchased ${closure.emergencyHayKg} kg of hay and ` +
+          `${closure.emergencySilageKg} kg of silage for ` +
+          `${closure.emergencyFeedCostCents}¢`,
       },
     ],
   };
@@ -1454,11 +1470,51 @@ export function forageCoverDays(state: FarmState): number {
   return Math.round((availableForageKg(state) / dailyNeed) * 10) / 10;
 }
 
+function availableStoredForageKg(
+  state: FarmState,
+  productId: 'hay' | 'silage',
+): number {
+  return state.inventory.reduce(
+    (sum, lot) =>
+      lot.productId === productId && lot.unit === 'kg'
+        ? sum + Math.max(0, lot.quantity)
+        : sum,
+    0,
+  );
+}
+
+function winterStoredForageDemand(state: FarmState): {
+  readonly eligibleHead: number;
+  readonly hayKgPerHeadDay: number;
+  readonly silageKgPerHeadDay: number;
+} {
+  let eligibleHead = 0;
+  let hayKgPerDay = 0;
+  let silageKgPerDay = 0;
+  for (const herd of state.livestock) {
+    const head = Math.max(0, herd.head);
+    if (head === 0) continue;
+    const ration = dailyWinterStoredForageRationKgPerHead(herd.speciesId);
+    if (ration.hayKgPerHeadDay + ration.silageKgPerHeadDay <= 0) continue;
+    eligibleHead += head;
+    hayKgPerDay += head * ration.hayKgPerHeadDay;
+    silageKgPerDay += head * ration.silageKgPerHeadDay;
+  }
+  return {
+    eligibleHead,
+    hayKgPerHeadDay: eligibleHead > 0 ? hayKgPerDay / eligibleHead : 0,
+    silageKgPerHeadDay:
+      eligibleHead > 0 ? silageKgPerDay / eligibleHead : 0,
+  };
+}
+
 export interface ForageBudgetClosure {
   readonly coverShortfallHeadDays: number;
   readonly targetHeadDays: number;
   readonly coverHeadDays: number;
   readonly emergencyFeedKg: number;
+  readonly emergencyHayKg: number;
+  readonly emergencySilageKg: number;
   readonly emergencyFeedCostCents: number;
   readonly feedPriceCentsPerKg: number;
   readonly basis: string;
@@ -1472,36 +1528,66 @@ export function forageBudgetClosure(state: FarmState): ForageBudgetClosure {
       targetHeadDays: 0,
       coverHeadDays: 0,
       emergencyFeedKg: 0,
+      emergencyHayKg: 0,
+      emergencySilageKg: 0,
       emergencyFeedCostCents: 0,
       feedPriceCentsPerKg: NOMINAL_FEED_VALUE_CENTS_PER_KG,
       basis: 'no winter feed budget',
     };
   }
-  const head = herdHeadCount(state);
-  const dailyNeedKg = state.livestock.reduce(
-    (sum, herd) =>
-      sum +
-      Math.max(0, herd.head) * dailyForageAllowanceKgPerHead(herd.speciesId),
-    0,
-  );
-  const kgPerHeadDay = head > 0 ? dailyNeedKg / head : 0;
-  const availableKg = availableForageKg(state);
-  const coverHeadDays = kgPerHeadDay > 0 ? availableKg / kgPerHeadDay : 0;
+  const demand = winterStoredForageDemand(state);
   const targetHeadDays = Math.max(0, budget.targetHeadDays);
+  if (demand.eligibleHead <= 0) {
+    return {
+      coverShortfallHeadDays: 0,
+      targetHeadDays,
+      coverHeadDays: 0,
+      emergencyFeedKg: 0,
+      emergencyHayKg: 0,
+      emergencySilageKg: 0,
+      emergencyFeedCostCents: 0,
+      feedPriceCentsPerKg: NOMINAL_FEED_VALUE_CENTS_PER_KG,
+      basis: 'no livestock winter hay or silage demand',
+    };
+  }
+  const availableHayKg = availableStoredForageKg(state, 'hay');
+  const availableSilageKg = availableStoredForageKg(state, 'silage');
+  const hayCoverHeadDays =
+    demand.hayKgPerHeadDay > 0
+      ? availableHayKg / demand.hayKgPerHeadDay
+      : Number.POSITIVE_INFINITY;
+  const silageCoverHeadDays =
+    demand.silageKgPerHeadDay > 0
+      ? availableSilageKg / demand.silageKgPerHeadDay
+      : Number.POSITIVE_INFINITY;
+  const coverHeadDays = Math.min(hayCoverHeadDays, silageCoverHeadDays);
   const coverShortfallHeadDays =
     Math.round(Math.max(0, targetHeadDays - coverHeadDays) * 10) / 10;
-  const emergencyFeedKg = Math.max(
-    0,
-    Math.round(coverShortfallHeadDays * kgPerHeadDay),
+  const emergencyHayKg = Math.ceil(
+    Math.max(
+      0,
+      targetHeadDays * demand.hayKgPerHeadDay - availableHayKg - 1e-9,
+    ),
   );
+  const emergencySilageKg = Math.ceil(
+    Math.max(
+      0,
+      targetHeadDays * demand.silageKgPerHeadDay -
+        availableSilageKg -
+        1e-9,
+    ),
+  );
+  const emergencyFeedKg = emergencyHayKg + emergencySilageKg;
   return {
     coverShortfallHeadDays,
     targetHeadDays,
     coverHeadDays: Math.round(coverHeadDays * 10) / 10,
     emergencyFeedKg,
+    emergencyHayKg,
+    emergencySilageKg,
     emergencyFeedCostCents: emergencyFeedKg * NOMINAL_FEED_VALUE_CENTS_PER_KG,
     feedPriceCentsPerKg: NOMINAL_FEED_VALUE_CENTS_PER_KG,
-    basis: 'winter budget head-days versus home-grown feed cover',
+    basis: 'winter budget head-days versus usable hay/silage stock',
   };
 }
 
@@ -1551,15 +1637,12 @@ export function forageAlerts(state: FarmState): readonly {
     }
   }
   const budget = current.budget;
-  const neededDays =
-    budget === undefined
-      ? 0
-      : budget.targetHeadDays / Math.max(1, herdHeadCount(state));
-  if (budget !== undefined && forageCoverDays(state) < neededDays) {
+  const closure = forageBudgetClosure(state);
+  if (budget !== undefined && closure.emergencyFeedKg > 0) {
     alerts.push({
       id: 'forage:cover',
       kind: 'event',
-      message: 'Home-grown feed cover is below the winter budget',
+      message: 'Usable hay/silage stock is below the winter feed budget',
       severity: 'high',
     });
   }

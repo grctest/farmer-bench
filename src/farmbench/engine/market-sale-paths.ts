@@ -52,6 +52,28 @@ export function cropShareReservedQuantity(
   }, 0);
 }
 
+/** Quantity committed to non-terminal grain haul work orders for one lot. */
+export function haulReservedQuantity(
+  state: FarmState,
+  inventoryLotId: string,
+): number {
+  return state.workOrders.reduce((total, order) => {
+    const effect = order.effectData;
+    if (
+      order.status === 'complete' ||
+      order.status === 'cancelled' ||
+      order.status === 'failed' ||
+      effect?.kind !== 'haul_grain' ||
+      effect.lotId !== inventoryLotId
+    ) {
+      return total;
+    }
+    return total + (Number.isFinite(effect.bushels) && effect.bushels > 0
+      ? effect.bushels
+      : 0);
+  }, 0);
+}
+
 export interface SaleRefusal {
   readonly code:
     | typeof NO_CONTRACT_CODE

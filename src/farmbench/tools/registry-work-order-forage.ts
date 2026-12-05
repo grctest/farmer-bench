@@ -6,6 +6,7 @@ import {
   FORAGE_STORAGE,
   FORAGE_TEST_TURNAROUND_DAYS,
   forageAlerts,
+  forageBudgetClosure,
   forageCoverDays,
   forageCutWindow,
   forageCutBlockReason,
@@ -39,7 +40,7 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_forage',
       phase: 'M/A/E',
       description:
-        'Forage harvest and feed: schedule a mow/rake/bale work order, test a baled lot with a delayed noisy result, record a winter feed budget, or read inventory and cover days.',
+        'Forage harvest and feed: schedule a mow/rake/bale work order, test a baled lot with a delayed noisy result, set winter head-day cover for livestock that eat hay/silage (usable inventory counts; Night buys only a deficit), or read inventory and cover days.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -248,6 +249,7 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                   data: {
                     targetHeadDays,
                     coverDays: forageCoverDays(result.state),
+                    budgetClosure: forageBudgetClosure(result.state),
                   },
                 }
               : {
@@ -341,6 +343,7 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                     valueCents: lot.valueCents,
                   })),
                 budget: current?.budget ?? null,
+                budgetClosure: forageBudgetClosure(state),
                 alerts: forageAlerts(state).map((alert) => alert.id),
                 bands: {
                   crops: Object.entries(FORAGE_CROPS).map(

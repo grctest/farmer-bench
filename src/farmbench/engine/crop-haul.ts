@@ -1,5 +1,4 @@
 /** Moves harvested grain lots into elevator storage and posts handling fees. */
-import { uniqueNoticeId } from '../core/ids.ts';
 import type { EquipmentCatalog } from '../catalog/equipment.ts';
 import {
   axleLimitLb,
@@ -464,16 +463,46 @@ export function applyHaulWorkOrder(
     (candidateLot) => candidateLot.id === effectData.lotId,
   );
   const lot = state.inventory[lotIndex];
-  if (lot === undefined || lot.quantity < effectData.bushels - 1e-9) {
-    throw new TypeError(
-      `haul work order ${order.id} references unavailable grain`,
-    );
+  const availableBushels = Math.max(0, lot?.quantity ?? 0);
+  const hauledBushels = Math.min(effectData.bushels, availableBushels);
+  if (lot === undefined || hauledBushels <= 1e-9) {
+    const noticeId = `NOTICE-HAUL-QUANTITY-${order.id}`;
+    if (state.notices.some((entry) => entry.id === noticeId)) return state;
+    const notice = {
+      id: noticeId,
+      day: completedClock.day,
+      yearIndex: completedClock.yearIndex,
+      phase: completedClock.phase,
+      code: 'HAUL_SOURCE_UNAVAILABLE',
+      enablingTool: 'haul_load',
+      message:
+        `Haul ${order.id} could not deliver grain: no bushels remained in ` +
+        `lot ${effectData.lotId}; freight was paid when the haul was booked`,
+    };
+    return { ...state, notices: [...state.notices, notice] };
   }
+  const partialHaul = hauledBushels < effectData.bushels - 1e-9;
+  const quantityNotice = partialHaul
+    ? {
+        id: `NOTICE-HAUL-QUANTITY-${order.id}`,
+        day: completedClock.day,
+        yearIndex: completedClock.yearIndex,
+        phase: completedClock.phase,
+        code: 'HAUL_QUANTITY_REDUCED',
+        enablingTool: 'haul_load',
+        message:
+          `Haul ${order.id} delivered ${hauledBushels} of ` +
+          `${effectData.bushels} requested bushels from lot ${effectData.lotId}; ` +
+          'book another haul for any remaining grain',
+      }
+    : undefined;
   // Trailer-bed carryover gate: a registered bed that still carries a
   // different prior product blocks settlement until it is cleaned. The grain
   // stays on the farm, no fee posts, and the notice names the block so the
   // agent can clean the bed and re-book the haul.
   if (trailerCarryoverBlocked(state, order.machineId, lot.productId)) {
+    const noticeId = `NOTICE-TRAILER-CARRYOVER-${order.id}`;
+    if (state.notices.some((entry) => entry.id === noticeId)) return state;
     const bed = trailerBedsFor(state).beds.find(
       (candidate) => candidate.machineId === order.machineId,
     );
@@ -484,10 +513,7 @@ export function applyHaulWorkOrder(
         ? 'never'
         : `${bed.lastCleanoutYearIndex}/${bed.lastCleanoutDay}`;
     const notice = {
-      id: uniqueNoticeId(
-        `NOTICE-TRAILER-CARRYOVER-${order.id}`,
-        state.notices,
-      ),
+      id: noticeId,
       day: completedClock.day,
       yearIndex: completedClock.yearIndex,
       phase: completedClock.phase,
@@ -498,17 +524,14 @@ export function applyHaulWorkOrder(
         `still carries ${priorProduct} (last paid cleanout ${lastCleanout}); ` +
         `use ${TRAILER_CLEANOUT_ENABLING_TOOL} before hauling ${lot.productId}`,
     };
-    return state.notices.some((entry) => entry.id === notice.id)
-      ? state
-      : { ...state, notices: [...state.notices, notice] };
+    return { ...state, notices: [...state.notices, notice] };
   }
   const pestGate = storagePestBuyerGate(state, effectData.lotId);
   if (!pestGate.ok) {
+    const noticeId = `NOTICE-${pestGate.code}-${order.id}`;
+    if (state.notices.some((entry) => entry.id === noticeId)) return state;
     const notice = {
-      id: uniqueNoticeId(
-        `NOTICE-${pestGate.code}-${order.id}`,
-        state.notices,
-      ),
+      id: noticeId,
       day: completedClock.day,
       yearIndex: completedClock.yearIndex,
       phase: completedClock.phase,
@@ -518,11 +541,9 @@ export function applyHaulWorkOrder(
         `Haul ${order.id} refused: lot ${effectData.lotId} is pest-contaminated; ` +
         `use ${pestGate.data.enablingTool} for a paid bait/clean before sale`,
     };
-    return state.notices.some((entry) => entry.id === notice.id)
-      ? state
-      : { ...state, notices: [...state.notices, notice] };
+    return { ...state, notices: [...state.notices, notice] };
   }
-  const feeCents = haulHandlingFeeCents(effectData.bushels);
+  const feeCents = haulHandlingFeeCents(hauledBushels);
   const ledger = postLedgerEntry(
     state.ledger,
     completedClock,
@@ -533,13 +554,13 @@ export function applyHaulWorkOrder(
     ],
   );
   const takeRatio =
-    lot.quantity <= 1e-9 ? 0 : effectData.bushels / lot.quantity;
+    lot.quantity <= 1e-9 ? 0 : hauledBushels / lot.quantity;
   const takeValue = Math.round(lot.valueCents * takeRatio);
   const inventory = state.inventory.map((candidate, index) =>
     index === lotIndex
       ? {
           ...candidate,
-          quantity: candidate.quantity - effectData.bushels,
+          quantity: candidate.quantity - hauledBushels,
           valueCents: candidate.valueCents - takeValue,
         }
       : candidate,
@@ -548,7 +569,7 @@ export function applyHaulWorkOrder(
   const receivedLot: HauledGrainLot = {
     id: receivedLotId,
     productId: lot.productId,
-    quantity: effectData.bushels,
+    quantity: hauledBushels,
     unit: lot.unit,
     valueCents: takeValue,
     storageStructureId: ELEVATOR_RECEIVING_STRUCTURE_ID,
@@ -590,6 +611,9 @@ export function applyHaulWorkOrder(
       ...inventory.filter((candidate) => candidate.quantity > 1e-9),
       receivedLot,
     ],
+    ...(quantityNotice === undefined
+      ? {}
+      : { notices: [...state.notices, quantityNotice] }),
   };
   // Stamp the hauled product on the trailer bed when the bed is registered,
   // so the next lot of a different product blocks until cleaned.

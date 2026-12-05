@@ -41,18 +41,30 @@ const RATION_FED_FORAGE_KG_PER_HEAD_DAY = 0.1;
 /** Representative mid-winter crop year day used for the forage allowance. */
 const MID_WINTER_CROP_DAY = 350;
 
-/**
- * Daily home-grown forage allowance (kg/head) derived from the shipped winter
- * ration table. Ruminants carry a real hay/silage ration; ration-fed species
- * fall back to a modest minimum so the feed-cover view stays meaningful.
- */
-export function dailyForageAllowanceKgPerHead(speciesId: string): number {
+/** Winter stored-forage ration for one head on the representative mid-winter day. */
+export function dailyWinterStoredForageRationKgPerHead(speciesId: string): {
+  readonly hayKgPerHeadDay: number;
+  readonly silageKgPerHeadDay: number;
+} {
   const winter = winterRationForHousing({
     speciesId,
     housing: 'range',
     cropYearDay: MID_WINTER_CROP_DAY,
     tMinC: -2,
   });
+  return {
+    hayKgPerHeadDay: winter.hayKgPerHeadDay,
+    silageKgPerHeadDay: winter.silageKgPerHeadDay,
+  };
+}
+
+/**
+ * Daily home-grown forage allowance (kg/head) derived from the shipped winter
+ * ration table. Ration-fed species retain a small display-only allowance so
+ * the home-grown feed-cover view stays meaningful.
+ */
+export function dailyForageAllowanceKgPerHead(speciesId: string): number {
+  const winter = dailyWinterStoredForageRationKgPerHead(speciesId);
   const forageKg = winter.hayKgPerHeadDay + winter.silageKgPerHeadDay;
   return forageKg > 0 ? forageKg : RATION_FED_FORAGE_KG_PER_HEAD_DAY;
 }

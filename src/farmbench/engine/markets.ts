@@ -10,6 +10,7 @@ import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
   cropShareReservedQuantity,
+  haulReservedQuantity,
   settledLotPriceCents,
 } from './market-sale-paths.ts';
 import { COUNTERPARTY, getReputationScore } from './reputation.ts';
@@ -843,8 +844,16 @@ export function sellSpotLot(
     throw new RangeError(`insufficient ${crop} inventory`);
   }
   assertSaleAmounts(quantity, priceCentsPerUnit, lot.unit);
-  const reservedQuantity = cropShareReservedQuantity(farm, lotId);
+  const cropShareReserved = cropShareReservedQuantity(farm, lotId);
+  const haulReserved = haulReservedQuantity(farm, lotId);
+  const reservedQuantity = cropShareReserved + haulReserved;
   if (quantity > lot.quantity - reservedQuantity + 1e-9) {
+    if (haulReserved > 0) {
+      throw new ToolInputError(
+        `lot ${lotId} has ${haulReserved} bu reserved for a pending haul; wait for completion or cancel that work order`,
+        { hint: 'Use get_work_orders, activate_work_order, or cancel_work_order.' },
+      );
+    }
     throw new RangeError(
       `sale quantity exceeds unreserved inventory for ${crop} lot ${lotId}`,
     );

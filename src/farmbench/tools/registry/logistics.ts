@@ -72,6 +72,7 @@ import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   cropShareReservedQuantity,
+  haulReservedQuantity,
   gradeDiscountFromPriceCents,
   MALTING_FEED_DISCOUNT_CENTS_PER_BU,
   MALTING_PREMIUM_CENTS_PER_BU,
@@ -610,6 +611,39 @@ export function scheduleHaulBooking(
   context?: ToolInvocationContext,
   allowOutOfHours = false,
 ): ToolInvocationResult {
+  const reservedCropShareBushels = cropShareReservedQuantity(state, lotId);
+  if (reservedCropShareBushels > 0) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        lotId,
+        reservedCropShareBushels,
+        reason: 'the lot is reserved for a pending crop-share settlement',
+        enablingTool: 'settle_crop_share',
+      },
+    };
+  }
+  const reservedHaulBushels = haulReservedQuantity(state, lotId);
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  const availableHaulBushels = Math.max(
+    0,
+    (lot?.quantity ?? 0) - reservedHaulBushels,
+  );
+  if (bushels > availableHaulBushels + 1e-9) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        lotId,
+        bushels,
+        availableHaulBushels,
+        reservedHaulBushels,
+        reason: 'part of this lot is already committed to a pending haul',
+        enablingTool: 'activate_work_order or cancel_work_order',
+      },
+    };
+  }
   const fieldId =
     stringArgAny(input, 'fieldId', 'field_id') || state.fields[0]?.id || '';
   if (fieldId.length === 0) {
@@ -948,6 +982,25 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'INSUFFICIENT_INVENTORY',
             data: { lotId: lot.id, bushels, available: lot.quantity },
+          };
+        }
+        const reservedHaulBushels = haulReservedQuantity(state, lot.id);
+        const availableHaulBushels = Math.max(
+          0,
+          lot.quantity - reservedHaulBushels,
+        );
+        if (bushels > availableHaulBushels + 1e-9) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              lotId: lot.id,
+              bushels,
+              availableHaulBushels,
+              reservedHaulBushels,
+              reason: 'part of this lot is already committed to a pending haul',
+              enablingTool: 'activate_work_order or cancel_work_order',
+            },
           };
         }
         const reservedCropShareBushels = cropShareReservedQuantity(

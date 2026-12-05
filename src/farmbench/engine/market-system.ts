@@ -53,6 +53,8 @@ import { lienSaleGuard } from './lender.ts';
 import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
+  cropShareReservedQuantity,
+  haulReservedQuantity,
 } from './market-sale-paths.ts';
 import { settleDueForwardContracts } from './marketing-contracts.ts';
 import {
@@ -1555,7 +1557,12 @@ export function settleLimitOrdersNight(
     }
     const market = next.market ?? createMarketState();
     const saleable = next.inventory.filter(
-      (candidate) => candidate.quantity > 0 && candidate.unit === 'bu',
+      (candidate) =>
+        candidate.quantity -
+          cropShareReservedQuantity(next, candidate.id) -
+          haulReservedQuantity(next, candidate.id) >
+          1e-9 &&
+        candidate.unit === 'bu',
     );
     const lot =
       (item.inventoryLotId === undefined
@@ -1566,7 +1573,7 @@ export function settleLimitOrdersNight(
         : saleable.find(
             (candidate) => candidate.productId === item.productId,
           )) ??
-      saleable[0];
+      (item.productId === undefined ? saleable[0] : undefined);
     const limitCents = item.amountCents ?? 0;
     const crop = item.productId ?? lot?.productId;
     const quoteCents = crop === undefined ? 0 : marketPrice(market, crop);
@@ -1575,7 +1582,14 @@ export function settleLimitOrdersNight(
       dueYearIndex < clock.yearIndex ||
       (dueYearIndex === clock.yearIndex && item.dueDay <= clock.day);
     const fillQuantity = Math.min(
-      lot?.quantity ?? 0,
+      Math.max(
+        0,
+        (lot?.quantity ?? 0) -
+          (lot === undefined
+            ? 0
+            : cropShareReservedQuantity(next, lot.id) +
+              haulReservedQuantity(next, lot.id)),
+      ),
       item.quantity ?? lot?.quantity ?? 0,
     );
     const handling =

@@ -25,7 +25,11 @@ import type { SimClock } from './clock.ts';
 import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { adviceHtaDecision } from './market-advice.ts';
-import { qualityAdjustedPriceCents } from './market-sale-paths.ts';
+import {
+  cropShareReservedQuantity,
+  haulReservedQuantity,
+  qualityAdjustedPriceCents,
+} from './market-sale-paths.ts';
 import {
   type ContractDeliverySlot,
   contractPricingType,
@@ -1081,6 +1085,13 @@ export function settleDueForwardContracts(
       ) {
         continue;
       }
+      const availableQuantity = Math.max(
+        0,
+        lot.quantity -
+          cropShareReservedQuantity(next, lot.id) -
+          haulReservedQuantity(next, lot.id),
+      );
+      if (availableQuantity <= 0) continue;
       const handlingProfile = grainHandling?.profiles.find(
         (profile) =>
           profile.crop_id === contract.cropId ||
@@ -1118,7 +1129,7 @@ export function settleDueForwardContracts(
         shrinkRate === null || shrinkRate === undefined
           ? null
           : (shrinkRate.min + shrinkRate.max) / 2;
-      let quantity = Math.min(remaining, lot.quantity);
+      let quantity = Math.min(remaining, availableQuantity);
       let paidQuantity = quantity;
       if (
         elevatorEligible &&
@@ -1132,7 +1143,7 @@ export function settleDueForwardContracts(
           shrinkPctPerPoint,
         );
         quantity = Math.min(
-          lot.quantity,
+          availableQuantity,
           remaining / oneBushelSettlement.paidQuantityBu,
         );
         const scaleSettlement = elevatorScaleShrink(
