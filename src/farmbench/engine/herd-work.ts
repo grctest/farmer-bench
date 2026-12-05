@@ -278,7 +278,8 @@ export function scheduleHerdWorkDay(
   if (
     !Number.isFinite(scheduledDay) ||
     scheduledDay < 1 ||
-    scheduledDay > 365
+    scheduledDay > 365 ||
+    scheduledDay < clock.day
   ) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
@@ -340,6 +341,13 @@ export function runWeighSession(
   if (session.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
   const gate = herdWorkCompletionGate(state, session, state.clock);
   if (gate !== undefined) return { ok: false, state, code: gate };
+  const weighed = state.livestock.find((herd) => herd.id === session.herdId);
+  if (weighed === undefined) {
+    return { ok: false, state, code: 'UNKNOWN_HERD' };
+  }
+  if (weighed.head <= 0) {
+    return { ok: false, state, code: 'PRECONDITION_FAILED' };
+  }
   const noise = uniform(
     seed,
     'livestock.condition',
@@ -347,7 +355,6 @@ export function runWeighSession(
     `weigh:${sessionId}`,
     0,
   );
-  const weighed = state.livestock.find((herd) => herd.id === session.herdId);
   const avgWeightKg = Math.round(
     (weighed?.avgWeightKg ??
       DEFAULT_CULL_WEIGHT_KG[weighed?.speciesId ?? ''] ??
@@ -470,6 +477,9 @@ export function runDrenchDecision(
   const rule = TREATMENT_PRODUCT_RULES.find(
     (candidate) => candidate.productId === product,
   );
+  if (rule === undefined) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
   if (rule !== undefined && !rule.species.includes(herd.speciesId)) {
     return { ok: false, state, code: 'PRODUCT_SPECIES_MISMATCH' };
   }

@@ -78,6 +78,7 @@ import {
 } from './infrastructure-assets.ts';
 import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
 import { coverTerminationReady } from './intercropping.ts';
+import { signedSpecialtyContractsFor } from './specialty-contracts.ts';
 import type { WorkerState } from './labor.ts';
 import { LABOUR_FILING_REQUIREMENTS } from './labour-compliance.ts';
 import { onboardingRampDaysRemaining } from './labour-ramp.ts';
@@ -550,6 +551,24 @@ export function namedDeadlines(
         'get_contract_settlement',
       );
     }
+  }
+  for (const contract of signedSpecialtyContractsFor(state)?.contracts ?? []) {
+    if (
+      contract.status !== 'signed' ||
+      contract.settledLotIds.length > 0 ||
+      contract.deliveryYearIndex === undefined ||
+      contract.deliveryDay === undefined
+    ) {
+      continue;
+    }
+    push(
+      `specialty:delivery:${contract.id}`,
+      'specialty_delivery',
+      contract.deliveryYearIndex,
+      contract.deliveryDay,
+      null,
+      'settle_specialty_contract',
+    );
   }
   for (const position of state.options?.positions ?? []) {
     if (position.status !== 'open') continue;

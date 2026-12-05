@@ -862,6 +862,12 @@ export function harvestBlock(
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const age = clock.yearIndex - block.establishedYearIndex + 1;
   if (age < profile.bearingAgeYears) return { ok: false, code: 'NOT_BEARING' };
+  if (
+    clock.yearIndex === block.establishedYearIndex &&
+    clock.day <= block.establishedDay
+  ) {
+    return { ok: false, code: 'NOT_BEARING' };
+  }
   // A skipped-year marker is history, not a harvest: it never blocks this
   // year's real harvest the way a recorded yield does.
   if (

@@ -67,6 +67,9 @@ import {
   specialtyProgrammeUnit,
   specialtyShortfallCents,
   stewardshipAudit,
+  signedSpecialtyContractsFor,
+  type SignedSpecialtyContract,
+  type SpecialtyContractsState,
 } from '../../engine/specialty-contracts.ts';
 import { hygieneFor } from '../../engine/sprayer-hygiene.ts';
 import type { InventoryLotState } from '../../engine/state/storage-state.ts';
@@ -80,39 +83,6 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
-
-/** One signed specialty programme contract carried on the extended seam. */
-export interface SignedSpecialtyContract {
-  readonly id: string;
-  readonly programmeId: string;
-  readonly status: 'signed' | 'cancelled';
-  readonly signedYearIndex: number;
-  readonly signedDay: number;
-  readonly deliverySlot: string | null;
-  readonly priceBasis: string | null;
-  readonly deliveryDay?: number;
-  readonly deliveryYearIndex?: number;
-  readonly tolerancePct?: number;
-  readonly premiumCentsPerBu?: number;
-  readonly documents: readonly string[];
-  readonly settledLotIds: readonly string[];
-  /** Programme settlement unit; bunch for the recurring florist contract. */
-  readonly unit?: string;
-  /** Quantity committed at signing, used to price delivery shortfall. */
-  readonly committedQuantity?: number;
-  readonly recurring?: boolean;
-}
-
-/** Bounded set of signed specialty contracts. */
-export interface SpecialtyContractsState {
-  readonly contracts: readonly SignedSpecialtyContract[];
-}
-
-declare module '../../engine/state/types.ts' {
-  interface ExtendedSystemsState {
-    readonly signedSpecialtyContracts?: SpecialtyContractsState;
-  }
-}
 
 const MAX_SIGNED_SPECIALTY_CONTRACTS = 12;
 
@@ -158,7 +128,7 @@ export function specialtyContractDeadlines(
 function signedContractsFor(
   state: FarmState,
 ): SpecialtyContractsState | undefined {
-  return state.extendedSystems?.signedSpecialtyContracts;
+  return signedSpecialtyContractsFor(state);
 }
 
 /** Replaces the signed-contract seam while preserving every other seam. */

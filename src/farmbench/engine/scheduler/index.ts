@@ -16,6 +16,7 @@ import { DEFAULT_BUSHEL_WEIGHT_LB, POUNDS_PER_SHORT_TON } from '../elevator.ts';
 import { isForageBaleBlockedResult } from '../forage.ts';
 import { infrastructureBlocksField } from '../infrastructure-assets.ts';
 import { infrastructureFieldGate } from '../infrastructure-service.ts';
+import { consumeSeedInventoryForPlantOrder } from '../input-market.ts';
 import {
   HOURS_PER_ORDER_PHASE_TICK,
   ownerWorkOutcome,
@@ -702,6 +703,8 @@ export function runScheduler(
     equipment,
   );
   const effects: Effect[] = [];
+  let seedState = state;
+  const seedFrostFieldIds = new Set<string>();
   // Index assets once per pass; the loop below otherwise scans fields and
   // machines for every order (O(orders x assets)).
   const fieldById = new Map(
@@ -1344,9 +1347,71 @@ export function runScheduler(
         });
         continue;
       }
-      byId.set(order.id, activated);
+      let dispatched = activated;
+      const planting = order.effectData;
+      if (
+        planting?.kind === 'plant_crop' &&
+        planting.seedSettlementRequired === true &&
+        planting.seedSettled !== true
+      ) {
+        let seedValueCents: number | undefined;
+        if (planting.seedInventoryRequired === true) {
+          const consumed = consumeSeedInventoryForPlantOrder(seedState, {
+            workOrderId: order.id,
+            cropId: planting.cropId,
+            seedUnits: planting.seedUnits,
+            seedUnit: planting.seedUnit,
+            ...(planting.seedLotId === undefined
+              ? {}
+              : { seedLotId: planting.seedLotId }),
+            ...(planting.varietyId === undefined
+              ? {}
+              : { varietyId: planting.varietyId }),
+          });
+          if (consumed.code !== 'OK') {
+            effects.push({
+              type: 'emit',
+              code: 'SEED_INVENTORY_SHORTFALL',
+              enablingTool: 'order_input',
+              message:
+                `${order.id} remains queued: required planting seed is unavailable; ` +
+                `order_input can replenish the matching seed`,
+            });
+            continue;
+          }
+          seedState = consumed.state;
+          seedValueCents = consumed.data.valueCents;
+        }
+        if ((planting.seedExpenseCents ?? 0) > 0) {
+          const amountCents = Math.max(
+            1,
+            seedValueCents ?? planting.seedExpenseCents ?? 0,
+          );
+          effects.push({
+            type: 'post',
+            memo: `Crop seed use ${planting.cropId} (work order ${order.id})`,
+            entries: [
+              { accountId: 'seed', direction: 'debit', amountCents },
+              {
+                accountId:
+                  seedValueCents === undefined ? 'cash' : 'inventory',
+                direction: 'credit',
+                amountCents,
+              },
+            ],
+          });
+        }
+        if (planting.seedFrostGated === true) {
+          seedFrostFieldIds.add(order.fieldId);
+        }
+        dispatched = {
+          ...activated,
+          effectData: { ...planting, seedSettled: true },
+        };
+      }
+      byId.set(order.id, dispatched);
       workingOrders = workingOrders.map((candidate) =>
-        candidate.id === order.id ? activated : candidate,
+        candidate.id === order.id ? dispatched : candidate,
       );
     }
   }
@@ -1354,10 +1419,35 @@ export function runScheduler(
   const nextOrders = workingOrders.map((order) => byId.get(order.id) ?? order);
   // Zone commits already updated field scalars; carry those fields forward so
   // per-zone effects are not lost when the work-order list is reconciled.
+  const inputMarketSeedConsumption =
+    seedState.extendedSystems?.inputMarketSeedConsumption;
   let next: FarmState =
     zoneFieldState === null
-      ? { ...state, workOrders: nextOrders }
-      : { ...zoneFieldState, workOrders: nextOrders };
+      ? {
+          ...seedState,
+          workOrders: nextOrders,
+          fields: state.fields.map((field) =>
+            seedFrostFieldIds.has(field.id)
+              ? { ...field, frostRiskFlag: true }
+              : field,
+          ),
+        }
+      : {
+          ...zoneFieldState,
+          inventory: seedState.inventory,
+          extendedSystems: {
+            ...zoneFieldState.extendedSystems,
+            ...(inputMarketSeedConsumption === undefined
+              ? {}
+              : { inputMarketSeedConsumption }),
+          },
+          workOrders: nextOrders,
+          fields: zoneFieldState.fields.map((field) =>
+            seedFrostFieldIds.has(field.id)
+              ? { ...field, frostRiskFlag: true }
+              : field,
+          ),
+        };
 
   if (resumedOrders.length > 0) {
     let telemetry =

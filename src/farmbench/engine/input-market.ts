@@ -1320,6 +1320,26 @@ export interface SeedPlantOrderRequest {
   readonly varietyId?: string;
 }
 
+export interface SeedInventoryConsumptionData {
+  readonly workOrderId: string;
+  readonly productId: string;
+  readonly quantity: number;
+  readonly valueCents: number;
+  readonly seedSource: 'inventory';
+}
+
+export type SeedInventoryConsumptionResult =
+  | {
+      readonly state: FarmState;
+      readonly code: 'OK';
+      readonly data: SeedInventoryConsumptionData;
+    }
+  | {
+      readonly state: FarmState;
+      readonly code: 'VALIDATION_ERROR' | 'INSUFFICIENT_INVENTORY';
+      readonly data: unknown;
+    };
+
 /** Catalog seed product id for a crop. */
 function seedProductIdForCrop(cropId: string): string {
   return `seed-${cropId}`;
@@ -1368,8 +1388,18 @@ export function requireSeedInventoryForPlantOrder(
   request: SeedPlantOrderRequest,
 ): {
   readonly state: FarmState;
-  readonly ok: boolean;
-  readonly code: string;
+  readonly ok: true;
+  readonly code: 'OK';
+  readonly data: {
+    readonly workOrderId: string;
+    readonly productId: string;
+    readonly requiredQuantity: number;
+    readonly availableQuantity: number;
+  };
+} | {
+  readonly state: FarmState;
+  readonly ok: false;
+  readonly code: 'VALIDATION_ERROR' | 'INSUFFICIENT_INVENTORY';
   readonly data: unknown;
 } {
   if (
@@ -1424,11 +1454,7 @@ export function requireSeedInventoryForPlantOrder(
 export function consumeSeedInventoryForPlantOrder(
   state: FarmState,
   request: SeedPlantOrderRequest,
-): {
-  readonly state: FarmState;
-  readonly code: string;
-  readonly data: unknown;
-} {
+): SeedInventoryConsumptionResult {
   const gated = requireSeedInventoryForPlantOrder(state, request);
   if (!gated.ok) return { state, code: gated.code, data: gated.data };
   const consumedIds =

@@ -421,13 +421,12 @@ export function fallNitrogenOrderCheck(input: {
 const SPRAY_HOURS_PER_TICK = 6;
 
 /**
- * Spray label context for a booking: state supplies the four hard-gate values
- * and caller arguments are overrides, never the authority. Purpose: a default
- * `spray_field` call must not self-skip PHI/REI/plant-back/buffer when the field
- * already carries a persisted stamp. Owner: tools/work-order-planning; sync:
- * REI uses the same hours-per-tick as `reiUntilTickFromHours`, plant-back uses
- * absolute day ordinals, and the buffer reads the same neighbour geometry as
- * the zone checker.
+ * Spray label context for a booking: persisted state takes precedence over
+ * caller hints for harvest, REI, plant-back and sensitive-distance gates.
+ * Purpose: a caller cannot relax a gate once its state authority exists.
+ * Owner: tools/work-order-planning; sync: REI uses the same hours-per-tick as
+ * `reiUntilTickFromHours`, plant-back uses absolute day ordinals, and the
+ * buffer reads the same neighbour geometry as the zone checker.
  */
 export function sprayLegalContextWithBuffer(
   input: Record<string, unknown>,
@@ -435,10 +434,10 @@ export function sprayLegalContextWithBuffer(
   field?: FarmState['fields'][number],
   productId?: string,
 ): ZoneSprayLegalContext {
-  const harvestDay = input['harvestDay'] ?? input['harvest_day'];
-  const hoursSinceApplication =
+  const callerHarvestDay = input['harvestDay'] ?? input['harvest_day'];
+  const callerHoursSinceApplication =
     input['hoursSinceApplication'] ?? input['hours_since_application'];
-  const plantBackElapsedDays =
+  const callerPlantBackElapsedDays =
     input['plantBackElapsedDays'] ?? input['plant_back_elapsed_days'];
   const bufferRaw =
     input['bufferMRequired'] ??
@@ -446,7 +445,7 @@ export function sprayLegalContextWithBuffer(
     input['requiredBufferM'];
   const strictRaw =
     input['strict'] ?? input['strictLabelMode'] ?? input['strict_label_mode'];
-  const distanceRaw =
+  const callerDistanceRaw =
     input['distanceToSensitiveM'] ??
     input['distance_to_sensitive_m'] ??
     input['bufferM'] ??
@@ -501,25 +500,25 @@ export function sprayLegalContextWithBuffer(
       : field?.distanceToWaterM;
 
   return {
-    ...(typeof harvestDay === 'number'
-      ? { harvestDay }
-      : derivedHarvestDay !== undefined
-        ? { harvestDay: derivedHarvestDay }
+    ...(derivedHarvestDay !== undefined
+      ? { harvestDay: derivedHarvestDay }
+      : typeof callerHarvestDay === 'number'
+        ? { harvestDay: callerHarvestDay }
         : {}),
-    ...(typeof hoursSinceApplication === 'number'
-      ? { hoursSinceApplication }
-      : derivedHoursSinceApplication !== undefined
-        ? { hoursSinceApplication: derivedHoursSinceApplication }
+    ...(derivedHoursSinceApplication !== undefined
+      ? { hoursSinceApplication: derivedHoursSinceApplication }
+      : typeof callerHoursSinceApplication === 'number'
+        ? { hoursSinceApplication: callerHoursSinceApplication }
         : {}),
-    ...(typeof plantBackElapsedDays === 'number'
-      ? { plantBackElapsedDays }
-      : derivedPlantBackElapsedDays !== undefined
-        ? { plantBackElapsedDays: derivedPlantBackElapsedDays }
+    ...(derivedPlantBackElapsedDays !== undefined
+      ? { plantBackElapsedDays: derivedPlantBackElapsedDays }
+      : typeof callerPlantBackElapsedDays === 'number'
+        ? { plantBackElapsedDays: callerPlantBackElapsedDays }
         : {}),
-    ...(typeof distanceRaw === 'number'
-      ? { distanceToSensitiveM: distanceRaw }
-      : derivedDistanceM !== undefined
-        ? { distanceToSensitiveM: derivedDistanceM }
+    ...(derivedDistanceM !== undefined
+      ? { distanceToSensitiveM: derivedDistanceM }
+      : typeof callerDistanceRaw === 'number'
+        ? { distanceToSensitiveM: callerDistanceRaw }
         : {}),
     ...(typeof bufferRaw === 'number' ? { bufferM: bufferRaw } : {}),
     ...(typeof strictRaw === 'boolean' ? { strict: strictRaw } : {}),

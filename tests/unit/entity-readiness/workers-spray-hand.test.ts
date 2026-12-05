@@ -150,7 +150,11 @@ describe('SH-01 state-derived label gates', () => {
       ],
     };
     const legal = sprayLegalContextWithBuffer(
-      {},
+      {
+        hoursSinceApplication: 999,
+        plantBackElapsedDays: 365,
+        distanceToSensitiveM: 100_000,
+      },
       stamped,
       stamped.fields[0],
       'herbicide-broadleaf',

@@ -23,6 +23,7 @@ import {
 } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';
+import { lienSaleGuard } from './lender.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { adviceHtaDecision } from './market-advice.ts';
 import {
@@ -1072,6 +1073,7 @@ export function settleDueForwardContracts(
     let deliveredQuantity = 0;
     let grossDeliveredQuantity = 0;
     let moistureRejectedQuantity = 0;
+    let lienBlockedQuantity = 0;
     let scaleShrinkQuantity = 0;
     let dryingFeeCents = 0;
     let revenueCents = 0;
@@ -1092,6 +1094,15 @@ export function settleDueForwardContracts(
           haulReservedQuantity(next, lot.id),
       );
       if (availableQuantity <= 0) continue;
+      if (
+        !lienSaleGuard(
+          next.programsState?.applications ?? [],
+          lot.id,
+        ).allowed
+      ) {
+        lienBlockedQuantity += Math.min(remaining, availableQuantity);
+        continue;
+      }
       const handlingProfile = grainHandling?.profiles.find(
         (profile) =>
           profile.crop_id === contract.cropId ||
@@ -1275,10 +1286,8 @@ export function settleDueForwardContracts(
       };
     }
     if (shortfallQuantity > 0) {
-      // Contract default leaves a counterparty memory and a buyer-default
-      // marker as well as the monetary shortfall: standing falls, later sales
-      // of the same crop carry a real lien item, and the buyer stops offering
-      // new contracts until an evidence-backed appeal succeeds.
+      // A seller shortfall worsens the farm's relationship with this buyer and
+      // creates a payable lien; it is not evidence that the buyer defaulted.
       const defaultOutcome = forwardDefaultOutcome({
         quantityBu: shortfallQuantity,
         contractedPriceCents: contract.priceCentsPerUnit,
@@ -1296,11 +1305,6 @@ export function settleDueForwardContracts(
             contracts: prior?.contracts ?? 0,
             ...prior,
             defaults: (prior?.defaults ?? 0) + 1,
-            blacklistedBuyers: prior?.blacklistedBuyers?.includes(
-              contract.buyer,
-            )
-              ? prior.blacklistedBuyers
-              : [...(prior?.blacklistedBuyers ?? []), contract.buyer],
             counterpartyStanding: {
               ...(prior?.counterpartyStanding ?? {}),
               [contract.buyer]: Math.max(
@@ -1316,11 +1320,6 @@ export function settleDueForwardContracts(
         contract.buyer,
         defaultOutcome.netLossCents,
       );
-      const defaultMarker = buyerDefaultKey(contract.id);
-      const applications = next.programsState?.applications ?? [];
-      const markedApplications = applications.includes(defaultMarker)
-        ? applications
-        : [...applications, defaultMarker];
       const lienId = `LIEN-${contract.id}`;
       const scheduled = next.scheduled.some((item) => item.id === lienId)
         ? next.scheduled
@@ -1339,10 +1338,6 @@ export function settleDueForwardContracts(
           ];
       next = {
         ...next,
-        programsState: {
-          applications: markedApplications,
-          funds: next.programsState?.funds ?? {},
-        },
         scheduled,
         notices: [
           ...next.notices,
@@ -1352,7 +1347,16 @@ export function settleDueForwardContracts(
             yearIndex: postingClock.yearIndex,
             phase: postingClock.phase,
             code: 'CONTRACT_DEFAULT',
-            message: `Forward contract ${contract.id} short by ${shortfallQuantity} bu; buyback ${penaltyCents}c posted to payable ${buybackPayableId}, buyer ${contract.buyer} blacklisted and ${contract.cropId} sales liened (${lienId})`,
+            message:
+              `Forward contract ${contract.id} short by ${shortfallQuantity} bu; ` +
+              `buyback ${penaltyCents}c posted to payable ${buybackPayableId}; ` +
+              `${contract.cropId} sales liened (${lienId})` +
+              (lienBlockedQuantity > 0
+                ? `; ${lienBlockedQuantity} bu were blocked by collateral liens`
+                : ''),
+            ...(lienBlockedQuantity > 0
+              ? { enablingTool: 'pay_off_lien' }
+              : {}),
           },
         ],
       };

@@ -421,7 +421,7 @@ export function flowerCoolingGate(
       code: COOLING_REQUIRED_CODE,
       data: {
         reason: 'no flower cooler is available',
-        enablingTool: 'hold_flowers',
+        enablingTool: 'build_structure',
       },
     };
   }
@@ -439,7 +439,7 @@ export function flowerCoolingGate(
       data: {
         reason: 'flower cooler is not serviceable',
         structureId: structure.id,
-        enablingTool: 'hold_flowers',
+        enablingTool: 'repair_structure',
       },
     };
   }

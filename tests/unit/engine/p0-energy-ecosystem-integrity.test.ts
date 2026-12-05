@@ -149,6 +149,14 @@ describe('P0 energy integrity', () => {
     if (!settled.ok) return;
     const metered = settled.state.extendedSystems?.power?.exportMeterKwh ?? 0;
     expect(metered).toBeGreaterThan(0);
+    const settlementData = settled.data as {
+      readonly kwhGenerated: number;
+      readonly contractedKwh: number;
+      readonly exportKwh: number;
+    };
+    expect(
+      settlementData.contractedKwh + settlementData.exportKwh,
+    ).toBe(settlementData.kwhGenerated);
     const quote = powerExportQuoteCents(settled.state);
     expect(quote.creditCents).toBeGreaterThan(0);
     const exported = settlePowerExport(settled.state, rich.clock);

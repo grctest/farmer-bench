@@ -107,6 +107,23 @@ function isBoundWorkOrder(result: ToolInvocationResult): boolean {
   return status === 'active' || status === 'reserved';
 }
 
+function markPlantingSeedSettled(
+  state: FarmState,
+  workOrderId: string,
+): FarmState {
+  return {
+    ...state,
+    workOrders: state.workOrders.map((order) =>
+      order.id === workOrderId && order.effectData?.kind === 'plant_crop'
+        ? {
+            ...order,
+            effectData: { ...order.effectData, seedSettled: true },
+          }
+        : order,
+    ),
+  };
+}
+
 /**
  * Checks an optional contractor booking against the field and written terms
  * before a planting work order is created. Purpose: a paid drill/plant booking
@@ -1359,6 +1376,12 @@ export function createPlantingWorkOrder(
   const plantEffect: WorkOrderEffectData = {
     ...effectData,
     seedQuality: predictedSeedQuality,
+    seedSettlementRequired: !options.transplantBatch,
+    seedInventoryRequired:
+      !options.transplantBatch &&
+      (context?.catalog !== undefined || seedInventoryConsumed !== null),
+    seedExpenseCents: options.transplantBatch ? 0 : seedCostCents,
+    seedFrostGated: frostGate.gated,
     intendedPlantingDay: state.clock.day,
     ...(frostGate.gated
       ? {
@@ -1464,7 +1487,7 @@ export function createPlantingWorkOrder(
       return { state, code: consumed.code, data: consumed.data };
     }
     settledResult = { ...result, state: consumed.state };
-    stateSeedConsumption = consumed.data as { readonly valueCents: number };
+    stateSeedConsumption = consumed.data;
   }
   if (options.transplantBatch) {
     const transplantState = frostGate.gated
@@ -1492,6 +1515,15 @@ export function createPlantingWorkOrder(
     (settledResult.code !== 'OK' && settledResult.code !== 'QUEUED') ||
     !isBoundWorkOrder(settledResult)
   ) {
+    if (settledResult.code === 'OK' && isBoundWorkOrder(settledResult)) {
+      return {
+        ...settledResult,
+        state: markPlantingSeedSettled(
+          settledResult.state,
+          proposedOrderId,
+        ),
+      };
+    }
     return settledResult;
   }
   const { posted, effectiveSeedCostCents } = postPlantingSeedExpense({
@@ -1513,7 +1545,7 @@ export function createPlantingWorkOrder(
   const horizonDays = harvestHorizonDaysForCrop(crop.id, harvestYearOffset);
   return {
     ...settledResult,
-    state: posted,
+    state: markPlantingSeedSettled(posted, proposedOrderId),
     data: {
       ...asRecord(result.data),
       seedCostCents: effectiveSeedCostCents,
@@ -1779,6 +1811,10 @@ function createZonedPlantingWorkOrder(
     seedUnits,
     seedUnit: seedRate.unit,
     populationFactor: populationFactor ?? popFactor,
+    seedSettlementRequired: true,
+    seedInventoryRequired: context?.catalog !== undefined,
+    seedExpenseCents: seedCostCents,
+    seedFrostGated: false,
     ...(replantRequested ? { replant: true as const } : {}),
     ...(typeof input['seedLotId'] === 'string'
       ? { seedLotId: input['seedLotId'] }
@@ -1800,6 +1836,24 @@ function createZonedPlantingWorkOrder(
     context?.catalog,
   );
   if (proposed.code !== 'OK') return proposed;
+  const proposedOrderId = proposed.state.workOrders.at(-1)?.id;
+  if (proposedOrderId === undefined) return { ...proposed, state };
+  const seedRequest = {
+    workOrderId: proposedOrderId,
+    cropId,
+    seedUnits,
+    seedUnit: seedRate.unit,
+    ...(typeof input['seedLotId'] === 'string'
+      ? { seedLotId: input['seedLotId'] }
+      : {}),
+    ...(varietyEffect === undefined
+      ? {}
+      : { varietyId: varietyEffect.varietyId }),
+  };
+  if (context?.catalog !== undefined) {
+    const gate = requireSeedInventoryForPlantOrder(proposed.state, seedRequest);
+    if (!gate.ok) return { state, code: gate.code, data: gate.data };
+  }
   const result = maybeActivateCropWorkOrder(args, context, proposed, {
     requireRunnable: true,
   });
@@ -1809,10 +1863,25 @@ function createZonedPlantingWorkOrder(
   ) {
     return result;
   }
+  let settledResult = result;
+  let stateSeedConsumption: { readonly valueCents: number } | undefined;
+  if (context?.catalog !== undefined && isBoundWorkOrder(result)) {
+    const consumed = consumeSeedInventoryForPlantOrder(
+      result.state,
+      seedRequest,
+    );
+    if (consumed.code !== 'OK') {
+      return { state, code: consumed.code, data: consumed.data };
+    }
+    settledResult = { ...result, state: consumed.state };
+    stateSeedConsumption = consumed.data;
+  }
+  const expenseCents =
+    stateSeedConsumption?.valueCents ?? seedCostCents;
   const posted =
     seedCostCents === 0
-      ? result.state
-      : applyEffects(result.state, [
+      ? settledResult.state
+      : applyEffects(settledResult.state, [
           {
             type: 'post',
             memo: `Crop seed expense ${cropId} (zones ${bookedIds.join(',')})`,
@@ -1820,12 +1889,13 @@ function createZonedPlantingWorkOrder(
               {
                 accountId: 'seed',
                 direction: 'debit',
-                amountCents: Math.max(1, seedCostCents),
+                amountCents: Math.max(1, expenseCents),
               },
               {
-                accountId: 'cash',
+                accountId:
+                  stateSeedConsumption === undefined ? 'cash' : 'inventory',
                 direction: 'credit',
-                amountCents: Math.max(1, seedCostCents),
+                amountCents: Math.max(1, expenseCents),
               },
             ],
           },
@@ -1839,8 +1909,10 @@ function createZonedPlantingWorkOrder(
   const zoneHarvestYearOffset =
     crop.harvest.kind === 'date_range' ? (crop.harvest.year_offset ?? 0) : 0;
   return {
-    ...result,
-    state: posted,
+    ...settledResult,
+    state: isBoundWorkOrder(settledResult)
+      ? markPlantingSeedSettled(posted, proposedOrderId)
+      : posted,
     data: {
       ...asRecord(result.data),
       seedCostCents,

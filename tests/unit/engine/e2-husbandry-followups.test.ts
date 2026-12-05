@@ -241,9 +241,30 @@ describe('E2-01 persisted herd condition, feed/water and movement state', () => 
     const certificateId = (issued.data as { certificateId: string })
       .certificateId;
     expect(certificateId.startsWith('MOV-')).toBe(true);
+    const movedHerd = issued.state.livestock.find(
+      (candidate) => candidate.id === 'H-001',
+    );
+    const firstMovement = movedHerd?.movements?.[0];
+    if (movedHerd === undefined || firstMovement === undefined) {
+      throw new TypeError('movement record missing');
+    }
+    const pagedState = {
+      ...issued.state,
+      livestock: issued.state.livestock.map((candidate) =>
+        candidate.id === 'H-001'
+          ? {
+              ...candidate,
+              movements: [
+                firstMovement,
+                { ...firstMovement, id: `${firstMovement.id}-PAGE-2` },
+              ],
+            }
+          : candidate,
+      ),
+    };
     const report = tool('get_livestock_movements').invoke(
-      issued.state,
-      { herdId: 'H-001' },
+      pagedState,
+      { herdId: 'H-001', cursor: 0, limit: 1 },
       { catalog },
     );
     expect(report.data).toMatchObject({
@@ -252,6 +273,10 @@ describe('E2-01 persisted herd condition, feed/water and movement state', () => 
           herdId: 'H-001',
           certificates: [certificateId],
           standstill: false,
+          movements: [firstMovement],
+          page: [firstMovement],
+          nextCursor: 1,
+          total: 2,
         },
       ],
     });

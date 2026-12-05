@@ -4,6 +4,8 @@ import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
+  FORAGE_KG_PER_HEAD_DAY,
+  MANURE_KG_PER_HEAD_DAY,
   grazeCoverCrop,
   intercropAlerts,
   intercropFactor,
@@ -71,6 +73,36 @@ describe('intercropping and polyculture', () => {
     const herd = grazed.state.livestock.find((item) => item.id === HERD);
     expect(herd?.feedReserveKg).toBeGreaterThan(0);
     expect(field?.intercrop?.grazing).toHaveLength(1);
+    const lowForageState = {
+      ...herdState,
+      fields: herdState.fields.map((candidate) =>
+        candidate.id === FIELD
+          ? { ...candidate, forageKgHa: 850 }
+          : candidate,
+      ),
+    };
+    const lowForageGraze = grazeCoverCrop(
+      lowForageState,
+      FIELD,
+      HERD,
+      30,
+      state.clock,
+    );
+    expect(lowForageGraze.ok).toBe(true);
+    if (!lowForageGraze.ok) throw new TypeError('low-forage graze failed');
+    const lowForageHerd = lowForageGraze.state.livestock.find(
+      (item) => item.id === HERD,
+    );
+    const initialHerd = herdState.livestock.find((item) => item.id === HERD);
+    const addedFeedKg =
+      (lowForageHerd?.feedReserveKg ?? 0) -
+      (initialHerd?.feedReserveKg ?? 0);
+    const addedManureKg =
+      (lowForageHerd?.manureKg ?? 0) - (initialHerd?.manureKg ?? 0);
+    expect(addedManureKg).toBeCloseTo(
+      addedFeedKg * (MANURE_KG_PER_HEAD_DAY / FORAGE_KG_PER_HEAD_DAY),
+      1,
+    );
     const again = grazeCoverCrop(
       grazed.state,
       FIELD,

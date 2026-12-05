@@ -1436,7 +1436,7 @@ export function applyFlowerHarvestCompletion(
           phase: completedClock.phase,
           code: COOLING_REQUIRED_CODE,
           message: `Harvest ${order.id} on ${field.id} needs a serviceable flower cooler; ${cooling.data.reason}; order queued with the stand intact`,
-          enablingTool: 'hold_flowers',
+          enablingTool: cooling.data.enablingTool,
         },
       ],
     };

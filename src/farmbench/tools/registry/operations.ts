@@ -59,6 +59,7 @@ import {
   wasteCollectionDue,
   wasteDutyCostCents,
 } from '../../engine/waste-system.ts';
+import { assertBinEntryInput } from './infrastructure.ts';
 import {
   asRecord,
   numberArg,
@@ -615,6 +616,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         'Request confined-space entry into a grain bin. Oxygen, crusting, harness and standby-observer gates are enforced; a denied entry records a safety incident. Also reports dust/fire risk for the selected lot from moisture, temperature and wet-holding hours.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        const safety = assertBinEntryInput(state, input);
         const air = weatherForRunDay({
           seed: context?.seed ?? 'farmbench',
           climate: state.climate,
@@ -629,6 +631,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             relativeHumidityPct: air.relativeHumidityPct,
           },
           state.clock,
+          safety,
         );
         return {
           state: result.state,

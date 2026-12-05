@@ -228,6 +228,7 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 sessions: work.sessions,
                 drenchResistance: work.drenchResistance,
+                lastDrenchProduct: work.lastDrenchProduct ?? {},
                 fridgeTempC: work.fridgeTempC,
                 fridgeExcursions: work.fridgeExcursions,
                 vaccineEfficacy: vaccineEfficacy(state),

@@ -9,6 +9,7 @@ import {
   withDerivedApiaryStanding,
 } from '../../src/farmbench/engine/bees.ts';
 import { accountBalanceCents } from '../../src/farmbench/engine/ledger.ts';
+import { namedDeadlines } from '../../src/farmbench/engine/observe-alerts.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import {
   cleanoutComplete,
@@ -332,6 +333,17 @@ describe('W3 specialty deadlines and processed lineage (N-03/F-05/F-10)', () => 
     expect(contract?.tolerancePct).toBeGreaterThan(0);
     const deadlines = specialtyContractDeadlines(signed.state);
     expect(deadlines.some((deadline) => deadline.dueDay === 200)).toBe(true);
+    expect(
+      namedDeadlines(
+        signed.state,
+        state.clock.yearIndex,
+        state.clock.day,
+      ).some(
+        (deadline) =>
+          deadline.id === `specialty:delivery:${contract?.id}` &&
+          deadline.enablingTool === 'settle_specialty_contract',
+      ),
+    ).toBe(true);
   });
 
   test('a processed batch carries its source lot and withdrawal evidence', () => {

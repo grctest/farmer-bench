@@ -15,6 +15,7 @@ import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { isSeedProductId } from './input-market.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
+  catalogPowerPrices,
   creditPowerExportMeter,
   POWER_BUY_CENTS_PER_KWH,
   powerAvailable,
@@ -816,16 +817,25 @@ export function settleEnergyContracts(
       prices.buyCentsPerKwh >= 0
         ? prices.buyCentsPerKwh
         : ENERGY_REVENUE_CENTS_PER_KWH;
-    const meteredCents = Math.round(kwhGenerated * buyCentsPerKwh);
+    const exportKwh = Math.round(kwhGenerated * ENERGY_GRID_EXPORT_SHARE);
+    const contractedKwh = Math.max(0, kwhGenerated - exportKwh);
+    const contractedShare =
+      kwhGenerated > 0 ? contractedKwh / kwhGenerated : 1;
     const floorCents = Math.round(
-      site.annualRevenueCents * ENERGY_CONTRACTED_FLOOR_SHARE,
+      site.annualRevenueCents *
+        ENERGY_CONTRACTED_FLOOR_SHARE *
+        contractedShare,
     );
     return {
       site,
       kwhGenerated,
       conditionFactor,
-      exportKwh: Math.round(kwhGenerated * ENERGY_GRID_EXPORT_SHARE),
-      revenueCents: Math.max(floorCents, meteredCents),
+      exportKwh,
+      contractedKwh,
+      revenueCents: Math.max(
+        floorCents,
+        Math.round(contractedKwh * buyCentsPerKwh),
+      ),
     };
   });
   const revenueCents = settlements.reduce(
@@ -850,6 +860,11 @@ export function settleEnergyContracts(
     (total, item) => total + item.exportKwh,
     0,
   );
+  const contractedKwh = settlements.reduce(
+    (total, item) => total + item.contractedKwh,
+    0,
+  );
+  const exportTariffCentsPerKwh = catalogPowerPrices(prices).exportCentsPerKwh;
   const settledState = {
     ...state,
     ledger,
@@ -899,7 +914,9 @@ export function settleEnergyContracts(
         (total, item) => total + item.kwhGenerated,
         0,
       ),
+      contractedKwh,
       exportKwh,
+      exportTariffCentsPerKwh,
       conditionFactor: settlements[0]?.conditionFactor ?? 1,
       contractedFloorShare: ENERGY_CONTRACTED_FLOOR_SHARE,
     },

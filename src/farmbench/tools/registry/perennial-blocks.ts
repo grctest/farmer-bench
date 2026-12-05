@@ -339,7 +339,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'harvest_perennial_block',
       phase: 'M/A/E',
       description:
-        'Harvest a bearing orchard or vineyard block into a value-bearing fruit lot, recording one annual yield observation for biennial-bearing decisions. Rejected while juvenile or after this year’s harvest.',
+        'Harvest a bearing orchard or vineyard block into a value-bearing fruit lot, recording one annual yield observation for biennial-bearing decisions. Rejected while juvenile, on the establishment day, or after this year’s harvest.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');

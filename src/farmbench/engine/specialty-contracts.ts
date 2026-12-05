@@ -19,6 +19,44 @@ import { FLOWER_SALE_UNIT, isFlowerCropId } from './flower-contract.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
+/** One signed specialty programme contract carried on the extended seam. */
+export interface SignedSpecialtyContract {
+  readonly id: string;
+  readonly programmeId: string;
+  readonly status: 'signed' | 'cancelled';
+  readonly signedYearIndex: number;
+  readonly signedDay: number;
+  readonly deliverySlot: string | null;
+  readonly priceBasis: string | null;
+  readonly deliveryDay?: number;
+  readonly deliveryYearIndex?: number;
+  readonly tolerancePct?: number;
+  readonly premiumCentsPerBu?: number;
+  readonly documents: readonly string[];
+  readonly settledLotIds: readonly string[];
+  readonly unit?: string;
+  readonly committedQuantity?: number;
+  readonly recurring?: boolean;
+}
+
+/** Bounded set of signed specialty contracts. */
+export interface SpecialtyContractsState {
+  readonly contracts: readonly SignedSpecialtyContract[];
+}
+
+declare module './state/types.ts' {
+  interface ExtendedSystemsState {
+    readonly signedSpecialtyContracts?: SpecialtyContractsState;
+  }
+}
+
+/** Returns the signed-contract seam, or undefined when absent. */
+export function signedSpecialtyContractsFor(
+  state: FarmState,
+): SpecialtyContractsState | undefined {
+  return state.extendedSystems?.signedSpecialtyContracts;
+}
+
 declare module './state/field-state.ts' {
   interface FieldState {
     readonly specialtyIdentity?: SpecialtyIdentityRecord;

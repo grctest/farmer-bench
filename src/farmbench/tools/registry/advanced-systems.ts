@@ -74,6 +74,7 @@ import {
 import {
   openOptionPosition,
   optionCatalogPremiumCentsPerUnit,
+  optionExpired,
   optionInTheMoney,
   optionIntrinsicValueCents,
   optionMarkValueCents,
@@ -884,7 +885,7 @@ const settleOptionTool: OrderedToolDefinition = {
     action: 'settle',
     phase: '*',
     description:
-      'Exercise or expire an option position at the current engine market price and post the realized cash. Exercise is derived from moneyness at the engine mark; caller underlyingPriceCents and exercise are ignored and reported in ignoredArgs.',
+      'Exercise or expire an option position at the current engine market price and post the realized cash. Short positions cannot be settled before expiry; long exercise is derived from moneyness at the engine mark. Caller underlyingPriceCents and exercise are ignored and reported in ignoredArgs.',
     inputSchema: schemaWithExtraArgs('settle_option', 'options', {
       underlyingPriceCents: { type: 'number' },
     }),
@@ -903,6 +904,21 @@ const settleOptionTool: OrderedToolDefinition = {
           state,
           code: 'ALREADY_SETTLED',
           data: { positionId, status: position.status },
+        };
+      }
+      if (
+        position.side === 'short' &&
+        !optionExpired(position, state.clock.yearIndex, state.clock.day)
+      ) {
+        return {
+          state,
+          code: 'PRECONDITION_FAILED',
+          data: {
+            positionId,
+            expiresYearIndex: position.expiresYearIndex,
+            expiresDay: position.expiresDay,
+            reason: 'short options cannot be settled before expiry',
+          },
         };
       }
       const market = state.market ?? createMarketState();

@@ -156,6 +156,11 @@ export const PPE_PROFILES: Readonly<
     costCents: 2800,
     hazardFactor: 0.6,
   },
+  fall_harness: {
+    label: 'Fall-protection harness',
+    costCents: 12_000,
+    hazardFactor: 1,
+  },
 };
 
 /** Employed headcount that can be issued PPE. */

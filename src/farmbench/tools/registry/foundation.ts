@@ -1064,7 +1064,15 @@ function invokeE2(
             const report = movementReport(herd);
             const page = movementPage(herd, cursor, limit);
             return {
-              ...report,
+              herdId: report.herdId,
+              premisesId: report.premisesId,
+              standstill: report.standstill,
+              certificates: page.movements
+                .map((movement) => movement.certificateId)
+                .filter((certificateId): certificateId is string =>
+                  certificateId !== undefined,
+                ),
+              movements: page.movements,
               page: page.movements,
               nextCursor: page.nextCursor,
               total: page.total,

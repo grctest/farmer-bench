@@ -14,6 +14,8 @@ A work order tracks operation, field or zone, progress, status, and resume condi
 
 Recorded-only custom-hire windows are priced by [[src/farmbench/engine/scheduler/work-orders.ts#customHireWindowCostCents]], which delegates to [[src/farmbench/engine/shop.ts#quoteCustomHireReplacement]] so default cents, acres and cover days match the shop quote. The local [[src/farmbench/engine/scheduler/work-orders.ts#customHireWindowAvailable]] delegate reads the same crew-day gate as the shop, and [[src/farmbench/engine/shop.ts#customHireWindowQuoteView]] publishes the quote read-only without minting lots or inventory.
 
+Planting orders carry seed requirements into dispatch. [[src/farmbench/engine/scheduler/index.ts#runScheduler]] consumes matching seed and posts its expense exactly once when a queued order first binds; a seed shortage leaves the order queued and reports `order_input` as the recovery action. Both [[src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder]] and zoned planting persist settlement terms in [[src/farmbench/engine/scheduler/work-orders.ts#WorkOrderEffectData]].
+
 ## Activation parity
 
 The engine activation gate and the machine-capability verdict agree whenever a caller supplies one.

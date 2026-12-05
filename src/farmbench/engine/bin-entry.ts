@@ -78,7 +78,8 @@ export function resolveBinEntrySafety(
   );
   const ppeStock = state.extendedSystems?.labourCompliance?.ppe ?? [];
   const harnessStocked = ppeStock.some(
-    (line) => usablePPEQuantity(state, line) >= 1,
+    (line) =>
+      line.ppeId === 'fall_harness' && usablePPEQuantity(state, line) >= 1,
   );
   const harnessUsed = harnessLot !== undefined || harnessStocked;
   const observerId = persisted?.standbyObserverId;

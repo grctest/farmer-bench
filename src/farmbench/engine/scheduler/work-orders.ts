@@ -127,6 +127,13 @@ export type WorkOrderEffectData =
       readonly varietyGddTarget?: number;
       /** Foundation seams (02/09): lot identity, plate/meter, down-force, tender, physics. */
       readonly seedLotId?: string;
+      /** Seed settlement is deferred until a queued planting is dispatched. */
+      readonly seedSettlementRequired?: boolean;
+      readonly seedInventoryRequired?: boolean;
+      readonly seedExpenseCents?: number;
+      readonly seedFrostGated?: boolean;
+      /** True after inventory and expense effects are booked exactly once. */
+      readonly seedSettled?: boolean;
       readonly seedPlateId?: string;
       readonly meterSetting?: string;
       readonly downForcePsi?: number;
