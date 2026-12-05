@@ -34,6 +34,7 @@ import {
   baleMustinessGradeCap,
 } from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
 import { dailyForageAllowanceKgPerHead } from './livestock-nutrition.ts';
 import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from './livestock-reserves.ts';
 import type { CropStand } from './phenology.ts';
@@ -51,6 +52,17 @@ import { dailyWeather } from './weather.ts';
 const ALFALFA_HANDLING = grainHandlingCatalog.profiles.find(
   (profile) => profile.crop_id === 'alfalfa',
 );
+export const FORAGE_EMERGENCY_FEED_LOT_PREFIX = 'FORAGE-EMERGENCY-FEED-';
+const MAX_FORAGE_BUDGET_HEAD_DAYS =
+  Math.floor(
+    Number.MAX_SAFE_INTEGER /
+      (Math.max(
+        ...Object.keys(HERD_HOUSING_CAPS).map(
+          dailyForageAllowanceKgPerHead,
+        ),
+      ) *
+        NOMINAL_FEED_VALUE_CENTS_PER_KG),
+  ) - 1;
 
 /**
  * Published forage crops with provisional yield and quality bands. Only ids
@@ -407,13 +419,19 @@ export function forageCutBlockReason(
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) return 'UNKNOWN_FIELD';
   if (!isForageCropId(cropId)) return 'UNKNOWN_PRODUCT';
+  if (!Number.isFinite(acres) || acres <= 0) return 'VALIDATION_ERROR';
+  const sourceAcres =
+    field.cropStand === undefined ? (field.pastureAcres ?? 0) : field.acres;
   if (
-    !Number.isFinite(acres) ||
-    acres <= 0 ||
-    acres > field.acres ||
-    !forageSourceMatches(field.cropStand, cropId) ||
-    (field.cropStand === undefined &&
-      (!Number.isFinite(field.forageKgHa) || (field.forageKgHa ?? 0) <= 0))
+    field.cropStand === undefined &&
+    (!Number.isFinite(field.forageKgHa) || (field.forageKgHa ?? 0) <= 0)
+  ) {
+    return 'NO_FORAGE_STAND';
+  }
+  if (sourceAcres <= 0) return 'NO_FORAGE_STAND';
+  if (acres > sourceAcres + 1e-9) return 'CAPACITY_EXCEEDED';
+  if (
+    !forageSourceMatches(field.cropStand, cropId)
   ) {
     return 'NO_FORAGE_STAND';
   }
@@ -508,12 +526,14 @@ function beginForageCut(
     rainHits: 0,
     status: 'curing',
   };
+  const sourceAcres =
+    field.cropStand === undefined ? (field.pastureAcres ?? 0) : field.acres;
   const remainingForageKgHa =
-    field.forageKgHa === undefined
+    field.forageKgHa === undefined || sourceAcres <= 0
       ? undefined
       : Math.max(
           0,
-          field.forageKgHa * Math.max(0, 1 - acres / field.acres),
+          field.forageKgHa * Math.max(0, 1 - acres / sourceAcres),
         );
   const grazedFields = state.fields.map((item) =>
     item.id === fieldId
@@ -585,19 +605,46 @@ function applyForageBudgetClosure(
   ) {
     return state;
   }
-  const key = `FORAGE-EMERGENCY-FEED-${clock.yearIndex}`;
+  const key = `${FORAGE_EMERGENCY_FEED_LOT_PREFIX}${clock.yearIndex}`;
   if (state.notices.some((notice) => notice.id === key)) return state;
-  const paid = pay(
-    state,
+  const inventoryLotId = uniqueNoticeId(key, state.inventory);
+  const ledger = postLedgerEntry(
+    state.ledger,
     clock,
-    closure.emergencyFeedCostCents,
     `Emergency feed purchase Y${clock.yearIndex}`,
-    'feed',
+    [
+      {
+        accountId: 'inventory',
+        direction: 'debit',
+        amountCents: closure.emergencyFeedCostCents,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: closure.emergencyFeedCostCents,
+      },
+    ],
   );
+  const inventory = [
+    ...state.inventory,
+    {
+      id: inventoryLotId,
+      productId: 'hay',
+      quantity: closure.emergencyFeedKg,
+      unit: 'kg',
+      valueCents: closure.emergencyFeedCostCents,
+    },
+  ];
   return {
-    ...paid,
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    inventory,
     notices: [
-      ...paid.notices,
+      ...state.notices,
       {
         id: key,
         day: clock.day,
@@ -606,7 +653,8 @@ function applyForageBudgetClosure(
         code: 'FORAGE_FEED_COVER_SHORTFALL',
         message:
           `Winter feed cover is ${closure.coverShortfallHeadDays} head-days short of budget; ` +
-          `posted ${closure.emergencyFeedCostCents}¢ emergency feed purchase for ${closure.emergencyFeedKg} kg`,
+          `purchased ${closure.emergencyFeedKg} kg of hay for ${closure.emergencyFeedCostCents}¢ ` +
+          `(lot ${inventoryLotId})`,
       },
     ],
   };
@@ -1325,22 +1373,52 @@ export function setForageBudget(
   clock: SimClock,
 ): ForageResult {
   const current = forageFor(state);
-  if (!Number.isFinite(targetHeadDays) || targetHeadDays < 0) {
-    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  const budgetHeadDays = Math.floor(targetHeadDays);
+  if (
+    !Number.isFinite(targetHeadDays) ||
+    targetHeadDays < 0 ||
+    !Number.isSafeInteger(budgetHeadDays) ||
+    budgetHeadDays > MAX_FORAGE_BUDGET_HEAD_DAYS
+  ) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        targetHeadDays,
+        maximumHeadDays: MAX_FORAGE_BUDGET_HEAD_DAYS,
+      },
+    };
+  }
+  const next = withForage(state, {
+    fields: current?.fields ?? [],
+    lots: current?.lots ?? [],
+    tests: current?.tests ?? [],
+    budget: {
+      targetHeadDays: budgetHeadDays,
+      note: note.slice(0, 500),
+      setYearIndex: clock.yearIndex,
+      setDay: clock.day,
+    },
+  });
+  const closure = forageBudgetClosure(next);
+  if (
+    !Number.isSafeInteger(closure.emergencyFeedKg) ||
+    !Number.isSafeInteger(closure.emergencyFeedCostCents)
+  ) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        targetHeadDays,
+        reason: 'budget exceeds safe feed quantity or ledger value',
+      },
+    };
   }
   return {
     ok: true,
-    state: withForage(state, {
-      fields: current?.fields ?? [],
-      lots: current?.lots ?? [],
-      tests: current?.tests ?? [],
-      budget: {
-        targetHeadDays: Math.floor(targetHeadDays),
-        note: note.slice(0, 500),
-        setYearIndex: clock.yearIndex,
-        setDay: clock.day,
-      },
-    }),
+    state: next,
     data: { id: 'forage-budget', costCents: 0 },
   };
 }

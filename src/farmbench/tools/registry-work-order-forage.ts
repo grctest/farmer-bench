@@ -9,6 +9,7 @@ import {
   forageCoverDays,
   forageCutWindow,
   forageCutBlockReason,
+  FORAGE_EMERGENCY_FEED_LOT_PREFIX,
   forageFor,
   isForageCropId,
   isForageStorageId,
@@ -89,7 +90,11 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               const acres =
                 typeof input['acres'] === 'number'
                   ? input['acres']
-                  : (field?.acres ?? 0);
+                  : field === undefined
+                    ? 0
+                    : field.cropStand === undefined
+                      ? (field.pastureAcres ?? 0)
+                      : field.acres;
               const blockReason = forageCutBlockReason(
                 state,
                 fieldId,
@@ -101,7 +106,17 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                 return {
                   state,
                   code: blockReason,
-                  data: { fieldId, cropId, acres },
+                  data: {
+                    fieldId,
+                    cropId,
+                    acres,
+                    availableAcres:
+                      field === undefined
+                        ? 0
+                        : field.cropStand === undefined
+                          ? (field.pastureAcres ?? 0)
+                          : field.acres,
+                  },
                 };
               }
             } else {
@@ -238,7 +253,7 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               : {
                   state: result.state,
                   code: result.code,
-                  data: { targetHeadDays },
+                  data: { ...asRecord(result.data), targetHeadDays },
                 };
           }
           case 'status': {
@@ -314,6 +329,17 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                 ).length,
                 availableKg: availableForageKg(state),
                 coverDays: forageCoverDays(state),
+                emergencyFeedLots: state.inventory
+                  .filter(
+                    (lot) =>
+                      lot.id.startsWith(FORAGE_EMERGENCY_FEED_LOT_PREFIX) &&
+                      lot.quantity > 0,
+                  )
+                  .map((lot) => ({
+                    lotId: lot.id,
+                    quantityKg: lot.quantity,
+                    valueCents: lot.valueCents,
+                  })),
                 budget: current?.budget ?? null,
                 alerts: forageAlerts(state).map((alert) => alert.id),
                 bands: {
