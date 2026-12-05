@@ -1,40 +1,45 @@
-# Negotiated-sale-and-lease marketer farmer — agent-readiness v6 audit (re-run)
+# 108 — Negotiated-sale-and-lease marketer farmer: audit index
 
-## Renewal verdict (2026-11-30 current-source trace)
+## Verdict (separate axes, per prompt §3)
 
-**Current verdict: Partially functional.** **Core gap:** redaction/expiry/forgery resolved; concessions do not update persisted relationship (F108-01). **Still open:** F108-01 Medium. **Resolved since prior audit:** publicNegotiationSessions redaction, expireNegotiationSessions sweep, caller-forgery rejection.
+- **Technical support: MOSTLY FUNCTIONAL.** Sessions open from engine marks
+  with hidden seeded reservations, counterquotes move round-by-round toward
+  the reservation, accepted prices settle exactly one sale / bind exactly
+  one lease, Night expiry sweeps open sessions. Two defects: relationship
+  is frozen at open (F108-01, Medium, still open) and an *accepted* session
+  can settle long after its expiry date at a stale quote (F108-02, Medium).
+- **Economic viability: CONDITIONAL.** Negotiation can only move price
+  inside published bands (sale 0.5×–2× engine mark; lease rent clamped to
+  the Story County band), so it can improve but never manufacture terms.
+  Whether multi-round effort beats posted bids on a given seed is not
+  re-probed — no profit claim made.
+- **Runtime: NOT re-probed** (hard constraint). Claims **source-verified**.
 
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+## Persona parameters (fixed, hypothetical — not executed)
 
+| Parameter | Value |
+|---|---|
+| Seed | `108-negotiated-marketer-v6` (proposed regressions only) |
+| Ruleset | Single shipped ruleset |
+| Opening scenario | Standard opening; one `output` session (buyer) + one `lease` session (landlord) opened in-year |
+| Horizon | 365 days; sessions bounded by catalog `expiry_days`/`max_rounds` |
 
+## Stage documents
 
-## Verdict
+1. [01-session-opening.md](01-session-opening.md) — seeded reservation, redaction.
+2. [02-counterquotes.md](02-counterquotes.md) — `submitNegotiationOffer` bounds.
+3. [03-relationship.md](03-relationship.md) — `negotiationRelationshipFactor` frozen (F108-01).
+4. [04-acceptance.md](04-acceptance.md) — one sale / one lease, unique guards.
+5. [05-expiry.md](05-expiry.md) — Night sweep, reopen, stale-accepted loophole (F108-02).
 
-**Partially functional.** Negotiation sessions open with a hidden seeded reservation, counterquotes are bounded and state-derived, negotiated prices/rent reach one settlement each, and expiry fails closed. One gap remains: the relationship factor is fixed at session open and never updates from a concession across rounds, so standing does not "remember" concessions (F108-01). **Technical support:** near-complete (1 open Medium). **Economic viability:** **Not verifiable** — no authorized fixed-seed 365-day two-domain negotiation run.
+## Findings
 
-## Audit basis (recorded persona parameters)
+[findings-and-fixes.md](findings-and-fixes.md): F108-01/F108-02 (Medium),
+F108-03 (Low). Resolved items re-verified, not re-reported: redaction
+centralized in `publicNegotiationSessions`, Night expiry wired
+(`expireNegotiationSessions` via `financialLifecyclesNight`),
+caller-forged fair price/standing/price/reserve ignored at open/offer/settle.
 
-- Source-only re-derivation on 2026-11-28, HEAD `b170effbbb0f7473ba89e2949e8633039fece41e`.
-- Seed `7`; ruleset `standard`; opening `default crop farm with sale lots and a parcel under lease`; horizon `365 days (yearIndex 0)`.
-- Two domains exercised: crop sale (`subjectKind: 'output'`) and lease rent (`subjectKind: 'lease'`).
+## Method
 
-## Evidence classes
-
-**source-verified** = direct current-source reads. **committed-artifact** = dated `lat.md`/CHANGELOG. **runtime-probed** = none. **historical** = earlier audit folders, leads only.
-
-## Stage summary
-
-| Stage | Technical status | Key evidence class | Finding |
-|---|---|---|---|
-| 1. Session opening | Seeded reservation hidden from prompt | source-verified | none |
-| 2. Counterquotes | Bounded, state/relationship-derived, no caller price | source-verified | none |
-| 3. Relationship | Static across rounds; no concession memory | source-verified | F108-01 |
-| 4. Acceptance | Agreed price/rent settle once, unique ids | source-verified | none |
-| 5. Expiry | Expired/refused sessions cannot settle stale quote | source-verified | none |
-
-## Now-fixed / resolved since prior audit
-
-- Negotiation tool entries are the single domain-filtered view (`advanced-systems.ts#negotiationToolEntries:2100`), and reservation redaction is centralized (`advanced-systems-negotiation.ts#publicNegotiationSessions:8`, source-verified).
-- Night expiry sweep wired (`negotiation.ts#expireNegotiationSessions:506`, caller `financial-lifecycle.ts:211`, source-verified).
-
-Full traces: `stage-1-session-opening.md` … `stage-5-expiry.md`, `findings-and-fixes.md`, `verification.md`.
+[verification.md](verification.md): §1 inventory, dispatcher chain, caller checks.

@@ -1,7 +1,6 @@
 /** Lifecycle-chain duty completion and missing-record audit rows. */
 import { uniqueId } from '../core/ids.ts';
 import { LIFECYCLE_CHAINS } from './lifecycle-chains.ts';
-import { loggedActionsFor } from './operations-log.ts';
 import type { ChainAuditRecordState, FarmState } from './state/types.ts';
 
 /** Structured chain audit row exchanged between chain audit callers. */
@@ -31,6 +30,11 @@ export interface ChainAuditReport {
   /** True when every lifecycle duty is complete, for traceability-gated sales. */
   readonly traceable: boolean;
 }
+
+const MAX_CHAIN_AUDIT_RECORDS = Math.max(
+  64,
+  LIFECYCLE_CHAINS.reduce((total, chain) => total + chain.duties.length, 0) * 2,
+);
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Chain audit and verification]]
 /** Chain audit report. */
@@ -102,8 +106,6 @@ function dutyEvidenceFor(
   const chain = LIFECYCLE_CHAINS.find((candidate) => candidate.id === chainId);
   const duty = chain?.duties.find((candidate) => candidate.id === dutyId);
   if (duty === undefined) return false;
-  const actions = loggedActionsFor(state);
-  if (duty.toolNames.some((tool) => actions.includes(tool))) return true;
   return state.workOrders.some(
     (order) =>
       order.status === 'complete' &&
@@ -181,7 +183,7 @@ export function recordChainAudit(
   return {
     ...state,
     chainAudit: {
-      records: nextRecords.slice(-64),
+      records: nextRecords.slice(-MAX_CHAIN_AUDIT_RECORDS),
       lastAuditYearIndex: state.clock.yearIndex,
       lastAuditDay: state.clock.day,
     },

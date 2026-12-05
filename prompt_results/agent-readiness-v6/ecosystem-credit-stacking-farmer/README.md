@@ -1,46 +1,39 @@
-# Ecosystem-credit stacking farmer — agent-readiness v6 audit (re-run)
+# Ecosystem-credit stacking farmer — audit (prompt 101)
 
-## Renewal verdict (2026-11-30 current-source trace)
-
-**Current verdict: Partially functional.** **Core gap:** program authority resolved; one filed plant action can earn three credits (F101-01). **Still open:** F101-01 High; F101-02 Medium; F101-03 Low. **Resolved since prior audit:** program-authority wave; state-bound live verify tool.
-
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
-
-
+Scope: whole-farm revenue from verified carbon, water-quality and biodiversity
+credits, no certification premium; evidence and clawback carry the season.
+Persona record: seed `42` (chosen, not run), single `realism_v1` ruleset,
+standard opening state, 365-day horizon (year 0). Runtime NOT re-probed
+(no shell/tests/providers); claims labelled **source-verified**,
+**committed-artifact**, or **historical**.
 
 ## Verdict
 
-**Partially functional.** Each program loads with a distinct practice at enrollment, verification is state-backed, payment is one-per-program-year, and permanence clawback/NAV are wired. However, the evidence authority collapses all non-spray practices to a single `plant` action (one action can earn three credits), evidence carries no recency check, and one helper still accepts shape-only evidence (F101-01/02/03). **Technical support:** partial — 1 High, 1 Medium, 1 Low; prior program-authority fixes resolved. **Economic viability:** **Not verifiable** — no authorized fixed-seed run.
+- **Technical: FUNCTIONAL with Medium friction.** Enroll → state-bound verify →
+  NAV bucket → manual or Night settlement (once) → clawback is wired end-to-end.
+  Remaining issues: stale operations-log evidence is accepted (F101-02, Medium),
+  the two enrollment tools diverge (F101-03, Medium), and same-field stacking is
+  blocked by design without disclosure (F101-04, Low).
+- **Economic (source arithmetic, practice costs excluded):** net-of-registry-fee
+  per acre-year — carbon 0.35×1,800−350 = **280c**, water-quality
+  12×900−250 = **10,550c**, biodiversity 1×2,200−400 = **1,800c**. Water-quality
+  dominates; because only one programme may claim a field-year, the whole-farm
+  optimum is field allocation, not same-field stacking. Practice costs (plant /
+  fertilize work orders, soil tests, imagery) run through normal paid paths and
+  are not quantified here — viability is **not proven** by this audit.
 
-## Audit basis (recorded persona parameters)
+## Documents
 
-- Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28); prior folder authored at `b22a8a34`. Every finding/status re-opened at current HEAD.
-- Seed `3`; ruleset `standard`; opening `default crop farm`; horizon `365 days (yearIndex 0)` — recorded parameters only; no season executed.
-- No `bun test`, full check chain, live model, or dispatcher probe. Runtime behavior **not re-probed**.
+- `01-practice-mapping.md` — distinct practice per programme (F101-01 resolved)
+- `02-evidence-authority.md` — evidence binding and staleness (F101-02)
+- `03-single-payment.md` — pay-once, NAV, settlement paths
+- `04-permanence.md` — clawback and NAV bookkeeping
+- `05-reachability.md` — enrollment surfaces, deadlines, second season (F101-03)
+- `findings-and-fixes.md`, `verification.md`
 
-## Evidence classes
+## Headline re-verification
 
-**source-verified** = direct current-source reads. **committed-artifact** = `lat.md`/catalogs (dated). **runtime-probed** = none. **historical** = earlier audit folders (leads only).
-
-## Stage summary
-
-| Stage | Technical status | Key evidence class | Finding |
-|---|---|---|---|
-| 1. Practice mapping | Enrollment distinct; verification action collapsed to `plant` | source-verified | F101-01 |
-| 2. Evidence authority | State-bound live path; no evidence date; shape-only helper | source-verified | F101-02, F101-03 |
-| 3. Single payment | One per program-year, no caller price | source-verified | none |
-| 4. Permanence | Clawback + NAV once | source-verified | none |
-| 5. Reachability | Enroll/verify tools live with deadlines | source-verified | none |
-
-## Open findings
-
-- **F101-01 (High)** — `cover_crop`, `nutrient_management`, `habitat_strip` all map to `['plant']` at verification; one filed action can substantiate three program records.
-- **F101-02 (Medium)** — `PracticeEvidenceRecord` has no year/day; a prior-year entry can back a current-year verification.
-- **F101-03 (Low)** — `verifyEcosystemCreditsForYear` calls `ecosystemEvidenceValid` without `state`, accepting shape-only evidence.
-
-## Now-fixed / resolved since prior audit
-
-- Program-authority wave closed (certification enrolment transition confirmation, `certificationEvidenceCorroborated`, FSA day-137 filing, CRP Night rental from `calibrated-finance.ts#crpAnnualPaymentCents`, credit defaults via `credit.ts#recordLoanDefaultConsequences`) — `lat.md/entity-readiness-implementation.md` (committed-artifact) plus current source.
-- Live verify tool binds caller field/actions/practice back to real operations-log entries (`advanced-systems.ts:1561-1572`), so forged flags cannot earn credits through the tool.
-
-Full traces: `stage-1-practice-mapping.md` … `stage-5-reachability.md`, `findings-and-fixes.md`, `verification.md`.
+Prompt still-open F101-01 (`requiredActionsForPractice` maps all three practices
+to `['plant']`) is **resolved in current source**: the catalog now carries
+distinct sets (`catalog/ecosystem-markets.ts:20-26`) with a committed test.
+It is not re-reported as open; F101-02 is its residual evidence gap.

@@ -1,54 +1,37 @@
-# Herd-work-day farmer — agentic readiness audit (v6, re-run against current source)
+# Herd-work-day farmer — audit index (54)
 
-## Overall verdict
+- Prompt: `prompts/scenario-prompts/54-herd-work-day-farmer.md`
+- Method: source-first trace `TOOL_REGISTRY → providerVisibleTools/exportToolSchemas → availableToolsForState → validateToolArgs/normalizeToolArgKeys → invokeTool → handler → engine (herd-work) → Night (labor-system) → observation → ledger/NAV → invariants`. No bash/tests/lint/typecheck/lat check/scripts/providers. Runtime **not re-probed**.
+- Evidence: **source-verified** / **committed-artifact** / **historical** (HW-01/02/04/05 prompt notes, re-verified) / runtime-probed: none. Seed-1/365-day persona narrated only.
 
-**Partially functional.** Herd-work sessions, mustered weigh/drench, cold-chain wiring and condition follow-through are live. Booking still creates only a muster record with no scheduler work order; caller skill is ignored only on rejection; drench withdrawal ticks remain a fixed constant.
+## Verdicts (separate)
 
-- **Technical support:** Partial.
-- **Economic viability:** Not demonstrated; no fixed-seed season executed.
+- **Overall: Partially functional.**
+- **Technical support: Partially functional** — booked muster sessions, seeded weigh, FEC-derived drench with resistance/withdrawal, and fridge Night warming are all live with real callers; but booking is a paid record with no scheduler work order (HW-01 still open), vaccine efficacy after excursions never recovers (10 excursion nights ⇒ permanently 0, no fridge tool), weigh can complete against a sold herd and stamps adult default weights as "measured", and drench honours any invented product string free of inventory.
+- **Economic viability: Not established** — session fees (1,500–3,000c) + possible chore-overtime vs weight/condition/mortality effects are source-plausible but unpriced end-to-end (drench product free, weigh default weights can move cull value without measurement); generic reference result (`README.md:3`) is a different driver and unprofitable on seeds 1–3 committed.
 
-## Scope and evidence frame
+## Stage index
 
-Prompt `prompts/scenario-prompts/54-herd-work-day-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario/state: standard opening herd(s), livestock/herd-work/observability domains active; horizon: 365 days / four phases. advanceHerdWorkNight runs owner-only in createLaborSystem; fridge warming reaches vaccineEfficacy.
+1. [1-orientation.md](1-orientation.md) — `manage_herd_work status`, `get_herd_status`, `get_welfare_report`, `track_condition`
+2. [2-booking.md](2-booking.md) — `manage_herd_work schedule`
+3. [3-weigh-sessions.md](3-weigh-sessions.md) — `action=weigh`
+4. [4-drench-decisions.md](4-drench-decisions.md) — `action=drench`, derived FEC, resistance, withdrawal
+5. [5-cold-chain.md](5-cold-chain.md) — `advanceHerdWorkNight`, `vaccineEfficacy`, power recovery
+6. [6-condition-follow-through.md](6-condition-follow-through.md) — BCS/history/welfare/sale value
+7. [7-profit.md](7-profit.md) — reconciliation and repeat cycles
 
-## Method and evidence labels
+Plus [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
-Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+## Top findings
 
-## Severity counts (open findings)
+- **Medium HW-01 (still open)** — `scheduleHerdWorkDay` posts the session fee immediately with **no** work order/scheduler activation path; completion is a later direct tool call gated by phase hours.
+- **High HW-A** — Cold-chain efficacy is one-way: `vaccineEfficacy = max(0, 1 − 0.1×fridgeExcursions)` cumulative forever; no `manage_fridge`/new-stock reset exists. Restoring power stops new excursions but never restores efficacy. Fridge alert's enabling tool (`manage_herd_work`) cannot fix power.
+- **Medium HW-C** — `runWeighSession` never checks the herd still exists (sold/depopulated herd ⇒ session completes, chore recorded, OK returned); unweighed herds get species **adult** default weights stamped as measured averages.
+- **Medium HW-D** — Drench accepts any non-empty product string not in `TREATMENT_PRODUCT_RULES` (species gate only when a rule matches), consumes no inventory, withdrawal defaults 56 ticks.
+- **Medium HW-02 (still open)** — Caller `skill`/`operatorSkill` is ignored for qualification but only echoed on the failure path, never on success (and `operatorSkill` isn't even listed in `ignoredArgs`).
 
-| Critical | High | Medium | Low |
-|---|---|---|---|
-| 0 | 0 | 2 | 1 |
+## Prompt-note re-verification
 
-## Stage documents
-
-| Stage | Verdict | Document |
-|---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Booking | Partially functional | [stage-2-booking.md](stage-2-booking.md) |
-| 3 Weigh sessions | Fully functional | [stage-3-weigh-sessions.md](stage-3-weigh-sessions.md) |
-| 4 Drench decisions | Partially functional | [stage-4-drench-decisions.md](stage-4-drench-decisions.md) |
-| 5 Cold chain | Fully functional | [stage-5-cold-chain.md](stage-5-cold-chain.md) |
-| 6 Condition follow-through | Partially functional | [stage-6-condition-follow-through.md](stage-6-condition-follow-through.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
-
-## Top open issues
-
-1. HW-01 — [Medium] Booking creates a muster record, not a scheduler work order
-2. HW-02 — [Medium] Operator qualification echoes caller skill only on rejection
-3. HW-03 — [Low] Drench withdrawal ticks are a hard-coded constant
-
-## Now-fixed since the prior v6 audit (source-verified)
-
-- HW-04 (Low) — feed-hazard trigger has a live Night caller
-- HW-05 (Low) — weight baseline, cold chain and efficacy wiring live
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
-**Core gaps:** Medium 2, Low 1 open finding(s). Resolved: HW-04 — feedHazardLotNotice helper-only; HW-05 — species cull weights / vaccineEfficacy / Night wiring. No runtime probe was run.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.
+- HW-04 `feedHazardLotNotice`→`feedHazardTrigger` with `uniqueNoticeId` from tick: **verified live** (`livestock-tick.ts:1427` caller; `livestock-depth.ts:116-129`).
+- HW-05 species cull weights (`livestock-breeding.ts:114-122`), `vaccineEfficacy` re-export (`herd-work.ts:36`), `advanceHerdWorkNight` from `createLaborSystem` (`labor-system.ts:844`): **verified**.
+- HW-01/HW-02: **still open** as described above.

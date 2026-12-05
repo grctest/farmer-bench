@@ -1,41 +1,29 @@
-# Metered-export-outage-lien farmer — agent-readiness v6 audit (first run against current source)
+# 104 — Metered-export outage lien farmer
 
-## Renewal verdict (2026-11-30 current-source trace)
+Audit method: source-first read/grep only (no bash, tests, or providers). Runtime **not re-probed**.
 
-**Current verdict: Partially functional.** **Core gap:** mostly complete; only cosmetic outage-cause validation remains (M104-01). **Still open:** M104-01 Low. **Resolved since prior audit:** M104-02, M104-03 (both newly resolved); cross-lens lien/guard fixes.
-
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
-
-
+- Persona (recorded, not executed): seed `7`, single baseline ruleset, standard opening + converted energy site + pledged collateral, 365-day horizon with a multi-day outage.
+- Evidence: **source-verified** = traced in current `src/`; **committed-artifact** = README/CHANGELOG; **runtime-probed** = none.
 
 ## Verdict
 
-**Partially functional.** All five stages are source-supported: metered export ignores caller price/quantity and shares one lien-gated settlement across the canonical tool and alias; the seeded `power_outage` event cuts grid power and auto-opens an incident; a real generator carry burns fuel on outage nights and gates critical chores; lien release requires a posted payoff. Three localized Low gaps remain (verbatim outage cause, a latent asset gate, and array-length notice ids). **Technical support:** near-complete — 3 Low open. **Economic viability:** **Not verifiable** — no authorized fixed-seed run; no claim that export revenue survives the outage profitably.
+| Axis | Verdict |
+|---|---|
+| Technical | **Mostly functional.** Meter truth, outage→Night carry, generator burn, lien gate on both export names, payoff→release, and one-time meter settlement are all live. Two residuals: export not paused when a generator carries load (F104-01, Medium), contract+export double-pay (F104-02, High), and a narrower `generatorUsable` poison case (F104-03, Low). Prompt-note Lows M104-01/M104-03 are **resolved** in current source. |
+| Economic | **Not established.** Tariff is 8¢/kWh buy and export (`power-system.ts:52-55`); no 365-day run was executed. Double-pay (F104-02) would overstate viability if exploited. |
 
-## Audit basis (recorded persona parameters)
+## Index
 
-- Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28). No prior folder existed for this persona; this is a first audit, so there are no inherited findings to status.
-- Seed `3`; ruleset `standard`; opening `default crop farm`; horizon `365 days (yearIndex 0)` — recorded parameters only; no season executed.
-- No `bun test`, full check chain, live model, or dispatcher probe. Runtime behavior **not re-probed**.
+- [01 Meter truth](01-meter-truth.md) — Pass (settlement), see F104-02 for contract interaction
+- [02 Outage](02-outage.md) — Partial (F104-01)
+- [03 Critical load](03-critical-load.md) — Pass with Low residual (F104-03)
+- [04 Lien gate](04-lien-gate.md) — Pass
+- [05 Release and basis](05-release-and-basis.md) — Pass, except F104-02 double-pay
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-## Evidence classes
+## Top findings
 
-**source-verified** = direct current-source reads (all findings and traces). **committed-artifact** = `lat.md`/CHANGELOG/catalogs (dated). **runtime-probed** = none. **historical** = not applicable (no prior folder).
-
-## Stage summary
-
-| Stage | Technical status | Key evidence class | Finding |
-|---|---|---|---|
-| 1. Meter truth | State-derived meter/tariff, caller args ignored, one settlement | source-verified | none |
-| 2. Outage | Seeded multi-day outage cuts grid, opens incident, actionable notice | source-verified | M104-01 |
-| 3. Critical load | Real Night generator carry, fuel burn, chore gating | source-verified | M104-02 |
-| 4. Lien gate | Both tool names share one lien guard with release enabling tool | source-verified | M104-03 |
-| 5. Release and basis | Payoff-gated release, one cash posting, asset valued once in NAV | source-verified | none |
-
-## Open findings
-
-- **M104-01 (Low)** — `reportGridOutage` persists caller/event `cause` verbatim with no catalog validation.
-- **M104-02 (Low)** — `generatorUsable` requires a live `generator_auto_transfer` asset when `automationAssets` exists; a fuelled power seam without that asset cannot carry load (latent; normal purchase installs both).
-- **M104-03 (Low)** — pledge/lien notice ids derive from `applications.length`, so a release and re-pledge on the same day reuse an id.
-
-Full traces: `stage-1-meter-truth.md` … `stage-5-release-and-basis.md`, `findings-and-fixes.md`, `verification.md`.
+1. **F104-02 (High)** — `settleEnergyContracts` pays 100% of generation at buy price **and** credits 50% to the meter, which `settlePowerExport` pays again (up to 150%).
+2. **F104-01 (Medium)** — `settlePowerExport` gates on `powerAvailable`, not `gridUp`: with a load-carrying generator, export settles during a grid outage instead of pausing.
+3. **F104-03 (Low, residual of M104-02)** — a worn-out `generator_auto_transfer` automation asset poisons an otherwise-live infrastructure generator in `generatorUsable`.

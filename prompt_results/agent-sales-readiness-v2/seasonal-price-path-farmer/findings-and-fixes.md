@@ -1,29 +1,87 @@
-# Seasonal price path farmer — findings and fixes
+# Findings and fixes — seasonal-price-path farmer (01)
 
-Ranked by severity; every finding cites a file/symbol with its live-caller chain and positive/negative regression scenarios. Status re-derived from current source.
+Severity-ranked. Every finding cites a file/symbol with its live-caller chain
+(runtime not re-probed, per operator override). Regression tests are **proposed**
+(not run): `+` = add/extend, `−` = remove/replace.
 
-### S1-01 — Medium — Volatility, mean reversion and pulse constants are unregistered code literals (STILL OPEN)
+## F-01 · HIGH · Lot book-value cap truncates seasonal upside at every spot-family outlet
 
-`COMMON_DAILY_VOLATILITY=0.006`, `CROP_DAILY_VOLATILITY=0.012`, `DAILY_MEAN_REVERSION=0.12`, `PRE_HARVEST_PREMIUM=0.04`, `HARVEST_DISCOUNT=0.1` are module-private literals at `markets.ts:368-372`. A catalog/provenance search finds no other reference, so the calibrated path has no catalog-backed source of truth for these inputs — only the base price and provenance are catalog-derived (`scenario.ts:437-450,557`). The live callers are `markets.ts#stepMarketPrices:486-519` and `#seasonalMarketFactor:433-457`.
+- **Evidence:** `settledLotPriceCents` payable =
+  `min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` when book value
+  exists (`src/farmbench/engine/market-sale-paths.ts:609-612`; book derivation
+  :555-572). Harvest lots book `valueCentsPerUnit = catalogBase × settledValueFactor − dockage`
+  (`src/farmbench/engine/crop-completion-harvest.ts:1349-1353`), never re-marked
+  to the close. Callers: `spotQuoteForLot` (`engine/markets.ts:771-788`) →
+  `sell_spot` (`tools/registry/markets-tool-sell-spot.ts:583-617`), `settle_elevator`
+  (`tools/registry/logistics.ts:1707-1740`), `sell_direct`
+  (`tools/registry/market-channels.ts:1078-1089`), co-op
+  (`tools/registry/community.ts:652`), specialty
+  (`tools/registry/markets-specialty.ts:1330-1351`).
+- **Impact:** +4% pre-harvest pulse (and any close above catalog base × factor)
+  pays $0 extra at spot; only downside avoidance works. The prompt's core thesis
+  fails economically at the primary outlet.
+- **Exact fix:** in `settledLotPriceCents` (`market-sale-paths.ts`), when
+  `marketPriceCentsPerUnit` is supplied from the live close, set
+  `payable = gradeAdjustedMarketPriceCents` (keep `settledValueCentsPerUnit` as
+  reported cost basis). If a cost-basis cap is intended for specific outlets,
+  gate it behind an explicit input flag instead of applying it universally.
+- **Proposed regression (+):** lot booked 460c/bu, close 550c, US No.1 →
+  `spotQuoteForLot(...).priceCentsPerUnit === 550` (standing neutral) and
+  `sell_spot` revenue = 550×qty; (−) replace any test asserting book-capped
+  payable on a rising close.
 
-**Fix:** Move the five constants into the markets catalog with `sourceRegister` entries and thread them through `createMarketState` profiles (add fields to `MarketPriceProfile`); add a calibration band for realized close spread.
+## F-02 · HIGH · Night limit fills settle at raw close, bypassing grade/book/standing
 
-**Positive regression:** A catalog override of `HARVEST_DISCOUNT` changes the day-225 close with a provenance citation.
+- **Evidence:** `settleLimitOrdersNight` fills at `quoteCents = marketPrice(market, crop)`
+  (`src/farmbench/engine/market-system.ts:1579,1599-1606`) and passes it to
+  `sellSpotLot` (`:1631-1642`); `sellSpotLot` accepts any price ≤2× authoritative
+  (`engine/markets.ts:872-879`), where authoritative already includes grade +
+  standing + book cap. Live caller: `createMarketSystem` night branch
+  (`market-system.ts:435`).
+- **Impact:** same lot, same day: limit fill can pay raw close while `sell_spot`
+  pays capped grade-adjusted price — an arbitrage outlet and a grade-discount
+  bypass (up to 2× auth).
+- **Exact fix:** in `settleLimitOrdersNight`, fill price =
+  `spotQuoteForLot(next, lot.id, COUNTERPARTY.elevator).priceCentsPerUnit`
+  (threshold comparison stays against raw close or switches consistently);
+  keep drying/shrink handling from `limitOrderFillHandling` (`:1349-1513`).
+- **Proposed regression (+):** discounted-grade lot with limit below close →
+  fill revenue equals `sell_spot` revenue for same lot/day; (−) any test
+  expecting raw-close fills.
 
-**Negative regression:** A catalog override leaves the close unchanged; test must fail after the fix.
+## F-03 · MEDIUM · Peak days / volatility / pulse constants are unregistered code literals
 
-### S1-03 — Low — Price observation exposes only the current close, not the deterministic forward path (STILL OPEN)
+- **Evidence:** `DEFAULT_PRICE_PROFILES` (`engine/markets.ts:254-363`),
+  `COMMON_DAILY_VOLATILITY/CROP_DAILY_VOLATILITY/DAILY_MEAN_REVERSION/
+  PRE_HARVEST_PREMIUM/HARVEST_DISCOUNT` (`:375-379`). No rows in
+  `catalog/source-register.ts` (`REQUIRED_SOURCE_CONSTANT_IDS`) or
+  `catalog/provisional.ts` (grep: no base-price/peak/volatility constants).
+  Base *values* are catalog-wired (`engine/scenario.ts:640-667,779`) — the split
+  is the finding.
+- **Exact fix:** add constant ids (e.g. `market-corn-pre-harvest-peak-day`,
+  `market-daily-volatility`, …) to `SOURCE_REGISTER` +
+  `REQUIRED_SOURCE_CONSTANT_IDS` with `assertProvisionalCoverage`, or move peaks
+  into crop catalog JSON `provenance`-adjacent fields read by `createMarketState`.
+  Sync note in `markets.ts:249-253` already admits "provisional code literals".
+- **Proposed regression (+):** provenance-coverage test fails if a
+  `DEFAULT_PRICE_PROFILES` entry lacks a register row; (−) none.
 
-`tools/registry/observe.ts#get_market_prices:832-841` returns `state.market ?? createMarketState()` — `pricesCents`, `priceProfiles` (peak days), `priceProvenance`, `lastClose` — but no future closes. No `get_market_path` tool exists. The path is replayable, not pre-quoted, so an agent must infer pulse timing from `preHarvestPeakDay`/`harvestPeakDay`.
+## F-04 · LOW · No seasonal-factor / next-pulse readout
 
-**Fix:** Add a read-only `get_market_path` tool that steps `stepMarketPrices` over the remaining horizon on a cloned state without mutating live state, and label it provisional.
+- **Evidence:** `get_market_prices` returns raw state only
+  (`tools/registry/observe.ts:897-901`); `seasonalMarketFactor` has no tool
+  projection (grep: only engine futures/step callers).
+- **Exact fix:** in `get_market_prices` invoke, add per-crop
+  `{ seasonalFactor: seasonalMarketFactor(crop, clock.day, profiles), nextPulseDay }`
+  computed from `priceProfiles`. Read-only; no hash impact.
+- **Proposed regression (+):** seed-1 day-150 corn payload shows factor ≈1.04
+  before any sale.
 
-**Positive regression:** An agent can read projected closes for days 150/225 before selling.
+## F-05 · LOW · `catalog/markets.json` is channel data, not a price domain (doc drift risk)
 
-**Negative regression:** No forward path is available and the agent must guess peak days; test must fail after the fix.
-
-## Resolved items (not open findings)
-
-- **Base prices carry catalog provenance in the default run** — `scenario.ts#buildStartingState:437-450,557` → `createMarketState(marketBasePrices, marketBasePriceProvenance)`; `BASE_PRICES_CENTS` is fallback only. [source-verified]
-- **Seeded path and pulses reach a real close** — `markets.ts#stepMarketPrices:460-535`, `#seasonalMarketFactor:433-457`; `market-system.ts#createMarketSystem:234-240` steps nightly on the evening close only. [source-verified]
-- **Caller-price rejection** — `markets-tool-sell-spot.ts:194` reports `ignoredArgs`, `:365-368` uses `marketPrice` engine quote. [source-verified]
+- **Evidence:** `catalog/markets.ts:13-72` loads channels/processors; file has no
+  price fields (`catalog/data/markets/markets.json`). Lat already states engine
+  owns pricing (`lat.md/catalog-domains.md:35`).
+- **Exact fix:** none technical; keep lat sentence and add "no prices in this
+  domain" to the `loadMarketCatalog` doc comment (`catalog/markets.ts:12`).
+- **Proposed regression (−):** none.

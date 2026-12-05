@@ -1,12 +1,13 @@
 /** Implementation gaps closure phase 2: residue math, harvest residue, baling to bedding and edge cases. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { residueKgHaForHarvest } from '../../../src/farmbench/engine/crop-completion.ts';
-
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { TAX_FILING_WINDOW_START_DAY } from '../../../src/farmbench/engine/tax.ts';
+import { remainingSeasonGddForDay } from '../../../src/farmbench/engine/varieties.ts';
 import {
   createSession,
   invokeTool,
@@ -228,7 +229,7 @@ describe('implementation-gaps closure', () => {
     expect(['PARTIAL_FILL', 'INSUFFICIENT_FUNDS']).toContain(huge.code);
   });
 
-  test('variety choice is validated and changes the stand', async () => {
+  test('variety choice is validated and carried into the planting work order', async () => {
     const session = await morningState('round2-variety-test');
     const machineId = 'row_crop_tractor_150';
     const configured = await invokeTool(session, 'configure_machine', {
@@ -236,6 +237,7 @@ describe('implementation-gaps closure', () => {
       attachmentId: 'planter_8row',
       operation: 'plant',
     });
+
     expect(configured.code).toBe('OK');
     const bad = await invokeTool(session, 'plant_field', {
       field_id: 'F-001',
@@ -259,7 +261,7 @@ describe('implementation-gaps closure', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        clock: { ...session.run.state.clock, day: 121 },
+        clock: clockAtTick(120 * 4),
       },
     };
     await invokeTool(session, 'order_input', {
@@ -276,13 +278,43 @@ describe('implementation-gaps closure', () => {
       operator: 'W-owner',
     });
     expect(good.code).toBe('OK');
-    for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
-      await invokeTool(session, 'end_phase');
+    const plantingEffect = session.run.state.workOrders.find(
+      (order) =>
+        order.effectData?.kind === 'plant_crop' &&
+        order.effectData.varietyId === 'corn-95rm',
+    )?.effectData;
+    expect(plantingEffect?.kind).toBe('plant_crop');
+    if (plantingEffect?.kind !== 'plant_crop') {
+      throw new Error('variety planting effect was not persisted');
     }
-    // Early-RM variety targets fewer GDD than the catalog 1425.
-    expect(session.run.state.fields[0]?.cropStand?.gddTarget).toBeLessThan(
-      1425,
+    expect(plantingEffect.varietyGddTarget).toBeLessThan(1425);
+  });
+
+  test('variety ranking derives current assumptions and includes catalog choices', async () => {
+    const session = await morningState('round2-variety-ranking-defaults');
+    const day = session.run.state.clock.day;
+    const rank = await invokeTool(session, 'get_variety_ranking', {
+      crop: 'corn',
+    });
+    expect(rank.code).toBe('OK');
+    const data = rank.data as {
+      assumptions: { remainingGdd: number };
+      ranking: readonly { source: string }[];
+    };
+    expect(data.assumptions.remainingGdd).toBe(remainingSeasonGddForDay(day));
+    expect(data.ranking.some((choice) => choice.source === 'catalog')).toBe(
+      true,
     );
+    const invalid = await invokeTool(session, 'get_variety_ranking', {
+      crop: 'corn',
+      remainingGdd: -5,
+    });
+    expect(invalid.code).toBe('VALIDATION_ERROR');
+    const unknownField = await invokeTool(session, 'get_variety_ranking', {
+      crop: 'corn',
+      fieldId: 'F-NOT-FOUND',
+    });
+    expect(unknownField.code).toBe('NOT_FOUND');
   });
 
   test('futures margin posts and close settles P&L', async () => {

@@ -1,44 +1,47 @@
-# Findings and fixes — tax-aware farmer (renewed analysis, 2026-11-30 current-source trace)
+# 51 findings-and-fixes (severity-ranked)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+## F-TAX-02 — High — equipment purchase basis recorded twice; sold assets never leave basis
+Evidence: buy records `tax_basis:<machineId>` (`equipment-acquisition.ts:65-79`); Night `recordPurchaseBasesFromLedger` (`tax.ts:485-489`) records equipmentId **and** machineId at full cost from `Equipment purchase <equipment.id>` memo (`machinery.ts:1238`); `recordedPurchaseBasisCents` sums all keys (`tax.ts:70-79`). No disposal decrement found (`sellMachine equipment-acquisition.ts:83-104` touches machinery/cash only).
+Fix: in `tax.ts#recordPurchaseBasesFromLedger` record exactly one key per posting — the machineId resolved from the posting's machine (match by purchase sequence/posting id), and skip if `tax_basis:<machineId>` already equals cost (buy-time already did). Remove/ignore the `equipment.id` key. In disposal paths (`applyPendingAssetSaleGains` or sell handlers) delete/decrement `tax_basis:<machineId>` on sale so eligible spend falls.
+Regression positive: buy one 1,000,000c machine, advance one Night → `recordedPurchaseBasisCents` = 1,000,000 (not 2,000,000); sell it, advance Night → basis drops by its cost. Negative: ledger-only reconstruction (basis deleted) still recovers exactly 1×cost once.
+(Note: IDs ordered by severity; F-TAX-02 is the top defect despite numbering from audit sequence.)
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## F-TAX-01 — High — election mutation exists but cannot choose expense-vs-depreciate (prompt note narrowed)
+Evidence: `set_tax_election` (`finance-tax.ts:144`) → `applyTaxElection` (`tax.ts:243-315`) persists only assetClass marker; `taxElectionState` always expenses to §179 cap (`:128,143`); caller `expensingLimitCents/assetCostCents` validated then `ignoredArgs` (`:202-205,253-260`, filing `finance-tax.ts:391`).
+Fix: extend `applyTaxElection` input with `expensingCents` (0..cap, safe-integer) persisted in the election marker/funds (e.g. `tax_election:<y>:<class>:<expensingCents>` — update `recordedTaxElectionAssetClass:108-120` parser and add `recordedTaxElectionExpensingCents`), consumed by `taxElectionState` instead of unconditional cap; keep caller cost assertions ignored.
+Regression positive: elect class=machinery, expensing=0 → filing expensingCents=0, depreciation rises by the re-based amount. Negative: expensing > eligible basis → `UNSUPPORTED_ELECTION`, no marker written.
 
-## Still open in current source
+## F-TAX-03 — Medium — `get_tax_forms` what-if assetClass does not move form depreciation
+Evidence: schedule uses validation election (`finance-filings.ts:116-138`), form uses state/recorded class (`:126`).
+Fix: pass validation election into the readout — compute form via a `stateDerivedTaxPosition` overload taking assetClass (or temporarily override through `taxElectionState(state, assetClass)` in `finance-filings.ts#get_tax_forms` invoke) so `form.depreciationCents` matches schedule year-1.
+Regression positive: what-if `assetClass=grain_bin` (10y) → form.depreciationCents equals 10y schedule first-year+bonus basis. Negative: no what-if → unchanged defaults.
 
-### TAX-01 — High — No public election mutation: caller `expensingLimitCents`/`assetCostCents`/deduction aliases are validated then echoed as ignored; the election …
+## F-TAX-05 — Medium — prepaid-input cap uses income as its base
+Evidence: `prepaidInputCapCents(incomeCents)` (`tax.ts:148`) vs documented 50% of non-prepaid deductible expenses (`calibrated-finance.ts:466-473`); flows into deductions in position/audit ceilings.
+Fix: in `taxElectionState` compute non-prepaid deductible expenses from ledger expense accounts (excluding prepaid_expenses movements) and pass that; keep income only for qualified-farmer test.
+Regression positive: income 10M, deductible expenses 2M → cap 1M (not 5M) in `get_tax_forms`. Negative: zero expenses → cap 0 even with high income.
 
-**Finding (source-verified).** No public election mutation: caller `expensingLimitCents`/`assetCostCents`/deduction aliases are validated then echoed as ignored; the election derives from recorded basis. Applies to stage(s) 2.
+## F-TAX-06 — Medium — three penalty paths can stack; audit ceiling uses post-filing election
+Evidence: filing unsupported assessment (`finance-tax.ts:254-262`), `taxAuditNight` recomputes unsupported vs *current* `taxElectionState` (`tax-audit-night.ts:69-78`), `postUnderpaymentPenalty` (`tax.ts:737-777`).
+Fix: snapshot supported deductions in the `tax_filed:` marker at filing (extend marker fields) and have `taxAuditNight` read the snapshot; add a shared `tax_penalty:<y>` guard so audit and underpayment don't both post for the same shortfall line.
+Regression positive: file with supported deductions, then buy assets (ceiling moves) → Night audit posts nothing. Negative: file with unsupported deductions → exactly one assessment path posts.
 
-**Fix.** Either add a bounded public election tool (asset class and expense-vs-depreciate choice validated against real basis) or document the what-if keys as pure validation and stop advertising election control.
+## F-TAX-07 — Medium — `close_period` reopens ledger immediately; no late filing path
+Evidence: `closed:false` restored (`finance-tax.ts:424`); unfiled year gets extension memo only (`tax.ts:628-665`), filing window is day≥300 current year (`finance-tax.ts:206-216`).
+Fix: keep ledger closed and open the *next* year's ledger on year rollover (or restrict post-close postings to next-year-dated entries via `postLedgerEntry` year check); allow `file_tax_return` for yearIndex-1 after day 365 with late penalty via `postUnderpaymentPenalty` instead of extension-only.
+Regression positive: after close, same-year posting rejects; next-year posting succeeds. Negative: second close same year → ALREADY_CLOSED (unchanged).
 
-**Positive regression scenario (proposed).** An agent chooses §179 expensing for one purchase and MACRS for another; tax due changes within published caps.
+## F-TAX-04 — Low — `get_tax_status` caller `rateBps` diverges from filing rate
+Evidence: `observe.ts:1737-1741` vs fixed 2000 in filing/position default.
+Fix: ignore/echo `rateBps` as ignoredArg in `get_tax_status`, always 2000.
+Regression positive: rateBps=0 → readout taxDue unchanged from filing position. Negative: none (read-only).
 
-**Negative regression scenario (proposed).** All what-if inputs are ignored and tax due is identical for any election (current behavior).
+## F-TAX-08 — Low — land vs asset gain reclass asymmetry; `parcelClosingCostsCents` caller unverified
+Evidence: land reclass conditional on account existence (`tax.ts:916-918`), asset unconditional (`:1001-1019`); `parcelClosingCostsCents` (`parcel-transfers.ts`) had no caller in greps run.
+Fix: unify both through one helper (check account, else funds-only + notice); wire or remove `parcelClosingCostsCents`.
+Regression positive: asset sale gain with no capital_gains account → funds-only recording, no throw. Negative: with account → reclass posts once (marker guard).
 
-### TAX-02 — Medium — `taxAuditNight` flags only `filed
-
-**Finding (source-verified).** `taxAuditNight` flags only `filed.incomeCents < measuredCents * 0.7`, ignoring deductions and basis even though `file_tax_return` assesses unsupported deductions. Applies to stage(s) 4.
-
-**Fix.** Recompute the supported-deduction ceiling at Night from `taxElectionState` and assess back tax when filed deductions exceed it, with a once-per-year marker.
-
-**Positive regression scenario (proposed).** An inflated deduction on an otherwise honest return triggers a Night penalty.
-
-**Negative regression scenario (proposed).** Only underreported income triggers an audit; inflated deductions pass (current behavior).
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **TAX-05 — no tax lane (High) — resolved (source-verified).** Closed by: validity/persona-lanes.ts:41,91 declares v6-tax-aware-farmer; spread at runner/lifecycle-drivers-environmental.ts:1746.
-- **TAX-03 — statement tools — resolved (source-verified).** Closed by: tools/registry/finance-tax.ts:308,366,385 register close_period/get_balance_sheet/get_cash_flow_statement.
-- **TAX-04 — disposal gains — resolved (source-verified).** Closed by: engine/tax.ts#applyPendingAssetSaleGains + landSaleGainCents/postLandSaleGain.
-- **basis recording — resolved (source-verified).** Closed by: engine/tax.ts#recordPurchaseBasis + #postTaxDepreciationNight from buyMachine.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/tax.ts#applyTaxElection`, `src/farmbench/engine/tax.ts#TAX_ELECTION_PREFIX`, `src/farmbench/engine/tax.ts#recordedTaxElectionAssetClass`. Changed files: `src/farmbench/engine/tax.ts`, `src/farmbench/engine/finance/tax-audit-night.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/finance-tax.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+## Resolved / historical (not findings)
+- TAX-01 (prompt "no public election mutation"): **stale** — `set_tax_election` live; residual gap is F-TAX-01 above.
+- TAX-03: `close_period/get_balance_sheet/get_cash_flow_statement` registered + live (`finance-tax.ts:401-505`).
+- TAX-04: `applyPendingAssetSaleGains` + `postTaxDepreciationNight` live via `financial-lifecycle.ts:393-394`; land gains via filing sweep + Night sweep.

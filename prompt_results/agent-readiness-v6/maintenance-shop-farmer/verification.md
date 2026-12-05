@@ -1,39 +1,27 @@
-# Verification — maintenance-shop farmer (current-source re-run, 2026-11-29)
+# 45 Verification — scope and limits
 
-Current source commit `b170effb` (HEAD). Prior v6 deliverables were at `b22a8a34`; commits `2d7e676d`, `54238115`, `9fe6429a`, `d2ebf4c0`, `b170effb` landed afterwards. All 10 deliverable files in this folder were replaced. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+## Compliance
 
-## Documents read (committed-artifact)
+No bash/shell, tests, lint, typecheck, `lat check`, scripts, or providers. Tools: read/glob/grep/lat_locate (locate: no matches for queried headings — direct reads used), write only under `prompt_results/agent-readiness-v6/maintenance-shop-farmer/`. No source/tests/catalogs/config/`lat.md/`/prompts modified. **Runtime not re-probed.** Labels: source-verified, historical (MSH-12 and prompt "resolved" notes), committed-artifact (README single-ruleset statement — context).
 
-`lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/v6-remediation.md`, `lat.md/validity.md`, `lat.md/validity-evidence.md`, `README.md`, `CHANGELOG.md`, `docs/reference/scripted-year-baseline.json` (lens-id and seed-profitability check).
+## Trace performed
 
-## Source modules read or symbol-inspected (source-verified)
+Registry → dispatcher/validation → `get_machinery_status` → `manage_shop` (all actions) → `shop.ts` engine (`orderParts/onHandParts/maintenanceDue/openRepairJob/completeRepairJob/shopAlerts/upgradeShopBayHours`) → `schedule_maintenance` (Evening) → `createMachinerySystem` (wear pass, breakdown rolls, grounded/broken pauses, `completeReadyRepairs`, `runScheduledMaintenance`, odometer/lay-up/cold-exposure Night passes) → `repair_machine` dealer/yard handlers → value basis (`fullConditionValueCents/withRecomputedResale/realisticResaleValueCents/repairQuoteCents/dealerRepairQuoteCents/machineSaleQuoteCents/machineMaintenanceCostCents/repairDowntimeDays/readyTickAfterDays`) → event/fire/storm damage writes → fuel burn/refuel entry-level → scheduler pause/resume semantics (lat + pause sites) → ledger/scoring signatures (`postLedgerEntry` ledger.ts:147, `scoreFarmRun` scoring.ts:1033 — located, bodies not fully traced).
 
-`tools/registry.ts#TOOL_REGISTRY/#providerVisibleTools/#availableToolsForState/#exportToolSchemas`; `tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; `runner/tool-validation.ts#validateToolArgs`; `runner/dispatcher.ts#invokeTool`; `tools/registry/shop.ts#shopToolEntries`; `engine/shop.ts#orderParts/#onHandParts/#maintenanceDue/#openRepairJob/#completeRepairJob/#DEFAULT_SHOP_BAY_HOURS`; `engine/machinery.ts#repairDowntimeDays/#readyTickAfterDays/#machineMaintenanceCostCents/#applyMachineWear/#breakdownHazard/#rollBreakdown/#fullConditionValueCents/#withRecomputedResale/#machineGrounded/#repairQuoteCents/#dealerRepairQuoteCents/#machineSaleQuoteCents`; `tools/registry/machinery.ts#machineryToolEntries`; `tools/registry/machinery-repair.ts#repairToolEntries`; `tools/registry/machinery-logistics.ts#refuelToolEntry`; `engine/machinery-system.ts#createMachinerySystem/#applyMachineOdometer/#applyMachineLayUp/#MACHINE_LAY_UP_NOTICE`; `engine/fuel-pricing.ts#fuelDeliveryCostCents`; `tools/registry/finance.ts#get_upkeep`; `engine/events.ts:706`; `engine/shop.ts#shopAlerts`; `engine/observe.ts#buildObservation`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants`; and the new `validity/persona-lanes.ts#REAL_TOOL_PERSONA_LENSES/#personaLotLane/#gateDirectValueLaneSeams`, `runner/lifecycle-drivers-environmental.ts:1746`, `runner/scenario-library.ts#runV6PersonaCounterfactuals`.
+Caller-verified by grep: `completeRepairJob/openRepairJob/orderParts/upgradeShopBayHours` (shop tool only — no Night caller for shop completion, hence F45-6), `applyMachineWear/breakdownHazard/rollBreakdown` (machinery-system pass), `machineGrounded` (scheduler capability + machinery pass), `shopAlerts` (manage_shop due + observe-views:3411), `withRecomputedResale` (wear/repair/fire/storm/event sites listed in §6), `COLD_WEAR_MULTIPLIER/COLD_START_UPSET_PCT` (machinery.ts definitions + system uses).
 
-## Method
+## Limits
 
-`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → `assertStateInvariants`. Direct source reads only. Each prior finding's exact symbol was re-opened at `b170effb`; helper callers were searched directly to distinguish live seams from advisory-only helpers.
+1. `refuel` handler verified at entry/call-site level (machinery-logistics.ts:755,954,1181; fuel-pricing.ts:42) — full grade/source validation body not line-traced; grade-gate claim rests on `fuelLotExitGate` location (fuel-pricing.ts:101) + lat. Marked scoped in §5.
+2. Generated fallback schemas for `manage_shop`/`repair_machine` (no declared schemas in entries read) not enumerated from the long-line JSON; Exposed verdicts based on handler-read keys.
+3. `assertStateInvariants` (invariants.ts:118) located by signature; shop-seam invariant coverage not line-audited — job/part retention claims rest on shop.ts writes read directly.
+4. Dealer NAV-positivity (F45-3) is source-derived arithmetic on the two quote functions + appraisal factor; exact crossover condition varies with hours/age depreciation — direction and mechanism are certain, precise threshold not probed.
+5. Ruleset split: README committed-artifact says single ruleset; some lat sentences still describe standard-era proxies. Shop-path verdicts are from current source; documentation drift noted only.
 
-## Evidence classes used
+## Proposed probes (not run, operator authorization required)
 
-**source-verified** (current `src/` reads), **committed-artifact** (dated `lat.md/`, reference baseline), **historical** (prior audit text kept only as leads). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live provider was run. Source-derived arithmetic can establish a defect; it cannot establish dispatcher success.
+F45-1: two bearing orders on different days → on-hand by day. F45-2: upgrade with/without cash. F45-3: dealer repair at condition 10/50/90 → charged vs `netNavCents`. F45-4: unbooked overdue machine across a Night. F45-6: shop job left incomplete past ready day → usability vs benefit timing. Fixed seed, 365-day horizon recorded per probe.
 
-## Re-status of prior findings
+## Verdict restated
 
-- MSH-10 — **RESOLVED** (source-verified + committed-artifact): a `v6-maintenance-shop-farmer` lane now exists (`persona-lanes.ts:63`) and is wired into `V6_PERSONA_LENSES` (`:1746`) and `runV6PersonaCounterfactuals` (`scenario-library.ts:847`). It is an admitted `proxy:true` 90-day synthetic-lot lane, not a priced decision lane.
-- MSH-12 — **STILL OPEN** (`events.ts:706`). MSH-06 — **STILL OPEN** (`finance.ts:696`). MSH-08 — **STILL OPEN** (`shop.ts:35`).
-- MSH-13, MSH-05 — **RESOLVED/CLOSED** (re-verified).
-
-## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run was executed; terminal state, invariants and persona profitability are not runtime-probed.
-- No `bun test`, check chain, script, CLI or live provider was run.
-- Generic `marketLens`/`herdLens` counterfactuals and the new proxy persona lanes price a field or a synthetic lot, not this persona's service decision; none establishes uptime-per-dollar viability.
-
-## Caveat
-
-Source snapshot only at `b170effb`. Other agents may edit source in parallel. A source-only audit can establish a defect or an impossibility but cannot assert that a dispatcher path succeeds or that the persona is profitable on a fixed seed.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`; changed files `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/machinery-system.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/tools/registry/machinery.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+**Partially functional.** Technical: partial (loops live; parts/bay/service/dealer pricing defects). Economic: not established and adverse as priced (free capacity, lead bypass, NAV-positive dealer/service paths; no preventive-vs-reactive lane).

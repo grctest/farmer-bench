@@ -1,33 +1,16 @@
-# Verification — mineral-and-copper-safety farmer
+# 75 — Verification
 
-## Evidence classes used
+Runtime: **NOT re-probed** (no tests/lint/typecheck/scripts/providers; no shell). Claims source-verified unless labelled otherwise.
 
-- **source-verified**: read directly from current `src/` on 2026-11-29 (HEAD `b170effb`); all stage claims use this class.
-- **committed-artifact**: published 120-lens counterfactual set (no mineral lens); dated evidence.
-- **historical**: prior caller-forged-flag and uncalled-hazard concerns used as leads and explicitly refuted; MN-01 partially resolved.
-- **runtime-probed**: none. No operator authorization; no `bun test`, check chain, CLI, provider or probe. Runtime behavior **not re-probed**.
+## §1 lat list
+57 files under `lat.md/` (identical list to prompt 73 verification.md; four §1-named map files absent in this snapshot). Read: livestock-systems (Nutrition/Disease/Welfare/Movement sections), livestock, nutrient-herd-detail (Body condition/Reserves), compliance-trade (Food safety/Chain audit), tool-plumbing (Livestock tools/action tables), events-markets; grep-read finance, finance-night, scoring, tool-catalog. `lat_locate` attempted ×4, no matches → direct reads. `README.md`/`CHANGELOG.md` read.
 
-## Run parameters (for any future authorized probe)
+## Trace performed
+Registry → fallback schemas (COMMON keys incl. `inventoryLotId/quantityKg/deficiencyFlags/clearDeficiencies`) → `manageLivestock` layered dispatch → followups minerals/deficiencies/copper-risk handlers → `supplementMinerals/setMineralDeficiencies/mineralBalancingDose` → `assessCopperPoisoning/assessCopperRisk/applyCopperPoisoning` → feed-path `assessFeedHazard` (refuse unless `allowHazard`) → Night (`advanceHerdForTick`: `applyMineralTick` consumption, hazard factor block, `applyNightlyCopperDose` stamped resolution, material-vector stamping) → observation (`assess_mineral_status`, `assess_copper_risk`×2, herd projection/alerts) → ledger (vet posting; clean consumption absent — MN-04) / NAV (lot-sum inventory, livestock book value, receivables n/a) → invariants (`assertLivestock` minerals bounds ≤16 flags, movement bounds).
 
-Seed `--seed 1`; ruleset `standard` default (`realism_v1` adds cohort/individual detail and changes copper attribution); opening: default livestock opening; horizon 365 days. No probe executed.
+## Symbol/caller checks
+`mineralBalancingDose` (handler + `applyMineralTick`), `applyMineralTick` (tick only, guarded by `herd.minerals!==undefined`), `supplementMinerals` (handler only), `setMineralDeficiencies` (handler, deficiencies handler), `mineralStatus/mineralBalanceReport` (handler results, w3 read, herd status, animal-care projection), `assessCopperPoisoning` (minerals handler, feed handler, tick hazard, Night dose, movements material-vector probe, w3 read), `assessCopperRisk` (manage copper action, consultation gate, observe alerts/projection), `applyCopperPoisoning` (minerals, feed, Night dose — three live callers, MN-02), `COPPER_TOXICITY_WITHDRAWAL_DAYS=28`, `COPPER_DOSING_PER_HEAD_CAP=100`, `copperAttributionDisclosure` (**no caller outside its definition + outcome construction** — grep-verified), `bodyConditionScore/bcsTrend` (status/projection), `feedHazardTrigger` (inside `feedHazard`, tick probe), `assessFeedHazard` (feed handler), `feedHazardHealthFactor` (tick hazard block), `conditionDrift/dailyMortality` (tick reserves path, lat-documented), `livestockSaleGate` callers (prompt 73 table), `postLedgerEntry` (vet postings only on this persona's paths), `scoreFarmRun/livestockNavValueCents` (scoring).
+Prompt refutations re-checked: forged deficiency flags — handler ignores caller flags and derives from state (confirmed closed); hazard helpers dead — feed handler + tick callers live (confirmed closed). MN-01 literal wording updated: gate field exists now; forwarding/divergence remain.
 
-## Dispatcher / shared-infrastructure chain (source-verified)
-
-`TOOL_REGISTRY:579` → `providerVisibleTools:741` / `exportToolSchemas:807` → `availableToolsForState:715` → `validateToolArgs` `runner/tool-validation.ts:43` / `normalizeToolArgKeys` `tools/registry-types.ts:357` → `invokeTool` `runner/dispatcher.ts:901` → handler → engine → `buildObservation:2702` → `postLedgerEntry:141` → `scoreFarmRun:968` → `assertStateInvariants:115`.
-
-## Symbols directly confirmed present
-
-`mineralBalancingDose:260`, `applyMineralTick:109`, `supplementMinerals:184`, `setMineralDeficiencies:216`, `mineralStatus:161`, `mineralBalanceReport:292`, `assessCopperPoisoning:503`, `assessCopperRisk:615`, `applyCopperPoisoning:681`, `COPPER_TOXICITY_WITHDRAWAL_DAYS:75`, `COPPER_DOSING_PER_HEAD_CAP:86`, `purchaseLactationDay:214` (`livestock-nutrition.ts`); `bodyConditionScore:18`, `bcsTrend:44`, `feedHazardTrigger:91` (caller `:129`) (`livestock-depth.ts`); `feedHazardHealthFactor:149` (`livestock-health.ts`); `conditionDrift:136`, `dailyMortality:194` (`livestock-reserves.ts`); `assessFeedHazard:313` (`livestock-ration.ts`); `advanceHerdForTick` (`livestock-tick.ts`); `manageLivestockFollowups:76`, `manageLivestock:161`, `w3ReadToolEntries:654`, `animalCareToolEntries:1897`; `livestockSaleGate` (`livestock-sale-gate.ts`); `buildObservation:2702`, `observe-views.ts`, `observe-alerts.ts`; `postLedgerEntry:141`, `scoreFarmRun:968`, `livestockNavValueCents`, `assertStateInvariants:115`.
-
-## Repo-wide caller searches performed
-
-`feedHazardTrigger` → `livestock-depth.ts:129` (refutes prior uncalled-helper claim). `capped` → `livestock-nutrition.ts:723,786` and emitted at `followups.ts:750` (partially resolves MN-01). `assessCopperRisk` vs `assessCopperPoisoning` → separate calls at `followups.ts:1159` and `:672` (grounds MN-02). `setMineralDeficiencies` → validates flags (refutes forged-flag claim).
-
-## Limits
-
-No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: engine/livestock-nutrition.ts#applyCopperPoisoning now returns `attributionCapped` (663/726/790) but engine/livestock-sale-gate.ts has no consumer. New/relevant symbols: `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk`.
-Changed files: `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Not verified (needs runtime authorization)
+Provider-schema acceptance of mineral aliases/quantityKg at call time; dispatcher handling of any `RangeError` from engine helpers; fixed-seed persona profitability or 365-day completion; whether Night hazard+mortality stacking (MN-03) changes survival in a given seed.

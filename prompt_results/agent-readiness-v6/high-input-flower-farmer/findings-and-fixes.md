@@ -1,24 +1,57 @@
-# Findings and fixes — The high-input premium flower farmer (renewed analysis, 2026-11-30 current-source trace)
+# 94 Findings and fixes (ranked)
 
-Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. No fix was applied.
+Resolved/stale — do **not** re-report: prompt §4 "no flower crop/grade/cooler/pollination/contract"
+(stale; all exist — `catalog/schemas.ts:59-68`, `flower-contract.ts`, `markets.json:101-132`,
+`specialty-contracts.ts:967-1000`); HI-05 (pollination rows `bees.ts:642-643`); HI-06/AUD-03
+(assumed present per prompt notes, not contradicted); **AUD-02 flowering heat is resolved in
+current source** (`timing-curves.ts:682-695`, `crop-zones.ts:1490-1492`, `agronomy.ts:1741-1760`,
+`flower-quality.ts:59-66`) despite the prompt "still open" note — source wins.
 
-## Resolved since the prior audit
+## HI-A — Medium — Cooling gate names the wrong enabling tool
+`flowerCoolingGate`/`flowerCoolerCapacityGate` return `enablingTool:'hold_flowers'`
+(`infrastructure-assets.ts:424,442,505`); harvest queue notice repeats it
+(`crop-completion.ts:1428`). `hold_flowers` holds an existing lot in an existing cooler;
+the tool that removes `COOLING_REQUIRED` is `build_structure structureKind=flower_cooler`
+(`structures.ts:330-346`). An agent without a cooler is sent in a circle.
+**Fix:** in `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate` (and
+`#flowerCoolerCapacityGate` COOLER_FULL branch keep `sell_direct`/`sell_product` as-is) and
+`crop-completion.ts:1428`, set enablingTool to `build_structure` when no cooler exists
+(keep `manage_storage action=hold_flowers` only when a serviceable cooler exists but the lot is unheld).
+**Regression +:** no-cooler queued harvest notice enablingTool resolves to `build_structure`;
+building it unblocks the queued order next scheduler pass.
+**Regression −:** with a serviceable cooler, hold-attempt failure still names `hold_flowers`.
 
-- **HI-05 — RESOLVED.** `CROP_POLLINATION` (`engine/bees.ts`) carries both flower ids with hive density/sensitivity; `requiredHivesPerAcre`/`canonicalPollinationFactor`/`bloomSprayHiveRisk` make a placed hive change flower yield/quality.
-- **HI-06 — RESOLVED.** `flower_cull` accepts cull bunches (`isCullChannel`).
-- **HI-04 — RESOLVED.** Flower ids in `TRANSPLANT_CROPS`.
-- **AUD-03 — RESOLVED.** `buyerStandingBlock` before pricing.
+## HI-B — Medium — Unpaid Night energy silently skipped, benefit continues
+`advanceProtectedNight` returns state unchanged if cash < cost (`protected-cultivation.ts:301`);
+`chargeGreenhouseEnergy` same (`greenhouse-climate.ts:313-314`). `protectedYieldFactor`/frost
+buffer/disease effects keep applying free; nothing observable changes.
+**Fix:** in `src/farmbench/engine/protected-cultivation.ts#advanceProtectedNight` and
+`greenhouse-climate.ts#chargeGreenhouseEnergy`, when skipped for funds append a notice
+(`ENERGY_UNPAID_<field>`, enablingTool `get_balance`/`manage_greenhouse action=status`) and
+record `energyUnpaidNights` on the structure/climate seam; optionally zero `protectedYieldFactor`
+while unpaid. Minimum viable fix: notice + counter.
+**Regression +:** cash < 900¢, one Night → notice present, counter 1, ledger unchanged.
+**Regression −:** funded Night → single utilities debit, no notice (existing behavior preserved).
 
-## Still open
+## HI-C — Medium — Enterprise "margin" excludes the high-input cost stack
+`flowerEnterpriseBudget` margin = revenue − (cut labour + cooler build/operating only)
+(`flower-enterprise.ts:621-632`); `get_flower_enterprise_budget` presents it as the enterprise
+margin (`diversification.ts:568-569`). Transplant seed, structure capital/energy,
+irrigation/fertigation and pollination costs for this persona are invisible in the readout.
+**Fix:** in `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget` add
+`excludedCostCents`/`marginBasis:'revenue − cut labour − cooler only'` (always present), or fold
+ledger seed/utilities postings by field/crop memo where derivable; rename label in
+`diversification.ts` description to `cut-and-cooling margin`.
+**Regression +:** fixture with structure+transplant debits → budget reports excluded basis and
+does not present margin as profit.
+**Regression −:** existing budget consumers still read `revenueCents/labourCents/coolerCents`.
 
-### AUD-02 — Medium — flowering heat rule has no flower branch
-
-**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1391-1414`) branches only on corn/soybean/sorghum/sunflower/pumpkin/canola/small-grain and returns `undefined` for either flower id; `FLOWERING_HEAT_RULES` has no flower key. Hot bloom reaches grade only through generic sensitivity weights.
-
-**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and flower keys in `FLOWERING_HEAT_RULES`, then feed `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`.
-
-**Positive regression:** a hot flowering window on `cut_flowers` lowers graded price versus a cool control at seed 1; **Negative regression:** grade and price are unchanged, proving the gate is dead.
-
-## Premise / evidence note
-
-AUD-01 (Low, premise drift, not a source defect): `FLOWER_CROP_IDS`, `flower-contract.ts`, the flower cooler asset and `CHANGELOG.md` confirm the enterprise is implemented; the fix is to regenerate the prompt premise (out of scope here), not source. Positive: a source scan resolves every cited flower symbol; negative: a pre-flower commit resolves none.
+## HI-D — Low — Final-cut history yield fabricated as last-cut × cuts
+Whole-field final cut writes `harvestedYieldPerAcre * cutsThisYear`
+(`crop-completion.ts:1524`), using only the final cut's per-acre yield; unequal cuts distort
+rotation/yield memory (`withFieldHistoryOncePerCropYear`, `field-history.ts:82-89`).
+**Fix:** accumulate per-cut bunch/acre in `FlowerCuttingState`
+(`flower-contract.ts:150-157`, add `cumulativeBunchesPerAcre`) at `crop-completion.ts:1461-1472`
+and write the accumulated value at final cut.
+**Regression +:** cuts of 100/200/300 bunch/ac → history row 600, not 900.
+**Regression −:** equal cuts unchanged (600 = 200×3).

@@ -154,6 +154,12 @@ describe('biofixes: weed economics and profile authority', () => {
         cents: WEED_TOOL_ECONOMICS.hoe.costCentsPerAcre * 10,
       },
     ]);
+    expect(
+      weedCompletionCharges(withFleet, {
+        ...clock,
+        ticks: clock.ticks + 1,
+      }),
+    ).toEqual(charges);
     const ladder = weedLadderCostOrdering();
     expect(ladder[0]).toBe('weeder');
     expect(ladder.at(-1)).toBe('herbicide');

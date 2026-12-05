@@ -1,43 +1,32 @@
-# Verification — feedlot finishing farmer
+# 103 — Verification (no execution)
 
-## Method
+Method: read/glob/grep + lat-file reads only. No bash, tests, lint, typecheck, `lat check`, scripts, or providers were run (per operator HARD constraint). Runtime behavior is **not re-probed**; dispatcher success is inferred from source call chains only.
 
-Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28). Design docs: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `plan-prompts.md#Animal entities`, `livestock-systems.md#Nutrition and growth`, `#Genetics and breeding`, `#Movement, processing, and reportables`, `community-welfare.md#Animal care`, `remediation-state.md#Agent-readiness v4 wave 1`. No `plans/`, `deferred/`, tests or `.cache` as authority.
+## §1 documents read
 
-## Evidence classes applied
+Root `README.md`, `CHANGELOG.md`; `lat.md/livestock-systems.md`, `community-welfare.md` (focus files). The §1-named implementation-map files `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` do not exist directly under `lat.md/` in this tree (glob `lat.md/*.md`); `tool-catalog.md`/`tool-plumbing.md`/`tools.md` exist and their contracts were cross-checked via registry source. `lat locate` returned no sections for the focus headings, so direct reads were used.
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage traces, F103-01/02/03, resolved-status re-checks. |
-| committed-artifact | `lat.md` wave-1/wave-4 claims; CHANGELOG. |
-| runtime-probed | **None** — no authorized dispatcher probe. |
-| historical | Earlier v6 folder, leads only. |
+## Registry → invocation chain (source-verified)
 
-## Recorded persona parameters
+`TOOL_REGISTRY` construction + uniqueness (`tools/registry.ts:584-650`) → `providerVisibleTools` (:771-773) → `exportToolSchemas` (:837+) → `availableToolsForState` (:745-764, phase + `available` + prerequisite + LIVESTOCK_ONLY_TOOLS) → `validateToolArgs` (`runner/tool-validation.ts:106`) / `normalizeToolArgKeys` (`tools/registry-types.ts:358`) → `invokeTool` (`runner/dispatcher.ts:967`) → handlers (`buyLivestock`, `manageLivestock`, `sellLivestockProduct`) → engine tick (`livestock-tick.ts#advanceHerdForTick/#finalizeHerdTick`) → Night gestation (`livestock-tick.ts:775`) → observation (`cohortStatus`, gate readouts) → ledger/NAV (`scoring.ts#computeNav`, `livestock-value.ts#removeHeadAndValue`).
 
-Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model, or fixed-seed season run.
+## Symbol existence / caller checks (grep, src only)
 
-## Direct source chain establishing F103-01
+| Symbol | Owner | Live callers |
+|---|---|---|
+| `FEEDLOT_PURCHASE_WEIGHT_KG` | `livestock-growth.ts:45` | buy handler, cohort start, calibrated start |
+| `feedConversionAtWeight` | `livestock-growth.ts:194` | readouts/pricing only — see F103-02 |
+| `dailyGainCeilingKg` | `livestock-growth.ts:180` | `cohortGrowthPotentialKg` → tick |
+| `evaluateRation` / `rationSwitchPenalty` | `livestock-ration.ts:210/460` | feed handler, `herdDiscipline` Night |
+| `livestockSaleGate` | `livestock-sale-gate.ts:405` | sales/depth/animal-care/markets outlets |
+| `procedureAdjustedSaleCents` | `livestock-sale-gate.ts:145` | `registry-livestock.ts:2480,2645` |
+| `breedable` | `advanced-reproduction.ts:124` | sync/embryo gates |
+| `breedingSpeciesForHerd` | `registry-livestock-sales.ts:1553` | breed/preg-check handlers |
+| `herdBreedingSpecies` | `livestock-breeding.ts:372` | Night rebreed notice |
+| `FEEDLOT_NOT_BREEDABLE` | — | **absent (0 grep hits in src)** — F103-01 |
 
-1. `advanced-reproduction.ts#breedable:116-126` includes `'feedlot'` in the `'cow'` return branch (line 120).
-2. `registry-livestock-sales.ts#breedingSpeciesForHerd:1343-1357` also maps `'feedlot'` → `'cow'`.
-3. `livestock-breeding.ts#advanceHerdGestation` adds calves from a breeding record; breeding tools are registered and reachable.
-4. No `FEEDLOT_NOT_BREEDABLE` string exists in current source. Therefore a bought-in feeder herd has a live calving path. This is a source-level scope violation, not a runtime inference.
+## Claims register
 
-## Re-check of prior findings
-
-| Prior item | Current status | Basis | Evidence |
-|---|---|---|---|
-| Feedlot calving branch | **Open as F103-01** | mapper comparison | source-verified |
-| Switch penalty health-only | **Open as F103-02** | `herdDiscipline:372-378` | source-verified |
-| Caller phase label | **Open as F103-03** (refined: `phaseGainFactor` inert) | `registry-livestock.ts:571-576,743,810` | source-verified |
-| Feeder age/weight defaults | **Resolved (wave 1)** | `FEEDLOT_PURCHASE_WEIGHT_KG:45` | source-verified + committed-artifact |
-| Sale-gate parity | **Resolved** | `livestock-sale-gate.ts` single authority | source-verified |
-
-## Limits
-
-No runtime success is asserted. Source reasoning establishes the scope violation and discipline gaps; it cannot prove a buy→feed→sell path succeeds, that calves are actually born at runtime, or that finishing pays back. **Economic verdict: Not verifiable.**
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `breedable`, `breedingSpeciesForHerd`, `rationSwitchPenalty`, `herdDiscipline`, `cattlePhaseGainFactor`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+- Source-verified: purchase weight/age, gain tick path, ration/switch penalties, sale gate order and single cash posting, all three breeding mappings, wean eligibility arithmetic, NAV premium bucket.
+- Committed-artifact: reference-driver unprofitability (README); none used to prove feedlot profitability.
+- Runtime-probed: none. Historical: prompt §6 notes only.

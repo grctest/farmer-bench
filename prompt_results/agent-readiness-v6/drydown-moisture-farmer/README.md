@@ -1,54 +1,35 @@
-# Grain dry-down and moisture farmer — agent readiness v6 (source-only re-run)
+# Grain dry-down and moisture farmer — FarmBench agent-readiness v6 audit
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` by direct reads. Prior v6 text (`b22a8a34`) is **historical** only; all claims re-derived from current source.
+## Verdict
 
-**Frame (every artifact):** seed 1 (persona parameter; dispatcher run NOT executed) · rulesetId `standard` · opening default/base (not probed) · horizon 365 days (1460 ticks). Evidence: **source-verified** unless labelled **committed-artifact**/**historical**. No **runtime-probed** claim.
+- **Overall: Partially functional**
+- **Technical support: Partially functional** — the moisture loop is source-complete from humidity-aware field drydown through harvest lot creation, drying/aeration, Night wet-holding/shrink/heating, and moisture-graded sale parity at every grain outlet. Two recovery/durability seams are broken: a broken dryer names an unregistered `repair_dryer` tool while the real `serviceDryer` helper has no caller, and the persisted dryer fuel tank is gated but never debited. The dryer target/window arguments are handler-read but absent from the shared fallback key vocabulary.
+- **Economic viability: Not verifiable** — no fixed-seed moisture-persona season was run; the published scripted reference is unprofitable on seeds 1–3 and does not represent this persona.
 
-## Overall verdict: Partially functional
+Runtime behavior was **NOT re-probed**. Claims are **source-verified**, **committed-artifact**, or **historical** (re-derived, not trusted).
 
-- **Technical support:** Partially functional. Harvest moisture, drying, aeration, wet-grain Night shrink and sale parity are source-supported with live callers and one-time postings. Four Low seams remain: an uncalled `resolveAerationHumidity` helper (V31-01), a preview-only discount label not mirrored in `sell_spot` (V31-02), a doc/helper precedence contradiction (V31-03), and newly verified schema omissions for dryer target/hours (V31-04).
-- **Economic viability:** Not verifiable from source alone. No fixed-seed 365-day moisture-season run; the committed reference year is unprofitable on seeds 1–3 (root README, **committed-artifact**) and does not prove this persona.
+## Recorded run parameters (no run executed)
 
-## Scope
-
-Seven stages of prompt 31 §3. Bin capital, elevator choice, contracts and processing excluded except where a moisture decision changes them.
-
-## Severity counts (current)
-
-| Severity | Count |
+| Parameter | Value |
 |---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low | 4 |
+| Seed | none executed (no probe authorized); any future probe must record its fixed seed explicitly |
+| Ruleset | single mode `realism_v1` (the only shipped ruleset) |
+| Opening scenario | `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`) |
+| Horizon | 365 days / one crop year |
+| Persona | moisture manager: time cutting by field moisture, dry within dryer throughput/fuel, aerate to equilibrium, sell before mycotoxin/shatter bites; no contracts, hedging, or processing |
 
-## Stage documents
+## Index
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Cut timing | Fully functional by source | [stage-2-cut-timing.md](stage-2-cut-timing.md) |
-| 3 | Drying | Partially functional | [stage-3-drying.md](stage-3-drying.md) |
-| 4 | Aeration and equilibrium | Partially functional | [stage-4-aeration-equilibrium.md](stage-4-aeration-equilibrium.md) |
-| 5 | Wet-grain risk | Fully functional by source | [stage-5-wet-grain-risk.md](stage-5-wet-grain-risk.md) |
-| 6 | Sale | Partially functional | [stage-6-sale.md](stage-6-sale.md) |
-| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| Stage | Document | Gate verdict (source) |
+|---|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) | Functional in source (field/lot moisture, humidity, wet clocks, safe-storage thresholds all distinguishable) |
+| 2 Cut timing | [02-cut-timing.md](02-cut-timing.md) | Functional in source (persisted weather/stand drive moisture; no caller override on settlement) |
+| 3 Drying | [03-drying.md](03-drying.md) | Partial (capacity cap and partial-fill disclosure live; dryer fuel never metered, dry-bean 35 °C ceiling not enforced, broken-dryer recovery dead) |
+| 4 Aeration and equilibrium | [04-aeration.md](04-aeration.md) | Functional in source, with one dead helper (`resolveAerationHumidity`); caller air overrides ignored |
+| 5 Wet-grain risk | [05-wet-grain-risk.md](05-wet-grain-risk.md) | Functional in source (wet clocks, mycotoxin index, silo heating, bin prep/mixing, co-storage stamp, single Night shrink post) |
+| 6 Sale | [06-sale.md](06-sale.md) | Functional in source (one effective grade/refusal gate; paid drying fee credited; elevator and spot parity) |
+| 7 Profit | [07-profit.md](07-profit.md) | Not verifiable — no moisture-persona margin; reference seeds 1–3 unprofitable |
 
-## Top open issues
+- [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-1. **V31-01 (Low)** — `resolveAerationHumidity` (`harvest-moisture.ts:323`) is a definition-only helper; live aeration uses `storageAirForDay` (`storage-logistics.ts:213-243`).
-2. **V31-02 (Low)** — `moistureDiscountCents` is preview-only; `sell_spot` renames it `moistureDiscountPreviewCents` (`logistics.ts:1982-1983`) without the disclosure string present in `observability.ts:1777`.
-3. **V31-03 (Low)** — doc/helper precedence contradiction: `storageAirForDay` is the sole humidity authority while the unused helper documents caller-RH precedence.
-
-## Now-fixed / re-verified items
-
-- No prior V31 finding was resolved. **V31-04 is a new Low**: `targetMoisturePct`, `availableHours` and `maxMoisturePct` are read by `storage.ts#dryBatch:624-642`/`#estimateStorage:1321-1325` but absent from both schema vocabulary files, so the closed validation schema rejects them; engine-derived targets apply. All three prior findings remain open at Low.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
-**Core gaps:** Low 4 open finding(s). No prior finding was resolved in this re-run. No runtime probe was run.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.
+Shared plumbing traced for every stage: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → `createMarketSystem`/scheduler Night → observation/alert → ledger/NAV → `assertStateInvariants`.

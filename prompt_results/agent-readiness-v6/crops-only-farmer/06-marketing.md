@@ -1,0 +1,16 @@
+# Stage 6 — Marketing (crops-only)
+
+**Gate verdict: Functional in source gates.** `scheduleHaulBooking` is correctly a helper, not a tool; caller prices cannot override engine quotes at any traced outlet.
+
+| Trace element | Evidence (exact symbol) | Class |
+|---|---|---|
+| Public tools | `sell_spot` (phase `E`, `markets-tool-sell-spot.ts:123`), `settle_elevator` (`logistics.ts:1368`), `sign_marketing_contract` + `place_limit_order` (`markets.ts:329,388`), `get_elevator_slots` (`foundation.ts:191`), `haul_load` (`logistics.ts:937`, requires same-day `schedule_delivery` booking `:1260`), `sell_product` crop redirect (`market-sale-redirect.ts#cropSaleRedirectFor:22`, caller in `markets.ts:794`) | source-verified |
+| Spot settlement | Tool derives price from `counterpartySalePriceCents` + `settledLotPriceCents` (lot value floor / grade-adjusted market, `market-sale-paths.ts`); engine `sellSpotLot` (`markets.ts:802`) re-quotes via `spotQuoteForLot` and caps any caller-influenced price at 2× authoritative (sample-grade always authoritative); caller price args → `INVALID_SALE/CALLER_PRICING_IGNORED` (`markets-tool-sell-spot.ts:223-235`); drying fee + scale shrink from persisted moisture vs catalog gates; mycotoxin grade cap; friction + queue idle posted once as separate balanced entries | source-verified |
+| Elevator settlement | `buildSettlementTicket` (`engine/elevator.ts`) prices freight/handling/moisture from state; caller `priceCentsPerBu/basis/premium` ignored (echoed); settlement ticket id persisted — retry with lot or receipt id refused before ledger write (`lat.md/marketing-channels.md#Elevator and freight`); daily receiving caps per destination (`receivingCapacityBu`, 5,000 bu/day default) | source-verified |
+| Contracts / limits | `sign_forward_contract` clamps floors/basis to calibrated bands, ignored args reported; shortfall books real `accounts_payable` buyback + lien; `settleDueCollections` Night collects with buyer-default haircut; limit orders fill at engine prices only | source-verified |
+| Haul booking (helper) | `scheduleHaulBooking` (`logistics.ts`) has **no registry entry** (grep-verified as helper); live paths are `haul_load`, `schedule_delivery`, or `sell_spot` with `scheduleHaul:true` → `DELIVERY_SCHEDULED` result without settling (sell-spot `:333-360`) — matches prompt expectation | source-verified |
+| Redirect | `sell_product` on a crop lot returns unit-aware redirect (`sell_spot`/`settle_elevator` for bu, `sell_spot`/`sell_direct` for weight/root lots) instead of opaque NOT_FOUND; `sell_product` itself is livestock-only gated (`registry.ts:732-742`) | source-verified |
+| Liens / reservations | Lien sale guard on lot id + crop at spot (`:192-222`); `cropShareReservedQuantity` + `haulReservedQuantity` subtracted before sale (`markets.ts:847-860`) — reserved bushels cannot be sold twice | source-verified |
+| Price rhythm | Market steps only on Evening close, idempotent per day (`lastClose`); forecasts/advice bounded ±1% via persisted `signalRef` only (`adviceSalePriceMultiplier`, cap 100 bps) | source-verified |
+
+**Double-posting check (source):** spot sale posts cash/inventory/sales once inside `sellSpotLot`, then tool-layer friction/queue entries separately — no duplicate revenue posting found; failed sales return `preAuditState` (certification side-effects rolled back, `:398-408`).

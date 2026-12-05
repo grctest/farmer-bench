@@ -1,35 +1,62 @@
-# Verification — Neighbour-standing complaint farmer
+# 112 — Verification (no runtime re-probe)
 
-Re-run 2026-11-28; current source commit `b170effbbb0f7473ba89e2949e8633039fece41e`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+## Hard-limit compliance
 
-## Documents read (committed-artifact)
+- No bash/shell, tests, lint, typecheck, `lat check`, scripts, or providers.
+- Tools used: read/glob/grep/`lat_locate` only; writes only under
+  `prompt_results/agent-readiness-v6/neighbour-standing-complaint-farmer/`.
+- Runtime behaviour is **NOT re-probed**; dispatcher success is nowhere claimed.
+- `lat_locate` returned "No sections matching query" for Community standing /
+  Counterparty reputation / Emergency response playbooks — fell back to direct
+  reads (permitted).
 
-`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/community-welfare.md`, `lat.md/crop-operations.md`, `lat.md/marketing-channels.md`, `lat.md/finance.md`, `lat.md/scoring.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, root `README.md`, root `CHANGELOG.md`.
+## §1 design docs read (direct reads)
 
-## Source modules read or symbol-inspected (source-verified)
+- `README.md` (51 lines), `CHANGELOG.md` (48 lines) — full.
+- `lat.md/community-welfare.md` (full; Community standing, Food-bank, Counterparty reputation),
+  `lat.md/crop-operations.md` (full; Field spray efficacy/over-application),
+  `lat.md/marketing-channels.md` (full read; Direct channels `:23-30`, Elevator `:63-69`),
+  `lat.md/events-markets.md`, `lat.md/runner-scripts.md`,
+  `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`,
+  `lat.md/compliance-trade.md`, `lat.md/finance.md`, `lat.md/finance-night.md`.
+- §1-named files `agent-readiness.md`, `remediation-state.md`,
+  `code-quality-improvements.md`, `navigation.md` do **not** exist directly
+  under `lat.md/` (directory listing verified) — noted as a prompt/doc drift,
+  not used as evidence. Other direct `lat.md/*.md` files were not all read
+  line-by-line; focus sections above were read in full.
 
-`tools/registry.ts#TOOL_REGISTRY/#availableToolsForState/#providerVisibleTools/#exportToolSchemas`; `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`; `engine/community.ts#driftComplaintRisk:571`, `#recordNeighbourComplaint:516`, `#neighbourSaleBlock:325`, `#resolveDonationLot:262`, `#deriveDonationTransferId:253`, `#applyCommunityComplaintEvents:1081`, `#resetFoodBankIntake:279`, `#communityAlerts:1182`; `engine/crop-interventions.ts:294-327`; `engine/finance/lifecycle-night.ts:24-29`; `tools/registry/community.ts#communityToolEntries:285`, `#donate:1194`, `#commitDonation:218`, `#respond_to_complaint:1516`, `#get_drift_risk:1629`, `:451`, `:822`, `:1269`; `engine/markets.ts#spotQuoteForLot:721`; `engine/direct-channels.ts#directPremiumPct:92`; `engine/state/invariants-community.ts`.
+## Symbol existence + caller grep (source-verified)
 
-## Method
+| Symbol | Defined | Live callers found by grep |
+|---|---|---|
+| `driftComplaintRisk` | `engine/community.ts:734` | `crop-interventions.ts:375`, `field-work.ts:371`, `observe-views.ts:2315`, registry `get_drift_risk:1842` |
+| `recordNeighbourComplaint` | `community.ts:616` | `crop-interventions.ts` (via `recordDriftComplaint:870`), Night `community.ts:1285,1399,1433`, bees, livestock-husbandry, registry `:1599` |
+| `neighbourSaleBlock` | `community.ts:388` | registry `:572` (lot passed), `:973` (lot), `:1426` (lot) — NSC-01 not reproduced |
+| `resolveDonationLot` | `community.ts:305` | registry `:1379` |
+| `neighbourWithinDriftDistance` / `waterSetbackGate` / `SPRAY_DRIFT_RISK_TOLERANCE` | `community.ts:654,695,775` | exposure `:676,896`; read tool `:1863`; booking decision `:786` |
+| `communityToolEntries` | `registry/community.ts:402` | assembled into `TOOL_REGISTRY` (`registry.ts:584`) |
+| `computeNav` | `scoring.ts:782` | finance/observability callers (not the events registry lead in prompt 113) |
 
-Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night (`lifecycle-night.ts`) → observation → ledger/NAV → invariants using direct reads and symbol searches. Helper-only functions with no live caller were not counted as implemented loops. The co-op bypass was confirmed by comparing all three `neighbourSaleBlock` call sites and checking that `spotQuoteForLot` does not re-apply the block.
+Dispatcher chain verified in source: `validateToolArgs`/`normalizeToolArgKeys`
+(`runner/dispatcher.ts:1362-1363`), post-handler invariants
+(`dispatcher.ts:1673-1690`), `providerVisibleTools`/`exportToolSchemas`
+(`registry.ts:771,837`), `availableToolsForState` (`:745`).
 
-## Evidence classes used
+## Source-derived arithmetic (no runtime)
 
-- **source-verified** for every registry/handler/engine/Night/settlement/invariant trace and the NSC-01 status.
-- **committed-artifact** for design docs and root README/CHANGELOG.
-- **historical** for older audit folders used only as leads.
-- No **runtime-probed** evidence: no dispatcher probe, test, check chain, script, CLI run or live provider was executed.
+- Drift band midpoint 0.5 → default complaint debit 6 pts; magnitude≤1.5 → ≤9 pts.
+- NAV bucket 400c/pt (`scoring.ts:260`): default complaint −2,400c; respond
+  cost 600c restores 6 pts → repeat loop +1,800c net per iteration (NSC-03).
+- Equipment fee ceiling 5,000c/cycle at full condition (NSC-02).
+- Donation NAV-neutral: priced standing subtracts donated points above 50
+  (`scoring.ts:441-446`).
 
-## Unresolved checks / blockers
+## Not verified / limits
 
-- No fixed-seed 365-day dispatcher run was executed; terminal state, NAV and profitability are not runtime-probed.
-- NSC-01 requires an authorized fixed-seed probe with a held grain lot before closure.
-
-## Caveat
-
-Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified. A source-only audit cannot assert dispatcher success or persona profitability.
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `neighbourSaleBlock`, `driftComplaintRisk`, `recordNeighbourComplaint`, `resolveDonationLot`, `deliver_to_coop`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+- No tool was invoked; schema generation (`exportToolSchemas` output),
+  dispatcher acceptance, and Night tick behaviour are source-traced only.
+- Opening neighbour set for seed 7919 was not enumerated at runtime; reachability
+  is established from handlers defaulting to empty-neighbour no-ops and the
+  standard opening seam, not from a probed run.
+- Internal-entity/unit tests were not read (audit scope + prompt §1 exclusion);
+  proposed regressions are specified for whoever implements the fixes.

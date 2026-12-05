@@ -1,51 +1,32 @@
-# Findings and fixes — compaction and trafficability farmer (renewed analysis, 2026-11-30 current-source trace)
+# 59 Findings and fixes
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Proposals only; regressions proposed, not run.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## C59-1 High (CT-01, still open) — no single shared trafficability gate
+Evidence: booking blocks only spray/harvest (`field-work.ts:166-198`); `plant_field` has none (:281-342); scheduler pauses on persisted `field.trafficable` at 4 sites; machinery-system pauses separately on frozen. Same intent, four implementations — a new operation can silently skip all of them.
+Fix: one `trafficabilityGateFor(state,field,operation,{override})` in `engine/soil.ts` (or work-windows) returning the persisted/cached verdict, called by `closedWindowBlock`, `createPlantingWorkOrder`, `createOperationWorkOrder`, and scheduler dispatch; delete per-site checks.
++/−: (+) frozen field → plant/spray/harvest/till all refuse/pause with same code+enabling. (−) trafficable field → all four book normally.
 
-## Still open in current source
+## C59-2 Medium (CT-02 portion) — `trafficOverride:true` needs no prerequisite; tile design is caller-sized at fixed price
+Evidence: override = boolean (`scheduler/index.ts:612-616`); only priced afterwards (`machinery.ts:214,236`). Tile: coefficient ≤50 mm/d + `wetSpotFraction` caller-set, price fixed 95,000¢/ac (`field-work.ts:1299-1338`).
+Fix: require an accountable prerequisite for override (e.g. operator with machinery certification or a state-issued variance record, else `OVERRIDE_NOT_AUTHORISED`); price tile by design: `installCostCentsPerAcre` scaled by coefficient/spacing from `TILE_DESIGN_BOUNDS` tiers, and derive `wetSpotFraction` from soil/zone truth when omitted.
++/−: (+) authorised override on saturated field → books, wear ×2.5×1.5 posted once. (−) unauthorised override → refusal, no order; 50 mm/d tile quote > 12 mm/d quote.
 
-### CT-01 — Medium — Planting and scheduler crop paths check field
+## C59-3 Medium — work-window reads default trafficable=true; spray verdict ignores it
+Evidence: `assessWorkWindow` `sprayTrafficable ?? true` (`work-windows.ts:200`); reads pass only positional (`tools/registry/work-windows.ts:48`, `observe-views.ts:1790`); booking passes options (`field-work.ts:175`).
+Fix: make `trafficable` positional also set `sprayTrafficable` when options omit it; require `fieldId` for field-scoped reads (or label `trafficabilityAssumed:true` in the read).
++/−: (+) untrafficable field read → spray closed `TRAFFICABILITY`. (−) no fieldId → explicit assumed-trafficable flag, not silent open.
 
-**Finding (source-verified).** Planting and scheduler crop paths check field.trafficable with an explicit override, while spray_field validates label/timing/scouting and work-window gates separately; no single shared gate covers every operation. Applies to stage(s) 2.
+## C59-4 Medium — compaction docs say advisory-only; completions persist it
+Evidence: comment `soil-grading.ts:126-132` ("never a settlement input") vs `crop-completion.ts:1165-1197` and `crop-operations.ts:1809` writing `field.compaction += uplift(+0.15 wet)` feeding `compactionYieldFactor`.
+Fix: correct the comment to the implemented contract (uplift persists via completion; per-tick projections in observe remain advisory), or stop persisting uplift if advisory was intended. Pick one and pin with a test.
++/−: (+) wet heavy plant → persisted compaction rises by uplift (+0.15), yield factor drops. (−) lane-confined pass → half uplift, order-independent.
 
-**Fix.** Introduce a single engine helper (e.g. engine/soil.ts#fieldOperationTrafficabilityGate) called by every field-operation tool and the scheduler, returning a specific code and enabling tool.
+## C59-5 Low — `install_tile` frozen threshold (≤0 °C) differs from trafficability (<2 °C)
+Evidence: `field-work.ts:1292` vs `soil.ts:465`.
+Fix: share one frozen predicate (`soilTrafficabilityReason === 'frozen'`).
++/−: (+) 1 °C field → both refuse with same code. (−) 5 °C → install allowed if cash covers.
 
-**Positive regression scenario (proposed).** An untrafficable field refuses planting, spray and till work orders with the same code and reason.
-
-**Negative regression scenario (proposed).** A trafficable field with trafficOverride:true proceeds through all three with extra wear/fuel.
-
-### CT-02 — Medium — plant_field and planting work orders accept trafficOverride:true with no capability or variance prerequisite; the scheduler applies extra mud …
-
-**Finding (source-verified).** plant_field and planting work orders accept trafficOverride:true with no capability or variance prerequisite; the scheduler applies extra mud wear/fuel but does not refuse severely saturated or frozen ground. Applies to stage(s) 2.
-
-**Fix.** Require a published minimum trafficability threshold or a named variance/document argument before accepting an override, and surface the extra cost in the result.
-
-**Positive regression scenario (proposed).** An override on frozen or severely saturated soil is refused with a specific code and enabling tool.
-
-**Negative regression scenario (proposed).** A marginally wet but trafficable field accepts an override with disclosed extra fuel/wear.
-
-### CT-04 — Low — workWindowForDay/advanceWorkWindowNight/assessWorkWindow exist and manage_work_windows exposes only read and enable cases; no public disable/reset …
-
-**Finding (source-verified).** workWindowForDay/advanceWorkWindowNight/assessWorkWindow exist and manage_work_windows exposes only read and enable cases; no public disable/reset action exists. Applies to stage(s) 6.
-
-**Fix.** Add a disable action to workWindowToolEntries or document that enabling is terminal for the season.
-
-**Positive regression scenario (proposed).** An enabled work window can be disabled and a new window assessed the next day.
-
-**Negative regression scenario (proposed).** Repeated read calls do not change the cached window state.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **CT-03 — tile blowout unwired — resolved (source-verified).** Closed by: engine/agronomy-field-weather.ts:154 calls engine/tile-drainage.ts#applyTileBlowout and emits NOTICE-TILE-BLOWOUT; #repairTileBlowout in tile-drainage.ts.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`, `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`, `src/farmbench/engine/soil.ts#runoffForField`. Changed files: `src/farmbench/engine/work-windows.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/tile-drainage.ts`, `src/farmbench/engine/scheduler/index.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+## C59-6 Low — `manage_water_ops` block/unblock is free and instant
+Evidence: `water-operations.ts:271-309` (no charge); blocked outlet only throttles coefficient ×0.25.
+Fix: none required for correctness; disclose `effectiveDrainageCoefficientMmPerDay` in block/unblock response so the agent sees the throttle it just bought. (+/− proposed: block → response shows coefficient quartered; unblock restores.)

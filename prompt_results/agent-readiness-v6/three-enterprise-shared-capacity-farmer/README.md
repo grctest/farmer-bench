@@ -1,42 +1,29 @@
-# Three-enterprise shared-capacity farmer — agent-readiness v6 audit (re-run)
+# 105 — Three-enterprise shared-capacity farmer
 
-## Renewal verdict (2026-11-30 current-source trace)
+Audit method: source-first read/grep only (no bash, tests, or providers). Runtime **not re-probed**.
 
-**Current verdict: Partially functional.** **Core gap:** scheduler/capacity resolved; shared-asset cost not allocated per enterprise (F105-01). **Still open:** F105-01 Medium. **Resolved since prior audit:** scheduler arbitration, capacityResourcesForState, ancillary caps, NAV double-count removal.
-
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
-
-
+- Persona (recorded, not executed): seed `7`, single baseline ruleset, standard opening, 365-day horizon. Contending enterprises chosen: **dairy (livestock), greenhouse (protected cultivation/structures), apiary (bees)** — sharing crew hands, machine/fleet hours, and the generator/cooler-class automation assets. (Dairy+greenhouse+apiary is the prompt's example trio; all three map to distinct `activeDomains` entries: livestock, storage, apiary/bees.)
+- Evidence: **source-verified** = traced in `src/`; **committed-artifact** = README/CHANGELOG; **runtime-probed** = none.
 
 ## Verdict
 
-**Partially functional.** Domain activation, one farm-wide capacity pool, deterministic scheduler arbitration and once-per-bucket NAV are live and source-verified. The narrow strategy's defining claim — that three enterprises each debit one shared cooler/generator and that shared costs are allocated once per enterprise — is only partly represented: power and ancillary costs are debited at farm level, with no per-enterprise attribution (F105-01). **Technical support:** near-complete (1 open Medium). **Economic viability:** **Not verifiable** — no authorized fixed-seed 365-day three-enterprise dispatcher probe.
+| Axis | Verdict |
+|---|---|
+| Technical | **Mostly functional.** One state-derived capacity pool, deterministic priority+fairness arbitration with queue/resume, once-per-night shared-asset wear, and single-count NAV buckets all verified. Sole open item is the prompted cost-allocation gap (F105-01, Medium). |
+| Economic | **Not established.** Farm-level NAV/cash are correct in aggregate, but per-enterprise margins cannot be computed from persisted postings (F105-01), and no 365-day runtime was executed. Reference driver unprofitable on seeds 1–3 (README, committed-artifact) — not evidence about this trio. |
 
-## Audit basis (recorded persona parameters)
+## Index
 
-- Source-only re-derivation on 2026-11-28, HEAD `b170effbbb0f7473ba89e2949e8633039fece41e`.
-- Seed `7`; ruleset `standard`; opening `default mixed farm (dairy + apiary + greenhouse field blocks)`; horizon `365 days (yearIndex 0)`.
-- Contended resource: farm-wide crew hours, machine/truck slots and farm power/generator fuel, all derived from one `FarmState`.
-- No `bun test`, full check chain, live model or public-dispatcher probe. Runtime behavior **not re-probed**.
+- [01 Activation](01-activation.md) — Pass
+- [02 Shared capacity](02-shared-capacity.md) — Pass
+- [03 Arbitration](03-arbitration.md) — Pass
+- [04 Shared asset](04-shared-asset.md) — Pass at farm level; allocation gap F105-01
+- [05 Settlement](05-settlement.md) — Pass at farm level; F105-01
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-## Evidence classes
+## Top findings
 
-**source-verified** = direct current-source reads (all findings and checked non-findings). **committed-artifact** = dated `lat.md`/CHANGELOG claims. **runtime-probed** = none. **historical** = earlier audit folders, leads only.
+1. **F105-01 (Medium, confirmed)** — Shared-asset/fuel/wear/labour costs debit once at farm level; `enterpriseId` exists on work orders (defaults to `fieldId`, not tool-settable) and is used only for arbitration interleaving. No structured per-enterprise cost split exists in ledger postings.
 
-## Stage summary
-
-| Stage | Technical status | Key evidence class | Finding |
-|---|---|---|---|
-| 1. Activation | Domains derived from state; each contributes work orders | source-verified | none |
-| 2. Shared capacity | One farm-wide crew/machine/truck pool | source-verified | none |
-| 3. Arbitration | Deterministic sort, queue with resumable path, preemption | source-verified | none |
-| 4. Shared asset | One power seam + shared ancillary caps; no per-enterprise attribution | source-verified | F105-01 |
-| 5. Settlement | Each bucket counted once in `computeNav` | source-verified | F105-01 (allocation) |
-
-## Now-fixed / resolved since prior audit
-
-- Work-order arbitration, pause/resume and capacity derivation are wired in current `scheduler/` (`scheduler.ts#runScheduler`, source-verified).
-- Owner-capacity factor is derived from wellbeing state, not caller input (`capacity.ts#capacityResourcesForState`, source-verified).
-- Ancillary income uses shared phase/season caps (`ancillary-income.ts#ancillaryIncomeCents`, source-verified).
-
-Full traces: `stage-1-activation.md` … `stage-5-settlement.md`, `findings-and-fixes.md`, `verification.md`.
+Resolved items (scheduler arbitration/pause/resume wiring, state-derived `capacityResourcesForState`, live shared ancillary caps, land-enterprise NAV double-count removal) re-verified present — not re-reported.

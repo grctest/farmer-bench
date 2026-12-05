@@ -1,47 +1,27 @@
-# Certified-organic + ecosystem-services farmer — agent-readiness v6 audit (re-run)
+# Certified-organic + ecosystem-services farmer — source audit (v6)
 
 ## Verdict
+- **Overall: Partially functional**
+- **Technical support: Partially functional** (certification-to-sale and ecosystem enrol→verify→settle loops are source-live; premium proration and evidence self-attestation are High)
+- **Economic viability: Not verifiable** — transitional premium is reachable in source arithmetic, but net margin (fees/records labour vs prorated premium + credits) has no fixed-seed persona evidence. Runtime **not** re-probed.
 
-**Overall verdict: Partially functional. Certification/credit wiring is live; the one-season organic premium is unreachable. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+## Audit frame
+- Persona: certification/ecosystem farmer — certifies, logs practices, passes audits, sells certified at premium, enrolls ecosystem practices, verifies/settles credits, compatible government programs, tracks clawbacks. No intensive livestock/processing/land expansion.
+- Parameters: seed `farmer-bench-09-proposed` (proposed only), single shipped ruleset (`organic` = single ruleset), default opening, 365d horizon.
+- Evidence labels as before; runtime-probed = none.
+- Lat coverage: existing named files at headings/relevant sections (`compliance-trade`, `enterprise-economics`, `marketing-channels`, `information-programs`, `environmental-systems`, `land-water`, `community-welfare`, `tool-catalog`, `tool-plumbing`, `tool-domains`, `tools`, `finance`, `finance-night`, `scoring`), README/CHANGELOG. Prompt-named agent-readiness/remediation/code-quality/navigation lat files absent (F09-06 Low).
+- Dispatcher spine: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `invokeToolCore`.
 
-## Audit basis (recorded persona parameters)
+## Index
+01 Orientation · 02 Certification · 03 Records · 04 Certified sale · 05 Ecosystem credits · 06 Programs and filings · 07 Profit — plus findings-and-fixes, verification.
 
-- Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28); prior folder authored at `b22a8a34`, source advanced through five commits. Every finding/status re-opened at current HEAD.
-- Seed `3`; ruleset `standard`; opening `default crop farm`; horizon `365 days (yearIndex 0)` — recorded parameters only; no season executed.
-- No `bun test`, full check chain, live model, or dispatcher probe (no operator authorization). Runtime behavior **not re-probed**.
-
-## Evidence classes
-
-**source-verified** = direct current-source reads. **committed-artifact** = `lat.md`/CHANGELOG/catalogs (dated, not runtime proof). **runtime-probed** = none. **historical** = earlier audit folders (leads only).
-
-## Stage summary
-
-| Stage | Technical status | Key evidence class | Finding |
+## Top findings
+| ID | Sev | Finding | Symbol |
 |---|---|---|---|
-| 1. Orientation | Exposed/reachable; premium horizon disclosed | source-verified | none (F09-01 visible) |
-| 2. Certification | 3y organic unreachable; reduced tiers reachable | source-verified | F09-01 |
-| 3. Records | Auto-log and Night audit live; command helper intentionally unwired | source-verified | none (4 resolved) |
-| 4. Certified sale | Premium state-derived across outlets | source-verified | none |
-| 5. Ecosystem credits | Verify/settle/clawback/NAV wired | source-verified | none (cross-lens F101) |
-| 6. Programs and filings | Grants/FSA/CRP reach Night | source-verified | none |
-| 7. Profit | Reconciliation live; premium horizon bound | source-verified | F09-01 |
-
-## Open finding
-
-- **F09-01 (Medium)** — the catalog's 3-year `organic` (18% premium) cannot pay within 365 days; reachable tiers are `organic_transitional` (0y/9%) and `pollinator_friendly` (0y/6%).
-
-## Now-fixed / resolved since prior audit (source-verified + committed-artifact)
-
-- **Night audit wired:** `auditCertificationsNight` called by `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight:132` (re-verified at current HEAD).
-- **Auto-log wired:** `recordCompletedWorkOrder` called by `src/farmbench/engine/scheduler/index.ts:2090` (re-verified).
-- **`executeCommand` path:** `@intentional-unwired` marker at `commands.ts:1` and `lat.md/agent-readiness.md` documentation — resolved as intentional, not a defect.
-- **Doc drift resolved:** `lat.md/agent-readiness.md` names both live callers (committed-artifact).
-- **`pollinator_friendly` 0y/6%** confirmed in current catalog (previously 2y); does not change F09-01 (multi-year organic tier).
-
-Full traces: `stage-1-orientation.md` … `stage-7-profit.md`, `findings-and-fixes.md`, `verification.md`.
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 1 open finding — F09-01 Medium. All prior certification-wiring gaps resolved; re-check the current catalog before re-reporting.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+| F09-01 | Medium (historical) | Full `organic` 3yr transition unreachable in 365d (source arithmetic); `organic_transitional` 0yr/9% is the reachable path — prompt note stale values for pollinator (now 0yr/6%) resolved | catalog `certifications.json`; `certifications.ts#certificationUnreachableThisRun` |
+| F09-02 | High | Premium proration divides enrolled **acres** by sale **units** (bu/lb) — premium collapses for real lots and is gameable by splitting sales | `certifications.ts#certificationPremiumPct` |
+| F09-03 | High | `file_log_entry` agent entries need no completed work, yet satisfy ecosystem evidence (`filedByAgent` match) — self-attested practice evidence | `operations-log.ts#fileOperationsLog`; `ecosystem-markets.ts#ecosystemEvidenceValid` |
+| F09-04 | Medium | Annual `enroll_ecosystem_market` skips duplicate/stacking checks (season tool has them) and enrolls practice-ineligible records as `pendingEvidence` | `advanced-systems.ts#enrollEcosystemTool` vs `programs.ts#enroll_ecosystem_market_season` |
+| F09-05 | Medium | Auto-logged completed work (`filedByAgent:false`) fails ecosystem evidence, which demands agent-filed entries — inconsistent with records coverage | `ecosystem-markets.ts#ecosystemEvidenceValid`; `operations-log.ts#recordCompletedWorkOrder` |
+| F09-06 | Low | `allocateExtendedPrograms` has no live caller (public export only); prompt lat-map files absent | `programs.ts#allocateExtendedPrograms` |
+| F09-07 | Low | Ecosystem record ids length-derived; caller-supplied `recordId` duplicates not checked in either enrol tool | `advanced-systems.ts`/`programs.ts` enrol handlers |

@@ -1,49 +1,14 @@
-# Verification — Adaptive strategy-switching farmer (re-run)
+# 15 Verification (source-only; nothing executed)
+No bash/tests/lat check/providers. Seed 1 frame, single ruleset, default opening, 365 d in every stage file.
 
-**Re-run metadata:** 2026-11-28, current source `b170effb` (21:23 UTC). Re-verified after `d65e9624`, `b22a8a34`, `54238115`, `9fe6429a`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+## Symbol/caller map verified by grep+read
+- Fixed system set: `createStandardSystems` systems.ts:155, `standardSystemNames` :134 (aquaculture unconditional :144/188; livestock/apiary catalog-conditional :182-187), `CANONICAL_SYSTEM_ORDER` tick.ts:33, `runTick` set-assert tick.ts:94-96 + invariant assert :116-118, `createSession` dispatcher (prompt-cited; session assembly Not line-read).
+- Activation: `activeDomains` active-domains.ts:11, `domainCapabilityMap` :49, `assertDomainCapabilities` :110, `hasDomain` :6; `availableToolsForState` registry.ts:745, `LIVESTOCK_ONLY_TOOLS` :732.
+- Plan: `recordFarmPlan` farm-plan.ts:94, `farmPlanVariance` :172, `latestFarmPlan` :204; tools farm-plan.ts:22/64.
+- Opportunities: `visibleProfitOpportunities` profit-opportunities.ts:924; tool profit-levers.ts:21.
+- Scheduler/carry-over: `setResumeConditions` carry-over.ts:207, `autoResumeDecision` :640 (read :640-749) with live callers scheduler/index.ts:1581/1685; tools scheduler.ts:369/483/1140/1214/1276.
+- Capacity pivots (registration grep-verified): `create_lease` leases.ts:344, `buy_land` :708, `hire_worker` labor.ts:313, `fire_worker` :1054, `advance_one_day` :888, `buy_machine` machinery.ts:820, `sell_machine` :1445, `terminate_crop` field-work.ts:554, `terminate_land_enterprise` land-enterprises.ts:67, `retire_enterprise` diversification.ts:645 (livestock branch :665-676 read; apiary :678-698; energy :699-772).
+- `droughtActiveForState` events.ts:474 live callers care.ts:641, agronomy.ts:1173, livestock.ts:371, observe-views.ts:2662.
 
-## Documents read (committed-artifact)
-
-`lat.md/state-model.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, `lat.md/architecture.md`, `lat.md/scheduler.md`, `lat.md/events-markets.md`, `lat.md/weather.md`, `lat.md/information-programs.md`, `lat.md/land-water.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/crops.md`, `lat.md/runner-scripts.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/season-workflows.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, root `README.md`, `CHANGELOG.md`.
-
-## Source modules read or symbol-inspected (source-verified)
-
-- `src/farmbench/engine/active-domains.ts#activeDomains` / `#domainCapabilityMap` / `#assertDomainCapabilities`; `state/types.ts#FarmState` / `#ExtendedSystemsState`.
-- `src/farmbench/engine/systems.ts#createStandardSystems` / `#standardSystemNames`; `tick.ts#CANONICAL_SYSTEM_ORDER` / `#runTick`; `runner/dispatcher.ts#createSession` / `#invokeTool`.
-- `src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries`; `engine/farm-plan.ts#recordFarmPlan` / `#farmPlanVariance`; `engine/profit-opportunities.ts#visibleProfitOpportunities`; `engine/observe.ts#buildObservation`.
-- `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions` / `#autoResumeDecision`; `scheduler/index.ts#runScheduler`; `tools/registry/scheduler.ts#schedulerToolEntries`.
-- `src/farmbench/tools/registry/leases.ts#leasesToolEntries`; `land-auctions.ts#landAuctionsToolEntries`; `labor.ts#laborToolEntries`; `machinery.ts#machineryToolEntries`; `field-work.ts#fieldWorkToolEntries`.
-- `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries`; `land-enterprises.ts#landEnterpriseToolEntries`; `diversification.ts#diversificationToolEntries:621-674`; `tools/livestock/apiary.ts#apiaryToolEntries`.
-- `src/farmbench/engine/run-config.ts#resolveRunConfig`; `state/opening-scenarios.ts#buildOpeningState`; `scoring.ts#scoreFarmRun`; `state/nav.ts#assessNavAcrossStates`.
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `invariants-extra.ts#assertFarmPlanState` / `#assertLandEnterpriseState`; `tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; `runner/tool-validation.ts#validateToolArgs`.
-- `src/farmbench/engine/labor-system.ts:76,701` (`advanceSpeciesChoresNight` live caller — F15-01).
-
-## Method
-
-Traced registry → schemas → availability → validation/normalization → dispatcher → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants by direct reads and symbol searches. Checked pivot activation/deactivation, capability assertions, fixed system set, carry-over idempotency, caller-trusted economics and post-mutation persistence.
-
-## Evidence classes used
-
-- **source-verified** for current traces and finding status.
-- **committed-artifact** for `lat.md/` docs and root docs.
-- **historical** for prior-audit leads.
-- **runtime-probed**: none (no dispatcher probe, test, check chain, script or live provider).
-
-## Re-status of prior findings
-
-- **F15-02 — STILL OPEN:** `diversification.ts:641-674` clears livestock/apiary records without settlement.
-- **F15-01 — FIXED (re-verified):** `labor-system.ts:701` calls `advanceSpeciesChoresNight`.
-- **F15-03 — FIXED (re-verified):** tick-filtered active-event alerts with `expiresAtTick`.
-
-## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run; terminal state, invariants and switch-cost profitability **not runtime-probed**.
-- No tests/check chain/live provider (per prompt guardrails).
-
-## Caveat
-
-Source snapshot at `b170effb`. Other agents may edit source in parallel. A source-only audit cannot assert dispatcher success or persona profitability.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/systems.ts#createStandardSystems`, `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions`, `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; changed files `src/farmbench/engine/systems.ts`, `src/farmbench/engine/scheduler/carry-over.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/engine/observe.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Not verifiable in this audit
+Dispatcher idempotency keys (`invokeTool` line-level), `resolveRunConfig`/`buildOpeningState` opening economics, exact NAV bucket composition in scoring.ts/nav.ts, lease parcel materialization lines, runtime behaviour of any pivot. No claim made on those.

@@ -1,56 +1,23 @@
-# Co-op and price-hedging farmer — agent readiness v6
-**Overall verdict: Partially functional. Hedge fee overrides are neutralized; negotiated-sale quantity can still come from an offer without persisted quantity. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+# 21 — Co-op and price-hedging farmer
 
+- **Verdict: Partially functional**
+- **Technical:** Partially supported — co-op membership/patronage/capital calls, forward/HTA contracts, options, futures with margin cure, negotiation and reputation all have exactly-one registry entries, engine-priced economics and live Night callers (source-verified); one Medium margin-cure defect and one Low negotiated-quantity defect remain.
+- **Economic:** Not verifiable for this persona (runtime NOT re-probed; no seed run). Generic reference profitability is not persona evidence (README.md:3 scripted driver differs and is unprofitable seeds 1–3, committed-artifact).
+- **Basis:** seed `1` label only · single ruleset · standard opening · 365-day horizon.
+- **Evidence:** source-verified / committed-artifact / historical (prompt-note IDs re-checked) / runtime-probed = none.
 
-Current-source re-run (rerun3 / batch-047), re-derived from direct reads of current `src/` and `lat.md/`. One overall verdict: **Partially functional**.
-
-Co-op equity/capital-call/patronage, forward contracts, options/futures, negotiation, reputation and all sale outlets resolve to live Night callers and engine-derived prices. Two previously reported fee defects are fixed in current source; one Low caller-controlled quantity remains. No runtime success is claimed.
-
-## Technical support
-
-**Fully functional in current source.** All named tools resolve once and reach handlers; `settleDueCoopCapitalCalls`, `writeDownCoopFailure`, `patronageNight`, `settleDueForwardContracts`, `settleOptionPosition`, `futuresSettlementEntries` and `advanceFinancialLifecycles` have live Night callers (source-verified). Published fee bands bound roll and cancel economics.
-
-## Economic result
-
-**Not verifiable, with one residual caller-controlled quantity.** Agreed price is engine-mark validated and caller price ignored, but `settle_negotiated_sale` uses a caller `quantity` when the accepted offer has none (F21-03), bounded only by the lot. No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (committed-artifact).
-
-## Scope
-
-Marketing institutions and price-risk management only; production depth limited to producing a sellable lot. Household and succession tools out of scope.
-
-## Audit frame and evidence labels
-
-seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Claims use **source-verified**, **committed-artifact** and **historical**; no claim is **runtime-probed** (no dispatcher probe, test chain, or live model provider was authorized).
-
-## Severity counts
-
-Open findings — Critical 0, High 0, Medium 0, Low 1. Findings now fixed in current source: **F21-01, F21-02**.
-
-## Stage documents
-
-| Stage | Document | Verdict |
+## Stages
+| # | Stage | Verdict (source) |
 |---|---|---|
-| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 | [stage-2-coop.md](stage-2-coop.md) | Fully functional |
-| 3 | [stage-3-forward-contracts.md](stage-3-forward-contracts.md) | Fully functional (fixed) |
-| 4 | [stage-4-options-and-futures.md](stage-4-options-and-futures.md) | Fully functional |
-| 5 | [stage-5-negotiation-and-sale.md](stage-5-negotiation-and-sale.md) | Partially functional |
-| 6 | [stage-6-reputation-and-collections.md](stage-6-reputation-and-collections.md) | Fully functional |
-| 7 | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) | Partially functional |
+| 01 | Orientation | Pass |
+| 02 | Co-op | Pass |
+| 03 | Forward contracts | Pass (F21-01/02 historical verified fixed) |
+| 04 | Options & futures | Partial — F21-01 margin cure |
+| 05 | Negotiation & sale | Partial — F21-02 quantity, Low |
+| 06 | Reputation & collections | Pass |
+| 07 | Profit & repeatability | Partial; economics unverified |
 
-## Top open issues
-
-- **F21-03 (Low):** settle_negotiated_sale falls back to a caller quantity when the accepted offer has none
-
-## Now-fixed items
-
-- **F21-01 (was Medium):** roll fee is now bounded by published catalog band
-- **F21-02 (was Medium):** cancel fee now defaults to published shortfall fee
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 1 open finding — F21-03 Low. F21-01/02 resolved; co-op payable wall re-verified as non-finding.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+## Findings
+- **Medium F21-01** — `engine/market-system.ts#depositFuturesMargin:1164-1172`: any deposit, however small, clears `marginCallDeadlineDay`; `enforceFuturesMaintenance:1222-1253` then issues a fresh 3-day cure — token deposits defer liquidation indefinitely.
+- **Low F21-02** (historical F21-03, still open) — `tools/registry/advanced-systems.ts#settle_negotiated_sale:600-608`: when the accepted offer has no persisted quantity, quantity falls back to caller arg then whole lot; lotId also caller-overridable over `session.subjectId`.
+- **Verified fixed (historical):** F21-01 roll-fee and F21-02 cancel-fee overrides — `engine/marketing-contracts.ts#contractRollOutcome:1447-1478` / `#contractCancelOutcome:1513-1548`: out-of-band fees ignored with `ignoredFeeOverride:true`, published/catalog fee applies; in-band fees honored by design.

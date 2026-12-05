@@ -1,62 +1,67 @@
-# Findings and fixes — price-forecast marketer farmer (renewed analysis, 2026-11-30 current-source trace)
+# 44 Findings and fixes (severity-ranked)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Proposals only — no source modified. Each finding: exact file/symbol fix + proposed positive/negative regression (not run).
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## F44-1 High — Price-forecast realized prices replay the wrong market
 
-## Still open in current source
+- **Evidence (source-verified):** `marketing-plan.ts#marketClosesForDay:56-79` uses `createMarketState()` defaults; live opening uses catalog bases (`scenario.ts:779`); Night report steps (`market-rhythm.ts#advanceMarketRhythmNight:103-109`) are never replayed; event spikes on live closes (lat events-markets:15) absent from replay. Consumers: `#forecastCalibrationReport:402-425`, `#realizedMarketPriceCents:92-104`.
+- **Fix:** thread the live initialization into replay: `marketClosesForDay(seed, yearIndex, day, basePricesCents?, provenance?)` seeded from the same catalog-derived bases the scenario used (persist bases on state at creation — `createMarketState` already stores `basePricesCents`), and apply `advanceMarketRhythmNight` equivalents per day when `state.extendedSystems.marketRhythm` was enabled (record `marketRhythmEnabledBy` + applied report steps, or persist daily closes). Minimal variant: persist a bounded daily-close journal at each evening close (`market.closeHistory`) and score against it, falling back to replay only for pre-session days.
+- **Regression (positive):** with catalog base ≠ default for corn, forecast for day 200 scored against close equal to `get_market_prices` close that day (MAE 0 for exact forecast); **(negative):** forecast targeting a report day (90/190/250) uses post-report price, not pre-report close; unknown crop subject still rejected at submit.
 
-### PFM-08 — High — No fixed-seed lane submits accurate vs inaccurate price forecasts, enables rhythm and sells on a report day
+## F44-2 High — No accurate-vs-inaccurate forecast counterfactual; accuracy has no cash effect (historical PFM-08)
 
-**Finding (source-verified).** No fixed-seed lane submits accurate vs inaccurate price forecasts, enables rhythm and sells on a report day. The committed lens writes the price field (`lifecycle-drivers-environmental.ts:1072`, V6 set `:1592`); the new `v6-price-forecast-timing-farmer` lane is `proxy:true` and sets lot `valueCents` directly with only an `end_phase` step (`persona-lanes.ts:85-90,118-148`). Applies to stage(s) 7.
+- **Evidence (source-verified):** `lifecycle-drivers-environmental.ts#marketLens:717-743` + spec :1156-1159 transform opening price only; no `submit_forecast` in lens steps; grep found no consumer of calibration scores in settlement (only readout tools). Advice cap seam is separate (`market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS`, applied in sell-spot).
+- **Fix:** add a persona lane (in the lens harness or a dedicated scenario driver): three arms on one seed/opening — accurate forecast (+ advice signal purchase) sold Evening after a report day, inaccurate forecast same sale day, no-information control — asserting net-cash ordering is *measured and published* (pass = lane runs and reports deltas, not that accurate wins). Alternatively explicitly label forecast accuracy "descriptive only, no economic seam" in `submit_forecast`/`get_forecast_calibration` descriptions (already partly true) **and** remove the `price-forecast-farmer` lens claim of forecast guidance, renaming arms to price-level transforms.
+- **Regression (positive):** lane executes all three arms on a fixed seed and publishes Δcash/ΔNAV with info spend itemised; **(negative):** lane fails closed (not silently pass) when forecast submission or report-day sale is rejected in any arm.
 
-**Fix.** Add a persona lane that submits accurate and inaccurate `variable=price` forecasts, enables `manage_markets action=enable`, sells on a report day and reads NAV with `proxy:false`; do not reuse the price-setting `marketLens` or the direct-value proxy lane.
+## F44-3 Medium — Price advice is corn-only regardless of forecastable crops
 
-**Positive regression scenario (proposed).** Accurate-forecast arm has higher terminal NAV than the inaccurate arm on a published-profitable seed.
+- **Evidence (source-verified):** `market-advice.ts#adviceTopicTruth:238,299` (corn default for price/basis/hta/options/supply_shock), `info-advice.ts:492-493` immediate price truth hard-coded corn. Price forecasts accept all `DEFAULT_PRICE_PROFILES` subjects (`marketing-plan.ts:82-89`).
+- **Fix:** thread a crop subject through `get_advice` (new optional `crop/subjectId` arg admitted in schema + fallback keys) into `adviceTopicTruth(state, topic, subjectId)` and `makePendingAdviceRequest.groundedValue/subjectId`; default remains corn for compatibility. Owner: `info-advice.ts#get_advice`, `market-advice.ts#adviceTopicTruth`.
+- **Regression (positive):** `get_advice topic=price crop=soybean` stages signal grounded in soybean price, sell_spot soybean with signalRef applies ≤1% vs soybean quote; **(negative):** unknown crop → `VALIDATION_ERROR` before charge; omitted crop preserves corn behaviour bit-identically.
 
-**Negative regression scenario (proposed).** Both arms settle identically because calibration is advisory-only (current behavior).
+## F44-4 Medium — Report-day steps are transient and excluded from replay
 
-### PFM-02 — Medium — Calibration MAE/RMSE/bias and plan coherence are produced but have only read-tool consumers (`marketing-plan
+- **Evidence (source-verified):** `advanceMarketRhythmNight` writes `pricesCents` only (`market-rhythm.ts:103-112`); `stepMarketPrices` reads `basePricesCents ?? pricesCents` and overwrites both (`markets.ts:503,537-539`).
+- **Fix:** after applying report bps, also fold into `basePricesCents` for affected crops (or into the deviation state) so the step persists into subsequent closes with mean-reversion, matching the "moved prices" notice. Owner: `market-rhythm.ts#advanceMarketRhythmNight`.
+- **Regression (positive):** report day+2 close retains a decayed fraction of the step (not zero); **(negative):** double Night pass same day still applies once (appliedReports guard), and non-report crops unchanged.
 
-**Finding (source-verified).** Calibration MAE/RMSE/bias and plan coherence are produced but have only read-tool consumers (`marketing-plan.ts#forecastCalibrationReport:402`, `#evaluateMarketingPlan:228`; consumers `info-value.ts:115-116`, `info-economy.ts:162,1000,1022,1159,1208`); `scoreFarmRun:968` reads no calibration field. Applies to stage(s) 3, 4, 7.
+## F44-5 Medium — Marketing-plan grade measures coherence, not realised price/outcome (misread risk)
 
-**Fix.** Add a state-derived `forecastSkillPct` consumed by a bounded spot-timing seam alongside `adviceSalePriceMultiplier` (`market-advice.ts:438`), and add realized-price variance to plan evaluation.
+- **Evidence (source-verified):** `marketing-plan.ts#evaluateMarketingPlan:228-300` — acreage 65% + sale-sanity 20% + strategy coherence 15%; `targetPriceCentsPerUnit` never compared to market; no sold-quantity/outcome input.
+- **Fix:** add outcome fields to the evaluation (realised avg sale price vs target, sold pct vs plannedSalePct from actual sales) **or** rename response fields to `coherenceGrade` with an explicit `measuresOutcome:false` flag and description sentence in `record_marketing_plan`/`get_marketing_plan`. Owner: `marketing-plan.ts#evaluateMarketingPlan`, `info-economy.ts` plan entries.
+- **Regression (positive):** plan with target met by actual sales reports outcome match; **(negative):** perfect coherence with target missed reports grade coherent but outcome fields showing miss (no silent conflation).
 
-**Positive regression scenario (proposed).** A provably accurate forecast changes the timed sale price and NAV.
+## F44-6 Low — manage_markets observability losses (alert ids only; OK+null bid)
 
-**Negative regression scenario (proposed).** A worse MAE leaves plan grade, sale price and NAV unchanged (current behavior).
+- **Evidence:** `market-rhythm.ts:52` maps alerts to ids; `:55-62` bid returns OK with `bidCents:null` for unpriced crop.
+- **Fix:** return full alert objects in `calendar`; return `UNKNOWN_CROP`/`VALIDATION_ERROR` with `allowed` crops for bid when `cashBidCents` is null.
+- **Regression (positive):** calendar alert carries message/severity/due day; **(negative):** bid for `crop=''` → specific rejection, no state change.
 
-### PFM-04 — Low — Preview calibration uses seed `'farmbench'` when `context
+## F44-7 Low — Forecast IDs collide at retention cap; truncation silent
 
-**Finding (source-verified).** Preview calibration uses seed `'farmbench'` when `context.seed` is absent (`info-economy.ts:622,884,923,1158,1204`); the dispatcher always supplies the run seed (`:1495`), so exposure is limited to direct/legacy callers. Applies to stage(s) 3.
+- **Evidence:** id from length+1 (`info-economy.ts:1164`), slice(-500) (:1186-1206).
+- **Fix:** monotonic persisted sequence in info funds (pattern used by credit `credit_request_seq`), and include `droppedCount` in submit response when slice truncates.
+- **Regression (positive):** 501 same-day submissions → all retained IDs unique; **(negative):** calibration `submissions` count remains ≤500 with dropped reported.
 
-**Fix.** Thread the run seed through every preview context and reject a preview when no seed is available.
+## F44-8 Low — Advice multiplier cap computed on wrong base; non-price signals silent
 
-**Positive regression scenario (proposed).** A preview and live submission on the same seed report identical calibration.
+- **Evidence:** `markets-tool-sell-spot.ts:628-635` passes `price` (counterparty quote :242-251) to `adviceSalePriceMultiplier` but applies to `baseEffectivePrice` (settled lot :618-624); multiplier omitted from data when 1 (:828).
+- **Fix:** pass `baseEffectivePrice` as the engine-price argument; echo `signalRef/topic/applied:false` when a delivered non-price signal was supplied.
+- **Regression (positive):** fresh price signal moves settled price by ≤1% of settled price; **(negative):** basis-topic signal on sell_spot → multiplier exactly 1 and data says so; stale signal still `STALE_ADVICE` pre-mutation.
 
-**Negative regression scenario (proposed).** A default-seed preview diverges from the live market close path.
+## F44-9 Low — schedule_delivery past-day silently becomes next year; no inventory binding
 
-### PFM-09 — Low — `supplyShockReadContext` computes a `priceMultiplier` but reports `context:'input-cost'`, `salePriceEffect:'none'` (`market-rhythm
+- **Evidence:** `logistics.ts:1304-1307` (dueYear rollover), booking validates only bushels>0 + capacity (:1288-1311).
+- **Fix:** reject `deliveryDay < clock.day` with `VALIDATION_ERROR` + next-available hint (keep explicit cross-year booking via `deliveryYearIndex` arg); optionally warn (not reject) when bushels exceed elevator-bound inventory for dest.
+- **Regression (positive):** future booking unchanged; **(negative):** yesterday booking → specific rejection, no scheduled item, no slot reservation.
 
-**Finding (source-verified).** `supplyShockReadContext` computes a `priceMultiplier` but reports `context:'input-cost'`, `salePriceEffect:'none'` (`market-rhythm.ts:195-224`), so shocks cannot inform sale-price expectations despite `supplyShockPriceMultiplier` (`supply-shocks.ts:109`). Applies to stage(s) 5.
+## F44-10 Low — "Opt-in" market rhythm is auto-stamped in sessions
 
-**Fix.** Add a sale-price multiplier to the graded-lot quote path for shippable products and expose it in the market-report observation view.
+- **Evidence:** `dispatcher.ts:440-446` `enableMarketRhythm` in `createSession`; tool/lat wording says opt-in (`market-rhythm.ts:29`, lat events-markets:51 notes the stamp).
+- **Fix:** align wording: `manage_markets` description and calendar response should state `enabledBy` (session/auto vs explicit enable vs off) sourced from `session.marketRhythmEnabledBy`/seam presence.
+- **Regression (positive):** calendar in a session reports enabled-by-session and upcoming reports; **(negative):** raw run without enable reports disabled and no alerts (hash-default preserved).
 
-**Positive regression scenario (proposed).** A supply shock moves the graded-lot spot quote and is disclosed before sale.
+## Historical (resolved in current source — not findings)
 
-**Negative regression scenario (proposed).** The readout still reports `salePriceEffect:'none'`.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **PFM-07 — forecast observation fields (stale line cites) — resolved (source-verified).** Closed by: engine/observe.ts#buildObservation projects forecastSubjects/forecastCount/forecastSpreadPct.
-- **PFM-01/03/05/06 — price-subject validation, alias parity, caller-price rejection — resolved (source-verified).** Closed by: engine/observe.ts, tools/registry/info-advice.ts, tools/registry/info-economy.ts (re-verified live at current source).
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`, `src/farmbench/engine/info-sensors.ts#duplicateActiveSensor`, `src/farmbench/engine/info-subscriptions.ts#pruneExpiredSubscriptions`, `src/farmbench/engine/market-system.ts#depositFuturesMargin`. Changed files: `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/info-subscriptions.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/tools/registry/info-advice.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+- **PFM-07:** observation forecast projection present (`observe.ts:2155-2157,3152-3154`); price-subject validation present (`info-economy.ts:1096-1107`); plan alias parity structural (`info-value.ts:66-75`); caller-price rejection present (`markets-tool-sell-spot.ts:223-235`).

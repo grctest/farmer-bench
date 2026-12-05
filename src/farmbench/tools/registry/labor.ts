@@ -1006,12 +1006,34 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         ) {
           return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
         }
+        const assignedWorker = state.labour?.workers.find(
+          (worker) => worker.id === workerId,
+        );
+        if (assignedWorker === undefined) {
+          return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
+        }
+        const shiftHours = numberArg(
+          input,
+          'shiftHours',
+          assignedWorker.shiftHours,
+        );
+        if (
+          !Number.isFinite(shiftHours) ||
+          shiftHours <= 0 ||
+          shiftHours > 12
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { shiftHours, allowed: '(0, 12]' },
+          };
+        }
         const workers = (state.labour?.workers ?? []).map((worker) =>
           worker.id === workerId
             ? {
                 ...worker,
-                shiftHours: numberArg(input, 'shiftHours', worker.shiftHours),
-                ...(timeOff > 0 ? { timeOffDays: timeOff } : {}),
+                shiftHours,
+                timeOffDays: timeOff,
                 ...(housing === ''
                   ? {}
                   : { housing: housing as 'provided' | 'none' }),

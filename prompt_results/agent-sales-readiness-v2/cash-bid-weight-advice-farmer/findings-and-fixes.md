@@ -1,30 +1,74 @@
-# Cash-bid weight-advice farmer — findings and fixes
+# Findings and fixes — cash-bid-weight-advice farmer (03)
 
-Ranked by severity; every finding cites a file/symbol with its live-caller chain and positive/negative regression scenarios. Status re-derived from current source.
+Severity-ranked, file/symbol + live-caller chain. Runtime not re-probed
+(operator override); regressions proposed, not run.
 
-### CB-01 — High — Cash-bid and weight-class advice have no live sale consumer (STILL OPEN)
+## F-01 · HIGH · Limit fills settle at raw close, bypassing grade/book/standing (parity)
 
-`cashBidCents` (`market-rhythm.ts:137-152`) and `weightClassAdvice` (`:155-167`) are called only by `tools/registry/market-rhythm.ts#marketRhythmToolEntries:55-96` (`manage_markets action=bid/weight`), which returns read-only data with unchanged state. Repository search finds no other caller, so no accepted bid or weight signal becomes cash, a receivable or a standing change. `lat.md/events-markets#Market report rhythm` explicitly labels these advisory reads. The docs are honest; the agentic loop is missing.
+- **Evidence:** threshold + fill both from raw `marketPrice`
+  (`src/farmbench/engine/market-system.ts:1579,1599-1606,1631-1642`); 2×-cap
+  acceptance in `sellSpotLot` (`src/farmbench/engine/markets.ts:872-879`) lets
+  the raw close settle above the grade/book/standing-adjusted authoritative
+  quote that binds `sell_spot`/`settle_elevator`/`sell_direct`.
+  Live chain: `place_limit_order` (`tools/registry/markets.ts:327-384`) →
+  scheduled `limit_order` → Night `settleLimitOrdersNight` (`market-system.ts:435,1524`).
+  Primary home: audit 01 F-02 — repeated here because this persona's only
+  signal→sale bridge is the limit order.
+- **Fix:** fill price = `spotQuoteForLot(next, lot.id, COUNTERPARTY.elevator).priceCentsPerUnit`;
+  crossing test may keep raw close or switch to the same quote (pick one, document).
+- **Regression (+):** crossing limit on a grade-discounted lot fills at exactly
+  the `sell_spot` price for that lot/day; add a crossing `limit_order_fill`
+  mechanic scenario (current committed one is non-core, never crosses).
 
-**Fix:** `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries` — add an executable sale route that consumes a `signalRef` from `manage_markets action=bid` (or parks a limit order at the quoted bid) and settles through `sellSpotLot`/`market-system.ts#settleLimitOrdersNight`.
+## F-02 · HIGH · Signals are not bound to lots/herds — no signal→sale path exists
 
-**Positive regression:** A `bid` signal followed by a sell action produces cash and a standing credit at the engine close.
+- **Evidence:** sole callers of `cashBidCents`/`weightClassAdvice` are the two
+  read actions (`tools/registry/market-rhythm.ts:60,93`); payloads carry no
+  `lotId`/`herdId`/`enablingTool` (`:55-96`); `weightKg` is caller-typed (:83)
+  while herds persist `avgWeightKg` used by `send_to_processing`
+  (`tools/registry/markets.ts:1344`).
+- **Fix:** in `marketRhythmToolEntries` invoke: `bid` accepts `lotId` → also
+  return `spotQuoteForLot(state, lotId)` fields + spread vs bid +
+  `enablingTool:'sell_spot'`; `weight` accepts `herdId` → read persisted
+  `avgWeightKg` (error `UNKNOWN_HERD` if absent) and return
+  `enablingTool:'send_to_processing'` when advice is sell. Keep no-lot/no-herd
+  forms working.
+- **Regression (+):** `bid {lotId}` payload `spotQuoteCentsPerUnit` equals
+  `get_spot_quote` for same lot; `weight {herdId}` ignores a forged `weightKg`
+  and uses persisted weight; (−) none.
 
-**Negative regression:** A `bid` signal followed by any action leaves cash unchanged; test must fail after the fix.
+## F-03 · MEDIUM · `weightClassAdvice` never returns `'finish'`; target == heavy advice
 
-### CB-03 — Low — Bid seed falls back to the literal `'farmbench'` outside dispatcher context (STILL OPEN)
+- **Evidence:** interface `advice: 'wait'|'sell'|'finish'`
+  (`src/farmbench/engine/market-rhythm.ts:41-45`); branches return only
+  `wait`/`sell`/`sell` (`:160-166`).
+- **Fix:** light → `wait`; lightKg ≤ w < targetKg → `finish`; w ≥ targetKg →
+  `sell` (heavy class label retained ≥ heavyKg). Update doc comment at :154.
+- **Regression (+):** cattle 500kg → `{cls:'target'|'light', advice:'finish'}`
+  per chosen banding; 650kg → `sell`; 400kg → `wait`; (−) tests asserting
+  mid-band `sell`.
 
-`tools/registry/market-rhythm.ts:37-38` uses `const seed = typeof context?.seed === 'string' ? context.seed : 'farmbench'`. A caller invoking the tool without a seeded context gets a different bid stream from the run seed. The dispatcher does pass a seed, so normal runs are safe.
+## F-04 · MEDIUM · Bid ignores grade, unit and buyer standing
 
-**Fix:** `src/farmbench/tools/registry/market-rhythm.ts:37-38` — make the seed mandatory in `manage_markets` context or read it from `state.runConfig`/clock instead of a fallback literal.
+- **Evidence:** `cashBidCents` = raw close × [0.98,1.02)
+  (`engine/market-rhythm.ts:137-152`); no `bushelOnlyCropBlock` gate, no
+  `marketPriceUnit` check, no grade/standing adjustment — contrast
+  `spotQuoteForLot` (`engine/markets.ts:729-799`) which the observation slice
+  labels authoritative (`engine/observe-views.ts:856-857`).
+- **Fix:** after F-02's lot binding, compute bid around the lot's
+  grade-adjusted quote instead of raw close; gate non-bu crops with the shared
+  bushel block (`engine/market-sale-paths.ts` `bushelOnlyCropBlock`) and return
+  its code. Until then, label payload `basis: 'raw-close-noisy'`.
+- **Regression (+):** bid for a sample-grade lot ≤ its `get_spot_quote`; flower
+  crop bid returns the bushel-block code, not a per-bunch number.
 
-**Positive regression:** Two calls with the same run seed produce the same bid regardless of tool-context plumbing.
+## F-05 · LOW · Bid seed falls back to literal `'farmbench'` without context
 
-**Negative regression:** Omitting context changes the bid sequence; test must fail after the fix.
-
-## Resolved items (not open findings)
-
-- **`place_limit_order` executor is live** — `tools/registry/markets.ts:302-354` parks intent (`cashEffectCents:0`) and `market-system.ts#settleLimitOrdersNight:1252-1399` (called `:329`) fills at the Night close with rejection/expiry notices. The prompt's suspicion is stale. [source-verified]
-- **Bid generation is a real noisy seed-derived quote** — `market-rhythm.ts#cashBidCents:137-152` (±2% around the engine close). [source-verified]
-- **Weight advice is non-constant** — `weightClassAdvice:155-167` returns wait/sell/finish per class from `WEIGHT_CLASSES:35-38`. [source-verified]
-- **Caller-price rejection** — `markets-tool-sell-spot.ts:194,365-368`. [source-verified]
+- **Evidence:** `tools/registry/market-rhythm.ts:37-38`; dispatcher passes
+  `seed: session.run.seed` (`runner/dispatcher.ts:673`), so session runs are
+  correctly seeded; raw handler calls are not.
+- **Fix:** none required for sessions; optionally derive fallback from state
+  hash (`runConfig` seed publish, `lat.md/weather.md:55`) for parity with
+  `energyWeatherSeedForState`.
+- **Regression (+):** handler call without context seed returns same bid as
+  session call for the same run state.

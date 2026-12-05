@@ -109,6 +109,9 @@ describe('vertebrate pest protection', () => {
     expect(
       Object.values(values).every((value) => value >= 0 && value <= 1),
     ).toBe(true);
+    for (const [speciesId, pressure] of Object.entries(truth)) {
+      if (pressure === 0) expect(values[speciesId]).toBe(0);
+    }
     expect(values).not.toEqual(truth);
   });
 
@@ -352,6 +355,7 @@ describe('vertebrate pest protection', () => {
     const installed = await invokeTool(session, 'install_wildlife_control', {
       fieldId,
       controlId: 'deer_fence',
+      advisoryOnly: true,
     });
     expect(installed.code).toBe('OK');
     const scouted = await invokeTool(session, 'scout_wildlife', { fieldId });

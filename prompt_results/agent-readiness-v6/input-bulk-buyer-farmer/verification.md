@@ -1,33 +1,71 @@
-# Verification — input bulk-buyer farmer
+# 65 — Verification (input bulk-buyer farmer)
 
-Current-source re-audit 2026-11-29 produced without executing the benchmark. Citations were re-checked against the current tree.
+## Method / constraints
 
-## Design / implementation-map documents read
+Full prompt (84 lines) + §1 lat focus read (`machinery-labor` Fuel/Inputs,
+`events-markets`, `finance`, `information-programs`, `scheduler`,
+`tool-domains`, `tool-catalog`, `tool-plumbing`, `state-seams`,
+`invariants`, `simulation`, `scoring`, `tools`) + `README.md`/`CHANGELOG.md`.
+§1-named `agent-readiness.md`/`remediation-state.md`/
+`code-quality-improvements.md` absent from current `lat.md/` listing
+(source-verified). `lat locate` attempted on multiple queries: all
+"No sections matching query" — direct reads used. **No bash**, no tests/
+lint/typecheck/`lat check`/providers; runtime not re-probed; writes only
+under `prompt_results/agent-readiness-v6/input-bulk-buyer-farmer/`.
 
-`lat.md/machinery-labor.md`, `events-markets.md`, `finance.md`, `information-programs.md`, `scheduler.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `scoring.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, root `README.md`, `CHANGELOG.md`. Test docs, `plans/` and `deferred/` excluded; no live model provider used.
+## Shared trace
 
-## Source symbols re-verified
+`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+`availableToolsForState` → `normalizeToolArgKeys` →
+`validateToolArgs` (`runner/tool-validation.ts:106`) → `invokeToolCore`
+(`runner/dispatcher.ts:1051`, state committed `:1743`) → handlers
+(`order_input`, `refuel`, `get_input_market`) → engine
+(`input-market`, `fuel-pricing`, `machinery`, `supply-shocks`) → Night
+(`createStandardSystems`/`catalogSystemOptions`, market-system morning
+delivery, machinery-system fuel delivery/burn, finance-system carry/interest)
+→ observation (`buildObservation`, `pendingInputs`) → ledger → scoring NAV
+(`computeDetailedNav`) → invariants hub.
 
-`tools/registry/inputs.ts#inputsToolEntries`, `tools/registry/markets.ts#marketsToolEntries`, `tools/registry/machinery-logistics.ts#refuelToolEntry`, `registry.ts#TOOL_REGISTRY#exportToolSchemas`, `input-schema-fallbacks.ts#fallbackArgKeysFor`, `registry-types.ts#normalizeToolArgKeys`, `runner/tool-validation.ts#validateToolArgs`, `runner/dispatcher.ts#invokeTool`, `engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS#fuelBulkDiscountRate#fuelDeliveryCostCents`, `engine/machinery.ts#dieselQuoteCentsPerL#YARD_TANK_CAPACITY_L#FUEL_TANK_RESERVE_L#refuelTank#machineFuelBurnL#machineWeightFuelUpliftPct`, `engine/input-market.ts#macroAdjustedUnitPriceCents#supplierOrderFill#INPUT_STOCK_CAPS#bulkDiscountCents#placeInputOrder#deliverDueInputOrders#inputOrdersInTransitCents#MACRO_COUPLING_BETAS`, `engine/supply-shocks.ts#createSupplyShockSystem#supplyShockPriceMultiplier#rationedSupplyQuantity`, `engine/info-network.ts#adviceObservation`, `systems.ts#catalogSystemOptions#createStandardSystems`, `catalog/data/products/manifest.json#supplier_policies`, `finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS#upcomingObligationItems`, `finance.ts#accrueInterest`, `credit.ts#creditDecision#creditRatePct`, `scheduler/capacity.ts#capacityResourcesForState`, `finance-system.ts#createFinanceSystem`, `scoring.ts#computeDetailedNav#FORCED_LIQUIDATION_HAIRCUTS`, `observe.ts#buildObservation`, `ledger.ts#postLedgerEntry`, `state/invariants.ts#assertStateInvariants`, `state/invariants-advanced-systems.ts#assertAdvancedSystemsState`.
+## Symbol checklist (source-verified, live callers)
 
-## Evidence classes used
+`inputsToolEntries`, `marketsToolEntries`, `refuelToolEntry`
+(`machinery-logistics.ts:755`, via `machinery.ts:2004`),
+`FUEL_BULK_DISCOUNT_TIERS/fuelBulkDiscountRate/fuelDeliveryCostCents`
+(`fuel-pricing.ts:15,26,42` — note prompt's owner split is accurate:
+diesel quote lives in `machinery.ts#dieselQuoteCentsPerL:1329`),
+`YARD_TANK_CAPACITY_L/FUEL_TANK_RESERVE_L/defaultFuelCapacityL/refuelTank/
+machineFuelBurnL/machineWeightFuelUpliftPct` (`machinery.ts`),
+`macroAdjustedUnitPriceCents/supplierOrderFill/INPUT_STOCK_CAPS/
+bulkDiscountCents/placeInputOrder/deliverDueInputOrders` (`input-market.ts`),
+`createSupplyShockSystem/supplyShockPriceMultiplier/rationedSupplyQuantity`
+(`supply-shocks.ts`), `adviceObservation` (`info-network.ts:337`, caller
+`market-advice.ts:370` — advisory only, never settlement),
+`inputOrdersInTransitCents` (`input-market.ts:1121`),
+`upcomingObligationItems` (`obligations-night.ts:61`),
+`accrueInterest` (`finance.ts:367`), `creditDecision/creditRatePct`
+(`credit.ts:259,231`), `capacityResourcesForState` (scheduler capacity,
+lat-cited), `buildObservation/postLedgerEntry/computeDetailedNav/
+assertStateInvariants/assertAdvancedSystemsState` — all exist with callers
+traced in stage docs. `buy_fuel`: **does not exist** (grep, source-verified);
+yard restock is `refuel` without `machineId` as prompt states.
+New symbols confirmed: `INVENTORY_CARRY_RATE_PER_DAY/
+INVENTORY_CARRY_MAX_CENTS_PER_NIGHT` (`finance-system.ts:65-66`).
 
-**source-verified** for all wiring/symbol claims; **committed-artifact** for the scripted-year baseline; **historical** for prior v6 leads. No claim is **runtime-probed**.
+## Resolved-guard re-checks
 
-## Re-verification results
+- **IB-01 resolved — confirmed:** `shocksEnabled=true` unconditionally in
+  `catalogSystemOptions` (`systems.ts:89-104`); dispatcher+facade pass it.
+- **IB-02 resolved — confirmed:** `inventoryCarryChargeNight` wired in
+  `createFinanceSystem` Night chain (`finance-system.ts:202`), bounded
+  100,000c/night, shock-gated (residual breadth/visibility = 65-L3).
+- **IB-03 / IB-04 / IB-05 still open — confirmed** at manifest.json:84/104,
+  all macro call sites, and `obligations-night.ts:51` respectively;
+  reported as 65-M1/M2/M5 without re-darkening IB-01/IB-02.
 
-- **IB-01 open:** `catalogSystemOptions` early-returns for non-`realism_v1`; no shock system in standard.
-- **IB-02 open:** no inventory carrying cost in any Night finance pass.
-- **IB-03 open:** `chemical_dealer` and `fuel_terminal` have empty `bulk_discounts` in the manifest.
-- **IB-04 open:** both macro quote callers pass only the commodity move; `energyMovePct` defaults to 0.
-- **IB-05 open:** `input_delivery` absent from `PAYABLE_SCHEDULED_KINDS`.
-- **IB-06 open:** no purchase-timing lens in `V6_PERSONA_LENS_IDS`.
+## Limits
 
-## Unresolved checks
-
-- No fixed-seed 365-day persona run; economic viability unmeasured.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: catalog manifest supplier_policies (bulk_discounts empty), engine/input-market.ts#macroAdjustedUnitPriceCents (101-117) callers (709, 1179), engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS (51-56). New/relevant symbols: `src/farmbench/engine/finance-system.ts#INVENTORY_CARRY_RATE_PER_DAY`, `src/farmbench/engine/finance-system.ts#INVENTORY_CARRY_MAX_CENTS_PER_NIGHT`.
-Changed files: `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/systems.ts`, `src/farmbench/engine/finance/obligations-night.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+Minified fallback-schema JSON not grep-verifiable (shared with 64-L1);
+catalog values read directly from `manifest.json`. No runtime probe:
+quote-vs-order parity claims are source-derived arithmetic (90% fill,
+tier gates, 120c floor), labelled as such. Future probe seed would be 1,
+single realism_v1 ruleset, 365 days — recorded, not executed.

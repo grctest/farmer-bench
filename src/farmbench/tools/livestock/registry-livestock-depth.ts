@@ -18,10 +18,10 @@ import {
 } from '../../engine/livestock-genetics.ts';
 import {
   ageFromWeightDays,
+  feedConversionAtWeight,
   speciesStageReport,
 } from '../../engine/livestock-growth.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
-import { feedConversionAtWeight } from '../../engine/livestock-growth.ts';
 import {
   applyLateSaleDiscountCents,
   auctionBidsForState,
@@ -36,14 +36,16 @@ import {
   processorCapacityGate,
   processorDeliveryAcceptance,
   processorDeliverySlots,
+  processorTransportSettlement,
   processorWeightBounds,
   sheepCarcassGradeForHerd,
   swineCarcassGradeForHerd,
   withProcessorSlotBooking,
 } from '../../engine/livestock-processing.ts';
-import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
-import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
-import { reserveQualityReport } from '../../engine/livestock-reserves.ts';
+import {
+  conditionScoreFromHealth,
+  reserveQualityReport,
+} from '../../engine/livestock-reserves.ts';
 import {
   livestockResidueTest,
   livestockSaleGate,
@@ -56,10 +58,13 @@ import {
 import {
   farmMeetsWelfareStandard,
   herdWelfare,
+  recordWelfareViolation,
   transportWelfare,
   WELFARE_MINIMUM_STANDARD,
   welfareIndex,
+  welfarePremiumMultiplier,
 } from '../../engine/livestock-welfare.ts';
+import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
 import type { GeneticsRecordState } from '../../engine/state/advanced-systems-state.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import { dailyWeather } from '../../engine/weather.ts';
@@ -390,14 +395,18 @@ export function manageLivestockDepth(
       sheepAuctionGrade === null
         ? baseCentsPerHead
         : Math.round(baseCentsPerHead * gradeMultiplier(sheepAuctionGrade));
+    const welfareMultiplier = welfarePremiumMultiplier(welfare.score);
+    const welfareAdjustedAuctionBaseCentsPerHead = Math.round(
+      gradedAuctionBaseCentsPerHead * welfareMultiplier,
+    );
     const auctionLadder = auctionBidsForState(gate.state, {
       head: headCount,
-      priceCentsPerHead: gradedAuctionBaseCentsPerHead,
+      priceCentsPerHead: welfareAdjustedAuctionBaseCentsPerHead,
       seedDraws: draws,
     });
     const spreadFraction = auctionLadder.spreadFraction;
     const reserveCentsPerHead = Math.round(
-      gradedAuctionBaseCentsPerHead * AUCTION_RESERVE_FRACTION,
+      welfareAdjustedAuctionBaseCentsPerHead * AUCTION_RESERVE_FRACTION,
     );
     const result = auctionSale({
       head: headCount,
@@ -481,6 +490,8 @@ export function manageLivestockDepth(
         ...(auctionIgnoredArgs.length === 0
           ? {}
           : { ignoredArgs: auctionIgnoredArgs }),
+        welfareScore: welfare.score,
+        welfareMultiplier,
       },
     };
   }
@@ -594,8 +605,7 @@ export function manageLivestockDepth(
     // State-derived carcass grade shared with the other outlets; caller
     // grade and weight arguments are reported as ignored below.
     const conditionForGrade =
-      herd.conditionScore ??
-      conditionScoreFromHealth(herd.healthPct ?? 100);
+      herd.conditionScore ?? conditionScoreFromHealth(herd.healthPct ?? 100);
     const deliveryGrade =
       herd.speciesId === 'feedlot'
         ? beefCarcassGradeForHerd(herd)
@@ -647,15 +657,40 @@ export function manageLivestockDepth(
       welfareScore: welfare.score,
       day: state.clock.day,
       carcassGrade: deliveryGrade,
-      requestedHead: headCount,
-      bookedHead: deliveryBookedHead,
-      dailyCapacityHead,
     });
     if (!acceptance.accepted) {
       return {
         state,
         code: 'DELIVERY_REJECTED',
         data: { herdId, ...acceptance },
+      };
+    }
+    const transportCondition =
+      stringArgAny(input, 'transportCondition', 'transport') || 'standard';
+    if (
+      transportCondition !== 'careful' &&
+      transportCondition !== 'standard' &&
+      transportCondition !== 'poor'
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          transportCondition,
+          allowed: ['careful', 'standard', 'poor'],
+        },
+      };
+    }
+    const transportHours = numberArg(
+      input,
+      'transportHours',
+      numberArg(input, 'hours', 4),
+    );
+    if (!Number.isFinite(transportHours) || transportHours < 0) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: { transportHours, minimum: 0 },
       };
     }
     const plan = processorDeliverySlots({
@@ -688,13 +723,52 @@ export function manageLivestockDepth(
         },
       };
     }
+    const transportOutcome = processorTransportSettlement({
+      condition: transportCondition,
+      hours: transportHours,
+      head: headCount,
+      welfareScore: welfare.score,
+    });
+    if (transportOutcome.code !== 'OK' || transportOutcome.effectiveHead <= 0) {
+      const rejectedState = transportOutcome.transport.violation
+        ? recordWelfareViolation(state, herd.id)
+        : state;
+      return {
+        state: rejectedState,
+        code: 'DELIVERY_REJECTED',
+        data: {
+          herdId,
+          headCount,
+          reasons: [
+            ...(transportOutcome.code !== 'OK'
+              ? ['transport welfare below floor']
+              : []),
+            ...(transportOutcome.effectiveHead <= 0
+              ? ['no deliverable head remains after transport']
+              : []),
+          ],
+          welfareScore: welfare.score,
+          transportCondition,
+          transportHours,
+          transportScore: transportOutcome.transport.transportScore,
+          mortalityHead: transportOutcome.transport.mortalityHead,
+        },
+      };
+    }
     const baseCentsPerHead = Math.round(
       auctionBookValueCentsPerHead(herd, context) *
         gradeMultiplier(deliveryGrade),
     );
+    const processorPriceMultiplier =
+      (acceptance.priceMultiplier / welfarePremiumMultiplier(welfare.score)) *
+      transportOutcome.payoutMultiplier;
     const lateSaleDelivery = gate.lateSaleFeedWaste === true;
     const lateSaleDeliverySettlement = applyLateSaleDiscountCents(
-      Math.round(baseCentsPerHead * headCount * acceptance.priceMultiplier),
+      Math.round(
+        baseCentsPerHead *
+          transportOutcome.effectiveHead *
+          processorPriceMultiplier,
+      ),
       lateSaleDelivery,
     );
     const amountCents = lateSaleDeliverySettlement.netCents;
@@ -774,7 +848,9 @@ export function manageLivestockDepth(
           : {
               extendedSystems: {
                 ...gate.state.extendedSystems,
-                ...(usage === undefined ? {} : { processorDeliveryUsage: usage }),
+                ...(usage === undefined
+                  ? {}
+                  : { processorDeliveryUsage: usage }),
                 ...(slotLedger === undefined
                   ? {}
                   : { processorSlotLedger: slotLedger }),
@@ -790,6 +866,12 @@ export function manageLivestockDepth(
         usedToday: used,
         welfareScore: welfareReport.score,
         farmMeetsWelfareStandard: farmCompliant,
+        welfareMultiplier: welfarePremiumMultiplier(welfare.score),
+        transportCondition,
+        transportHours,
+        transportScore: transportOutcome.transport.transportScore,
+        mortalityHead: transportOutcome.transport.mortalityHead,
+        effectiveHead: transportOutcome.effectiveHead,
         valueRemovedCents: removal.valueRemovedCents,
         carcassGrade: deliveryGrade,
         gradeMultiplier: gradeMultiplier(deliveryGrade),

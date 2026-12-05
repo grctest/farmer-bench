@@ -1,41 +1,70 @@
-# Findings and fixes — harvest-logistics farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — harvest-logistics-farmer
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+All findings are **source-verified** unless labelled otherwise. Historical IDs are leads only; statuses were re-derived from current source.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## V33-01 (High) — Cart starvation is alert-only with no production caller
 
-## Still open in current source
+- **Where:** `src/farmbench/engine/harvest-logistics.ts#assignGrainCart` (`:80-114`) and `#harvestLogisticsAlerts` (`:227-242`); consumers `src/farmbench/engine/observe-views.ts:3413` and `src/farmbench/tools/registry/harvest-logistics.ts:123`.
+- **What:** cart records are persisted and turned into medium `event` alerts when `starvationRisk > 0.5`, but no scheduler, yield, throughput or activation caller reads them. There is no way to turn a cart assignment into an actual throughput change.
+- **Why it matters:** the advertised coordination lever is dead beyond an observation; the agent cannot affect combine starvation.
+- **Fix:** have the scheduler's harvest dispatch read cart assignments for the active order and scale `areaRateAcH`/progress by `1 − starvationRisk` (or bind a cart machine id to a real capacity resource), and expose the effect in the harvest result.
+- **Proposed positive regression:** a harvest order with a 250-bu cart assigned advances at a reduced rate versus an unassigned control, and the observation reports the applied factor.
+- **Proposed negative regression:** no cart assigned leaves the legacy rate unchanged and raises no alert.
 
-### V33-01 — High — Cart starvation remains alert-only
+## V33-03 (High, re-framed) — Straw fate is reachable but unconsumed
 
-**Finding (source-verified).** The prior audit's mechanism — caller-authored `cartCapacityBu` via `registry/harvest-logistics.ts:38` — is
+- **Where:** `src/farmbench/engine/harvest-logistics.ts#setStrawFate` (`:207-224`); `FieldState.strawFate` (`src/farmbench/engine/state/field-state.ts:55`); consumers `observe-views.ts:2027` and `harvest-logistics.ts:117-122`.
+- **What:** bale/chop/graze is written and observed, but no residue, nutrient, erosion, bale or grazing settlement reads it (`residueKgHaForHarvest`, `crop-completion.ts:513`, and `applyFieldOperationCompletion`, `crop-operations.ts:1505`, ignore it). The historical "unreachable" claim is **not reproduced**: `fate` is in the committed provider schema (`docs/reference/tools/field-work-31.json:569`).
+- **Why it matters:** the advertised residue/nutrient accounting does not exist; the decision changes nothing.
+- **Fix:** consume `strawFate` in harvest residue settlement (e.g., `bale` removes residue and offers a bale work order, `chop` returns residue, `graze` credits forage/manure), and post any bale income through the ledger.
+- **Proposed positive regression:** harvesting a field with `strawFate: 'bale'` yields a lower residue and a bale-income posting versus `chop`; `graze` raises a forage/grazing record.
+- **Proposed negative regression:** an unset straw fate keeps the legacy residue value bit-identically.
 
-**Fix.** Resolve `cartId` to an owned machine capacity (reject unknown ids, admit `cartId` in the schema) and feed `starvationRisk` into `capacityResourcesForState` or completion throughput.
+## V33-04 (Medium) — Cart capacity and identity are caller-authored; duplicates and stale records are allowed
 
-**Positive regression scenario (proposed).** A small cart bound to a real machine reduces completed bushels versus a large cart on the same field.
+- **Where:** `harvest-logistics.ts#assignGrainCart` (`:80-114`), tool parse `tools/registry/harvest-logistics.ts:35-44`; invariant `src/farmbench/engine/state/invariants-extra.ts:1028-1047`.
+- **What:** `cartCapacityBu` is a free caller number (default 250) and `cartId` a free string; neither resolves a machine or inventory. The same cart can be assigned to many orders and one order can accumulate carts. Records are capped at 12 but never removed or year-expired.
+- **Why it matters:** the starvation estimate is caller-controlled and the cap becomes permanently exhausted across years, hiding real state.
+- **Fix:** resolve `cartId` against `state.machinery.machines` (grain cart capability) and derive capacity from the machine's catalog row; refuse a cart already assigned to an active order; prune assignments for completed/cancelled orders (or stamp a year and expire them).
+- **Proposed positive regression:** assigning a non-existent cart id returns `UNKNOWN_ID`; assigning the same cart to two active orders returns `CART_ALREADY_ASSIGNED`; after the order completes the assignment is pruned and a new one fits under the cap.
+- **Proposed negative regression:** a legitimate assignment persists with the machine-derived capacity and the invariant still passes.
 
-**Negative regression scenario (proposed).** An unknown `cartId` is rejected and cannot be neutralised by a caller capacity.
+## V33-05 (Medium) — `manage_harvest` crew bookings are charged immediately with no cancel, expiry, or year stamp
 
-### V33-03 — High — Straw fate unreachable and unconsumed
+- **Where:** `harvest-logistics.ts#bookCustomCrew` (`:117-204`); coverage gate `src/farmbench/tools/registry-work-order-harvest.ts#handHarvestCrewCovers` (`:51-64`); invariant `invariants-extra.ts:1028-1058`.
+- **What:** a booking debits cash at once and appends a record with only `startDay`/`days`. There is no removal path, no refund/cancel tool, no year field, and the hand-harvest gate compares day-of-year only. A year-0 booking therefore satisfies a year-1 hand harvest without a new charge, while stale records hit `RECORD_CAP_EXCEEDED`/`SLOT_FULL` forever.
+- **Why it matters:** hidden cross-year state, irreversible spend, and eventual lockout of the crew lever.
+- **Fix:** store `yearIndex` on the booking, match it in `handHarvestCrewCovers` and the overlap check, add `bookCustomCrew` cancellation (with a published penalty) and automatic expiry after `startDay + days`, and prune expired records.
+- **Proposed positive regression:** a day-200 year-0 booking does not cover a year-1 day-200 hand harvest; cancelling it removes the record and frees a slot; after its window it is pruned.
+- **Proposed negative regression:** a same-year overlapping booking is still refused with `SLOT_FULL` and the existing booking remains.
 
-**Finding (source-verified).** `manage_harvest action=straw` reads `fate` (`registry/harvest-logistics.ts:93`); `fate` occurs zero times in either schema vocabulary file, so closed validation rejects the call before the handler's `bale`/`chop`/`graze` check (`:94-100`). Even if called internally, `setStrawFate` (`harvest-logistics.ts:207-224`) writes `field.strawFate`, whose only readers are `observe-views.ts:1432` and tool status (`registry/harvest-logistics.ts:117-121`); `residueKgHaForHarvest` (`crop-completion.ts`) does not consult it and no bale/grazing work-order caller exists. The advertised capability is now dead at the public boundary, not merely advisory.
+## V33-06 (Medium) — The two crew systems share no overlap calendar
 
-**Fix.** Admit `fate` in the `manage_harvest` schema, and pass `field.strawFate` into `residueKgHaForHarvest` (bale removes, chop/graze returns) with a work-order requirement for bale/graze.
+- **Where:** `harvest-logistics.ts#bookCustomCrew` overlap check (`:140-148`); `hire-contractor.ts` overlap check against `state.scheduled` (`:425-456`).
+- **What:** `manage_harvest` crews and contractor bookings are booked in separate stores, so the same field can be double-crewed on the same days through the two tools, paying twice.
+- **Why it matters:** coordination is the persona's whole edge; a double booking is a direct economic mistake the system cannot refuse or warn about.
+- **Fix:** check both stores in each path (or move `harvestLogistics.crews` into the same scheduled calendar) and refuse with a code naming the conflicting booking.
+- **Proposed positive regression:** booking day 100 via `hire_contractor` then day 100 via `manage_harvest` returns an overlap rejection naming the first booking.
+- **Proposed negative regression:** non-overlapping windows still both book.
 
-**Positive regression scenario (proposed).** Bale fate leaves less residue and produces a bale lot; chop returns residue to the field.
+## V33-07 (Low) — `hire_contractor` overlap check ignores the booking year
 
-**Negative regression scenario (proposed).** An unsupported fate is rejected with `VALIDATION_ERROR` and leaves the field unchanged.
+- **Where:** `hire-contractor.ts:425-456` versus `bookingYearIndex` at `:483-487`.
+- **What:** overlap compares `startDay`/`endDay` only, although a booking can target next year (`startDay < clock.day`). A next-year booking can be refused by a this-year booking on the same day numbers, or miss a real next-year conflict.
+- **Why it matters:** false refusals and hidden conflicts at the year boundary.
+- **Fix:** convert both windows to absolute ordinals (`yearIndex * 365 + day`) before comparing.
+- **Proposed positive regression:** on day 300, booking day 50 (next year) succeeds despite a this-year day-50 booking.
+- **Proposed negative regression:** two bookings that genuinely overlap in the same year are still refused.
 
-## Resolved since the prior audit
+## V33-08 (Low) — Default cart size always raises the starvation alert
 
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+- **Where:** `harvest-logistics.ts:13` (`CART_CAPACITY_BU = 250`), `:14` (`COMBINE_THROUGHPUT_BU_H = 900`), `:95-98`, `:235`.
+- **What:** the default 250-bu cart yields risk 0.722 > 0.5, so every default assignment alerts "may starve the combine".
+- **Why it matters:** alert fatigue; the signal cannot distinguish a genuinely small cart.
+- **Fix:** set the alert threshold or default cart size from published machine data so the default does not warn, or downgrade the message to informational.
+- **Proposed positive regression:** a 900-bu cart produces no alert; a 100-bu cart produces one.
+- **Proposed negative regression:** the alert id remains stable and unique per assignment.
 
-- **V33-02 — crew booking gates hand harvest — resolved (source-verified).** Closed by: tools/registry-work-order-harvest.ts#handHarvestCrewCovers (called at :491; QUEUED + HAND_HARVEST_CREW_REQUIRED with enablingTool activate_work_order).
+## No Critical finding
 
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`. Changed files: `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/engine/crop-operations.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+No core-loop blocker in the live contractor path, no state corruption, harness crash, or money mint was found. Cart and straw are dead advertised levers (High), not crashes.

@@ -9,13 +9,15 @@ import {
   isWildlifeControlId,
   observedWildlifePressureStatus,
   recordWildlifeObservation,
+  targetObservedPressure,
   WILDLIFE_CONTROLS,
+  wildlifeFieldFactor,
   wildlifeObservation,
+  wildlifePressure,
   wildlifeTreatmentDecision,
 } from '../../engine/wildlife.ts';
 import {
   asRecord,
-  numberArg,
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
@@ -31,7 +33,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'scout_wildlife',
       phase: 'M/A/E',
       description:
-        'Buy a vertebrate-pest scouting visit for one field. On crop fields configure_machine and plant_field first; scouting is available in M/A/E phases, not in reflection. Charges the standard scouting fee, returns a noisy per-species pressure estimate, and appends a bounded wildlife observation. Hidden pressure is never published.',
+        'Buy a vertebrate-pest scouting visit for one field. On crop fields configure_machine and plant_field first; scouting is available in M/A/E phases, not in reflection. Charges the standard scouting fee, returns a seeded noisy per-species pressure estimate, and appends a bounded wildlife observation. Scouting activates the wildlife damage model for this field; get_wildlife_status reports the resulting damage factor.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -41,10 +43,8 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
         }
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const rawNoise = numberArg(input, 'noiseMultiplier', 1);
-        const noiseMultiplier = Number.isFinite(rawNoise)
-          ? Math.min(2, Math.max(0.5, rawNoise))
-          : 1;
+        const noiseMultiplier = 1;
+        const seamWasActive = field.wildlife !== undefined;
         const costCents = scoutingCostCents(field.acres);
         if (state.finance.cashCents < costCents) {
           return {
@@ -94,7 +94,16 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
           code: 'OK',
-          data: { fieldId, costCents, values },
+          data: {
+            fieldId,
+            costCents,
+            values,
+            seamActive: true,
+            damageModelActivated: !seamWasActive,
+            ...(input['noiseMultiplier'] === undefined
+              ? {}
+              : { ignoredArgs: ['noiseMultiplier'] }),
+          },
         };
       },
     },
@@ -115,7 +124,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
           advisoryOnly: { type: 'boolean' },
         },
       ),
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const controlId = stringArgAny(input, 'controlId', 'control_id');
@@ -127,7 +136,10 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
           fieldId,
           controlId,
           state.clock,
-          { requireEconomicPayback: input['advisoryOnly'] !== true },
+          {
+            requireEconomicPayback: input['advisoryOnly'] !== true,
+            seed: context?.seed ?? 'farmbench',
+          },
         );
         return result.ok
           ? {
@@ -155,7 +167,7 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field. With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control. Read-only; returns nulls when the field has never been scouted or protected.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const field = state.fields.find((item) => item.id === fieldId);
@@ -163,11 +175,17 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
         }
         const installed = field.wildlife?.controls ?? [];
+        const seed = context?.seed ?? 'farmbench';
         const pressureStatus = observedWildlifePressureStatus(
           field,
           state.clock,
         );
         const observation = freshWildlifeObservation(field, state.clock);
+        const decisionValues =
+          observation?.values ??
+          (field.wildlife === undefined
+            ? undefined
+            : wildlifePressure(seed, state.clock, field));
         return {
           state,
           code: 'OK',
@@ -177,15 +195,26 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
             observationAgeDays: pressureStatus.observationAgeDays,
             staleObservation: pressureStatus.stale,
             lastObservation: observation?.values ?? null,
-            ...(pressureStatus.pressure !== null && installed.length === 0
+            seamActive: field.wildlife !== undefined,
+            fieldDamageFactor: wildlifeFieldFactor(field, state.clock, seed),
+            ...(field.wildlife === undefined
+              ? {}
+              : {
+                  activationNotice:
+                    'Scouting activates wildlife damage on this field; use controls to reduce the damage factor.',
+                }),
+            ...(decisionValues !== undefined &&
+            !installed.some(
+              (control) => controlEfficacy(control, state.clock) > 0,
+            )
               ? {
                   recommendations: Object.entries(WILDLIFE_CONTROLS).map(
                     ([controlId, control]) => {
                       const decision = wildlifeTreatmentDecision(
                         control,
-                        pressureStatus.pressure ?? 0,
+                        targetObservedPressure(control, decisionValues),
                         undefined,
-                        observation?.values,
+                        decisionValues,
                         field.acres,
                       );
                       return {
@@ -209,9 +238,9 @@ export const wildlifeToolEntries: readonly OrderedToolDefinition[] = [
                   ? null
                   : wildlifeTreatmentDecision(
                       profile,
-                      pressureStatus.pressure ?? 0,
+                      targetObservedPressure(profile, decisionValues),
                       undefined,
-                      undefined,
+                      decisionValues,
                       field.acres,
                     );
               return {

@@ -1,31 +1,81 @@
-# Verification — body-condition and reserve farmer
+# 66 — Verification (body-condition reserve farmer)
 
-Current-source re-audit 2026-11-29 produced without executing the benchmark. Citations were re-checked against the current tree.
+## Method / constraints
 
-## Design / implementation-map documents read
+Full prompt (86 lines) + §1 lat focus (`nutrient-herd-detail` Body condition/
+Reserves, `livestock-systems` Nutrition/Disease, `livestock` Herds/Detail,
+`crops` forage via source+lat citations, `community-welfare` animal care via
+lat headings/source, `finance`, `tool-*`, `state-seams`, `invariants`,
+`simulation`, `scoring`) + README/CHANGELOG. §1-named
+`agent-readiness.md` etc. absent from `lat.md/` listing (source-verified).
+`lat locate` tried repeatedly: all "No sections matching query" — direct
+reads used. **No bash**, no tests/lint/typecheck/`lat check`/providers;
+runtime not re-probed; writes only under
+`prompt_results/agent-readiness-v6/body-condition-reserve-farmer/`.
 
-`lat.md/nutrient-herd-detail.md`, `livestock-systems.md`, `livestock.md`, `crops.md`, `community-welfare.md`, `finance.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `scoring.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, root `README.md`, `CHANGELOG.md`. Test docs, `plans/` and `deferred/` excluded; no live model provider used.
+## Shared trace
 
-## Source symbols re-verified
+`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+`availableToolsForState` (livestock prerequisite/`available` gates) →
+`normalizeToolArgKeys` → `validateToolArgs` → `invokeToolCore`
+(state committed `dispatcher.ts:1743`) → handlers (`manage_livestock` layered
+dispatch: core → followups → husbandry → depth,
+`registry-livestock.ts:375-399`; `track_condition`; `manage_water`;
+`manage_forage`) → engine (`livestock-tick`, `livestock-reserves`,
+`livestock-depth`, `forage`) → Night (`createLivestockSystem`
+`systems.ts:183`; forage via `labor-system.ts:833`) → observation
+(`buildObservation`, `herdStatus`) → ledger (feed consumption, sale
+proceeds) → scoring NAV → invariants (`assertLivestock`
+`invariants-livestock.ts:299`, `assertForageState` `invariants-extra.ts:1449`,
+both called from hub `invariants.ts:153,187`).
 
-`tools/livestock/livestock.ts#livestockToolEntries`, `tools/registry/animal-care.ts#animalCareToolEntries`, `tools/registry/foundation.ts#foundationToolEntries#herdStatus`, `tools/registry-work-order-forage.ts#forageToolEntries`, `registry.ts#availableToolsForState#exportToolSchemas`, `input-schema-fallbacks.ts#fallbackArgKeysFor`, `registry-types.ts#normalizeToolArgKeys`, `runner/tool-validation.ts#validateToolArgs`, `runner/dispatcher.ts#invokeTool`, `engine/livestock-depth.ts#bodyConditionScore#bcsTrend`, `engine/livestock-reserves.ts#conditionScoreFromHealth#reserveCoverageDays#reserveQualityReport#NOMINAL_FEED_VALUE_CENTS_PER_KG#allocateSequentialShares#hungerTierForShare#thirstTierForShare#waterFreezeFraction#conditionDrift#dailyMortality#reserveAlerts`, `engine/livestock-tick-helpers.ts#herdSufficiency#settleMortality`, `engine/livestock-tick.ts#advanceHerdForTick`, `engine/livestock.ts#updateLivestock#createLivestockSystem`, `systems.ts#createStandardSystems`, `engine/forage.ts#setForageBudget#forageCoverDays#forageAlerts#advanceForageNight`, `engine/livestock-nutrition.ts#topUpWinterReserve`, `tools/livestock/registry-livestock-depth.ts#auctionBookValueCentsPerHead`, `observe.ts#buildObservation`, `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`, `state/invariants.ts#assertStateInvariants`, `state/invariants-livestock.ts#assertLivestock`, `state/invariants-extra.ts#assertForageState`.
+## Symbol checklist (source-verified)
 
-## Evidence classes used
+Exists with live callers unless noted dead:
+`livestockToolEntries` (`tools/livestock/livestock.ts:82`),
+`animalCareToolEntries` incl. `track_condition` (`animal-care.ts:849`),
+`foundationToolEntries`/`get_herd_status` (`foundation.ts:135,1006`),
+`forageToolEntries` (`registry-work-order-forage.ts:34`),
+`bodyConditionScore/bcsTrend/nextBcsHistory` (`livestock-depth.ts`, callers
+tick-helpers:290, tick:1671, herd-work:362),
+`conditionScoreFromHealth` (`livestock-reserves.ts:126`, callers
+tick-helpers/processing/advanced-reproduction/herd-work),
+`herdSufficiency` (`tick-helpers.ts:236`, caller tick:1461),
+`reserveCoverageDays(/ForHerd)/reserveQualityReport/NOMINAL_FEED_VALUE_CENTS_PER_KG/
+allocateSequentialShares/hungerTierForShare/thirstTierForShare/waterFreezeFraction`
+(`livestock-reserves.ts` — last four tier helpers: **no live caller**, 66-M1),
+`conditionDrift/dailyMortality` (callers `livestock.ts:311`, `tick-helpers:426`),
+`settleMortality/advanceHerdForTick/updateLivestock/createLivestockSystem`
+(tick chain), `setForageBudget/forageCoverDays/forageAlerts/advanceForageNight`
+(`forage.ts`, callers forage tool + labor-system:833 + observe-views),
+`topUpWinterReserve` (`livestock-nutrition.ts:1032`, caller tick:1327),
+`reserveAlerts` (`livestock-reserves.ts:764`, caller `observe-alerts.ts:3065`),
+`buildObservation/postLedgerEntry/scoreFarmRun/assertStateInvariants/
+assertLivestock/assertForageState` — all traced in stage docs.
+New symbols confirmed: `WELFARE_MINIMUM_STANDARD=50`
+(`livestock-constants.ts:7`, re-exported welfare.ts:24),
+`procedureAdjustedSaleCents` (`livestock-sale-gate.ts:145`, callers
+sell paths `registry-livestock.ts:2480,2645`).
 
-**source-verified** for all wiring/symbol claims; **committed-artifact** for the scripted-year baseline; **historical** for prior v6 leads. No claim is **runtime-probed**.
+## Resolved-guard re-checks
 
-## Re-verification results
+- **BC-01 resolved — confirmed:** `feed_livestock` absent from all `src/`
+  (grep no files); alerts name `manage_livestock`/`manage_water`/
+  `give_colostrum`/`get_observation` (`livestock-reserves.ts:799-819`,
+  `foundation.ts:464-518`).
+- **BC-02 still open — confirmed:** no tier/affected fields in standard
+  `herdStatus`; `herdDetailNutritionStatus`/`nutritionShareAlerts` dead.
+- **BC-03 still open in part — confirmed with narrowed scope:** settlement
+  outlets pass conditionScore (listed in 07); residual is quotes.ts
+  read-only quotes + auction factor divergence. Reported as 66-M4 residual,
+  explicitly **not** as "no factor reaches cull value" globally.
 
-- **BC-02 open:** tier helpers consumed by realism per-head allocation only; standard `herdStatus` uses `reserveQualityReport` with no worst-tier/affected-head view.
-- **BC-03 open:** cull value from weight + genetics only; no condition factor at sale.
-- **BC-04 open:** no condition lens in `V6_PERSONA_LENS_IDS`.
-- **BC-01 closed:** no `feed_livestock` tool/reference remains.
+## Limits
 
-## Unresolved checks
-
-- No fixed-seed 365-day persona run; economic viability unmeasured.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: tools/registry/foundation.ts#herdStatus block (290-320); tools/livestock/registry-livestock-depth.ts#auctionBookValueCentsPerHead (122-147). New/relevant symbols: `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`.
-Changed files: `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/tools/livestock/registry-livestock-depth.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+Schema-fallback JSON minified (grep overflow) — `manage_livestock`
+provider schema parity for action-specific keys (quantityKg, quantityL,
+mode, targetHeadDays) not fully grep-verifiable; handlers read them
+(source-verified). Mortality/profit magnitudes are source-derived
+directions, not runtime-probed. Future probe would record seed 1,
+single realism_v1 ruleset, herd detail `herd` vs cohort/individual read
+explicitly — not executed here.

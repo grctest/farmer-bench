@@ -1,40 +1,43 @@
-# Verification — Identity-preserved / malting-barley contract grower
+# Verification — 25 identity-preserved contract grain
 
-Current-source re-run (rerun3 / batch-047). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
+Method: manual source audit only (`read`/`grep`/`glob`, `lat_locate` attempted — no section match for the specialty query, fell back to direct reads). No bash, tests, lint, typecheck, `lat check`, scripts, or providers were run. Runtime behavior is **not re-probed**; every claim below is **source-verified** (current source read or grep), **committed-artifact** (`README.md`/`CHANGELOG.md` only), or **historical** (prompt §Current implementation notes, re-derived before use).
 
-## Method and labels
+## §1 lat.md coverage
 
-- **source-verified** — direct reads of named registry/engine symbols and their live callers in current `src/`.
-- **committed-artifact** — dated reference baseline; not proof that today's source behaves identically at runtime.
-- **historical** — prior leads retained only where current source reconfirms them.
-- **runtime-probed** — none. No fixed-seed dispatcher probe, no `bun test`/check chain, no live model provider (no operator authorization).
+- Direct `lat.md/*.md` inventory taken by directory read: 59 markdown files. Named-but-absent: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` (not in listing).
+- Read in substance: `compliance-trade.md` (Specialty contracts and identity preservation; Sprayer hygiene; Documents/label via grep), `crop-operations.md` (Nutrient uptake and settlement; Quality grading; Valuation and moisture; Harvest losses and field history), `crops.md` (Crop quality and rotation memory; Nutrients and fertilizer; Crop development/Yield and harvest headings), `marketing-channels.md` (Specialty contracts; Forward contracts and collections; Elevator and freight; Direct channels), `events-markets.md` (Markets and prices heading/structure), `machinery-labor.md`/`scheduler.md` (Work orders, Scheduling loop, Carry-over and resume headings + relevant sections), `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md` (Schema fallbacks, Argument normalization), `tools.md` (registry section via `registry.ts` @lat), plus root `README.md` and `CHANGELOG.md` in full.
 
-## Per-finding re-verification
+## Dispatcher spine (verified once, applies to all stages)
 
-| Finding | Prior status | Current-source check | Result |
-|---|---|---|---|
-| F25-01 | Open (Medium) | `specialtyContractDeadlines` defined in `markets-specialty.ts` with zero callers; `namedDeadlines` scans only `state.market.contracts`. | Still open |
-| V25-01 | Fixed | `limitOrderFillHandling` calls `lienSaleGuard` and `specialtyIdentityGates` before `sellSpotLot`. | Remains fixed |
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` (orderedTools spread incl. `specialtyMarketToolEntries`, `inputsToolEntries`, `fieldWorkToolEntries`, `sprayerHygieneToolEntries`; duplicate-name throw in `TOOL_BY_NAME`), `#providerVisibleTools` (= non-placeholder), `#exportToolSchemas` (closed schemas; generated via `fallbackInputSchema`+`fallbackArgKeysFor` in `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`), `#availableToolsForState` (phase + availability + prerequisite domain), `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`, `src/farmbench/runner/dispatcher.ts#invokeTool`. All cited symbols exist (each was read or grep-located); none invented.
 
-## Symbol and caller checks
+## Caller / dead-symbol checks (grep, `src/farmbench` scope)
 
-| Checked symbol / behavior | Current-source result | Class |
+| Symbol | Hits | Conclusion |
 |---|---|---|
-| specialtyContractDeadlines callers | Definition only; no import anywhere under `src/`. | source-verified |
-| namedDeadlines scope | Iterates `state.market?.contracts ?? []` and option positions; no `signedSpecialtyContracts`. | source-verified |
-| specialtyIdentityGates / identityPreservedSettlementCents | Live in `engine/specialty-contracts.ts`, called by settlement handlers. | source-verified |
-| All prompt symbol references | All resolve in current source (0 missing). | source-verified |
+| `specialtyContractDeadlines` | 1 (definition, markets-specialty.ts:131) | **Dead** — F25-01 confirmed still open |
+| `cleanoutComplete` | engine definition only; 0 in tools | Dead helper — F25-04 (live gate is `cleanoutEvidenceStatus`) |
+| `ipPremiumCents` | definition + caller inside `identityPreservedSettlementCents` | Live (indirect premium posting) |
+| `failedLotPriceCents` | definition + `identityPreservedSettlementCents` + canola diversion in settle handler | Live |
+| `barleyProteinPctFromNitrogen` | crop-completion-harvest, crop-operations (fertilise completion), observability guidance | Live in all three |
+| `maltingBarleyQuality` | crop-quality definition + caller crop-completion-harvest:2334-region (harvest grading) | Live |
+| `refugeOrderGate` / `seedOrderRefugeCheck` / `deliverDueInputOrders` / `requireSeedInventoryForPlantOrder` | inputs tool + placeInputOrder + plant-order gating/observation | Live; refuge requirement never activates (no `refuge_record` in terms) — F25-02 |
+| `programmeIdForContract` / `seedSkuGateMet` | registry-work-order-planting (two sites: whole-field + zoned) | Live |
+| `applyDeliveryWindowMisses` | definition market-system.ts:881; Night caller createMarketSystem:431 | Live for quantity-bearing bookings; inert for specialty (no quantity) — F25-01 |
+| `cropSaleRedirectFor` | definition + sell_product routing | Live; never redirects to specialty |
+| `signedSpecialtyContracts` in observe/scoring/invariants | observe.ts: worker-specialty only; scoring.ts: 0; invariants: worker only | No observation/scoring/invariant seam — F25-01/F25-07 note in Stage 7 |
+| `refugeAcres` in `input-schema-fallbacks.json` `order_input` array | window-grep `"order_input":\[[^\]]{0,3000}refugeAcres` (and `refugeTotalAcres`, `refuge_total_acres`, `"refuge"`) → hit (single-line JSON overflows the grep record = match present) | Schema admits refuge aliases; TS hand maps contain no refuge keys (grep: no files) |
 
-## Claims deliberately not made
+## Key arithmetic re-derived (source only)
 
-- No assertion that any dispatcher path executed successfully at runtime.
-- No claim of seed-1 or persona profitability; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
-- No claim that a helper, constant, or notice without a live caller constitutes an implemented loop.
+- Malting band 9–12.5% (`crop-quality.ts#MALTING_PROTEIN_BAND_PCT`), protein `9.5+(effN−60)*0.022` clamp 7–16 (`crop-nutrients.ts#barleyProteinPctFromNitrogen`); e.g. soil supply default 20 lb/ac ⇒ in-band single-pass N ≈ (9−9.5)/0.022+60−20 = 37.3 to (12.5−9.5)/0.022+60−20 = 176.4 lb/ac (pre_plant). This proves reachability of the band arithmetic, **not** dispatcher success.
+- Premium/downside: IP passed = graded price + premium (≤500¢/bu cap); failed = price −40¢/bu (`identityPreservedSettlementCents`); malting passed = settled+150¢/bu, failed = settled−40¢/bu (`maltingBarleySettlementCents` + handler constants). No persona P&L is claimed.
 
-## Sources read
+## Prior-ID disposition
 
-lat.md/agent-readiness.md, lat.md/remediation-state.md, lat.md/code-quality-improvements.md, lat.md/tool-catalog.md, lat.md/tool-plumbing.md, lat.md/tools.md, lat.md/navigation.md, lat.md/state-model.md, lat.md/state-seams.md, lat.md/invariants.md, lat.md/season-workflows.md; src/farmbench/tools/registry.ts, src/farmbench/tools/input-schema-fallbacks.ts, src/farmbench/runner/dispatcher.ts, src/farmbench/engine/observe.ts, src/farmbench/engine/scoring.ts, src/farmbench/engine/state/invariants.ts. Also lat.md/compliance-trade.md, lat.md/crop-operations.md, lat.md/crops.md, lat.md/marketing-channels.md, lat.md/events-markets.md, lat.md/machinery-labor.md, lat.md/scheduler.md, lat.md/tool-domains.md; tools/registry/markets-specialty.ts, tools/registry/markets.ts, tools/registry/inputs.ts, tools/registry/field-work.ts, tools/registry/sprayer-hygiene.ts, engine/specialty-contracts.ts, engine/input-market.ts, engine/crop-nutrients.ts, engine/crop-quality.ts, engine/crop-completion.ts, engine/market-sale-paths.ts, engine/market-system.ts, engine/observe-alerts.ts, engine/observe.ts.
+- Prompt note "Still open (Medium): F25-01" — **confirmed current** by grep (above).
+- Prompt note "Resolved since audit: none" — consistent with F25-02/F25-03/F25-06 source state found here; IDs F25-02…F25-06 in this pack are this audit's numbering for the gaps found (refuge, outlet parity, contract-optional settlement, provenance, duplicate-sign), derived from current source, not carried over as status.
 
-## Renewal verification
+## Not verified (explicit)
 
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`; changed files `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/tools/registry/markets-specialty.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+Runtime dispatch, scheduler completion timing, Night ordering, and any 365-day profitability: **not re-probed**. `get_crop_guide`/`get_input_market`/`get_profit_levers`/`get_field_status` verified for existence/registration only, not full handler semantics.

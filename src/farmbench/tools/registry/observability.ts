@@ -915,7 +915,13 @@ const getFieldStatus: OrderedToolDefinition = {
           tillageSystem: field.tillageSystem ?? null,
           gddAccrued: Math.round(field.gddAccrued),
           crop: field.cropStand
-            ? { id: field.cropStand.cropId, stage: field.cropStand.stage }
+            ? {
+                id: field.cropStand.cropId,
+                stage: field.cropStand.stage,
+                ...(field.cropStand.varietyId === undefined
+                  ? {}
+                  : { varietyId: field.cropStand.varietyId }),
+              }
             : null,
           ...(() => {
             const stand = field.cropStand;

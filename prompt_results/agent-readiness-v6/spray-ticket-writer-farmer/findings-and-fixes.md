@@ -1,100 +1,67 @@
-# Findings and fixes — spray-ticket-writer-farmer (renewed analysis, 2026-11-30 current-source trace)
+# 85 Findings and fixes (ranked)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+All fixes are proposals; no source was modified in this audit. Regressions are *proposed* scenarios (not run).
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## T-01 — High — Blank/vague tickets book and run identically (still open)
+- **Evidence (source-verified):** `extractSprayTicketFields` "blank tickets book and run untouched" (`spray-ticket-terms.ts:523-526`); strict gate only on opt-in (`registry-work-orders.ts:1838-1867`); default settlement differs only in drift odds (0.5/0.75 vs 1.5×) and stop-rule existence.
+- **Exact fix:** in `createSprayWorkOrder` (`registry-work-orders.ts` ~1836), refuse `INCOMPLETE_TICKET` when `sprayTicketCompleteness(effect).complete===false` **unless** caller explicitly passes `ticketWaiver:true` (echoed in data); or make strict the run-config default (`runConfig.sprayTicketPolicy`). Keep QUEUED inventory path unchanged.
+- **+ regression:** complete ticket (all 5 fields + confirmed readBack) books OK and settles at 0.5×.
+- **− regression:** blank ticket ⇒ `INCOMPLETE_TICKET` with `missing:[mapRef,bufferM,stopRule,rateCardId,readBack]`, state unchanged (no order appended).
 
-## Still open in current source
+## T-02 — High — Instruction wording persisted but never consumed; dead drift/rework helpers
+- **Evidence:** settlement call omits `instructionText` (`crop-operations.ts:1135`); `applySprayTicketDriftTerm`/`sprayTicketReworkHours` zero callers (grep, `spray-ticket-terms.ts:188-238`); strict booking ignores vague wording when fields complete.
+- **Exact fix:** pass `instructionText: order.instructionText` in the `sprayTicketDriftMultiplier` call in `crop-operations.ts#applySprayWorkOrder`; route vague tickets through `sprayTicketReworkHours` (already seeded) as a scheduler hours debit; delete or wire `applySprayTicketDriftTerm`. In strict mode, also refuse when `scoreSprayTicketInstruction().quality==='vague'`.
+- **+ regression:** specific wording + incomplete fields ⇒ multiplier 0.75 branch actually taken at settlement.
+- **− regression:** empty wording + complete fields in strict mode ⇒ refusal/1.5×, not silent pass.
 
-### T-01
+## T-03 — High — Ticket `bufferM` conflated with neighbour distance; buffer parity split
+- **Evidence:** `work-order-planning.ts:449-454,519-520` (distance) vs `crop-interventions.ts:340-343` (setback) vs `crop-operations.ts:968-986` (label-only efficacy).
+- **Exact fix:** remove `bufferM/buffer_m/buffer` from `distanceRaw` in `sprayLegalContextWithBuffer`; add separate `ticketBufferM` legal-context field consumed only as setback; make efficacy `driftFactor` use `effectData.bufferM ?? label.bufferM` like complaints.
+- **+ regression:** ticket buffer 100m ≥ label 50m ⇒ fewer complaints *and* less deposit loss than label-only.
+- **− regression:** ticket buffer 9999 with neighbour at 60m ⇒ label gate still blocks/refuses on true distance (no bypass).
 
-- **Severity:** High · **Status:** Open, **source-verified**; runtime not re-probed.
-- **Evidence:** `tools/registry-work-orders.ts:1524-1526` — comment `// T10 spray ticket (all optional): blank tickets book and run untouched`, then `extractSprayTicketFields` returns an error only for **malformed** values (`engine/spray-ticket-terms.ts:507+`). `sprayTicketCompleteness` (`:65`) is priced at `:154,337` but never gates booking. No `INCOMPLETE_TICKET`/`ticketPolicy` code exists anywhere in source. The only "strict mode" is the `proxyLens` `v6-spray-ticket-strict-mode-farmer` (`runner/lifecycle-drivers-environmental.ts:1639-1648`) — **committed-artifact**, a harness counterfactual, not a live gate.
-- **Why it matters:** The persona's edge is documentation; an unpapered job runs identically apart from a priced drift multiplier, so there is no enforceable completeness advantage through the public surface.
-- **Fix (exact symbol):** add an opt-in `ticketPolicy` check in `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` requiring `mapRef`/`bufferM`/`stopRule`/`readBack` before reserving inventory; return `INCOMPLETE_TICKET` with a `spray_field` enabling hint; register the code in `tool-codes.ts#TOOL_RESULT_CODES`. Keep standard mode for comparability.
-- **Positive regression:** strict-policy call with all precision fields books and earns the 0.5 drift factor. **Negative regression:** blank strict-policy call returns `INCOMPLETE_TICKET` with inventory/cash unchanged.
+## T-04 — Medium — `get_spray_stop_status` ignores booked tickets; silent false-safe without seed
+- **Evidence:** `observability.ts:2708-2731`.
+- **Exact fix:** accept `workOrderId`; default rule = that order's `effectData.stopRule`; return `UNKNOWN_ID`/`VALIDATION_ERROR` with enabling tool when neither order nor rule given; drop seed-undefined false-safe branch (return error with `enablingTool:'get_observation'`).
+- **+ regression:** booked strict ticket + windy day ⇒ `breached:true` before activation.
+- **− regression:** no order/no rule ⇒ specific error, not `breached:false`.
 
-### T-02
+## T-05 — Medium — `strict:true` couples label-strict and ticket-strict
+- **Evidence:** `strictPolicyFromInput` treats global `strict` as ticket-strict (`registry-work-orders.ts:125-141`); label context reads same flag (`work-order-planning.ts:447-448`).
+- **Exact fix:** ticket strict only from `ticketPolicy:'strict'`/`strictTicketPolicy:true`; label strict only from `strictLabelMode`; echo the uncoupled interpretation in booking data. Add `ticketPolicy` to `SPRAY_HANDLER_ARG_KEYS` (`input-schema-fallbacks.ts:242`) so the closed schema admits it.
+- **+ regression:** `strictLabelMode:true` alone books complete ticket without ticket-refusal; `ticketPolicy:'strict'` alone refuses incomplete ticket without label hardening.
+- **− regression:** neither flag ⇒ advisory (current default) explicitly reported.
 
-- **Severity:** High · **Status:** Open, **source-verified**; runtime not re-probed. Partial strengthening noted below.
-- **Evidence:** `weatherForSprayStop` is observable (`tools/registry/observability.ts:2554-2556`) and re-read at completion (`engine/crop-operations.ts:860-868`); `priceSprayStopBreach` posts stop cost and rebook debit at `:868-880`. The scheduler carries `stopRule` only as effect data (`engine/scheduler/work-orders.ts:186`) with no mid-pass re-evaluation. **New since prior audit:** `engine/compliance.ts:785#recordSprayStopBreachViolations` (live at `:251`) converts `SPRAY_STOP_BREACH` notices into one deduplicated inspection violation per field/day, so the post-hoc consequence is larger.
-- **Why it matters:** An agent cannot stop/rebook mid-pass; chemical and labour are spent before the breach prices, so "stop discipline" is not an actionable per-phase capability. The new compliance path strengthens the fine, not the control.
-- **Fix (exact symbol):** re-evaluate the cutoff in `src/farmbench/engine/scheduler/index.ts#runScheduler` at activation and each advance; on breach pause with `STOP_RULE_BREACHED` plus a `resume`/`activate_work_order` hint before consuming more acres.
-- **Positive regression:** wind spike after activation pauses with a non-destructive resume path. **Negative regression:** same spike leaves the order running and prices the breach only at completion.
+## T-06 — Medium — Read-back caller-asserted (any operator/day)
+- **Evidence:** `parseSprayReadBack` (`spray-ticket-terms.ts:480-521`); completeness reads only `.confirmed`.
+- **Exact fix:** when binding/operator known at booking, require `readBack.operatorId` ∈ {bound operator, owner} and `readBack.day === state.clock.day` (or ≤ booking day within same year); stamp validated readBack into effectData.
+- **+ regression:** readBack by bound applicator on booking day ⇒ complete credit.
+- **− regression:** readBack by stranger/future day ⇒ field counts missing, strict refuses.
 
-### T-03
+## T-07 — Medium — Drift tolerance split 0.35 (booking) vs 0.25 (community)
+- **Evidence:** `application-constraints.ts:33` vs `community.ts:775`; booking call omits tolerance (`field-work.ts:370`).
+- **Exact fix:** single exported `DRIFT_RISK_TOLERANCE` used by all callers (remove community override or thread one run-config value); publish tolerance in `get_spray_stop_status`.
+- **+ regression:** risk between 0.25-0.35 gives same verdict at booking and community read.
+- **− regression:** risk above tolerance blocks with `enablingTool:'get_drift_risk'` (existing path preserved).
 
-- **Severity:** Medium · **Status:** Open, **source-verified**; runtime not re-probed.
-- **Evidence:** `engine/spray-ticket-terms.ts:125#scoreSprayTicketInstruction` has no caller outside its module; its only invocation is inside `sprayTicketDriftMultiplier` (`:158`). Priced factors derive from `sprayTicketCompleteness` (`:154`), consumed at `crop-operations.ts:856`.
-- **Why it matters:** Completeness changes cash; wording does not. A reader claiming wording changes drift odds would be wrong.
-- **Fix (exact symbol):** document wording as advisory in `lat.md/compliance-trade.md`, or feed `scoreSprayTicketInstruction` into `engine/spray-ticket-terms.ts#sprayTicketDriftMultiplier` with a published weight and provenance tag.
-- **Positive regression:** a complete but vaguely worded ticket still earns the completeness factor (documented). **Negative regression:** a caller claiming wording alone changes the factor is echoed in `ignoredArgs`.
+## T-08 — Medium — Strict pause recovery has no ticket-edit path
+- **Evidence:** pause messages promise "raise cutoff then resume" (`scheduler/index.ts:1022-1024`); no editor for `effectData.stopRule` found.
+- **Exact fix:** add `amend_work_order` (or `spray_field action=reticket`) that updates only ticket fields on a paused spray order, re-validating via `extractSprayTicketFields`, then allows resume.
+- **+ regression:** paused-on-wind order reticketed with higher cutoff ⇒ `resume_work_order` proceeds same day.
+- **− regression:** reticket on active/complete order ⇒ specific refusal, state unchanged.
 
-### T-04
+## T-09 — Medium — Applicator skill does not affect spray execution
+- **Evidence:** `workerSkillFactor` spray caller absent (harvest only, `crop-completion-harvest.ts:1255`); qualification binary (`scheduler/index.ts:341+`).
+- **Exact fix:** multiply `sprayCoverageEfficacy` inputs by bounded skill factor for non-owner operators in `applySprayWorkOrder` (reuse `workerSkillFactor`), or document binary-only and remove skill from spray readouts.
+- **+ regression:** skill 1.6 vs 0.6 applicator ⇒ measurably different efficacy at identical setup/weather.
+- **− regression:** unqualified (no certs) still refused at activation.
 
-- **Severity:** Medium · **Status:** Open, **source-verified**; runtime not re-probed.
-- **Evidence:** `createSprayWorkOrder` bounds `pressurePsi` 15–120, `boomHeightM` 0.3–1.5, `waterVolumeLPerAc` 20–400 (`tools/registry-work-orders.ts:1527-1549`), but the legal gate uses caller-overridable `legal.bufferM` (`tools/work-order-label-checks.ts:459-461`) while `distanceToSensitiveM` falls back to field geometry (`:426-427`).
-- **Why it matters:** A stated ticket buffer can differ from the gate's buffer, so a "complete" ticket can misrepresent its legal exposure.
-- **Fix (exact symbol):** derive the legal buffer from neighbour geometry in `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks` and persist the ticket buffer as advisory; echo mismatches in `ignoredArgs`.
-- **Positive regression:** a stated buffer matching state geometry prices the stated factor. **Negative regression:** a larger stated-than-derived buffer still fails the state-derived gate.
+## T-10 — Low — Dead spray audit lift (`sprayTicketsForAudit` uncalled)
+- **Evidence:** def-only grep; `compileInspectionPacket` called without tickets (`registry/labor.ts:1852`).
+- **Exact fix:** pass `sprayTicketsForAudit(state.workOrders)` at that call site.
+- **+ regression:** packet shows complete/blank lift matching booked tickets. **−:** no spray orders ⇒ lift 0 (unchanged).
 
-Severity tally (open): High 2, Medium 2.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- None confirmed in this renewal.
-
-## Current implementation context (post-remediation)
-
-New/relevant symbols: `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/application-constraints.ts#DRIFT_RISK_TOLERANCE`.
-Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/tools/registry-work-order-activation.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — the spray-ticket writer farmer (v6 re-run, 2026-11-29)
-
-Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime probe. All statuses are **source-verified** against current `src/farmbench` unless labelled otherwise. Severity: Critical (blocker/corruption/crash/mint) · High (dead capability/materially misleading/exploitable/major compliance gap) · Medium (partial mechanic/hidden state/agent friction) · Low (localized drift). No fix below was applied.
-
-## T-01 — Blank and vague tickets receive the same booking path as complete tickets
-
-- **Severity:** High · **Status:** Open, **source-verified**; runtime not re-probed.
-- **Evidence:** `tools/registry-work-orders.ts:1524-1526` — comment `// T10 spray ticket (all optional): blank tickets book and run untouched`, then `extractSprayTicketFields` returns an error only for **malformed** values (`engine/spray-ticket-terms.ts:507+`). `sprayTicketCompleteness` (`:65`) is priced at `:154,337` but never gates booking. No `INCOMPLETE_TICKET`/`ticketPolicy` code exists anywhere in source. The only "strict mode" is the `proxyLens` `v6-spray-ticket-strict-mode-farmer` (`runner/lifecycle-drivers-environmental.ts:1639-1648`) — **committed-artifact**, a harness counterfactual, not a live gate.
-- **Why it matters:** The persona's edge is documentation; an unpapered job runs identically apart from a priced drift multiplier, so there is no enforceable completeness advantage through the public surface.
-- **Fix (exact symbol):** add an opt-in `ticketPolicy` check in `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` requiring `mapRef`/`bufferM`/`stopRule`/`readBack` before reserving inventory; return `INCOMPLETE_TICKET` with a `spray_field` enabling hint; register the code in `tool-codes.ts#TOOL_RESULT_CODES`. Keep standard mode for comparability.
-- **Positive regression:** strict-policy call with all precision fields books and earns the 0.5 drift factor. **Negative regression:** blank strict-policy call returns `INCOMPLETE_TICKET` with inventory/cash unchanged.
-
-## T-02 — Stop-breach consequences are discovered at completion rather than before execution
-
-- **Severity:** High · **Status:** Open, **source-verified**; runtime not re-probed. Partial strengthening noted below.
-- **Evidence:** `weatherForSprayStop` is observable (`tools/registry/observability.ts:2554-2556`) and re-read at completion (`engine/crop-operations.ts:860-868`); `priceSprayStopBreach` posts stop cost and rebook debit at `:868-880`. The scheduler carries `stopRule` only as effect data (`engine/scheduler/work-orders.ts:186`) with no mid-pass re-evaluation. **New since prior audit:** `engine/compliance.ts:785#recordSprayStopBreachViolations` (live at `:251`) converts `SPRAY_STOP_BREACH` notices into one deduplicated inspection violation per field/day, so the post-hoc consequence is larger.
-- **Why it matters:** An agent cannot stop/rebook mid-pass; chemical and labour are spent before the breach prices, so "stop discipline" is not an actionable per-phase capability. The new compliance path strengthens the fine, not the control.
-- **Fix (exact symbol):** re-evaluate the cutoff in `src/farmbench/engine/scheduler/index.ts#runScheduler` at activation and each advance; on breach pause with `STOP_RULE_BREACHED` plus a `resume`/`activate_work_order` hint before consuming more acres.
-- **Positive regression:** wind spike after activation pauses with a non-destructive resume path. **Negative regression:** same spike leaves the order running and prices the breach only at completion.
-
-## T-03 — Instruction wording is graded but is not the settlement authority
-
-- **Severity:** Medium · **Status:** Open, **source-verified**; runtime not re-probed.
-- **Evidence:** `engine/spray-ticket-terms.ts:125#scoreSprayTicketInstruction` has no caller outside its module; its only invocation is inside `sprayTicketDriftMultiplier` (`:158`). Priced factors derive from `sprayTicketCompleteness` (`:154`), consumed at `crop-operations.ts:856`.
-- **Why it matters:** Completeness changes cash; wording does not. A reader claiming wording changes drift odds would be wrong.
-- **Fix (exact symbol):** document wording as advisory in `lat.md/compliance-trade.md`, or feed `scoreSprayTicketInstruction` into `engine/spray-ticket-terms.ts#sprayTicketDriftMultiplier` with a published weight and provenance tag.
-- **Positive regression:** a complete but vaguely worded ticket still earns the completeness factor (documented). **Negative regression:** a caller claiming wording alone changes the factor is echoed in `ignoredArgs`.
-
-## T-04 — Buffer/setup values are caller-supplied and only partially bounded at creation
-
-- **Severity:** Medium · **Status:** Open, **source-verified**; runtime not re-probed.
-- **Evidence:** `createSprayWorkOrder` bounds `pressurePsi` 15–120, `boomHeightM` 0.3–1.5, `waterVolumeLPerAc` 20–400 (`tools/registry-work-orders.ts:1527-1549`), but the legal gate uses caller-overridable `legal.bufferM` (`tools/work-order-label-checks.ts:459-461`) while `distanceToSensitiveM` falls back to field geometry (`:426-427`).
-- **Why it matters:** A stated ticket buffer can differ from the gate's buffer, so a "complete" ticket can misrepresent its legal exposure.
-- **Fix (exact symbol):** derive the legal buffer from neighbour geometry in `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks` and persist the ticket buffer as advisory; echo mismatches in `ignoredArgs`.
-- **Positive regression:** a stated buffer matching state geometry prices the stated factor. **Negative regression:** a larger stated-than-derived buffer still fails the state-derived gate.
-
-## Status changes versus the prior v6 audit
-
-All four findings (T-01–T-04) remain open: no fix landed in current source. T-02 gained the new `recordSprayStopBreachViolations` compliance consequence; T-01's "strict mode" is confirmed to exist only as a committed proxy lens. No prior finding is removed.
+## T-11 — Low — §1 lat maps missing
+- **Evidence:** `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` absent from `lat.md/*.md` glob (source-verified) though prompts cite them as the implementation map.
+- **Exact fix:** restore those files or update every prompt §1 list to the present set.
+- **+ regression:** glob finds all four. **−:** prompt citing a missing map ⇒ audit README flags it (this file).

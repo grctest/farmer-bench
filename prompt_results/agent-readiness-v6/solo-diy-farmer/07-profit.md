@@ -1,0 +1,9 @@
+# 7 Profit — solo 365-day reconciliation
+
+Evidence class: **committed-artifact** for published reference; **source-verified** for cost seams; economic result **Not verifiable** (no runtime probe authorised).
+
+Committed artifact (`docs/reference/scripted-year-baseline.json:14-44`, driver `scripted_farm_year`, standard ruleset): seed 1 profit −23,045,970c, seed 2 −27,508,202c, seed 3 −16,597,981c, all `profitable:false`, opening NAV 35,110,638c. README.md:3 states the same figures and that flags are recomputed. This driver is a mixed crop-and-layer scripted driver (`runner/scripted.ts#runScriptedFarmYears:232`), **not** a no-hire solo driver: it does not prove or disprove solo profitability.
+
+Cost seams a solo year must reconcile (all source-verified live): owner hours are unpriced but bind through fatigue/injury (`wellbeing-system.ts`, lat `livestock#Owner load and wellbeing` — overload ≥10h/day adds fatigue, hero-schedule flag); machinery wear/fuel post via scheduler (`scheduler/index.ts#runScheduler` fuel/wear ledger, lat `scheduler#Scheduling loop`); input costs via `order_input` macro pricing with refuge gate; paused-order sunk costs via `applyResumeCancel:759`; disability sick pay is income-side only when enrolled (`wellbeing-system.ts:656`). Scoring (`scoreFarmRun:1033`) includes cash/inventory/debt/NAV buckets so a solo surplus would be visible *if* produced — none is published for this persona.
+
+Verdict split: **Technical: Partially functional** (stages 1–6 source paths live). **Economic: Not verifiable** — SOLO-01 (historical, still open per prompt §6 notes) remains: no fixed-seed no-hire 365-day margin exists in committed artifacts, and this audit executed none. A second-cycle repeat is likewise unprobed. Do not infer solo profit from seed-1 reference profitability (there is none) or from mechanic-scenario lens deltas in the same artifact.

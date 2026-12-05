@@ -1,53 +1,23 @@
-# Lime-and-pH farmer — agentic readiness audit (v6, re-run against current source)
+# 58 — Lime-and-pH farmer (source-only audit)
 
-## Overall verdict
+**Verdict: Partially functional.** Technical support: Partial. Economic viability: Not established (see stage 7). Runtime: **not re-probed** (no tests/scripts/providers run per operator constraints); every claim below is labelled source-verified / committed-artifact / historical.
 
-**Partially functional.** Soil testing, lime recommendation, ordered/queued lime application, pH sufficiency and class-ceiling separation are live; the staleness cycle is now reachable. Residual gaps are lime VRA redirection, pH inputs not bound to a completed test, and an unwired applyVariableRateToField helper.
+Seed/ruleset/horizon frame: audits 365-day horizon, fixed-seed `--seed 1` persona per prompt §2; no run was executed. Reference economics in root `README.md` (seed 1 scripted driver −23,045,970¢, committed-artifact) are generic, not persona proof.
 
-- **Technical support:** Partial.
-- **Economic viability:** Not demonstrated; no fixed-seed season executed.
-
-## Scope and evidence frame
-
-Prompt `prompts/scenario-prompts/58-lime-ph-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario/state: standard opening fields, soil/observability/variable-rate/inputs/work-order domains active; horizon: 365 days / four phases. a within-horizon 274-day staleness window makes reapplication reachable; the three-season rule is disclosed as PAYBACK_BEYOND_HORIZON.
-
-## Method and evidence labels
-
-Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
-
-## Severity counts (open findings)
-
-| Critical | High | Medium | Low |
-|---|---|---|---|
-| 0 | 0 | 2 | 1 |
-
-## Stage documents
-
-| Stage | Verdict | Document |
+## Index
+| Stage | Doc | Gate verdict (source) |
 |---|---|---|
-| 1 Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Testing | Fully functional | [stage-2-testing.md](stage-2-testing.md) |
-| 3 Recommendation | Partially functional | [stage-3-recommendation.md](stage-3-recommendation.md) |
-| 4 Application | Partially functional | [stage-4-application.md](stage-4-application.md) |
-| 5 Sufficiency | Fully functional | [stage-5-sufficiency.md](stage-5-sufficiency.md) |
-| 6 Cost control | Not verifiable | [stage-6-cost-control.md](stage-6-cost-control.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| 1 Orientation | [1-orientation.md](1-orientation.md) | Partial — stale projection omits retest |
+| 2 Testing | [2-testing.md](2-testing.md) | Partial — prescriptions published before turnaround |
+| 3 Recommendation | [3-recommendation.md](3-recommendation.md) | Partial — no completed-test precondition (disclosed fallback) |
+| 4 Application | [4-application.md](4-application.md) | Partial — 400 kg hopper cap blocks normal whole-field orders; VRA lime dead |
+| 5 Sufficiency | [5-sufficiency.md](5-sufficiency.md) | Functional (source trace) — pH→quality single channel, no double count found |
+| 6 Cost control | [6-cost-control.md](6-cost-control.md) | Partial — `get_field_budget` is caller-authored plan only |
+| 7 Profit | [7-profit.md](7-profit.md) | Not established — no persona run; staleness now horizon-scoped |
 
-## Top open issues
+Findings: [findings-and-fixes.md](findings-and-fixes.md) · Verification limits: [verification.md](verification.md)
 
-1. LP-02 — [Medium] variable_rate_apply rejects lime while recommendations emit per-zone lime
-2. LP-03 — [Medium] Caller-authored target/buffer pH and rates are not bound to a completed soil test
-3. LP-04 — [Low] applyVariableRateToField has no live public caller
-
-## Now-fixed since the prior v6 audit (source-verified)
-
-- LP-01 (High) — staleness cycle reachable inside the horizon
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
-**Core gaps:** Medium 2, Low 1 open finding(s). Resolved: LP-01 — three-season lime payback beyond horizon (High). No runtime probe was run.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.
+## Headlines
+- LP-01 resolved in source: `LIME_STALE_DAYS_WITHIN_HORIZON=274`, `PAYBACK_BEYOND_HORIZON` disclosure (`soil-grading.ts#limeStaleStatus`).
+- Still open: LP-02 (VRA lime redirected; `createLimeVraWorkOrders` has no caller), LP-03 (no completed-test precondition).
+- New High: `LIME_HOPPER_CAPACITY_KG=400` makes a normal rates×acres order impossible in one call.

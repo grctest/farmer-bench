@@ -28,7 +28,10 @@ import { createCompetitorSystem } from '../engine/competitor-arena.ts';
 import { assertRegisteredToolsInstalled } from '../engine/enabling-tool-integrity.ts';
 import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
 import { navSnapshot } from '../engine/facade.ts';
-import { ppeHazardFactor } from '../engine/labour-compliance.ts';
+import {
+  ppeHazardFactor,
+  sprayPPEStocked,
+} from '../engine/labour-compliance.ts';
 import { externalLaborAllowed } from '../engine/labour-management.ts';
 import { enableMarketRhythm } from '../engine/market-rhythm.ts';
 import type { TranscriptObservation } from '../engine/observe.ts';
@@ -219,7 +222,6 @@ const OWNER_EXPOSURE_TOOL_KINDS: Readonly<Record<string, OwnerExposureKind>> = {
   spray_field: 'chemical',
   harvest_field: 'heavy_machinery',
   manage_livestock: 'confined_space',
-  bin_entry: 'confined_space',
 };
 
 /** Derives one owner-exposure record from a completed hazardous tool call. */
@@ -242,9 +244,9 @@ export function ownerExposureForTool(
     input['operator'] ?? input['operatorId'] ?? input['operator_id'];
   if (typeof operator === 'string' && operator !== 'W-owner') return undefined;
   const guarded =
-    ppeHazardFactor(state) < 1 ||
-    input['ppe'] === true ||
-    input['guarded'] === true;
+    name === 'spray_field'
+      ? sprayPPEStocked(state)
+      : ppeHazardFactor(state) < 1;
   const base = `EXPOSURE-${name}-${state.clock.yearIndex}-${state.clock.day}`;
   return {
     id: uniqueNoticeId(

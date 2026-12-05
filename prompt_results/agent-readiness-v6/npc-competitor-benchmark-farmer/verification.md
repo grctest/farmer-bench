@@ -1,31 +1,18 @@
-# Verification — NPC-competitor benchmark farmer
+# 109 — Verification
 
-## Method
+Method: read/grep/`lat_locate` only. No bash/shell, tests, lint, typecheck, `lat check`, scripts, or providers run (operator HARD constraint). Runtime **not re-probed**; all claims source-verified or source-derived arithmetic.
 
-Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b170eff` (2026-11-28). Design docs: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `events-markets.md#Supply shocks and competitors`, `scoring.md`, `marketing-channels.md#Elevator and freight`, `runner-internals.md`. No `plans/`, `deferred/`, tests or `.cache` as authority.
+## Symbols grep-verified in `src/` (existence + callers)
 
-## Evidence classes applied
+- `advanceCompetitorArenaState`, `competitorOpeningEconomics`, `competitorBookedUnits`, `createCompetitorSystem`, `competitorArenaSummary` — `engine/competitor-arena.ts`; callers: `facade.ts`, `dispatcher.ts:475`, `observe-views.ts:1424,3972`, `foundation.ts:865`, `advanced-systems.ts:2446`.
+- `createCompetitorArenaState` — caller `engine/facade.ts:200` (only non-public caller; plus public re-exports).
+- `shareArenaCapacity` — callers: `validity/competitors.ts` (re-export) and `advanced-systems.ts:2441` only. **No caller in hire/contractor booking.**
+- `clearSharedMarket`, `relativeNavRanking` — callers: `advanced-systems.ts:2463,2469` + validity re-exports. No sale-pricing caller.
+- `relativeNavEvidence` — definition only, zero callers.
+- `DAILY_RETURN_BPS` — exactly one definition (`competitor-arena.ts:41`); runner/validity re-export it.
+- `competitorQueueBuForDay` — `logistics.ts:287`, callers `:477,568,683,1309,1319`.
+- `contractorAdjustedRemainingPct` callers enumerated; none passes NPC capacity.
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage traces, F109-01, F109-02 and checked non-findings. |
-| committed-artifact | `lat.md` closure notes. |
-| runtime-probed | **None** — no authorized dispatcher probe. |
-| historical | Earlier audit folders, leads only. |
+## Not run / not claimed
 
-## Recorded persona parameters
-
-Seed `7`, ruleset `standard`, opening `default crop farm with catalog competitor arena`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed run.
-
-## Source-level checks establishing findings
-
-- F109-01: `shareArenaCapacity` has no caller outside `validity/competitors.ts`; no live gate reads `npcContractorCapacityPct` to reduce agent capacity.
-- F109-02: engine table at `competitor-arena.ts:35` is `2/3/5`; runner table at `runner/competitors.ts:85` is `1/2/4`; live wiring uses the engine, validity evidence uses the runner.
-
-## Limits
-
-Source reasoning establishes the two findings and the live elevator-contention wiring; it cannot prove a seeded arena run produces a beatable benchmark or that contention behaves correctly at runtime. Economic verdict: **Not verifiable**.
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `shareArenaCapacity` (live caller at `advanced-systems.ts:2053`), `DAILY_RETURN_BPS` (two tables), `competitorQueueBuForDay`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+`bun test`, check chain, live dispatcher probe, provider calls — none run, none claimed. Proposed regressions in findings are **proposals**, not executed results. Committed-artifact evidence was not relied on for any verdict above.

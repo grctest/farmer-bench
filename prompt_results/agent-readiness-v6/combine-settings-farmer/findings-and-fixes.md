@@ -1,41 +1,43 @@
-# Findings and fixes — combine-settings farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — combine-settings-farmer
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+All findings are **source-verified** unless labelled otherwise. Historical IDs are leads only; statuses were re-derived from current source.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## V32-01 (High) — `harvest_field` combine settings are accepted but dropped on the live zoned harvest path
 
-## Still open in current source
+- **Where:** `src/farmbench/tools/registry-work-order-harvest.ts#createZonedHarvestWorkOrder` (`:752-757`), routing at `:136-141`; parsing/bounds in the whole-field path at `:377-464`; schema `src/farmbench/tools/registry/field-work.ts:607-623`.
+- **What:** the hand-written `harvest_field` schema admits `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm`, `sieveOpeningMm` (and aliases), and `tests/harvest-context.test.ts:73-88` asserts validation accepts them. In single mode every opening field carries zones (`buildOpeningStripZonesForField`, `lat.md/crops.md`), so `createHarvestWorkOrder` routes to the zoned builder, whose `effectData` contains only `kind`, `cropId`, `use` and `trafficOverride`. The settings never reach settlement. The historical "unreachable at validation" framing is **not reproducible**; the current defect is silent discard after validation. Machine-level settings via `configure_machine` (`machinery-configure.ts:417-440`) still reach settlement (`crop-completion-harvest.ts:824`), so the persona is not fully blocked.
+- **Why it matters:** the advertised per-order tuning levers are dead on the default path; an agent that tunes a harvest sees no effect and no rejection, which is materially misleading.
+- **Fix:** extract the whole-field parsing into a shared `harvestEffectDataFromInput(input, stand)` and call it from both builders, so the zoned `effectData` carries every accepted setting (and the header/frost fields below).
+- **Proposed positive regression:** on a two-zone field, harvest with `cylinderConcaveMm: 1`; the minted lot's `harvestReport.crackedGrainPct` is > 0 and its value is below an otherwise identical default-settings control.
+- **Proposed negative regression:** on the same field with no settings, the lot has no rotor/cracked loss and full value.
 
-### V32-01 — High — Combine settings unreachable at validation
+## V32-04 (Medium) — Header override is ignored on zoned harvest
 
-**Finding (source-verified).** The prior audit recorded a Low "no declared schema" gap. Current source now generates a schema for every tool: `TOOL_REGISTRY` (`tools/registry.ts:579-633`) builds `fallbackInputSchema` (`:256-269`) and a closed `validationInputSchema` (`:601-631`, `validationSchemaFor:234-253` with `additionalProperties:false`). `VALIDATION_ARG_KEYS` (`:418-433`) is the union of `ALL_TOOL_ARG_KEYS`, `TOOL_ARG_KEYS_BY_NAME` values, required-arg groups and a small extra set. Direct string scans show `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm` and `sieveOpeningMm` occur
+- **Where:** `registry-work-order-harvest.ts#createZonedHarvestWorkOrder` (`:752-757`); whole-field handling `:279-318` and `:469`; dispatch gate `engine/scheduler/machine-capability.ts:905-936`.
+- **What:** `headerId` and `mismatchOverride` are read only in the whole-field path. On a zoned field the header is never bound to the order and `headerMismatch` is never stamped, so the acknowledged-mismatch priced branch (`harvestToInventory`, `harvest.ts:842-849`) cannot be reached; an incompatible machine header is simply refused at dispatch. Historical V32-03 is resolved for the whole-field path only.
+- **Why it matters:** the documented "force a mismatch and pay 18% + dockage" option is unavailable on the default field shape, and the agent has no priced alternative to a dispatch refusal.
+- **Fix:** carry `headerId` and `headerMismatch` in the zoned effect (same shared helper as V32-01), or explicitly reject `mismatchOverride` on zoned fields with a code naming the supported path until it is implemented.
+- **Proposed positive regression:** zoned harvest with a wrong-crop header plus `mismatchOverride: true` books an order carrying `headerMismatch`, and the lot settles with 18% less quantity and 5% dockage.
+- **Proposed negative regression:** the same call without the override returns `IMPLEMENT_INCOMPATIBLE` and books nothing.
 
-**Fix.** Add `inputSchema: schemaWithExtraArgs('harvest_field', 'field_work', { cylinderConcaveMm: { type:'number', minimum:0, maximum:30 }, fanRpm: { type:'number', minimum:400, maximum:1500 }, groundSpeedKph: { type:'number', minimum:2, maximum:12 }, rotorSpeedRpm: { type:'number' }, sieveOpeningMm: { type:'number' }, ... })` in `field-work.ts`, or add the five keys to `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:704`).
+## V32-02 (Low) — Two combine-loss formulas guarded only by a stamp
 
-**Positive regression scenario (proposed).** `harvest_field` with `fanRpm:1200`, `cylinderConcaveMm:12` validates and produces a loss-adjusted lot.
+- **Where:** `src/farmbench/engine/harvest.ts#combineLossFromSettings` (`:355`) used at `crop-completion-harvest.ts:821-838`; `src/farmbench/engine/machinery.ts#combineRotorLossPct` (`:1636`) and `#crackedGrainDockPct` (`:1665`) used at `machinery-system.ts:1507-1511`; guard `harvest.ts#hasCombineLossApplied` (`:41`) with the lot stamp at `crop-completion-harvest.ts:1319`.
+- **What:** settlement and the Night pass compute the same physical loss with different code. The stamp prevents double counting, but the two formulas can drift and disagree for lots that only the Night pass sees.
+- **Why it matters:** hidden divergence in a money-affecting calculation; the current double-count guard is verified (the prompt's historical V32-02 stays Low).
+- **Fix:** have the Night pass call `combineLossFromSettings` (or a shared `combineLossOutcome(settings, price)` helper) and keep the stamp.
+- **Proposed positive regression:** identical settings produce identical rotor/cracked values through both paths.
+- **Proposed negative regression:** a lot already stamped `combineLossApplied` is skipped by the Night pass and its quantity/value do not change twice.
 
-**Negative regression scenario (proposed).** `fanRpm:100` or `cylinderConcaveMm:31` fails validation with a structured issue and no work order is created.
+## V32-05 (Low) — `maturityAtCut` is persisted and invariant-checked but never consumed
 
-### V32-02 — Low — Double-count guard verified
+- **Where:** `registry-work-order-harvest.ts:396-475`; `engine/scheduler/work-orders.ts:171`; `engine/state/invariants-foundation.ts:885`.
+- **What:** the argument is parsed, bounded 0–1 by invariants, and stored on the effect, but no settlement or observation reads it (`grep` finds only these sites).
+- **Why it matters:** an advertised-looking field that changes nothing; localized schema/helper drift.
+- **Fix:** consume it in harvest moisture/loss estimation, or remove it from the schema and effect union.
+- **Proposed positive regression:** `maturityAtCut: 0.8` shifts the estimated harvest moisture versus an unset control.
+- **Proposed negative regression:** `maturityAtCut: 1.2` is rejected by the boundary/invariant.
 
-**Finding (source-verified).** `combineLossFromSettings` (`harvest.ts:248`) prices loss at completion; `combineRotorLossPct`/`crackedGrainDockPct` re-price in the machinery Night pass (`machinery-system.ts:1270-1288`). `harvestToInventory` sets `combineLossApplied:true` and `hasCombineLossApplied` (`harvest.ts:22-25`) makes the Night pass skip already-priced lots (`:1277`, set again at `:1288`). A guard, not a defect.
+## No Critical finding
 
-**Fix.** Keep the flag; assert it for every grain lot and add an invariant that a flagged lot is never re-priced.
-
-**Positive regression scenario (proposed).** A work-order harvest lot loses rotor percentage exactly once.
-
-**Negative regression scenario (proposed).** A lot created without the flag is charged once at Night, never twice.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **V32-03 — header-mismatch projected-loss field — resolved (source-verified).** Closed by: tools/registry-work-order-harvest.ts#invoke (mismatchOverride + IMPLEMENT_INCOMPATIBLE; misleading projected-loss field removed from the rejection payload at :244-249).
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`, `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/work-windows.ts#workWindowGateForOrder`. Changed files: `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/machinery-system.ts`, `src/farmbench/engine/work-windows.ts`, `src/farmbench/tools/registry-work-order-harvest.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+No core-loop blocker, state corruption, harness crash, or money mint was found. The High finding is a dead advertised capability, not a crash or mint.

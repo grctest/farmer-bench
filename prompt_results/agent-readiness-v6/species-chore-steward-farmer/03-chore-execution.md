@@ -1,0 +1,11 @@
+# 03 Chore execution — Partially functional
+
+Evidence class: **source-verified**.
+
+| Tool/schema | Registration | Handler | Mutation | Night caller | State | Observation | Ledger | file:symbol | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| `perform_species_chore` `herdId`|`herd_id`, `choreId`|`chore`, `operatorId`, M/A/E | order 94.7, livestock, one entry | gate `stockOperatorQualified(state,operatorId)` → `OPERATOR_NOT_QUALIFIED` (enabling `manage_workforce`, echoes ignored `skill`); `isSpeciesChoreId` → `UNKNOWN_TASK`; else `performSpeciesChore` | per-chore patch + stamps (stage 04) | n/a (sync) | `speciesDetail.lastChore*`, top-level `brooderTempC`/`yardSiting`/`waterReserveL` patches | result `data{herdId,costCents[,eggLotId]}` | debit `labor` / credit `cash` `profile.costCents`, `cashCents=accountBalanceCents(ledger,'cash')` | `tools/registry/species-husbandry.ts:49-75`, `engine/species-husbandry.ts#performSpeciesChore:275`, `#SPECIES_CHORES:177` | Partial (F2) |
+
+Verified gates: species mismatch → `WRONG_SPECIES`; cash < cost → `INSUFFICIENT_FUNDS` (pre-check at :312, before mutation); same chore same tick → `PRECONDITION_FAILED` (lastChoreId+year+day+phase, :296-303); `collect_eggs` same day → `PRECONDITION_FAILED` (:347-352) plus no laying batch → `PRECONDITION_FAILED`, withdrawal active → `WITHDRAWAL_BLOCKED`, zero dozens → `INSUFFICIENT_PRODUCTION`; dead dog walk → `PRECONDITION_FAILED`. All rejection paths return input state (registry wrapper), i.e. non-destructive — **source-verified**.
+
+Defects: (a) `intervalDays` (7/14/1/60/45/7/30/1/7) is never enforced in `performSpeciesChore` except same-tick/same-day guards — a `hoof_check` (60d) can repeat the next day for +2 health (capped 100) at 1600c; (b) no crew/owner hours or `HERD_CHORE_PHASE_CAP` consumption — direct `labor` cash posting bypasses scheduler capacity (contrast `recordDirectHerdChore` crew-hour gate in herd-work, lat `livestock-systems#Herd-work days`); (c) registry description is stale: "collect_eggs (counting only, no saleable lot)" contradicts code minting a saleable `EGG-CHORE-*` lot, and omits `repair_yard`/`water_yard` (F4). Phase locks: tool is M/A/E only; Night/reflection calls are dispatcher-phase-gated (not probed).

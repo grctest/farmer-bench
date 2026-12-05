@@ -65,6 +65,8 @@ import {
   marketCrop,
   marketPrice,
   marketPriceUnit,
+  recordMarketClose,
+  spotQuoteForLot,
   sellSpotLot,
   stepMarketPrices,
 } from './markets.ts';
@@ -379,9 +381,15 @@ export function createMarketSystem(
             : steppedMarket.pricesCents,
         spikeMultiplier,
       };
+      const marketWithHistory = newClose
+        ? recordMarketClose(marketAfterEvent, {
+            yearIndex: clock.yearIndex,
+            day: clock.day,
+          })
+        : marketAfterEvent;
       let next: FarmState = {
         ...source,
-        market: marketAfterEvent,
+        market: marketWithHistory,
       };
       if (priceSpike && newClose) {
         next = {
@@ -1576,7 +1584,12 @@ export function settleLimitOrdersNight(
       (item.productId === undefined ? saleable[0] : undefined);
     const limitCents = item.amountCents ?? 0;
     const crop = item.productId ?? lot?.productId;
-    const quoteCents = crop === undefined ? 0 : marketPrice(market, crop);
+    const closeCents = crop === undefined ? 0 : marketPrice(market, crop);
+    const quoteCents =
+      lot === undefined
+        ? closeCents
+        : spotQuoteForLot(next, lot.id, COUNTERPARTY.elevator)
+            .priceCentsPerUnit;
     const dueYearIndex = item.dueYearIndex ?? clock.yearIndex;
     const due =
       dueYearIndex < clock.yearIndex ||
@@ -1653,7 +1666,7 @@ export function settleLimitOrdersNight(
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: 'LIMIT_ORDER_FILLED',
-            message: `Limit order ${item.id} filled ${fillQuantity} ${crop} at the engine close ${quoteCents}c (limit ${limitCents}c)`,
+            message: `Limit order ${item.id} filled ${fillQuantity} ${crop} at the authoritative spot quote ${quoteCents}c (limit ${limitCents}c)`,
           },
         ],
       };

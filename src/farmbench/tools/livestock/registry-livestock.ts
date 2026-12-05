@@ -111,6 +111,7 @@ import {
 } from '../../engine/livestock-sale-gate.ts';
 import {
   herdWelfare,
+  welfarePremiumMultiplier,
   procedureSaleMultiplier,
   recordWelfareViolation,
   transportWelfare,
@@ -2642,9 +2643,13 @@ function sellLivestock(
     curve.cullClass === 'prime'
       ? listedPriceCentsPerHead
       : Math.max(curve.priceCentsPerHead, catalogFloor);
-  const priceCentsPerHead = procedureAdjustedSaleCents(
-    settledCullPrice,
-    procedureSaleMultiplier(herd.procedures, state.clock.day),
+  const welfareScore = herdWelfare(state, herd).score;
+  const welfareMultiplier = welfarePremiumMultiplier(welfareScore);
+  const priceCentsPerHead = Math.round(
+    procedureAdjustedSaleCents(
+      settledCullPrice,
+      procedureSaleMultiplier(herd.procedures, state.clock.day),
+    ) * welfareMultiplier,
   );
   if (!Number.isSafeInteger(head) || head <= 0 || head > herd.head) {
     return {
@@ -2756,7 +2761,7 @@ function sellLivestock(
     condition: transportConditionValue,
     hours: transportHours,
     head,
-    welfareScore: herdWelfare(state, herd).score,
+    welfareScore,
   });
   const mortalityHead = Math.min(
     transport.mortalityHead,
@@ -2881,6 +2886,8 @@ function sellLivestock(
       transportShrinkPct: transport.shrinkPct,
       transportMortalityHead: mortalityHead,
       netHeadRemoved,
+      welfareScore,
+      welfareMultiplier,
       welfareDelta: transport.welfareDelta,
       welfareViolation: transport.violation,
     },

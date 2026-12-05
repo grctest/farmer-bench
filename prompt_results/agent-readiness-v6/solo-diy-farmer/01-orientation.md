@@ -1,0 +1,13 @@
+# 1 Orientation — solo
+
+Evidence class: source-verified unless noted. Runtime not probed.
+
+| Tool/action + schema | Registration / availability | Handler → engine | Scheduler/Night caller | Persisted / observation | Ledger/NAV | Verdict |
+|---|---|---|---|---|---|---|
+| `get_observation` (no hand schema; generated fallback) `tools/registry/observe.ts:314` | `providerVisibleTools` = non-placeholder (`tools/registry.ts:771`); phase `*` | `buildObservation` (`engine/observe.ts:3289` crewHint, `:3286` allowExternalLabor, `:3550` owner view) | Night systems feed notices/deadlines | `crewHint: crewStrategyHint(state)`, `owner` view w/ blockedCapabilities, carryover | NAV transfer-basis readout `observe.ts:3308-3310` | Pass |
+| `get_action_capacity` `tools/registry/scheduler.ts:188` | phase `*`, no `available` gate | `capacityResourcesForState` (`scheduler/capacity.ts:365`) + `ownerHoursForState:579`, `crewSlotsAfterReserves:677` | Same derivation used by scheduler tick (lat `scheduler#Capacity`) | Publishes crew=1+employed, ownerHoursBudget/Used/Cap, overhead reserve, queued/paused/active, `pausedOrders[].predictedClearTick`, `ownerStatus` | Reserve is hours, not cash | Pass w/ SOLO-V6-05 |
+| `get_owner_status` `observe.ts:1621` | phase `*` | `ownerStatusPayload` (`wellbeing-system.ts:700`) | Night labour pass `labor-system.ts:437,475,925` | fatigue/stress/sleepDebt, unavailable, condition, recoveryDaysRemaining, capacityMultiplier, severity, cause, blockedCapabilities | Sick-pay seam separate (stage 4) | Pass (SOLO-02 resolved) |
+| `get_work_orders` `observe.ts:456` | phase `*`, paginated | raw `state.workOrders` | Scheduler statuses | queue/paused/active counts also in capacity tool | — | Pass |
+| `get_profit_levers` `tools/registry/profit-levers.ts:21` → `visibleProfitOpportunities` (`engine/profit-opportunities.ts`) | phase `*` | capped opportunities in observation (lat `tools#Observations`) | — | hire lever at `profit-opportunities.ts:232` may appear; solo agent must voluntarily ignore | — | Pass (advice, not prerequisite) |
+
+Trace: `TOOL_REGISTRY` (`registry.ts:584`, duplicate names throw `:641-650`) → `availableToolsForState:745` (phase + `tool.available` + prerequisite domain + `hire_contractor` external-labor gate `:757` + livestock-only set) → dispatcher `invokeToolCore` (`runner/dispatcher.ts:1207` night gate, `:1229` owner-capability block, `:1362` normalize+validate) → handler → `assertStateInvariants(nextState)` (`dispatcher.ts:1673-1675`) → commit. Crew hint honesty: `crewStrategyHint` (`labour-management.ts:167-169`) says solo viable / hire optional — honest, not a false prerequisite. Finding: none blocking here except SOLO-V6-05 (hours reserved only if chore opt-in, see stage 3).

@@ -1,26 +1,11 @@
-# Verification — The seed-production farmer
+# 99 Verification
 
-Control: seed **1** recorded (not executed); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No dispatcher probe or live model provider (no authorization): runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
+Method: full prompt read; §1 lat read (`marketing-channels.md` Specialty contracts, `enterprise-economics.md` Varieties and soil grading + Chains and sale paths, `compliance-trade.md` Specialty contracts and identity preservation) plus `README.md`/`CHANGELOG.md`. Prompt §1 also names `lat.md/plan-prompts.md`, `remediation-state.md`, and `agent-readiness.md` sections — none of those files exist under `lat.md/` (glob `lat.md/*.md`); `lat locate` returned no matches for cited headings, so direct reads were used and the absence is recorded, not papered over.
 
-## Method
+Trace: registry → dispatcher → `inputs.ts#relicense_seed`/`order_input`, `registry-work-order-planting.ts`, `registry-work-order-activation.ts`, `markets-specialty.ts#settle_specialty_contract` → engine (`specialty-contracts.ts`, `input-market.ts`) → Night (no seed-specific Night pass is required by these gates; settlement is synchronous) → observation (`get_specialty_terms`, settlement refusal reasons) → ledger (`fines`/`losses`/`cash`, `crop_sales`) → NAV (cash + inventory at booked lot value; structures independent) → invariants (specialty identity bounds). Caller searches grep-verified: `seed_receipt` (reader only), `postStewardshipFine` (planting + activation), `seedSkuGateMet` (planting, activation, settlement gates), `byproductSaleGate` (3 outlet callers), `mintOrderedSeedLot` (1 production caller).
 
-Read the current `lat.md/` map (including `plan-prompts.md`, `marketing-channels.md`, `enterprise-economics.md`, `remediation-state.md`, `agent-readiness.md`), `README.md`, `CHANGELOG.md` source-first, then re-derived claims directly from `src/farmbench/` following `TOOL_REGISTRY` → visibility/schema → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/NAV → invariants. Searched for callers of every named helper; every prior finding was re-checked against current source.
+Prompt-note disposition (historical → current source): SP-01 still open (stage 3); SP-03 still open (stage 1); SP-02 named but undescribed in the prompt body — SP-07 is labelled presumed-locus, not asserted as SP-02. "No prior finding is resolved" (prompt note) is consistent with stages 1/3/4 as written; stage 5's blocker (SP-05) is a persona-scope absence the prompt's own §3.5 implies.
 
-## Claims re-verified this run
+Claim labels: **source-verified** for code reads; **historical** for prompt-note status; runtime **not re-probed** (no bash/tests/lint/typecheck/`lat check`/scripts/providers run per operator constraint). Impossibility claims are lookup proofs over current source (no writer of `seed_receipt:` exists; `seed-*` is refused at all three outlets) — they prove the defect without claiming any dispatcher path succeeds.
 
-| Prior claim | Current source | Result |
-|---|---|---|
-| caller flags + fine idempotency (SP-01) | `activation.ts:653-655,675`, `planting.ts:878`, `specialty-contracts.ts:604-631` | **reproduces** |
-| no seed NAV bucket (SP-02) | `scoring.ts`/`nav.ts`/`scoring-nav-helpers.ts` have no seed line | **reproduces** |
-| SKU gate fail-open (SP-03) | `specialty-contracts.ts:592-602` | **reproduces** |
-| cited symbols resolve | `specialty-contracts.ts:345,348,551,592`, `inputs.ts:496` | **source-verified** |
-
-## Limits
-
-- No runtime probe/authorization: dispatcher success, fine posting, activation blocking, and seed-1 profitability are not claimed. `bun test`, full check chain, and live providers not run, per prompt.
-- Committed artifacts (`CHANGELOG.md`, `lat.md/` docs) are dated corroboration only.
-- Technical support **partial** (SP-01/02/03 open). Economic viability **not verifiable** from source, reported separately.
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `isApprovedSeedSku`, `seedSkuGateMet`, `SAVED_TRAIT_SEED_FINE_CENTS`, `postStewardshipFine`, `plantingBlocked`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+Not verified: second-year recurrence at runtime, IP premium profitability under any seed, dispatcher envelope shapes for the refusals above.

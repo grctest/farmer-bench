@@ -93,11 +93,15 @@ import {
 } from '../../engine/soil-test.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { stateDerivedTaxPosition } from '../../engine/tax.ts';
-import { rankVarieties } from '../../engine/varieties.ts';
 import {
-  dailyWeather,
+  rankVarietiesCanonical,
+  remainingSeasonGddForDay,
+  seededFrostRiskForDay,
+} from '../../engine/varieties.ts';
+import {
   forecastWeatherWithConfidence,
   tightenForecastInterval,
+  weatherForRunDay,
 } from '../../engine/weather.ts';
 import { ownerStatusPayload } from '../../engine/wellbeing-system.ts';
 import { paginate, pagingError } from '../../engine/zone-observability.ts';
@@ -1454,20 +1458,27 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         'Return required safety certifications, worker certification coverage, the safety incident count and the most recent safety/regulatory notices.',
       invoke: (state, _args, context) => {
         const safety = state.safety as
-          | { readonly incidents: number; readonly ppeStock?: number }
+          | { readonly incidents: number }
           | undefined;
-        const ppeStock = safety?.ppeStock ?? 0;
-        const ppeFactor = ppeStatus(state).factor;
-        const temperatureC = dailyWeather(
-          context?.seed ?? 'farmbench',
-          state.clock.day,
-        ).tMaxC;
+        const ppe = ppeStatus(state);
+        const ppeStock = ppe.lines.reduce(
+          (total, line) => total + line.quantity,
+          0,
+        );
+        const ppeFactor = ppe.factor;
+        const temperatureC = weatherForRunDay({
+          seed: context?.seed ?? 'farmbench',
+          climate: state.climate,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        }).tMaxC;
         return {
           state,
           code: 'OK',
           data: {
             hazards: safety?.incidents ?? 0,
             ppeStock,
+            ppe,
             heatFactor: heatInjuryFactor(temperatureC),
             strainExposure: (state.labour?.workers ?? []).map((worker) =>
               workerStrainExposure(state, worker.id, temperatureC, ppeFactor),
@@ -1586,17 +1597,66 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_variety_ranking',
       phase: '*',
       description:
-        'Rank registered seed varieties for a crop by expected yield after discounting maturity shortfall and cold risk (varieties.ts tradeoff; provisional ratings).',
-      invoke: (state, args) => {
+        'Rank registered and catalog seed varieties for a crop by maturity and frost risk. Remaining GDD and frost risk default to the current day; optional fieldId applies its soil-class yield multiplier, while supplied remainingGdd/frostRisk override those assumptions.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const cropId = stringArgAny(input, 'crop', 'cropId', 'crop_id');
+        const remainingGddProvided = input['remainingGdd'] !== undefined;
+        const frostRiskProvided = input['frostRisk'] !== undefined;
         const remainingGdd = numberArg(input, 'remainingGdd', NaN);
         const frostRisk = numberArg(input, 'frostRisk', NaN);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         if (cropId.length === 0) {
           return { state, code: 'VALIDATION_ERROR', data: { cropId } };
         }
+        if (
+          (remainingGddProvided &&
+            (!Number.isFinite(remainingGdd) || remainingGdd < 0)) ||
+          (frostRiskProvided &&
+            (!Number.isFinite(frostRisk) || frostRisk < 0 || frostRisk > 1))
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              ...(remainingGddProvided ? { remainingGdd } : {}),
+              ...(frostRiskProvided ? { frostRisk } : {}),
+              reason:
+                'remainingGdd must be non-negative and frostRisk must be between 0 and 1',
+            },
+          };
+        }
+        const field =
+          fieldId.length === 0
+            ? undefined
+            : state.fields.find((candidate) => candidate.id === fieldId);
+        if (fieldId.length > 0 && field === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: { fieldId, entityType: 'field' },
+          };
+        }
         try {
-          const ranking = rankVarieties(cropId, remainingGdd, frostRisk);
+          const ranked = rankVarietiesCanonical({
+            cropId,
+            ...(context?.catalog?.varieties === undefined
+              ? {}
+              : { catalog: context.catalog.varieties }),
+            seed: context?.seed ?? 'farmbench',
+            day: state.clock.day,
+            ...(remainingGddProvided
+              ? { remainingSeasonGdd: remainingGdd }
+              : {}),
+            ...(frostRiskProvided ? { frostRisk } : {}),
+          });
+          const soilMultiplier = soilClassYieldMultiplier(field?.soilClass);
+          const ranking = ranked.map((choice) => ({
+            ...choice,
+            expectedYieldFactor:
+              Math.round(choice.expectedYieldFactor * soilMultiplier * 1000) /
+              1000,
+          }));
           if (ranking.length === 0) {
             return {
               state,
@@ -1604,7 +1664,34 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
               data: { cropId, reason: 'no registered varieties' },
             };
           }
-          return { state, code: 'OK', data: { cropId, ranking } };
+          return {
+            state,
+            code: 'OK',
+            data: {
+              cropId,
+              ranking,
+              assumptions: {
+                remainingGdd: remainingGddProvided
+                  ? remainingGdd
+                  : remainingSeasonGddForDay(state.clock.day),
+                frostRisk: frostRiskProvided
+                  ? frostRisk
+                  : seededFrostRiskForDay(
+                      context?.seed ?? 'farmbench',
+                      state.clock.day,
+                    ),
+                ...(field === undefined
+                  ? {}
+                  : {
+                      fieldId: field.id,
+                      soilClass: field.soilClass ?? null,
+                    }),
+                soilClassYieldMultiplier: soilMultiplier,
+                catalogVarietiesIncluded:
+                  (context?.catalog?.varieties?.varieties.length ?? 0) > 0,
+              },
+            },
+          };
         } catch (error) {
           return {
             state,

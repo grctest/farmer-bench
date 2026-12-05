@@ -1,33 +1,53 @@
-# Verification — milk-component and SCC farmer
+# Verification — milk component & SCC (prompt 71)
 
-## Evidence classes used
+Method: source-first. **No bash, tests, lint/typecheck, `lat check`, scripts,
+providers, or dispatcher probes were run.** Tools: read/glob/grep/lat_locate
+only (`lat_locate` returned no matches; direct reads used). Runtime success is
+never claimed; **runtime-probed: none**.
 
-- **source-verified**: read directly from current `src/` on 2026-11-29 (HEAD `b170effb`); all stage claims use this class.
-- **committed-artifact**: lens `18-milk-components-scc-farmer` (seed 3, metric cash, delta 55910) in `docs/reference/scripted-year-baseline.json#lensCounterfactuals`; dated evidence.
-- **historical**: prior MC-02 used as a lead and explicitly resolved.
-- **runtime-probed**: none. No operator authorization; no `bun test`, check chain, CLI, provider or probe. Runtime behavior **not re-probed**.
+## Documents read
+- Prompt 71 in full; root `README.md`, `CHANGELOG.md`.
+- In depth: `lat.md/livestock.md` (Dairy and processing, Herds, Detail
+  levels), `lat.md/livestock-systems.md` (Preventive herd health l.133,
+  Movement/processing incl. tank-temperature authority l.109-115, Nutrition),
+  `lat.md/finance.md` (Ledger), `lat.md/tool-domains.md`,
+  `lat.md/invariants.md`, `lat.md/scoring.md`; §1 companions
+  (`compliance-trade.md`, `marketing-channels.md`, `state-seams.md`,
+  `simulation.md`, `enterprise-economics.md`, `events-markets.md`,
+  `tool-catalog.md`, `tool-plumbing.md`, `tools.md`) heading-inventoried.
+- `lat.md/agent-readiness.md`, `remediation-state.md`,
+  `code-quality-improvements.md`, `navigation.md` do not exist in this
+  checkout (same stale §1 references as prompt 70).
 
-## Run parameters (for any future authorized probe)
+## Source verified
+- Spine: `TOOL_REGISTRY`, `availableToolsForState`, `exportToolSchemas`,
+  `fallbackArgKeysFor`, `normalizeToolArgKeys`, `validateToolArgs`,
+  `invokeToolCore`.
+- Dairy engine: `dailyMilkKg`, `lactationCurveFraction`, `shouldDryOff`,
+  `dryOffEconomics`, `rebreedingStatus` (grep: no live tick caller found —
+  advisory), `dairyTankTick`, `nextTankTempC`, `tankDumpShare`,
+  `tankDumpNotice`, `milkAndBlock`, `milkOutletBlock`, `milkGrade`,
+  `deriveMilkComponents`, `milkComponentPricing`, `milkSettlementMultiplier`,
+  `milkSettlementValueCents`, `milkSccDiscountFactor`, `headWeightedTankTempC`,
+  `bulkTankObservation`, `mastitisSccUplift`, `purchaseLactationDay` (72).
+- Calibrated: `CALIBRATED_DAIRY`, `woodLactationYieldLbPerDay`,
+  `sccPriceAdjustmentCentsPerCwt`, `dairyDryOffDue` — live via tick/pricing.
+- Health: `HEALTH_TASKS`, `scheduleHealthProgramme`, `runHealthDiagnostic`,
+  `dueHealthTasks`, `recordHealthTaskOutcome`; handler skill derivation
+  (`routineOperatorSkill`, `herd-health.ts`) — caller skill ignored+echoed.
+- Handlers: collect (parlor/milker/tank gates, lot minting, skill factor),
+  sale (settled-lot pricing, outlet gate, spoilage), `manage_dairy`
+  (bind/cool/service/treat/status), manual dry-off.
+- Re-audit guard: MC-01 **resolved** at current owners (contrary to prompt
+  note); MC-02 **resolved** as noted. Both recorded, neither re-opened.
 
-Seed `--seed 1`; ruleset `standard` default (`realism_v1` adds cohort/individual detail); opening: default benchmark dairy opening with a milking parlor or serviced robotic milker; horizon 365 days. No probe executed.
+## Not verified / not run
+- No seeded run: premium-window reachability, dump behaviour at runtime, and
+  365-day NAV are source-arithmetic only.
+- `input-schema-fallbacks.json` minified lines exceed tool read limits;
+  per-tool key membership argued from `TOOL_ARG_KEYS_BY_NAME` construction.
+- Prior audit folders under `prompt_results/agent-readiness-v6/` were not
+  used as evidence (source-first per prompt §1/§2).
 
-## Dispatcher / shared-infrastructure chain (source-verified)
-
-`TOOL_REGISTRY:579` → `providerVisibleTools:741` / `exportToolSchemas:807` → `availableToolsForState:715` → `validateToolArgs` `runner/tool-validation.ts:43` / `normalizeToolArgKeys` `tools/registry-types.ts:357` → `invokeTool` `runner/dispatcher.ts:901` → handler → engine → `buildObservation:2702` → `postLedgerEntry:141` → `scoreFarmRun:968` → `assertStateInvariants:115`.
-
-## Symbols directly confirmed present
-
-`livestockToolEntries:81`, `animalCareToolEntries:1897`, `herdHealthToolEntries:20`, `sellLivestockProduct:357`, `manageLivestock:161`, `manageLivestockHusbandry:74`; `dailyMilkKg:62`, `lactationCurveFraction:51`, `shouldDryOff:539`, `dryOffEconomics:828`, `rebreedingStatus:789`, `deriveMilkComponents:577`, `milkComponentPricing:727`, `milkSccDiscountFactor:568`, `milkSettlementValueCents:674`, `dairyTankTick:343`, `nextTankTempC:115`, `tankDumpShare:317`, `tankDumpNotice:375`, `milkAndBlock:461`, `purchaseLactationDay:214` (`engine/dairy-operations.ts`); `HEALTH_TASKS`/`scheduleHealthProgramme`/`runHealthDiagnostic`/`dueHealthTasks` (`engine/herd-health-programme.ts`); `checkLivestockSaleAllowed:92` (`livestock-health.ts`); `livestockSaleGate` (`livestock-sale-gate.ts`); `workerSkillFactor` call `registry-livestock.ts:1405`; sale clamp `registry-livestock-sales.ts:774`.
-
-## Repo-wide caller searches performed
-
-`skillFactor` → `registry-livestock.ts:1405` (resolves MC-02). `tankTempC` at sale → `registry-livestock-sales.ts:774` clamp (grounds MC-01). SCC thresholds → three modules with no shared constant (grounds MC-03).
-
-## Limits
-
-No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: tools/livestock/registry-livestock-sales.ts:774 `Math.min(milkTankTempC, TANK_TEMP_SAFE_MAX_C)`; engine/dairy-operations.ts#TANK_TEMP_SAFE_MAX_C/#tankDumpShare. New/relevant symbols: `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC`, `src/farmbench/engine/dairy-operations.ts#milkSccDiscountFactor`.
-Changed files: `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/herd-health-programme.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+Future probe context: `--seed 1`, single `realism_v1` baseline, individual
+detail, 365 days — recorded, not executed.

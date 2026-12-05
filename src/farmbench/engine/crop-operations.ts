@@ -1121,7 +1121,14 @@ function applySprayWorkOrderCore(
                 ),
               ),
             }
-          : {}),
+          : isHerbicide
+            ? {
+                weedSeedbank: Math.max(
+                  0,
+                  (field.weedSeedbank ?? 0.15) * (1 - 0.5 * efficacyFactor),
+                ),
+              }
+            : {}),
     };
   });
   const sprayedField = fields[fieldIndex];

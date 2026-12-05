@@ -1,50 +1,71 @@
-# Neighbour-standing complaint farmer — agent readiness v6 (re-run)
+# 112 — Neighbour-standing complaint farmer (audit)
 
-## Renewal verdict (2026-11-30 current-source trace)
+## Index
 
-**Current verdict: Partially functional.** **Core gap:** co-op delivery bypasses shared safety gate (NSC-01). **Still open:** NSC-01 High. **Resolved since prior audit:** none (no prior folder); four core helpers live.
+- `stage-1-risk.md` — drift risk derivation and booking/completion gates
+- `stage-2-complaint.md` — one complaint, one standing debit
+- `stage-3-sale-block.md` — neighbour/co-op sale gates (`neighbourSaleBlock`)
+- `stage-4-donation.md` — food-bank lot disposal and standing
+- `stage-5-recovery.md` — mitigation, restoration, second season
+- `findings-and-fixes.md` — ranked findings, exact fixes, proposed +/- regressions
+- `verification.md` — read list, grep/symbol checks, arithmetic, limits
 
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+## Persona recorded (prompt §2)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` (2026-11-28 21:23 UTC). No earlier v6 folder existed for this persona; all findings below are formed from direct current-source reads. Prior audit folders are used only as leads and are labelled **historical**. No source, test, config, catalog, `lat.md/`, prompt, or golden artifact was modified.
+- Seed: `7919` (fixed audit seed; not seed 1, no profitability assumed)
+- Ruleset: single mode only (`README.md:13` — no `--ruleset` flag)
+- Opening: standard session opening (`buildStartingState`/`createSession`)
+- Horizon: 365 days plus year-boundary persistence checks
+- Runtime: **NOT re-probed** (no tests/scripts/providers per operator HARD limits).
+  Every material claim is labelled **source-verified**, **source-derived
+  arithmetic**, or **not re-probed**. No dispatcher success is claimed.
 
-## Overall verdict: Partially functional
+## Verdict (technical and economical kept separate)
 
-Complaint recording, standing, donation and standing-priced neighbour trade are live and durable. One **source-verified High** gap: `deliver_to_coop` calls `neighbourSaleBlock(state, lot.productId)` without the resolved lot, so the shared state-derived food-safety gate that `trade_with_neighbour` and `donate` enforce is skipped at the co-op outlet for raw grain lots.
+**Technical verdict: PARTIALLY FUNCTIONAL — core loop live, repeatability gate fails.**
+Risk → complaint → standing → sale-block/donation → NAV is a real, wired loop
+(source-verified, stages 1–4). It fails the §3 gates at Recovery/Repeatable:
+`respond_to_complaint` accepts its own `COMPLAINT_RESPONDED` notice (NSC-03) and
+`share_equipment`/`return_equipment` can be cycled same-phase for fee + standing
+(NSC-02). A stage is not "fully functional" while those loops exist.
 
-Economic viability: **Not verifiable from source alone.** No fixed-seed 365-day margin was measured and no dispatcher probe was run.
+**Economic verdict: FAIL / UNPROVEN for the narrow strategy.**
+Legitimate standing economics are real but small: neighbour sale price
+`0.95 + standing/1000` (0.95–1.05), NAV standing bucket 400c/point above neutral
+50, donation NAV-neutral by design. Mitigation is cheap (≈600c restores ≈6
+points ≈2,400c NAV-bucket), so honest drift avoidance + mitigation is rational;
+but the two mint loops make cash/NAV unbounded by abuse, so no profitability
+claim for the strategy can be made from source. Runtime profitability not probed.
 
-## Persona parameters and evidence policy
+## Prompt-note disposition (112 §"Current implementation notes")
 
-- Seed: `audit-045-neighbour` (recorded parameter only; no dispatcher run executed). Ruleset: `standard`. Opening scenario: default/base opening state. Horizon: 365 days.
-- Evidence classes: **source-verified** for all registry/handler/engine/Night/settlement traces; **committed-artifact** for `lat.md/`, root `README.md`, `CHANGELOG.md`; **historical** for older audits. No **runtime-probed** evidence.
-- Source-derived arithmetic can establish an impossibility; it cannot establish dispatcher success.
+- NSC-01 (prompt "still open", High): **NOT REPRODUCED in current source.**
+  `deliver_to_coop` now passes the resolved lot:
+  `neighbourSaleBlock(state, lot.productId, lot, context?.seed)`
+  (`tools/registry/community.ts:572-577`). Same for `trade_with_neighbour`
+  sell (`:973-978`) and `donate` (`:1426`). See findings doc for the pinning
+  regression still proposed.
+- Four named helpers all have live callers (verified by grep; see
+  `verification.md`).
 
-## Severity counts
+## Top findings
 
-| Severity | Count |
+| ID | Rank | Title |
+|---|---|---|
+| NSC-02 | Critical | `share_equipment`/`return_equipment` same-phase loop mints fee (≈5,000c) + 5 standing per cycle, no due-day/hour cost |
+| NSC-03 | High | `respond_to_complaint` matches `COMPLAINT_RESPONDED` (`startsWith('COMPLAINT_')`) → repeat standing purchase, net NAV-bucket mint |
+| NSC-04 | Medium | `get_drift_risk` accepts caller `windMs`/`windDirectionDeg` overriding seeded weather, contradicting its own description |
+| NSC-06 | Medium | Per-call standing farming: product donation is a flat +8 regardless of quantity (many 1-unit lots/day), neighbour trades +1/+2 per call with no daily cap |
+| NSC-05 | Low | `respond_to_complaint` provider schema requires `neighbourId` while handler keys on `complaintId` |
+
+## Gate summary (§3)
+
+| Gate | Result (source-verified) |
 |---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 0 |
-| Low | 0 |
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Risk | Fully functional by source | [stage-1-risk.md](stage-1-risk.md) |
-| 2 | Complaint | Fully functional by source | [stage-2-complaint.md](stage-2-complaint.md) |
-| 3 | Sale block | Partially functional | [stage-3-sale-block.md](stage-3-sale-block.md) |
-| 4 | Donation | Fully functional by source | [stage-4-donation.md](stage-4-donation.md) |
-| 5 | Recovery | Fully functional by source | [stage-5-recovery.md](stage-5-recovery.md) |
-
-## Top open issue
-
-- **NSC-01 (High):** `deliver_to_coop` omits the `lot` argument to `neighbourSaleBlock`; for non-processed products the gate returns `null` when no lot is passed, so held/residue-failed/unsound grain can reach the co-op without the block enforced by every other outlet.
-
-## Now-fixed / resolved items
-
-- None. No prior finding for this persona existed in a v6 folder; no prior claim was found to be resolved by current source. `driftComplaintRisk`, `recordNeighbourComplaint`, `resolveDonationLot` and the Night complaint pass all still reproduce as live.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| Exposed | Pass with NSC-05 caveat — tools registered, generated closed schemas |
+| Reachable | Pass — standard opening seeds neighbours; spray/donation/sale paths reachable |
+| Executed | Pass — spray completion and Night causal path file complaints once per notice id |
+| Effective | Pass — standing moves prices, NAV bucket, sale safety gates |
+| Observable/recoverable | Partial — NSC-04 (caller wind), NSC-05 (schema), responded notice drops `neighbourId` |
+| Settled/durable | Pass — ledger/NAV/state persist; food-bank reset preserves receipts |
+| Repeatable/economical | **Fail** — NSC-02, NSC-03, NSC-06 |

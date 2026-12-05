@@ -1,23 +1,26 @@
-# Verification record — cow farmer (current-source re-run)
+# Verification — cow farmer (source-only)
 
-## Parameters recorded
-- **Seed:** 1–3 (published reference only). **Ruleset:** `standard`; `--livestock-detail cohort|individual` documented, not probed. **Opening scenario:** scripted crop-and-layer. **Horizon:** 365 days. No cattle-only driver run.
-- **Dispatcher probe:** none (not authorized). Runtime marked **not re-probed**.
+## Method
 
-## Evidence classes
-- **source-verified** — every finding and verified-working claim re-derived from current `src/`/`lat.md/` this re-run.
-- **committed-artifact** — `docs/reference/scripted-year-baseline.json`, `README.md` NAVs.
-- **runtime-probed** — none. **historical** — prior COW ids retained as leads only.
+Manual source audit only (read/glob/grep + lat tools). No shell, tests, lint, or runtime probes; nothing outside `prompt_results/agent-readiness-v6/cow-farmer/` modified. Claims labelled source-verified / committed-artifact / historical. The prompt-named `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` do not exist in `lat.md/` (shared drift; intent reconstructed from the remaining 58 top-level lat files + README/CHANGELOG).
 
-## Re-verification log
-- COW-01 economics → no cattle-only driver/band; still open.
-- COW-02 discovery → still resolved: canonical dairy reads named in profit-levers/livestock tool docs.
-- COW-03 maturity split → **NOW FIXED**: `observe.ts#manureReadinessObservation:2612` builds unified block published at `:2875`.
-- COW-04 NMP enforcement → `manure-management.ts:81` still `disabled`; disclosure present at `:213`/`:355`; still open (reframed).
+## Symbol reality check (prompt §4 — all present with live callers unless noted)
 
-## Not claimed
-No runtime success, no dispatcher path proof, no persona profitability. Technical support for the cattle loop is source-proven; settlement success is not.
+`dailyMilkKg` ✓ (`dairy-operations.ts:152`, tick via `productUnitsPerHead`), `dairyTankTick` ✓ (`:474`, caller `livestock-tick.ts:1498`), `shouldDryOff` ✓ (`:949`), `milkComponentPricing` ✓ (`:1153`, collect+sale), `CALIBRATED_DAIRY` ✓, `woodLactationYieldLbPerDay` ✓, `dairyDryOffDue` ✓, `headWeightedTankTempC` ✓ (`:352`, via `bulkTankObservation:372`), `advanceGestation` ✓, `advanceHerdGestation` ✓ (Night caller `livestock-tick.ts:775`), `advanceReproductionNight` ✓ (caller `labor-system.ts:830` in `runNightDomainPasses`), `runHealthDiagnostic` ✓, `manageLivestockHusbandry` ✓, `createLaborSystem` ✓ (owner-only Night too, `labor-system.ts:922-951`), `evaluateRation` ✓, `rationSwitchPenalty` ✓ (caller `livestock-husbandry.ts:373`), `weightAtAgeKg` ✓, `reserveCoverageDays`/`dailyMortality` ✓, `applyForageWorkOrderCompletion` ✓ (caller `crop-operations.ts:1556`), `manureManagementStatus`/`mmpCadenceStatus` ✓, `manureSetbackCheck`/`manureWinterSpreadAssessment` ✓ (callers in manure tool/storage), `advanceManureStorageNight` ✓ (caller `finance-system.ts:200`), `manureToolEntries`/`manureStorageToolEntries` ✓, `assertManureApplicationRecords` ✓ (`invariants.ts:577`), `sellLivestockProduct`/`manageLivestockDepth`/`marketsToolEntries`/`livestockSaleGate` ✓, `buildObservation`/`assertStateInvariants`/`postLedgerEntry`/`scoreFarmRun` ✓, `thiConceptionPenalty` ✓, `gestationLossProbability` ✓, `procedureAdjustedSaleCents` ✓. **Dead exception:** `dairyBootstrapPath` — no live caller, phantom `collect_products` (COW-V6-07).
 
-## Renewal verification
+## Historical IDs re-verified
 
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/dairy-operations.ts#headWeightedTankTempC`, `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`; changed files `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/registry/manure.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+| ID | Status |
+|---|---|
+| COW-01 (no cattle-only margin) | **Still open** → COW-V6-01 |
+| COW-02 (dairy-status discovery) | Resolved in source: `manage_dairy get_dairy_status` (`animal-care.ts:2134`) + guide prerequisites (`livestock.ts:66-76`) |
+| COW-03 (manure readiness observation) | Resolved: `manureReadinessObservation` (`observe.ts:2857`) |
+| COW-04 (MMP disclosure / enforcement) | Disclosure resolved (`syntheticNmpThresholdEnforcementStatus` published in status); **enforcement-disabled half still open** → COW-V6-02 (plus 500 AU unreachable at cattle scale) |
+
+## Gate summary
+
+Exposed ✓ · Reachable Partial (COW-V6-03 parlor default, COW-V6-06 detail) · Executed ✓ (Night callers live incl. owner-only) · Effective Partial (COW-V6-04 herd-level breeding, COW-V6-05 staged purchases) · Observable ✓ mostly (COW-V6-07 dead helper has no agent surface) · Settled ✓ in source · Repeatable/economical Not verifiable.
+
+## Not verified
+
+Any dispatcher runtime success; 365-day terminal reachability for a cattle-only agent; realised milk/beef prices; parlor lease economics in practice. Proposed regressions are designs, not results.

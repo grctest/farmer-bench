@@ -13,8 +13,8 @@ import {
   janDayOfYearFromRunDay,
   TICKS_PER_CROP_YEAR,
 } from '../core/calendar.ts';
-import { plantBackMet } from '../engine/application-constraints.ts';
 import { fishPondForField } from '../engine/animal-enterprises.ts';
+import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { effectivePlantingSeedRate } from '../engine/crop-completion.ts';
 import { cropOrdinal } from '../engine/crop-operations.ts';
@@ -35,6 +35,7 @@ import {
 } from '../engine/field-history.ts';
 import {
   consumeSeedInventoryForPlantOrder,
+  refugeRequirementForSeedProduct,
   requireSeedInventoryForPlantOrder,
   seedOrderRefugeCheck,
 } from '../engine/input-market.ts';
@@ -43,6 +44,7 @@ import {
   frostBufferC,
   protectedCoverAcres,
 } from '../engine/protected-cultivation.ts';
+import { requiredHarvestHorizonDays } from '../engine/run-config.ts';
 import type { WorkOrderEffectData } from '../engine/scheduler/work-orders.ts';
 import {
   downforceWetnessFactor,
@@ -69,7 +71,6 @@ import {
 } from '../engine/varieties.ts';
 import { frostPlantingGate } from '../engine/water-rights.ts';
 import { dailyWeather } from '../engine/weather.ts';
-import { requiredHarvestHorizonDays } from '../engine/run-config.ts';
 import {
   headlineSkips,
   mixedFieldNotice,
@@ -83,6 +84,7 @@ import {
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from './registry-types.ts';
+import { harvestHorizonDaysForCrop } from './registry-work-order-harvest.ts';
 import {
   createOperationWorkOrder,
   maybeActivateCropWorkOrder,
@@ -93,7 +95,6 @@ import {
   plantingFrostStandFails,
   plantingWindowsForCrop,
 } from './work-order-planning.ts';
-import { harvestHorizonDaysForCrop } from './registry-work-order-harvest.ts';
 
 /**
  * Seed is charged only when the persisted order actually holds a slot. A
@@ -596,6 +597,55 @@ export function createPlantingWorkOrder(
   if (!bookingGate.ok) {
     return { state, code: bookingGate.code, data: bookingGate.data };
   }
+  const varietyId = stringArgAny(input, 'variety', 'varietyId', 'variety_id');
+  const registeredVarieties = varietiesForCrop(crop.id);
+  const catalogVariety =
+    varietyId.length === 0
+      ? undefined
+      : context?.catalog?.varieties.varieties.find(
+          (candidate) => candidate.id === varietyId,
+        );
+  const variety =
+    varietyId.length === 0
+      ? undefined
+      : registeredVarieties.find((candidate) => candidate.id === varietyId);
+  if (
+    varietyId.length > 0 &&
+    variety === undefined &&
+    catalogVariety === undefined
+  ) {
+    return {
+      state,
+      code: 'UNKNOWN_VARIETY',
+      data: {
+        cropId,
+        varietyId,
+        available: [
+          ...registeredVarieties.map((candidate) => candidate.id),
+          ...(context?.catalog?.varieties.varieties
+            .filter((candidate) => candidate.crop_id === crop.id)
+            .map((candidate) => candidate.id) ?? []),
+        ],
+      },
+    };
+  }
+  const requestedVarietyId = variety?.id ?? catalogVariety?.id;
+  const varietyEffect =
+    variety !== undefined
+      ? {
+          varietyId: variety.id,
+          varietyYieldFactor: variety.yieldPotentialFactor,
+          varietyGddTarget: variety.gddToMaturity,
+        }
+      : catalogVariety !== undefined
+        ? {
+            varietyId: catalogVariety.id,
+            varietyYieldFactor: catalogVariety.yield_potential_pct / 100,
+            varietyGddTarget:
+              crop.gdd.to_maturity_c_days *
+              (1 + catalogVariety.maturity_offset_days / 100),
+          }
+        : undefined;
   // REALISM (D): zoned path — whole-field verbs fan out per zone (route-and-price).
   // `standard` (no `zones` key) falls through to the legacy path untouched.
   const fieldZones = field.zones as ZoneWithCrop[] | undefined;
@@ -607,6 +657,7 @@ export function createPlantingWorkOrder(
       field,
       crop,
       fieldZones,
+      varietyEffect,
     );
   }
   const replantRequested =
@@ -646,41 +697,6 @@ export function createPlantingWorkOrder(
           priceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
           replantCostCentsPerAcre: replantCostCents,
         }),
-      },
-    };
-  }
-  // Named varieties trade maturity, tolerance, and yield (varieties.ts).
-  // Unspecified plantings keep catalog behavior; unknown names are rejected
-  // with the registered options for the crop.
-  const varietyId = stringArgAny(input, 'variety', 'varietyId', 'variety_id');
-  const registeredVarieties = varietiesForCrop(crop.id);
-  const catalogVariety =
-    varietyId.length === 0
-      ? undefined
-      : context?.catalog?.varieties.varieties.find(
-          (candidate) => candidate.id === varietyId,
-        );
-  const variety =
-    varietyId.length === 0
-      ? undefined
-      : registeredVarieties.find((candidate) => candidate.id === varietyId);
-  if (
-    varietyId.length > 0 &&
-    variety === undefined &&
-    catalogVariety === undefined
-  ) {
-    return {
-      state,
-      code: 'UNKNOWN_VARIETY',
-      data: {
-        cropId,
-        varietyId,
-        available: [
-          ...registeredVarieties.map((candidate) => candidate.id),
-          ...(context?.catalog?.varieties.varieties
-            .filter((candidate) => candidate.crop_id === crop.id)
-            .map((candidate) => candidate.id) ?? []),
-        ],
       },
     };
   }
@@ -867,7 +883,6 @@ export function createPlantingWorkOrder(
       effectiveSeedsPerAcre <= populationBand.maxSeedsPerAcre)
       ? null
       : `population_out_of_band:${Math.round(effectiveSeedsPerAcre)}:${populationBand.minSeedsPerAcre}_${populationBand.maxSeedsPerAcre}`;
-  const requestedVarietyId = variety?.id ?? catalogVariety?.id;
   const seedLotId =
     stringArgAny(input, 'seedLotId', 'seed_lot_id', 'seedLot', 'seed_lot') ||
     undefined;
@@ -913,22 +928,6 @@ export function createPlantingWorkOrder(
       data: { seedCostCents, cashCents: state.finance.cashCents },
     };
   }
-  const varietyEffect =
-    variety !== undefined
-      ? {
-          varietyId: variety.id,
-          varietyYieldFactor: variety.yieldPotentialFactor,
-          varietyGddTarget: variety.gddToMaturity,
-        }
-      : catalogVariety !== undefined
-        ? {
-            varietyId: catalogVariety.id,
-            varietyYieldFactor: catalogVariety.yield_potential_pct / 100,
-            varietyGddTarget:
-              crop.gdd.to_maturity_c_days *
-              (1 + catalogVariety.maturity_offset_days / 100),
-          }
-        : undefined;
   // seed-lot identity, planter setup, tender cleanout,
   // down-force, contract linkage, final-planting override and machine
   // physics ride the plant effect so establishment prices them downstream.
@@ -1403,7 +1402,10 @@ export function createPlantingWorkOrder(
     if (!gate.ok) return { state, code: gate.code, data: gate.data };
   }
   const refugePolicy = strictPolicyFromInput(input, 'refugePolicy');
-  if (refugePolicy === 'strict') {
+  const signedRefugeRequirement =
+    refugeRequirementForSeedProduct(proposed.state, seedProductId) !==
+    undefined;
+  if (refugePolicy === 'strict' || signedRefugeRequirement) {
     const refuge = seedOrderRefugeCheck({
       policy: 'strict',
       state: proposed.state,
@@ -1415,10 +1417,13 @@ export function createPlantingWorkOrder(
         ? {}
         : { totalAcres: input['refugeTotalAcres'] as number }),
     });
-    if (refuge.code === 'REFUGE_SHORTFALL') {
+    if (
+      refuge.code === 'REFUGE_SHORTFALL' ||
+      refuge.code === 'REFUGE_REQUIRED'
+    ) {
       return {
         state,
-        code: 'REFUGE_SHORTFALL',
+        code: refuge.code,
         data: {
           fieldId,
           cropId: crop.id,
@@ -1428,6 +1433,13 @@ export function createPlantingWorkOrder(
           ...(refuge.ignoredArgs === undefined
             ? {}
             : { ignoredArgs: refuge.ignoredArgs }),
+          ...(signedRefugeRequirement &&
+          refugePolicy !== undefined &&
+          refugePolicy !== 'strict'
+            ? {
+                ignoredArgs: [...(refuge.ignoredArgs ?? []), 'refugePolicy'],
+              }
+            : {}),
         },
       };
     }
@@ -1493,9 +1505,7 @@ export function createPlantingWorkOrder(
     seedCostCents,
   });
   const harvestYearOffset =
-    crop.harvest.kind === 'date_range'
-      ? (crop.harvest.year_offset ?? 0)
-      : 0;
+    crop.harvest.kind === 'date_range' ? (crop.harvest.year_offset ?? 0) : 0;
   const requiredHorizonDays = requiredHarvestHorizonDays(
     crop.id,
     harvestYearOffset,
@@ -1574,6 +1584,13 @@ function createZonedPlantingWorkOrder(
   field: FarmState['fields'][number],
   crop: NonNullable<ToolInvocationContext['catalog']>['crops']['crops'][number],
   fieldZones: readonly ZoneWithCrop[],
+  varietyEffect:
+    | {
+        varietyId: string;
+        varietyYieldFactor: number;
+        varietyGddTarget: number;
+      }
+    | undefined,
 ): ToolInvocationResult {
   const input = asRecord(args);
   const trafficOverride = input['trafficOverride'] === true;
@@ -1771,6 +1788,7 @@ function createZonedPlantingWorkOrder(
       : {}),
     ...(rowSpacingM === undefined ? {} : { rowSpacingM }),
     ...(trafficOverride ? { trafficOverride: true as const } : {}),
+    ...(varietyEffect ?? {}),
     intendedPlantingDay: state.clock.day,
     ...(zoneBookingId === undefined ? {} : { bookingId: zoneBookingId }),
   } as WorkOrderEffectData;
@@ -1819,9 +1837,7 @@ function createZonedPlantingWorkOrder(
       ? [mixedFieldNotice(fieldId, 'plant', ordered)]
       : [];
   const zoneHarvestYearOffset =
-    crop.harvest.kind === 'date_range'
-      ? (crop.harvest.year_offset ?? 0)
-      : 0;
+    crop.harvest.kind === 'date_range' ? (crop.harvest.year_offset ?? 0) : 0;
   return {
     ...result,
     state: posted,

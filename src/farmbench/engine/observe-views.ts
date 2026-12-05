@@ -1468,6 +1468,8 @@ export function buildSalesObservationSlices(
         topic: record.topic,
         subjectId: record.subjectId,
         forecastValue: record.forecastValue,
+        p10: record.p10 ?? null,
+        p90: record.p90 ?? null,
         horizonDays: record.horizonDays,
         resolved:
           record.resolvedYearIndex !== undefined &&

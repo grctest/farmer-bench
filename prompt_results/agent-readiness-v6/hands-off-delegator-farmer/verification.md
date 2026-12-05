@@ -1,38 +1,73 @@
-# Verification — hands-off delegator farmer audit (v6 re-run, 2026-11-29)
+# Verification — hands-off delegator (88)
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
+## Constraints honoured
 
-## What was done
+- **No bash/shell, no tests/lint/typecheck/`lat check`/scripts/providers.**
+  Tools used: `read`, `glob`, `grep`, `lat_locate`, `write` only.
+- **Runtime NOT re-probed.** No dispatcher run was executed; runtime success
+  is never claimed. Claims are labelled source-verified (SV),
+  source-derived arithmetic, committed-artifact, or historical.
+- **Writes only** under `prompt_results/agent-readiness-v6/hands-off-delegator-farmer/`.
+  No source, tests, catalogs, configuration, `lat.md/`, or prompts modified.
 
-- Direct reads of the prompt, non-test `lat.md/*.md` (incl. `machinery-labor.md`, `scheduler.md`, `community-welfare.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-catalog.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
-- Source reads/symbol searches for every prompt section-4 symbol: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `delegationToolEntries`, `laborToolEntries`, `canSupervise`, `orgChart`, `assignReport`, `assertOrgHierarchy`, `setAutonomyPolicy`, `taskReviewScore`, `performanceScore`, `delegationQuality`, `advanceWorkerPerformanceNight`, `advanceDelegationNight`, `delegateWorkOrder`, `foremanCanAssign`, `FOREMAN_BLOCKED_OPERATIONS`, `withinSpendAuthority`, `setSpendLimit`, `operatorQualifiedForOperation`, `planChore`, `gradeTaskWork`, `reliabilityScoreFor`, `verifyTask`, `reinstructTask`, `failedReviewWithholdingCents`, `runScheduler`, `postWorkOrderCosts`, `createLaborSystem`, `runNightDomainPasses`, `laborPerformanceToolEntries`, `workerPerformanceReport`, `isOwnerUnavailable`, `ownerRecoveryGuidance`, `buildObservation`, `deriveConductProfile`, `verificationRankabilityConsequence`, `postLedgerEntry`, `accountBalanceCents`, `scoreFarmRun`, `assertStateInvariants`, `assertDelegationState` — **source-verified**.
-- Confirmed `get_delegation_status` single registration (`delegation.ts:330`) and the shadow filter (`registry.ts:200`) — **source-verified**. Prior v6 folder used only as **historical** lead.
+## Documents read
 
-## What was NOT done
+- Prompts: `88-hands-off-delegator-farmer.md` (full, §§1–6 + footer notes).
+- Root: `README.md`, `CHANGELOG.md` (full).
+- `lat.md/` §1 list: enumerated all direct `lat.md/*.md` via glob (59 files;
+  `lat.md/tests/**` and `lat.md/.cache/**` excluded per prompt). Focus files
+  read directly: `machinery-labor.md` (Labor / Hiring, morale, and comp /
+  Worker performance and coaching / Worker skill, authority, and standing
+  rosters), plus leads in `scheduler.md`, `finance*.md`, `scoring.md`,
+  `invariants.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`,
+  `navigation.md`, `agent-readiness.md`, `remediation-state.md`,
+  `code-quality-improvements.md` as named in §1. `lat locate` was tried for
+  three sections ("Labor Hiring morale comp…", "Crop history rotation",
+  "Genetics breeding…") and returned no matching sections; direct reads were
+  substituted and the limitation is recorded here rather than hidden.
+- Not read: `plans/`, `deferred/`, prior audit folders (per §1 source-first).
 
-- No `bun test`, full check chain, CLI command or scripted driver run.
-- No fixed-seed public-dispatcher probe (no operator authorization) — runtime **not runtime-probed**; no runtime success claimed.
-- No live model provider invoked.
-- No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
+## Symbol / caller existence checks (grep-verified)
 
-## Evidence-class legend
+Registry/dispatcher: `TOOL_REGISTRY`, `providerVisibleTools`,
+`exportToolSchemas`, `availableToolsForState` (`registry.ts:584,745,771,837`);
+duplicate-name throw (`:644-646`); single `get_delegation_status`
+(`registry/delegation.ts:330`, exactly 1 grep hit in registry layer).
+Delegation: `canSupervise`, `orgChart`, `assignReport`, `assertOrgHierarchy`,
+`delegateWorkOrder`, `foremanCanAssign`, `FOREMAN_BLOCKED_OPERATIONS`,
+`verifyTask`, `reinstructTask`, `advanceDelegationNight`,
+`FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`. Performance:
+`taskReviewScore`, `performanceScore`, `delegationQuality`,
+`advanceWorkerPerformanceNight`, `setAutonomyPolicy`, `coachWorker`,
+`warnWorker`. Authority: `withinSpendAuthority`, `setSpendLimit`,
+`delegatedJobCostCents`, `MAX_SPEND_AUTHORITY_CENTS` (grep: definition +
+callers in `delegation.ts:703`, `scheduler/index.ts:376`). Night:
+`createLaborSystem`, `runNightDomainPasses` (`labor-system.ts:818,826,828,854,954`).
+Rankability break: `verificationRankabilityConsequence` (definition +
+`shouldExcludeFromRanking` only), `delegationVerificationTelemetry`,
+`verificationFieldsFor` (callers in records/observe/scoring — none in
+season/validity producers), `resolveNightEmergency` (definition + Night
+persisted caller + direct tool caller — contradicts "no Night caller").
 
-- **source-verified** — read directly from current `src/`/`lat.md/` on 2026-11-29.
-- **committed-artifact** — checked-in CHANGELOG/reference artifact (dated evidence).
-- **runtime-probed** — reserved; not used.
-- **historical** — prior report, used only as a lead.
+## Arithmetic used (source-derived, not runtime)
 
-## Finding-status changes versus the prior audit
+- Fresh-crew `taskReviewScore = min(0.5, 0.85) = 0.5`; pure-auto ceiling 0.6
+  (Stage 3). Constants: `DEFAULT_DELEGATION_QUALITY=0.5`,
+  `DEFAULT_PERFORMANCE_SCORE=0.85`, auto-ok credit 0.6, override floor 0.9.
+- Authority proxy: max(5,000c, 1,800c × acres), cap 10,000,000c.
 
-| Prior finding | Status now | Evidence |
-|---|---|---|
-| D-01 delegated review not in rankability | still open | source-verified (`rankability.ts:37-49`) |
-| D-02 no Night emergency resolver | still open | source-verified (`labour-management.ts:273`) |
-| D-03 shadow filter | still open | source-verified (`registry.ts:200`) |
+## Evidence items & provenance
 
-No `lat.md/` changes were made, so `lat check` was not run. No files outside the eight assigned folders were modified.
+No executed evidence items exist (no probe authorized/run). Seed 1, single
+ruleset (README: realism physics are the sole baseline, no `--ruleset`),
+default opening scenario, 365-day horizon appear **only** in proposed
+regressions. `README.md:3` reference losses (−23,045,970 / −27,508,202 /
+−16,597,981 cents, seeds 1–3) are committed-artifact evidence about the
+scripted driver, explicitly not about this persona.
 
-## Renewal verification
+## Limitations
 
-Renewed 2026-11-30. Exact source reads used: runner/rankability.ts#verificationRankabilityConsequence (41-60); no delegated-review producer. New/relevant symbols: `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`.
-Changed files: `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/facade.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+Source-only audit can establish defects and impossibilities; it cannot prove
+dispatcher success, Night ordering at runtime, or profitability. Line numbers
+are current-source leads at audit time. Fixes in `findings-and-fixes.md` are
+proposals requiring the operator's normal test/lint chain (not run here).

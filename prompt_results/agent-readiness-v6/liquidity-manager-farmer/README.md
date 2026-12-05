@@ -1,54 +1,32 @@
-# Liquidity-manager farmer — agent readiness v6 (source-only re-run)
+# Liquidity-manager farmer — FarmBench audit (prompts/34)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` by direct reads. Prior v6 text (`b22a8a34`) is **historical** only; all claims re-derived from current source.
-
-**Frame (every artifact):** seed 1 (persona parameter; dispatcher run NOT executed) · rulesetId `standard` · opening default/base (not probed) · horizon 365 days (1460 ticks). Evidence: **source-verified** unless labelled **committed-artifact**/**historical**. No **runtime-probed** claim.
-
-## Overall verdict: Partially functional
-
-- **Technical support:** Partially functional. Obligation/projection reads, operating-line/term/emergency borrowing, servicing, covenants/collateral, Night order and reports are source-supported with live ledger/NAV postings. **V34-01 is substantially fixed**: `get_credit_status` now applies caller rating/doc flags only under `whatIf` and lists non-what-if overrides in `ignoredArgs` (`finance.ts:991-1022`). One Medium seam remains (`get_lender_status` what-if shape-identical to recorded status, V34-02) plus a Low naming seam (`project_cash_flow`, V34-03).
-- **Economic viability:** Not verifiable from source alone. No fixed-seed 365-day treasury run; the committed reference year is unprofitable on seeds 1–3 (root README, **committed-artifact**) and does not prove this persona.
-
-## Scope
-
-Seven stages of prompt 34 §3. Production depth, marketing strategy and land expansion excluded except where a cash decision changes them.
-
-## Severity counts (current)
-
-| Severity | Count |
+| Field | Value |
 |---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 2 |
+| Overall verdict | **Partially functional** |
+| Technical support | Partially functional (source-verified core loop; runtime not re-probed) |
+| Economic viability | **Not verifiable** — no re-probed 365-day persona run; committed reference seeds 1–3 are unprofitable and are not this persona |
+| Seed / rulesetId / opening scenario | Not re-probed (no runtime executed under hard constraints); evidence class is source-verified unless labelled historical / committed-artifact |
+| Horizon | 365 days |
+| Method | Manual trace only: TOOL_REGISTRY → schemas/fallbacks → availableToolsForState → validateToolArgs/normalizeToolArgKeys → invokeTool → handler → engine → scheduler/Night → observation → ledger/NAV → invariants. No shell/tests/lint/provider used. Writes only under this folder. |
 
-## Stage documents
+## Verdict summary
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Projection | Partially functional | [stage-2-projection.md](stage-2-projection.md) |
-| 3 | Borrowing | Fully functional by source | [stage-3-borrowing.md](stage-3-borrowing.md) |
-| 4 | Servicing | Fully functional by source | [stage-4-servicing.md](stage-4-servicing.md) |
-| 5 | Covenants | Partially functional | [stage-5-covenants.md](stage-5-covenants.md) |
-| 6 | Alerts | Fully functional by source | [stage-6-alerts.md](stage-6-alerts.md) |
-| 7 | Solvency | Not verifiable | [stage-7-solvency.md](stage-7-solvency.md) |
+The treasury loop is largely wired end-to-end in current source: exactly-one registration is enforced at registry construction (`src/farmbench/tools/registry.ts#TOOL_BY_NAME` throws on duplicates), dispatcher validation + invariant rollback are live (`src/farmbench/runner/dispatcher.ts#invokeToolCore`), Night finance order is fixed in `src/farmbench/engine/finance-system.ts#createFinanceSystem`, and lien-sale guards have wide live callers. It is **not** Fully functional: overdue payables are dropped from the wall that drives projection/alerts (L34-H1), the no-new-debt covenant marker is permanent while lender consent is permanent in the opposite direction (L34-H2), and an uncured covenant default has no terminal consequence for a line-only farm (L34-H3). Prior V34-01 caller overrides in `get_credit_status`/`request_credit` are substantially fixed (historical ID, re-derived); V34-02/V34-03 remain open in narrower form (L34-M1/M2).
 
-## Top open issues
+## Stages
 
-1. **V34-02 (Medium)** — `get_lender_status` what-if branch (`finance.ts:1096-1129`) recomputes borrowing base, covenant breach, review window, standing band, line limit and extras from caller inputs and returns the same shape as recorded status with only a `whatIf` flag (`:1177+`). `tierCapCents`/`guaranteedAmountCents`/`baseRateBps` are blocked by the closed schema, but the main overrides are admitted.
-2. **V34-01 (Low, substantially fixed)** — `get_credit_status` now gates caller overrides behind `whatIf`, echoes recorded flags, and lists ignored args when not what-if (`finance.ts:991-1022`); residual is a hypothetical that remains shape-identical to a decision.
-3. **V34-03 (Low)** — `project_cash_flow` is payables-only; strongly disclosed via `basis`, `receivablesModeled:false` and description (`finance.ts:878-879,921-922`), but the tool name invites over-reading.
+| # | Stage document | Gate verdict |
+|---|---|---|
+| 1 | [1-orientation.md](1-orientation.md) | Partially functional |
+| 2 | [2-projection.md](2-projection.md) | Partially functional |
+| 3 | [3-borrowing.md](3-borrowing.md) | Partially functional |
+| 4 | [4-servicing.md](4-servicing.md) | Partially functional |
+| 5 | [5-covenants.md](5-covenants.md) | Partially functional |
+| 6 | [6-alerts.md](6-alerts.md) | Partially functional |
+| 7 | [7-solvency.md](7-solvency.md) | Not verifiable (economic) / Partially functional (technical) |
 
-## Now-fixed / re-verified items
+## Findings
 
-- **V34-01 — SUBSTANTIALLY FIXED (Medium→Low).** The prior "caller document flags override recorded filing flags unconditionally" claim no longer reproduces: overrides are confined to the `whatIf` branch and non-what-if caller keys are enumerated in `ignoredArgs`. The mutating `request_credit` path never accepted caller rating/prime. **source-verified.**
+See [findings-and-fixes.md](findings-and-fixes.md) (L34-H1…H3 High; L34-M1…M8 Medium; L34-L1…L2 Low) and [verification.md](verification.md).
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
-**Core gaps:** Medium 1, Low 1 open finding(s). Resolved: V34-01 — get_credit_status caller overrides. No runtime probe was run.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.
+Evidence classes used throughout: **source-verified** (traced in current source), **historical** (prompt §Current implementation notes / prior IDs — never treated as current status), **committed-artifact** (README published reference: seeds 1–3 −23,045,970 / −27,508,202 / −16,597,981 cents, `README.md:3`), **runtime-probed** (none — no probe was authorised or run).

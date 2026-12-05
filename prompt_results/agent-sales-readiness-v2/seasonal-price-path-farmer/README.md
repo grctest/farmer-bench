@@ -1,34 +1,62 @@
-# Seasonal price path farmer — audit index
+# Seasonal-price-path farmer — FarmBench sales-readiness audit (01)
 
-**Overall verdict: Partially functional (source-verified).** The seeded mean-reverting path and the pre-harvest/harvest pulses are live, catalog-derived base prices reach quotes, and sales consume the engine close. But the volatility/mean-reversion/pulse constants are unregistered code literals and observation exposes only the current close, not a forward path. Economics: **not verifiable** — no runtime probe was authorized.
+Lens (prompt §1–2): seeded mean-reverting seasonal price path with pre-harvest and
+harvest pulses determines when a sale pays, over a full 365-day season.
 
-**Audit frame:** seed `1` (`--seed 1`) recorded, ruleset `standard`, opening `buildStartingState(catalog)` default opening, day 1 morning, horizon 365 days / 1460 phase ticks. No dispatcher probe, no `bun test`, no live model provider. Runtime behavior is **not re-probed**.
+## Evidence rule for this run
 
-## Stage documents
+- Runtime was **not re-probed** (operator override beats the prompt's probe instruction).
+  Every claim below is labelled `[source-verified]` (read in source this run, with a
+  live-caller chain), `[committed-artifact]` (`docs/reference/scripted-year-baseline.json`),
+  or `[historical]` (lat.md statement). No `--seed 1` dispatcher probe result is claimed.
+- Docs read (prompt §1 list + trace docs): `README.md`, `lat.md/events-markets.md`,
+  `lat.md/marketing-channels.md`, `lat.md/validity.md`, `lat.md/catalog-domains.md`,
+  plus `lat.md/tool-catalog.md`, `lat.md/cli-and-operations.md`, `lat.md/weather.md`
+  for the shared tool/Night chain.
 
-- [Stage 1 — Orientation](stage-1-orientation.md)
-- [Stage 2 — Seeded daily path](stage-2-seeded-daily-path.md)
-- [Stage 3 — Seasonal factor](stage-3-seasonal-factor.md)
-- [Stage 4 — Price profile state](stage-4-price-profile-state.md)
-- [Stage 5 — Market system wiring](stage-5-market-system-wiring.md)
-- [Stage 6 — Timing decision](stage-6-timing-decision.md)
-- [Stage 7 — Caller-price rejection](stage-7-caller-price-rejection.md)
-- [Stage 8 — Settlement and evidence](stage-8-settlement-and-evidence.md)
-- [Findings and fixes](findings-and-fixes.md)
+## Verdict (tech and econ separate)
 
-## Top current findings
+- **Technical: PASS WITH FINDINGS.** The full public chain is live:
+  registry (`tools/registry.ts:81-82,137,167` spreads `marketsToolEntries` /
+  `marketRhythmToolEntries` into `TOOL_REGISTRY`) → phase availability
+  (`sell_spot` phase `E`, `place_limit_order`/`manage_markets` `M/A/E`) → handler →
+  engine quote (`marketPrice` / `spotQuoteForLot` / `settledLotPriceCents`) →
+  `sellSpotLot` ledger post (cash or receivables debit, `crop_sales` credit,
+  `engine/markets.ts:895-933`) → buyer standing (`recordBuyerSale`,
+  `engine/buyer-standing.ts:158-164`) → NAV fold (`engine/scoring.ts:767` single fold)
+  → invariants (`assertMarket`, `engine/state/invariants.ts:1579-1611`).
+  Nightly caller is live: `createStandardSystems` includes `createMarketSystem`
+  every tick (`engine/systems.ts:196`); sessions are built by `createSession`
+  (`runner/dispatcher.ts:432,488`).
+- **Economic: PARTIAL (spot upside FAIL).** The seasonal path is real in
+  `pricesCents`, and downside avoidance works (sell before the −10% harvest
+  discount). But spot-family outlets settle at
+  `min(lot booked value per unit, grade-adjusted close)`
+  (`engine/market-sale-paths.ts:609-612`), and harvest lots are booked at
+  catalog base × quality factor, **not** at the harvest-day close
+  (`engine/crop-completion-harvest.ts:1349-1353`). Holding a harvested lot for a
+  +4% pre-harvest pulse therefore pays nothing above book at `sell_spot`,
+  `settle_elevator`, `sell_direct`, co-op or specialty settlement. The one outlet
+  that pays the raw close is the Night limit executor — but it does so by bypassing
+  grade/book/standing (parity defect F-02), so the "edge" is currently an artefact.
 
-| ID | Severity | Finding |
-|---|---|---|
-| S1-01 | Medium | Volatility, mean-reversion and pulse constants remain module-private literals, absent from catalog and provenance registers |
-| S1-03 | Low | `get_market_prices` exposes only the current close; no deterministic forward path tool exists |
+## Stage index (prompt §3)
 
-## Now-fixed / stale suspicions resolved
+| # | Stage | Doc | Tech | Econ |
+|---|-------|-----|------|------|
+| 1 | Orientation | `01-orientation.md` | Pass | — |
+| 2 | Seeded daily path | `02-seeded-daily-path.md` | Pass | — |
+| 3 | Seasonal factor | `03-seasonal-factor.md` | Pass | Pulse real, capped at spot |
+| 4 | Price profile state | `04-price-profile-state.md` | Partial (provenance split) | — |
+| 5 | Market system wiring | `05-market-system-wiring.md` | Pass | — |
+| 6 | Timing decision | `06-timing-decision.md` | Pass | Upside truncated (F-01) |
+| 7 | Caller-price rejection | `07-caller-price-rejection.md` | Pass with parity hole (F-02) | — |
+| 8 | Settlement and evidence | `08-settlement-and-evidence.md` | Pass | Cash real; pulse premium mostly not |
 
-- **Base prices are NOT hard-coded in the default run** — `scenario.ts#buildStartingState:437-450,557` derives `marketBasePrices` and `marketBasePriceProvenance` from `catalog.crops.crops` and passes them to `createMarketState`; `BASE_PRICES_CENTS` is only the no-catalog fallback (`markets.ts:194-200,358-366`). The prompt's named seam is **stale/resolved**. [source-verified]
-- **Seeded daily path, pulses and nightly stepping are live** — `markets.ts#stepMarketPrices`, `#seasonalMarketFactor`, `market-system.ts#createMarketSystem:234-240`. [source-verified]
-- **Caller prices are ignored at sale** — `markets-tool-sell-spot.ts:194,365-368` uses `marketPrice`/engine quote with `ignoredArgs`. [source-verified]
+Findings: `findings-and-fixes.md` (F-01 book cap HIGH, F-02 limit parity HIGH,
+F-03 provenance split MED, F-04/F-05 LOW).
 
-## Evidence labels
-
-`source-verified` = current `src/`; `committed-artifact` = dated doc evidence; `runtime-probed` = none here; `historical` = stale report lead. No runtime-success claim is made.
+Committed-artifact anchor: `pulse_grain_sale` (core, seed 1) completes with
+`targetValueFlowCents: 46000` cash and profit +8148c
+(`docs/reference/scripted-year-baseline.json:49-74`) `[committed-artifact]` — cash
+landing is real; that scenario sells two phases in, so it does not evidence pulse capture.

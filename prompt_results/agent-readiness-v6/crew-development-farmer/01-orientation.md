@@ -1,0 +1,14 @@
+# 55-1 Orientation
+
+Gate verdict: **Partially functional** (source-verified). Reads reach persisted worker/seam/task truth without hidden lookups for score/performance; specialty/cert/spend visibility is split across `manage_workforce status`, `get_worker_performance`, and the observation workforce view, so no single read shows the whole worker record.
+
+| Tool/schema | Registration | Handler | Mutation | Night caller | State | Observation | Ledger/NAV | File:symbol | Evidence class | Gate verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `get_hire_market` (`*`) | `laborToolEntries` | hire-market read in `registry/labor.ts:904` | none (read) | n/a | candidate pool from `hireMarketCandidate` draw | pool returned directly | none | `src/farmbench/tools/registry/labor.ts#get_hire_market` | source-verified | Exposed/Observable pass |
+| `get_worker_performance` (`*`, readOnly) | `laborPerformanceToolEntries` order 49.54 | `workerPerformanceReport` + `delegationQuality` + `failedReviewWithholdingCents` | none | n/a | `workerSeams`, `taskAssignments` | score/tier/morale/resignation/reliability + failed task ids + withheld cents + `enablingTool: verify_task` when failed tasks exist | withheld cents reported, not posted here | `src/farmbench/tools/registry/labor-performance.ts:111`, `src/farmbench/engine/worker-performance.ts#workerPerformanceReport` | source-verified | Partial: unknown worker returns `OK` with `performance: null` instead of `UNKNOWN_WORKER` |
+| `manage_workforce action=gaps/status` (`M/A/E`) | `workforceToolEntries` order 98.1, `registry/workforce.ts:33` | `standingDutiesFor`/`standingDutyAlerts` (gaps), seam read (status) | none | n/a | `extendedSystems.standingDuties`, `workerSeams.specialty/certAttempts` | duties, completion count, overdue ids; status shows specialty+minSkill+skill+certAttempts | none | `src/farmbench/tools/registry/workforce.ts:183,235` | source-verified | Partial: status omits certifications list and spend limit (spend shown in observation view — see stage 4) |
+| observation readiness | `buildObservation` | workforce view incl. `spendLimitCents: seam?.spendLimitCents ?? null` | none | n/a | `workerSeams` | crewHint to `hire_worker` on fresh farms | none | `src/farmbench/engine/observe-views.ts:3061`, `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Observable pass |
+
+Trace: `TOOL_REGISTRY → availableToolsForState` phase `*` for the two reads, `M/A/E` for `manage_workforce`; dispatcher Night block allows rejection-reads only, mutations blocked at night (`dispatcher.ts:1208-1227`). No caller-forged score inputs: scores derive from persisted seams/tasks.
+
+Issues: CW-55-O1 (Low) unknown-worker `get_worker_performance` returns OK/null; CW-55-O2 (Low) whole-record fragmentation across three reads. Fixes in findings-and-fixes.md.

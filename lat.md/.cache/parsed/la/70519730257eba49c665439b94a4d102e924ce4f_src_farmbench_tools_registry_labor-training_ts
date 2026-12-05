@@ -1,2 +1,2 @@
-v6:3385420898d5eb63a6088076706035545066e9ee
-{"path":"src/farmbench/tools/registry/labor-training.ts","symbols":[{"name":"laborTrainingToolEntries","kind":"const","startLine":22,"endLine":160,"signature":"const laborTrainingToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.1879980000012438,"hashMs":0.028388999999151565,"cacheReadMs":2.5326270000005024,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0066060000008292}}
+v6:5fb5ea006b5784e6e11ec8937020c38816ba781a
+{"path":"src/farmbench/tools/registry/labor-training.ts","symbols":[{"name":"laborTrainingToolEntries","kind":"const","startLine":22,"endLine":161,"signature":"const laborTrainingToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":0.26049999999941065,"hashMs":0.016200000000026193,"cacheReadMs":0.33330000000023574,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.918800000000374}}

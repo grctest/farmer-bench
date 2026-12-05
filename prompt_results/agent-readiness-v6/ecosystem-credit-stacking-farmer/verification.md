@@ -1,43 +1,51 @@
-# Verification — ecosystem-credit stacking farmer
+# Verification — ecosystem-credit stacking (101)
 
-## Method
+## Method (no shell, no tests run)
 
-Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28). Design docs: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `marketing-channels.md#Ecosystem markets`, `agent-readiness.md#Certified and ecosystem-services farmer`, `entity-readiness-implementation.md#Finance, certification and program authority fixes`, `enterprise-economics.md#Ancillary income`, `agent-readiness.md#Counterfactual lens coverage`. No `plans/`, `deferred/`, tests or `.cache` as authority.
+- Read prompt 101 in full; §1 lat files actually read:
+  `lat.md/marketing-channels.md` (Ecosystem markets),
+  `enterprise-economics.md` (Ancillary income), `compliance-trade.md` (§Finance,
+  certification and program authority located by heading grep), `tools.md`,
+  `tool-catalog.md`, `tool-plumbing.md`, plus root `README.md`/`CHANGELOG.md`.
+  Files named in prompt §1 that do not exist under `lat.md/` are recorded as
+  S-01 (directory listing).
+- `lat_locate` returned no matches in this session; sections were found by
+  heading grep and read directly.
+- Traced: `TOOL_REGISTRY` → `programsToolEntries`
+  (`enroll_ecosystem_market_season`, `cancel_ecosystem_enrollment`) +
+  advanced-systems tools (`enroll_ecosystem_market`,
+  `verify_ecosystem_credits`, `settle_ecosystem_credits`) →
+  `ecosystemPracticeEligible`/`ecosystemFieldPracticeEligible` →
+  `verifyEcosystemCreditsFromState` → `verifyEcosystemCreditsForYear` →
+  `ecosystemCreditPaymentCents` → manual settle / Night sweeps
+  (`compliance.ts:252`, `financial-lifecycle.ts:244`) →
+  `ecosystemCreditsNavCents` in scoring (`scoring.ts:151-172`) →
+  `ecosystemPermanenceClawback`.
+- Symbol existence + callers grep-verified for every §4 symbol:
+  `ecosystemPracticeEligible`, `ecosystemEvidenceValid`,
+  `verifyEcosystemCreditsForYear`, `ecosystemCreditPaymentCents`,
+  `ecosystemCreditsNavCents`, `ecosystemPermanenceClawback`,
+  `requiredActionsForPractice`, `programsToolEntries`.
 
-## Evidence classes applied
+## Evidence classes
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage traces, F101-01/02/03 and resolved-status re-checks. |
-| committed-artifact | `lat.md` program-authority claims; catalog practices in `programs.json`. |
-| runtime-probed | **None** — no authorized dispatcher probe. |
-| historical | Earlier v6 folder, leads only. |
+- **source-verified:** all stage matrices.
+- **committed-artifact:** `tests/ecosystem-evidence.test.ts` (distinct action
+  sets, stacking conflict, soil-test gate, imagery advisory, term years);
+  catalogue values in `catalog/data/ecosystem-markets/programs.json`.
+- **historical:** prompt §Current notes (program-authority wave resolved —
+  consistent with source; F101-01 still-open — contradicted by current
+  source, see stage 01).
+- **runtime-probed:** none. Credit arithmetic (280c / 10,550c / 1,800c per
+  acre-year net of fee) is source-derived from catalogue prices × engine rates
+  (`ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR`, `ecosystem-markets.ts:40-47`), before
+  practice costs; it does not prove a profitable season.
 
-## Recorded persona parameters
+## Limitations
 
-Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed season run.
-
-## Direct source chain establishing F101-01
-
-1. `programs.json` defines three practices: `cover_crop`, `nutrient_management`, `habitat_strip`.
-2. `ecosystemPracticeEligible:89` keeps them distinct **at enrollment** (`program.practice === practice`).
-3. `requiredActionsForPractice:203-208` returns `['plant']` for all three at **verification**.
-4. `ecosystemFieldPracticeEligible:211` calls `evaluatePracticeEvidence` with those required actions and any agent-filed `plant` entry on the field (`:235-241`).
-5. `verifyEcosystemCreditsFromState:336-388` has no cross-program/per-year distinction beyond `lastVerificationYearIndex`. Therefore one filed action can verify all three programs. This is a source-level authority collapse, not a runtime inference.
-
-## Re-check of prior findings
-
-| Prior item | Current status | Basis | Evidence |
-|---|---|---|---|
-| One action → three credits | **Open as F101-01** | mapping comparison `:203-208` | source-verified |
-| Stale evidence | **Open as F101-02** | `PracticeEvidenceRecord:563-567` | source-verified |
-| Shape-only helper | **Open as F101-03** | `verifyEcosystemCreditsForYear:303` | source-verified |
-| Program authority fixes | **Resolved** | `entity-readiness-implementation.md` + source | source + committed-artifact |
-
-## Limits
-
-Source reasoning establishes the integrity defects and the wired payment/permanence mechanics; it cannot prove a dispatcher path succeeds, that credits settle, or that the stack is profitable. **Economic verdict: Not verifiable.**
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `requiredActionsForPractice`, `verifyEcosystemCreditsFromState`, `certificationEvidenceCorroborated`, `recordLoanDefaultConsequences`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+1. Practice-cost quantification (work-order charges for plant/fertilize/
+   terminate, soil-test and imagery prices) was traced only to the normal paid
+   paths, not priced per programme — economic verdict stays "not proven".
+2. Findings are logic traces; proposed regressions in findings-and-fixes.md
+   are the executable proof for the fixing change.
+3. Writes confined to `prompt_results/agent-readiness-v6/ecosystem-credit-stacking-farmer/`.

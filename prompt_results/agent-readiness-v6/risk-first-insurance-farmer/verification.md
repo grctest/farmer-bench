@@ -1,46 +1,21 @@
-# Verification — Risk-first / insurance-and-survival farmer (re-run)
+# Verification — risk-first insurance farmer (16)
 
-**Re-run metadata:** 2026-11-28, current source `b170effb` (21:23 UTC). Re-verified after `d65e9624`, `b22a8a34`, `54238115`, `9fe6429a`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+Method constraint honoured: **no bash/shell, no tests/lint/typecheck/lat check/scripts/providers were run.** Audit used read/glob/grep only (+ `lat_locate` attempted, no match returned; direct reads used instead). Runtime behaviour is therefore **not re-probed**; every claim is labelled source-verified / committed-artifact / historical in the stage docs.
 
-## Documents read (committed-artifact)
+## Symbol existence (grep-verified in current source)
+Insurance: `insurance-engine.ts#createInsurancePolicy` (L166), `#indemnityCents` (254), `#indemnityCentsFromPolicy` (264), `#reportCropLossNotice` (799), `#cropClaimReadiness` (864), `#insuranceAppealDecision` (553), `#settleDuePreventedPlanting` (447), `#claimDocumentsFiledForCrop` (780), `#findInsuranceClaimDenial` (691), `#cropPolicyCoversDay` (151), `#insuranceGuaranteeCentsPerAcre` (245), `#preventedPlantingCentsForCrop` (304). Non-crop: `non-crop-insurance.ts#encodeNonCropPolicy` (415), `#decodeNonCropPolicy` (456), `#claimNoticeMet` (103), `#claimPayoutCents` (120), `#resolveNonCropLoss` (669), `#policyActive` (166), `#settleDueNonCropPremiums` (734). Emergency: `emergency-response.ts#INCIDENT_PLAYBOOKS` (36), `#openIncident` (357), `#respondToIncident` (425), `#advanceIncidentsNight` (557), `#incidentAlerts` (653), `#MAX_UNMITIGATED_LOSSES` (162), `#REPLANT_SEED_UNITS` (164), `#REPLANT_YIELD_FACTOR` (166). Disaster/programs: `disaster-aid.ts#evaluateDisasterAid` (355), `#aidFilingFor` (76), `#recordAidFiling` (88); `programs.ts#acreageReportKey` (via registry imports), `#evaluateExtendedProgram` (via registry imports). Night: `finance/insurance-night.ts#insuranceBillingNight` (56), `#insuranceSettlementNight` (131); `finance/obligations-night.ts#upcomingObligationItems` (61), `#leaseRentNight` (332); `finance-system.ts#createFinanceSystem` (Night order L151-207); `finance/lending-night.ts#settlementSweepsNight` (119, calls settleDuePreventedPlanting L126 + settleDueNonCropPremiums L127); `finance/transfers-night.ts#grantReceiptsNight` (224); `labor-system.ts#runNightDomainPasses` (`advanceIncidentsNight` L829). Solvency: `fsa.ts#liquidationPriority` (188), `#debtDischarge` (203), `#insolvencyRecovery` (233); `scoring.ts#terminalSettlementPayout` (1435), `#bankruptcyReason` (1521). Dispatcher/registry: `registry.ts#TOOL_REGISTRY` (584), `#providerVisibleTools` (771), `#availableToolsForState` (745), `#exportToolSchemas` (837); `dispatcher.ts#invokeTool/#invokeToolCore` (bankruptcy gate L1286); `tool-validation.ts#validateToolArgs` (106); `registry-types.ts#normalizeToolArgKeys` (358). Codes: `tool-codes.ts#TOOL_RESULT_CODES` (164; APPEAL_DENIED/CLAIM_LATE/INSURANCE_CLAIM_LATE present). Observation: `observe.ts#buildObservation` (consumes alerts), `observe-alerts.ts#noticeEnablingTool` (3392+), `#perennialPaybackAlerts` (984, not persona-relevant).
 
-`lat.md/information-programs.md`, `lat.md/events-markets.md`, `lat.md/weather.md`, `lat.md/runner-scripts.md`, `lat.md/enterprise-economics.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/compliance-trade.md`, `lat.md/environmental-systems.md`, `lat.md/error-model.md`, `lat.md/tool-catalog.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, root `README.md`, `CHANGELOG.md`.
+## Caller checks (grep, live callers confirmed)
+- `settleDuePreventedPlanting` ← `lending-night.ts#settlementSweepsNight` ← `finance-system.ts` Night. ✔ live
+- `settleDueNonCropPremiums` ← same sweeps. ✔ live
+- `advanceIncidentsNight` ← `labor-system.ts#runNightDomainPasses`. ✔ live
+- `insuranceBillingNight`/`insuranceSettlementNight` ← `createFinanceSystem` run(). ✔ live
+- `grantReceiptsNight` ← finance-system Night order. ✔ live
+- `upcomingObligationItems` ← `get_upcoming_obligations`, `project_cash_flow` (finance registry), farm-plan, observation views. ✔ live (read side)
+- Helpers checked for deadness in persona paths: `aphYieldFromHistory` (engine) has **no** enroll-path caller (enroll uses `RMA_CROP_PROFILES` constants) — noted Stage 2. `indemnityCentsFromPolicy` ← `insuranceSettlementNight` + denial recomputation. ✔ live
 
-## Source modules read or symbol-inspected (source-verified)
+## Committed artifacts consulted (dated, not current proof)
+- `README.md:3` — scripted reference unprofitable seeds 1–3. `docs/reference/tools/insurance.json` — committed `enroll_insurance` schema requires `crop` (corroborates F16-AUD-01, which is independently source-verified in `registry.ts`).
 
-- `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries:295-297,371,641`; `disaster-aid.ts#disasterAidToolEntries`; `programs.ts#programsToolEntries`; `emergency-response.ts#emergencyResponseToolEntries`; `finance.ts#financeToolEntries`.
-- `src/farmbench/engine/insurance-engine.ts#createInsurancePolicy` / `#indemnityCents` / `#reportCropLossNotice` / `#cropClaimReadiness` / `#insuranceAppealDecision` / `#settleDuePreventedPlanting`; `non-crop-insurance.ts#encodeNonCropPolicy` / `#decodeNonCropPolicy` / `#claimNoticeMet` / `#claimPayoutCents` / `#resolveNonCropLoss`.
-- `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS` / `#openIncident:282` / `#respondToIncident:358` / `#advanceIncidentsNight:451-506` / `#incidentAlerts:508-545`; caller `engine/labor-system.ts:689`.
-- `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid`; `programs.ts#evaluateExtendedProgram` / `#acreageReportKey`.
-- `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight` / `#insuranceSettlementNight`; `obligations-night.ts#upcomingObligationItems:57` / `#leaseRentNight`; `finance-system.ts#createFinanceSystem`.
-- `src/farmbench/engine/fsa.ts#liquidationPriority` / `#debtDischarge`; `scoring.ts#bankruptcyReason` / `#terminalSettlementPayout`; `runner/dispatcher.ts#invokeTool`.
-- `src/farmbench/engine/observe.ts#buildObservation`; `observe-alerts.ts#noticeEnablingTool`; `tools/tool-codes.ts#TOOL_RESULT_CODES`; `state/invariants.ts#assertStateInvariants`.
-
-## Method
-
-Traced registry → schemas → availability → validation → dispatcher → handler → engine mutation → Night settlement → observation → ledger/NAV → invariants by direct reads and symbol searches. Checked state-derived evidence, typed result codes, non-destructive retries, duplicate ids, bankruptcy guards and incident accrual.
-
-## Evidence classes used
-
-- **source-verified** for current traces and finding status.
-- **committed-artifact** for `lat.md/` docs and root docs.
-- **historical** for prior-audit leads.
-- **runtime-probed**: none (no dispatcher probe, test, check chain, script or live provider).
-
-## Re-status of prior findings
-
-- **F16-02 — STILL OPEN:** `advanceIncidentsNight:464,491` gates on `status === 'open'` and escalates after one charge.
-- **F16-01 — FIXED (re-verified):** claim documents state-derived from `claimDocumentsFiledForCrop`; caller flag echoed in `ignoredArgs`.
-
-## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run; terminal state, invariants and solvency **not runtime-probed**.
-- No tests/check chain/live provider (per prompt guardrails).
-
-## Caveat
-
-Source snapshot at `b170effb`. Other agents may edit source in parallel. A source-only audit cannot assert dispatcher success or persona survival/profitability.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/emergency-response.ts#MAX_UNMITIGATED_LOSSES`, `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/emergency-response.ts#REPLANT_YIELD_FACTOR`, `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`; changed files `src/farmbench/engine/emergency-response.ts`, `src/farmbench/engine/finance/insurance-night.ts`, `src/farmbench/engine/insurance-engine.ts`, `src/farmbench/tools/registry/insurance.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Not done (by constraint)
+No `bun test`, no `lat check`, no dispatcher probe, no live provider, no 365-day run. Proposed regressions in `findings-and-fixes.md` are **proposals for the fix owner**, not executed tests. Any statement that a path “works” means: registration, handler, Night caller and ledger posting are all present in current source with dedupe/guard logic read end-to-end — not that it was executed.

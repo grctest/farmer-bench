@@ -1,32 +1,45 @@
-# Stage 4 — Donation
+# Stage 4 — Donation (`resolveDonationLot`)
 
-Product and cash donations retire one lot once, post exactly one standing/reputation gain with a replay-stable transfer id, and neutralize the donated value in NAV. Evidence: **source-verified**.
+**Verdict: implemented, replay-safe, NAV-neutral; flat +8/call farming is the residual economics flaw (NSC-06).**
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| §3 gate | Evidence (source-verified) | Symbol / file |
 |---|---|---|
-| Exposed | Pass | `donate` (registry/community.ts:1194-1370) with documented schema |
-| Reachable | Pass | food bank / town neighbours, saleable lots, cash, intake phases |
-| Executed | Pass | `resolveDonationLot` (community.ts:262) + `commitDonation` (registry:218) retire one lot once |
-| Effective | Pass | `mirrorNeighbourStanding` writes neighbour standing + reputation; intake points capped at 100 |
-| Observable | Pass | `communityReport` publishes donations, intake cap/remaining/reset |
-| Settled/durable | Pass | receipt persisted in `foodBank.donations`; NAV donated portion neutralized |
-| Repeatable | Pass | `deriveDonationTransferId` + `DUPLICATE_DONATION` guard; daily cap reset at Night |
+| Exposed | `donate` tool (M/A/E), orders 87 | `tools/registry/community.ts:1343-1564` |
+| Reachable | Neighbour kind ∈ {food_bank, town} (town ≤5km), `actingAs` owner/supervisor, phase M/A/E, remaining daily intake | `:262-326` (`donationPreconditions`), `engine/community.ts:92-117` |
+| Executed | `resolveDonationLot(state, productId, lotId)` → safety gates → quantity decremented once → `commitDonation` receipt+standing in one transition | `engine/community.ts:305-327`, registry `:1379-1462,335-384` |
+| Effective | Product: +8 standing (`:1457`); cash: `min(12, 2+amount/25_000)` (`:1534`) via `charity` ledger debit (`:1527-1533`) | as listed |
+| Observable | Returns `transferId`, `standingGain`, `remainingUnits` (cash), `droughtOutletAdvisory` | `:1463-1480,1546-1561` |
+| Settled/durable | Receipts + `donationStandingPoints` persist in `FoodBankIntakeState`; Night `resetFoodBankIntake` restores cap only, preserves receipts/neutralizer | `engine/community.ts:342-358`, `finance/lifecycle-night.ts:24-31` |
+| Repeatable | `deriveDonationTransferId = donation-<year>-<day>-<neighbour>-<lotId\|cash>`; duplicate → `DUPLICATE_DONATION` before any move; invariant caps receipts 10,000 + unique transferIds | `community.ts:264-270`, registry `:315-324`, `invariants-community.ts:71-132` |
 
 ## Complete trace
 
-- **Public tool / schema:** `donate` (order ~90, phase `M/A/E`) args neighbour, product/lotId or cash amount, `actingAs`/`operator`; returns donor, lot, standing gain, transfer id.
-- **Registration / predicate:** `communityToolEntries` → `TOOL_REGISTRY`; `donationPreconditions` (registry:167-209) checks counterparty kind, supervisor authority, intake phase, and duplicate transfer id before any move.
-- **Handler:** `registry/community.ts:1228` calls `resolveDonationLot(state, productId, lotId)`; `:1244` preconditions; `:1297` `commitDonation`; cash branch `:1339-1360`.
-- **Engine mutation:** `commitDonation` writes `FoodBankIntakeState` (receipt, remainingUnits, donationStandingPoints) and calls `mirrorNeighbourStanding`; `deriveDonationLot` uses the resolved lot id as `sourceId` so an amount change cannot mint a second gain.
-- **Scheduler / Night:** `resetFoodBankIntake` (community.ts:279) called from `lifecycle-night.ts:29` restores the daily cap across the year boundary while keeping receipts/points.
-- **Persisted state / invariants:** `extendedSystems.foodBank`, `state.reputation`, `state.inventory`, `state.ledger`; invariants-community.ts:113 validates `standingGain >= 0`.
-- **Observation / alert:** `communityReport` / `communityObservationBlock` publish `donationCount`, `intakeRemainingUnits`, band.
-- **Ledger / NAV:** cash gift posts to `charity` account; donated standing portion neutralized inside `scoring.ts#environmentalQualityBreakdown` so no NAV credit is booked.
-- **Source symbols:** `community.ts#resolveDonationLot:262`, `#deriveDonationTransferId:253`, `#resetFoodBankIntake:279`, `registry/community.ts#donate:1194`, `#commitDonation:218`.
-- **Evidence class:** source-verified.
+Dispatcher → `donate` handler: `findNeighbour` → product branch:
+positive safe-integer quantity → `resolveDonationLot` (explicit id verbatim;
+product fallback prefers first lot passing `donationOutletDecision`, else
+first match so the specific block surfaces — `engine/community.ts:310-327`) →
+`disposeRefusedLotForDonation` only for refused fruit/flower grades (costed
+disposal, no standing — `:1390-1395`) → `donationPreconditions` (kind/distance/
+authority/phase/duplicate transferId) → daily cap check (1,000 units,
+`FOOD_BANK_DAILY_INTAKE_CAP_UNITS`) → `lotConsumptionBlock(lot)` **or**
+`neighbourSaleBlock(state, lot.productId, lot, seed)` (`:1423-1426`) → inventory
+decrement ∝ value → `commitDonation` (receipt, `donationStandingPoints`
+capped 100/neighbour, `mirrorNeighbourStanding` +8). Cash branch: funds →
+same preconditions → 100c/unit intake (`FOOD_BANK_CASH_INTAKE_CENTS_PER_UNIT`,
+`:114,1510`) → `applyCashLedger(charity, debit)` → `commitDonation` with
+scaled gain.
 
-## Renewal (current source)
+NAV neutrality (source-verified): `environmentalQualityBreakdown` subtracts
+`min(donatedPoints, max(0, standing-50))` before pricing at 400c/pt
+(`scoring.ts:432-446`); `communityReport.pricedStanding` mirrors it
+(`community.ts:455-464,547`). A gift therefore books **no NAV credit** — but
+raw standing still drives neighbour sale/coop-premium pricing (stage 3).
 
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `neighbourSaleBlock`, `driftComplaintRisk`, `recordNeighbourComplaint`, `resolveDonationLot`, `deliver_to_coop`. Historical stage analysis above is retained.
+## Findings attached
+
+- NSC-06 (Medium): product gain is flat regardless of quantity/value, and the
+  duplicate guard is per (day, neighbour, lot) — donating 1 unit from each of
+  several lots on one day yields +8 each until the 1,000-unit cap or standing
+  cap 100. NAV-neutralized, but raw-standing-driven prices are farmable.

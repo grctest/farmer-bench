@@ -1,61 +1,28 @@
-# tax-aware farmer — agent readiness v6 (current-source re-run)
+# Tax-aware farmer — audit (prompt 51)
 
-**Re-run metadata:** Re-audited 2026-11-29 against current source at commit `b170effb` (HEAD), after commits `2d7e676d`, `54238115`, `9fe6429a`, `d2ebf4c0`, `b170effb` landed over the prior audit's `b22a8a34`. All 10 deliverables were fully rewritten from direct `src/` and `lat.md/` reads; prior text is retained only as **historical** leads. No protected folder was modified.
+Scope: narrow tax-planner strategy (§179/bonus/MACRS/prepaid caps, filings, property tax, gains) over 365 days via public tools. Manual read/grep/`lat_locate` only; **no bash/tests/lint/`lat check`/providers; runtime NOT re-probed.** Claims labelled source-verified / committed-artifact / historical. TAX-01/03/04 prompt notes re-derived against current source (one is now stale, see below).
 
-## Overall verdict: Partially functional
+Context recorded, not executed: illustrative seed `--seed 1`, single ruleset (`README.md:13`), horizon 365 days; tax year for bonus = 2025+yearIndex (`tax.ts:83`, year 0 → 40% bonus, year 1 → 20%, then 0 — `calibrated-finance.ts:422,450-456`).
 
-**Technical support:** Tax reads, basis recording, filing, estimated payments, Night audit/property-tax/lifecycle passes and year-end statement tools are exposed and wired. Two genuine gaps remain: the advertised election edge has no public mutation (caller election keys are validated then echoed as ignored — TAX-01), and Night audit ignores inflated deductions (TAX-02).
+## Verdict
 
-**Economic viability:** Not verifiable from source alone. The prior "no tax counterfactual lane" high finding (TAX-05) is **RESOLVED** — `v6-tax-aware-farmer` is now registered (`src/farmbench/validity/persona-lanes.ts:91`, spread at `runner/lifecycle-drivers-environmental.ts:1746`). The lane is `proxy: true`, prices a synthetic `CF-PERSONA-LOT`, runs only `end_phase`, and spans 90 days (`persona-lanes.ts:20,131,146`); it does not compare timely estimated payments / §179-eligible purchases against naive filing. With no election mutation, tax due cannot change from an agent election today. Neither seed 1 nor the generic reference establishes persona profitability; no dispatcher run was executed.
-
-## Persona parameters and evidence policy
-
-Recorded parameters (not probed): `--seed 1`, `standard` ruleset, default opening scenario, 365-day horizon / 1,460 ticks.
-
-Evidence classes: **source-verified** (current `src/` reads at `b170effb`), **committed-artifact** (dated `lat.md/`, README, CHANGELOG, reference baseline), **historical** (prior text as leads only). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live provider was run (no operator authorization). Caller election controls were treated as claims to prove, not assume.
-
-## Scope
-
-§179 expensing, bonus depreciation, MACRS schedules, prepaid caps, estimated payments, property tax and filings. Out of scope: daily cash positioning, production depth and marketing except where a tax election changes them (prompt section 5).
-
-## Severity counts
-
-| Severity | Count |
+| Axis | Result |
 |---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 0 |
+| Overall | **Partially functional** (source-verified) |
+| Technical | **Partially supported** — filing/Night tax/property/gains/year-end tools are live, including a real `set_tax_election`; election *choice* is narrow (asset class only) and recorded basis double-counts equipment |
+| Economic | **Not demonstrated / not verifiable here** — and the headline tax benefit is currently overstated by the double-basis defect (F-TAX-02), so no profitability inference is safe |
 
-## Stage documents
+## Index
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Elections | Partially functional | [stage-2-elections.md](stage-2-elections.md) |
-| 3 | Capital timing | Fully functional by source | [stage-3-capital-timing.md](stage-3-capital-timing.md) |
-| 4 | Filings | Partially functional | [stage-4-filings.md](stage-4-filings.md) |
-| 5 | Property tax and gains | Fully functional by source | [stage-5-property-tax-gains.md](stage-5-property-tax-gains.md) |
-| 6 | Year-end | Fully functional by source | [stage-6-year-end.md](stage-6-year-end.md) |
-| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+1. [01-orientation.md](01-orientation.md) — `get_tax_status`, `get_tax_forms`, `get_upcoming_obligations`, `get_finance`, `get_nav_breakdown`
+2. [02-elections.md](02-elections.md) — `set_tax_election`, `applyTaxElection`, `validateTaxElection`, caller aliases on `file_tax_return`
+3. [03-capital-timing.md](03-capital-timing.md) — `buy_machine/sell_machine/sell_structure/buy_land/sell_land/order_input`, basis recording
+4. [04-filings.md](04-filings.md) — `pay_estimated_tax`, `file_tax_return`, `postUnderpaymentPenalty`, `taxAuditNight`
+5. [05-property-tax-and-gains.md](05-property-tax-and-gains.md) — `propertyTaxNight`, land gains, asset gains
+6. [06-year-end.md](06-year-end.md) — `get_financial_report`, `close_period`, balance sheet/cash flow
+7. [07-profit.md](07-profit.md) — tax/refunds/penalties/NAV reconciliation, second cycle
 
-## Top open issues
+Plus [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
 
-1. **TAX-01 (High):** no public election mutation — `file_tax_return` (`tools/registry/finance-tax.ts:136`) and `get_tax_forms` accept `expensingLimitCents`/`assetCostCents`/deduction aliases only to validate and echo them as ignored (`engine/tax.ts#validateTaxElection:153-208`, ignored at `:164,185-189`); the election is derived from recorded basis (`#taxElectionState:104`).
-2. **TAX-02 (Medium):** `engine/finance/tax-audit-night.ts:55-73` flags only `filed.incomeCents < measuredCents * 0.7`, ignoring deductions and basis even though `file_tax_return` assesses unsupported deductions.
-
-## Now-fixed / re-verified items
-
-- **TAX-05 — RESOLVED (source-verified + committed-artifact).** `REAL_TOOL_PERSONA_LENSES` (`persona-lanes.ts:41,91`) contains `v6-tax-aware-farmer`, wired into `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1746`) and run by `runV6PersonaCounterfactuals` (`scenario-library.ts:847`). Remains a `proxy:true` 90-day synthetic-lot lane, not a filing-priced lane.
-- **TAX-03 — FIXED.** `close_period`, `get_balance_sheet`, `get_cash_flow_statement` are registered at `tools/registry/finance-tax.ts:308,366,385`.
-- **TAX-04 — FIXED.** `applyPendingAssetSaleGains` posts machine/structure disposal gains with basis and once-per-year markers; `landSaleGainCents`/`postLandSaleGain` cover land.
-- **Basis recording — FIXED.** `buyMachine` → `recordPurchaseBasis` and `postTaxDepreciationNight` are live; a rejected purchase leaves no basis residue.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
-**Core gaps:** High 1, Medium 1 open finding(s). Resolved: TAX-05 — no tax lane (High); TAX-03 — statement tools; TAX-04 — disposal gains; basis recording. No runtime probe was run.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.
+## Headline (source-verified)
+Prompt TAX-01 ("no public election mutation") is **stale**: `set_tax_election` exists (`tools/registry/finance-tax.ts:144-192` → `engine/tax.ts:243 applyTaxElection`). But it elects only a MACRS asset class, once per year, and always expenses up to the §179 cap automatically (`taxElectionState:122-152`) — there is still no expense-vs-depreciate choice. Bigger defect: equipment basis is recorded twice (buy-time by machineId + Night reconstruction by equipmentId+machineId, `tax.ts:485-489`), inflating `recordedPurchaseBasisCents` and therefore §179/depreciation in every readout and filing.

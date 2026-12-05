@@ -1,41 +1,26 @@
-# Verification — contract and derivatives marketer
+# Verification — contract/derivatives marketer (35)
 
-**Re-run metadata:** 2026-11-28, current source commit `b170effbbb0f7473ba89e2949e8633039fece41e`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+Seed/rulesetId/opening scenario: not re-probed. Horizon 365d. No tests/lint/scripts/provider run (hard constraints); claims are source-verified traces. The L35-C1 mint is proven by source arithmetic over catalog constants and handler code paths; runtime execution would be required to observe it live and was prohibited.
 
-**Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days (1460 ticks).
+## Documents read (§1, selective offsets where noted)
 
-## Documents read (committed-artifact)
+- Prompt `prompts/scenario-prompts/35-contract-derivatives-marketer-farmer.md` (full).
+- `README.md`, `CHANGELOG.md` (1-48) — shared with audit 34.
+- `lat.md/marketing-channels.md` (full), `lat.md/events-markets.md` (full), `lat.md/enterprise-economics.md` Options and negotiation § (43-62) + lending §, `lat.md/community-welfare.md` (1-40, standing/reputation intro), `lat.md/finance.md` + `finance-night.md` (full, via audit 34 reads this session), `lat.md/scoring.md` (1-60), `lat.md/invariants.md` (1-45), `lat.md/tool-domains.md` (1-60), `lat.md/tool-plumbing.md` (49-60).
+- `lat.md/tool-catalog.md`: targeted greps exceeded wrapper limits on long lines (same limitation as audit 34); catalog claims rest on registry source.
+- Prompt-named `agent-readiness.md` / `remediation-state.md` / `code-quality-improvements.md` / `navigation.md`: absent from `lat.md/` listing (verified in audit 34). `lat_locate`/`lat_section` returned no sections — direct reads used.
 
-`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/tool-domains.md`, `lat.md/marketing-channels.md`, `lat.md/enterprise-economics.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/community-welfare.md`, `lat.md/scoring.md`, `lat.md/invariants.md`, root `README.md`, `CHANGELOG.md`. Lat semantic search unavailable; direct reads used.
+## Source traced (exact symbols)
 
-## Source modules read or symbol-inspected (source-verified)
+Registry: `tools/registry/markets.ts#marketsToolEntries` (sign_marketing_contract, price_hta, futures open/close/deposit_futures_margin), `tools/registry/advanced-systems.ts` (get_options, open_option, settle_option, roll_forward_contract, roll_futures, cancel_forward_contract, claim_force_majeure), `tools/registry/market-channels.ts#appeal_contract_default/#get_market_standing`, `tools/registry/market-rhythm.ts#manage_markets`, `tools/registry/info-economy.ts#record/get_marketing_plan/#submit_forecast/#get_forecast_calibration`, `tools/registry/observe.ts#get_market_prices`, `tools/registry/market-sale-redirect.ts#cropSaleRedirectFor`, shared dispatcher/registry/validation path (audit 34).
 
-- `tools/registry.ts#TOOL_REGISTRY:579-633`; `runner/tool-validation.ts:43-76`; `runner/dispatcher.ts:1291`; `tools/registry/schema-extras.ts#schemaWithExtraArgs:20-46`.
-- `tools/registry/markets.ts#marketsToolEntries`, `#price_hta`; `tools/registry/advanced-systems.ts#get_options:170`, `#openOptionTool:676-759`, `#settleOptionTool:860-984`, `#roll_forward_contract`, `#cancel_forward_contract`, `#claim_force_majeure`; `tools/registry/market-channels.ts#get_market_standing:311`, `#appeal_contract_default`; `tools/registry/observe.ts#get_market_prices:856`; `tools/registry/info-economy.ts#record_marketing_plan/#submit_forecast`; `tools/registry/market-rhythm.ts#manage_markets`.
-- `engine/marketing-contracts.ts#signForwardContract/#forwardOfferPriceCents/#settleDueForwardContracts/#settleDueCollections/#contractRollOutcome/#contractCancelOutcome/#clearBuyerDefaultMarkers/#appealEvidenceSatisfied`; `engine/options.ts#openOptionPosition:202`, `#settleOptionPosition:392-444`, `#optionSettlementCashFlowCents:473-498`; `engine/market-system.ts#futuresSettlementEntries/#markOptionsToMarket/#postOptionMarginCalls`; `engine/market-rhythm.ts#advanceMarketRhythmNight`; `engine/marketing-plan.ts`; `engine/negotiation.ts`; `engine/markets.ts#sellSpotLot`; `tools/registry/market-sale-redirect.ts#cropSaleRedirectFor`; `engine/lender.ts#lienSaleGuard`; `engine/observe.ts#buildObservation`; `engine/state/invariants.ts`; `engine/scoring.ts#computeNav/#scoreFarmRun`.
+Engine: `engine/marketing-contracts.ts#signForwardContract/#forwardOfferPriceCents/#priceHtaContract/#settleDueForwardContracts/#settleDueCollections/#contractRollOutcome/#contractCancelOutcome/#buyerDefaultKey/#clearBuyerDefaultMarkers/#appealEvidenceSatisfied/#restoreDefaultReputation/#fileForceMajeureRecord/#forceMajeureClaimStatus`; `engine/calibrated-finance.ts#FORWARD_TERM_BANDS/#CONTRACT_FEE_BANDS`; `engine/options.ts#openOptionPosition/#optionPremiumCentsPerUnit/#quoteOptionPremiumCents/#optionMarginCents/#optionIntrinsicValueCents/#optionTimeValueCents/#shouldExerciseOption/#settleOptionPosition/#optionSettlementCashFlowCents/#optionExpired/#optionMarginCallCents`; `engine/market-system.ts#createMarketSystem (settle/mark/margin Night order)/#futuresSettlementEntries/#depositFuturesMargin/#enforceFuturesMaintenance/#markOptionsToMarket/#postOptionMarginCalls/#futuresMaintenanceFloorCents`; `engine/financial-lifecycle.ts#advanceFinancialLifecycles` (option auto-settle); `engine/market-rhythm.ts#advanceMarketRhythmNight/#enableMarketRhythm/#cashBidCents`; `engine/marketing-plan.ts#createMarketingPlanRecord/#evaluateMarketingPlan/#createForecastSubmission/#forecastCalibrationReport/#marketClosesForDay`; `engine/markets.ts#ForwardMarketingContract/#sellSpotLot/#spotQuoteForLot/#FUTURES_INITIAL_MARGIN_RATE`; `engine/negotiation.ts#createNegotiationSession/#submitNegotiationOffer`; catalog `catalog/data/options/contracts.json`.
 
-## Method
+Greps verifying absence/writers: `buyerDefaultKey|buyer_default:` (single writer), `lienSaleGuard` caller list (audit 34, reused), `optionExpired` (lifecycle only), `reservationPriceCents` in registry (no tool returns it), all prompt §4 symbols exist at named owners.
 
-Traced registry → schema/availability → validation → `invokeTool` → handler → engine → Night → observation → ledger/NAV → invariants by direct reads. Re-opened every prior finding's exact symbol; the former Critical double-post was re-derived across handler and engine helpers and found guarded at three points. No dispatcher run, `bun test`, check chain or live provider.
+## Limits
 
-## Evidence classes used
-
-**source-verified** for current traces; **committed-artifact** for `lat.md/`/root docs; **historical** for prior text; no **runtime-probed** evidence.
-
-## Re-status of prior findings
-
-- **V35-01 — FIXED (Critical resolved).** `ALREADY_SETTLED` guard, zero-flow guard, margin cleared.
-- **V35-02 — STILL OPEN (Medium).** Hedge constraint not enforced.
-- **V35-03 — STILL OPEN (Low).** Stale owner citations.
-
-## Unresolved checks / blockers
-
-No fixed-seed 365-day run; terminal ledger, receivables, margin, both NAV bases and persona profitability not runtime-probed.
-
-## Caveat
-
-Source snapshot only; nothing outside this folder was modified. Source-only audit cannot assert dispatcher success or persona profitability.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_ENABLING_TOOL`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS`; changed files `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/options.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/tools/registry/markets.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+- Runtime dispatch/Night/prompts not re-probed; L35-C1 quantification uses catalog premium 4% / margin 15% (corn) — other contracts 5%/18% analogous.
+- Per-tool JSON fallback entries not individually extracted (TS handler-keys verified for options via CROSS_CUTTING_HANDLER_ARG_KEYS in audit 34: open_option/settle_option/roll_forward_contract keys admitted).
+- Sale-parity: contract outlet checked directly; specialty/direct outlets not exhaustively re-traced beyond lat + guard greps.
+- No files modified outside this folder.

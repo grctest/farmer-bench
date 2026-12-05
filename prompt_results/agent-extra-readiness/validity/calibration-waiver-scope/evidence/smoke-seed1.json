@@ -1,9 +1,0 @@
-{
-  "label": "runtime-probed",
-  "command": "bun run farmbench smoke --seed 1",
-  "kind": "m0_noop_clock_smoke",
-  "seed": "1",
-  "phasesAdvanced": 4,
-  "stateHash": "e4f7b0d0af969c2fb421411ec6b3aed600c8131664f38a56de6895b335b58e8a56",
-  "note": "clock smoke only; no calibration bands evaluated in-run"
-}

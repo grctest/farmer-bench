@@ -1,56 +1,26 @@
-# Verification — conservation-lease farmer
+# Verification — conservation lease (78)
 
-Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+Method: source-first; **not re-probed** (no tests/lint/typecheck/`lat check`/scripts/providers/shell; no dispatcher probe authorized). Runtime success never claimed.
 
-Evidence class policy:
-- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
-- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
-
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
-
-## Dispatcher and shared-infrastructure chain
-Dispatcher chain (source-verified on 2026-11-29): `TOOL_REGISTRY` (`tools/registry.ts:579`) → `providerVisibleTools` (`:741`) / `exportToolSchemas` (`:807`) → `availableToolsForState` (`:715`) → `validateToolArgs` (`runner/tool-validation.ts:43`) / `normalizeToolArgKeys` (`tools/registry-types.ts:357`) → `invokeTool` (`runner/dispatcher.ts:901`). Shared infrastructure: `buildObservation` (`engine/observe.ts:2702`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` / `computeDetailedNav` (`engine/scoring.ts:968` / `:1484`), `assertStateInvariants` (`engine/state/invariants.ts:115`).
-
-## Symbol-location audit (current owners)
-| Symbol | Current location |
-|---|---|
-| `LAND_ENTERPRISES / publishedLandEnterpriseBands` | `src/farmbench/engine/land-enterprises.ts` |
-| `enrollLandEnterprise` | `src/farmbench/engine/land-enterprises.ts (:160-234)` |
-| `honourLandEnterpriseDuty / terminateLandEnterprise` | `src/farmbench/engine/land-enterprises.ts` |
-| `advanceLandEnterpriseNight / sweepExpiredLandEnterprises` | `src/farmbench/engine/land-enterprises.ts (:425-501)` |
-| `landEnterpriseAlerts / landEnterpriseStatusView / landEnterpriseNavBucket` | `src/farmbench/engine/land-enterprises.ts` |
-| `FieldState / createAgronomySystem` | `src/farmbench/engine/state/field-state.ts, src/farmbench/engine/agronomy.ts` |
-| `createEventSystem` | `src/farmbench/engine/events.ts` |
-| `landEnterpriseToolEntries` | `src/farmbench/tools/registry/land-enterprises.ts` |
-| `assembleNav / computeDetailedNav` | `src/farmbench/engine/scoring.ts (:654-738, :1484)` |
-| `assertLandEnterpriseState` | `src/farmbench/engine/state/invariants-extra.ts` |
-| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts (:115)` |
-
-## Evidence-class ledger
-| Material claim class | Count | Basis |
+| Claim | Class | Evidence |
 |---|---|---|
-| source-verified | all open findings + every matrix row | direct `src/` reads on the re-run date |
-| committed-artifact | 0 used as evidence | prior 2026-11-28 reports read as leads only |
-| runtime-probed | 0 | no fixed-seed dispatcher probe authorized or run |
-| historical | 0 used as evidence | prior claims not relied on |
+| 4 tools, one entry each; M/A/E actions, `*` status; operations domain | source-verified | `tools/registry/land-enterprises.ts:19-140` |
+| Payment immediate at enrollment, state-derived 6500/2500c/acre, once-key `land-payment:{id}` | source-verified | `land-enterprises.ts:63-82,205-246` |
+| `paymentDueDay` stored/published, never used to schedule | source-verified | grep `paymentDueDay` in land-enterprises.ts: only profile/band/enrollment writes |
+| Full easement stops planting; hunting does not restrict | source-verified | `registry-work-order-planting.ts:514-524`; `land-enterprises.ts:247-263` |
+| Partial easement `enterpriseUse` **not** set (old F2 resolution absent) | source-verified | `land-enterprises.ts:250-262` (committed = croppable≤0) |
+| Zone-fanout cropping gate has no tools caller | source-verified (grep) | `croppingAcresField` in `tools/` → no files found |
+| Duty gates: exact code, one-time ack, on-due-day OK, after → `DUTY_OVERDUE` | source-verified | `land-enterprises.ts:409-471` |
+| Night breach caller live (events system, night phase) | source-verified (grep) | `events.ts:1227-1228` in `createEventSystem` run wrapper |
+| Breach clawback cash-capped; negative-cash anomaly | source-verified arithmetic | `land-enterprises.ts:492-512,549` |
+| Terminate: 20% clawback, `INSUFFICIENT_FUNDS` no-mutation, field freed | source-verified | `land-enterprises.ts:341-406` |
+| Expiry sweep frees fields; re-enrollment next year possible in source | source-verified | `land-enterprises.ts:302-338,178` |
+| NAV: bucket excluded from `assembleNav.total`; cash counted once (adding bucket would double-count) | source-verified arithmetic | `scoring.ts:621,665,703,705-727,753`; enrollment cash posting `land-enterprises.ts:229-246` |
+| Status returns full enrollments/bands/previews (not counts-only) | source-verified | `landEnterpriseStatusView:652-679`; `get_land_enterprise_status:133-137` |
+| Tenure/standing-crop eligibility never checked in enroll | source-verified (absence) | `enrollLandEnterprise:176-204` — no tenure/cropStand read |
+| Sequence split authority (ids + funds counter) | source-verified | `land-enterprises.ts:15-28,274-280`; invariant `invariants-extra.ts:1715-1744` |
+| Whole-field yield on enrolled acres magnitude (double-dip size) | **not re-probed** | planting-gate pass is source-verified; harvest-yield path not executed |
+| Fixed-seed 365d persona profitability | **not re-probed** | no probe authorized; stage 06/07 are band arithmetic only |
+| Prompt-note old F2 "unconditional enterpriseUse" | historical — **contradicted by current source** | see row above (`:250-262`) |
 
-## Gate coverage
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
-
-Exposed: four tools, operations domain, M/A/E phases, aliases and result codes present. Reachable: owned eligible field and cash gate. Executed: enrollment posts immediate annual cash; Night breach detection runs. Effective: `enterpriseUse` now set for partial acres (resolved F2); NAV bucket is breakdown-only (F1). Observable: status/alerts and duty previews present. Settled: clawback capped by cash with no receivable (F4); id reuse hazard (F3). Repeatable: expiry/re-enrollment structurally present; economics not re-probed.
-
-## Resolved-item verification
-- F2 (High): source-verified resolved — Partial-acre easements now stop cropping: `enrollLandEnterprise` sets `enterpriseUse:'conservation_easement'` unconditionally for `restrictsCropping` profiles instead of only when `acres>=field.acres` (`engine/land-enterprises.ts:206-216`). The prior 'enrolled acres remain plantable' claim no longer reproduces.
-
-## Probe limitations
-Runtime behavior, one-seed profitability and the 365-day terminal-state path were **not re-probed**; no `bun test`, full check chain, or live provider was run. Conclusions are source-only: they establish defects/impossibilities in current code, not dispatcher success. Economic viability is reported separately from technical support and is **Not verifiable** by this audit.
-
-## Scope guardrails
-Annual land enterprises only. Land purchase/sale, crop production on remaining acres, energy conversion and marketing are out of scope except where an enrollment decision directly changes them.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: engine/scoring.ts#assembleNav (597, 679, 690-704): landEnterpriseReceivable in breakdown but not `total`. New/relevant symbols: No new-export symbol maps directly; re-verified authorities are `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` and `src/farmbench/engine/scoring.ts#assembleNav`.
-Changed files: `src/farmbench/engine/state/foundation-seams.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/engine/systems.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+Lat: `lat_locate` no matches for named sections; direct reads used (README). Named map files absent under `lat.md/` (glob) — drift noted.

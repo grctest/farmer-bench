@@ -1,59 +1,70 @@
-# Findings and fixes — grain dry-down and moisture farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — drydown-moisture-farmer
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+All findings are **source-verified** unless labelled otherwise. Severity: Critical / High / Medium / Low. Historical IDs are leads only; each status below was re-derived from current source.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## V31-06 (Medium) — Persisted dryer fuel is gated but never consumed; fuel is free when no dryer exists
 
-## Still open in current source
+- **Where:** `src/farmbench/tools/registry/storage.ts#dryBatch` (`storage.ts:923-940`, `:1026-1043`); `src/farmbench/engine/automation-effects.ts#autoGrainDrying` (`automation-effects.ts:501-514`, returned state `:546-555`); `src/farmbench/tools/registry/infrastructure.ts#refuel_generator` entry (`infrastructure.ts:666-734`).
+- **What:** `persistedDryer.fuelGallonsAvailable` is compared with the batch's `fuelGallons` and can reject with `NO_DRYER_FUEL`, but neither drying path ever writes a reduced `state.dryer` (no `fuelGallonsAvailable:` writer exists in `src/`). The rejection names `enablingTool: 'refuel_generator'` (`storage.ts:934,1037`), which refuels `extendedSystems.power`, not the dryer. No shipped path acquires a dryer either (no `dryer:` state writer; `dryerAuctionSettlement`/`withDryerDisposed` are caller-less), so in the standard opening `persistedDryer` is `undefined` and `fuelCostCents` is always `0` (`storage.ts:938-939`) even though `fuelGallons` and `fuelRateSource: 'calibrated_drying_band'` are reported.
+- **Why it matters:** the advertised metered propane cost never reaches cash in a normal run, and the persisted tank state is inert; an agent plans around a cost that does not exist and cannot refuel.
+- **Fix:** debit the tank in both drying paths (`fuelGallonsAvailable - fuelGallons`) when defined, charge the metered fuel cost from the calibrated band even without a persisted dryer (or omit the fuel fields), add a real dryer refuel action (or point the rejection at `repair_infrastructure_asset`/a registered dryer tool), and add a dryer acquisition/disposal path if the asset is meant to exist.
+- **Proposed positive regression:** a dryer with `fuelGallonsAvailable: 150` dries a 100-gallon batch, then a second 100-gallon batch is refused `NO_DRYER_FUEL`; the registered refuel action restores the tank and the next batch succeeds; in the standard opening `fuelCostCents` equals the metered delivered-fuel cost.
+- **Proposed negative regression:** a batch requiring exactly `fuelGallonsAvailable` succeeds and leaves zero; a batch one gallon over is refused with no ledger posting and no lot mutation.
 
-### V31-01 — Low — `resolveAerationHumidity` uncalled
+## V31-07 (Medium) — Broken-dryer recovery names an unregistered tool; the real service helper has no caller
 
-**Finding (source-verified).** A whole-tree search finds only `harvest-moisture.ts:323`. The live path calls `storageAirForDay` (`storage.ts:988`, `storage-logistics.ts:213-243`) which resolves RH from seeded weather and reports caller RH in `ignoredArgs` (`:1018-1026`). No caller-trust leak exists today; the seam is latent.
+- **Where:** `src/farmbench/tools/registry/storage.ts#dryBatch` (`storage.ts:790-800`); `src/farmbench/engine/infrastructure-assets.ts#serviceDryer` (`infrastructure-assets.ts:2514`); `#dryerServiceAdjustedBatch` (`:2399`).
+- **What:** when the persisted dryer is `outOfService` or at zero condition, `dryBatch` returns `DRYER_BROKEN` with `enablingTool: 'repair_dryer'`. No tool named `repair_dryer` is registered anywhere (`grep` finds only this literal), and `serviceDryer` (a complete 15,000-cent paid recovery that clears `outOfService` and restores condition) has no caller in source or tests.
+- **Why it matters:** the only advertised recovery path is a dead end. A dryer that is ever taken out of service (a scenario, a test fixture, or a future disaster writer) blocks the persona's whole edge with no in-game way to fix it.
+- **Fix:** register a `service_dryer` action on `manage_storage` (or a machinery/infrastructure tool) that calls `serviceDryer`, and change the rejection's `enablingTool` to that registered name; alternatively point the rejection at `repair_infrastructure_asset` with the dryer's asset id and wire `serviceDryer` into that handler.
+- **Proposed positive regression:** set `state.dryer.outOfService = true`; `dry_batch` returns `DRYER_BROKEN` naming the registered tool; invoking it posts `repairs`/`cash` 15,000c once and a subsequent `dry_batch` succeeds.
+- **Proposed negative regression:** a serviced dryer at 100 condition returns `serviced: false, costCents: 0` and posts nothing; calling service twice does not double-charge.
 
-**Fix.** Remove the helper or make it delegate to `storageAirForDay`.
+## V31-04 (Low, re-framed) — Dryer target and window arguments lack a shared schema guarantee
 
-**Positive regression scenario (proposed).** Aeration with caller RH `5` yields the same equilibrium as without it.
+- **Where:** `src/farmbench/tools/registry/storage.ts#dryBatch` (`storage.ts:802-820`); `src/farmbench/tools/input-schema-fallbacks.ts#TYPED_TOOL_ARGS` (`:1386-1388`), `#COMMON_TOOL_ARG_KEYS` (`:771-929`), `#fallbackArgKeysFor` (`:966`); `tests/unit/tool-schema-parity.test.ts:69`.
+- **What:** `targetMoisturePct` and `availableHours` are read by the handler and typed in `TYPED_TOOL_ARGS`, but `COMMON_TOOL_ARG_KEYS` does not include them, so the provider schema depends on the minified per-tool table. The committed provider schema does contain both (`docs/reference/tools/storage.json:91,1319`, committed-artifact), so the historical "rejected at validation" status is **not reproduced**. The schema-parity test asserts only `bushels` for `manage_storage`.
+- **Why it matters:** a future regeneration of the per-tool table could silently drop a handler-read argument; there is no shared-vocabulary guarantee and no regression pinning it.
+- **Fix:** add both keys to `COMMON_TOOL_ARG_KEYS` (or a `manage_storage` handler-key map) and extend `tests/unit/tool-schema-parity.test.ts` to assert them.
+- **Proposed positive regression:** `validateToolArgs(findTool('manage_storage'), { action: 'dry_batch', lotId, targetMoisturePct: 15, availableHours: 2 })` returns `ok: true` after a schema regeneration.
+- **Proposed negative regression:** an unknown key such as `targetMoisture` is still rejected with `VALIDATION_ERROR` at its path.
 
-**Negative regression scenario (proposed).** Any future caller wired to the helper asserts `source === 'weather'` and caller RH in `ignoredArgs`.
+## V31-01 (Low, historical lead re-verified) — `resolveAerationHumidity` has no production caller
 
-### V31-02 — Low — Preview-only moisture discount
+- **Where:** `src/farmbench/engine/harvest-moisture.ts#resolveAerationHumidity` (`harvest-moisture.ts:323`); live path `src/farmbench/engine/storage-logistics.ts#storageAirForDay` (`:276`) used by `aerateStorage` (`storage.ts:1172`).
+- **What:** the helper is exported but never called under `src/`. Its intended behaviour (caller RH, then weather RH, then neutral) is already implemented in `storageAirForDay`, which ignores caller overrides entirely.
+- **Why it matters:** dead-helper drift; a future caller could accidentally reintroduce caller-trusted humidity. The live aeration mechanic is not missing.
+- **Fix:** delete the export (and its re-export in `harvest-moisture.ts:10-14`) or make `storageAirForDay` delegate to it while preserving the ignore-caller policy.
+- **Proposed positive regression:** an aeration call on a day with generated RH persists that RH and source `weather` in the metadata.
+- **Proposed negative regression:** a caller-supplied `relativeHumidityPct` is echoed in `ignoredArgs` and does not change the resulting moisture.
 
-**Finding (source-verified).** `moistureDiscountCents` (`harvest.ts:193`) is a preview estimate; cash dockage comes from buyer terms/scale ticket. `observability.ts:1777` carries the explicit disclosure; `sell_spot` renames the field to `moistureDiscountPreviewCents` (`logistics.ts:1982-1983`) without that text, so an agent summing preview and ticket dockage can double-count.
+## V31-08 (Low) — Prompt-named design-map documents are absent
 
-**Fix.** Add the same preview-only disclosure to the `sell_spot` response.
+- **Where:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md` (all not found by glob).
+- **What:** the prompt instructs the auditor to treat these as the current implementation map; they do not exist in this tree.
+- **Why it matters:** documentation drift and lost remediation history; it does not change runtime behaviour.
+- **Fix:** restore the documents under `lat.md/` or remove the references from the prompt templates.
+- **Proposed positive regression:** a doc-link check that every prompt-named lat file resolves.
+- **Proposed negative regression:** a deliberately missing file fails the same check with its path.
 
-**Positive regression scenario (proposed).** A wet-lot sale posts exactly ticket dockage with the preview field present but unposted.
+## V31-10 (Medium) — The dry-bean 35 °C drying-air ceiling is not enforced on `manage_storage dry_batch`
 
-**Negative regression scenario (proposed).** A caller-supplied `moistureDiscountCents` cannot change posted cash.
+- **Where:** `src/farmbench/tools/registry/storage.ts#dryBatch` (`storage.ts:838-844`, `:999`, `:1152`); `src/farmbench/tools/registry/infrastructure.ts#dryingHeatShare` (`infrastructure.ts:94-104`); `src/farmbench/engine/drying.ts#cropHeatDamageShare` (`drying.ts:1530`), `#maxDryingAirTempCForCrop` (`:1482`), `#DRY_BEAN_MAX_DRYING_AIR_TEMP_C` (`:1476`).
+- **What:** `dryBatch` calls `planDryerBatch` with no crop/air options, so the crop-aware ceiling is never applied, and heat damage is priced through `dryingHeatShare` → generic `heatDamageShare` with a 60 °C ceiling. The tool also reports `maxDryingAirTempC: MAX_DRYING_AIR_TEMP_C` (60) for every crop, including dry beans. A dry-bean lot dried with 40–60 °C effective air therefore takes no heat damage, contrary to `lat.md/crop-operations.md#Hauling and storage` ("Dry beans dry under a 35 C air ceiling").
+- **Why it matters:** a quality and value consequence advertised for a specific crop is dead on the live path; the stored grade discount never applies.
+- **Fix:** pass `{ dryingTempC, cropId: lot.productId }` into `planDryerBatch`, price heat with `cropHeatDamageShare` for the lot's crop, and report `plan.maxDryingAirTempC` instead of the generic constant.
+- **Proposed positive regression:** a dry-bean lot at 18% dried with 40 °C persisted air gets `heatDamageShare > 0`, grade `heat_damaged`, and a value below an identical 35 °C control.
+- **Proposed negative regression:** at 35 °C the share is 0 and the value is unchanged from the no-heat baseline.
 
-### V31-03 — Low — Humidity precedence contradiction
+## V31-09 (Low) — Source/test drift on the drying-air ceiling
 
-**Finding (source-verified).** Caller `airflowHours`/`exchangeRatePerHour` are accepted (`storage.ts:994-995`) but RH is resolved only from seeded weather (`storage-logistics.ts:230-237`); the unused helper documents the opposite precedence.
+- **Where:** `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C` (`drying.ts:1467`, value 60) and `#effectiveDryingAirTempC` (`:1494-1501`, returns 60 when unset); `tests/unit/entity-readiness/crops-dry-bean.test.ts:143,187` expect 35.
+- **What:** the committed test asserts `MAX_DRYING_AIR_TEMP_C === 35` and `effectiveDryingAirTempC(undefined) === 35`, while the current source returns 60 for both. The test also expects dry-bean heat damage at 40 °C (`:142-166`), which V31-10 explains cannot happen. Tests were not executed in this audit, so this is a source-reading contradiction, not an observed failure.
+- **Why it matters:** either the constant regressed or the test is stale; the two cannot both describe the current implementation.
+- **Fix:** decide the intended generic ceiling; if 60 is correct, retarget the test to `DRY_BEAN_MAX_DRYING_AIR_TEMP_C` and the crop-aware path; if 35 is correct, restore the constant.
+- **Proposed positive regression:** the cited test passes against the chosen authority.
+- **Proposed negative regression:** a corn lot at 45 °C still takes no heat damage under a 60 °C generic ceiling.
 
-**Fix.** Document `storageAirForDay` as the sole RH authority; delete or deprecate the helper comment.
+## No Critical or High findings
 
-**Positive regression scenario (proposed).** Weather RH changes equilibrium, caller RH does not.
-
-**Negative regression scenario (proposed).** A stale doc link to the helper fails documentation validation.
-
-### V31-04 — Low — Dryer target/hours rejected by schema
-
-**Finding (source-verified).** `dryBatch` reads `targetMoisturePct` (`storage.ts:624-626`) and `availableHours` (`:638-642`); `estimateStorage` reads `maxMoisturePct` (`:1321-1325`). None of these keys occurs in `input-schema-fallbacks.ts` or `registry.ts`, so the generated closed `validationInputSchema` (`registry.ts:594-631`, `tool-validation.ts:59-68`, `dispatcher.ts:1291`) rejects them; the handler falls back to profile-derived safe targets and provisional hours. This blocks caller-directed batch sizing/target moisture but keeps engine-derived safe defaults.
-
-**Fix.** Add the three keys to `schemaWithExtraArgs('manage_storage', 'storage', {...})` in `storage.ts`, with numeric bounds mirroring the handler.
-
-**Positive regression scenario (proposed).** `manage_storage action=dry_batch` with `targetMoisturePct:14` and `availableHours:8` validates and plans capacity-limited drying.
-
-**Negative regression scenario (proposed).** Out-of-range values fail `validateToolArgs` before the handler, with no lot mutation.
-
-## Resolved since the prior audit
-
-No prior finding was resolved in this re-run; every finding above remains open at current source.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`, `src/farmbench/engine/calibrated-weather.ts#majorFloodTrafficabilityDays`. Changed files: `src/farmbench/engine/drying.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/tools/registry/observability.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+No core-loop blocker, state corruption, harness crash, money mint, dead advertised capability, or economically exploitable path was found in this moisture loop. The reference farm's unprofitability is an economic observation, not a defect.

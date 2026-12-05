@@ -6,8 +6,8 @@ import { MIN_BALE_RESIDUE_KG_HA } from '../engine/crop-operations.ts';
 import { isHeterogeneousField } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
 import { isFertilizerProductId } from '../engine/fertilizer.ts';
-import { forageFieldCutThisYear } from '../engine/forage.ts';
 import type { StrictPolicy } from '../engine/field-history.ts';
+import { forageFieldCutThisYear } from '../engine/forage.ts';
 import { activeAdviceReads } from '../engine/info-state.ts';
 import { CONSTRUCT_CONDITION_GAIN_PCT } from '../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../engine/ledger.ts';
@@ -995,18 +995,59 @@ export function createOperationWorkOrder(
       : { ...planned.plan, areaRateAcH: publishedRate };
   const cellM = planned.cellM;
   let configuredAttachmentId: string | undefined;
-  let ignoredToolArg = false;
+  let resolvedWeedTool: 'hoe' | 'weeder' | undefined;
   let configuredHeaderId: string | undefined;
   let reiAcknowledgedBy: string | undefined;
   if (operation === 'weed') {
     const rawTool = stringArgAny(input, 'tool', 'implementId', 'implement_id');
     if (rawTool.length > 0) {
-      const ownedTool = state.machinery.machines.some(
+      const ownedMachine = state.machinery.machines.find(
         (candidate) =>
           candidate.machineId === rawTool || candidate.equipmentId === rawTool,
       );
-      if (ownedTool) configuredAttachmentId = rawTool;
-      else ignoredToolArg = true;
+      const requestedTool = rawTool.toLowerCase();
+      const requestedKind =
+        requestedTool === 'hoe' || requestedTool === 'row_hoe'
+          ? 'hoe'
+          : requestedTool === 'weeder' || requestedTool === 'mechanical_weeder'
+            ? 'weeder'
+            : undefined;
+      const matchingImplement =
+        ownedMachine ??
+        (requestedKind === undefined
+          ? undefined
+          : state.machinery.machines.find((candidate) => {
+              const equipmentId = candidate.equipmentId?.toLowerCase() ?? '';
+              return requestedKind === 'hoe'
+                ? equipmentId.includes('hoe') && !equipmentId.includes('weeder')
+                : equipmentId.includes('weeder');
+            }));
+      if (matchingImplement === undefined) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            tool: rawTool,
+            ownedImplements: [
+              ...new Set(
+                state.machinery.machines
+                  .map((candidate) => candidate.equipmentId)
+                  .filter((id): id is string => id !== undefined),
+              ),
+            ],
+            enablingTool: 'get_machinery_status',
+          },
+        };
+      }
+      configuredAttachmentId =
+        ownedMachine === undefined
+          ? (matchingImplement.equipmentId ?? matchingImplement.machineId)
+          : rawTool;
+      const equipmentId = matchingImplement.equipmentId?.toLowerCase() ?? '';
+      resolvedWeedTool =
+        equipmentId.includes('hoe') && !equipmentId.includes('weeder')
+          ? 'hoe'
+          : 'weeder';
     }
   }
   if (operation === 'harvest') {
@@ -1101,7 +1142,6 @@ export function createOperationWorkOrder(
         });
   const ignoredArgs = [
     ...new Set([
-      ...(ignoredToolArg ? ['tool'] : []),
       ...(ignoredConditionGain ? ['conditionGain'] : []),
       ...(capacityRow !== undefined && input['implementWidthM'] !== undefined
         ? ['implementWidthM']
@@ -1125,6 +1165,9 @@ export function createOperationWorkOrder(
     data: {
       ...withSeams,
       ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+      ...(resolvedWeedTool === undefined
+        ? {}
+        : { resolvedTool: resolvedWeedTool }),
       ...(adviceSignalView === undefined
         ? {}
         : { adviceSignal: adviceSignalView }),
@@ -2447,7 +2490,19 @@ function activateCropWorkOrderCore(
         'activate_work_order',
       );
     }
-    return bindRunnableCropWorkOrder(proposed.state, context, order);
+    return {
+      state: {
+        ...proposed.state,
+        workOrders: proposed.state.workOrders.filter(
+          (candidate) => candidate.id !== order.id,
+        ),
+      },
+      code: 'VALIDATION_ERROR',
+      data: {
+        fields: [machineId.length === 0 ? 'machine_id' : 'operator'],
+        reason: 'machine_id and operator must be supplied together',
+      },
+    };
   }
   const activated = activateOperationWorkOrder(
     proposed.state,

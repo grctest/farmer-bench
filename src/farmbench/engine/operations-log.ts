@@ -207,6 +207,7 @@ export function fileOperationsLog(
   const clock = state.clock;
   const log = state.extendedSystems?.operationsLog ?? [];
   const workOrderId = input.workOrderId?.trim() ?? '';
+  let boundActor = 'owner';
   if (workOrderId.length > 0) {
     const order = state.workOrders.find(
       (candidate) => candidate.id === workOrderId,
@@ -215,6 +216,7 @@ export function fileOperationsLog(
     if (order.operation !== action) {
       return { ok: false, code: 'WORK_ORDER_ACTION_MISMATCH' };
     }
+    boundActor = order.operatorId ?? 'owner';
     if (log.some((existing) => existing.workOrderId === workOrderId)) {
       return { ok: false, code: 'ALREADY_FILED' };
     }
@@ -231,7 +233,7 @@ export function fileOperationsLog(
     yearIndex: clock.yearIndex,
     day: clock.day,
     phase: clock.phase,
-    actor: input.actor?.trim() || 'owner',
+    actor: boundActor,
     action,
     ...(input.targetId === undefined ? {} : { targetId: input.targetId }),
     ...(input.note === undefined ? {} : { note: input.note.slice(0, 200) }),

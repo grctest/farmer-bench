@@ -1,61 +1,50 @@
-# Food-safety and traceability farmer — agent readiness v6 (re-run)
+# Food-safety and traceability farmer audit
 
-**Re-run metadata:** Re-audited 2026-11-29 from direct reads of current source at HEAD `b170effb` (2026-11-28 21:23 UTC). The prior v6 folder was re-audited at `b22a8a34`; 369 files under `src/` and `lat.md/` changed between those commits (including `livestock-sale-gate.ts`, `value-added-processing.ts`, `registry-livestock-husbandry.ts`, `registry.ts`, `input-schema-fallbacks.ts`, `dispatcher.ts`). Every prior finding was re-opened in its current owner before being retained. Prior text is **historical** lead material only; no claim below rests on it.
+Source-only audit of FarmBench agentic readiness for a saleability guardian: clean
+product, correct withdrawal periods, and complete lot lineage so no sale is blocked.
+This folder is the v6 result set for `prompts/scenario-prompts/37-food-safety-traceability-farmer.md`.
 
-## Overall verdict: Partially functional
+## Verdict
 
-Technical support (**source-verified**): treatment recording, integer withdrawal clocks, lot-stable seeded residue tests, value-added lineage gates, multi-outlet finished-good enforcement and once-only fines/violations are wired through the public tool surface. One High defect persists: `matchingWithdrawalActive` still computes a single species-wide `withdrawalActive` scalar when callers pass no `sourceHerdIds`, and the two live raw-sale callers still omit lineage, so one treated animal can block an unrelated clean lot of the same species.
+- **Overall: Partially functional**
+- **Technical support:** partial. The treatment, sale-gate, residue, traceability,
+  evidence and settlement seams exist and have live callers, but several gates are
+  not outlet-parity and one identity seam can collide.
+- **Economic viability:** not established. No fixed-seed 365-day run was executed in
+  this audit, so no persona profitability claim is made.
 
-Economic viability: **Not verifiable from source alone.** No fixed-seed persona run was executed (no operator authorization for a dispatcher probe).
+## Evidence basis
 
-## Persona parameters and evidence policy
-
-- Seed: `--seed 1` recorded as persona parameter; dispatcher run **not executed**.
-- Ruleset: `standard`; livestock detail: `herd`; opening scenario: default/base; horizon: 365 days (1,460 ticks).
-- Evidence classes: **source-verified** (direct source reads and whole-tree caller searches), **committed-artifact** (`lat.md/`, `README.md`, `CHANGELOG.md`, `docs/reference`), **historical** (prior report leads). **No runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script or live provider was run.
-
-## Scope
-
-Saleability guardian: record treatments, wait withdrawals, keep lot lineage, pass residue/inspection gates at all outlets. Ration, breeding, housing and price strategy are out of scope.
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 (H-37-1) |
-| Medium | 0 |
-| Low | 1 (M-37-2, residual) |
-| Economic (not verifiable) | 1 (E-37-1) |
+- Method: source-first trace from `TOOL_REGISTRY` through schema export, availability,
+  validation, dispatch, handler, engine, Night/scheduler, observation, ledger/NAV and
+  invariants. No tests, lint, full check chain, script, or model provider was run.
+- Runtime was **not re-probed**. Seed/ruleset/opening scenario/horizon: a 365-day
+  horizon is the persona target; no concrete seed or opening scenario was executed.
+  `--seed 1` is only the prompt's example. Any future probe must record seed, ruleset,
+  opening scenario and horizon.
+- Evidence classes used: **source-verified** (read from current source),
+  **historical** (prior finding IDs quoted from the prompt or lat.md), and
+  **not re-probed** (runtime behavior). No committed artifacts were used as proof.
+- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`,
+  `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` named by prompt §1
+  do not exist under `lat.md/`; archived copies live in `latest_plans/archive/`.
+  Current design context was read from the existing `lat.md/*.md` files instead.
 
 ## Stage documents
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Treatment discipline | Fully functional by source | [stage-2-treatment-discipline.md](stage-2-treatment-discipline.md) |
-| 3 | Residue testing | Partially functional | [stage-3-residue-testing.md](stage-3-residue-testing.md) |
-| 4 | Traceability | Partially functional | [stage-4-traceability.md](stage-4-traceability.md) |
-| 5 | Sale gates | Partially functional | [stage-5-sale-gates.md](stage-5-sale-gates.md) |
-| 6 | Evidence | Fully functional by source | [stage-6-evidence.md](stage-6-evidence.md) |
-| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| Stage | Document | Gate verdict summary |
+| --- | --- | --- |
+| 1 Orientation | [01-orientation.md](01-orientation.md) | Exposed/reachable pass; observable partial (species-wide withdrawal display) |
+| 2 Treatment discipline | [02-treatment-discipline.md](02-treatment-discipline.md) | Executed pass; durable identity partial (same-tick treatment id collision) |
+| 3 Residue testing | [03-residue-testing.md](03-residue-testing.md) | Seeded, lot-stable test exists; retry is not fully non-destructive |
+| 4 Traceability | [04-traceability.md](04-traceability.md) | Lineage retained through processing; source-herd propagation partial |
+| 5 Sale gates | [05-sale-gates.md](05-sale-gates.md) | Cash outlet parity good; donation/neighbour raw-product withdrawal not enforced |
+| 6 Evidence | [06-evidence.md](06-evidence.md) | Verification evidence is bound; chain-audit evidence can be self-attested |
+| 7 Profit | [07-profit.md](07-profit.md) | Settlement seams exist; persona economics not established |
 
-## Top open issues
+## Findings and verification
 
-1. **H-37-1 (High)** — `matchingWithdrawalActive` (`food-safety.ts:70-95`) keeps a species-wide fallback when no `sourceHerdIds` are supplied; live callers `livestock-sale-gate.ts:143-147` and `registry-livestock-sales.ts:620-624` omit lineage, and `residueTestAcrossLots` (`:233-268`) applies the one scalar to every lot in the sale.
-2. **M-37-2 (Low, residual)** — finished-good gates still key on the `processed_` string prefix (`food-safety.ts:49-51`; `value-added-processing.ts:428`); `gradedLotSaleGate` (`:334`) and uniform minting (`:767`) cover the exploitable surface today.
-3. **E-37-1** — persona economics not verifiable without an authorized fixed-seed run.
-
-## Now-fixed / resolved items (re-verified current)
-
-- **M-37-3 — FIXED.** `finishedGoodSaleGate` has live sale-outlet callers at `market-system.ts:1185`, `market-channels.ts:675`, `markets-specialty.ts:995`, `markets.ts:178`; `gradedLotSaleGate` at `market-channels.ts:638`. **source-verified.**
-- **L-37-4 — FIXED.** `run_residue_test` (`food-safety-residue-lab.ts:55`) is an agent-invocable state-derived pre-sale screen; replay returns the persisted result with `feeCents: 0` (`:109-122`). **source-verified.**
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
-**Core gaps:** High 1, Low 1 open finding(s). Resolved: M-37-3 — multi-outlet finished-good parity; L-37-4 — buyer-test preview. No runtime probe was run.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.
+- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings with exact
+  file/symbol fixes and positive/negative regression proposals.
+- [verification.md](verification.md) - symbol existence checks, prior-finding status,
+  and what this audit can and cannot establish.

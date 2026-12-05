@@ -1,39 +1,35 @@
-# Verification — Root-crop storage specialist (potatoes and sugar beets)
+# Verification — root-crop storage specialist (manual, source-only)
 
-Current-source re-run (rerun3 / batch-047). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
+## Constraints honored
 
-## Method and labels
+No bash/shell; no tests/lint/typecheck/`lat check`/scripts/providers; runtime **not** re-probed. Writes confined to `prompt_results/agent-readiness-v6/root-crop-storage-farmer/`.
 
-- **source-verified** — direct reads of named registry/engine symbols and their live callers in current `src/`.
-- **committed-artifact** — dated reference baseline; not proof that today's source behaves identically at runtime.
-- **historical** — prior leads retained only where current source reconfirms them.
-- **runtime-probed** — none. No fixed-seed dispatcher probe, no `bun test`/check chain, no live model provider (no operator authorization).
+## Run identity (planned, not executed)
 
-## Per-finding re-verification
+Seed 1 · single-ruleset baseline · default opening farm state · 365-day horizon, in every stage header/matrix.
 
-| Finding | Prior status | Current-source check | Result |
-|---|---|---|---|
-| F24-01 | Open (High) | Direct read of `storage.ts#store_root_crop` still shows caller `clampCondition`/`frostProtection` persisted with `protected` default; `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` applies it with no protection-specific gate. | Still open (refined to note the default) |
+## Docs read
 
-## Symbol and caller checks
+Root `README.md` + `CHANGELOG.md` in full. Direct `lat.md/*.md` inventoried by glob (prompt-named `agent-readiness.md`/`remediation-state.md`/`code-quality-improvements.md`/`navigation.md` absent as direct files — same drift noted in the 22/23 audits). Read targeted sections of: `lat.md/crop-operations.md` (Hauling and storage, Quality grading incl. potato/beet bands), `lat.md/crops.md` (harvest/quality/rotation + Engine-authoritative settlement incl. root advisory note), `lat.md/marketing-channels.md` (root-aware redirect + elevator lines by grep), `lat.md/scheduler.md` (Work orders), `lat.md/simulation.md` (Phase clock, Tick ordering), `lat.md/state-seams.md` (Field and records), `lat.md/tool-plumbing.md` (head + Work-order variants). Catalog rows read directly: `catalog/data/crops/potato.json`, `sugar_beet.json` (full), `catalog/data/grain-handling.json` root profiles (lines 182–290), `catalog/data/markets/markets.json` channels, `catalog/data/products/seed.json` root seed rows, `catalog/data/products/soil_amendment.json` (22 audit). `plans/`/`deferred/` not read.
 
-| Checked symbol / behavior | Current-source result | Class |
-|---|---|---|
-| potatoBlightQuality / potatoCureOutcome / sugarBeetQuality | Live in `engine/crop-quality.ts`, called from harvest completion. | source-verified |
-| advanceStoredCropQuality live callers | `engine/agronomy.ts`, `engine/market-system.ts`, `engine/state/storage-state.ts`. | source-verified |
-| rootQuantityCwt / rootOccupancyCwt | Live in `engine/storage-logistics.ts`; cwt/t conversion validated. | source-verified |
-| Grain drying not applied to roots | `safeStorageMoisture`/`binPrepSpoilageMultiplier` are grain-only; no root-lot caller found. | source-verified |
+## Trace path executed
 
-## Claims deliberately not made
+`TOOL_REGISTRY` → `storageToolEntries`/`operationsToolEntries`/`sellSpotToolEntries` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` (dispatcher.ts:967/1051) → handlers (`store_root_crop`, `build_root_storage`, `sell_spot`, `sell_direct` head) → engine (`harvestQualityOverlay`, `advanceStoredCropQuality`, `applyRootFrostExposure`, `sellSpotLot`, `settledLotPriceCents`, `gradeDiscountFromPriceCents`) → Night callers (agronomy night branch agronomy.ts:2090–2106; market-system root-skip) → observation (`observe.ts` rootHoldingAlerts spread line 408; `potatoStorageHoldingWindow` advisory in store result) → ledger/NAV (`fundRootStore` balanced posting; `scoring.ts#collectRawSums` inventory + structures buckets) → invariants (`invariants-sensing-marketing-water.ts#assertInventoryStorageQuality`: clamp enum, storability/sugar/tare unit intervals, holding temp/RH bounds).
 
-- No assertion that any dispatcher path executed successfully at runtime.
-- No claim of seed-1 or persona profitability; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
-- No claim that a helper, constant, or notice without a live caller constitutes an implemented loop.
+## Symbols verified to exist
 
-## Sources read
+`crop-quality.ts#potatoBlightQuality/#potatoCureOutcome/#sugarBeetQuality/#harvestQualityOverlay/#advanceStoredCropQuality/#sugarBeetStorability/#rootHoldingDays/#rootFrostExposureLossPct/#applyRootFrostExposure/#harvestGradeForCrop`, `market-system.ts#createMarketSystem`, `registry/storage.ts#storageToolEntries` (+ file-local `findOrCreateRootStructure`), `registry/operations.ts#operationsToolEntries` (`build_root_storage`), `storage-logistics.ts#rootQuantityCwt/#rootOccupancyCwt/#rootStoreBuildQuoteCents/#fundRootStore/#binPrepSpoilageMultiplier/#consumeInventoryQuantity/#storageCapacityAvailable`, `catalog/data/grain-handling.json` root profiles, `markets-tool-sell-spot.ts#sellSpotToolEntries`, `markets.ts#sellSpotLot/#spotQuoteForLot/#marketPriceForLot/#marketPriceUnit`, `market-sale-paths.ts#settledLotPriceCents/#gradeDiscountFromPriceCents`, `crop-operations.ts#applyFieldOperationCompletion`, `harvest.ts#harvestToInventory` (via completion call site), `application-constraints.ts#checkApplicationLabel/#harvestAllowed/#carryoverPlantBackDays`, `drying.ts#safeStorageMoisture/#MAX_DRYING_AIR_TEMP_C/#mycotoxinRiskIndex`, `scoring.ts#scoreFarmRun/#computeDetailedNav`, `state/nav.ts#detailedNavSync`, `state/invariants.ts#assertStateInvariants`, `observe.ts#buildObservation`, `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, `registry-types.ts#normalizeToolArgKeys`, `dispatcher.ts#invokeTool`. No prompt-named symbol missing. `clampHoldDays` consumer search: only registry write + state type + observation echo — no decay consumer (basis of F24-01 part (c)).
 
-lat.md/agent-readiness.md, lat.md/remediation-state.md, lat.md/code-quality-improvements.md, lat.md/tool-catalog.md, lat.md/tool-plumbing.md, lat.md/tools.md, lat.md/navigation.md, lat.md/state-model.md, lat.md/state-seams.md, lat.md/invariants.md, lat.md/season-workflows.md; src/farmbench/tools/registry.ts, src/farmbench/tools/input-schema-fallbacks.ts, src/farmbench/runner/dispatcher.ts, src/farmbench/engine/observe.ts, src/farmbench/engine/scoring.ts, src/farmbench/engine/state/invariants.ts. Also lat.md/crop-operations.md, lat.md/crops.md, lat.md/marketing-channels.md, lat.md/events-markets.md, lat.md/enterprise-economics.md, lat.md/compliance-trade.md, lat.md/environmental-systems.md, lat.md/weather.md, lat.md/finance.md, lat.md/finance-night.md, lat.md/scoring.md; tools/registry/storage.ts, tools/registry/operations.ts, tools/registry/markets-tool-sell-spot.ts, engine/crop-quality.ts, engine/storage-logistics.ts, engine/markets.ts, engine/market-sale-paths.ts, engine/harvest.ts, engine/application-constraints.ts, engine/drying.ts, engine/scoring.ts, engine/observe-views.ts.
+Live-caller checks: `advanceStoredCropQuality` ← agronomy night branch only (grep); market-system root skip verified at market-system.ts:491–499; `rootHoldingAlerts` ← observe.ts:408; `potatoBlightQuality` ← agronomy.ts:1628; `sugarBeetQuality` ← overlay only; `fundRootStore` ← both build paths.
 
-## Renewal verification
+## Prior-lead disposition
 
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays`; changed files `src/farmbench/engine/drying.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+- F24-01 (historical High): structure/cost half **resolved** (auto-funded real structure, quote, cash + owner-hours); free-protection half remains → F24-01 (High, residual).
+- "Resolved since audit: none": not adopted.
+
+## Limitations
+
+1. No runtime execution: F24-02's quadratic compounding is exact recurrence arithmetic over read source (nightly re-subtraction of an elapsed-scaled term from persisted values) — an impossibility-style derivation, not a probed run.
+2. `sell_direct` pricing body traced at handler head + catalog channel rows + lat.md settlement description, not line-by-line; no finding rests on un-read lines. `sell_spot` handler traced through settlement construction (lines 425–714) at pricing-gate level.
+3. `get_weather_forecast`/`get_profit_levers` verified for registration/read-only existence only.
+4. Economics left Not established (no persona run).

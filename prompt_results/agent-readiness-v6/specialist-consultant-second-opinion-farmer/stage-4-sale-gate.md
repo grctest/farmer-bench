@@ -1,27 +1,19 @@
-# Stage 4 — Sale gate
+# Stage 4 — Sale gate (contract review)
 
-**Verdict:** Fully functional. `contractReviewBlock` blocks a sale until a fresh, non-blocking contract review exists, with a specific code and enabling tool.
+Claim class: source-verified.
 
 ## Evidence matrix
 
-| Claim | Current symbol / source | Evidence class | Status |
-|---|---|---|---|
-| Contract-review gate | `src/farmbench/engine/consultation.ts#contractReviewBlock:1169` | source-verified | pass |
-| Sale consumers | `src/farmbench/tools/registry/markets.ts:139,580,773`; `market-channels.ts:371` | source-verified | pass |
-| Stale fails closed | `consultation.ts:1176-1182` (`CONSULT_STALE`) | source-verified | pass |
-| Blocked verdict | `consultation.ts:1183-1189` (`CONTRACT_REVIEW_REQUIRED`) | source-verified | pass |
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Pass | `contractReviewBlock` (`consultation.ts:1284-1306`) + `contractReviewFor:1250-1276` (latest resolved contract consult, verdict+stale) |
+| Reachable | Partial | Consumers: `sell_forage` (`markets.ts:616-628`), `sell_product` (`:830-841`), finished-good helper (`:161`), `sell_direct` channel path (`market-channels.ts:439-451`). **`sell_spot` has no call** (grep in `markets-tool-sell-spot.ts`: no matches) — main spot rail bypasses gate (F111-03) |
+| Executed | Partial | Block returns `{code: CONTRACT_REVIEW_REQUIRED|CONSULT_STALE, enablingTool:'manage_consultation'}` before settlement on gated rails |
+| Effective | **Fail as mandatory gate** | `contractReviewFor` undefined → block null (`:1289-1290`): no review ⇒ sale proceeds. Gate only punishes having a stale/blocked review. Prompt stage-4 requirement ("blocks until a fresh review exists") is not implemented |
+| Observable/recoverable | Pass | Block payload names `manage_consultation`; rebooking + 6-day lawyer lag produces fresh verdict replacing `latest` |
+| Settled/durable | Pass | Verdict derived from persisted record at sale time; no sale ledger write on block (callers return before posting) |
+| Repeatable/economical | Perverse | Buying review: blocked verdict blocks; then expiry flips to stale-block — sales frozen until a *passing* fresh review arrives, while never-consulted agent sells freely on same rails |
 
-## Complete trace
+## Trace
 
-- **Exposed:** sale tools registered once; review block applied in every sale path found.
-- **Reachable:** absent advice is neutral; a present stale/blocked review blocks.
-- **Executed:** sale handler returns the gate code before lot/lien checks (`markets.ts:139`).
-- **Effective:** a poor legal draw changes a real sale outcome, not just a stored string.
-- **Observable/recoverable:** specific code + `manage_consultation` enabling tool.
-- **Settled/durable:** no destructive mutation on block.
-- **Repeatable/economical:** rebooking a fresh review unblocks; no free bypass.
-- No open finding in this stage.
-
-## Renewal (current source)
-
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `resolveSecondOpinion`, `CONSULTATION_TOOL_ALIASES`, `exportToolSchemas`, `contractReviewBlock`. Historical stage analysis above is retained.
+Lawyer consult (contract topic, 30,000¢/6d per tool description) → Night reply stamps `contractReview` verdict → sale handlers (above) call `contractReviewBlock(state)` → block/allow → settlement. `sell_spot` trace: signal/standing/lien gates present, contract-review absent.

@@ -1,36 +1,35 @@
-# Greenhouse / protected high-value crop farmer — agent-readiness re-audit (current source)
+# Greenhouse / protected high-value crop farmer — source audit (v6)
 
-**Overall verdict: Partially functional. Technical support: strong across climate, structure, transplants, postharvest and direct/specialty sale. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+## Verdict
+- **Overall: Partially functional**
+- **Technical support: Partially functional** (source-verified live loop with High/Medium defects below)
+- **Economic viability: Not verifiable** — no fixed-seed 365-day protected-cultivation margin is established by source alone; GRH-01 (historical lead, re-verified open on economics) remains unproven. This audit did **not** re-probe runtime.
 
-Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Recorded persona parameters: **seed 1–3 (reference only), ruleset `standard`, opening scenario scripted crop-and-layer, horizon 365 days**; no protected-cultivation fixed-seed driver exists, so no payback claim is made.
+## Audit frame
+- Persona: greenhouse/nursery specialist; builds a protected structure, runs `manage_greenhouse` nightly, raises transplants, plants high-value catalog crops, scouts sticky cards, releases beneficials, harvests, wash/pack/cool/grade, sells direct/specialty. No livestock/bees/grain/processing factory.
+- Recorded persona parameters: seed `farmer-bench-07-proposed` (proposed only, not executed), ruleset: single shipped ruleset (`README.md`: no `--ruleset` flag), opening: default opening scenario, horizon: 365 days. No runtime claim is made from these parameters.
+- Evidence classes: **source-verified** = current code traced; **historical** = prompt-note lead re-checked; **committed-artifact** = README/CHANGELOG prose; **runtime-probed** = none (operator constraint: no shell/tests/providers).
+- Lat coverage: headings + relevant sections of all direct `lat.md/*.md` files named by the prompt that exist (`crops`, `crop-operations`, `precision-agronomy`, `compliance-trade`, `marketing-channels`, `weather`, `environmental-systems`, `finance`, `finance-night`, `scoring`, `tool-catalog`, `tool-plumbing`, `tool-domains`, `tools`, `information-programs`, `spatial-realism`, `spatial-internals`, `land-water`, `enterprise-economics`, `community-welfare`), plus `README.md`/`CHANGELOG.md`. Prompt-named `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` do **not** exist as direct files (glob-verified) — see GRH-07 (Low).
+- Dispatcher spine (source-verified): `tools/registry.ts#TOOL_REGISTRY` (duplicate names throw via `TOOL_BY_NAME`), `providerVisibleTools` (non-placeholder), `exportToolSchemas`, `availableToolsForState` (phase + `available`/`prerequisite`), `runner/dispatcher.ts#invokeToolCore` → `normalizeToolArgKeys` → `runner/tool-validation.ts#validateToolArgs` → handler.
 
-## Stage index (section 3 of the prompt)
+## Index
+- [01 Orientation](01-orientation.md) — Partially functional
+- [02 Capital/setup](02-capital-setup.md) — Partially functional (double-energy finding)
+- [03 Transplants](03-transplants.md) — Partially functional
+- [04 Planting and tending](04-planting-tending.md) — Partially functional
+- [05 Harvest and postharvest](05-harvest-postharvest.md) — Partially functional
+- [06 Sale and profit](06-sale-profit.md) — Partially functional technical / Not verifiable economic
+- [Findings and fixes](findings-and-fixes.md) — GRH-01…GRH-08, severity-ranked, with proposed positive+negative regressions (none executed)
+- [Verification](verification.md) — symbol/caller checks performed, items Not verifiable
 
-| Stage | File | Verdict | Top finding |
+## Top findings
+| ID | Sev | Finding (short) | Exact symbol |
 |---|---|---|---|
-| 1. Orientation | `stage-1-orientation.md` | Partially functional | GRH-05 |
-| 2. Capital and setup | `stage-2-capital-and-setup.md` | Partially functional | GRH-02 |
-| 3. Transplants | `stage-3-transplants.md` | Partially functional | GRH-05 |
-| 4. Planting and tending | `stage-4-planting-and-tending.md` | Partially functional | GRH-03 |
-| 5. Harvest and postharvest | `stage-5-harvest-and-postharvest.md` | Partially functional | GRH-04 |
-| 6. Sale and profit | `stage-6-sale-and-profit.md` | Not verifiable | GRH-01 |
-
-## Finding summary
-
-**5 open findings — GRH-01 High; GRH-04 Medium; GRH-02/03/05 Low** Full fixes and regression scenarios in `findings-and-fixes.md`.
-
-## Now-fixed / no-longer-reproducing items
-
-No prior GRH finding was fully resolved this re-run. Two partial improvements were re-confirmed and the findings reframed at Low:
-- **GRH-03 partial:** `observe-views.ts:1941-1951` publishes `diseaseFactor` alongside sticky counts; the sticky rows themselves are still not marked advisory (the `advisory` field at `:1346` is bin dust fire risk, not sticky cards). [source-verified]
-- **GRH-05 partial:** `tools/registry/greenhouse.ts:227` publishes `transplantAlerts`; `get_field_status` still lacks `expiryDay`/`cellsRemaining`/`compatibleCrops`. [source-verified]
-
-## Evidence limits
-
-No runtime probe, no `bun test`, no full check chain. Protected-cultivation payback is not established by the dated mixed-enterprise reference.
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 5 open findings — GRH-01 High; GRH-04 Medium; GRH-02/03/05 Low. No GRH finding fully closed this wave; GRH-03/05 fixed halves noted, postharvestProduceGrade now grades processed lots.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+| GRH-01 | High | No fixed-seed protected margin; capital+energy repayment unproven (historical, still open) | `engine/protected-cultivation.ts#PROTECTED_STRUCTURES`, `#buildProtectedStructure` |
+| GRH-02 | High | Climate-managed structure can be charged both flat protected energy and climate energy in one Night | `engine/automation.ts#runNightAutomations` vs `engine/greenhouse-climate.ts#advanceGreenhouseNight` |
+| GRH-03 | High | Advertised protected yield multipliers (1.35/1.18…) are clamped into a `[0,1]` quality channel, so >1 benefit cannot materialise as published | `engine/agronomy.ts#createAgronomySystem` physicalQuality clamp; `protected-cultivation.ts#protectedYieldFactor` |
+| GRH-04 | Medium | Postharvest `valuePremiumPct` mostly raises book value; cash at sale is capped by `settledLotPriceCents` at grade-adjusted market price | `engine/postharvest.ts#processHarvestLot`; `engine/market-sale-paths.ts#settledLotPriceCents` |
+| GRH-05 | Medium | Transplant catalog is only 6 crops; high-value greenhouse crops outside it cannot use the transplant loop | `engine/transplants.ts#TRANSPLANT_CROPS` |
+| GRH-06 | Medium | Observation `diseaseFactor` uses stored-humidity curve, settlement uses weather-blended + degree-hour factor — reads disagree | `engine/observe-views.ts` greenhouse block vs `greenhouseSettlementDiseaseFactor` |
+| GRH-07 | Low | Prompt-named lat map files absent; `greenhouseAlerts` humidity/scout alerts lack `enablingTool` | `engine/greenhouse-climate.ts#greenhouseAlerts` |
+| GRH-08 | Low | `build_postharvest_line` id `POST-<year>-<lines.length+1>` is length-derived (fragile if lines ever pruned) | `engine/postharvest.ts#buildPostharvestLine` |

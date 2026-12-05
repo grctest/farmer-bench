@@ -1,111 +1,45 @@
-# Findings and fixes — flex-crop-share-farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — flex/crop-share farmer (80)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+## Critical
+### F-LEASE-1 — Caller leaseId never duplicate-checked; run bricks at next invariant sweep (prompt F2 id reuse)
+- Evidence: `create_lease` accepts any `leaseId` (`leases.ts:420-423`), parcel guard only (`:380-382`); same pattern `lease_pasture:1278-1280`, `settle_negotiated_lease:553-556`; default ids from `agreements.length+1` collide with caller ids. Invariants `assertUnique(leaseId)` (`invariants.ts:1311-1314`), leased parcel (`:1315-1320`), leased field (`:1321-1328`) throw TypeError on the **next** tick after the OK return. Same class: second `lease_pasture` on one bound field (duplicate pastureFieldId) or same parcelId.
+- Fix: in each creation handler (`leases.ts#create_lease`, `#lease_pasture`, `#settle_negotiated_lease`, auction rent win `land-auctions.ts:431`) reject `DUPLICATE_LEASE_ID` when `agreements.some(a=>a.leaseId===leaseId)`, and for pasture also when an active agreement already binds `parcelId`/`pastureFieldId`; generate defaults via a monotonic sequence (funds `cropshare_request_seq` pattern, `leases.ts:1452-1459`) instead of length+1.
+- Regression (+): two leases, distinct caller ids, both settle rent. (−): second create with same leaseId (and each pasture variant) returns the duplicate code with state deep-equal to before, and the following tick's invariants pass.
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## High
+### F-LEASE-2 — Second same-year rent shortfall silently dropped (prompt F4 shortfall gap)
+- Evidence: `postUncoveredObligation` marker `` `${prefix}${source}:${year}` `` (`obligations-night.ts:297`); `leaseRentNight` source is `lease_rent:<leaseId>` with no day (`:407-413`) ⇒ day-1 shortfall marker suppresses day-215. Covered part still posts (`:381-405`), so expense+payable understate by the second shortfall; NAV overstated.
+- Fix: include the installment day in the source for lease rent (`lease_rent:<id>:<day>`) or add day to the marker composition in `postUncoveredObligation` for this caller.
+- Regression (+): cash covers neither installment ⇒ both days post rent expense (covered 0 + payable = full installment each day). (−): same Night run twice ⇒ payable posted once per installment (idempotent).
 
-## Still open in current source
+## Medium
+### F-LEASE-3 — Notice year segment written but never read; stale notices persist (prompt F1)
+- Evidence: stage 4 (write `leases.ts:1750-1757`; readers `lease-engine.ts:1339-1345`, `leases.ts:1697-1710`; no cleanup on renewal/termination).
+- Fix: parse segment [3] and require `noticeYearIndex === clock.yearIndex-?` matching the renewal term (store/compare against `agreement.noticeYearIndex`); delete/replace entries at renewal in `renewLeasesOnNoticeDay` and in `terminate_lease`; drop the legacy no-year key on next write (already filtered on write `:1753-1755` — keep, readers must prefer year-qualified).
+- Regression (+): timely notice in term year ⇒ terminates at that term's day-185 renewal. (−): no notice this term but stale prior-year entry ⇒ status `noticeMissed:true` and lease renews; re-created lease reusing an old id gets no inherited notice.
 
-### F1
+### F-LEASE-4 — Renegotiation deadline unenforced (expiry helper has no caller)
+- Evidence: `expireRentRenegotiationsForState` grep = definition only (`lease-engine.ts:1567`); `decideRentRenegotiationForState` never checks deadline (`:1607-1641`); tool description promises a deadline (`land-auctions.ts:587,693`).
+- Fix: call the expiry sweep from Night (e.g. in `settlementSweepsNight`, `lending-night.ts:119-159`) and reject decide on/after deadline with the expired status.
+- Regression (+): decide within window applies clamped rent + parcel sync. (−): decide after deadline ⇒ rejected, rent unchanged, request shows expired in status.
 
-**Severity:** Medium · **Stage:** OPEN (source-verified)
+### F-LEASE-5 — Flex/crop-share preview does not bind Night; flex posting cash-blind; share/input terms hard-coded
+- Evidence: stage 5 (flex scheduled `amountCents`=base vs preview with bonus `leases.ts:1509` vs `:1473-1484`; Night fresh cycle `lease-engine.ts:1101`; flex full cash posting `:1169-1190`; crop-share input cost 0/share 50% `:1272-1276`).
+- Fix: persist the previewed `landlordCents` in funds at schedule time and post exactly it (or store cycle+revenue snapshot and recompute identically); route flex through the same covered/shortfall split as `leaseRentNight`; store landlordSharePct/inputShare on the agreement at creation if negotiable terms are intended, else document fixed 50/50 in the tool description.
+- Regression (+): preview landlordCents == Night posting for flex (with bonus) and crop-share at a moved market price. (−): flex with cash=0 ⇒ payable booked, cash never negative from this path, landlord standing docked once.
 
-**Finding (source-verified; re-confirmed against current source).** Notice keys omit the year: `give_lease_notice` writes `lease_notice:${leaseId}:${filedDay}` (`tools/registry/leases.ts:1503`) and `renewLeasesOnNoticeDay` parses only the day from any matching entry (`engine/lease-engine.ts:1208-1217`). A notice filed in year 0 is still read as timely at the year-1 renewal.
+## Low
+### F-LEASE-6 — Misleading readouts: `ignoredArgs` lists honored pasture rates; `upcomingRent` lists flex/share amounts; bid units ambiguous
+- Evidence: stage 6 `leases.ts:1180-1184`; stage 1 `leases.ts:1700-1708`; stage 2 `registry.ts:319` + `land-auctions.ts:433`.
+- Fix: compute pasture `ignoredArgs` as supplied-but-unused only (e.g. the non-selected basis); omit flex/share from `upcomingRent` amounts or label `settled_by_share`; split bid schema by lot kind (per-acre for rent lots).
+- Regression: honored per-AUM call returns `ignoredArgs:[]`; rent-lot total-cents bid rejected/normalized explicitly.
 
-**Current symbol.** (embedded in finding)
+### F-LEASE-7 — Termination settlements advisory-only (disclosed)
+- Evidence: `leases.ts:1845-1873` early-termination/improvement compensation computed, "no cash posts until an enabling tool settles" — no such settling tool found for lease improvements (`leaseImprovementCompensationCents` caller = this advisory only; grep-verified).
+- Fix: either post via a settle path or remove the advisory fields. Regression: terminate with recorded improvement fund ⇒ cash moves by the advisory amount (if implemented) or fields absent.
 
-**Fix (exact symbol).** Include `clock.yearIndex` in the application key in `registry/leases.ts#give_lease_notice` and require the notice year to match the renewal year when parsing in `renewLeasesOnNoticeDay`.
+## Prompt-note reconciliation
+- F1 (notice year): still open — stage 4/F-LEASE-3. F2 (id reuse): still open, Critical — F-LEASE-1. F3 (flex amount): confirmed as preview/scheduled mismatch — F-LEASE-5 (no mint found). F4 (shortfall receivables): confirmed as dropped second shortfall — F-LEASE-2. "None confirmed resolved" in the prompt note is consistent with current source for these four.
 
-**Positive regression (proposed).** Notice in year 0; year-1 renewal auto-renews because no year-1 notice exists.
-
-**Negative regression (proposed).** Notice in year 0 day 180; with no year-1 notice the lease still terminates at year-1 renewal — current behavior.
-
-### F2
-
-**Severity:** Medium · **Stage:** OPEN (source-verified)
-
-**Finding (source-verified; re-confirmed against current source).** Scheduled settlement ids reuse array length: `CS-${year}-${day}-${scheduled.length+1}` (`tools/registry/leases.ts:1248`), while `settleDueCropShare` removes settled items (`engine/lease-engine.ts`). Scheduling and settling twice the same day can reuse an id and collide on `NOTICE-CROP-SHARE-${item.id}`.
-
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Use a monotonic counter or `uniqueNoticeId` over historical ids for scheduled settlement ids in `registry/leases.ts`, and include the `leaseId` in the notice id.
-
-**Positive regression (proposed).** Two same-day settlements produce distinct ids and notices.
-
-**Negative regression (proposed).** Schedule, settle, schedule again same day; both items share `CS-<year>-<day>-N`.
-
-### F3
-
-**Severity:** Medium · **Stage:** OPEN (source-verified)
-
-**Finding (source-verified; re-confirmed against current source).** Flex scheduled item stores `amountCents: agreement.annualRentCents` (`tools/registry/leases.ts:1296`, with `triggerCents` at `:1256-1267`) but Night recomputes the landlord amount through `leaseStructureSettlement` (`engine/lease-engine.ts:475-500`); status/scheduled label disagrees with the posted amount.
-
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Store the handler-computed settlement amount in the scheduled item's `amountCents` (keep `annualRentCents` as `triggerCents`), or mark the field as base-rent explicitly in `get_lease_status`.
-
-**Positive regression (proposed).** Scheduled `amountCents` equals the ledger debit at settlement.
-
-**Negative regression (proposed).** `scheduled.amountCents` shows base rent while ledger posts a higher flex amount.
-
-### F4
-
-**Severity:** Medium · **Stage:** OPEN (source-verified)
-
-**Finding (source-verified; re-confirmed against current source).** `leaseRentNight` detects a shortfall (`paymentShortfallCents` at `engine/finance/obligations-night.ts:299`) and docks landlord reputation once (`:310-329`) but still posts the full installment to rent/cash (`:331-352`) with no receivable for the unpaid portion.
-
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Post only the collected cash and book the shortfall to `receivables` with a single ledger entry; let `scoreFarmRun` obligations include it.
-
-**Positive regression (proposed).** Shortfall produces a receivable and a later cash sweep collects it.
-
-**Negative regression (proposed).** Shortfall with low cash still credits full cash rent and no receivable.
-
-Severity tally (open): Medium 4.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- None confirmed in this renewal.
-
-## Current implementation context (post-remediation)
-
-New/relevant symbols: `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`.
-Changed files: `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/systems.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — flex and crop-share lease farmer
-
-Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
-
-Evidence class policy:
-- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
-- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
-
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
-
-Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, material agent friction) · **Low** (localized schema/document/helper drift).
-
-| ID | Severity | Status | Finding (current source) | Exact fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|
-| F1 | Medium | OPEN (source-verified) | Notice keys omit the year: `give_lease_notice` writes `lease_notice:${leaseId}:${filedDay}` (`tools/registry/leases.ts:1503`) and `renewLeasesOnNoticeDay` parses only the day from any matching entry (`engine/lease-engine.ts:1208-1217`). A notice filed in year 0 is still read as timely at the year-1 renewal. | Include `clock.yearIndex` in the application key in `registry/leases.ts#give_lease_notice` and require the notice year to match the renewal year when parsing in `renewLeasesOnNoticeDay`. | Notice in year 0; year-1 renewal auto-renews because no year-1 notice exists. | Notice in year 0 day 180; with no year-1 notice the lease still terminates at year-1 renewal — current behavior. |
-| F2 | Medium | OPEN (source-verified) | Scheduled settlement ids reuse array length: `CS-${year}-${day}-${scheduled.length+1}` (`tools/registry/leases.ts:1248`), while `settleDueCropShare` removes settled items (`engine/lease-engine.ts`). Scheduling and settling twice the same day can reuse an id and collide on `NOTICE-CROP-SHARE-${item.id}`. | Use a monotonic counter or `uniqueNoticeId` over historical ids for scheduled settlement ids in `registry/leases.ts`, and include the `leaseId` in the notice id. | Two same-day settlements produce distinct ids and notices. | Schedule, settle, schedule again same day; both items share `CS-<year>-<day>-N`. |
-| F3 | Medium | OPEN (source-verified) | Flex scheduled item stores `amountCents: agreement.annualRentCents` (`tools/registry/leases.ts:1296`, with `triggerCents` at `:1256-1267`) but Night recomputes the landlord amount through `leaseStructureSettlement` (`engine/lease-engine.ts:475-500`); status/scheduled label disagrees with the posted amount. | Store the handler-computed settlement amount in the scheduled item's `amountCents` (keep `annualRentCents` as `triggerCents`), or mark the field as base-rent explicitly in `get_lease_status`. | Scheduled `amountCents` equals the ledger debit at settlement. | `scheduled.amountCents` shows base rent while ledger posts a higher flex amount. |
-| F4 | Medium | OPEN (source-verified) | `leaseRentNight` detects a shortfall (`paymentShortfallCents` at `engine/finance/obligations-night.ts:299`) and docks landlord reputation once (`:310-329`) but still posts the full installment to rent/cash (`:331-352`) with no receivable for the unpaid portion. | Post only the collected cash and book the shortfall to `receivables` with a single ledger entry; let `scoreFarmRun` obligations include it. | Shortfall produces a receivable and a later cash sweep collects it. | Shortfall with low cash still credits full cash rent and no receivable. |
-
-## Now-fixed / resolved since the 2026-11-28 snapshot
-None confirmed.
-
-## Re-verification note
-Every carried finding was re-checked by direct `src/` reads on 2026-11-29 at `b170effb`. Row line numbers and symbol owners were refreshed against current source. Findings that no longer reproduce are removed from the open set and listed under Now-fixed; partial mitigations are called out in the Status column. No runtime probe was authorized, so no dispatcher success, 365-day terminal state, or persona profitability is claimed. Committed artifacts (`b22a8a34` reports) are dated leads only.
+## Verdict recap
+Technical: Partially functional. Economic: Not verifiable (flex one-sided by construction). Runtime: not probed.

@@ -1,44 +1,26 @@
-# Verification — sprayer-hygiene farmer
+# Verification — sprayer-hygiene farmer (36)
 
-**Re-run metadata:** 2026-11-28, current source commit `b170effbbb0f7473ba89e2949e8633039fece41e`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+Seed/rulesetId/opening scenario: not re-probed. Horizon 365d. No tests/lint/scripts/provider run (hard constraints).
 
-**Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days (1460 ticks).
+## Documents read (§1, selective offsets where noted)
 
-## Documents read (committed-artifact)
+- Prompt `prompts/scenario-prompts/36-sprayer-hygiene-farmer.md` (full).
+- `README.md`, `CHANGELOG.md` (1-48).
+- `lat.md/compliance-trade.md` (25-109: Documents/label constraints, Application label checks, Food safety, Sprayer hygiene and changeover), `lat.md/crop-operations.md` (109-119 Field spray efficacy), `lat.md/tools` plumbing/domains excerpts via audits 34–35 this session (work-order variants, schema fallbacks, result codes), `lat.md/community-welfare.md` (1-40 standing), `lat.md/finance.md`/`finance-night.md` (full via audit 34), `lat.md/weather.md`/`crops.md`/`precision-agronomy.md` headings via grep (Daily weather/Work windows; Crop development/Yield; Pest pressure) with source-level verification in weather.ts/crop-operations instead of prose — recorded here as selective reading per operator allowance.
+- `lat.md/tool-catalog.md`: long-line grep limits as before; registry source used as authority.
+- Prompt-named `agent-readiness.md`/`remediation-state.md`/`code-quality-improvements.md`/`navigation.md` absent from `lat.md/` (verified audit 34). `lat_locate` returned nothing — direct reads used.
 
-`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/tool-domains.md`, `lat.md/compliance-trade.md`, `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/precision-agronomy.md`, `lat.md/community-welfare.md`, `lat.md/weather.md`, `lat.md/finance.md`, root `README.md`, `CHANGELOG.md`. Lat semantic search unavailable; direct reads used.
+## Source traced (exact symbols)
 
-## Source modules read or symbol-inspected (source-verified)
+Registry/tools: `tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries` (all actions), `tools/registry/field-work.ts#spray_field` (drift gate, threshold gate, rate pre-check, duplicate guard), `tools/registry/field-work-resistance.ts#sprayThresholdBlock/#sprayResistanceDecision/#withRecordedSprayMode`, `tools/registry-work-orders.ts#createSprayWorkOrder/#createOperationWorkOrder/#maybeActivateCropWorkOrder/#activateCropWorkOrderCore`, `tools/work-order-label-checks.ts#applySprayLabelChecks/#checkZoneSprayBlocks/#checkStandardSprayBlocks/#BLOCKING_LABEL_REASONS/#STRICT_BLOCKING_LABEL_REASONS/#isBlockingLabelReason`, `tools/work-order-planning.ts#sprayLegalContextWithBuffer`, `tools/registry/observability.ts#get_spray_stop_status/#get_field_status`, `tools/registry/observe.ts#get_notices`.
 
-- `engine/sprayer-hygiene.ts` (full): `#PRODUCT_MODE`, `#registerSprayer:174`, `#changeoverReason:226`, `#recordContamination:246`, `#residueTestFromLot:314`, `#cleanSprayer:341`, `#disposeRinsate:466`, `#notifyPollinators:521`, `#inventoryPesticide:554`, `#pollinatorNoticeActive:591`, `#sprayEfficacyMultiplier:610`, `#storageEfficacyFactor:627`, `#sprayerHygieneAlerts:644`.
-- `engine/crop-operations.ts#applySprayWorkOrder` (calls at `:717-722`, `:989-1007`); `engine/agronomy-spray-efficacy.ts:23`; `engine/bees.ts:997,1503`; `engine/food-safety.ts#residueTestOutcome`.
-- `tools/registry/sprayer-hygiene.ts` (full: register/clean/rinsate/notify/inventory/status; `legal` at `:86`, apiary aliases `:117-122`); `tools/registry-work-orders.ts#createSprayWorkOrder`; `tools/registry.ts#TOOL_REGISTRY:579-633`, `#validationSchemaFor:234-253`, `#fallbackInputSchema:256-269`, `#REQUIRED_TOOL_ARGS.spray_field:281`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor:909-928`, `#COMMON_TOOL_ARG_KEYS:704-862`, `#SPRAY_HANDLER_ARG_KEYS:882`; `tools/registry-types.ts#normalizeToolArgKeys:357+`; `runner/tool-validation.ts#validateToolArgs:43-76`; `runner/dispatcher.ts:1291`.
-- `engine/application-constraints.ts`; `tools/work-order-label-checks.ts#applySprayLabelChecks/#checkStandardSprayBlocks`; `engine/weather.ts#driftDepositionFactor`; `engine/community.ts#recordNeighbourComplaint/#adjustNeighbourStanding`; `engine/crop-interventions.ts#applySprayDriftComplaints`; `engine/finance/compliance-night.ts#inspectionLotteryNight`; `engine/observe.ts#buildObservation`; `engine/state/invariants-extra.ts#assertSprayerHygieneState`; `engine/state/invariants.ts`; `engine/scoring.ts#computeNav/#scoreFarmRun`.
+Engine: `engine/sprayer-hygiene.ts` (PRODUCT_MODE, registerSprayer, recordSprayResidue, changeoverReason, sprayChangeoverRefusal, recordContamination, contaminationFactor, sprayResidueRefusal, cleanSprayer, drainSprayerForLayUp, disposeRinsate, notifyPollinators, inventoryPesticide, pollinatorNoticeActive, sprayEfficacyMultiplier, storageEfficacyFactor, sprayerHygieneAlerts, boomSpill*), `engine/crop-operations.ts#applySprayWorkOrder/#applySprayWorkOrderCore`, `engine/crop-completion.ts` (applySprayWorkOrder dispatch), `engine/agronomy-spray-efficacy.ts#sprayEfficacyForField`, `engine/application-constraints.ts#CROP_PROTECTION_LABELS/#protectionProductLabel/#checkApplicationLabel/#stageAllowed/#bufferMet/#reiUntilTickFromHours/#resistanceFactorAfterSpray/#RESISTANCE_SAME_MODE_TRIP/#sprayDriftDecision`, `engine/weather.ts#driftDepositionFactor`, `engine/community.ts#driftComplaintRisk/#recordDriftComplaint/#adjustNeighbourStanding`, `engine/crop-interventions.ts#applySprayDriftComplaints`, `engine/finance/compliance-night.ts#inspectionLotteryNight`, `engine/compliance.ts#recordViolation`, `engine/crop-completion-harvest.ts` PHI overlay, `engine/state/invariants-extra.ts#assertSprayerHygieneState`, catalog `products/crop_protection.json`.
 
-## Method
+Absence greps: `sprayResidueRefusal(` zero callers; `buyer_default`-style single-writer checks not applicable; `recordContamination/recordSprayResidue` callers in crop-operations only; `sprayThresholdBlock(` single call site in field-work.
 
-Traced registry → generated/declared schema → validation → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/NAV → invariants by direct reads and targeted symbol searches. Re-opened every prior finding's exact symbol; confirmed `sprayer-hygiene.ts` byte-stable, the `handHarvestCrewCovers`-style work-order callers unchanged, and direct string scans proving `apiaryId`, `shelfLifeDays`, `legal` absent from both schema vocabulary files while `siteId` is present. No dispatcher run, `bun test`, check chain or live provider.
+## Limits
 
-## Evidence classes used
-
-**source-verified** for current traces; **committed-artifact** for `lat.md/`/root docs; **historical** for prior text; no **runtime-probed** evidence.
-
-## Re-status of prior findings
-
-- **H-36-1 / H-36-2 — STILL OPEN (High).** Apiary-blind coverage and free/unlinked storage persist.
-- **M-36-3 / M-36-1 — STILL OPEN (Medium).** machineId omission and unvalidated registration persist.
-- **L-36-8 — STILL OPEN (Low).** `residueTestFromLot` definition-only.
-- **L-36-5 / L-36-7 — FIXED.** Alias gaps closed in the fallback vocabulary.
-- **L-36-9 — NEW (Low).** `legal` blocked by closed validation.
-
-## Unresolved checks / blockers
-
-No fixed-seed 365-day run; terminal hygiene/compliance state, ledger, NAV and persona profitability not runtime-probed.
-
-## Caveat
-
-Source snapshot only; nothing outside this folder was modified. Source-only audit cannot assert dispatcher success or persona profitability.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L`, `src/farmbench/engine/sprayer-hygiene.ts#STORAGE_EFFICACY_HALF_LIFE_DAYS`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`; changed files `src/farmbench/engine/sprayer-hygiene.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/tools/registry/sprayer-hygiene.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+- Runtime booking/activation/completion, scheduler binding outcomes, and Night inspection draws not re-probed; dispatcher commit-on-rejection behaviour read in `dispatcher.ts#invokeToolCore` (audit 34).
+- Provider-schema admission of the forgeable legal-context keys (`distanceToSensitiveM` etc.) not individually extracted from minified fallback JSON; L36-H4 rests on the engine function accepting caller numbers regardless of derived stamps.
+- Lay-up drain caller traced via lat + definition grep; machinery-system call site not line-read this pass.
+- No files modified outside `prompt_results/agent-readiness-v6/sprayer-hygiene-farmer/`.

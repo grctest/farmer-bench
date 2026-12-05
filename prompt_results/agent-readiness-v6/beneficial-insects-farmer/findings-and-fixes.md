@@ -1,66 +1,44 @@
-# Findings and fixes — beneficial-insects-farmer (renewed analysis, 2026-11-30 current-source trace)
+# 61 Findings and fixes
+Severity: Critical>High>Medium>Low. M-61-1/L-61-2 are prompt-confirmed still-open, re-verified at current owners. No Critical/High found in source trace.
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+## M-61-1 (Medium, still open) Settlement can claim suppression with no settled pressure
+Evidence: agronomy.ts:1609-1611 passes `undefined` when settledProfile undefined → beneficials.ts:336-341 iterates all crop-relevant guilds → factor<1 → agronomy.ts:966-967 reduces loss. Also single-profile narrowing ignores actual pressure presence.
+Fix: in `agronomy.ts#createAgronomySystem` pass explicit active guilds with pressure>0 (e.g. components above actionThreshold for target guild) or `[ ]` when none; in `beneficials.ts#cropRelevantBeneficialSuppression` treat `activePestIds=[]` as 1 (already via narrowed.length==0 at :329 — caller must pass [] not undefined).
+Regression +: soybean aphid pressure>threshold, lady_beetle active → fieldPestQuality loss reduced by ×0.65 vs no-release control (same seed/day).
+Regression −: crop out of susceptible stage / no pest pressure → factor exactly 1, quality bit-identical to no-release.
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## L-61-2 (Low, still open) Greenhouse beneficial counter never decays
+Evidence: greenhouse-climate.ts:535-552 increments to cap 6; `advanceGreenhouseNight:387` spreads climate without touching beneficialReleases; `greenhouseDiseaseFactor:217` gives min(.5,counter×.15) forever when humidity>78; year rollover/spray do not reset. After 6, releaseGreenhouseBeneficials permanently RECORD_CAP_EXCEEDED.
+Fix: store dated greenhouse releases (reuse field.beneficials seam) or decay counter in advanceGreenhouseNight by persistence windows; reset/expire on spray completion in crop-operations.ts#applySprayWorkOrder (also clear counter there).
+Regression +: greenhouse release → diseaseFactor reduced within humidity>78 window.
+Regression −: after persistence/year+1/spray → counter contribution 0, new release accepted.
 
-## Still open in current source
+## N61-1 (Low) Predatory mite targets a fungal disease
+Evidence: beneficials.ts:49-56 target gray_leaf_spot; pests.ts:377 kind=disease.
+Fix: retarget to an insect profile (add mite-prey PEST_PROFILE) or remove/relabel profile; sync provisional register.
+Regression +: mite release on corn with gray_leaf_spot-only settled profile → factor 1 (no disease credit).
+Regression −: mite on its true prey profile → suppression applies.
 
-### L-61-2
+## N61-2 (Medium) Field release accepted on empty field (crop gate skipped)
+Evidence: beneficials.ts:133-136 gate only if cropId defined.
+Fix: in field-work.ts release_beneficials handler (and/or releaseBeneficials) refuse NO_ACTIVE_CROP when cropStand undefined (mirror greenhouse.ts:131), or require explicit cropId option validated by beneficialTargetsCrop.
+Regression +: planted soybean + lady_beetle → OK, charged.
+Regression −: fallow field → refusal, ledger/cash unchanged.
 
-**Severity:** Low · **Stage:** 5
+## N61-3 (Medium) Greenhouse release: pays-then-discovers missing seam; duplicate/defaulting bypass
+Evidence: greenhouse.ts:164-184 pays first, then releaseGreenhouseBeneficials may fail NOT_FOUND; no same-day duplicate check (field has one at field-work.ts:1619); omitted id defaults lady_beetle (:147).
+Fix: pre-check `greenhouseFor(state,fieldId)` and cropStand before releaseBeneficials, return PREREQUISITE/enablingTool manage_greenhouse action=enable; add same-day duplicate check shared with field handler; require explicit beneficialId (VALIDATION_ERROR if empty).
+Regression +: enabled greenhouse + explicit lacewing → paid, counter+1 (or dated record), field record created.
+Regression −: no climate seam → PRECONDITION/PREREQUISITE, cash/ledger/inventory bit-identical; second same-day same beneficial → DUPLICATE_RELEASE.
 
-**Finding (source-verified; re-confirmed against current source).** `releaseGreenhouseBeneficials` increments a bare `beneficialReleases` integer capped at `MAX_BENEFICIAL_RELEASES_PER_FIELD=6` (`greenhouse-climate.ts:454-470`); `greenhouseDiseaseFactor` reads it with no date and `advanceGreenhouseNight` never resets or decays it, so under-cover suppression persists indefinitely once bought and cannot be topped up.
+## N61-4 (Low) Field handler drops expired release history on each new release
+Evidence: beneficials.ts:189 stores `[...active, release]`.
+Fix: retain bounded history (e.g. last N incl. expired, invariant already caps active) or document as intentional pruning.
+Regression +: two seasons releases → second-season release accepted (active cap resets).
+Regression −: >6 active same window → RECORD_CAP_EXCEEDED before ledger write.
 
-**Current symbol.** `greenhouse-climate.ts#releaseGreenhouseBeneficials#greenhouseDiseaseFactor#advanceGreenhouseNight`; `beneficials.ts#MAX_BENEFICIAL_RELEASES_PER_FIELD`
-
-**Fix (exact symbol).** Store dated greenhouse releases with a bounded window and derive the counter from active records each Night, matching the field model; reset on year rollover.
-
-**Positive regression (proposed).** Suppression decays after the window and a new season needs fresh releases.
-
-**Negative regression (proposed).** Greenhouses with no releases stay at factor 1; live climate behaviour otherwise unchanged.
-
-Severity tally (open): Low 1.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **M-61-1 — resolved (source-verified).** Closed by: engine/agronomy.ts#fieldPestSuppression now takes a fourth `activePestIds` argument and forwards it to engine/beneficials.ts#cropRelevantBeneficialSuppression (agronomy.ts:509-527); the live settlement caller in engine/agronomy.ts#createAgronomySystem passes `[settledProfile.id]`.
-
-Carried from the prior audit (still confirmed closed):
-- **H-61-1:** `cropRelevantBeneficialSuppression` narrows to `cropRelevantPestIds(cropId)` and returns exactly 1 for a no-relevant/no-release crop (`beneficials.ts:320-342`); the catalog-wide minimum is gone.
-- **M-61-2:** `observe.ts:300` publishes `BENEFICIAL_PROFILES`; `observe-alerts.ts:2079` publishes active releases.
-- **M-61-3:** `releaseBeneficials` filters `isActiveBeneficialRelease` before the cap check (`beneficials.ts:139`).
-
-## Current implementation context (post-remediation)
-
-New/relevant symbols: `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION`, `src/farmbench/engine/pests.ts#pestAdvisoryPressure`, `src/farmbench/engine/pests.ts#pestObservationAlerts`.
-Changed files: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/pests.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/observe-alerts.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — beneficial-insects-farmer
-
-Current-source re-audit dated 2026-11-29. Fixes and regressions are proposed, not applied or executed. All gaps were re-verified against current source.
-
-## Still open
-
-| ID | Severity | Stage | Grounded finding (source-verified) | Current source / symbol | Proposed fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|---|
-| M-61-1 | Medium | 4, 7 | `fieldPestSuppression(field, cropIdOrClock, clock)` calls `cropRelevantBeneficialSuppression(field, cropId, effectiveClock)` with no 4th `activePestIds` argument (`agronomy.ts:451`), although the helper accepts and uses it (`beneficials.ts:324-335`). Settlement min-reduces over every crop-relevant guild, so a release can claim factor <1 for a guild with no active pressure; real quality gain is still proportional to actual damage, so this is a measurement/friction gap, not a dead path. | `agronomy.ts#fieldPestSuppression`; `beneficials.ts#cropRelevantBeneficialSuppression` | Pass the field's active pest ids into the helper at settlement and make the release tool's reported suppression use the identical narrowed function. | A release targeting an actively pressured guild improves quality; one targeting an absent guild reports factor 1. | A field with no release stays exactly 1; non-target guilds remain unsuppressed. |
-| L-61-2 | Low | 5 | `releaseGreenhouseBeneficials` increments a bare `beneficialReleases` integer capped at `MAX_BENEFICIAL_RELEASES_PER_FIELD=6` (`greenhouse-climate.ts:454-470`); `greenhouseDiseaseFactor` reads it with no date and `advanceGreenhouseNight` never resets or decays it, so under-cover suppression persists indefinitely once bought and cannot be topped up. | `greenhouse-climate.ts#releaseGreenhouseBeneficials#greenhouseDiseaseFactor#advanceGreenhouseNight`; `beneficials.ts#MAX_BENEFICIAL_RELEASES_PER_FIELD` | Store dated greenhouse releases with a bounded window and derive the counter from active records each Night, matching the field model; reset on year rollover. | Suppression decays after the window and a new season needs fresh releases. | Greenhouses with no releases stay at factor 1; live climate behaviour otherwise unchanged. |
-
-Severity tally: Medium 1, Low 1. Total 2.
-
-## Now fixed / resolved (verified in current source)
-
-- **H-61-1:** `cropRelevantBeneficialSuppression` narrows to `cropRelevantPestIds(cropId)` and returns exactly 1 for a no-relevant/no-release crop (`beneficials.ts:320-342`); the catalog-wide minimum is gone.
-- **M-61-2:** `observe.ts:300` publishes `BENEFICIAL_PROFILES`; `observe-alerts.ts:2079` publishes active releases.
-- **M-61-3:** `releaseBeneficials` filters `isActiveBeneficialRelease` before the cap check (`beneficials.ts:139`).
+## N61-5 (Low) Dead REI helper
+Evidence: crop-interventions.ts#reiEntryOutcome:435 — grep src/: definition only, no production caller (activation uses reiEntryBlocked/reiOverrideConsequence in registry-work-order-activation.ts).
+Fix: delete helper or wire activation REI branch through it (single consequence authority).
+Regression +: REI-active activation without override → SAFETY_BLOCK (existing behavior preserved).
+Regression −: supervisor override with logged id → entry allowed with recorded consequence; missing id → refusal.

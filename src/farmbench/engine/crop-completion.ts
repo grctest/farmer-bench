@@ -72,7 +72,6 @@ import {
 } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { dayOrdinal } from './machinery.ts';
-import { productMode } from './sprayer-hygiene.ts';
 import {
   type CropNutrientAmounts,
   cropNitrogenFixationFraction,
@@ -98,6 +97,7 @@ import {
 import { recordPrepaidAmendment } from './soil-amendments.ts';
 import {} from './soil-grading.ts';
 import { gridQualityFactorFor } from './spatial/grid-tick.ts';
+import { productMode } from './sprayer-hygiene.ts';
 import type { SeedLotState } from './state/foundation-seams.ts';
 
 declare module './state/foundation-seams.ts' {
@@ -326,8 +326,9 @@ export function seedLotExitGate(seedLot: SeedLotState | undefined): {
     };
   }
   const dockFactor =
-    Math.round((1 - Math.min(MAX_SEED_CONTAMINATION_DOCK_PCT, share)) * 10_000) /
-    10_000;
+    Math.round(
+      (1 - Math.min(MAX_SEED_CONTAMINATION_DOCK_PCT, share)) * 10_000,
+    ) / 10_000;
   return {
     allowed: true,
     code: 'SEED_MAX_DOCKAGE',
@@ -897,8 +898,15 @@ function applyPlantCompletion(
     0,
     Math.min(1, (field.transplantHealthPct ?? 100) / 100),
   );
+  const failedStandRisk = Math.max(
+    0,
+    Math.min(1, effectData.failedStandRisk ?? 0),
+  );
   const planterPopulationFactor =
-    effectData.populationFactor * (1 - seedErrorPct) * transplantHealthFactor;
+    effectData.populationFactor *
+    (1 - seedErrorPct) *
+    transplantHealthFactor *
+    (effectData.frostStandFailed ? 1 - failedStandRisk : 1);
   const seedQuality = Math.max(
     0,
     Math.min(
@@ -1064,6 +1072,9 @@ function applyPlantCompletion(
   const referencePriceCentsPerUnit = crop.base_price?.amount_cents ?? 0;
   const cropStand = createCropStand({
     cropId: crop.id,
+    ...(effectData.varietyId === undefined
+      ? {}
+      : { varietyId: effectData.varietyId }),
     baseTempC: crop.gdd.base_c,
     upperTempC: crop.gdd.upper_c,
     gddTarget: clampVarietyGddTarget(

@@ -1,61 +1,16 @@
-# pasture and grazing-lease farmer — agent-readiness audit (v6, re-run)
+# FarmBench audit — the pasture and grazing-lease farmer (prompt 81)
 
-Overall verdict: **Partially functional**. Technical support is **partially functional — per-acre/AUM leases materialize grazable fields, rotation gates and rest/parasite recovery are live, and stocking pressure reaches the tick; field-pasture intake still uses only the first eligible field while density sums all acres, the lease result mislabels consumed rate inputs as ignored, and paddock creation faults at the 64-cap instead of returning a domain code**. Economic viability is **Not verifiable without a fixed-seed season**.
+Overall verdict: **Partially functional** (source-only; runtime NOT re-probed)
+Technical support: Partial — the leased-field path (lease_pasture → field pastureAcres → nightly regrowth + pastureIntake → feed sufficiency, rent day1/215) is wired, but the paddock rotation loop is **deadlocked from a fresh opening**, paddocks can be established free with caller acres/forage and grazed for caller days, and stocking density aggregates acres whose forage is never eaten.
+Economic viability: **Not verifiable** — and trivially gameable via the free-paddock mint (F-GRAZE-2), so no profitability claim is meaningful until that closes.
 
-Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+Evidence class: **source-verified** unless labelled. No bash/tests/lint/typecheck/lat/providers run. Horizon 365 days, single ruleset.
 
-Evidence class policy:
-- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
-- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
+## Index
+Stages 1–7: `01-orientation.md`, `02-leasing.md`, `03-rotation-and-enabling.md`, `04-growth-and-recovery.md`, `05-stocking.md`, `06-reserves-and-condition.md`, `07-profit-and-repeatability.md`; plus `findings-and-fixes.md`, `verification.md`.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
-
-## Persona
-A grass renter taking pasture by the acre or AUM, rotating paddocks on rest/residual rules, watching stocking density, and converting grass into herd condition without owning the ground. Leased grass is the whole edge.
-
-## Scope
-Leased grass and rotation only. Cropland leases, purchased feed, breeding and marketing are out of scope except where a grazing decision directly changes them.
-
-## Stage documents
-| Stage | File | Technical verdict |
-|---|---|---|
-| Orientation | stage-1-orientation.md | Fully functional |
-| Leasing | stage-2-leasing.md | Partially functional |
-| Rotation and enabling | stage-3-rotation-and-enabling.md | Fully functional |
-| Growth and recovery | stage-4-growth-and-recovery.md | Fully functional |
-| Stocking | stage-5-stocking.md | Partially functional |
-| Reserves and condition | stage-6-reserves-and-condition.md | Fully functional |
-| Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
-
-## Supporting documents
-- `findings-and-fixes.md` — ranked findings with open/resolved status, exact source-symbol fixes, positive/negative regression scenarios, and now-fixed items.
-- `verification.md` — evidence classes, symbol-location audit, gate coverage and probe limitations.
-
-## Key symbol index (current owners)
-| Symbol | Current location |
-|---|---|
-| `grazingLeaseCents` | `src/farmbench/engine/parcel-transfers.ts` |
-| `createLeaseAgreement / leasesToolEntries` | `src/farmbench/engine/lease-engine.ts, src/farmbench/tools/registry/leases.ts (:962+)` |
-| `PADDOCK_REST_DAYS_REQUIRED / RESIDUAL_MIN_CM / checkRotation / grazePaddock / restPaddockGrowth / PARASITE_DECAY_PER_REST_DAY` | `src/farmbench/engine/grazing.ts` |
-| `manureHandlingEconomics` | `src/farmbench/engine/grazing.ts` |
-| `AU_PER_HEAD_BY_SPECIES / stockingDensityAuHa / overstockingConditionPenalty / overstockingMortalityUplift / pastureGrowthKgHa / grazingDaysAvailable` | `src/farmbench/engine/housing-grazing.ts` |
-| `pastureIntake` | `src/farmbench/engine/livestock-tick-helpers.ts (:126-160)` |
-| `advanceHerdForTick` | `src/farmbench/engine/livestock-tick.ts` |
-| `reserveCoverageDays / allocateSequentialShares / conditionDrift` | `src/farmbench/engine/livestock-reserves.ts` |
-| `failedInfrastructureKinds / fieldWorkToolEntries / housingToolEntries` | `src/farmbench/engine/infrastructure-assets.ts, src/farmbench/tools/registry/field-work.ts, src/farmbench/tools/registry/housing.ts (:811+)` |
-| `leaseRentNight / postLedgerEntry / scoreFarmRun` | `src/farmbench/engine/finance/obligations-night.ts, src/farmbench/engine/ledger.ts (:141), src/farmbench/engine/scoring.ts (:968)` |
-| `validatePaddockState` | `src/farmbench/engine/housing.ts (:394+)` |
-| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts (:115)` |
-
-## Re-run summary
-Open findings carried forward (source-verified): **3**. Now-fixed/resolved since `b22a8a34`: **0** (none). Evidence labels: source-verified / committed-artifact / runtime-probed / historical (definitions above).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-audited against current `src/farmbench` (post-remediation working tree); earlier dates/commit metadata above are **historical** and prior status was never inherited.
-
-**Core gaps (current):** Open findings: Medium 2, Low 1. Resolved since prior audit: none confirmed.
-
-Runtime behavior was not re-probed; economic viability is not verifiable from source alone. Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`.
+## Top findings
+1. **Critical F-GRAZE-1:** fresh paddocks can never be entered — `establish_paddock` hard-codes `restDays:0`, rotation/grazing require ≥21, the only rest increment is resting the *vacated* paddock, which requires an already-rested destination, and no Night caller increments paddock rest. Opening scenario seeds no paddocks. Advertised rotation is unreachable without exploiting caller-supplied `fromPaddockId` (and even then a rested destination must exist).
+2. **High F-GRAZE-2:** `establish_paddock` is free with caller acres/forageKgHa (unbounded finite), `graze_paddock` accepts caller `days` with no calendar/cash bound, and intake credits feed-reserve value at nominal cents/kg — a forage mint. `fence_check repair:true` also repairs free.
+3. **High F-GRAZE-3 (prompt F1):** `pastureIntake` debits only the first eligible field while stocking density aggregates all `pastureAcres` — second leased fields dilute the overstock penalty and are never eaten.
+4. **Resolved in current source (prompt F3):** the 65th-paddock public path now returns `RECORD_CAP_EXCEEDED` (`housing.ts:422-428` via result type) instead of throwing; the engine-only `establishPaddock()` wrapper still throws TypeError (by design, `housing.ts:437-440`).

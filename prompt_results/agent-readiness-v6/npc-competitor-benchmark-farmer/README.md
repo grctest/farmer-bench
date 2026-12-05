@@ -1,40 +1,22 @@
-# NPC-competitor benchmark farmer — agent-readiness v6 audit (re-run)
+# 109 — NPC-competitor benchmark farmer (audit)
 
-## Renewal verdict (2026-11-30 current-source trace)
+- Persona/horizon: seed `109` (proposed-regression seed only), single baseline ruleset (README: no `--ruleset`; former realism_v1 folded in), standard catalog opening, 365-day horizon primary, multi-year noted where relevant. Competitors are scripted actors with no live farm-state access (source-verified, `engine/competitor-arena.ts:1-7`).
+- Runtime: **not re-probed** (operator HARD constraint; prompt §2 probe requires explicit authorization). Every material claim is **source-verified** unless labelled source-derived arithmetic. No tests/lint/checks run; no source/tests/catalogs/lat.md/prompts modified.
+- Lat read (prompt §1): `README.md`, `CHANGELOG.md`, and present direct `lat.md/*.md` focus files (`events-markets.md`, `scoring.md`, `marketing-channels.md`, `runner-internals.md`, `information-programs.md`, `precision-agronomy.md`, `tool-catalog.md`); named `agent-readiness.md`/`remediation-state.md`/`code-quality-improvements.md`/`navigation.md` do not exist under `lat.md/` (glob-verified absent).
 
-**Current verdict: Partially functional.** **Core gap:** NPC capacity contention now applied live (F109-01 resolved); two DAILY_RETURN_BPS tables can drift (F109-02). **Still open:** F109-02 Medium. **Resolved since prior audit:** F109-01 (newly resolved), live tick, elevator-slot contention, relative rank out of score.
+## Verdict (separate)
 
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+- **Technical: PARTIAL.** Opening/tick/reporting/elevator-gate are live; contractor contention and shared-basis effects are readout-only (F109-01, F109-05).
+- **Economic: NOT PROVEN / adverse as benchmarked.** Absolute-NAV rank vs much larger NPC opening NAVs, NPC compounding of roughly 20–34 bps/day (source-derived arithmetic from `advanceCompetitorArenaState`), and a saturated 5,000 bu/day NPC elevator booking (catalog pct sum 120%) make "beat published NAV" structurally hard regardless of play.
 
+## Index
 
+- `stage-1-opening.md` — Opening
+- `stage-2-tick.md` — Tick
+- `stage-3-contention.md` — Contention
+- `stage-4-choice.md` — Choice / routing around contention
+- `stage-5-reporting.md` — Reporting
+- `findings-and-fixes.md` — ranked findings F109-01…(exact fixes + proposed +/- regressions)
+- `verification.md` — grep/symbol callers, not-run list, claim labels
 
-## Verdict
-
-**Partially functional.** The live engine opens and ticks a deterministic competitor arena once per day, elevator-slot contention really shrinks the agent's delivery capacity with a documented alternative, and relative rank is kept out of the official score. Two gaps remain: NPC contractor-capacity contention is reported but not consumed by any live hiring/scheduling gate (F109-01), and the live engine and the validity/evidence arena use divergent return tables so published standing can drift from the run state (F109-02). **Technical support:** partial (1 High, 1 Medium). **Economic viability:** **Not verifiable** — no authorized fixed-seed arena run.
-
-## Audit basis (recorded persona parameters)
-
-- Source-only re-derivation on 2026-11-28, HEAD `b170effbbb0f7473ba89e2949e8633039fece41e`.
-- Seed `7`; ruleset `standard`; opening `default crop farm with catalog competitor arena`; horizon `365 days (yearIndex 0)`.
-- Competitors are scripted actors with no access to live farm state (source-verified: `competitor-arena.ts:1-7`, `runner/competitors.ts:1-9`).
-
-## Evidence classes
-
-**source-verified** = direct current-source reads. **committed-artifact** = dated `lat.md`/CHANGELOG. **runtime-probed** = none. **historical** = earlier audit folders, leads only.
-
-## Stage summary
-
-| Stage | Technical status | Key evidence class | Finding |
-|---|---|---|---|
-| 1. Opening | Arena seeded once from catalog + shared seed | source-verified | none |
-| 2. Tick | `createCompetitorSystem.run` idempotent per day | source-verified | none |
-| 3. Contention | Elevator slots shrink agent capacity; contractor pct not consumed | source-verified | F109-01 |
-| 4. Choice | `SLOT_FULL` names next available day | source-verified | none |
-| 5. Reporting | Rank beside farm, out of official board; two divergent models | source-verified | F109-02 |
-
-## Now-fixed / resolved since prior audit
-
-- `createCompetitorSystem` is wired into the dispatcher and facade (`dispatcher.ts:462`, `facade.ts:290`, source-verified).
-- Elevator-slot contention is enforced in delivery gates (`logistics.ts#competitorQueueBuForDay:282`, source-verified).
-
-Full traces: `stage-1-opening.md` … `stage-5-reporting.md`, `findings-and-fixes.md`, `verification.md`.
+Prompt's pre-resolved items (live tick, elevator gate, rank out of official score) were re-verified, not re-reported as open. Prompt still-open F109-02 (two `DAILY_RETURN_BPS` tables) is **source-verified resolved** — see findings.

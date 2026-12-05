@@ -1,29 +1,20 @@
-# Findings and fixes — coop hedging farmer (renewed analysis, 2026-11-30 current-source trace)
+# 21 Findings and fixes
+Runtime NOT re-probed; statuses source-verified. Historical IDs are leads only.
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+## F21-01 Medium — Token margin deposit resets futures liquidation clock forever
+- **Where:** `src/farmbench/engine/market-system.ts#depositFuturesMargin:1164-1172` strips `marginCallDeadlineDay/marginCallYearIndex` for *any* accepted deposit; `#enforceFuturesMaintenance:1218-1253` treats missing deadline as a fresh call (deadline = today+3, notice). Depositing 1c every 3 days keeps equity below floor yet never liquidates.
+- **Fix:** in depositFuturesMargin, only clear the deadline when post-deposit equity ≥ maintenance floor (compute with same mark/floor helpers as enforce); otherwise restore the original deadline (earliest). Optionally require deposit ≥ shortfall to clear.
+- **Regression (+):** deposit ≥ shortfall → deadline cleared, position continues, marginCents increased once.
+- **Regression (−):** deposit 1c below floor → deadline unchanged; Night at deadline → forced liquidation via futuresSettlementEntries.
 
-## Still open in current source
+## F21-02 Low — Negotiated sale quantity/lot not bound to accepted offer (historical F21-03, still open)
+- **Where:** `src/farmbench/tools/registry/advanced-systems.ts#settle_negotiated_sale:600-608`: lotId = caller arg ‖ session.subjectId; quantity = acceptedOffer.quantity ‖ caller quantity ‖ whole lot. Farmer offers persist quantity only when supplied (negotiation.ts:415).
+- **Fix:** require persisted accepted-offer quantity at open/offer time for output sessions (reject settle with PRECONDITION_FAILED naming `make_negotiation_offer quantity` when absent); ignore caller lotId/quantity (echo in ignoredArgs) and always use session.subjectId + offer quantity/unit.
+- **Regression (+):** offer with quantity Q accepted → settle consumes exactly Q of subject lot at agreed price.
+- **Regression (−):** accepted offer without quantity → settle refused, inventory unchanged; caller lotId of a different lot → ignored, no sale.
 
-### F21-03 — Low — `settle_negotiated_sale` computes quantity as `acceptedOffer
+## Verified fixed (historical F21-01/F21-02)
+Roll fee: `engine/marketing-contracts.ts#contractRollOutcome:1447-1478` — published `DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU`, in-band caller fee honored, out-of-band → `ignoredFeeOverride:true`. Cancel fee: `#contractCancelOutcome:1513-1548` — same pattern vs `htaShortfallCancellationFeeCentsPerBu`. Both match prompt post-remediation note; no current-source override mint path found in read code.
 
-**Finding (source-verified).** `settle_negotiated_sale` computes quantity as `acceptedOffer.quantity` when present, otherwise `numberArg(input, 'quantity', lot.quantity)`. An accepted offer without a persisted quantity leaves sale size caller-controlled (bounded by the lot).
-
-**Fix.** Require the accepted offer to carry a positive quantity and reject when absent, or derive quantity solely from the persisted lot.
-
-**Positive regression scenario (proposed).** Settle an offer with a persisted quantity and assert cash equals agreed price times that quantity.
-
-**Negative regression scenario (proposed).** Supply a caller quantity larger than the accepted offer and assert rejection.
-
-## Resolved since the prior audit
-
-- **F21-01 resolved** — `marketing-contracts.ts#contractRollOutcome` uses the published roll fee and flags out-of-band overrides `ignoredFeeOverride`.
-
-- **F21-02 resolved** — `contractCancelOutcome` defaults to `htaShortfallCancellationFeeCentsPerBu() * quantity` and ignores out-of-band cancellation-fee overrides.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS`, `src/farmbench/engine/reputation.ts#regulatorStandingView`. Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/tools/registry/markets.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## Verified not findings
+Option expiry double-premium: prevented by `optionSettlementCashFlowCents:473-498`. Coop manual vs Night call double-settle: scheduled item removed on manual settle (finance.ts:1955-1957). Patronage double-pay: once/year + patronizedBushels ledger (transfers-night.ts:66-85). Forward Night caller live (market-system.ts:427). Negotiation reservation hidden/seeded (negotiation.ts:181,305) with band enforced at settle (advanced-systems:624).

@@ -1,51 +1,41 @@
-# Findings and fixes — seedbed and plant-population farmer (renewed analysis, 2026-11-30 current-source trace)
+# 57 Findings and fixes (severity-ranked)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+No Critical findings. Dispositions: **SP-01 still open** (Medium, `get_field_status` lacks persisted target); **SP-02 half-resolved** (hard blocks when plate/meter supplied or cross-crop cleanout unverified; omission/attestation bypass remains, Medium); **SP-03 resolved** (deprecated `crustingStandFactor` delegates; live callers pass actual texture — confirmed).
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## High
 
-## Still open in current source
+### SP-57-U1 — Seedbed population factor compares catalog-rate units against plants/acre target
+- Evidence: `plantingSeedbedFactor` uses `seedUnits/acres` raw vs `targetPopulationPerAcre` (`crop-interventions.ts:68-76`); conversion exists (`seedRateSeedsPerAcre`, `seed-populations.ts:203`) and is used for the band warning in the same handler (`registry-work-order-planting.ts:845-869`) but not here. Arithmetic: bu/lb crop at correct rate+target → ratio≈0 → factor 0.46.
+- Exact fix: in `src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor`, add required `seedRateUnit` + `cropId` inputs and compute `populationPerAcre = seedRateSeedsPerAcre(cropId, {quantity: seedUnits/acres, unit: seedRateUnit, component}) ?? seedUnits/acres`; pass them from `crop-completion.ts:978` (effectData already carries `seedUnit` and cropId). Also validate in `createPlantingWorkOrder` that `targetPopulationPerAcre` is within 0.1×–10× of the band midpoint, else `VALIDATION_ERROR` with band in data (prevents unit confusion at the door). Keep zone path (`crop-zones.ts:474-480`, already ratio-based) unchanged.
+- Regression (+): soybean (lb/ac) at catalog rate, `targetPopulationPerAcre` = guide final stand → seedbedFactor population leg = 1.0, stand potential ≈ no-target control (±1%). Regression (−): target set in rate units (e.g. 0.4) → door validation refuses with band; omitted target → factor unchanged from today (catalog populationFactor path).
 
-### SP-01 — Medium — plantingSeedbedFactor consumes population but the stand persists only populationFactor and emergedPlantsPerAcre; no persisted targetPopulationPerAcre …
+## Medium
 
-**Finding (source-verified).** plantingSeedbedFactor consumes population but the stand persists only populationFactor and emergedPlantsPerAcre; no persisted targetPopulationPerAcre is surfaced by get_field_status, and get_replant_advice derives independently. Applies to stage(s) 2,6.
+### SP-01 — `get_field_status` does not publish persisted `targetPlantsPerAcre`
+- Evidence: absent in `observability.ts` getFieldStatus (grep-verified); persisted at `crop-completion.ts:1079-1083`; published elsewhere (`w3-read-tools.ts:96`, trigger-table in replant advice).
+- Exact fix: add `targetPlantsPerAcre: field.cropStand?.targetPlantsPerAcre ?? null` beside `emergedPlantsPerAcre` at `observability.ts:631`. In `get_replant_advice`, prefer `stand.targetPlantsPerAcre` over `REPLANT_TRIGGERS` target when present, echoing `targetSource: 'planted'|'trigger_table'`.
+- Regression (+): plant with custom target 20000 corn → both reads show 20000 + emerged. Regression (−): trigger-table crop with no custom target → status null, advice shows table target with source label; no stand → null/false as today.
 
-**Fix.** Persist targetPopulationPerAcre alongside populationFactor on the CropStand in applyCropWorkOrderCompletion and surface both in get_field_status.
+### SP-02 — Plate/meter/cleanout bypass by omission or attestation
+- Evidence: hard refusals only when args supplied (`registry-work-order-planting.ts:1035-1086`); omission → neutral setup (unless machine stamps plate); `tenderCleanoutVerified` is a caller boolean with no persisted cleanout event.
+- Exact fix: require plate/meter resolution from machine `configure` stamp when caller omits (compute `effectivePlate` at order creation as completion does at `crop-completion.ts:914-924`; if neither caller nor stamp supplies a plate, refuse `PLATE_REQUIRED` → `configure_machine`); for cleanout, check a persisted last-cleanout stamp on the tender/machine record instead of the boolean (boolean becomes advisory echo in ignoredArgs).
+- Regression (+): configured planter with correct plate stamp, args omitted → planting proceeds, setupFactor from stamped plate. Regression (−): no stamp + no plate arg → `PLATE_REQUIRED`, no order/seed charge; tender with no cleanout stamp + cross-crop prior → `TENDER_CLEANOUT_REQUIRED` even if caller passes `tenderCleanoutVerified:true`.
 
-**Positive regression scenario (proposed).** A planted stand reports target vs emerged population and a thin-stand flag after emergence.
+### SP-57-V1 — `emergedPlantsPerAcre` stamped only when crusting loss > 0
+- Evidence: telemetry gate `crustLossFraction > 0` (`agronomy.ts:1905-1912`); thin-stand alert + replant advice key off emerged (`observe-alerts.ts:1180-1188`, `observability.ts:2637-2648`).
+- Exact fix: stamp emerged plants every Night tick for stands before emergence close (compute emerged from planted seeds × establishment factors at completion and store preliminary value in `createCropStand`), not only on crusting.
+- Regression (+): low seedUnits planting (populationFactor 0.5) → next field read shows emerged ≈ 0.5×target and thin-stand alert fires pre-window-close. Regression (−): full-rate planting → emerged ≈ target, no alert, value unchanged.
 
-**Negative regression scenario (proposed).** A stand planted without a target retains no target field and emits no comparison.
+## Low
 
-### SP-02 — Medium — plant_field admits seedPlateId/meterSetting/tenderCleanoutVerified but the only handling is plate_mismatch/meter_mismatch/tender warnings in the …
+### SP-57-T1 — Replant feasibility uses ×15 GDD/day in refusal, ×12 in advice
+- Evidence: `registry-work-order-planting.ts:627` vs `observability.ts:2661` / canonical `remainingSeasonGddForDay` (`varieties.ts:247-255`).
+- Exact fix: replace both with `remainingSeasonGddForDay(state.clock.day)`.
+- Regression (+): advice-feasible stand → refusal economics agree feasible. Regression (−): late-season stand infeasible in both reads.
 
-**Finding (source-verified).** plant_field admits seedPlateId/meterSetting/tenderCleanoutVerified but the only handling is plate_mismatch/meter_mismatch/tender warnings in the planting spec; no path refuses a mismatched plate/meter or unverified cleanout. Applies to stage(s) 3.
+### SP-57-T2 — `get_replant_advice` enablingTool is `'plant'` not `'plant_field'`
+- Evidence: `observability.ts:2684`. Alias resolution may save it; publish canonical name.
+- Exact fix: change to `'plant_field'`. Regression (+): agents following hint reach the tool directly. Regression (−): none (string only).
 
-**Fix.** Validate seedPlateId/meterSetting against the crop seed rate and require tenderCleanoutVerified for a different prior crop, returning a specific code rather than a warning.
-
-**Positive regression scenario (proposed).** A mismatched meter is refused with METER_MISMATCH before seed is charged.
-
-**Negative regression scenario (proposed).** A compatible plate/meter with verified cleanout books normally.
-
-### SP-04 — Low — createCropStand is called from crop-completion
-
-**Finding (source-verified).** createCropStand is called from crop-completion.ts and crop-zones.ts; no explicit invariant asserts zone stands inherit population/downforce/depth effect fields from the parent work order. Applies to stage(s) 4.
-
-**Fix.** Add an invariant in engine/state/invariants-extra.ts asserting zone stands inherit population/downforce/depth effect fields from the parent work order.
-
-**Positive regression scenario (proposed).** A zoned planting produces stands whose establishment factors match the parent order.
-
-**Negative regression scenario (proposed).** A single-field planting is unaffected.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **SP-03 — crustingStandFactor texture — resolved (source-verified).** Closed by: engine/crop-completion.ts#crustingEmergenceLossFraction live callers pass actual texture; engine/phenology.ts#crustingStandFactor explicitly deprecated.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/phenology.ts#stageForStandGdd`, `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/phenology.ts#solarGddModifier`, `src/farmbench/engine/soil.ts#coverFractionForField`. Changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/tools/registry-work-order-planting.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+## Proposed suites (not run)
+`tests/unit/agent-readiness-v6-seedbed-units.test.ts`, `-seedbed-target-read.test.ts`, `-seedbed-emergence.test.ts` with pairs above via `invokeTool`, seed 1, one seeds/ac crop (corn) and one lb/ac crop (soybean).

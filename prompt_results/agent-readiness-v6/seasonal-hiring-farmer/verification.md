@@ -1,39 +1,23 @@
-# Verification — seasonal-hiring farmer audit (v6 re-run, 2026-11-29)
+# 87 Verification (source-only audit trail)
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
+## Constraints honoured
+No bash/tests/lint/typecheck/lat check/scripts/providers. read/glob/grep/lat_locate (lat_locate empty for all queries; direct reads used) + writes only under `prompt_results/agent-readiness-v6/seasonal-hiring-farmer/`. No source/tests/catalogs/lat.md/prompts modified.
 
-## What was done
+## Claim ledger
 
-- Direct reads of the prompt, non-test `lat.md/*.md` (incl. `machinery-labor.md`, `scheduler.md`, `community-welfare.md`, `environmental-systems.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-catalog.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
-- Source reads/symbol searches for every prompt section-4 symbol: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `laborToolEntries`, `externalLaborAllowed`, `hireMarketPoolSize`/`Candidate`, `hireSurgeMultiplier`, `hiringCostCents`, `onboardingRampDays`/`Remaining`, `planChore`, `rollTaskAttendance`, `workerAvailable`, `capacityResourcesForState`, `moraleBand`, `resignationRisk`, `updateWorkerDay`, `settleWorkerPay`, `createLaborSystem`, `runNightDomainPasses`, `laborPayrollToolEntries`, `PAYROLL_DEADLINE_DAYS`, `payrollPenaltyCents`, `workersCompPremiumCents`, `workersCompClaimCents`, `payrollPenaltyNight`, `setLabourReserve`, `resolveNightEmergency`, `reserveDrawCostCents`, `isOwnerUnavailable`, `URGENCY_HIRE_PREMIUM_CENTS`, `laborPerformanceToolEntries`, `workerPerformanceReport`, `buildObservation`, `noticeEnablingTool`, `postLedgerEntry`, `accountBalanceCents`, `scoreFarmRun`, `assertStateInvariants`, `assertFoundationSeams` — **source-verified**.
-- Prior v6 folder used only as **historical** lead.
-
-## What was NOT done
-
-- No `bun test`, full check chain, CLI command or scripted driver run.
-- No fixed-seed public-dispatcher probe (no operator authorization) — runtime **not runtime-probed**; no runtime success claimed.
-- No live model provider invoked.
-- No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
-
-## Evidence-class legend
-
-- **source-verified** — read directly from current `src/`/`lat.md/` on 2026-11-29.
-- **committed-artifact** — checked-in CHANGELOG/reference artifact (dated evidence).
-- **runtime-probed** — reserved; not used.
-- **historical** — prior report, used only as a lead.
-
-## Finding-status changes versus the prior audit
-
-| Prior finding | Status now | Evidence |
+| Claim | Class | Basis |
 |---|---|---|
-| H-01 no Night emergency resolver caller | still open | source-verified |
-| H-02 caller reliability/no-show | still open | source-verified (`labor.ts:501-534`) |
-| H-03 ramp readout | **RESOLVED — removed** | source-verified (`labour-ramp.ts:67`, `labor.ts:703`) |
-| H-04 no reserve readout | still open | source-verified |
+| Seeded pool/surge/candidate math | source-verified | `labour-management.ts:608-770` |
+| Skill/reliability/no-show/seasonPhase caller overrides; slot reuse; index clamp | source-verified | `labor.ts:359-552,646-650` |
+| Ramp elapsed completion + consumers (H-03 resolved) | source-verified | `labour-ramp.ts:33-95`; consumers grep |
+| Quit roll + payable after resignation | source-verified | `labor-system.ts:1152-1225`; `crew-morale.ts:6-16` |
+| Payroll ageing/premium/partial/comp Night posting | source-verified | `labor-payroll.ts`; `payroll-night.ts:97-158`; `labor-system.ts:1276-1390` |
+| Assessed-penalty carryover | source-verified | `labor-payroll.ts:156-161` |
+| Night emergency caller exists, discards losses, no calving trigger | source-verified | `labor-system.ts:762-855` |
+| Public emergency tool settles covered/uncovered | source-verified | `labor.ts:1579-1790+` |
+| H-01/H-02 still open (H-01 evolved); H-03 resolved | historical prompt notes re-verified above | prompt §notes |
+| Runtime dispatch, second-peak behaviour in a real run | **not re-probed** | no run executed |
+| Single ruleset | committed-artifact | `README.md:13` |
 
-No `lat.md/` changes were made, so `lat check` was not run. No files outside the eight assigned folders were modified.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: engine/labor-system.ts:729 new Night caller of resolveNightEmergency; engine/labour-management.ts#resolveNightEmergency (273). New/relevant symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
-Changed files: `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/labour-compliance.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Verdict restated
+Technical: **Partially functional**. Economic: **not established**. Overall: **Partially functional**.

@@ -1,39 +1,20 @@
-# Solo do-it-yourself farmer (no employees) — agent-readiness re-audit (current source)
+# Solo DIY farmer — source audit (v6)
 
-**Overall verdict: Partially functional. Technical support: strong for owner-only operation, phase clock and capacity. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+**Overall verdict: Partially functional. Technical support: Partially functional (source-verified). Economic viability: Not verifiable.**
+Evidence class: **source-verified** for code paths traced in `src/farmbench/`; **committed-artifact** for `docs/reference/scripted-year-baseline.json` and README figures; **historical** for SOLO-01..04 leads in the prompt. **Runtime behaviour was NOT re-probed** (operator constraint: no shell/tests/providers). No claim below asserts a dispatcher path succeeds at runtime.
 
-Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Recorded persona parameters: **seed 1–3 (reference only), ruleset `standard`, opening scenario scripted crop-and-layer, horizon 365 days**; no no-hire driver exists, so no persona profitability is claimed. The persona deliberately ignores `hire_worker`/`assign_task`/delegation.
+Persona constraints used: seed/ruleset/horizon for *proposed* probes only — fixed seed `1`, single ruleset (`README.md:13`), opening standard scenario, 365-day horizon. No no-hire run was executed. The agent never calls `hire_worker`/`assign_task`/`delegate_work_order`; it ignores `crewHint` hire advice (`crewStrategyHint` in `engine/labour-management.ts:159-170` now correctly says a solo run is viable).
 
-## Stage index (section 3 of the prompt)
+| Stage | Doc | Gate verdict (source) |
+|---|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) | Pass (with SOLO-V6-05 capacity caveat) |
+| 2 Acquisition | [02-acquisition.md](02-acquisition.md) | Partial — contractor boundary is config, not persona lock (SOLO-V6-03) |
+| 3 Work execution | [03-work-execution.md](03-work-execution.md) | Pass source path; chore-hours reserve opt-in (SOLO-V6-05) |
+| 4 Daily life loop | [04-daily-life-loop.md](04-daily-life-loop.md) | Pass; rest clamp SOLO-V6-02 |
+| 5 Rest and resume | [05-rest-and-resume.md](05-rest-and-resume.md) | Pass; 21-day cancel / operator-pause hold verified |
+| 6 Production and sale | [06-production-and-sale.md](06-production-and-sale.md) | Partial — generic crop/livestock sale gates live, persona margin unproven |
+| 7 Profit | [07-profit.md](07-profit.md) | **Not verifiable economically** (SOLO-V6-01) |
 
-| Stage | File | Verdict | Top finding |
-|---|---|---|---|
-| 1. Orientation | `stage-1-orientation.md` | Fully functional (technical) | SOLO-05 |
-| 2. Acquisition | `stage-2-acquisition.md` | Fully functional (technical) | SOLO-01 |
-| 3. Work execution | `stage-3-work-execution.md` | Fully functional (technical) | SOLO-01 |
-| 4. Daily life loop | `stage-4-daily-life-loop.md` | Fully functional (technical) | SOLO-03 (resolved) |
-| 5. Rest and resume | `stage-5-rest-and-resume.md` | Fully functional (technical) | SOLO-01 |
-| 6. Production and sale | `stage-6-production-and-sale.md` | Fully functional (technical) | SOLO-01 |
-| 7. Profit | `stage-7-profit.md` | Not verifiable | SOLO-01 |
+Top findings (see [findings-and-fixes.md](findings-and-fixes.md)): SOLO-V6-01 High (no no-hire margin); SOLO-V6-02 Medium (`rest_until_fit` 30-day clamp vs 45-day recovery); SOLO-V6-03 Medium (contractor persona boundary config-only); SOLO-V6-05 Medium (chore hours not reserved by default); SOLO-V6-04 Low (dead `rest_until_fit` hint from `hire_contractor`).
 
-## Finding summary
-
-**2 open findings — SOLO-01 High; SOLO-05 Low** Full fixes and regression scenarios in `findings-and-fixes.md`.
-
-## Now-fixed / no-longer-reproducing items
-
-**SOLO-03 resolved:** the owner capability map now fails closed on stale tool names. `owner-exposure.ts#assertCapabilityToolsRegistered` (`:149`) validates every `OWNER_CAPABILITY_TOOLS` key against `installedRegisteredToolNames()` and throws `TypeError` on an unknown/renamed hazardous tool; it is called from the `resolveOwnerExposure` choke. This closes the silent un-attribution gap. [source-verified]
-
-**SOLO-02 resolved (prior wave, re-confirmed):** `wellbeing-system.ts#ownerStatusPayload:434` publishes `recoveryDaysRemaining`, `condition`, `blockedCapabilities`, `severity`, `cause`, `capacityMultiplier`; `ownerRecoveryGuidance:495` publishes expected recovery day and no-hire alternatives. [source-verified]
-
-**SOLO-04 resolved (prior wave, re-confirmed):** `scheduler/index.ts:1900-1929` suppresses stale-paused auto-cancel when `ownerPaused && ownerUnavailable`; genuinely stale orders still cancel with `STALE_PAUSED_ORDER`. [source-verified]
-
-## Evidence limits
-
-No runtime probe, no `bun test`, no full check chain. The shipped scripted year is a dated artifact, not proof of a profitable no-hire persona.
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 2 open findings — SOLO-01 High; SOLO-05 Low. SOLO-02/03/04 resolved; no fixed-seed no-hire margin.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+Historical leads re-checked: SOLO-02 (owner status recovery/blocked fields) — **source-verified present** (`wellbeing-system.ts#ownerStatusPayload:700`, `tools/registry/observe.ts:get_owner_status:1621`). SOLO-03 (`assertCapabilityToolsRegistered`) — **source-verified present** (`owner-exposure.ts:148-158,164-184`), with caveat in verification.md. SOLO-04 (stale-paused suppression) — **not fully re-verified** from source grep; treated as historical. SOLO-01 — **still open** (see 07-profit.md).

@@ -1,28 +1,11 @@
-# Verification — The flower value-added farmer
+# 97 Verification
 
-Control: seed **1** recorded (not executed); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No dispatcher probe or live model provider (no authorization): runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
+Method: full prompt read; §1 lat list read (`flowers.md`, `crop-operations.md` incl. Value-added processing, `marketing-channels.md`, `enterprise-economics.md`, `compliance-trade.md`, `finance.md`, `finance-night.md`, `machinery-labor.md`, `scheduler.md`, `crops.md` headings) plus root `README.md`/`CHANGELOG.md` (CHANGELOG Unreleased flower-enterprise bullet). `lat locate` returned no matches for the cited headings, so direct reads were used. Note: `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` named in prompt §1 do not exist as direct files under `lat.md/` (glob of `lat.md/*.md`); `flowers.md` is the current flower map.
 
-## Method
+Trace discipline (per prompt §4): registry → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` (fallback keys incl. `packaged`) → `invokeTool` → handler → engine → Night (`labor-system.ts#runNightDomainPasses`) → observation (`observe-alerts.ts#valueAddedAlerts/#postharvestAlerts`) → ledger (`postLedgerEntry`) → NAV (`scoreFarmRun`/`detailedNavSync`; structures at capital, inventory at booked lot value) → invariants (`assertValueAddedState`, `assertHistoryAndGradedLots`). Callers grep-verified: `advanceProcessingNight` (1 caller), `finishedGoodSaleGate` (4 outlet callers), `finishedGoodPriceCentsPerKg` (3 tool callers, no market seeding caller).
 
-Read the current `lat.md/` map, `README.md`, `CHANGELOG.md` source-first, then re-derived claims directly from `src/farmbench/` following `TOOL_REGISTRY` → visibility/schema → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine → scheduler/Night → observation → ledger/NAV → invariants. Searched for callers of every named helper; a helper/state field with no live caller is reported as a gap. Every prior finding was re-checked against current source.
+Claim labels: **source-verified** = read in current `src/farmbench`; **committed-artifact** = test/manual seeding in `tests/unit/tools/wave-a-value-added.test.ts:60-68`; **historical** = prompt post-remediation notes (VA-04/VA-05/AUD-02/AUD-03/VA-06); **not re-probed** = all runtime behaviour (no bash, tests, lint, typecheck, `lat check`, scripts, or providers were run, per operator constraint; a dispatcher probe would need explicit operator authorization).
 
-## Claims re-verified this run
+Key impossibility proof (source-derived, no runtime needed): `marketPrice(state,'processed_x')` is 0 for every production market state (profiles are defaults+crops only), and `sellSpotLot` throws on a zero quote — therefore no `processed_*` lot can settle through `sell_direct`/`sell_product` in a production run. This proves the defect; it does not prove any dispatcher path succeeds elsewhere.
 
-| Prior claim | Current source | Result |
-|---|---|---|
-| no finished-good lineage (VA-05) | `quotes.ts:571-595` | **fixed** |
-| no packaging state (VA-04) | `value-added-processing.ts:391,727-731` engine-only; tool passes 4 args | **partial** |
-| prices not catalog-backed (VA-06) | `value-added-processing.ts:37-41,195`; no `processed_*` product rows | **reproduces** |
-| buyer standing missing (AUD-03) | `market-channels.ts:359` | **fixed** |
-| heat rule ignores flowers (AUD-02) | `crop-zones.ts:1343-1377`, `timing-curves.ts:595-653` | **reproduces** |
-| no flower VA products (AUD-01) | `value-added-processing.ts:44-188` | premise stale |
-
-## Limits
-
-- No runtime probe/authorization: dispatcher success, batch yields, spoilage haircuts, and seed-1 profitability are not claimed. `bun test`, full check chain, and live providers not run, per prompt.
-- Committed artifacts (`markets.json`, product catalog, `CHANGELOG.md`) are dated corroboration only.
-- Technical support **partial** (VA-04, VA-06, AUD-02 open). Economic viability **not verifiable** from source, reported separately.
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `getLotProvenance`, `processValueAddedBatch` (`packaged` arg now passed), `PROCESSING_LINES`, `finishedGoodPriceCentsPerKg`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+Not verified: seed-1 profitability, 365-day terminal reachability, exact dispatcher envelope for the `sell_product` throw (classification read at `dispatcher.ts:1600-1619`, not executed).

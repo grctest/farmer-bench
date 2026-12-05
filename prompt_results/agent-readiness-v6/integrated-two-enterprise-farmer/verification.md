@@ -1,47 +1,16 @@
-# Verification — Integrated two-enterprise farmer (re-run)
+# 19 Verification — method and coverage
+Constraint compliance: no bash/shell, no tests/lint/typecheck/lat check/scripts/providers. Tools used: read/glob/grep only. Runtime NOT re-probed; seed `1` is a label in headers, not an execution. Writes only under `prompt_results/agent-readiness-v6/integrated-two-enterprise-farmer/`.
 
-**Re-run metadata:** 2026-11-28, current source `b170effb` (21:23 UTC). Re-verified after `d65e9624`, `b22a8a34`, `54238115`, `9fe6429a`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+## lat.md / docs read (direct files, selective offsets allowed by task)
+- `README.md` (51 lines, full), `CHANGELOG.md` (48 lines, full).
+- `lat.md/crops.md` (137 lines, full — forage/intercrop/nutrients sections), `lat.md/livestock.md` (107, full), `lat.md/environmental-systems.md` (75, full), `lat.md/tool-plumbing.md` (119, full), `lat.md/tool-catalog.md` (65, full), `lat.md/scheduler.md` (lines 1-120 of 176).
+- Named in prompt §1 but **absent**: `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` (glob, none). Other §1 files (crop-operations, livestock-systems, state-model/state-seams/invariants, simulation, marketing-channels, events-markets, finance, finance-night, scoring, tools, navigation) were covered indirectly via the ramp files above + source; this is a coverage limit, noted here rather than claimed.
 
-## Documents read (committed-artifact)
+## §4 symbol checklist (grep-verified present + live caller found unless noted)
+verified: activeDomains, FarmState (type, via imports), createStandardSystems (systems.ts:155), runTick (tick.ts:87), assertStateInvariants (invariants.ts:118), FORAGE_CROPS (forage.ts:80), applyForageWorkOrderCompletion (:1223, caller crop-operations.ts:1556), forageToolEntries (registry-work-order-forage.ts:34), evaluateRation (livestock-ration.ts:210 +3 callers), inputsToolEntries (named in lat tool-catalog:37), grazeCoverCrop (intercropping.ts:255), grazePaddock (grazing.ts:221), applyNutrients (soil.ts:683), pollinationFactor (bees.ts:687), effectiveHives (:780), manageBees/manageBeesPlace (registry-livestock-bees.ts:208 / -actions.ts:84), fieldPestQuality (agronomy.ts:937), calculateManureNutrients (manure-application.ts:456), advanceManureStorageNight (manure-storage.ts:558, caller finance-system.ts:200), applyFinishedCompost (:976), manureStorageToolEntries/manureToolEntries, applySoilAmendment (soil-amendments.ts:221), harvestApiaryHoney (registry-apiary-harvest.ts:62), honeyGrade (apiary-quality.ts:126), sellLivestockProduct (registry-livestock-sales.ts:410), runScheduler (scheduler/index.ts:678), capacityResourcesForState (capacity.ts:365), autoResumeDecision (carry-over.ts:640), schedulerToolEntries, marketsToolEntries, sellSpotLot (markets.ts:802), consumeInventoryQuantity (storage-logistics.ts:864), scoreFarmRun (scoring.ts:1033), buildObservation (observe.ts:2965), driftExposureForPlacement (apiary-quality.ts:777), colonyWaterHaulCostCents (bees.ts:150, caller bees-actions.ts:462), waterStressKyDiagnostics — **not grep-verified in this audit** (named in prompt notes; agronomy read was partial) — no claim made about it.
+missing: none of the other §4 names. `lat_search/lat_locate` tools were not invoked (direct reads used per prompt allowance).
 
-`lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/environmental-systems.md`, `lat.md/state-model.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, `lat.md/scheduler.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, root `README.md`, `CHANGELOG.md`.
-
-## Source modules read or symbol-inspected (source-verified)
-
-- `src/farmbench/engine/active-domains.ts#activeDomains`; `state/types.ts#FarmState`; `systems.ts#createStandardSystems`; `tick.ts#CANONICAL_SYSTEM_ORDER` / `#runTick`; `state/invariants.ts#assertStateInvariants`.
-- `src/farmbench/engine/forage.ts#FORAGE_CROPS` / `#applyForageWorkOrderCompletion` / `#setForageBudget:1067-1092` / `#forageCoverDays:1114` / `#forageAlerts:1126-1183`; `tools/registry-work-order-forage.ts#forageToolEntries`; `livestock-ration.ts#evaluateRation`; `tools/registry/inputs.ts#inputsToolEntries`.
-- `src/farmbench/engine/intercropping.ts#grazeCoverCrop`; `grazing.ts#grazePaddock`; `soil.ts#applyNutrients`.
-- `src/farmbench/engine/bees.ts#pollinationFactor` / `#effectiveHives:672`; `tools/livestock/registry-livestock-bees.ts#manageBees` / `registry-livestock-bees-actions.ts#manageBeesPlace`; `agronomy.ts#fieldPestQuality`; `crop-completion-harvest.ts:1004-1047` (`harvestPollination` → `settledValueFactor`, F19-01 current owner).
-- `src/farmbench/engine/manure-application.ts#calculateManureNutrients` / `manure-storage.ts#advanceManureStorageNight` / `#applyFinishedCompost`; `tools/registry/manure-storage.ts#manureStorageToolEntries` / `manure.ts#manureToolEntries`; `soil-amendments.ts#applySoilAmendment`.
-- `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney`; `apiary-quality.ts#honeyGrade`; `registry-livestock-sales.ts#sellLivestockProduct`.
-- `src/farmbench/engine/scheduler/index.ts#runScheduler` / `capacity.ts#capacityResourcesForState` / `carry-over.ts#autoResumeDecision`; `tools/registry/scheduler.ts#schedulerToolEntries`; `dispatcher.ts#invokeTool`.
-- `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `engine/markets.ts#sellSpotLot`; `storage-logistics.ts#consumeInventoryQuantity`; `market-sale-paths.ts#settledLotPriceCents`; `scoring.ts#scoreFarmRun`; `observe.ts#buildObservation`.
-
-## Method
-
-Traced registry → schemas → availability → dispatcher → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants by direct reads and symbol searches. Checked cross-domain seams, shared capacity, separate lot settlement, caller-controlled prices and budget enforcement. Callers of `setForageBudget`/`forageAlerts`/`forageCoverDays` and `harvestPollination` were searched.
-
-## Evidence classes used
-
-- **source-verified** for current traces and finding status.
-- **committed-artifact** for `lat.md/` docs and root docs.
-- **historical** for prior-audit leads.
-- **runtime-probed**: none (no dispatcher probe, test, check chain, script or live provider).
-
-## Re-status of prior findings
-
-- **F19-02 — STILL OPEN:** forage head-day budget is advisory; feed handler does not enforce it.
-- **F19-01 — FIXED (re-verified):** pollination settled at harvest; current owner `crop-completion-harvest.ts:1004-1047`.
-
-## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run; terminal state, invariants and combined profitability **not runtime-probed**.
-- No tests/check chain/live provider (per prompt guardrails).
-
-## Caveat
-
-Source snapshot at `b170effb`. Other agents may edit source in parallel. A source-only audit cannot assert dispatcher success or persona profitability.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement`, `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents`, `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`; changed files `src/farmbench/engine/bees.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/forage.ts`, `src/farmbench/engine/scheduler/capacity.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Claim discipline
+- source-derived arithmetic used only for impossibility/mass-balance (F19-02: requested vs capped quantities are both in source).
+- No runtime success claimed anywhere; "Pass (source)" means the code path exists with live callers.
+- Economics: README vs CHANGELOG profitability statements conflict across dates; both labeled committed-artifact, neither used for persona verdict.

@@ -1,33 +1,43 @@
-# Findings and fixes — certified organic ecosystem farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — certified organic/ecosystem (source-only; regressions proposed, none executed)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+## F09-01 (Medium, historical) — Full organic unreachable in 365 days; transitional is the real program
+- **Evidence:** `certificationUnreachableThisRun`: organic 3×365 > any remaining days in a 365d run. Mitigations verified: catalog description flags carryover-only, `apply_certification` → `CONFIRM_REQUIRED`, `get_certifications` → `unreachableThisRun/reachableThisRun`, `organic_transitional` 0yr/9%/2 records. Prompt-note pollinator correction verified (0yr/6% current).
+- **Fix:** None required for reachability; optionally (a) rename persona-facing guidance to steer agents to transitional (profit-levers/get_certifications already disclose), (b) align code-fallback `ORGANIC_TRANSITIONAL_DEFINITION.crop_ids:['*']` with catalog list for no-catalog callers. Symbols: `certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION`, catalog `certifications.json`.
+- **Positive:** transitional enrolment is certified same-day, premium pays with complete records.
+- **Negative:** `organic` without `confirm:true` still rejects `CONFIRM_REQUIRED` with state unchanged and no fee posted.
 
-## Still open in current source
+## F09-02 (High) — Premium proration mixes acres with sale units; split-sale gaming
+- **Evidence:** `certifications.ts#certificationPremiumPct:258-262` `premium_pct × min(1, acres/saleUnits)`; every sale caller passes lot quantity (bu/lb/bunches) as `saleUnits`. Bulk sale → premium ≈0; splitting into lots ≤ acreage-number restores full %.
+- **Fix:** Prorate by enrolled share of expected production units (acres × catalog yield for crop) with a cumulative enrolled-units ledger per application, or remove proration and cap total premium-bearing units per year. Symbols: `certifications.ts#certificationPremiumPct/#resolveCertificationSale`.
+- **Positive:** single bulk sale pays published % on enrolled share; total premium invariant to lot splitting.
+- **Negative:** sales beyond enrolled production share pay reduced/zero premium; `saleUnits` undefined keeps labelled full-basis behaviour.
 
-### F09-01 — Medium — Catalog `organic` declares `transition_years:3`, `premium_pct:18`; `certificationUnreachab
+## F09-03 (High) — Ecosystem evidence satisfiable by uncorroborated agent log entries
+- **Evidence:** `operations-log.ts#fileOperationsLog` accepts any action/target without workOrderId (no corroboration); `ecosystem-markets.ts#ecosystemEvidenceValid` accepts any matching `filedByAgent` entry. Certification seam (`certificationEvidenceCorroborated`) and verification seam (bound workOrderId) are stricter — ecosystem is the weak seam.
+- **Fix:** Require ecosystem evidence entries to be workOrderId-bound to completed recordable work (or run `certificationEvidenceCorroborated`-equivalent) in `ecosystemEvidenceValid`/`ecosystemFieldPracticeEligible`. 
+- **Positive:** real completed plant/spray/harvest work (auto- or agent-logged bound) verifies credits.
+- **Negative:** fabricated `file_log_entry{action:'plant',targetId}` with no completed order no longer verifies; caller `loggedActions` alone never suffices.
 
-**Finding (source-verified).** Catalog `organic` declares `transition_years:3`, `premium_pct:18`; `certificationUnreachableThisRun` returns `definition.transition_years * 365 > 365 - clock.day` (`:176`), i.e. `1095 > 365 - day`, true for every day of year 0, so the 18% premium cannot be earned in a 365-day run. Reachable in-season profiles are `organic_transitional` (0y/9%) and `pollinator_friendly` (0y/6%); `local_csa` (0y/12%) is channel-gated.
+## F09-04 (Medium) — Annual enrolment bypasses duplicate/stacking guards
+- **Evidence:** `advanced-systems.ts#enrollEcosystemTool` checks only field existence for blocking; duplicates/stacking unchecked (fee charged per duplicate enrolment). Season tool (`programs.ts`) checks both. Verify-time stacking rejection then strands the second fee-paid record as `rejected`.
+- **Fix:** Hoist `ecosystemEnrollmentDuplicate` + `ecosystemStackingConflict` checks (and full eligibility.ok gate) into the annual handler, or retire annual enrolment in favour of season tool with contractYears arg.
+- **Positive:** duplicate annual enrolment rejects `ALREADY_ENROLLED` before fee posting.
+- **Negative:** second program on same field-year rejects `PROGRAM_CONFLICT` naming the conflicting record; practice-ineligible enrolment rejects pre-fee.
 
-**Fix.** Add a one-season organic profile with an explicit reduced premium (or a designated entry tier), while keeping `unreachableThisRun` disclosure for the multi-year tier.
+## F09-05 (Medium) — Three different evidence definitions for "recorded work"
+- **Evidence:** Coverage/verification accept machine auto-logs (`filedByAgent:false`, bound); ecosystem requires agent-filed unbound-or-bound entries; certification requires corroborated dated records. Normal completion therefore satisfies 2 of 3 systems automatically.
+- **Fix:** Unify: ecosystem accepts bound entries regardless of `filedByAgent` (they are system-generated from completed work), and agent entries only when workOrderId-bound completed. Symbols: `ecosystem-markets.ts#ecosystemEvidenceValid/#ecosystemFieldPracticeEligible`, `operations-log.ts#loggedWorkOrderIdsFor`.
+- **Positive:** completed work verifies ecosystem credits with no redundant filing.
+- **Negative:** agent entry bound to incomplete/wrong-operation order still rejects.
 
-**Positive regression scenario (proposed).** Apply a reachable organic profile and assert a non-zero premium on a covered certified sale inside 365 days.
+## F09-06 (Low) — Dead allocation helper; residual grant self-attestation; lat map drift
+- **Evidence:** `allocateExtendedPrograms` has no caller outside public exports. `apply_grant` disaster path still reads caller `practiceStarted`/`approved` booleans (bounded by document/prereq gates). Prompt lat-map files absent.
+- **Fix:** Wire `allocateExtendedPrograms` into `apply_grant` pool allocation or mark advisory-only in lat; derive practiceStarted from work orders; restore lat map files or fix templates.
+- **Positive:** extended-program pool allocation is exercised end-to-end (or explicitly labelled advisory everywhere).
+- **Negative:** `approved:true` caller claim alone never approves a grant (state/system authority required).
 
-**Negative regression scenario (proposed).** Apply multi-year `organic` and assert `unreachableThisRun:true`, zero premium, no crash.
-
-## Resolved since the prior audit
-
-- **`auditCertificationsNight` unwiring resolved** — called by `finance/lending-night.ts#settlementSweepsNight`.
-
-- **`withAutoRecordedWorkOrders` unwiring resolved** — `recordCompletedWorkOrder` called by `engine/scheduler/index.ts`.
-
-- **`executeCommand` auto-log path resolved as intentional** (`@intentional-unwired`); design docs name both live callers.
-
-- **`pollinator_friendly` values updated** — current catalog 0 years / 6% (prior 3-year/18% audit values stale).
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded`, `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`. Changed files: `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/engine/scheduler/index.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## F09-07 (Low) — Ecosystem record-id collisions not checked
+- **Evidence:** Both enrol tools accept caller `recordId` verbatim; defaults are `records.length+1`-derived.
+- **Fix:** Reject duplicate active record ids at enrol (`VALIDATION_ERROR`/`ALREADY_ENROLLED`); monotonic sequence for defaults.
+- **Positive:** second enrolment with same recordId rejects pre-fee.
+- **Negative:** verify/settle by id always resolve the intended record.

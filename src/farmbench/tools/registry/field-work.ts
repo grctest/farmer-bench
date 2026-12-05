@@ -32,7 +32,6 @@ import {
   releaseBeneficials,
 } from '../../engine/beneficials.ts';
 import { clockAtTick } from '../../engine/clock.ts';
-import { sprayControlRecently } from '../../engine/crop-zones.ts';
 import { driftComplaintRisk } from '../../engine/community.ts';
 import {
   cropPlanBudget,
@@ -40,6 +39,7 @@ import {
   latestCropPlan,
   recordCropPlan,
 } from '../../engine/crop-plan.ts';
+import { sprayControlRecently } from '../../engine/crop-zones.ts';
 import { isEventActive } from '../../engine/events.ts';
 import { winterRationForHousing } from '../../engine/grazing.ts';
 import { validatePastureAssignment } from '../../engine/housing.ts';
@@ -68,7 +68,6 @@ import {
   installTile,
   type TileSystem,
   tileInstallationCostCents,
-  validateTileSystem,
 } from '../../engine/tile-drainage.ts';
 import { isTillageSystem } from '../../engine/tillage-policy.ts';
 import { waterOpsFor } from '../../engine/water-operations.ts';
@@ -271,7 +270,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'plant',
       phase: '*',
       description:
-        'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass both machine_id and operator to activate it; without both it stays proposed and the scheduler never runs it. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.' +
+        'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.' +
         ZONE_WORK_HINT,
       inputSchema: schemaWithExtraArgs(
         'plant_field',
@@ -1259,7 +1258,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       name: 'install_tile',
       domain: 'field_work',
       action: 'install_tile',
-      phase: '*',
+      phase: 'M/A/E',
       description:
         'Install subsurface tile drainage on a field at catalog cost; drained fields reopen sooner when saturated.',
       invoke: (state, args) => {
@@ -1296,45 +1295,33 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             data: { fieldId, reason: 'frozen ground cannot be trenched' },
           };
         }
-        const system: TileSystem = {
-          spacingM: numberArg(input, 'spacingM', DEFAULT_TILE_SYSTEM.spacingM),
-          depthM: numberArg(input, 'depthM', DEFAULT_TILE_SYSTEM.depthM),
-          drainageCoefficientMmPerDay: numberArg(
-            input,
-            'drainageCoefficientMmPerDay',
-            DEFAULT_TILE_SYSTEM.drainageCoefficientMmPerDay,
-          ),
-          installCostCentsPerAcre: DEFAULT_TILE_SYSTEM.installCostCentsPerAcre,
+        const system: TileSystem = DEFAULT_TILE_SYSTEM;
+        const ignoredArgs = [
+          'spacingM',
+          'depthM',
+          'drainageCoefficientMmPerDay',
+          'wetSpotFraction',
+          'waterwayFraction',
+          'tileCondition',
+          'waterwayCondition',
+        ].filter((key) => Object.hasOwn(input, key));
+        const priorDrainage = field.drainage ?? {
+          acres: field.acres,
+          tileInstalled: false,
+          tile: null,
+          wetSpotFraction: 0,
+          waterwayFraction: 0,
         };
-        try {
-          validateTileSystem(system);
-        } catch (error) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              reason: error instanceof Error ? error.message : String(error),
-            },
-          };
-        }
-        const wetSpotFraction = numberArg(input, 'wetSpotFraction', 0);
-        const waterwayFraction = numberArg(input, 'waterwayFraction', 0);
-        const tileCondition = numberArg(input, 'tileCondition', 1);
-        const waterwayCondition = numberArg(input, 'waterwayCondition', 1);
-        for (const [label, value] of [
-          ['wetSpotFraction', wetSpotFraction],
-          ['waterwayFraction', waterwayFraction],
-          ['tileCondition', tileCondition],
-          ['waterwayCondition', waterwayCondition],
-        ] as const) {
-          if (!Number.isFinite(value) || value < 0 || value > 1) {
-            return {
-              state,
-              code: 'VALIDATION_ERROR',
-              data: { field: label, reason: 'fraction must be within 0-1' },
-            };
-          }
-        }
+        const installedDrainage = installTile(
+          {
+            ...priorDrainage,
+            acres: field.acres,
+            tileInstalled: false,
+            tile: null,
+            tileCondition: 1,
+          },
+          system,
+        );
         const costCents = tileInstallationCostCents(field.acres, system);
         if (state.finance.cashCents < costCents) {
           return {
@@ -1371,18 +1358,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               candidate.id === field.id
                 ? {
                     ...candidate,
-                    drainage: installTile(
-                      {
-                        acres: field.acres,
-                        tileInstalled: false,
-                        tile: null,
-                        wetSpotFraction,
-                        waterwayFraction,
-                        tileCondition,
-                        waterwayCondition,
-                      },
-                      system,
-                    ),
+                    drainage: installedDrainage,
                   }
                 : candidate,
             ),
@@ -1392,8 +1368,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             fieldId,
             costCents,
             system,
-            tileCondition,
-            waterwayCondition,
+            tileCondition: 1,
+            waterwayCondition: installedDrainage.waterwayCondition ?? 1,
+            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
           },
         };
       },

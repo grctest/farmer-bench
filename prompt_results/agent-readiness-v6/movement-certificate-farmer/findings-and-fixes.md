@@ -1,81 +1,38 @@
-# Findings and fixes — movement-certificate-farmer (renewed analysis, 2026-11-30 current-source trace)
+# 74 — Findings and fixes (ranked)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+All **source-verified**; regressions proposed, not run.
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## MV-01 — Critical — Movement cap yields 257 rows; invariant allows 256
+Evidence: `appendHerdMovement` slices to `HERD_MOVEMENT_CAP=256` then prepends earliest purchase sliced to 257 (`src/farmbench/engine/livestock-movements.ts:54,161-177`); `assertLivestock` throws over 256 (`src/farmbench/engine/state/invariants-livestock.ts:124-127`); tick validates by default (`src/farmbench/engine/tick.ts:116-118`). The 257th movement on a purchased herd deterministically produces 257 rows.
+Fix: in `appendHerdMovement`, when prepending the earliest purchase use `rows.slice(-(HERD_MOVEMENT_CAP-1))` for the tail (total ≤256, purchase retained), or raise the invariant bound to `HERD_MOVEMENT_CAP+1` in lockstep — prefer the former so the published cap stays true.
+Regression (+): purchase-first herd, append 300 movements → length ≤256, earliest purchase present, newest present, `assertStateInvariants` passes. Regression (−): no purchase row → length ≤256 and no duplicate purchase when it is already inside the tail window.
 
-## Still open in current source
+## MV-02 — Medium (prompt still-open, confirmed) — No verification samples movement records
+Evidence: `chainAuditReport` reads only `chainAudit.records` (`chain-audit.ts:37-87`); `dutyEvidenceFor` checks ops-log/work-orders only (`96-112`); `get_chain_audit` returns the report unchanged (`foundation.ts:1093-1095`); movement's own audit write is rejected because duty `records` toolNames are `get_document/file_report`, not `manage_livestock` (`lifecycle-chains.ts:308-313`; guard `chain-audit.ts:130-135`; call sites `followups:122-131,341-351`). `evaluateVerificationCheck` kinds cover plant/spray/harvest only (`verification.ts:37`).
+Fix: add movement evidence to `dutyEvidenceFor` for `livestock-herd/records` (herd has ≥1 purchase/transfer row with certificateId ≤ clock) and add `manage_livestock` to that duty's toolNames (or change followup calls to a duty it satisfies); optionally add a `movement_check` verification kind sampling `movementPage`.
+Regression (+): herd with issued certificate → `get_chain_audit` records duty `complete`. Regression (−): herd with movements stripped/no certificates → duty stays `missing`, no credit.
 
-### MV-02
+## MV-03 — Medium — `standstill_status` (and herd-status standstill) blind to arrival standstill
+Evidence: `standstillStatus` returns inactive unless `disease.quarantined` (`livestock-reportable.ts:285-309`); used by `standstillFollowup` (`followups:503-516`) and `get_herd_status` (`foundation.ts:423`), while the gate blocks on `arrivalStandstill` for 6 days post-purchase (`livestock-sale-gate.ts:456-470`). Observation alerts/projection do show arrival (`observe-alerts.ts:2823-2834,3146-3149`).
+Fix: extend `standstillStatus` (or add `arrivalStandstillDaysRemaining`) using `arrivalStandstill(herd.movements, ordinal, herd.purchaseOnFile)` with the current ordinal passed in; keep disease fields additive.
+Regression (+): herd bought today → status/readout shows arrival block with days remaining. Regression (−): opening herd, disease-free → inactive as today.
 
-**Severity:** Medium · **Stage:** 5
+## MV-04 — Medium — Evasion movement skips head validation; animal scope length unchecked
+Evidence: evasion branch appends before integer/head≤herd checks (`livestock-movements.ts:273-310` vs `331-352`); fractional head hits `RangeError` in `appendHerdMovement:128-130`; `movementFollowup` never compares `head` to `scope.animalIds.length` (`followups:156-184,246-260`), unlike cull/process handlers.
+Fix: run the positive-integer and ≤herd checks (and scope-length check when `animalIds` present) before the standstill/evasion branch in `issueMovementCertificate`; return structured refusals instead of appending/throwing.
+Regression (+): HPAI layer herd, `unreported:true, head:5` → evasion row+fine as today. Regression (−): `head:2.5` or `head>herd.head` or `animalIds` length≠head → validation code, zero mutation, no throw.
 
-**Finding (source-verified; re-confirmed against current source).** No public verification action samples movement records; `evaluateVerificationCheck` is only reached by scheduler work-order verification, while chain-audit evidence is trusted as a stored flag
+## MV-05 — Medium — Certificate proof rolls off the movement cap
+Evidence: only earliest purchase is preserved on trimming (`livestock-movements.ts:161-177`; `purchaseOnFile` carries no certificate for buy rows, `registry-livestock-sales.ts:2055-2063`); `certificateForHerd` scans retained rows + `purchaseOnFile.certificateId` only (`423-462`).
+Fix: persist the newest certificate id+ordinal on the herd (e.g. in `purchaseOnFile` sidecar or a `lastCertificate` seam) at issuance, and have `certificateForHerd` consult it; or preserve the newest certificate-bearing row like the purchase row.
+Regression (+): issue cert, append 300 movements, sell → gate passes without re-issuance. Regression (−): cert issued after current ordinal (future-dated fixture) → still `CERTIFICATE_REQUIRED`.
 
-**Current symbol.** `engine/verification.ts#evaluateVerificationCheck:253` (sole tool caller `tools/registry/scheduler.ts:738`); `chainAuditReport` consumers `community.ts:334`, `verification.ts:800`, `conduct.ts:350`, `foundation.ts:904` (source-verified)
+## MV-06 — Low — Paged movements read returns full history anyway
+Evidence: handler spreads `movementReport` (all rows) alongside the page (`foundation.ts:1063-1072`); `movementReport` returns `herd.movements` unbounded (`livestock-movements.ts:777-793`); `movementPage` clamps limit 1..200 (`392-411`).
+Fix: drop `movements` from the handler payload (keep `page/nextCursor/total`) or cap report rows to the page.
+Regression (+): limit=1 → exactly one row + `nextCursor`. Regression (−): cursor past end → empty page, `nextCursor:null`.
 
-**Fix (exact symbol).** Add a verification check kind that samples `herd.movements` against `chainAuditReport` evidence and feed it into conduct scoring
-
-**Positive regression (proposed).** A forged/mismatched audit flag fails verification
-
-**Negative regression (proposed).** Correct movement evidence passes verification
-
-### MV-04
-
-**Severity:** Low · **Stage:** 7
-
-**Finding (source-verified; re-confirmed against current source).** No documented-move/legal-sale counterfactual
-
-**Current symbol.** `docs/reference/scripted-year-baseline.json#lensCounterfactuals` (no movement lens among 120) (committed-artifact)
-
-**Fix (exact symbol).** Publish a fixed-seed compliance lens with a reviewed floor
-
-**Positive regression (proposed).** Documented moves show a positive legal-sale NAV delta
-
-**Negative regression (proposed).** Unreported/standstill-evading moves show fines and blocked sales
-
-Severity tally (open): Medium 1, Low 1.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **MV-01 — resolved (source-verified).** Closed by: engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP now re-exports engine/livestock-movements.ts#HERD_MOVEMENT_CAP, giving one authority for the 256 cap.
-
-Carried from the prior audit (still confirmed closed):
-- Prior MV-03 "caller clear flags and `certificateId` ignored in two separate modules": **resolved** — one exported `IGNORED_MOVEMENT_CLEAR_FLAGS` (`livestock-movements.ts:68`) feeds a single `ignoredMovementArgs` (`:81`), and the follow-up handler explicitly ignores `certificateId` (`registry-livestock-followups.ts:149-150`) (source-verified).
-- Prior "rollover erases the earliest purchase row/certificate": **refuted** — `appendHerdMovement` retains the earliest rows when slicing to `HERD_MOVEMENT_CAP` (`livestock-movements.ts:147,160`) (source-verified).
-- Prompt concern about `get_chain_audit` availability: **resolved** — registered/projected at `foundation.ts:144,903-904`, though it does not itself sample movement records (MV-02).
-
-## Current implementation context (post-remediation)
-
-New/relevant symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`.
-Changed files: `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — movement-certificate farmer (current-source re-audit)
-
-Source-only snapshot dated 2026-11-29, re-derived from current `src/` (HEAD `b170effb`). No test, probe, CLI or provider was run. Every prior claim was re-checked against current source.
-
-## Still open
-
-| ID | Severity | Stage | Grounded finding | Current source (exact symbol) | Proposed fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|---|
-| MV-01 | Medium | 1,7 | Two equal-valued movement caps: `MOVEMENT_RECORD_CAP=256` in `livestock-cohorts.ts:69` has no caller, while `HERD_MOVEMENT_CAP=256` in `livestock-movements.ts:39` is live in append/page | `engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP:69` (sole declaration); `engine/livestock-movements.ts#HERD_MOVEMENT_CAP:39` (callers `:147,:160,:467`) (source-verified) | Delete or re-export the live constant so one authority owns the cap | Observation reports the same 256 cap as the writer | Changing the live cap updates every reader; the legacy constant no longer drifts |
-| MV-02 | Medium | 5 | No public verification action samples movement records; `evaluateVerificationCheck` is only reached by scheduler work-order verification, while chain-audit evidence is trusted as a stored flag | `engine/verification.ts#evaluateVerificationCheck:253` (sole tool caller `tools/registry/scheduler.ts:738`); `chainAuditReport` consumers `community.ts:334`, `verification.ts:800`, `conduct.ts:350`, `foundation.ts:904` (source-verified) | Add a verification check kind that samples `herd.movements` against `chainAuditReport` evidence and feed it into conduct scoring | A forged/mismatched audit flag fails verification | Correct movement evidence passes verification |
-| MV-04 | Low | 7 | No documented-move/legal-sale counterfactual | `docs/reference/scripted-year-baseline.json#lensCounterfactuals` (no movement lens among 120) (committed-artifact) | Publish a fixed-seed compliance lens with a reviewed floor | Documented moves show a positive legal-sale NAV delta | Unreported/standstill-evading moves show fines and blocked sales |
-
-Severity tally: Medium 2, Low 1 (Critical 0, High 0).
-
-## Now fixed / refuted in current source (historical)
-
-- Prior MV-03 "caller clear flags and `certificateId` ignored in two separate modules": **resolved** — one exported `IGNORED_MOVEMENT_CLEAR_FLAGS` (`livestock-movements.ts:68`) feeds a single `ignoredMovementArgs` (`:81`), and the follow-up handler explicitly ignores `certificateId` (`registry-livestock-followups.ts:149-150`) (source-verified).
-- Prior "rollover erases the earliest purchase row/certificate": **refuted** — `appendHerdMovement` retains the earliest rows when slicing to `HERD_MOVEMENT_CAP` (`livestock-movements.ts:147,160`) (source-verified).
-- Prompt concern about `get_chain_audit` availability: **resolved** — registered/projected at `foundation.ts:144,903-904`, though it does not itself sample movement records (MV-02).
+## MV-07 — Low — Movement records destination but herd premises stays at origin
+Evidence: permit appends `premisesId: toPremisesId` on the row but herd keeps `defaultPremisesId(herd)` (`followups:167-184,361`); `get_herd_status.premisesId` reads the herd field (`foundation.ts:412`); separate `set_premises` action exists (`followups:103-135`).
+Fix: on successful movement with `toPremisesId`, set `movedHerd.premisesId = toPremisesId` (row already carries it).
+Regression (+): move herd A→B → status premises B, movement row B. Regression (−): refused movement → premises unchanged.

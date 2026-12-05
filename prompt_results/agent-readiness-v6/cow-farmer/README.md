@@ -1,40 +1,36 @@
-# Cow farmer (dairy / beef cattle only) — agent-readiness re-audit (current source)
+# Cow farmer (dairy / beef cattle only) — FarmBench agent-readiness v6 audit
 
-**Overall verdict: Partially functional. Technical support: strong across breeding, lactation, ration and manure. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+## Verdict
 
-Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Recorded persona parameters: **seed 1–3 (reference only), ruleset `standard`, `--livestock-detail cohort|individual` documented but not probed, opening scenario scripted crop-and-layer, horizon 365 days**. No cattle-only fixed-seed driver exists, so no persona profitability is claimed.
+- **Overall: Partially functional**
+- **Technical support: Partially functional** (dairy collect→cool→sell and beef finish→process paths are source-complete behind parlor/tank gates, but the >6-cow parlor default is dead, herd-level breeding cannot complete a breed→wean cycle inside 365 days, and MMP enforcement is disabled/unreachable)
+- **Economic viability: Not verifiable** (no fixed-seed dairy-only or beef-only margin exists; mixed reference driver unprofitable on seeds 1–3)
 
-## Stage index (section 3 of the prompt)
+Runtime behavior was **NOT re-probed** (no shell/tests/providers). Claims are **source-verified**, **committed-artifact**, or **historical** (re-verified). Source arithmetic proves horizon impossibilities only.
 
-| Stage | File | Verdict | Top finding |
-|---|---|---|---|
-| 1. Orientation | `stage-1-orientation.md` | Fully functional (technical) | COW-01 |
-| 2. Acquisition | `stage-2-acquisition.md` | Fully functional (technical) | COW-01 |
-| 3. Reproduction | `stage-3-reproduction.md` | Fully functional (technical) | COW-01 |
-| 4. Feeding and health | `stage-4-feeding-and-health.md` | Fully functional (technical) | COW-01 |
-| 5. Milk and growth | `stage-5-milk-and-growth.md` | Fully functional (technical) | COW-01 |
-| 6. Manure and compliance | `stage-6-manure-and-compliance.md` | Partially functional | COW-03 (resolved), COW-04 |
-| 7. Sale | `stage-7-sale.md` | Fully functional (technical) | COW-01 |
-| 8. Profit | `stage-8-profit.md` | Not verifiable | COW-01 |
+## Persona parameters (recorded, not executed)
 
-## Finding summary
+| Parameter | Value |
+|---|---|
+| Seed | `7` (fixed; no run executed) |
+| Ruleset | single mode `realism_v1`; livestock detail effectively `individual` only — `resolveRunConfig` hardcodes it and ignores `selection.livestockDetail` (COW-V6-06) |
+| Opening scenario | shipped standard opening farm (`scenario.ts:766` `configId:'standard'`) incl. opening layer herd H-001 (ignored by this persona except as inherited liability) |
+| Horizon | 365 days, one crop year |
+| Enterprise | dairy_cow / beef_cow_calf / feedlot only; purchased forage/feed allowed; no crop-for-sale, poultry, apiary (per prompt scope; opening layers pre-exist) |
 
-**2 open findings — COW-01 High; COW-04 Medium (enforcement half; disclosure resolved)** Full fixes and regression scenarios in `findings-and-fixes.md`.
+## Index
 
-## Now-fixed / no-longer-reproducing items
+| Stage | Document | Gate verdict (source) |
+|---|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) | Partial — reads exist; detail selection is dead (COW-V6-06) |
+| 2 Acquisition | [02-acquisition.md](02-acquisition.md) | Partial — caps/cash enforced; caller-chosen lactation stage at flat price (COW-V6-05) |
+| 3 Reproduction | [03-reproduction.md](03-reproduction.md) | Partial — Night gestation/AI live, but herd-level +1 calf and 283+180 d > horizon (COW-V6-04) |
+| 4 Feeding and health | [04-feeding-and-health.md](04-feeding-and-health.md) | Functional in source gates (ration debits backed lots; programme/diagnostics live) |
+| 5 Milk/growth | [05-milk-growth.md](05-milk-growth.md) | Partial — Wood curve/tank live; >6-cow parlor default dead, subset workaround mints full pool (COW-V6-03) |
+| 6 Manure and compliance | [06-manure-and-compliance.md](06-manure-and-compliance.md) | Partial — storage/application live; MMP 500 AU unreachable + synthetic-N enforcement disabled (COW-V6-02) |
+| 7 Sale | [07-sale.md](07-sale.md) | Functional in source gates (unified gate at all outlets; receivable vs cash correct in source) |
+| 8 Profit | [08-profit.md](08-profit.md) | Not verifiable — no persona margin (COW-V6-01); beef breed→wean cycle arithmetically >365 d |
 
-**COW-03 resolved:** the manure-liability split no longer lacks a unified readiness view. `observe.ts#manureReadinessObservation` (`:2612`) builds a `manureReadiness` block combining MMP cadence/plan status, storage `fillPct`/`daysToFull`, and application records, each with a validated enabling tool; it is published at `:2875`. This is exactly the prior proposed fix. [source-verified]
+- [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-**COW-02 resolved (previous wave):** `get_profit_levers` names `manage_dairy action=get_dairy_status` and `service_cooler` as canonical live reads (`tools/livestock/livestock.ts:69,73,118`); they remain actions rather than standalone tools, matching the documented surface. [source-verified]
-
-Re-confirmed fixed: wave-1 cattle age defaults/starter reserves and the unified sale gate + head/value write-down. [source-verified]
-
-## Evidence limits
-
-No runtime probe, no `bun test`, no full check chain. Cattle-only profitability is not established by the dated mixed-enterprise reference.
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 2 open findings — COW-01 High; COW-04 Medium (enforcement half; disclosure resolved). COW-02/COW-03 resolved; no dairy- or beef-only margin.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+Shared plumbing: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `invokeToolCore`/`validateToolArgs` → handler → engine → `runTick` (canonical order, invariants per tick) → `buildObservation` → `postLedgerEntry` → `scoreFarmRun`. Duplicate tool names throw at registry construction; no `placeholder:true` entries exist.

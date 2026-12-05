@@ -876,7 +876,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy_ppe',
       phase: 'M/A/E',
       description:
-        'Buy PPE stock (respirator, gloves, goggles, hearing, applicator_respirator) that lowers the hazard rate for dangerous farm work; applicator_respirator is required to bind a spray order.',
+        'Buy PPE stock (respirator, gloves, goggles, hearing, cut_gloves, applicator_respirator) that lowers the hazard rate for dangerous farm work; applicator_respirator is required to bind a spray order.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const result = buyPPE(
@@ -889,7 +889,10 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           ? {
               state: result.state,
               code: 'OK',
-              data: { costCents: result.costCents },
+              data: {
+                costCents: result.costCents,
+                usefulQuantity: result.usefulQuantity,
+              },
             }
           : { state, code: result.code, data: {} };
       },

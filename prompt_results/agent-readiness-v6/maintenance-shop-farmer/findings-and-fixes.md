@@ -1,53 +1,68 @@
-# Findings and fixes — maintenance-shop farmer (renewed analysis, 2026-11-30 current-source trace)
+# 45 Findings and fixes (severity-ranked)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Proposals only — no source modified. Each finding: exact file/symbol fix + proposed positive/negative regression (not run).
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## F45-1 High — Repeat parts orders bypass lead time (arrival merge defect)
 
-## Still open in current source
+- **Evidence (source-verified):** `shop.ts#orderParts:186-194` merges into existing line keeping `line.arrivesDay`; `onHandParts:214-221` gates whole line quantity by that single arrival.
+- **Fix:** one line per order (append new `PartsLine` with its own arrival; raise/adjust `MAX_PARTS_LINES` handling to count distinct parts for cap but retain per-order lines, or store per-part batches `[{qty, arrivesOrdinal}]`). Minimal: in `orderParts`, never merge — push a new line; in `onHandParts`, sum quantities of lines with `arrivesOrdinal <= now`; in `openRepairJob` consumption (:332-334), decrement earliest-arriving on-hand line. Owner: `shop.ts#orderParts`, `#onHandParts`, `#openRepairJob`.
+- **Regression (positive):** order bearing day1 (qty1), order bearing day3 (qty1) → on-hand day6 =1, day8 =2; **(negative):** order after arrival → new qty not on-hand until its own lead day; open job before second arrival consumes only arrived stock (`INSUFFICIENT_INVENTORY` when 0 arrived).
 
-### MSH-06 — Medium — `get_upkeep` exposes debt aggregates only under `realism_v1`, hiding accumulated upkeep debt in the default ruleset (line moved 682→696)
+## F45-2 High — Bay-hours upgrade is free
 
-**Finding (source-verified).** `get_upkeep` exposes debt aggregates only under `realism_v1`, hiding accumulated upkeep debt in the default ruleset (line moved 682→696). Applies to stage(s) 6,7.
+- **Evidence (source-verified):** `shop.ts#upgradeShopBayHours:115-132` returns `costCents:0`, no posting; tool exposes it directly (`registry/shop.ts:102-112`). Cap 64h.
+- **Fix:** price upgrades (e.g. published cents/hour) posted balanced repairs/cash with cash gate, or remove the `upgrade` action and let bayHours be a fixed published 16 (config/state-seeded only). Owner: `shop.ts#upgradeShopBayHours` + `registry/shop.ts` upgrade case (surface cost in response).
+- **Regression (positive):** upgrade 16→20h charges published amount once, bay gate uses 20; **(negative):** upgrade with insufficient cash → `INSUFFICIENT_FUNDS`, bayHours unchanged; upgrade beyond 64 → `VALIDATION_ERROR` (existing).
 
-**Fix.** Publish a standard-ruleset summary (ledger size and total debt) with an explicit provenance label; keep the detailed comparison realism-only.
+## F45-3 High — Dealer repair quote basis makes low-condition repairs NAV-positive
 
-**Positive regression scenario (proposed).** A standard run discloses that upkeep debt exists and names the enabling tool.
+- **Evidence (source-verified):** `machinery.ts#dealerRepairQuoteCents:1045-1055` basis = current-condition resale; `repairValueGainCents:1066-1079`/`repairNetNavCents:1082-1090` compute true (higher) gain; `machinery-repair.ts:266-285` charges dealer basis (yard half). Shop path charges full basis (`shop.ts:325-328`).
+- **Fix:** charge the full-basis quote (`repairQuoteCents(fullConditionValueCents(machine), gain, express)`) for dealer, and for yard charge a published fraction *of the full-basis quote* (not of dealer basis) in `machinery-repair.ts#repair_machine` (:270-285). Keep `publishedQuoteCents` as the charged basis. Owner: `machinery.ts#dealerRepairQuoteCents` (deprecate or re-basis) + repair handler.
+- **Regression (positive):** condition 10, gain 20 dealer repair: cost = full×20% (±express), `netNavCents ≤ 0` (or published small positive only if intentionally subsidised); **(negative):** yard repair still cheaper than dealer by the published fraction and still requires part+crew — half-price must not become negative-NAV above dealer.
 
-**Negative regression scenario (proposed).** `get_upkeep` omits debt entirely under `standard` (current behavior).
+## F45-4 High — Night auto-service resets condition to 100 for overdue machines without booking
 
-### MSH-12 — Medium — Event damage sets `condition: 0` without resale recomputation while scoring reads the stored resale basis, so a damaged machine retains pre-damage …
+- **Evidence (source-verified):** `machinery-system.ts#runScheduledMaintenance:2593-2599` includes unbooked overdue; `:2656-2662` `repairMachine(machine, 100−condition, 0)`; cost `machineMaintenanceCostCents` (machinery.ts:267-273, resale-based when no purchaseCost).
+- **Fix:** (a) restrict Night execution to `maintenanceScheduled===true` machines (unbooked overdue keeps `SERVICE_DUE` notice + deferred-upkeep accrual, no auto-reset); (b) routine service resets **clocks only** (engine-hour/odometer baselines), not condition — condition gain belongs to repair paths. Update `schedule_maintenance` description accordingly. Owner: `machinery-system.ts#runScheduledMaintenance`.
+- **Regression (positive):** booked Evening service runs at Night: clocks reset, condition unchanged, charge == preview; **(negative):** unbooked overdue machine at Night: no posting, no condition change, SERVICE_DUE notice present, breakdown hazard unchanged.
 
-**Finding (source-verified).** Event damage sets `condition: 0` without resale recomputation while scoring reads the stored resale basis, so a damaged machine retains pre-damage NAV (line moved 519→706 since prior audit). Applies to stage(s) 6,7.
+## F45-5 Medium — Shop open allows duplicate jobs on one machine
 
-**Fix.** Call `withRecomputedResale` wherever event damage writes condition, or derive the scoring resale bucket from condition and catalog basis.
+- **Evidence (source-verified):** `shop.ts#openRepairJob:289-356` has no `outOfService`/existing-job check (contrast `machinery-repair.ts:90-99` `REPAIR_ALREADY_PENDING`).
+- **Fix:** refuse when machine `outOfService===true` or an incomplete job with same machineId exists → `REPAIR_ALREADY_PENDING` with ready day/job id. Owner: `shop.ts#openRepairJob`.
+- **Regression (positive):** first job opens normally; **(negative):** second open same machine (any part) → pending rejection, no part consumed, no payment.
 
-**Positive regression scenario (proposed).** A damaged machine's NAV resale bucket falls after the damage event.
+## F45-6 Medium — Night ready-tick return conflates shop jobs with dealer repairs
 
-**Negative regression scenario (proposed).** Condition drops to 0 while the resale bucket is unchanged (current behavior).
+- **Evidence (source-verified):** `machinery-system.ts#completeReadyRepairs:1031-1073` clears outOfService/workshopJobId for any machine past readyTick; shop benefit (condition/clocks) applies only in `shop.ts#completeRepairJob:423-447`.
+- **Fix:** in `completeReadyRepairs`, skip/stamp machines whose `workshopJobId` matches an incomplete shop job (`JOB-…`/`HIRE-…` from shop seam): either complete the shop job atomically there (apply gain via same code path) or leave outOfService until `completeRepairJob`. Preferred: route through one completion helper shared by Night and tool. Owner: `machinery-system.ts#completeReadyRepairs`, `shop.ts#completeRepairJob`.
+- **Regression (positive):** shop job ready day passes with no manual complete → machine returned **with** condition gain applied exactly once and job marked complete; **(negative):** dealer repair ready tick → returned as today (benefit already applied at call); double completion attempts → `ALREADY_CONTAINED`/no re-gain.
 
-### MSH-08 — Low — `DEFAULT_SHOP_BAY_HOURS = 16` is a constant with no state field or upgrade tool, capping shop throughput all season
+## F45-7 Low — Parts quantity floored silently; orders not idempotent
 
-**Finding (source-verified).** `DEFAULT_SHOP_BAY_HOURS = 16` is a constant with no state field or upgrade tool, capping shop throughput all season. Applies to stage(s) 4.
+- **Evidence:** `shop.ts#orderParts:165-176` floor; no order idempotency key in tool (`registry/shop.ts:59-70` returns only partId).
+- **Fix:** reject non-integer quantity (`Number.isInteger`) with `VALIDATION_ERROR` naming the value; return `{id, costCents, arrivesDay, arrivesYearIndex, quantity}` and accept optional `clientOrderId` deduped in shop seam.
+- **Regression (positive):** integer order returns ETA+cost; **(negative):** quantity 1.5 → rejection, no posting; same clientOrderId retry → original line returned, no double charge.
 
-**Fix.** Add a persisted bay-hours field with a build/upgrade tool and invariant bounds.
+## F45-8 Medium — Shop tool responses drop cost/ETA/alert detail
 
-**Positive regression scenario (proposed).** An upgrade raises concurrent job capacity and is reflected in status reads.
+- **Evidence:** `registry/shop.ts:53-56` (alerts→id only), `:67,87,98` (success `{id}` only) vs engine returns (`shop.ts:381-402` cost+cover).
+- **Fix:** pass through engine `data` (`costCents`, ready day, quote, replacementCover) and full alert objects in `due`; keep `{id}` for compat.
+- **Regression (positive):** open returns quoteCents+readyDay+downtime matching status reread; **(negative):** due alerts retain message/severity (agent can act without observation call).
 
-**Negative regression scenario (proposed).** Bay capacity stays 16 regardless of investment (current behavior).
+## F45-9 Medium — No preventive/reactive/no-maintenance profit lane
 
-## Resolved since the prior audit
+- **Evidence:** grep of lens registry shows synthetic machinery transforms only; no shop-loop arms (§3.7).
+- **Fix:** add three-arm fixed-seed lane driving public tools (parts lead respected after F45-1, Evening schedule vs reactive dealer repair vs none-with-auto-service-disabled-or-modelled), publishing Δcash, ΔNAV, downtime days, breakdown count. Until F45-1..F45-4 land, lane would measure exploits — sequence after fixes or label arms with active defects.
+- **Regression (positive):** lane runs all arms and publishes deltas with seed/horizon; **(negative):** lane fails (not passes vacuously) if any arm's service/repair call is rejected.
 
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+## F45-10 Low — Due/status readout disagreements
 
-- **MSH-10 — no fixed-seed shop lane (High) — resolved (source-verified).** Closed by: validity/persona-lanes.ts:41,63 declares v6-maintenance-shop-farmer; runner/lifecycle-drivers-environmental.ts:1746 spreads it; runner/scenario-library.ts:847-853 runs it.
-- **MSH-13 — absent symbols — resolved (source-verified).** Closed by: service Night wiring via engine/machinery-system.ts#createMachinerySystem; symbols present at current source.
-- **MSH-05 — maintenanceDue hours — resolved (source-verified).** Closed by: engine/machinery.ts#maintenanceDue exposes hoursUntilService/dueInHours.
+- **Evidence:** `maintenanceDue` km=500 for odometer-undefined machines (`shop.ts:258-261`) vs status `dueInKm:null` (`machinery.ts:694-700`); due lists all machines regardless of overdue.
+- **Fix:** single helper for km-until-service semantics (null when odometer undefined) used by both; add `overdue` filter param or sort overdue-first with `dueCount` summary in `due` response.
+- **Regression (positive):** both tools report identical countdowns for same machine; **(negative):** machine with 90h remaining shows not-overdue in both.
 
-## Verified working (no finding; source-verified)
+## Historical (resolved in current source — not findings)
 
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`, `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`. Changed files: `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/machinery-system.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/tools/registry/machinery.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+- **MSH-12:** event damage now recomputes resale (`events.ts:1029` withRecomputedResale at condition 0; fire :2378 machinery.ts; storm infrastructure-assets.ts:1396). Prompt note "still open" superseded for the resale-staleness claim; runtime not probed.
+- Service Night wiring (`createMachinerySystem`→`runScheduledMaintenance`), `withRecomputedResale` live callers (wear/repair/fire/storm/event), breakdown helper live callers, and post-split shop registration (`shopToolEntries` in TOOL_REGISTRY assembly) are all present in current source — consistent with prompt notes; current defects above are distinct.

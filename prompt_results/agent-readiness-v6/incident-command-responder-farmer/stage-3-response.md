@@ -1,32 +1,51 @@
-# Stage 3 — Response
+# Stage 3 — Response (`respondToIncident`)
 
-`respondToIncident` applies each playbook action exactly once, rejects repeats and insufficient funds, charges 1.5× after escalation, and applies real asset protection for flood/outage actions. Evidence: **source-verified**.
+**Verdict: implemented — each action applies once, costs post once,
+remaining-action count is correct. Late-premium and deadline reporting are
+wrong (INC-04).**
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| §3 gate | Evidence (source-verified) | Symbol / file |
 |---|---|---|
-| Exposed | Pass | `respond_to_incident` (registry/emergency-response.ts:45-96) |
-| Reachable | Pass | open/escalated incident + cash gate |
-| Executed | Pass | `respondToIncident:348-448` records one action and posts a ledger entry |
-| Effective | Pass | cash debited via `accountBalanceCents`; flood/outage asset flags set |
-| Observable | Pass | `remainingActions`, `deadlineDay`, `contained`, `floodSafe`/`floodProtected` |
-| Settled/durable | Pass | ledger + incident persisted; replay rejected by duplicate-action check |
-| Repeatable | Pass | a second incident charges from its own record; duplicate action → `PRECONDITION_FAILED` |
+| Exposed | `respond_to_incident` (M/A/E, 95.2); `get_incident_status` read-only `*` | `tools/registry/emergency-response.ts:44-119` |
+| Reachable | Incident must exist; status `open` or `escalated` | `engine/emergency-response.ts:431-437` |
+| Executed | Unknown incident/action → `UNKNOWN_ID`/`VALIDATION_ERROR`; repeat action → `PRECONDITION_FAILED`; cash check before posting | `:434-451` |
+| Effective | One balanced `repairs` debit / `cash` credit per action at `chargedCents`; asset effect applied same transition | `:452-492` |
+| Observable | Result: `contained`, `remainingActions` (recomputed from playbook minus done), `deadlineDay` (**wrong origin**, INC-04), `lossPerDayCents`, `enablingTool`, flood flags | `:507-528` |
+| Settled/durable | `IncidentState.actions[]` append-only (≤8), status→`contained` only when `actions.length >= playbook.actions.length` | `:452-467` |
+| Repeatable | Second incident charges its own actions once each — bounded by INC-01 cap and INC-02 id collision | `:367-371` |
 
 ## Complete trace
 
-- **Public tool / schema:** `respond_to_incident` (order 95.2, `M/A/E`) args `incidentId`/`incident_id`, `action`; returns `contained`, `remainingActions`, `deadlineDay`, `lossPerDayCents`, `enablingTool`, `respondedByTick`.
-- **Registration / predicate:** `emergencyResponseToolEntries` → `TOOL_REGISTRY` (registry.ts:174).
-- **Handler:** `registry/emergency-response.ts:53-94`; on success also computes an advisory `scoreEventResponse` grade when a linked event severity exists.
-- **Engine mutation:** `emergency-response.ts:366-383` rejects a repeat action, appends one action record, sets `status: contained` when all actions done; `:391-407` posts ledger; `applyPlaybookAssetEffect:171-206` sets `floodSafe`, `floodProtected`, `coldStore`.
-- **Scheduler / Night:** escalation by `advanceIncidentsNight` (labor-system.ts:689) makes a late response cost 1.5× (emergency-response.ts:364-365).
-- **Persisted state / invariants:** incidents, ledger, machinery/structure flags; ledger balance invariant.
-- **Observation / alert:** `incidentAlerts` and response result disclose all next steps.
-- **Ledger / NAV:** `repairs` debit and `cash` credit for the exact published cost (or 1.5× if escalated).
-- **Source symbols:** `emergency-response.ts#respondToIncident:348`, `#applyPlaybookAssetEffect:171`; `registry/emergency-response.ts:57`.
-- **Evidence class:** source-verified.
+Dispatcher → `respond_to_incident` registry handler
+(`emergency-response.ts:53-94`): `incidentId`/`action` strings →
+`respondToIncident(state, incidentId, action, clock)` → guards in order:
+exists (`UNKNOWN_ID`) → status open/escalated (`PRECONDITION_FAILED`) →
+action in playbook (`VALIDATION_ERROR`) → `late = status==='escalated'`,
+`chargedCents = late ? round(cost*1.5) : cost` (`:441-442`) → not already
+done (`:443-445`) → ≤`MAX_INCIDENT_ACTIONS=8` (`:446-448`) → cash ≥ charge
+(`INSUFFICIENT_FUNDS`, `:449-451`) → append record `{action, yearIndex, day,
+costCents}` → `contained = actions.length >= profile.actions.length`;
+**status becomes `'open'` if not contained — including when it was
+`'escalated'`** (`:461-467`) → `postLedgerEntry(repairs/cash)` →
+`applyPlaybookAssetEffect` → result data. Registry then optionally attaches
+`scoreEventResponse` when the incident links to a catalogue event (stage 5).
 
-## Renewal (current source)
+**INC-04a (late premium bypass, source-derived):** after the first late
+(1.5×) action the incident is back to `'open'`, so further actions the same
+day charge 1× until the next Night re-escalates it. The premium therefore
+prices only the first post-escalation action per night, not all late work.
 
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries`, `scoreEventResponse`. Historical stage analysis above is retained.
+**INC-04b (deadline origin):** result `deadlineDay = clock.day +
+profile.deadlineDays` (`:511`) — i.e. from the *response* day. Observation
+and alerts correctly use `openedDay + deadlineDays`
+(`observe-views.ts:1643`, `emergency-response.ts:676`). An agent reading only
+the tool result sees a deadline that recedes by one day per action.
+
+Containment is all-or-nothing: partial actions never flip status, but they
+do reduce Night loss fractionally (stage 4) — `incidentContainmentRate`
+(whole incidents contained ÷ all incidents, `:682-689`) therefore reads 0%
+for a fully-worked-but-one-action-short incident, while the loss math credits
+the partial work. Two different "containment" meanings; both disclosed under
+different names (`containmentPct` vs per-night loss formula).

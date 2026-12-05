@@ -1,41 +1,31 @@
-# Audit index — The flower value-added farmer
+# Audit — flower value-added farmer (prompt 97)
 
-## Renewal verdict (2026-11-30 current-source trace)
+Overall verdict: **Not functional** (for the value-added persona)
+Technical support: **Not functional** — finished `processed_*` lots cannot be sold through any live outlet in a production run (VA-07).
+Economic viability: **Not viable as wired** — even if the sale quote were seeded, `sell_direct` pays at most booked cost (VA-08); the register-price outlet (`sell_product`) is dead.
 
-**Current verdict: Partially functional.** **Core gap:** packaging now reachable (VA-04 resolved); VA-06 (in-code prices) and AUD-02 remain. **Still open:** VA-06 Medium; AUD-02 Medium; AUD-01 premise drift. **Resolved since prior audit:** VA-05, VA-04 (newly resolved), AUD-03.
+| Field | Value |
+|---|---|
+| Seed recorded | `1` (prompt example; **not run**) |
+| Ruleset | single mode (`realism_v1` baseline; README: no `--ruleset` flag) |
+| Opening scenario | canonical opening farm (`createRun`/`buildStartingState`, `src/farmbench/engine/scenario.ts:779`) |
+| Horizon | 365 days |
+| Evidence class | **source-verified** (+ **historical** prompt notes); runtime **not re-probed** — no bash/tests/providers were run per operator constraint |
 
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+## Prompt-premise drift (source-verified)
 
+Prompt 97 §4 says bouquet/wreath/dried lines, a flower raw-input id, and packaging do not exist. Current source contradicts the dated premise: `PROCESSING_LINES` now publishes `bouquet`/`wreath`/`dried_flowers` with `inputProductId: 'flower'` (`src/farmbench/engine/value-added-processing.ts:156-194`), `rawInputProductId` maps `cut_flowers|sunflower_flowers → 'flower'` (:252), and packaging is tool-reachable (`packaged` arg, `src/farmbench/tools/registry/value-added-processing.ts:113-120`; schema fallback `src/farmbench/tools/input-schema-fallbacks.ts:248`). Findings below are against current source, not the dated premise.
 
+Resolved-since-audit items re-verified and **not** re-reported as open: VA-04 packaging (now five-arg tool call + shelf bonus + cost), VA-05 provenance resolution (partial-consumption path; see VA-09 edge), AUD-02 flower heat branch (`src/farmbench/engine/crop-zones.ts:1490-1492`, `src/farmbench/engine/timing-curves.ts:682-695`), AUD-03 `buyerStandingBlock` before pricing (`src/farmbench/tools/registry/markets.ts:159-162`).
 
-**Overall verdict: Partially functional.** Value-added lines, batching, shelf-life spoilage, sale gates, and finished-good lineage are live; but the packaging mechanic is engine-only (not exposed through the public tool) and finished-good prices are provisional in-code rather than catalog-backed. Economics are **not verifiable** from source alone.
+## Files
 
-Control (every matrix): seed **1** recorded, **not executed** (no dispatcher-probe or live-model authorization); ruleset **`standard`**; scenario **`standard`**; canonical `buildStartingState`; horizon **365 days / 1460 ticks**. Runtime **not runtime-probed**. Evidence: source-verified / committed-artifact / historical.
+- `stage-1-orientation.md` … `stage-8-profit-repeatability.md` — one evidence matrix + trace per §3 stage.
+- `findings-and-fixes.md` — ranked findings VA-06…VA-11 with exact fix (file/symbol) and proposed +/- regressions.
+- `verification.md` — re-check list, claim labels, what was not run, arithmetic.
 
-## Stage index
+## Top findings
 
-| Stage | Focus | Stage verdict |
-|---|---|---|
-| [1 — Orientation](stage-1-orientation.md) | lots, lines, capacity, shelf life, prices | Supported |
-| [2 — Raw stem supply](stage-2-raw-stem-supply.md) | stem raw lot, grade, one-time consumption | Supported (AUD-01 premise stale) |
-| [3 — Capital lines](stage-3-capital-lines.md) | line build, catalog kind, capital/NAV, ids | Supported |
-| [4 — Batching](stage-4-bouquet-wreath-dry-batching.md) | yield, integer kg, cost, capacity, rollback | Supported |
-| [5 — Shelf life and packaging](stage-5-shelf-life-and-packaging.md) | spoilage live; packaging engine-only | Partial (VA-04) |
-| [6 — Value-added sales](stage-6-value-added-sales.md) | outlets reject spoiled/untraceable, ignore caller price | Supported |
-| [7 — Spoilage and lineage](stage-7-spoilage-and-lineage.md) | finished-good → raw bunch lineage | Supported (VA-05 resolved) |
-| [8 — Profit and repeatability](stage-8-profit-and-repeatability.md) | cash/NAV, second batch, year rollover | Partial (VA-06) |
-
-## Findings summary
-
-- **VA-06 — Medium** (still reproduces): finished-good prices are an in-code provisional register, not catalog rows.
-- **VA-04 — Medium** (partially resolved): `packagingState`/bonus shelf life exist in the engine but are not exposed via `process_value_added_batch`.
-- **AUD-02 — Medium** (still reproduces): no flower branch in `floweringHeatGroup`/`FLOWERING_HEAT_RULES`.
-- **AUD-01 — Low** (not a source defect): prompt premise "no bouquet/wreath/dried products" is stale.
-
-## Now-fixed since the prior audit (do not re-report)
-
-- **VA-05** finished-good lineage — `getLotProvenance` resolves `processedFromLotId` to the raw bunch lot (`tools/registry/quotes.ts:571-595`).
-- **AUD-03** buyer standing — `market-channels.ts:359`.
-- No source, test, config, catalog, `lat.md/`, or prompt was modified by this audit.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+1. **VA-07 Critical** — `processed_*` sale is dead in production runs: no market price profile/seeding for `processed_*`, so `sellSpotLot` throws `UNPRICED_CROP` (`src/farmbench/engine/markets.ts:861-871`); `sell_direct` catches it as `INVALID_SALE`, `sell_product` rejects (and flower-sourced lots are bushel-blocked there).
+2. **VA-08 High** — `sell_direct` for finished goods pays `min(booked value, quote)` (`src/farmbench/engine/market-sale-paths.ts:609-612`), i.e. at most raw value + processing costs; the advertised register revenue in `get_value_added_status` is unreachable on that outlet.
+3. **VA-06 Medium (still open)** — register prices are in-code only; no catalog `processed_*` rows (admitted at `value-added-processing.ts:49-52`).

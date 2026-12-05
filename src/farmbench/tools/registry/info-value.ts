@@ -7,6 +7,7 @@ import {
   SUBSCRIPTION_CATALOG,
 } from '../../engine/info-subscriptions.ts';
 import {
+  cachedPriceResolver,
   forecastCalibrationReport,
   forecastIntervalCoverageAllVariables,
   realizedMarketPriceCents,
@@ -114,6 +115,7 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
                 latestPriceForecast.targetYearIndex,
                 latestPriceForecast.targetDay,
                 seed,
+                state.market?.closeHistory,
               );
         return {
           state,
@@ -137,11 +139,13 @@ export const infoValueToolEntries: readonly OrderedToolDefinition[] = [
                 info.forecastSubmissions,
                 state.clock,
                 seed,
+                cachedPriceResolver(state.market?.closeHistory),
               ),
               intervalCoverage: forecastIntervalCoverageAllVariables(
                 info.forecastSubmissions,
                 state.clock,
                 seed,
+                cachedPriceResolver(state.market?.closeHistory),
               ),
               legacyIntervalCoverage: forecastIntervalCoverage(
                 info.forecastSubmissions,

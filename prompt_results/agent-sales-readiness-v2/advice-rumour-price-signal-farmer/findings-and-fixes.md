@@ -1,56 +1,110 @@
-# Findings and fixes — Advice-rumour-price-signal farmer
+# Findings and fixes — advice-rumour-price-signal farmer
 
-Evidence classes: **source-verified**, **runtime-probed** (Node 26 TS loader, seed 1), **committed-artifact**. No bun: no full dispatcher probe; no model provider invoked.
+Severity-ranked; **source-verified** with live-caller chains. No probes
+claimed (operator override). + = proposed new regression, − = preserve.
 
-## Summary table
-| ID | Severity | Finding | Stage | Status |
-|---|---|---|---|---|
-| F-01 | High | Published lens does not exercise advice or rumours | 8 | OPEN |
-| F-02 | Medium-High | Rumours are observation-only by construction | 1,4,6 | OPEN |
-| F-03 | Medium | Only price topics affect settlement | 6 | OPEN |
-| F-04 | Medium | Advice accuracy table provisional and uncalibrated | 2,4 | OPEN |
-| F-05 | Low | Schema allowlist keeps ignored option caller price expressible | 7 | OPEN |
-| — | Info (works) | Advice observation, nightly delivery and ±1% sale bridge are live | 3,5,6 | VERIFIED |
+## F-08-1 — High — Price signal is corn-grounded but applied to any crop
 
----
+- **Evidence.** Truth: `engine/market-advice.ts:238,299#adviceTopicTruth`
+  default = corn `marketPrice`; tool mirror
+  `tools/registry/info-advice.ts:492`. Consumption:
+  `markets-tool-sell-spot.ts:628-635` applies
+  `adviceSalePriceMultiplier(signal, price)` where `price` is the *lot crop's*
+  quote (`:242-251`) — `signal.subjectId` (`'corn'`) is never compared.
+  Drift formula `market-advice.ts:527-529` caps at ±100 bps, so soybeans
+  (~1200¢) on a corn (~500¢) signal always settle −1%, cheap crops always +1%.
+- **Fix.** Ground price topics per subject: accept `subjectId`/`cropId` in
+  `get_advice` (schema already carries `crop_id`, `info-advice.ts:258`),
+  thread it through `makePendingAdviceRequest` → `adviceTopicTruth(state,
+  topic, subjectId)`; in `sell_spot`, reject/ignore (price-multiplier 1
+  with explicit code) signals whose `subjectId` ≠ lot crop. Same check in
+  `adviceHtaDecision` vs contract crop.
+- **Proposed regression.** + test: soybean price signal ⇒ soybean drift
+  computed vs soybean close (not forced −1%); corn signal on soybean lot ⇒
+  rejected/no adjustment. − corn-on-corn sales unchanged.
 
-## F-01 — High — Published lens does not exercise advice or rumours
-- **Evidence (source-verified + committed-artifact):** `marketLens('advice-rumour-price-signal-farmer','market.corn price',525,310,['verified-signal','rumour'])`; artifact +16,452c `pass:true`, no proxy flag.
-- **Effect:** A dead advice layer passes the gate.
-- **Fix:** Add an advice-led counterfactual with a real `signalRef`; flag proxy lanes and regenerate the artifact.
-- **Stage doc:** [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
+## F-08-2 — High — Briefing rumours carry no claim payload
 
-## F-02 — Medium-High — Rumours are observation-only
-- **Evidence (source-verified):** `RumourItem.stateChange:false` (`info-network.ts:185-199`); only `get_observation` emits them (`observe.ts:318`); `sell_spot` accepts only advice `signalRef`.
-- **Effect:** Published rumour accuracy/bias/lag cannot improve an executed sale.
-- **Fix:** Define a bounded rumour-to-signal bridge or document rumours as colour.
-- **Stage docs:** [stage-1-orientation.md](stage-1-orientation.md), [stage-4-rumour-reliability.md](stage-4-rumour-reliability.md), [stage-6-signal-to-sale.md](stage-6-signal-to-sale.md)
+- **Evidence.** `engine/info-network.ts:186-201#RumourItem` has no
+  text/value/direction/subject; `seededBriefingRumours:258` emits trust
+  metadata only; live emission `tools/registry/observe.ts:346`. A price
+  rumour cannot inform timing (04).
+- **Fix.** Add a grounded claim to `RumourItem` for price/yield/queue tags:
+  e.g. price ⇒ `{subjectId, claimedCentsPerBu ± band}` derived from the
+  current close perturbed by the seeded draw scaled by `(1−reliability)`;
+  yield ⇒ banded estimate vs field truth aggregate. Keep `stateChange:
+  false` and publish reliability beside the claim. Update
+  `tools/registry/observe.ts` emission (single `seededBriefingRumours`
+  call, engine claim-lag draw) and lat `information-programs#Advice and
+  rumours`.
+- **Proposed regression.** + test: briefing contains 7 rumours, price item
+  has numeric subject claim, `stale` consistent with claimDay; − no state
+  mutation from rumour emission (hash check).
 
-## F-03 — Medium — Only price topics affect settlement
-- **Evidence (source-verified):** `adviceSalePriceMultiplier` returns 1 unless `topic === 'price'` (`market-advice.ts:438-455`); paid basis/HTA/options/supply-shock reads stay advisory.
-- **Effect:** Buyers of non-price advice get no executed effect.
-- **Fix:** Add bounded per-topic bridges or relabel those reads advisory-only.
-- **Stage doc:** [stage-6-signal-to-sale.md](stage-6-signal-to-sale.md)
+## F-08-3 — Medium — Outlet parity: only `sell_spot` + `price_hta`; basis rail dead
 
-## F-04 — Medium — Accuracy table provisional and uncalibrated
-- **Evidence (source-verified):** `info-network.ts:46-52` labels accuracy/bias "provisional and unverified"; no band consumes realized hit rates; rumour seed-1 confidence often 0.02–0.07 (runtime-probed).
-- **Effect:** Published weights cannot be trusted as decision weights.
-- **Fix:** Add a source calibration band and provisional-tag the values in observations.
-- **Stage docs:** [stage-2-source-table.md](stage-2-source-table.md), [stage-4-rumour-reliability.md](stage-4-rumour-reliability.md)
+- **Evidence.** `signalRef` readers (grep `tools/registry/`): `sell_spot`
+  (`markets-tool-sell-spot.ts:149`), `price_hta` (`markets.ts:533`),
+  `get_advice` readback. `adviceBasisLockDecision`
+  (`engine/market-advice.ts:641`) has no production caller despite
+  `info-advice.ts:272` advertising it. Basis-topic signals are purchasable
+  (`adviceTopicTruth` basis branch `:248`) and deliverable, then stranded.
+- **Fix.** Wire basis: in `sign_marketing_contract` (`markets.ts:388`) for
+  `type:'basis'`, accept `signalRef` and apply `adviceBasisLockDecision`
+  (bounded `appliedValue`, stale/wrong-topic fails pre-write, mirroring
+  `priceHtaContract:739-776`). Optionally accept `signalRef` on
+  `sell_direct`/`settle_elevator` with the same capped multiplier. Or remove
+  the basis topic + description claim.
+- **Proposed regression.** + test: fresh basis signal locks bounded basis
+  on signing; stale ref fails with state unchanged. − no-ref signing
+  byte-identical.
 
-## F-05 — Low — Schema allowlist keeps ignored caller price expressible
-- **Evidence (source-verified):** `PRICE_ARGS_USED_BY_TOOL` (`input-schema-fallbacks.ts:270-281`) lists `underlyingPriceCents` for `open_option`/`settle_option`, but handlers override from `marketPrice` (`advanced-systems.ts:888-897`).
-- **Effect:** Agent can waste a call on an ignored price.
-- **Fix:** Remove the entries and regenerate JSON with a parity gate.
-- **Stage doc:** [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
+## F-08-4 — Medium — Any source (incl. free neighbour) can buy the sale-moving price signal
 
-## Info (works) — Advice observation, nightly delivery, ±1% sale bridge live
-- **Evidence (runtime-probed + source-verified):** analyst accuracy 0.6/bias 0.1 → value 650 with coarse band; `advanceAdviceNight` wired; `sell_spot` applies multiplier ≤1.01.
-- **Fix:** Preserve while fixing F-01/F-02/F-03.
+- **Evidence.** `tools/registry/info-advice.ts:613-625` stages pending
+  market signals for every source; fee is the source's `costCents`
+  (neighbour 0¢, `info-network.ts:55-63`) vs analyst 50000¢ at accuracy
+  .60 vs .55 (`:115-123`). The ±1% sale effect is identical either way.
+- **Impact.** The published accuracy ladder is economically flat: the
+  cheapest route to the only money-moving signal is free.
+- **Fix.** Gate topics by source kind: `price`/`basis`/`hta`/`options`
+  require analyst (or paid) sources; free sources get provisional reads
+  only (`decisionUsable:false`, no pending staging). Document in
+  `get_advice` description.
+- **Proposed regression.** + test: neighbour price request returns read
+  with no `signalRef`/pending staging; analyst request stages. − weather/
+  equipment topics unchanged for all sources.
 
-## Now-fixed / removed since the prior sweep
-- **Named suspect seam RESOLVED:** published accuracy/bias/lag now drive a real sale effect via `adviceSalePriceMultiplier`; the prior "cosmetic advice" finding is removed.
-- Registry reachability confirmed for both `infoAdviceToolEntries` and `infoValueToolEntries`; no dead-tool claim retained.
+## F-08-5 — Low — Lag is delivery delay; delivered truth re-grounded fresh at Night
 
-## Recommended fix order
-1. F-01 lens proxy → 2. F-02 rumour bridge/relabel → 3. F-03 topic bridges → 4. F-04 calibration → 5. F-05 schema parity.
+- **Evidence.** `advanceAdviceNight:361-375` recomputes
+  `adviceTopicTruth(state)` at delivery with request-time noise; weather
+  pending captures `groundedValue` at request (`info-advice.ts:638`),
+  price topics don't.
+- **Fix.** Either capture grounded truth at request for price topics
+  (same `groundedValue` mechanism) so lag = true staleness, or relabel
+  lat/tool wording: "delivered after lag, valued at delivery close."
+- **Proposed regression.** + test: price moves between request and due ⇒
+  delivered observation centres on request-day truth (if staleness chosen)
+  — pin whichever semantics is chosen. − delay/dedupe/freshness unchanged.
+
+## F-08-6 — Low — Advice accuracy never scored; observation gate hides lone signals
+
+- **Evidence.** No Night pass compares delivered signals to realized
+  outcomes (grep: `advanceAdviceNight` only delivers); lat
+  `validity.md:37` keeps `market-analyst-accuracy/bias` as open blockers.
+  Observation `adviceSignal` appears only when plan/forecasts exist
+  (`observe-views.ts:1461`).
+- **Fix.** (a) Score delivered price signals at expiry against the close
+  (persist bounded outcomes on the info seam; surface in
+  `get_value_of_information`). (b) Emit the marketing/advice slice when
+  `lastPriceSignal` exists regardless of plan/forecasts.
+- **Proposed regression.** + tests for both; − runs without signals
+  byte-identical.
+
+## Verified-good
+
+Published source table with load-bearing accuracy/bias/cost/lag (02);
+truth-hiding coarse error bands (03); Night delivery wiring (05);
+forged/stale signal rejection pre-cash and caller-price rejection (07);
+±1% capped, memo-audited settlement effect (06/08).

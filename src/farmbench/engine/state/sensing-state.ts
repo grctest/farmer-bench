@@ -93,6 +93,8 @@ export interface ForecastRecordState {
   readonly day: number;
   readonly horizonDays: number;
   readonly forecastValue: number;
+  readonly p10?: number;
+  readonly p90?: number;
   readonly unit?: string;
   readonly resolvedYearIndex?: number;
   readonly resolvedDay?: number;

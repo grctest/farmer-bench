@@ -1,35 +1,50 @@
-# Verification — Non-crop-asset-insurance farmer
+# 115 Verification
 
-Re-run 2026-11-28; current source commit `b170effbbb0f7473ba89e2949e8633039fece41e`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+Method: read-only audit. No bash/shell, tests, lint, typecheck, `lat check`, scripts
+or providers were run (operator hard constraint; this overrides the AGENTS.md
+post-task `lat check`/update steps for this audit, and source/tests/catalogs/lat.md
+were not modified). Runtime behaviour is **not re-probed**; claims are labelled
+source-verified / historical (prompt notes) accordingly.
 
-## Documents read (committed-artifact)
+## §1 documents read
+`README.md`, `CHANGELOG.md`, plus the §1 focus files read in full:
+`lat.md/information-programs.md` (#Insurance, #Insolvency and support),
+`lat.md/enterprise-economics.md` (#Upkeep, insurance, and lending),
+`lat.md/finance.md` (#Night settlement, #Obligations tax and bankruptcy),
+`lat.md/events-markets.md` (#Events), `lat.md/community-welfare.md`
+(#Counterparty reputation), `lat.md/machinery-labor.md`, `lat.md/scoring.md`.
+§1-listed map files `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`,
+`lat.md/code-quality-improvements.md`, `lat.md/navigation.md` do **not exist** under
+`lat.md/` (glob-verified: only `agent-memory.md`, `tool-catalog.md`, `tool-plumbing.md`,
+`tools.md`, `tool-domains.md` of that family); `lat_locate` returned no sections for
+the §1 headings, so direct reads were used. All other `lat.md/*.md` files were listed
+by glob (58 files) as the §1 inventory.
 
-`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/information-programs.md`, `lat.md/enterprise-economics.md`, `lat.md/finance.md`, `lat.md/events-markets.md`, `lat.md/scoring.md`, root `README.md`, root `CHANGELOG.md`.
+## Trace chain verified (registry → … → NAV)
+`TOOL_REGISTRY` (`tools/registry.ts:172` spreads `insuranceToolEntries`) →
+`providerVisibleTools` (`:771`) / `exportToolSchemas` (`:837`) →
+`availableToolsForState` (`:745`) → handlers in `tools/registry/insurance.ts` →
+engine `non-crop-insurance.ts` → Night caller `settlementSweepsNight`
+(`finance/lending-night.ts:127`) → observation (`observe.ts:1213`,
+`observe-alerts.ts:711`) → ledger postings → `computeNav` cash bucket
+(`scoring.ts:632`). Prompt §4 symbol locations re-verified; the resolved
+`indemnityCentsFromPolicy` Night caller is crop settlement at
+`finance/insurance-night.ts:268` in current source (prompt's `:241` was a dated lead).
 
-## Source modules read or symbol-inspected (source-verified)
+## Symbol existence / caller checks (grep over `src/`)
+- `coinsurancePayoutCents`, `claimNoticeMet`, `claimPayoutCents`, `policyActive`,
+  `nonCropLapsedYear`, `settleDueNonCropPremiums`: defined in
+  `engine/non-crop-insurance.ts`, called from `tools/registry/insurance.ts`,
+  `tools/registry/observe.ts`, `engine/observe-alerts.ts`,
+  `engine/finance/lending-night.ts`, `engine/programs.ts`,
+  `engine/finance/obligations-night.ts` — live.
+- `underwriterInspection`: definition + public-barrel exports only; sole internal
+  caller is `inspectNonCropPolicy`, whose only callers are tests — **no live play
+  caller** (INS-02).
+- `nonCropInspectionKey`: never persisted in `src/` (INS-02).
 
-`tools/registry.ts#TOOL_REGISTRY/#availableToolsForState/#providerVisibleTools/#exportToolSchemas`; `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`; `engine/non-crop-insurance.ts#nonCropPremiumCents:17`, `#coinsurancePayoutCents:35`, `#coinsurancePenaltyFactor:67`, `#deductiblePayoutCents:83`, `#claimNoticeMet:103`, `#claimPayoutCents:118`, `#policyActive:156`, `#nonCropLapsedYear:188`, `#nonCropReEnrolledYear:207`, `#renewalPremiumCents:236`, `#underwriterInspection:264`, `#deriveNonCropLossCents:537`, `#resolveNonCropLoss:608`; `tools/registry/insurance.ts#insuranceToolEntries:62`, `:764`, `:989-995`, `:1045`, `:1067-1113`, `:1130-1195`; `engine/finance/insurance-night.ts`; `engine/observe-alerts.ts:634`; `engine/state/invariants-insurance.ts:97`; `public/engine.ts:873`.
-
-## Method
-
-Traced `TOOL_REGISTRY` → provider schemas → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night → observation → ledger/NAV → invariants with direct reads. Confirmed INS-01 by following `lossDay` from the caller argument to `claimNoticeMet` and noting `reportedDay` is forced to current day. Confirmed INS-02 by grepping every reference to `underwriterInspection` in `src/` and `tests/`.
-
-## Evidence classes used
-
-- **source-verified** for every trace and both finding statuses.
-- **committed-artifact** for design docs and root README/CHANGELOG.
-- **historical** for older audit folders used only as leads.
-- No **runtime-probed** evidence.
-
-## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run; terminal state and profitability are not runtime-probed.
-- Both findings require an authorized probe (late claim and upkeep-debt renewal) before closure.
-
-## Caveat
-
-Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified.
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `claimNoticeMet`, `noticedLossDay`, `underwriterInspection` (0 callers), `indemnityCentsFromPolicy`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+## Not verified
+Any dispatcher/runtime behaviour (registration-to-provider rendering at runtime,
+phase gating in a live session, Night ordering in a running tick) — marked
+not re-probed. Source arithmetic above can prove the INS-03/INS-04 impossibilities
+of honest pricing, not that a given provider session succeeds.

@@ -1,33 +1,48 @@
-# Verification — advanced-reproduction farmer
+# Verification — advanced reproduction (prompt 70)
 
-## Evidence classes used
+Method: source-first audit. **No bash/shell, no tests, no lint/typecheck, no
+`lat check`, no scripts, no live provider, no dispatcher probe** were run.
+Tools used: read/glob/grep/lat_locate only. Runtime behaviour is therefore
+"labelled, not re-probed" everywhere below; arithmetic claims (day-82/218
+cut-offs) are source-derived impossibilities, not runtime successes.
 
-- **source-verified**: read directly from current `src/` on 2026-11-29 (HEAD `b170effb`); all stage claims use this class.
-- **committed-artifact**: committed 120-lens counterfactual set (no assisted-reproduction lens); dated evidence.
-- **historical**: prior unique-id concern resolved; other prior findings re-derived and still open.
-- **runtime-probed**: none. No operator authorization; no `bun test`, check chain, CLI, provider or probe. Runtime behavior **not re-probed**.
+## Documents read
+- Prompt 70 in full; root `README.md`, `CHANGELOG.md`.
+- `lat.md/` §1 list: read in depth `livestock-systems.md` (Advanced
+  reproduction l.173, Genetics and breeding l.9, Nutrition l.51),
+  `livestock.md` (Herds, Detail levels, Dairy), `finance.md` (Ledger),
+  `tool-domains.md` (Registry groups, Schema fallbacks, Argument
+  normalization), `invariants.md`, `scoring.md`; heading-inventoried the
+  remaining direct `lat.md/*.md` files via grep. `lat_locate` returned no
+  matches for all queries tried, so direct reads were used.
+- `lat.md/agent-readiness.md`, `remediation-state.md`,
+  `code-quality-improvements.md`, `navigation.md` **do not exist** in this
+  checkout (glob + heading inventory) — prompt §1 references are stale
+  (Low doc drift, recorded here, not a persona finding).
 
-## Run parameters (for any future authorized probe)
+## Source verified (symbol → current owner)
+- Registry/dispatch: `advancedReproductionToolEntries`, `TOOL_REGISTRY`,
+  `availableToolsForState`, `exportToolSchemas`, `fallbackArgKeysFor`,
+  `TOOL_ARG_ALIASES`/`normalizeToolArgKeys`, `validateToolArgs`, `invokeToolCore`.
+- Engine: `SYNC_PROTOCOLS`, `breedable`, `isBreedingReady`,
+  `scheduleSyncProtocol`, `advanceReproductionNight`, `transferEmbryo`,
+  `advancedReproductionAlerts`, `pay`; `conceptionProbability`,
+  `SEMEN_CONCEPTION`, `syncProtocolConception`, `syncProtocolSireSelection`;
+  Night caller `runNightDomainPasses` in `labor-system.ts`;
+  `advanceHerdGestation`, `BREEDING_WINDOWS`, `recordHerdBirth` caller in
+  `livestock-tick.ts`; `livestockNavValueCents`; invariants-extra repro block.
+- Prompt-resolved items confirmed at current owners: ET unique id; sync
+  `aiDay` rollover. Prompt-stale item re-scoped: AR-02 → copy + ET forecast.
 
-Seed `--seed 1`; ruleset `standard` default (`realism_v1` adds cohort/individual detail); opening: default benchmark livestock opening with breedable herds; horizon 365 days. No probe executed.
+## Not verified / not run
+- No fixed-seed dispatcher run: booking→Night resolution→calving at runtime,
+  schema acceptance of alias calls through a real provider, and 365-day
+  terminal scoring are **not runtime-probed**.
+- Generated fallback JSON (`input-schema-fallbacks.json`) is minified onto
+  lines too long for the read/grep tools; alias membership was verified via
+  `TOOL_ARG_KEYS_BY_NAME` construction + `REPRODUCTION_ID_ARG_KEYS` instead.
+- Tests cataloguing this surface were not read (audit scope: source-first;
+  prompt forbids relying on prior reports for current status).
 
-## Dispatcher / shared-infrastructure chain (source-verified)
-
-`TOOL_REGISTRY` `tools/registry.ts:579` → `providerVisibleTools:741` / `exportToolSchemas:807` / `toolViewFor:760` / `fallbackInputSchema:256` → `availableToolsForState:715` → `validateToolArgs` `runner/tool-validation.ts:43` / `normalizeToolArgKeys` `tools/registry-types.ts:357` → `invokeTool` `runner/dispatcher.ts:901` → handler → engine → `buildObservation:2702` → `postLedgerEntry:141` → `scoreFarmRun:968` → `assertStateInvariants:115`.
-
-## Symbols directly confirmed present
-
-`advancedReproductionToolEntries:16` (`tools/registry/advanced-reproduction.ts`); `TOOL_ARG_KEYS_BY_NAME:232`, `COMMON_TOOL_ARG_KEYS:704`, `fallbackArgKeysFor:909` (`input-schema-fallbacks.ts`); `TOOL_ARG_ALIASES:273`, `normalizeToolArgKeys:357` (`registry-types.ts`); `validateToolArgs:43`; `invokeTool:901`; `SYNC_PROTOCOLS:40`, `breedable:116`, `scheduleSyncProtocol:150`, `advanceReproductionNight:214`, `transferEmbryo:314`, `EMBRYO_TRANSFER_SUCCESS:68`, `advancedReproductionAlerts:431` (`engine/advanced-reproduction.ts`); `conceptionProbability` (`engine/livestock-ration.ts`); `RNG_STREAMS` (`core/rng.ts`); `syncProtocolSireSelection:775`, `syncProtocolConception:793` (`engine/livestock-genetics.ts`); `advanceHerdGestation` (`engine/livestock-breeding.ts`); `recordHerdBirth` (`engine/livestock-nutrition.ts`).
-
-## Repo-wide caller searches performed
-
-`syncProtocolSireSelection`/`syncProtocolConception` → only `livestock-genetics.ts:775,793,808` (grounds AR-03). `protocolId`/`donorHerdId`/`recipientHerdId` → handler reads in `advanced-reproduction.ts`, absent from schema key tables (grounds AR-01). `aiDay` clamp confirmed at `advanced-reproduction.ts:183` (grounds AR-02). Unique transfer id confirmed at `:360` (resolves prior concern).
-
-## Limits
-
-No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: tools/registry/advanced-reproduction.ts (30-83); engine/advanced-reproduction.ts#scheduleSyncProtocol (183); input-schema-fallbacks.ts per-tool keys (no protocolId/donorHerdId/recipientHerdId). New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
-Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`, `src/farmbench/engine/livestock-cohorts.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+Seed/ruleset/horizon recorded for any future probe: `--seed 1`, single
+`realism_v1` baseline (README rulesets), individual detail default, 365 days.

@@ -165,6 +165,8 @@ export function toForecastRecordState(
     day: submission.submittedAt.day,
     horizonDays,
     forecastValue: submission.value,
+    ...(submission.p10 === undefined ? {} : { p10: submission.p10 }),
+    ...(submission.p90 === undefined ? {} : { p90: submission.p90 }),
     unit: isPrice
       ? 'cents/bu'
       : submission.variable === 'rainProbability'

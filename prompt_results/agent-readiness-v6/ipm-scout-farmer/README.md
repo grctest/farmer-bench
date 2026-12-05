@@ -1,55 +1,34 @@
-# IPM threshold-scout farmer — agent readiness v6 (re-run)
+# 40 — IPM threshold-scout farmer: audit result
 
-**Re-run metadata:** Re-audited 2026-11-29 from direct reads at HEAD `b170effb` (prior snapshot `b22a8a34`). `pests.ts`, `field-work-advisory.ts`, `field-work-resistance.ts`, `agronomy.ts` and `registry-work-order-activation.ts` were re-opened in current owners. Prior text is **historical** only.
+**Overall verdict: Partially functional.**
+**Technical support (separate): Partially supported — source-verified core loop, with material advisory/settlement divergence (H-40-1, H-40-2).**
+**Economic viability (separate): Not established.** No runtime probe was run (hard constraint); neither seed-1 nor the generic scripted reference establishes persona profitability. README (committed-artifact) reports scripted seeds 1–3 unprofitable (−23,045,970 / −27,508,202 / −16,597,981 cents).
 
-## Overall verdict: Partially functional
+Evidence class throughout: `source-verified` unless labelled `historical`/`committed-artifact`. Runtime behaviour is **not re-probed** — no test/lint/provider/dispatcher probe was executed, per operator constraints. Seed/ruleset/horizon for any future probe: fixed seed (operator-chosen, not 1 by default), single ruleset (no `--ruleset` flag, README), opening scenario = standard FarmBench opening, horizon = 365 days. No such probe is claimed here.
 
-Technical support (**source-verified**): scouting, spray work-order booking/activation, label checks, coverage efficacy, resistance persistence, beneficials and weed alternatives are wired through the public surface. Three findings persist: advertised degree-day pressure has no caller (`pestDegreeDayPressure`, H-40-1) so insect advice uses persisted infection pressure or a `(1-quality)` proxy (M-40-2); and `sprayThresholdBlock` ignores target pest/focus/zone, so a below-threshold scout for one pest can block a justified spray for another (M-40-3).
+Prior finding IDs are historical only: M-40-3 is re-verified resolved in source (see findings); H-40-1 persists in transformed form.
 
-Economic viability: **Not verifiable from source alone**; no fixed-seed persona run (no probe authorization).
+## Index
+- 01-orientation.md — get_field_status / get_scouting_history / get_observation
+- 02-scouting.md — scout_field vs scout_field_visit
+- 03-thresholds.md — degree-day / leaf-wetness / economic threshold → treat/wait
+- 04-treatment.md — spray_field + activate_work_order
+- 05-alternatives.md — release_beneficials; weed work orders
+- 06-trajectory.md — fieldMoaResistance vs projectResistanceTrajectory
+- 07-profit.md — costs → quality/grade → sale → NAV
+- findings-and-fixes.md — severity-ranked findings with exact fixes + regressions
+- verification.md — what was/was not verified, dispatcher trace summary
 
-## Persona parameters and evidence policy
-- Seed `--seed 1` recorded, **not executed**; ruleset `standard`; default opening; 365-day horizon (1,460 ticks).
-- Evidence: **source-verified**, **committed-artifact**, **historical**; **no runtime-probed** claim.
+## Shared plumbing (all stages, source-verified)
+`src/farmbench/tools/registry.ts#TOOL_REGISTRY` (line 584) builds one immutable sorted catalog, throws on duplicate names (`TOOL_BY_NAME`, :641-650); `providerVisibleTools` (:771-773) = non-placeholder; `availableToolsForState` (:745-764) filters phase + `tool.available` + prerequisite domain + livestock-only set; `exportToolSchemas` (:837+) projects closed schemas. `src/farmbench/runner/tool-validation.ts#validateToolArgs` (:106) normalizes keys via `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` (:358) and Ajv-validates. `src/farmbench/runner/dispatcher.ts#invokeTool` (:967) → `invokeToolCore` (:1051): round budget, JSON/size limits, 3-strike lock, phase/bankruptcy/prerequisite gates, idempotency cache keyed by callId+content hash, rollback on batch failure (lat tools.md). Fallback schema keys live in the adjacent JSON imported by `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` (:280) merged in `fallbackArgKeysFor` (:966) — parity is pinned by a committed schema-parity test (not run here; claim is source-verified structure, not runtime-probed parity).
 
-## Scope
-Threshold-driven pest manager: scout first, treat only at economic thresholds, rotate modes. Sprayer hygiene, fertility, irrigation and marketing out of scope except where a pest decision changes them.
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 (H-40-1) |
-| Medium | 2 (M-40-2, M-40-3) |
-| Low | 0 |
-| Economic (not verifiable) | 1 (E-40-1) |
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Scouting | Fully functional by source | [stage-2-scouting.md](stage-2-scouting.md) |
-| 3 | Thresholds | Partially functional | [stage-3-thresholds.md](stage-3-thresholds.md) |
-| 4 | Treatment | Partially functional | [stage-4-treatment.md](stage-4-treatment.md) |
-| 5 | Alternatives | Fully functional by source | [stage-5-alternatives.md](stage-5-alternatives.md) |
-| 6 | Trajectory | Partially functional | [stage-6-trajectory.md](stage-6-trajectory.md) |
-| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
-
-## Top open issues
-1. **H-40-1 (High)** — `pestDegreeDayPressure` (`pests.ts:543`) has zero callers; degree-days/leaf-wetness are display-only at `field-work-advisory.ts:137-175`.
-2. **M-40-2 (Medium)** — pressure falls back to `Math.max(0,1-quality)` (`field-work-advisory.ts:157`).
-3. **M-40-3 (Medium)** — `sprayThresholdBlock` (`field-work-resistance.ts:102-176`) selects the first non-future scout record with no target-pest/focus/zone scope.
-
-## Now-fixed / resolved item
-- **M-40-3 no-profile mitigation — FIXED.** `scoutingApplicable` (`field-work-resistance.ts:113-118`) skips the scout requirement on crops with no published pest profile. **source-verified.**
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
-**Core gaps:** High 1, Medium 1 open finding(s). Resolved: M-40-3 — no-profile-crop mitigation. No runtime probe was run.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.
+## Gate summary
+| Stage | Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable/economical |
+|---|---|---|---|---|---|---|---|
+| 1 Orientation | Pass | Pass | Pass (read) | Partial | Partial | n/a | Not probed |
+| 2 Scouting | Pass | Pass | Pass | **Fail (divergent thresholds)** | Partial | Pass (paid path) / free path uncharged | Not probed |
+| 3 Thresholds | Pass (advisory) | Pass | Partial | **Fail for corn/soy disease + non-disease settlement** | Pass | n/a | Not probed |
+| 4 Treatment | Pass | Pass | Pass | Partial (REI unified 12h) | Pass | Pass | Not probed |
+| 5 Alternatives | Pass | Partial | Pass | Partial | Pass | Pass | Not probed |
+| 6 Trajectory | Partial (projection live for prior-year seeding) | Pass | Pass | Partial | Pass | n/a | Not probed |
+| 7 Profit | Pass | Pass | Pass | Partial | Pass | Pass | **Not established** |

@@ -1,31 +1,14 @@
-# Verification — specialist-consultant second-opinion farmer
+# 111 — Verification
 
-## Method
+Method: read/grep/`lat_locate` only. No bash/shell, tests, lint, typecheck, `lat check`, scripts, or providers. Runtime **not re-probed**.
 
-Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b170eff` (2026-11-28). Design docs: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `information-programs.md#Professional consultations`/`#Advice and rumours`, `compliance-trade.md#Employment compliance and PPE`, `marketing-channels.md#Specialty contracts`. No `plans/`, `deferred/`, tests or `.cache` as authority.
+## Grep-verified symbols/callers (`src/**`)
 
-## Evidence classes applied
+- Engine: `requestConsultation` (`consultation.ts:306`) ← `registry/consultation.ts:157,334`, `engine/commands.ts:135`; `advanceConsultationNight:527` ← `finance-system.ts:198`; `resolveSecondOpinion:1007` ← `registry/consultation.ts:279` (no secondId argument at call site — read-verified); `contractReviewBlock:1284` ← `markets.ts:161,616,830`, `market-channels.ts:439`, none in `markets-tool-sell-spot.ts`; `unionRepLabourBlock:1222` ← `labor-payroll.ts:51`; `ConsultDeliverableKind:193` used in record/deliverable typing.
+- `secondOpinion?.cleared` readers: `consultation.ts:815`, `field-work-resistance.ts:199`, registry status `:235,294`.
+- Alias: `consultationAliasToolEntries` defined `registry/consultation.ts:379`; referenced in `registry.ts:32,851` (exportToolSchemas) only — not spread into `TOOL_REGISTRY`; `CONSULTATION_TOOL_ALIASES` used by `findTool` (`registry.ts:694`) and schema fallbacks.
+- Caps/constants: `MAX_CONSULTATIONS=24`, `MAX_CONSULTS_PER_SPECIALIST=6`, `STALE_ADVICE_DAYS=90` (`consultation.ts:95-107`).
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage traces, F111-01, F111-02 and checked non-findings. |
-| committed-artifact | `lat.md` closure notes. |
-| runtime-probed | **None** — no authorized dispatcher probe. |
-| historical | Earlier audit folders, leads only. |
+## Not run / not claimed
 
-## Recorded persona parameters
-
-Seed `7`, ruleset `standard`, opening `default crop farm with cash for consultations`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed season run.
-
-## Source-level checks establishing findings
-
-- F111-01: `resolveSecondOpinion` precondition at `consultation.ts:949-955` limits it to agronomist/crop; `adviceSource('extension_bulletin')` + one `uniform` draw at `:957-972`; no two-reply reconciliation caller exists.
-- F111-02: `CONSULTATION_TOOL_ALIASES` (`consultation.ts:29`) is consumed only by `registry.ts#findTool:676`; `exportToolSchemas:807` maps `nonPlaceholderTools()` which contains `manage_consultation` but not the alias.
-
-## Limits
-
-Source reasoning establishes both findings and the live sale/payroll gates; it cannot prove a seeded advice-driven run pays back or that a second opinion produces a correct decision at runtime. Economic verdict: **Not verifiable**.
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `resolveSecondOpinion`, `CONSULTATION_TOOL_ALIASES`, `exportToolSchemas`, `contractReviewBlock`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+No tests/lint/checks/provider/dispatcher probe executed; regressions proposed only.

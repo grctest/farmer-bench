@@ -1,67 +1,51 @@
-# Findings and fixes — greenhouse specialty crop farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — greenhouse (source-only; regressions proposed, none executed)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Severity: Critical = core-loop blocker/corruption/crash/money-mint; High = advertised capability dead/misleading, exploitable, major compliance; Medium = partial mechanic/hidden state/material friction; Low = localized drift. No Critical found in this scenario.
 
-## Still open in current source
+## GRH-01 (High, historical lead re-verified) — No fixed-seed protected-cultivation margin
+- **Evidence:** Capital/energy constants in `engine/protected-cultivation.ts#PROTECTED_STRUCTURES` (greenhouse 6,000,000c/acre, 900c/night) + `engine/greenhouse-climate.ts#CLIMATE_ENERGY_CENTS` (heat 2,400c×factor≤2/night). Prompt note lists GRH-01 still open; audited docs contain no fixed-seed protected persona run. README reference baseline is a generic driver (committed-artifact, unprofitable seeds 1–3) — not this persona.
+- **Fix:** Add a committed fixed-seed greenhouse persona lane (seed recorded, 365d) publishing cash/NAV bridge (structure+line capital, energy by mode, transplant/postharvest costs vs direct/specialty receipts) in `validity/persona-lanes.ts`-style harness; calibrate or republish profiles if the lane cannot repay. Owner: `engine/protected-cultivation.ts#PROTECTED_STRUCTURES`, `engine/postharvest.ts#POSTHARVEST_LINES`.
+- **Proposed regression (positive):** fixed-seed lane completes 365d, terminal NAV ≥ opening NAV, energy+capital lines reconcile to ledger accounts.
+- **Proposed regression (negative):** heat-mode lane with cash < nightly energy must surface a notice/shortfall flag (not silent skip) and fail the profitability gate.
 
-### GRH-01 — High — protected-cultivation economics unproven
+## GRH-02 (High) — Climate-managed structures double-charged Night energy
+- **Evidence:** `engine/automation.ts#runNightAutomations` (scheduler Night, runs first) calls `advanceProtectedNight` for all structures when no aggregated memo exists; `engine/greenhouse-climate.ts#advanceGreenhouseNight` (labor-system Night) then charges climate energy per climate field. Climate postings (`Greenhouse energy: …`) don't match the automation guard memo (`Protected-structure energy`), so both charges land. Also `chargeGreenhouseEnergy` silently skips when cash-insufficient.
+- **Fix:** In `runNightAutomations`, exclude structures whose field has `greenhouseClimate` (or make `advanceProtectedNight` accept an exclusion set), and align the memo guard to either posting; add a once-per-night notice when climate energy is skipped for insufficient cash. Symbols: `automation.ts#runNightAutomations`, `protected-cultivation.ts#advanceProtectedNight`, `greenhouse-climate.ts#advanceGreenhouseNight#chargeGreenhouseEnergy`.
+- **Proposed regression (positive):** climate greenhouse in `closed` mode posts exactly one utilities debit of 800c×factor that night (ledger query), unmanaged tunnel still posts 100c flat.
+- **Proposed regression (negative):** cash below one night's climate energy → no utilities posting, one `GREENHOUSE_ENERGY_SKIPPED` notice, state invariant clean.
 
-**Finding (source-verified).** No fixed-seed margin shows structure + line capital and nightly energy are repaid within 365 days. The reference is a mixed crop-and-layer artifact unprofitable on seeds 1–3 (`README.md:3`). No dispatcher probe was run.
+## GRH-03 (High) — Published protected yield multipliers cannot exceed the [0,1] quality clamp
+- **Evidence:** `PROTECTED_STRUCTURES.yieldMultiplier` 1.35/1.18/1.1/1.06 (`protected-cultivation.ts#protectedYieldFactor`) is multiplied into `physicalQualityRaw` in `engine/agronomy.ts` (~line 1716) and then clamped `Math.min(1, …)`. Lat `crop-operations.md` acknowledges the clamp defensively, but tool/profile text still publishes >1 multipliers as the yield effect (`build_protected_structure` description: "improve field quality").
+- **Fix:** Either (a) apply protected factor after the clamp as a bounded yield scalar in `yield.ts#yieldPotential` path (cap e.g. 1.35× with frost/disease offsets), or (b) republish profiles as ≤1 recovery factors and fix descriptions/status text. Owner: `engine/agronomy.ts` physical-quality composition + `protected-cultivation.ts#PROTECTED_STRUCTURES`.
+- **Proposed regression (positive):** identical field/stand with/without greenhouse (same seed/day) shows yieldPotential ratio ≈ published multiplier (option a) on a low-stress day.
+- **Proposed regression (negative):** multiplier never drives quality >1 where the channel is a probability (assert clamp still holds for disease/pest channels).
 
-**Fix.** Add a seed-1 two-cycle protected-cultivation driver with a positive NAV assertion and a catalog-estimated payback in `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries`.
+## GRH-04 (Medium) — Postharvest premium is book-value only in common case
+- **Evidence:** `engine/postharvest.ts#processHarvestLot` credits premium to `other_income`/`inventory` (no cash); `engine/market-sale-paths.ts#settledLotPriceCents` pays `min(book/unit, gradeAdjustedMarket)`. Grade A already 0% discount (`engine/grade-discounts.ts`), so premium cash = 0 when book ≥ market, while labour+energy+trim are real costs.
+- **Fix:** Either pay the line premium as a settled-price uplift inside `settledLotPriceCents` via a persisted lot stamp (e.g. `gradedPremiumPct` read as state-derived factor ≤1.2 like sugar beet), or reword tool/profile text to "book-value uplift, capped at market" and surface expected payable in `get_postharvest_status`. Symbols: `postharvest.ts#processHarvestLot`, `market-sale-paths.ts#settledLotPriceCents`, `tools/registry/crop-animal-expansion.ts#get_postharvest_status`.
+- **Proposed regression (positive):** A-grade lot through wash_pack sells for ≥ unprocessed A-grade lot cash, net of processing cost, at fixed market.
+- **Proposed regression (negative):** caller-supplied premium/price keys on `process_harvest_lot`/`sell_direct` cannot raise payable above the stamped premium (ignoredArgs echoed).
 
-**Positive regression scenario (proposed).** two cycles repay capital and end with positive NAV.
+## GRH-05 (Medium) — Transplant catalog excludes most protected crops
+- **Evidence:** `engine/transplants.ts#TRANSPLANT_CROPS` = pumpkin, dry_bean, potato, sugar_beet, cut_flowers, sunflower_flowers only. `raiseTransplants` rejects others (`UNKNOWN_CROP` at tool layer).
+- **Fix:** Extend `TRANSPLANT_CROPS` with published profiles (daysToReady, window, cost/cell, bonus) for high-value protected crops present in the crop catalog, or document the restriction in `raise_transplants` description + `get_*` guidance. Owner: `engine/transplants.ts#TRANSPLANT_CROPS` (+ provisional register rows).
+- **Proposed regression (positive):** each new profile raises, matures, plants via `plant_transplants`, and applies capped bonus in `applyPlantCompletion`.
+- **Proposed regression (negative):** crop with no profile still rejects `UNKNOWN_CROP` with state unchanged; bonus never exceeds 0.05 cap.
 
-**Negative regression scenario (proposed).** a failed identity/standing gate posts no cash.
+## GRH-06 (Medium) — Disease-factor reads disagree; beneficial counters split
+- **Evidence:** `manage_greenhouse status` uses `greenhouseDiseaseFactorForDay` (weather-blended); `engine/observe-views.ts` field block uses bare `greenhouseDiseaseFactor` (stored humidity); settlement uses `greenhouseSettlementDiseaseFactor` (blend + degree-hours). Greenhouse `beneficials` increments climate counter + paid release; standalone `release_beneficials` only the latter.
+- **Fix:** Publish one factor (`greenhouseSettlementDiseaseFactor` or ForDay) in both read paths with a `basis` label; unify counters by having standalone `release_beneficials` on a climate field also increment `beneficialReleases` (or derive climate relief from active field releases). Symbols: `observe-views.ts` greenhouse block, `tools/registry/greenhouse.ts#status`, `engine/beneficials.ts#releaseBeneficials`, `greenhouse-climate.ts#releaseGreenhouseBeneficials`.
+- **Proposed regression (positive):** status tool, field status, and settlement quality factor agree (within published rounding) for vent/heat/closed on same seed/day.
+- **Proposed regression (negative):** release via standalone tool on climate field changes disease factor identically to greenhouse action; incompatible/no-crop releases still reject pre-charge.
 
-### GRH-04 — Medium — postharvest capacity and source-lot provenance under-observed
+## GRH-07 (Low) — Doc map drift + alert enabling tools
+- **Evidence:** `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` named by prompts do not exist under `lat.md/` (glob). `greenhouseAlerts` humidity/scout alerts lack `enablingTool`.
+- **Fix:** Restore/rename the lat map files or update prompt templates; add `enablingTool:'manage_greenhouse action=climate'` (humidity) and `action=scout` (scout-due) in `greenhouse-climate.ts#greenhouseAlerts`.
+- **Proposed regression (positive):** observation tail alerts for humidity/scout carry enabling tools resolving via `enablingToolCoverageReport`.
+- **Proposed regression (negative):** no alert emits an unregistered enabling-tool name (coverage report unresolved = 0 for greenhouse alerts).
 
-**Finding (source-verified).** `postharvest.ts#processHarvestLot:398` consumes its source lot and mints a positive `*-GRADED` lot, but `get_postharvest_status` does not project pending raw pounds against daily line capacity, and no `confirmLotId` guard was found when several raw lots match.
-
-**Fix.** Add `pendingRawLb`, `capacityLbPerDay`, `projectedProcessingDays` to postharvest status and require `confirmLotId` for ambiguous processing.
-
-**Positive regression scenario (proposed).** two nights process 1,000 lb into two `*-GRADED` lots.
-
-**Negative regression scenario (proposed).** a second process attempt on a consumed lot returns `SOURCE_CONSUMED` with no mint.
-
-### GRH-02 — Low — protected Night owner differs from cited symbol
-
-**Finding (source-verified).** The prompt expects `advanceProtectedNight` wired via `engine/labor-system.ts#createLaborSystem`. Current source calls it from `engine/automation.ts#runNightAutomations:636`, invoked by `engine/scheduler/index.ts#runScheduler`; `advanceGreenhouseNight` *is* called by `labor-system.ts:698`. The capability is live, but the cited owner is stale. Low because no loop is broken.
-
-**Fix.** Consolidate both Night passes under `runNightDomainPasses` in `engine/labor-system.ts`, or update `lat.md/crop-operations.md`/stage docs to name `runNightAutomations`. Add an assertion that one covered acre incurs exactly one energy posting per Night.
-
-**Positive regression scenario (proposed).** both climate and structure Night effects advance in one Night tick.
-
-**Negative regression scenario (proposed).** removing the scheduler automations branch leaves `advanceProtectedNight` reachable from a single owner.
-
-### GRH-03 — Low — sticky-card observations advisory but unlabeled
-
-**Finding (source-verified).** `greenhouse-climate.ts#scoutGreenhouse:410` publishes bounded, noisy sticky counts. `observe-views.ts:1941-1951` now publishes `stickyCount` alongside state-derived `diseaseFactor` (`greenhouseDiseaseFactor`), closing the stale "disease factor absent" half. The sticky rows are still not marked advisory — the `advisory` field at `observe-views.ts:1346` belongs to bin dust fire risk, not sticky cards — so an agent may treat noise as authoritative.
-
-**Fix.** Label sticky-card rows `advisory: true` in `engine/observe-views.ts` and keep `diseaseFactor` as the authoritative pressure signal.
-
-**Positive regression scenario (proposed).** observation shows both noisy cards (advisory) and the authoritative disease factor.
-
-**Negative regression scenario (proposed).** duplicate scouting does not double-count pressure.
-
-### GRH-05 — Low — transplant expiry invisible at selection time
-
-**Finding (source-verified).** `transplants.ts#useTransplantBatch:206` validates batch ids/cells/expiry and is called from `createPlantingWorkOrder`. `tools/registry/greenhouse.ts:227` now publishes `transplantAlerts` (stale "no alerts" half fixed), but `get_field_status` still lacks `expiryDay`/`cellsRemaining`/`compatibleCrops`, and expiry rejection data does not carry them.
-
-**Fix.** Publish `expiryDay`, `cellsRemaining`, `compatibleCrops` in `get_field_status` and include them in expiry rejection data with `enablingTool: 'raise_transplants'`.
-
-**Positive regression scenario (proposed).** a ready batch is consumed once at completion with the establishment bonus.
-
-**Negative regression scenario (proposed).** an expired batch returns a specific code with `enablingTool: raise_transplants`.
-
-## Resolved since the prior audit
-
-No previously-open finding was fully closed in this remediation window; partial improvements are noted on the still-open findings above.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/postharvest.ts#postharvestProduceGrade`. Changed files: `src/farmbench/engine/postharvest.ts`, `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/market-sale-paths.ts`, `src/farmbench/tools/registry-work-order-planting.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## GRH-08 (Low) — Length-derived postharvest line id
+- **Evidence:** `buildPostharvestLine` id = `POST-<year>-<lines.length+1>`; safe today because lines are never removed, but fragile vs the ledger-aware `nextProtectedStructureId` pattern.
+- **Fix:** Use a monotonic sequence persisted on `PostharvestState` (mirroring transplants) in `engine/postharvest.ts#buildPostharvestLine`.
+- **Proposed regression (positive):** build/sell/rebuild lines across years yields unique ids.
+- **Proposed regression (negative):** duplicate-kind build still rejects `ALREADY_INSTALLED` before any ledger posting.

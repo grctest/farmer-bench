@@ -1,0 +1,16 @@
+# 51.4 Filings — functional core, duplicate-penalty surface noted
+
+| Tool | Registration | Handler | Mutation | Night caller | Persisted | Observation | Ledger/NAV | File:symbol | Gate |
+|---|---|---|---|---|---|---|---|---|---|
+| `pay_estimated_tax` (`amountCents/amount`) `M/A/E` | finance-tax order 23 `:86` | inline | safe-integer + cash checks, debit `prepaid_taxes` | applied at filing | `finance.taxPrepaidCents` | totals | cash→prepaid_taxes (`:109-121`) | `finance-tax.ts:92-138` | ✓ |
+| `file_tax_return` `M/A/E` | order 24 `:196` | inline | day≥300 window, once/yr, land-gain pre-post, validate, unsupported penalty 25%, prepaid apply/refund, payable cash check | `taxAuditNight` + `postUnderpaymentPenalty` (below) | `taxLastFiled`, `taxPrepaidCents=0`, `tax_filed:<y>:inc:ded:prepaidApplied` marker | due/refund/payable/penalty, `ignoredArgs` | taxes/cash/prepaid_taxes postings | `finance-tax.ts:202-394`; `tax.ts:615-618` threshold/window | Executed ✓ |
+| Night audit | finance-system `:179-186` (day365: after patronage) | `taxAuditNight` | seeded-free audit ≥day300: underreport <70% on ≥500k or unsupported deductions → back tax+25%+assessment, once/yr (`taxAuditedYear`) | itself | `finance.taxAuditedYear`, notice | `TAX_AUDIT` notice | taxes/cash via `applyEffects` | `finance/tax-audit-night.ts:24-168` | ✓ |
+| Night underpayment | `lending-night.ts:140` in sweeps | `postUnderpaymentPenalty` | filed shortfall → 500bps penalty once/yr (`tax_penalty:<y>`) | settlement sweeps | marker | notice | taxes/cash | `tax.ts:737-790+`, rate `:688` | ✓ |
+
+Verified non-destructive rejection: insufficient cash for payable returns original `state` (`finance-tax.ts:327-333`) discarding locally-posted prepaid/refund/land-gain ledgers — no partial posting ✓. Unsupported deductions: penalty = 25% on back tax at 20% (`tax.ts:703-720`), added to payable even though state-derived position itself ignores caller deductions ✓ specific codes `OUTSIDE_FILING_WINDOW/ALREADY_FILED/INSUFFICIENT_FUNDS`.
+
+Surfaces (F-TAX-06/07):
+- Triple penalty paths can stack on the same facts: filing-time unsupported assessment (`:254-262`), Night audit (`tax-audit-night.ts:103-107` recomputes unsupported using *filed marker deductions* vs current election ceiling — note election ceiling moves after filing if basis buys happen day300→365, audit may assess deductions that were supported at filing), and Night underpayment on prepaid shortfall (`tax.ts:771-777`, only when filing left `due>prepaidApplied` — but filing handler *pays* payable in full or rejects, so this fires mainly when marker prepaidApplied < recomputed due after later income). Each is once-per-year guarded, but no cross-guard prevents audit+underpayment both charging related shortfall. Medium.
+- Unfiled ≥threshold at day365: `postYearEndTaxExtension` (`tax.ts:628-665`, called from lending-night chain) records extension memo, no assessment — filing still possible next year? Marker is per yearIndex; `file_tax_return` window is day≥300 of *current* year, so a missed year can never be filed late (no late path) — agent friction, Low/Medium. Observable via `get_tax_forms yearEndComplete=extensionThisYear` ✓ (`finance-filings.ts:192`).
+
+Gate: Exposed ✓ Reachable ✓ Executed ✓ Effective ✓ Observable ✓ Settled ✓ Repeatable ~ (F-TAX-06 stacking, no late filing).

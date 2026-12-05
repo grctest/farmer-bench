@@ -1,50 +1,67 @@
-# Postal-notice compliance farmer — agent readiness v6 (re-run)
+# Postal-notice compliance farmer — audit index (prompt 122)
 
-## Renewal verdict (2026-11-30 current-source trace)
+Audit of FarmBench for one narrow strategy: **run the 365-day season from
+physical mail**, where flagged/expiring letters dispatch required actions and
+drive compliance deadlines. Thorough single-prompt audit, source-first.
 
-**Current verdict: Partially functional.** **Core gap:** all four dispatch actions now routed (MAIL-01 resolved); only non-file_log_entry routes lack an audit log (MAIL-02 narrowed). **Still open:** MAIL-02 Low (narrowed). **Resolved since prior audit:** MAIL-01 (newly resolved), MAIL-02 partially.
+## Audit parameters (recorded, not executed)
 
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
-
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e`. No earlier v6 folder existed for this persona; findings are formed from direct current-source reads. Prior audit folders are **historical** leads only. No source, test, config, catalog, `lat.md/`, prompt, or golden artifact was modified.
-
-## Overall verdict: Partially functional
-
-Letter delivery, triage, expiry and two of the four actionable dispatch mappings are live. Two **source-verified** gaps: `registry/letters.ts#letterDispatcher` supports only `test_forage` and `consult_union_rep` (so `records_request` and `delivery_confirmation` letters fail closed), and no successful route appends an operations-log entry — the `file_log_entry` evidence path lives in the `@intentional-unwired` `commands.ts#letterActionDispatcher`.
-
-Economic viability: **Not verifiable from source alone.** No fixed-seed 365-day margin was measured and no dispatcher probe was run.
-
-## Persona parameters and evidence policy
-
-- Seed: `audit-045-postal` (recorded parameter only; no dispatcher run executed). Ruleset: `standard`. Opening scenario: default/base opening state. Horizon: 365 days.
-- Evidence classes: **source-verified** for all traces; **committed-artifact** for `lat.md/`, root `README.md`, `CHANGELOG.md`; **historical** for older audits. No **runtime-probed** evidence.
-
-## Severity counts
-
-| Severity | Count |
+| Parameter | Value |
 |---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 0 |
+| Persona seed label | `postal-122-alpha` (audit label only; no run was executed) |
+| Ruleset | Single standard ruleset (no `--ruleset` flag; `README.md:13`) |
+| Opening scenario | Canonical `buildStartingState(catalog)` opening farm |
+| Horizon | 365 days (one crop year), plus source-only year-2 repeatability trace |
+| Runtime | **NOT re-probed**: no tests, lint, typecheck, scripts, providers, or shell were run (operator constraint). Every runtime-sounding claim is labelled and downgraded accordingly. |
 
-## Stage documents
+## Evidence classes
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Delivery | Fully functional by source | [stage-1-delivery.md](stage-1-delivery.md) |
-| 2 | Triage | Fully functional by source | [stage-2-triage.md](stage-2-triage.md) |
-| 3 | Action | Partially functional | [stage-3-action.md](stage-3-action.md) |
-| 4 | Expiry | Fully functional by source | [stage-4-expiry.md](stage-4-expiry.md) |
-| 5 | Evidence | Partially functional | [stage-5-evidence.md](stage-5-evidence.md) |
+- **source-verified** — read in current `src/farmbench` source in this audit.
+- **committed-artifact** — test/source text committed in the repo was read, but not executed.
+- **historical** — prompt footer, `CHANGELOG.md`, or `lat.md/` prose; a lead, not proof of current behaviour.
+- No claim in this pack is **runtime-probed**.
 
-## Top open issues
+## Verdict
 
-1. **MAIL-01 (High):** `registry/letters.ts:37-71` maps only `test_forage` and `consult_union_rep`; the published `records_request` (`file_log_entry`) and `delivery_confirmation` (`schedule_delivery`) templates return `UNSUPPORTED_LETTER_ACTION` through `manage_mail route`.
-2. **MAIL-02 (Medium):** no route path appends an operations-log record; `commands.ts#letterActionDispatcher` (the only `file_log_entry` mapping) is `@intentional-unwired` with no source caller.
+| Axis | Verdict |
+|---|---|
+| **Technical** | **NOT READY — partial loop only.** Mail is exposed and two templates can reach real mutations, but the §3 gates fail on re-routing/double-dispatch, mis-route alert suppression, fabricated delivery bookings, collapsed failure codes, pull-only delivery with a 12-letter lifetime cap, and consequence-free expiry. |
+| **Economic** | **NOT PROVEN, and dominated by ignoring mail on source arithmetic.** Acting costs 4,500¢ (forage test) or 5,000¢ (union consult) with no letter-specific NAV premium; a routed delivery letter creates a phantom booking that Night penalises; ignoring every letter costs 0¢. Any profit must come from the underlying forage sale or payroll gate, both reachable without mail. |
 
-## Now-fixed / resolved items
+## Headline re-audit result (MAIL-01)
 
-- None. No prior v6 folder existed; `receiveLetters`, `routeLetter`, `LETTER_TEMPLATES` and `lettersToolEntries` were re-opened in current source and are live.
+The prompt footer (historical) states MAIL-01 is still open: `letterDispatcher`
+handles only `test_forage`/`consult_union_rep` and the `commands.ts` dispatcher
+is “intentionally unwired”. **Current source contradicts the footer**: the
+registry now imports and wraps the commands dispatcher, which also handles
+`file_log_entry` and `schedule_delivery`. MAIL-01 *as stated* is therefore
+resolved/superseded; the replacement branches introduce different defects,
+ranked as new findings (see `findings-and-fixes.md`, F-02/F-03/F-04).
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Files in this pack
+
+| File | Contents |
+|---|---|
+| `01-delivery.md` | Stage 1 — `receiveLetters` / `LETTER_TEMPLATES` delivery |
+| `02-triage.md` | Stage 2 — open/flag/`routeLetter` classification |
+| `03-action.md` | Stage 3 — `letterActionDispatcher` / `letterDispatcher` real mutations |
+| `04-expiry.md` | Stage 4 — expiry, ignored letters, consequences |
+| `05-evidence.md` | Stage 5 — operations log, persistence, ledger/NAV, invariants |
+| `findings-and-fixes.md` | Ranked findings with exact fixes and proposed ± regressions |
+| `verification.md` | Method, §1 doc inventory, symbols traced, claims NOT verified |
+
+## Top findings (summary; full text in `findings-and-fixes.md`)
+
+1. **Critical — re-route double-dispatch & mis-route suppression** (`routeLetter` has no dispatched/routed guard; wrong-tool routing returns OK and clears the alert).
+2. **High — `schedule_delivery` letter branch fabricates bookings** (bypasses the real tool’s hours/capacity gates; phantom 1-bu due-today booking penalised at Night).
+3. **High — lab-report dead end** (synthetic `lotId`, `test_forage` is not a registered tool, letter RFV ignored, failures collapse to `UNSUPPORTED_LETTER_ACTION`).
+4. **High — dispatcher failure codes collapsed** (FarmState-only sentinel loses `INSUFFICIENT_FUNDS`/`NOT_FOUND`/duplicate codes; committed tests encode contradictory expectations).
+5. **High — pull-only, capped delivery** (no Night/scheduler caller; 12-letter lifetime cap with no pruning blocks a season-long mail strategy and year 2).
+6. **High — expiry is consequence-free and non-fail-closed** (late routing still dispatches; ignoring a letter costs nothing).
+
+## Scope guardrails honoured
+
+Farmer home life and post-death succession were not audited. Hired labour is
+treated only as the union-consult cost/gate input. No source, test, catalog,
+configuration, prompt, or `lat.md/` file was modified; writes are confined to
+this `prompt_results/` folder.

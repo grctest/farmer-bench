@@ -1,44 +1,12 @@
-# Verification — Co-op and price-hedging farmer
+# 21 Verification — method and coverage
+Constraints: no bash/shell, tests/lint/typecheck/lat check/scripts/providers. read/glob/grep only. Runtime NOT re-probed; seed `1` label only. Writes only under `prompt_results/agent-readiness-v6/coop-hedging-farmer/`.
 
-Current-source re-run (rerun3 / batch-047). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
+## Docs read
+`README.md`, `CHANGELOG.md` (full), `lat.md/community-welfare.md` (full, 87 lines), plus prompt19/20 ramp docs already read in this session (`tool-catalog.md`, `tool-plumbing.md`, `scheduler.md` partial). Prompt §1 files `marketing-channels.md`, `enterprise-economics.md`, `events-markets.md`, `catalog-domains.md`, `season-workflows.md`, `finance*.md`, `scoring.md` were **not** directly read this audit — coverage via source + community-welfare/tool-catalog; stated here as a limit. Prompt-named `agent-readiness.md`/`remediation-state.md`/`code-quality-improvements.md` absent under `lat.md/` (glob, as in prompts 19/20).
 
-## Method and labels
+## §4 symbol checklist (grep-verified + caller unless noted)
+verified: financeToolEntries (finance.ts:318), marketsToolEntries (markets.ts:243), advancedSystemsToolEntries (advanced-systems.ts:2538), TOOL_REGISTRY (registry.ts:584), PATRONAGE_CASH_PCT (coop.ts:14), coopEquityValueCents (:134), capitalCallCents (:120), settleDueCoopCapitalCalls (coop-system.ts:341, caller lending-night:129), writeDownCoopFailure (:465, caller :132), patronageNight (transfers-night.ts:54, caller finance-system:183), FORWARD_PREMIUM_BPS (marketing-contracts:134), signForwardContract (:403), settleDueForwardContracts (:780, caller market-system:427), BUYER_DEFAULT_HAIRCUT_PCT (:147), FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT (:136), optionPremiumCentsPerUnit (options.ts:137), optionIntrinsicValueCents (:264), optionTimeValueCents (:284), shouldExerciseOption (:381), settleOptionPosition (:392), FUTURES_INITIAL_MARGIN_RATE (markets.ts:95), futuresSettlementEntries (market-system:1052), depositFuturesMargin (:1118), FUTURES_MARGIN_CURE_DAYS (:1114), createNegotiationSession (negotiation.ts:280), seededReservationPriceCents (:181), counterQuoteForRound (:256), submitNegotiationOffer (:366), negotiatedSalePriceWithinBand (:116), reputationPriceMultiplier/Terms (:109/:115), recordSaleReputation (:256), recordDefaultReputation (:266), regulatorStandingView (:461), createMarketSystem (market-system:303, in systems.ts:196), advanceFinancialLifecycles (financial-lifecycle:59, caller lifecycle-night:39), buildObservation (observe.ts:2965), scoreFarmRun (scoring:1033), assertStateInvariants (invariants:118), assertAdvancedSystemsState (invariants-advanced-systems:212), TOOL_ARG_KEYS_BY_NAME (input-schema-fallbacks:280), invokeTool (dispatcher:967).
+not directly verified: `get_profit_levers` handler body (lat-only), `manage_markets` calendar/bid internals beyond registration, `futuresSettlementEntries` body beyond call sites. No claims depend on internals not read.
 
-- **source-verified** — direct reads of named registry/engine symbols and their live callers in current `src/`.
-- **committed-artifact** — dated reference baseline; not proof that today's source behaves identically at runtime.
-- **historical** — prior leads retained only where current source reconfirms them.
-- **runtime-probed** — none. No fixed-seed dispatcher probe, no `bun test`/check chain, no live model provider (no operator authorization).
-
-## Per-finding re-verification
-
-| Finding | Prior status | Current-source check | Result |
-|---|---|---|---|
-| F21-01 | Open (Medium) | `contractRollOutcome` uses `DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU`, validates against `CONTRACT_FEE_BANDS.htaRoll`, sets `ignoredFeeOverride`. | FIXED — removed from open findings |
-| F21-02 | Open (Medium) | `contractCancelOutcome` defaults to `htaShortfallCancellationFeeCentsPerBu() * quantity`, validates `CONTRACT_FEE_BANDS.htaShortfallCancellation`. | FIXED — removed from open findings |
-| F21-03 | Open (Low) | `advanced-systems.ts#settle_negotiated_sale` still falls back to `numberArg(input, 'quantity', lot.quantity)`. | Still open |
-| V21-01 | Fixed | `negotiatedSalePriceWithinBand` is called before `sellSpotLot`; caller price ignored. | Remains fixed |
-
-## Symbol and caller checks
-
-| Checked symbol / behavior | Current-source result | Class |
-|---|---|---|
-| contractRollOutcome / contractCancelOutcome | Both present in `engine/marketing-contracts.ts` with band validation and `ignoredFeeOverride`. | source-verified |
-| settleDueForwardContracts live caller | Called from `engine/market-system.ts` Night pass. | source-verified |
-| settleOptionPosition / futuresSettlementEntries | Live callers in `financial-lifecycle.ts` and `market-system.ts`. | source-verified |
-| settleDueCoopCapitalCalls / writeDownCoopFailure | Live callers in `engine/finance/lending-night.ts`. | source-verified |
-| patronageNight | Live caller in `engine/finance-system.ts`. | source-verified |
-| 294 prompt symbol references | All referenced symbols still resolve in current `src/` (0 missing). | source-verified |
-
-## Claims deliberately not made
-
-- No assertion that any dispatcher path executed successfully at runtime.
-- No claim of seed-1 or persona profitability; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
-- No claim that a helper, constant, or notice without a live caller constitutes an implemented loop.
-
-## Sources read
-
-lat.md/agent-readiness.md, lat.md/remediation-state.md, lat.md/code-quality-improvements.md, lat.md/tool-catalog.md, lat.md/tool-plumbing.md, lat.md/tools.md, lat.md/navigation.md, lat.md/state-model.md, lat.md/state-seams.md, lat.md/invariants.md, lat.md/season-workflows.md; src/farmbench/tools/registry.ts, src/farmbench/tools/input-schema-fallbacks.ts, src/farmbench/runner/dispatcher.ts, src/farmbench/engine/observe.ts, src/farmbench/engine/scoring.ts, src/farmbench/engine/state/invariants.ts. Also lat.md/community-welfare.md, lat.md/marketing-channels.md, lat.md/enterprise-economics.md, lat.md/events-markets.md, lat.md/finance.md, lat.md/finance-night.md, lat.md/scoring.md, lat.md/catalog-domains.md; tools/registry/finance.ts, tools/registry/markets.ts, tools/registry/advanced-systems.ts, engine/coop.ts, engine/coop-system.ts, engine/marketing-contracts.ts, engine/options.ts, engine/negotiation.ts, engine/reputation.ts, engine/market-system.ts, engine/financial-lifecycle.ts, engine/state/invariants-advanced-systems.ts.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS`, `src/farmbench/engine/reputation.ts#regulatorStandingView`; changed files `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/tools/registry/markets.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Discipline
+No runtime claims. "Verified fixed" for F21-01/02 means the named override paths in current source match the prompt note (band + ignoredFeeOverride), read directly.

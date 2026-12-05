@@ -1,55 +1,34 @@
-# Custom-hire operator (selling field services) — agent readiness v6
-**Overall verdict: Partially functional. Custom-job field effects now preserve the contracted operation; only the quote/accept schema fallback is missing. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+# 26 — Custom-hire operator (selling field services): audit index
 
+- Prompt: `prompts/scenario-prompts/26-custom-hire-operator-farmer.md`
+- Evidence: `seed=not re-probed (source-only audit)`, `rulesetId=single mode (README)`, `opening scenario=not re-probed`, `horizon=365 days`
+- Runtime: **not re-probed** (no tests/scripts/providers). Claims labelled **source-verified**, **committed-artifact**, or **historical**.
+- Overall verdict: **Partially functional**
+- Technical support: **Partially functional** — contractor booking/Night settlement, fleet acquisition, refuel/repair/shop maintenance execution are source-wired, but the flagship `accept_custom_job` revenue path settles cash without performed work, with caller-supplied completion/lateness.
+- Economic viability: **Not established** — the accept path charges no fuel/labour/wear/travel, caps are per-path (double-countable across the two revenue paths), and no persona-specific 365-day run is recorded. Generic reference profitability is not persona profit (`README.md`: scripted year unprofitable seeds 1–3, **committed-artifact**).
 
-Current-source re-run (rerun3 / batch-047), re-derived from direct reads of current `src/` and `lat.md/`. One overall verdict: **Partially functional**.
+## Documents
 
-Custom-work quoting/acceptance, contractor capacity, fleet/shop, ancillary income and standing are wired to live callers. A formerly High defect that forced every field-service job to till is now FIXED in current source; one Low schema-drift finding remains. No runtime success is claimed.
-
-## Technical support
-
-**Fully functional in current source.** `customJobFieldEffect` now keeps the service-derived operation (F26-01 fixed); `settleDueContractorBookings` has a live Night caller; `acceptCustomJob` records standing and a balanced ledger posting. Only the non-dedicated fallback schema (F26-02) remains (source-verified).
-
-## Economic result
-
-**Not verifiable, with one Low schema drift.** No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (committed-artifact).
-
-## Scope
-
-Selling field work and hauling services to neighbours; no crop/livestock production depth except where a job needs a field or machine.
-
-## Audit frame and evidence labels
-
-seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Claims use **source-verified**, **committed-artifact** and **historical**; no claim is **runtime-probed** (no dispatcher probe, test chain, or live model provider was authorized).
-
-## Severity counts
-
-Open findings — Critical 0, High 0, Medium 0, Low 1. Findings now fixed in current source: **F26-01**.
-
-## Stage documents
-
-| Stage | Document | Verdict |
+| Stage (§3) | File | Gate verdict |
 |---|---|---|
-| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional (Low) |
-| 2 | [stage-2-capital.md](stage-2-capital.md) | Fully functional |
-| 3 | [stage-3-booking.md](stage-3-booking.md) | Fully functional |
-| 4 | [stage-4-delivery.md](stage-4-delivery.md) | Fully functional (fixed) |
-| 5 | [stage-5-revenue.md](stage-5-revenue.md) | Fully functional |
-| 6 | [stage-6-standing.md](stage-6-standing.md) | Fully functional |
-| 7 | [stage-7-profit.md](stage-7-profit.md) | Partially functional |
+| 1 Orientation | `01-orientation.md` | Partially functional |
+| 2 Capital | `02-capital.md` | Fully functional (source-level) |
+| 3 Booking | `03-booking.md` | Partially functional |
+| 4 Delivery | `04-delivery.md` | Partially functional (accept path fails) |
+| 5 Revenue | `05-revenue.md` | Partially functional (caller-trusted completion) |
+| 6 Standing | `06-standing.md` | Partially functional |
+| 7 Profit | `07-profit.md` | Not verifiable (economics) |
+| Findings | `findings-and-fixes.md` | F26-01…F26-07 (F26-01 verified fixed; F26-02 lead mostly not reproduced) |
+| Verification | `verification.md` | Caller/dispatcher checks and dead-symbol scan |
 
-## Top open issues
+## §1 coverage
 
-- **F26-02 (Low):** quote_custom_job/accept_custom_job lack dedicated fallback schema entries
+Read: `README.md`, `CHANGELOG.md`, `lat.md/enterprise-economics.md` §Ancillary income + §Upkeep, insurance, and lending, `lat.md/machinery-labor.md` §§Machinery wear/Fuel and logistics/Inputs and upkeep/Acquisition and auctions/Contractor capacity/Shop, parts and preventive maintenance, `lat.md/community-welfare.md` §§Community standing/Counterparty reputation, `lat.md/finance.md` §§Ledger/Night settlement/Credit and debt, `lat.md/finance-night.md`, `lat.md/scheduler.md` §§Capacity/Scheduling loop/Carry-over and resume, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`. `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` do not exist as direct files in this checkout (directory listing verified).
 
-## Now-fixed items
+## Headline findings
 
-- **F26-01 (was High):** field-service work orders now keep the service-derived operation instead of forcing till
+- **F26-03 (High):** `accept_custom_job` pays published revenue with no work evidence; its field-effect lookup keys on `neighbour:<id>` clientIds that are not field ids, so typical offers settle cash with no work order, machine, fuel, or wear.
+- **F26-04 (High):** Completion and lateness are caller-supplied in both revenue paths (`completed`, `daysLate` forwarded by the tool handlers; omitted = clean/on-time), so liability and standing hits are avoidable by omission.
+- **F26-05 (High):** `post_custom_offer` lets the caller author rate/units and self-grant `custom_work_licence`; the two revenue paths keep separate phase/season cap ledgers, so caps are bypassable across paths.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 1 open finding — F26-02 Low. F26-01 (High) resolved; V26-01..04 re-verified remediated.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+Prior leads re-derived: F26-01 (prompt: fixed) — **verified fixed** (`custom_harvest → combine_harvest` preserved); F26-02 (prompt: still open Low, no hand schema/fallback) — **mostly not reproduced**: no hand-written schema, but the generated fallback JSON array for both tools admits `offerId`/`offer_id`/`hours`/`completed`/`daysLate` (window-grep verified).

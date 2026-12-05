@@ -1,55 +1,34 @@
-# Irrigation and water-rights farmer — agent readiness v6
-**Overall verdict: Partially functional. Water rights, setbacks and Night operations are live; zoned irrigation under-waters relative to the charged volume. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+# 27 — Irrigation and water-rights farmer: audit index
 
+- Prompt: `prompts/scenario-prompts/27-irrigation-water-rights-farmer.md`
+- Evidence: `seed=not re-probed (source-only audit)`, `rulesetId=single mode (README)`, `opening scenario=not re-probed`, `horizon=365 days`
+- Runtime: **not re-probed** (no tests/scripts/providers). Claims labelled **source-verified**, **committed-artifact**, or **historical**.
+- Overall verdict: **Partially functional**
+- Technical support: **Partially functional** — rights purchase, feasibility gates, work-order scheduling/fertigation booking, frost Night resolution, winterise/burst recovery, and soil/yield settlement are source-wired with live callers, but VRI pumped-vs-effective accounting, caller-supplied growth stage/uniformity, and right re-purchase cap reset fail their gates.
+- Economic viability: **Not established** — no persona-specific 365-day run is recorded; energy is genuinely charged per pumped mm, but effective-water credit can be caller-inflated and VRI cannot save pumped volume, so source arithmetic cannot prove profit. Reference-year results are generic and unprofitable seeds 1–3 (**committed-artifact**, `README.md`).
 
-Current-source re-run (rerun3 / batch-047), re-derived from direct reads of current `src/` and `lat.md/`. One overall verdict: **Partially functional**.
+## Documents
 
-Water rights, irrigation scheduling, VRI/fertigation, frost/winter operations and Night hazard resolution are wired to live callers. One High defect remains: VRI divides ordered depth by zone acreage while charges use the full amount, silently under-watering zoned fields. No runtime success is claimed.
-
-## Technical support
-
-**Functionally wired in current source.** `buy_water_right` handler-computes price, `applyIrrigateCompletion` charges rights/energy, `advanceWaterOpsNight` and frost resolution have live Night callers, and paired `schedule_fertigation` orders share an activation path. The VRI depth formula is the defect (source-verified).
-
-## Economic result
-
-**Not verifiable, with one under-watering defect.** F27-01 can make zoned irrigation less effective per unit paid. No fixed-seed run was executed; the committed reference marks seeds 1–3 unprofitable (committed-artifact).
-
-## Scope
-
-Constrained-water irrigation strategy only; no land expansion, livestock water beyond stock checks, or market trading. Water available but capacity-limited.
-
-## Audit frame and evidence labels
-
-seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days. Claims use **source-verified**, **committed-artifact** and **historical**; no claim is **runtime-probed** (no dispatcher probe, test chain, or live model provider was authorized).
-
-## Severity counts
-
-Open findings — Critical 0, High 1, Medium 0, Low 0. Findings now fixed in current source: **none**.
-
-## Stage documents
-
-| Stage | Document | Verdict |
+| Stage (§3) | File | Gate verdict |
 |---|---|---|
-| 1 | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 | [stage-2-rights.md](stage-2-rights.md) | Fully functional |
-| 3 | [stage-3-scheduling.md](stage-3-scheduling.md) | Fully functional |
-| 4 | [stage-4-precision-water.md](stage-4-precision-water.md) | Partially functional |
-| 5 | [stage-5-frost-winter.md](stage-5-frost-winter.md) | Fully functional |
-| 6 | [stage-6-settlement.md](stage-6-settlement.md) | Partially functional |
-| 7 | [stage-7-profit.md](stage-7-profit.md) | Partially functional |
+| 1 Orientation | `01-orientation.md` | Partially functional |
+| 2 Rights | `02-rights.md` | Partially functional |
+| 3 Scheduling | `03-scheduling.md` | Partially functional |
+| 4 Precision water | `04-precision-water.md` | Partially functional (F27-01) |
+| 5 Frost and winter | `05-frost-and-winter.md` | Fully functional (source-level) |
+| 6 Settlement | `06-settlement.md` | Partially functional |
+| 7 Profit | `07-profit.md` | Not verifiable (economics) |
+| Findings | `findings-and-fixes.md` | F27-01…F27-05 (F27-01 still reproduces) |
+| Verification | `verification.md` | Caller/dispatcher checks |
 
-## Top open issues
+## §1 coverage
 
-- **F27-01 (High):** VRI zone depths divide ordered mm by acreage while charges use full appliedMm, under-watering zoned fields
+Read: `README.md`, `CHANGELOG.md`, `lat.md/land-water.md` §§Water rights/Irrigation hazards and frost/Irrigation timing/Farm utilities/Water operations (+ Drainage), `lat.md/crops.md` §§Soil/Crop development/Yield and harvest, `lat.md/weather.md` §§Daily weather/Forecasts/Field weather/Work windows, `lat.md/crop-operations.md` §§Nutrient uptake and settlement/Hauling and storage/Valuation and moisture, `lat.md/finance.md` §§Ledger/Night settlement, `lat.md/scoring.md` §§NAV and outcomes, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` §§Work-order variants/System tool groups, `lat.md/tool-domains.md` §§Schema fallbacks/Argument normalization. `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` do not exist as direct files in this checkout.
 
-## Now-fixed items
+## Headline findings
 
-- None.
+- **F27-01 (High, still open):** `applyIrrigateCompletion` charges water rights and energy on the full pumped `appliedMm`, while soil credit is the acreage-weighted VRI-effective mm × stage/uniformity delivery factor — at VRI factor 0.5 the field receives half the paid water, and VRI can never save pumped volume/rights.
+- **F27-02 (Medium):** Re-buying a water right for the same field replaces the right and resets `usedMl` to 0 (`acquireWaterRight` filters the prior right), bypassing the annual cap mid-year by repurchase.
+- **F27-03 (Medium):** Caller-supplied `growthStage` and `uniformityPct` ride the irrigate work-order effect and override persisted stand/pivot state at settlement (peak stage 1.5× + uniformity 100% inflate effective water without pumping it); `inspect_pivot` also records caller meter readings and restores uniformity to 95 for free.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 1 open finding — F27-01 High. No prior irrigation finding closed this wave.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+Top finding: F27-01 at `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` / `src/farmbench/engine/variable-irrigation.ts#settleVariableIrrigation`.

@@ -1,39 +1,65 @@
-# Verification — conception-to-weaning farmer audit (v6 re-run, 2026-11-29)
+# Verification — conception-to-weaning (90)
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
+## Constraints honoured
 
-## What was done
+No bash/shell, tests, lint, typecheck, `lat check`, scripts, or providers.
+Tools: `read`, `glob`, `grep`, `lat_locate`, `write` only. **Runtime not
+re-probed.** Claims labelled source-verified (SV), source-derived arithmetic,
+committed-artifact, historical. Writes only under
+`prompt_results/agent-readiness-v6/conception-to-weaning-farmer/`.
 
-- Direct reads of the prompt, non-test `lat.md/*.md` (incl. `livestock-systems.md`, `livestock.md`, `nutrient-herd-detail.md`, `community-welfare.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-catalog.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
-- Source reads/symbol searches for every prompt section-4 symbol: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `livestockToolEntries`, `manageLivestock`, `manageLivestockHusbandry`, `breedLivestock`, `assistBirthLivestock`, `conceptionProbability`, `dystociaRisk`, `advancedReproductionToolEntries`, `SYNC_PROTOCOLS`, `scheduleSyncProtocol`, `advanceReproductionNight`, `BREEDING_WINDOWS`, `advanceGestation`, `advanceHerdGestation`, `advanceHerdForTick`, `dystociaAtCalving`, `damSideDystociaRisk`, `foundationToolEntries`, `manageLivestockFollowups`, `COLOSTRUM_WINDOW_DAYS`, `colostrumStatus`, `giveColostrum`, `colostrumMortalityInputs`, `mineralBalancingDose`, `assessCopperPoisoning`, `bodyConditionScore`, `bcsTrend`, `weightAtAgeKg`, `herdSufficiency`, `dailyMortality`, `createLivestockSystem`, `mortalityCheck`, `livestockSaleGate`, `sellLivestock`, `sellLivestockProduct`, `marketsToolEntries`, `buildObservation`, `noticeEnablingTool`, `livestockNavValueCents`, `scoreFarmRun`, `assertStateInvariants`, `assertLivestock` — **source-verified**.
-- Direct listing of `src/farmbench/engine/` confirmed three scratch files remain (down from five) — **source-verified**. Counterfactual `v6-weaned-calf-premium-farmer` (`runner/lifecycle-drivers-environmental.ts:1595-1599`) — **committed-artifact**. Prior v6 folder used only as **historical** lead.
+## Documents read
 
-## What was NOT done
+Prompt 90 (full §§1–6 + footer); root `README.md`, `CHANGELOG.md`;
+`lat.md/` §1 glob enumeration (59 direct files, tests/cache excluded), focus
+reads: `livestock-systems.md` (Genetics and breeding, Nutrition and growth,
+Welfare and husbandry, Movement/processing/reportables, Advanced
+reproduction), `livestock.md`, `nutrient-herd-detail.md`,
+`community-welfare.md`, `finance.md`, `finance-night.md`, `scoring.md`,
+`invariants.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`
+leads. `lat locate` sample queries returned no sections; direct reads used.
+Not read: `plans/`, `deferred/`, prior audits.
 
-- No `bun test`, full check chain, CLI command or scripted driver run.
-- No fixed-seed public-dispatcher probe (no operator authorization) — runtime **not runtime-probed**; no runtime success claimed.
-- No live model provider invoked.
-- No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
+## Symbol / caller checks (grep-verified)
 
-## Evidence-class legend
+Registry: `TOOL_REGISTRY` etc. (`registry.ts:584,745,771,837`); livestock-only
+set (`:732-742`). Breeding: `breedLivestock` (`registry-livestock-husbandry.ts:230+`;
+gestationDays ignored `:240-247`, readiness `:315-367`, AI `:427-512`, natural
+`:514-549`, forecast row `:551-565`), `assistBirthLivestock:751-914`
+(window/method/fees/skill read directly), `parturitionLivestock:1440-1550`.
+Conception/timed AI: `conceptionProbability` (`livestock-ration.ts:547`),
+`SYNC_PROTOCOLS`/`scheduleSyncProtocol` (`advanced-reproduction.ts:48,158`).
+Gestation/calving: `BREEDING_WINDOWS` (`livestock-breeding.ts:42-47`),
+`advanceGestation:67`, `advanceHerdGestation:239` (+`gestationLossProbability:342`,
+`thiConceptionPenalty:329`), Night caller `livestock-tick.ts:775-781`,
+dystocia `livestock-tick.ts:952-984` + `dystociaAtCalving`
+(`livestock-husbandry.ts:635`) + `damSideDystociaRisk` (`care.ts:794`).
+Neonatal: `COLOSTRUM_WINDOW_DAYS=2`, `colostrumStatus:351`,
+`colostrumMortalityInputs:372`, `giveColostrum:431`,
+`recordHerdBirth:407` (callers: assist `:855`, parturition `:1509`, tick
+`:1798` — read directly), `dailyMortality` (`livestock-reserves.ts:196`;
+caller `livestock-tick-helpers.ts:426`), `mortalityCheck`
+(`livestock.ts:175-185`; grep = definition + comment only — C-01).
+Growth/wean: `weanEligibility` (`livestock-growth.ts:251`), mins `:230-236`.
+Sale parity: `livestockSaleGate` (`livestock-sale-gate.ts:405`) grep callers
+in registry-livestock, -sales ×2, -depth ×2, markets (`send_to_processing
+:1248`, herd-pick `:1230-1240` read directly), animal-care. Observation:
+`calvingDue` (`observe-views.ts:2521-2540`), due alerts
+(`observe-alerts.ts:1762-1774`), cleanup (`livestock.ts:686-698`).
+Durability: `assertLivestock` (`invariants-livestock.ts:299`, hub
+`invariants.ts:100,153`).
 
-- **source-verified** — read directly from current `src/`/`lat.md/` on 2026-11-29.
-- **committed-artifact** — checked-in CHANGELOG/reference artifact (dated evidence).
-- **runtime-probed** — reserved; not used.
-- **historical** — prior report, used only as a lead.
+## Arithmetic (source-derived)
 
-## Finding-status changes versus the prior audit
+Cow 283+180=463 > 365; ewe 147+90=237; sow 114+21=135. Assist window final
+7d vs due alert ≤14d ⇒ warning precedes window. Colostrum: 2L/calf, window
+≤2d, newborns = round(litres/2) on new birth day only.
 
-| Prior finding | Status now | Evidence |
-|---|---|---|
-| C-01 mortalityCheck stub | still open | source-verified |
-| C-02 parturition forecast-only | still partially closed (label added) | source-verified |
-| C-03 caller gestationDays | still open | source-verified |
-| C-04 scratch files | further partially closed (5 → 3) | source-verified |
+## Provenance & limits
 
-No `lat.md/` changes were made, so `lat check` was not run. No files outside the eight assigned folders were modified.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: engine/livestock.ts#mortalityCheck (172) and engine/livestock-tick.ts:3 stub comment; live path engine/livestock-tick.ts#dailyMortality/#colostrumMortalityInputs. New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
-Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/observe-views.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+No executed evidence; seed 1/single-ruleset/default-opening/365-day only in
+proposals. Opening-herd bred/newborn state was not probed and is not assumed
+(C-03 is conditioned on a fresh breeding). Reference losses in `README.md:3`
+are committed-artifact about the scripted driver. Source-only limits apply:
+dispatcher success, seeded-draw outcomes, and profitability are not claimed.
+Fixes are proposals for the operator's check chain (not run here).

@@ -1,38 +1,39 @@
-# Chicken farmer (layers / broilers) — agent-readiness re-audit (current source)
+# Chicken farmer (layers / broilers) — FarmBench agent-readiness v6 audit
 
-**Overall verdict: Partially functional. Technical support: strong for the core poultry loop, partial for discovery and withdrawal readout. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+## Verdict
 
-Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Recorded persona parameters: **seed 1–3 (reference only), ruleset `standard`, opening scenario scripted crop-and-layer, horizon 365 days**; no layer-only or broiler-only fixed-seed driver exists, so no persona profitability is claimed.
+- **Overall: Partially functional**
+- **Technical support: Partially functional** (source-verified paths exist for buy→feed/water→collect→process→sell, but the registered-flock path and two chore paths are defective/misleading; see findings)
+- **Economic viability: Not verifiable** (no fixed-seed chicken-only 365-day run was executed or exists as a committed persona artifact; the mixed reference driver is unprofitable on seeds 1–3)
 
-## Stage index (section 3 of the prompt)
+Runtime behavior was **NOT re-probed** (operator constraint: no shell, tests, or live providers). Every claim below is **source-verified** (traced in current `src/farmbench/`), **committed-artifact** (dated repo artifact), or **historical** (prior finding ID preserved as a lead and re-verified). Source arithmetic is used only to prove impossibilities / expose margins, never to claim dispatcher success.
 
-| Stage | File | Verdict | Top finding |
-|---|---|---|---|
-| 1. Orientation | `stage-1-orientation.md` | Partially functional | CHK-03 |
-| 2. Acquisition | `stage-2-acquisition.md` | Fully functional (technical) | CHK-01 |
-| 3. Setup | `stage-3-setup.md` | Partially functional | CHK-02 (resolved), CHK-04 |
-| 4. Daily care | `stage-4-daily-care.md` | Partially functional | CHK-03 |
-| 5. Health and breeding | `stage-5-health-and-breeding.md` | Partially functional | CHK-05 |
-| 6. Production | `stage-6-production.md` | Partially functional | CHK-04 |
-| 7. Harvest and sale | `stage-7-harvest-and-sale.md` | Fully functional (technical) | CHK-01 |
-| 8. Profit | `stage-8-profit.md` | Not verifiable | CHK-01 |
+## Persona parameters (recorded, not executed)
 
-## Finding summary
+| Parameter | Value |
+|---|---|
+| Seed | `7` (fixed; no run executed) |
+| Ruleset | single mode `realism_v1` — `src/farmbench/engine/run-config.ts#resolveRunConfig` hardcodes `rulesetId: 'realism_v1'`, 1 m zones/grid, `livestock.detail: 'individual'` |
+| Opening scenario | shipped standard opening farm (`src/farmbench/engine/scenario.ts#buildStartingState`, `configId: 'standard'`): opening layer herd `H-001` (60 head, `daysSinceBirth: 126`, reserves 0) and 2,000 kg opening `layer-ration` (L-002) |
+| Horizon | 365 days, one crop year |
+| Enterprise | layers and/or broilers only; purchased feed/bedding allowed; no cows/bees/orchards/grain-for-sale |
 
-**4 open findings — CHK-01 High; CHK-03/CHK-04 Medium; CHK-05 Low** Full fixes and regression scenarios in `findings-and-fixes.md`.
+## Index
 
-## Now-fixed / no-longer-reproducing items
+| Stage | Document | Gate verdict (source) |
+|---|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) | Partial — discoverable, but registered-flock lay readout is misleading (CHK-V6-01) |
+| 2 Acquisition | [02-acquisition.md](02-acquisition.md) | Partial — caps/minimums/reserves enforced; bought broilers arrive market-ready (CHK-V6-06) |
+| 3 Setup (hatchery/layer program) | [03-setup.md](03-setup.md) | Partial — Night callers live; seeded-batch age bug nullifies 126 days (CHK-V6-01); tool drops batch plan (CHK-V6-03) |
+| 4 Daily care | [04-daily-care.md](04-daily-care.md) | Partial — direct chores charge once/overtime; species chores bypass crew cap and diverge for unregistered flocks (CHK-V6-04/05) |
+| 5 Health and breeding | [05-health-and-breeding.md](05-health-and-breeding.md) | Functional in source gates (withdrawal/quarantine/standstill live at every outlet) |
+| 6 Production | [06-production.md](06-production.md) | Partial — unregistered accrual live; registered accrual is 0 for 126 d after registration (CHK-V6-01) |
+| 7 Harvest and sale | [07-harvest-and-sale.md](07-harvest-and-sale.md) | Functional in source gates (unified `livestockSaleGate`; egg/dozen intact) |
+| 8 Profit | [08-profit.md](08-profit.md) | Not verifiable — no persona margin evidence (CHK-V6-02) |
 
-**CHK-02 resolved:** the incubator cap no longer forces five separate `set_eggs` calls. `poultry.ts#setEggs` (`:160-221`) now plans up to `MAX_POULTRY_BATCHES = 12` sequential batches in one call and returns `batchesPlanned` plus `expectedPlacementDays`, with a `VALIDATION_ERROR` carrying `capacityEggs`/`maxBatches`/`maxEggs` when the cap is exceeded — exactly the proposed fix. [source-verified]
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and proposed positive/negative regressions (none executed)
+- [verification.md](verification.md) — method, symbol-reality checks, historical ID re-verification (CHK-01/CHK-02), and what was not verified
 
-Also re-confirmed still fixed from earlier waves: caller-forged husbandry `skill` ignored (`engine/routine-husbandry.ts#routineOperatorSkill`); unified sale gate and head/value write-down govern all outlets (`livestock-sale-gate.ts`, `livestock-value.ts`). [source-verified]
+## Scope notes
 
-## Evidence limits
-
-No runtime probe, no `bun test`, no full check chain. Source-derived timing fit (21 + 126 days; 63-day broiler growout) is proven; dispatcher success and persona profitability are not.
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 4 open findings — CHK-01 High; CHK-03/CHK-04 Medium; CHK-05 Low. CHK-02 resolved; no fixed-seed layer/broiler margin and no runtime probe.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+Shared plumbing traced for every stage: `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (duplicate names throw at construction, no `placeholder: true` entries exist) → `#providerVisibleTools` / `#exportToolSchemas` → `#availableToolsForState` → `src/farmbench/runner/dispatcher.ts#invokeToolCore` → `src/farmbench/runner/tool-validation.ts#validateToolArgs` (+ `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`) → handler → engine → `src/farmbench/engine/tick.ts#runTick` (canonical system order, invariants every tick) → `src/farmbench/engine/observe.ts#buildObservation` → `src/farmbench/engine/ledger.ts#postLedgerEntry` → `src/farmbench/engine/scoring.ts#scoreFarmRun`.

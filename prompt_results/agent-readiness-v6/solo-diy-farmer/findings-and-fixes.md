@@ -1,41 +1,33 @@
-# Findings and fixes — solo diy farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — solo DIY farmer
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Severity per prompt §6. Every fix names exact file:symbol. Regression scenarios are **proposed only, not executed**.
 
-## Still open in current source
+## SOLO-V6-01 — High — No fixed-seed no-hire margin (economic Not verifiable)
+Evidence: committed artifact seeds 1–3 all unprofitable for the *scripted mixed* driver (`docs/reference/scripted-year-baseline.json:18-44`); no solo driver/baseline exists. Historical SOLO-01, still open.
+Fix: add a solo persona driver/baseline (e.g. `runner/scripted.ts#runScriptedFarmYears` variant with `allowExternalLabor:false`, owner-only orders) publishing seed 1–3 NAV/profit in `docs/reference/scripted-year-baseline.json` via sanctioned regeneration (not hand-edited).
+Proposed positive: seed 1 solo description completes 365d, `profitable` flag equals recomputed profit, ledger balanced. Proposed negative: same driver with `hire_worker` enabled must not be labelled solo; a profitable flag disagreeing with recomputed profit fails `reference:check`.
 
-### SOLO-01 — High — no-hire economics unverified
+## SOLO-V6-02 — Medium — `rest_until_fit` cannot cover severity-3 recovery in one call
+Evidence: `runner/dispatcher.ts:1542-1545` `Math.min(30, Math.max(2, recoveryNights))` vs `wellbeing-system.ts#OWNER_RECOVERY_DAYS:523` severity 3 = 45.
+Fix: in `dispatcher.ts` rest_until_fit branch, loop `advanceSleepDays` in ≤30-day chunks until `ownerRecoveryGuidance(state).owner.available` or horizon/bankrupt, accumulating `simulatedDays`; keep `clampedToDays` only for horizon clamp.
+Proposed positive: severity-3 owner (45 nights) → one `rest_until_fit` returns fit owner, recoveryDaysRemaining 0. Proposed negative: horizon in 10 days → returns `LIMIT_REACHED`/clamped with owner still unavailable and no day skipped past horizon.
 
-**Finding (source-verified).** No fixed-seed no-hire margin is published. `runner/scripted.ts#runScriptedFarmYears` and the published reference are dated mixed-enterprise artifacts unprofitable on seeds 1–3 (`README.md:3`). No dispatcher probe was run.
+## SOLO-V6-03 — Medium — Solo boundary for contractors is runConfig, not persona-enforced
+Evidence: `hire_contractor` available unless `externalLaborAllowed===false` (`tools/registry/machinery/hire-contractor.ts:194`, `engine/labour-management.ts:154`); default true.
+Fix: scenario opening for solo sets `runConfig.allowExternalLabor:false` (state seam in `labour-management.ts:147-151`) and `crewStrategyHint:159` already branches on it; document in solo driver. Optionally hide `get_contractor_market` detail in solo openings via `availableToolsForState` (`tools/registry.ts:757` pattern).
+Proposed positive: solo opening → `hire_contractor`/`hire_worker` absent from `availableToolsForState`, owner tools present. Proposed negative: standard opening unchanged (both tools present).
 
-**Fix.** Add a seed-1 no-hire driver with asserted positive NAV and terminal day 365.
+## SOLO-V6-04 — Low — Dead enabling hint from `hire_contractor` tillage refusal
+Evidence: `hire-contractor.ts:315-316` enablingTool `rest_until_fit` for trafficability; that tool's `available` requires owner unavailable (`tools/registry/labor.ts:846-850`).
+Fix: `hire-contractor.ts` tillage branch — saturated → `set_drainage_outlet`, other trafficability → `advance_one_day`.
+Proposed positive: fit owner, saturated field → hint `set_drainage_outlet` (registered, callable). Proposed negative: hint never names a tool whose `available(state)` is false for that state (assert in enabling-tool integrity check).
 
-**Positive regression scenario (proposed).** owner-only run ends with balanced ledger and positive NAV.
+## SOLO-V6-05 — Medium — One-off chore hours not reserved from schedulable capacity by default
+Evidence: `engine/scheduler/capacity.ts:751-755` chore reserve only if `runConfig.choreReserveEnabled` or env `FARMBENCH_CHORE_RESERVE=1`; `get_action_capacity` publishes `choreHoursReserved` (`tools/registry/scheduler.ts:272`) regardless. Standing duties do reserve (`capacity.ts:573`).
+Fix: `resolveOverheadReserveHours` (`capacity.ts:737`) — include `choreReserveHours(state)` unconditionally (remove env opt-in), or stamp with `choreReserveEnabled` default true in standard openings.
+Proposed positive: owner books 6h chores + field order → `crewSlotsAfterReserves` slots/hours reduced by chore hours. Proposed negative: no chores → capacity readout unchanged (bit-identical standard runs).
 
-**Negative regression scenario (proposed).** injury-driven order cancellation is visible as a quantified NAV loss.
-
-### SOLO-05 — Low — `crewHint` is optional advice but reads as a prerequisite
-
-**Finding (source-verified).** `get_profit_levers`/observation can point at `hire_worker` via `crewHint` (`observe.ts:2883`, `crewStrategyHint`). No `optionalAdvice` flag distinguishes it from a required enabling tool, so a no-hire persona cannot mechanically tell that the hint is optional.
-
-**Fix.** Label `crewHint` entries with `optionalAdvice: true` in `engine/observe.ts#buildObservation`.
-
-**Positive regression scenario (proposed).** a no-hire run ignores `crewHint` and still completes.
-
-**Negative regression scenario (proposed).** an owner-capacity rejection names a scope-reduction tool, not `hire_worker`.
-
-## Resolved since the prior audit
-
-- **SOLO-03 resolved** — `owner-exposure.ts#assertCapabilityToolsRegistered` validates tool names at the attribution choke.
-
-- **SOLO-02 resolved** — owner status publishes recovery/blocked-capability fields (`wellbeing-system.ts`).
-
-- **SOLO-04 resolved** — stale-paused suppression for unavailable owners (`scheduler/index.ts`).
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`, `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`. Changed files: `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/scheduler/carry-over.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/engine/observe.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## SOLO-V6-06 — Low — Prompt-named lat map files absent
+Evidence: `lat.md/` directory has no `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, or `navigation.md` (read directory listing). Prompt §1 names them as current map.
+Fix: either restore those files under `lat.md/` or update prompt §1 names to existing files (`validity.md`/`validity-evidence.md`/`engine-support.md`). No source change.
+Proposed positive: every §1 path resolves. Proposed negative: `lat check` (not run here) would flag broken `[[…]]` links if files were merely renamed — verify before rename.

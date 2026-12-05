@@ -1,47 +1,52 @@
-# Value-added processing + direct-marketing farmer — agent-readiness v6 audit (re-run)
+# Value-added / direct-marketing farmer — source-only audit (v6)
+
+Method: manual source audit only (read/grep/lat_locate). No bash, tests, lint,
+live providers, or runtime probes were run (operator override). Runtime
+behaviour is **not re-probed**; claims are labelled source-verified /
+historical. A source-only audit must not claim runtime success.
+
+Persona (recorded, not executed): fixed seed not probed; ruleset single
+realism baseline (README); opening scenario: farm with raw milk/produce/meat
+lots obtainable via harvest or `manage_livestock collect unit=kg`; horizon
+365 days. Economic profitability over 365 days is therefore **Not verifiable**
+in this audit (no run), only source arithmetic is reported.
 
 ## Verdict
 
-**Overall verdict: Partially functional. Processing, isolation and direct sale are wired; the specialty outlet still lacks the spoilage block. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+- **Overall: Partially functional**
+- Technical support: Partially functional (core loop source-wired end-to-end;
+  neighbour-sale spoilage bypass and a few parity/schema gaps remain)
+- Economic viability: **Not verifiable** (no fixed-seed run; register
+  arithmetic below is source-derived only)
 
-## Audit basis (recorded persona parameters)
+## Index (one doc per §3 stage)
 
-- Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28); prior folder authored at `b22a8a34`. Every finding/status re-opened at current HEAD.
-- Seed `3`; ruleset `standard`; opening `default crop farm`; horizon `365 days (yearIndex 0)` — recorded parameters only; no season executed.
-- No `bun test`, full check chain, live model, or dispatcher probe. Runtime behavior **not re-probed**.
+1. [01-orientation.md](01-orientation.md)
+2. [02-raw-supply.md](02-raw-supply.md)
+3. [03-capital.md](03-capital.md)
+4. [04-processing.md](04-processing.md)
+5. [05-shelf-life.md](05-shelf-life.md)
+6. [06-marketing.md](06-marketing.md)
+7. [07-profit.md](07-profit.md)
+8. [findings-and-fixes.md](findings-and-fixes.md)
+9. [verification.md](verification.md)
 
-## Evidence classes
+## Lat / docs read
 
-**source-verified** = direct current-source reads. **committed-artifact** = `lat.md`/CHANGELOG/catalogs (dated). **runtime-probed** = none. **historical** = earlier audit folders (leads only).
+Direct `lat.md/*.md` non-test files named in the prompt were covered at
+heading + relevant-section level (crop-operations Value-added processing /
+Specialty post-harvest, marketing-channels Specialty/Direct/Forward,
+tool-plumbing Livestock sales, tool-domains/tool-catalog via grep), plus
+root `README.md` and `CHANGELOG.md`. `lat.md/agent-readiness.md`,
+`remediation-state.md`, `code-quality-improvements.md` do **not** exist as
+direct files in this tree (glob `lat.md/*.md` shows none) — recorded as a
+documentation gap, verified by glob, not assumed.
 
-## Stage summary
+## Historical lead status (re-verified in current source)
 
-| Stage | Technical status | Key evidence class | Finding |
-|---|---|---|---|
-| 1. Orientation | Exposed/reachable | source-verified | none |
-| 2. Raw supply | Grow/harvest/collect live | source-verified | none |
-| 3. Capital | Catalog-validated, NAV-bearing lines | source-verified | none |
-| 4. Processing | Draw/yield/capacity/bounded batches live | source-verified | none |
-| 5. Shelf life | One-time Night haircut live; alert post-expiry | source-verified | F10-03 |
-| 6. Marketing | Spoiled `processed_*` settles via specialty outlet | source-verified | F10-01, F10-02 |
-| 7. Profit | Settlement live; payback unproven, spoiled revenue leak | source-verified | F10-01 |
-
-## Open findings
-
-- **F10-01 (High)** — specialty outlet omits the `batch.spoiled` → `EXPIRED_PRODUCT` guard present at the other two outlets.
-- **F10-02 (Medium)** — authoritative `finishedGoodSaleGate` has no spoilage clause; enforcement is duplicated in handlers. (New `gradedLotSaleGate` covers graded crop lots only, not `processed_*`.)
-- **F10-03 (Low)** — `valueAddedAlerts` fires only after spoilage with no pre-expiry deadline/enabling tool.
-
-## Now-fixed / resolved since prior audit (source-verified)
-
-- `record_isolation` has a live writer at `src/farmbench/tools/registry/markets-specialty.ts:726` — prior "no writer" item resolved.
-- `processValueAddedBatch` rejects a second batch from the same source lineage (`:602-605`, `DUPLICATE_BATCH`) — prior mint path closed.
-- Shelf-life write-down posts a cash-neutral losses/inventory entry (`advanceProcessingNight:860-879`) so NAV reconciles.
-
-Full traces: `stage-1-orientation.md` … `stage-7-profit.md`, `findings-and-fixes.md`, `verification.md`.
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 3 open findings — F10-01 High; F10-02 Medium; F10-03 Low. Prior isolation/duplicate/write-down items resolved; FinishedGoodSaleBlockWithSpoilage exists but the specialty path checks only finishedGoodSaleGate.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+- F10-01 (specialty sells spoiled): specialty path now blocks via
+  `finishedGoodSaleGate` incl. `EXPIRED_PRODUCT` — see 06-marketing.
+  A distinct neighbour-sale bypass remains (F10-02).
+- `record_isolation` live writer, DUPLICATE_BATCH, shelf-life write-down:
+  checked in 04/05 — write-down live; no literal `DUPLICATE_BATCH` code
+  exists (uniqueness is structural via sequence), Low drift.

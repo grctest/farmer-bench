@@ -1,33 +1,40 @@
-# Findings and fixes — land expansion leasing farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — land expansion (source-verified)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+## F11-01 Low — Rent renegotiation registered twice (STILL OPEN, confirmed)
+- Evidence: `request_rent_renegotiation` (tools/registry/land-auctions.ts:582,
+  domain leases, uses renegotiateLeaseRent + caller proposed rent clamped)
+  and `negotiate_lease` (tools/registry/community.ts:1626, domain community,
+  standing-discount only). Both append pending requests; no single-pending
+  guard traced; two different pricing outcomes for same lease.
+- Fix: keep one canonical tool (leases domain); make the other an alias
+  delegating to the same handler (like creditAliasInvoke), and queue at most
+  one pending request per lease (return existing pending id).
+- Positive (proposed): request via canonical tool → one pending, decide →
+  rent updated once in both installments + parcel.
+- Negative (proposed): second request while pending → ALREADY_PENDING with
+  first request id; alias tool returns same pending id.
 
-## Still open in current source
+## F11-02 Low — pledge/release collateral each registered twice (aliases)
+- Evidence: `pledge_collateral`+`record_collateral_pledge`
+  (finance-credit.ts:747,1339), `release_lien`+`record_lien_release`
+  (:863,1351), shared handler via creditAliasInvoke — intentional but
+  duplicates provider surface; prompt gate "exactly one registry entry" fails.
+- Fix: document as aliases in tool.domains or drop alias entries.
+- Positive/Negative (proposed): alias and canonical produce identical state;
+  repeat pledge of same lot is idempotent.
 
-### F11-01 — Low — Rent renegotiation is exposed twice: `negotiate_lease` (`community
+## F11-03 Low — Prompt/lat symbol owner drift for lease notice helpers
+- Evidence: `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` live in
+  `engine/lease-shared.ts:17,22` (leases.ts imports them), not
+  `engine/leases.ts` as prompt §4 cites. `leaseRenews` is in leases.ts:21.
+- Fix: update lat/prompt pointers to lease-shared.ts.
+- Positive/Negative (proposed): lat locate resolves; no code change.
 
-**Finding (source-verified).** Rent renegotiation is exposed twice: `negotiate_lease` (`community.ts:1431`, domain community) and `request_rent_renegotiation` (`land-auctions.ts:582`, domain leases) both append a pending `RentRenegotiationState` to the same `state.landAuctions.renegotiations` array with different id prefixes (`RENEG-COMMUNITY-…` vs `RENEG-…`), and neither checks for an existing pending request on the same lease. A provider sees two names for one capability and can stack two pending requests on one lease. Reproduces at HEAD `b170eff` (direct read).
-
-**Fix.** Keep one public name (`request_rent_renegotiation`) and alias the other in `exportToolSchemas`, or add a per-lease pending-request guard in both handlers so a second request returns `REQUEST_PENDING` with the existing request id.
-
-**Positive regression scenario (proposed).** Call the canonical tool once and assert one pending request with a decision deadline.
-
-**Negative regression scenario (proposed).** Call both names for the same lease and assert the second is refused or resolves the first instead of appending a duplicate.
-
-## Resolved since the prior audit
-
-- **Lease structure/rent/notice/termination seams resolved** — `leases.ts#createLeaseAgreement`, `leaseNoticeRequiredDay`, `settleDueCropShare` live at current source.
-
-- **Machinery/operations tools resolved** — contractor market, automation service and power status wired.
-
-- **Finance Night order resolved** — interest, rent, tax, machinery lease, sweeps and covenants (`finance-system.ts#createFinanceSystem`).
-
-- **Land-enterprise NAV double count resolved** — `scoring.ts#navCore` excludes `landEnterprise`/`leaseRent` from `total`; automation service/power and credit-default consequences wired.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`, `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_PROTECTION_FACTOR`, `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`. Changed files: `src/farmbench/engine/lender.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/leases.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## Verified fixed (historical leads, not findings)
+- Land-enterprise NAV double count: excluded from total in
+  scoring.ts:assembleNav — fixed.
+- Fixed finance Night order + lease structure/notice/termination live —
+  source-verified (stages 4,7).
+- `recordWarehouseReceipt/hasWarehouseReceipt`,
+  `COLD_STORE_FLOOD_PROTECTION_FACTOR`, `emergencyMicroDistressReason` exist
+  with live callers — prompt-note symbols verified.

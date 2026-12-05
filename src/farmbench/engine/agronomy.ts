@@ -727,9 +727,9 @@ export function withWeedOrderTags(
 }
 
 /**
- * Prices weed orders completed on this tick from the published tool ladder.
- * Each order is charged once; its structured order-id tag doubles as the
- * dedupe key so a re-run of the same settlement cannot bill the pass twice.
+ * Prices completed weed orders not yet recorded in the ledger. The clock
+ * prevents charging a malformed future completion; the structured tag is the
+ * dedupe key for re-running settlement.
  */
 export function weedCompletionCharges(
   state: FarmState,
@@ -738,7 +738,12 @@ export function weedCompletionCharges(
   const charges: { readonly orderId: string; readonly cents: number }[] = [];
   for (const order of state.workOrders) {
     if (order.operation !== 'weed' || order.status !== 'complete') continue;
-    if (order.lastProgressTick !== completedClock.ticks) continue;
+    if (
+      order.lastProgressTick != null &&
+      order.lastProgressTick > completedClock.ticks
+    ) {
+      continue;
+    }
     if (ledgerRecordsWeedOrder(state.ledger, order.id)) {
       continue;
     }
@@ -1374,7 +1379,7 @@ export function createAgronomySystem(
             field.cropStand !== undefined &&
             !weedControl &&
             field.cropStand.stage !== 'failed',
-          controlled: weedControl,
+          controlled: false,
           coverCrop:
             field.cropStand?.cropId === 'cover_mix' ||
             field.cropStand?.cropId === 'alfalfa',
@@ -1573,11 +1578,7 @@ export function createAgronomySystem(
               );
         const recentMechanicalWeeding =
           settledProfile?.kind === 'weed' &&
-          weededRecently(
-            state.workOrders,
-            field.id,
-            context.completedClock,
-          );
+          weededRecently(state.workOrders, field.id, context.completedClock);
         const pestQ =
           (field.cropStand === undefined
             ? 1
@@ -2107,7 +2108,6 @@ export function createAgronomySystem(
       // Burst-pipe emergency repairs post at Night: one balanced entry per
       // burst field, bounded to one burst per field-year by the notice above.
       const weedCharges = weedCompletionCharges(state, context.completedClock);
-      const beforeCharges = state.ledger.postings.length;
       const { ledger: settledLedger, totalChargeCents } = settleAgronomyCharges(
         {
           ledger: state.ledger,
@@ -2118,7 +2118,7 @@ export function createAgronomySystem(
       );
       const ledger = withWeedOrderTags(
         settledLedger,
-        beforeCharges,
+        settledLedger.postings.length - (weedCharges.length > 0 ? 1 : 0),
         weedCharges.map((charge) => charge.orderId),
       );
       const wired: FarmState = {

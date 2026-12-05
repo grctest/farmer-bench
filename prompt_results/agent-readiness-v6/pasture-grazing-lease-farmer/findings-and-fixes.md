@@ -1,96 +1,51 @@
-# Findings and fixes — pasture-grazing-lease-farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — pasture/grazing farmer (81)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+## Critical
+### F-GRAZE-1 — Fresh paddocks can never be rotated/grazed onto (rotation deadlock)
+- Evidence: stage 3. `establish_paddock` sets `restDays:0` (`registry/housing.ts:850`); `checkRotation` requires ≥21 (`grazing.ts:390-395`); only increment is rotate-away +7 (`registry/housing.ts:535` via `restHousingPaddock:83-113`) which itself requires a rested destination (`:496-503`); no Night increment (`extendPaddockRest` callerless, grep); scenario seeds no paddocks (`scenario.ts` grep: no `paddocks`).
+- Fix (any one): (a) Night sweep incrementing every paddock's restDays by 1 and applying `restPaddockGrowth(days:1)` — in the livestock tick beside field regrowth (`livestock.ts:420-444`); (b) establish new paddocks with `restDays = PADDOCK_REST_DAYS_REQUIRED` (they are rested by construction); (c) derive rest from a persisted `lastGrazedDay` stamp vs clock. (a) is the honest mechanic.
+- Regression (+): establish two paddocks for one herd, rotate A→B after B rests, graze B, rotate back after 21 nights. (−): entering a paddock at restDays 20 still refuses `PASTURE_REST_REQUIRED` (and now surfaces that code, F-GRAZE-7).
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## High
+### F-GRAZE-2 — Free caller-sized paddocks + unbounded graze days mint feed reserve; fence repair free
+- Evidence: establish: no ledger/cost, caller `acres`/`forageKgHa` (>0 / ≥0 only, `housing.ts:350-391`), tool passes caller forage (`registry/housing.ts:844-854`); graze: `days` used unbounded (`:620-630`), no clock advance; credit at nominal value (`housing.ts:482-503`). Fence repair free (`registry/housing.ts:425-434`).
+- Fix: price establish per acre (tie to `grazingLeaseCents`/band or require a lease/pastureField binding), cap `forageKgHa` at the published ceiling (4,000 field cap), cap graze `days` to elapsed days since last graze / ≤7 with clock check, charge fence repair via `postLedgerEntry` like `heat_paddock_water`.
+- Regression (+): leased-field-backed paddock grazes within days/acres bounds and reserve credits match demand. (−): establish 10,000 acres/10⁹ kg/ha or graze 365 days in one call ⇒ rejected/clamped; repeated fence repair without breakage charges 0 and breaks again only via Night failure.
 
-## Still open in current source
+### F-GRAZE-3 — Density aggregates all pasture acres; intake eats only the first field (prompt F1)
+- Evidence: stage 5 (`livestock-tick-helpers.ts:140-165` vs `livestock-tick.ts:1268-1284`).
+- Fix: make `pastureIntake` iterate eligible fields (consume in order until wanted met, debiting each), and compute density over the same eligible set (forage>0 or assigned); or compute density per eaten field and take the worst.
+- Regression (+): two leased fields, herd demand spanning both ⇒ both debited, intake = demand (until stocked out). (−): second field at forage 0 ⇒ density unchanged by its acres; overstock penalty fires at >sustainable on eaten acres.
 
-### F1
+## Medium
+### F-GRAZE-4 — lease_pasture defects: honored inputs listed as ignored; bound-field rent/acres mismatch; duplicate ids brick (shared with 80)
+- Evidence: stage 2 (`leases.ts:1180-1184,1240,1251`; invariants `invariants.ts:1311-1328`).
+- Fix: as 80 F-LEASE-1/F-LEASE-6; for bound field use `acres = min(requested, boundField.acres)` consistently for rent, agreement, and pastureAcres.
+- Regression: per-AUM call ⇒ `ignoredArgs` excludes honored keys; 5-acre request on 20-acre bound field ⇒ rent and pastureAcres both 5; duplicate leaseId/second lease on same field ⇒ clean rejection, invariants pass next tick.
 
-**Severity:** Medium · **Stage:** OPEN (source-verified)
+### F-GRAZE-5 — Caller-forged weather (`tMinC`) gates rotation water; heater re-charges when already heated
+- Evidence: `registry/housing.ts:492-496,571,611` (tMinC input, default 10); heat handler charges unconditionally (`:668-675`).
+- Fix: derive tMinC from state weather (seeded daily tMin used elsewhere, cf. `livestock.ts` runWx) and echo caller value as ignored; short-circuit heat when already `waterHeated` with `ALREADY_HEATED`.
+- Regression (+): frozen night + unheated paddock ⇒ `WATER_FROZEN` regardless of supplied tMinC. (−): second heat call ⇒ no second 2,500c debit.
 
-**Finding (source-verified; re-confirmed against current source).** Stocking density aggregates every leased field's `pastureAcres` (`engine/livestock-tick.ts`), but `pastureIntake` selects only the FIRST eligible field (`fields.findIndex` at `engine/livestock-tick-helpers.ts:139-142`). With several leased fields, intake understates supply while all acres dilute density, so overstocking penalties and feed sufficiency disagree.
+### F-GRAZE-6 — Paddock ceiling degradation/recovery discarded by the tool adapter; no nightly paddock regrowth
+- Evidence: stage 4 (`grazingPaddockFor:60-73`, persist mappings `:517-523,635-641`, fixed 7-day rest `:104`).
+- Fix: persist `forageCeilingKgHa/forageCeilingMaxKgHa` on `HousingPaddockState` (housing.ts type) and round-trip them in graze/rotate/rest mappings; rest days = elapsed clock days since the vacated graze, not fixed 7.
+- Regression (+): overgraze below residual ⇒ ceiling drops and stays dropped next call; 21-day rest recovers it toward max. (−): graze at/below residual ⇒ ceiling unchanged.
 
-**Current symbol.** (embedded in finding)
+## Low
+### F-GRAZE-7 — Rotation gate codes collapsed to VALIDATION_ERROR in check/graze tools
+- Evidence: `registry/housing.ts:588-593,613-619` (only FENCE_DOWN preserved; rotate preserves code `:497-503`).
+- Fix: pass through `rotation.code` (PASTURE_REST_REQUIRED/WATER_FROZEN) like rotate does. Regression: rest-20 paddock ⇒ `PASTURE_REST_REQUIRED` from all three tools.
 
-**Fix (exact symbol).** In `engine/livestock-tick-helpers.ts#pastureIntake`, iterate all fields with `pastureAcres>0 && forageKgHa>0`, debit proportionally, and return summed per-head intake against one canonical field list for density.
+### F-GRAZE-8 — Stale header claims stocking helpers unused; helpers are live
+- Evidence: `housing-grazing.ts:3-8` NOTE vs live callers `livestock-tick.ts:1276-1293`.
+- Fix: update/remove the NOTE. Regression: none (docs).
 
-**Positive regression (proposed).** Two leased fields of 100 acres each feed the herd proportionally and density reflects 200 acres.
+## Resolved / prompt-note reconciliation
+- Prompt F2 (`ignoredArgs` lists honored rates): still open — F-GRAZE-4.
+- Prompt F3 (65th paddock throws TypeError): **resolved on the public path** — `establishPaddockResult` returns `RECORD_CAP_EXCEEDED` at ≥64 (`housing.ts:422-428`), tool returns it with state unchanged (`registry/housing.ts:855-861`). Engine wrapper `establishPaddock()` still throws TypeError (`housing.ts:437-440`) — internal API only; invariants also throw >64 if state is seeded that way (`:623-625`). Not re-reported as open.
+- Prompt F1 (first-field intake vs aggregate density): still open — F-GRAZE-3.
 
-**Negative regression (proposed).** Graze with two leased fields; only the first is debited while density uses both.
-
-### F2
-
-**Severity:** Medium · **Stage:** OPEN (source-verified)
-
-**Finding (source-verified; re-confirmed against current source).** `lease_pasture` returns `ignoredArgs` listing `rateCentsPerAcre`/`rateCentsPerAum`/`animalUnitMonths` (`tools/registry/leases.ts:976-979`) although those inputs are clamped and used to compute rent and AUM (`:1050-1053`, `:1094`). The agent is told its priced inputs were discarded when they were honored within bands.
-
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Build `ignoredArgs` from actually-unused keys only; report effective rate/AUM values and clamped `animalUnitMonths` in `data`.
-
-**Positive regression (proposed).** Result distinguishes clamped-but-honored inputs from truly ignored ones.
-
-**Negative regression (proposed).** Pass a rate above the published band; today the result lists it as ignored though a clamped rate was charged.
-
-### F3
-
-**Severity:** Low · **Stage:** OPEN (source-verified)
-
-**Finding (source-verified; re-confirmed against current source).** `establish_paddock` generates ids from `paddocks.length+1` (`tools/registry/housing.ts:822`) while `establishPaddock` throws a `TypeError` at the 64-paddock cap (`engine/housing.ts:403-404`) rather than returning a domain `RECORD_CAP_EXCEEDED` code; the 65th create faults instead of failing safely. `establish_paddock` is a real public tool — no creation alias is missing.
-
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Check the cap in `engine/housing.ts#establishPaddock` and return a domain `RECORD_CAP_EXCEEDED` result before mutation (or pre-check in the tool handler); use a monotonic suffix for ids.
-
-**Positive regression (proposed).** 65th paddock creation returns a specific, non-destructive result code.
-
-**Negative regression (proposed).** Establish 64 paddocks; the 65th currently throws a TypeError.
-
-Severity tally (open): Medium 2, Low 1.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- None confirmed in this renewal.
-
-## Current implementation context (post-remediation)
-
-New/relevant symbols: `src/farmbench/engine/soil.ts#coverFractionForField`, `src/farmbench/engine/grazing.ts` (current owner of grazing allocation).
-Changed files: `src/farmbench/engine/grazing.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/tools/registry/leases.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — pasture and grazing-lease farmer
-
-Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
-
-Evidence class policy:
-- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
-- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
-
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
-
-Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, material agent friction) · **Low** (localized schema/document/helper drift).
-
-| ID | Severity | Status | Finding (current source) | Exact fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|
-| F1 | Medium | OPEN (source-verified) | Stocking density aggregates every leased field's `pastureAcres` (`engine/livestock-tick.ts`), but `pastureIntake` selects only the FIRST eligible field (`fields.findIndex` at `engine/livestock-tick-helpers.ts:139-142`). With several leased fields, intake understates supply while all acres dilute density, so overstocking penalties and feed sufficiency disagree. | In `engine/livestock-tick-helpers.ts#pastureIntake`, iterate all fields with `pastureAcres>0 && forageKgHa>0`, debit proportionally, and return summed per-head intake against one canonical field list for density. | Two leased fields of 100 acres each feed the herd proportionally and density reflects 200 acres. | Graze with two leased fields; only the first is debited while density uses both. |
-| F2 | Medium | OPEN (source-verified) | `lease_pasture` returns `ignoredArgs` listing `rateCentsPerAcre`/`rateCentsPerAum`/`animalUnitMonths` (`tools/registry/leases.ts:976-979`) although those inputs are clamped and used to compute rent and AUM (`:1050-1053`, `:1094`). The agent is told its priced inputs were discarded when they were honored within bands. | Build `ignoredArgs` from actually-unused keys only; report effective rate/AUM values and clamped `animalUnitMonths` in `data`. | Result distinguishes clamped-but-honored inputs from truly ignored ones. | Pass a rate above the published band; today the result lists it as ignored though a clamped rate was charged. |
-| F3 | Low | OPEN (source-verified) | `establish_paddock` generates ids from `paddocks.length+1` (`tools/registry/housing.ts:822`) while `establishPaddock` throws a `TypeError` at the 64-paddock cap (`engine/housing.ts:403-404`) rather than returning a domain `RECORD_CAP_EXCEEDED` code; the 65th create faults instead of failing safely. `establish_paddock` is a real public tool — no creation alias is missing. | Check the cap in `engine/housing.ts#establishPaddock` and return a domain `RECORD_CAP_EXCEEDED` result before mutation (or pre-check in the tool handler); use a monotonic suffix for ids. | 65th paddock creation returns a specific, non-destructive result code. | Establish 64 paddocks; the 65th currently throws a TypeError. |
-
-## Now-fixed / resolved since the 2026-11-28 snapshot
-None confirmed.
-
-## Re-verification note
-Every carried finding was re-checked by direct `src/` reads on 2026-11-29 at `b170effb`. Row line numbers and symbol owners were refreshed against current source. Findings that no longer reproduce are removed from the open set and listed under Now-fixed; partial mitigations are called out in the Status column. No runtime probe was authorized, so no dispatcher success, 365-day terminal state, or persona profitability is claimed. Committed artifacts (`b22a8a34` reports) are dated leads only.
+## Verdict recap
+Technical: Partially functional (field-pasture path); paddock rotation Not functional from fresh opening. Economic: Not verifiable; mint path must close before any viability reading. Runtime: not probed.

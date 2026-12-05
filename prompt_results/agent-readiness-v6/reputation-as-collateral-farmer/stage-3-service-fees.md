@@ -1,36 +1,56 @@
-# Stage 3 — Service fees
+# Stage 3 — Service fees (vet / nutritionist / contractor)
 
-Only the vet fee is discounted by standing. Nutritionist/agronomist multipliers are published in a read-only status view but are not applied to their booking fee, and contractor rates ignore reputation. Evidence: **source-verified**. Finding: REP-01.
+**Verdict: PARTIAL. Vet fees really fall with standing (two paths);
+nutritionist/agronomist consultation fees do not (REP-01, reproduced);
+contractor fees fall only indirectly through capacity.**
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| §3 gate | Evidence (source-verified) | Symbol / file |
 |---|---|---|
-| Exposed | Pass | `manage_consultation status` publishes `vetStanding`, `nutritionistStanding`, `cropConsultantStanding` |
-| Reachable | Pass | all specialists bookable through `manage_consultation request` |
-| Executed | Partial | `requestConsultation:391-400` applies multiplier only for `specialistId === 'vet'` |
-| Effective | Partial | nutritionist/agronomist fee = `SPECIALISTS[id].costCents × 1` regardless of standing |
-| Observable | Fail-as-advertised | status view shows price/terms multipliers for all three, but only vet's is real |
-| Settled/durable | Pass | actual fee posted to ledger once per booking |
-| Repeatable | Pass | per-specialist caps prevent free repeats |
+| Exposed | `manage_consultation` request/status; vet procedures via animal-care tools; `hire_contractor` | `tools/registry/consultation.ts`, `animal-care.ts:1544-1551`, `machinery/hire-contractor.ts` |
+| Reachable | Persisted specialist scores; consultation caps 24 total / 6 per specialist/year | `consultation.ts:94-101,388-399` |
+| Executed (vet) | `requestConsultation`: fee = `round(25,000 × reputationServiceFeeMultiplier(vetScore))`, debited `professional_fees`; +1 vet reputation on booking | `:402-411,452-485` |
+| Executed (vet procedures) | Euthanasia path: vet fee 15,000c and disposal 2,500c×head both × `reputationServiceFeeMultiplier` | `animal-care.ts:1546-1551` |
+| Executed (nutritionist/agronomist) | **Fee multiplier hard-coded to 1** for non-vet (`:402-407`); their scores still +1 per booking (`:486-509`) and multipliers are published by `nutritionistConsultStanding`/`cropConsultantStanding` (`:1541-1567`) | as listed |
+| Effective | Service-fee multiplier = `2 − reputationPriceMultiplier(score)`: score 100 → 0.95, 50 → 1.00, 0 → 1.05 | `reputation.ts:127-129` |
+| Effective (contractor) | Score adjusts remaining capacity pct (`0.8 + score/250`, cap 100) → `contractorRate` curve (1 + 1.5·booked², cap 2.5×) lowers the per-acre rate at high standing | `contractor-capacity.ts:440-453,499-514`, `commercial-helpers.ts:16-29`, hire `contractorContext:132-141` |
+| Observable | Status views publish vet/nutritionist/agronomist `{score, band, price, terms}`; contractor score in capacity context | `consultation.ts:1531-1567` |
+| Settled/durable | Fees post once per booking (duplicate brief/key rejected `:356-387`); standing increments persist | `:452-509` |
+| Repeatable | Vet +1/booking can walk the fee down 1 pt at a time (max 6/yr/specialist); nutritionist/agronomist scores rise with no fee effect (REP-01 asymmetry) | `:391-399,477-509` |
 
 ## Complete trace
 
-- **Public tool / schema:** `manage_consultation` with `action: status|request`; status returns specialist fees plus `vetStanding`, `nutritionistStanding`, `cropConsultantStanding` (registry/consultation.ts:203-212).
-- **Registration / predicate:** `consultationToolEntries` in `TOOL_REGISTRY`; cash and per-specialist caps gate booking.
-- **Handler:** `registry/consultation.ts:184-235` (status) and `request` branch → `requestConsultation` (consultation.ts:389-403).
-- **Engine mutation:** `feeMultiplier = specialistId === 'vet' ? reputationServiceFeeMultiplier(getReputationScore(state, COUNTERPARTY.vet)) : 1`; `feeCents = max(1, round(costCents × feeMultiplier))`. `reputationServiceFeeMultiplier` defined at reputation.ts:124.
-- **Scheduler / Night:** `advanceConsultationNight` resolves replies; no fee change.
-- **Persisted state / invariants:** `ConsultationRecord.costCents`, ledger; invariants-extra.ts.
-- **Observation / alert:** the three standing readouts are advisory-only; contractor capacity (not rate) is reputation-adjusted at `contractor-capacity.ts#reputationAdjustedContractorCapacityPct:483`.
-- **Ledger / NAV:** fee debited once; no NAV credit.
-- **Source symbols:** `consultation.ts#requestConsultation:389-403`, `#vetConsultStanding:1393`, `#nutritionistConsultStanding:1402`, `#cropConsultantStanding:1416`; `registry/consultation.ts:210-212`; `commercial-helpers.ts#contractorRate:16`.
-- **Evidence class:** source-verified.
+Consultation: registry `manage_consultation` →
+`requestConsultation(state, specialistId, topic, brief, clock, requestKey)`
+(`consultation.ts:306`): scope checks → duplicate/cap checks → fee:
+```ts
+const feeMultiplier = specialistId === 'vet'
+  ? reputationServiceFeeMultiplier(getReputationScore(state, COUNTERPARTY.vet))
+  : 1;
+const feeCents = Math.max(1, Math.round(specialist.costCents * feeMultiplier));
+```
+(`:400-411`; specialists/costs `:35-84`: vet 25,000c, agronomist 15,000c,
+nutritionist 12,000c, accountant 20,000c, lawyer 30,000c, union_rep 5,000c.)
+→ `professional_fees`/`cash` ledger → reputation +1 for vet, agronomist
+(+cropConsultant mirror), nutritionist only (`:477-509`) → Night reply with
+vet terms scaling confidence (`:535-556`, vet-only again).
 
-## Finding
+So the prompt's REP-01 is exact: at nutritionist score 100 the status view
+publishes price 1.05/terms 1.10 (implying a 0.95 service multiplier ≈
+11,400c), but a booking still charges 12,000c. Same for agronomist
+(15,000c vs implied 14,250c). Accountant/lawyer/union_rep have no
+`COUNTERPARTY` key at all — correctly flat, but also unpublished.
 
-- **REP-01 (Medium):** apply `reputationServiceFeeMultiplier` to nutritionist/agronomist (and contractor rate) or stop publishing multipliers that are not applied. Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+Contractor: `hire_contractor` quote path computes
+`contractorAdjustedRemainingPct(quote, {contractorScore})`
+(`hire-contractor.ts:132-157` for tiling; same helper in booking paths) →
+`contractorRate(base, remaining)` (`commercial-helpers.ts:16-29`). Standing
+never multiplies the fee directly; at a saturated pool (remaining→0) the
+rate is at/near the 2.5× ceiling regardless of score (factor caps at 100),
+so the discount exists only with spare capacity. Job completion credits
+contractor reputation +2 (`hire-contractor.ts:1129-1142`) — the same
+per-call farming shape as REP-02, bounded by real crew-day bookings.
 
-## Renewal (current source)
-
-Renewed 2026-11-30: REP-01 open — nutritionist/agronomist standing multipliers never reduce cash. Current symbols: `requestConsultation`, `reputationServiceFeeMultiplier`, `counterpartyReputationMultipliers`, `buyerStandingBlock`, `regulatorStandingView`. Historical stage analysis above is retained.
+Vet reply confidence also scales with vet terms at Night (`:535-565`) — a
+real second vet-standing effect, correctly vet-scoped in code and comments.

@@ -1,47 +1,39 @@
-# Plug-and-transplant nursery farmer — agent-readiness v6 audit (re-run)
+# Transplant nursery farmer — audit (prompt 102)
 
-## Renewal verdict (2026-11-30 current-source trace)
-
-**Current verdict: Partially functional.** **Core gap:** planting hand-off live; frost-killed plug still establishes full-value crop (F102-01). **Still open:** F102-01 High; F102-02 Medium; F102-03 Low. **Resolved since prior audit:** planting hand-off, replantRecommended, TRANSPLANT_CROPS flower ids.
-
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
-
-
+Scope: plug/transplant nursery as the limiting enterprise — batch capacity,
+weather survival and stand carry are the product. Persona record: seed `42`
+(chosen, not run), single `realism_v1` ruleset, standard opening state,
+365-day horizon (year 0). Runtime NOT re-probed; claims labelled
+**source-verified**, **committed-artifact**, **historical**.
 
 ## Verdict
 
-**Partially functional.** Batch creation, cell caps and the hand-off into a real planting work order are live, but weather only shaves a ≤2.5% establishment bonus (no batch health reaches stand population), alerts carry no enabling tool, and ids can be reused after consumption (F102-01/02/03). **Technical support:** partial — 1 High, 1 Medium, 1 Low; 2 prior items resolved. **Economic viability:** **Not verifiable** — no authorized fixed-seed run.
+- **Technical: PARTIALLY FUNCTIONAL.** Batch identity, caps, real-work-order
+  hand-off, disease-health → population scaling, alerts and retry semantics are
+  wired. The weather leg is still cosmetic inside `transplantWeatherFactor`
+  and the frost overrides it computes have no consumer (F102-01, High);
+  bound-then-cancelled batches are lost (F102-02, Medium).
+- **Economic: NOT PROVEN.** Establishment bonus is capped at the profile's
+  ≤2.5% (5% overall with mulch/roll legs); plug cost is `cells × 8–15c`
+  prepaid at raising, direct seed cost at planting is 0. Whether that beats
+  direct seeding depends on target population × acres vs direct seed cost and
+  on expiry/health losses — not derivable to a profit claim from source alone.
 
-## Audit basis (recorded persona parameters)
+## Documents
 
-- Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28); prior folder authored at `b22a8a34`. Every finding/status re-opened at current HEAD.
-- Seed `3`; ruleset `standard`; opening `default crop farm`; horizon `365 days (yearIndex 0)` — recorded parameters only; no season executed.
-- No `bun test`, full check chain, live model, or dispatcher probe. Runtime behavior **not re-probed**.
+- `01-batch-identity.md` — TRANSPLANT_CROPS, caps, forged-id resistance
+- `02-planting-hand-off.md` — useTransplantBatch → createPlantingWorkOrder
+- `03-weather-survival.md` — weather factor, health, frost gate (F102-01)
+- `04-alerts-and-windows.md` — readiness/expiry alerts and retry
+- `05-economics.md` — cost vs bonus over two cycles
+- `findings-and-fixes.md`, `verification.md`
 
-## Evidence classes
+## Headline re-verifications (prompt notes partially stale)
 
-**source-verified** = direct current-source reads. **committed-artifact** = `lat.md`/CHANGELOG (dated). **runtime-probed** = none. **historical** = earlier audit folders (leads only).
-
-## Stage summary
-
-| Stage | Technical status | Key evidence class | Finding |
-|---|---|---|---|
-| 1. Batch identity | Live batches/caps; reusable id, hidden nursery | source-verified | F102-03 |
-| 2. Planting hand-off | Consumes batch into real work order | source-verified | none (recent fix) |
-| 3. Weather survival | Bonus-only factor; no stand effect | source-verified | F102-01 |
-| 4. Alerts/windows | Published 3-day lead but no enabling tool | source-verified | F102-02, F102-03 |
-| 5. Economics | Repeatable; plug risk unpriced | source-verified | F102-01 |
-
-## Open findings
-
-- **F102-01 (High)** — `transplantWeatherFactor` scales only the ≤2.5% bonus; no health field reaches stand population, so a weather-killed plug establishes a full-value crop.
-- **F102-02 (Medium)** — `transplantAlerts` and rejection data carry no `requires`/`enablingTool`.
-- **F102-03 (Low)** — batch ids are `TRANS-${yearIndex}-${batches.length + 1}`, reusable after consumption; nursery refusal names no enabling tool.
-
-## Now-fixed / resolved since prior audit (source-verified)
-
-- Planting hand-off live: `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` consumes a real batch through `useTransplantBatch` and binds/queues resources (no direct-seed substitution).
-- `replantRecommended` now counts as a failed stand at `registry-work-order-planting.ts:593-596` (recent change).
-- `TRANSPLANT_CROPS` gained flower crops (catalog expansion, not a finding fix).
-
-Full traces: `stage-1-batch-identity.md` … `stage-5-economics.md`, `findings-and-fixes.md`, `verification.md`.
+- "Planting hand-off is live, no direct-seed substitution": **confirmed**,
+  source-verified (stage 02).
+- "`TRANSPLANT_CROPS` gained flower crops": **confirmed** — `cut_flowers`,
+  `sunflower_flowers` present (`transplants.ts:50-65`).
+- F102-01 "…and `TransplantBatchState` has no health field": **stale** —
+  `healthPct` exists, is Night-advanced, and scales stand population. The
+  weather-factor half of F102-01 remains open in narrowed form.

@@ -1,53 +1,17 @@
-# Variety-selection farmer — agentic readiness audit (v6, re-run against current source)
+# Variety-selection farmer — audit index (56)
 
-## Overall verdict
+**Verdict: Partially functional.** Technical support: **Partially supported (source-verified)** — planting a named variety changes yield/GDD/stress settlement, but the ranking tool cannot rank for a field or destination and no ranking decision is persisted (VS-01). Economic viability: **Not established** — no persona probe run; committed reference is a different driver and unprofitable on seeds 1–3 (`README.md:3`, committed-artifact).
 
-**Partially functional.** Ranking, ordering, planting and soil-grading seams are live, but get_variety_ranking consumes only crop/GDD/frost so the field-and-destination fit join is entirely agent-side; planting still requires both machine_id and operator; seed-unit and refuge evidence remain order-time/caller-authored rather than stand-derived.
+Frame: `--seed 1` notional, single ruleset, 365-day horizon, runtime **not re-probed**. Claims source-verified unless labelled historical/committed-artifact. Common plumbing: `TOOL_REGISTRY` (`registry.ts:584`, duplicates throw `:644`), `providerVisibleTools:771`, `exportToolSchemas:837`, `availableToolsForState:745`, Night mutation block (`dispatcher.ts:1208-1227`).
 
-- **Technical support:** Partial.
-- **Economic viability:** Not demonstrated; no fixed-seed season executed.
-
-## Scope and evidence frame
-
-Prompt `prompts/scenario-prompts/56-variety-selection-farmer.md` section 3, stages 1–7. Seed: `--seed 1 (proposed, not executed)`; ruleset: `standard`; opening scenario/state: standard opening fields, crops/inputs/observe/specialty-contract domains active; horizon: 365 days / four phases. variety availability is catalog-scoped across the year boundary; next-morning input delivery posts on the delivery tick.
-
-## Method and evidence labels
-
-Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
-
-## Severity counts (open findings)
-
-| Critical | High | Medium | Low |
-|---|---|---|---|
-| 0 | 0 | 2 | 2 |
-
-## Stage documents
-
-| Stage | Verdict | Document |
+| # | Stage | Verdict |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Ranking | Partially functional | [stage-2-ranking.md](stage-2-ranking.md) |
-| 3 Ordering | Partially functional | [stage-3-ordering.md](stage-3-ordering.md) |
-| 4 Planting | Partially functional | [stage-4-planting.md](stage-4-planting.md) |
-| 5 Stewardship | Partially functional | [stage-5-stewardship.md](stage-5-stewardship.md) |
-| 6 Soil interaction | Fully functional | [stage-6-soil-interaction.md](stage-6-soil-interaction.md) |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+| 1 | [01-orientation.md](01-orientation.md) | Partial — field/market reads live, ranking input is caller numbers |
+| 2 | [02-ranking.md](02-ranking.md) | Partial/High defect — VS-01 still open, engine-only ranking |
+| 3 | [03-ordering.md](03-ordering.md) | Partial — delivery/deposit/stock live; refuge-programme deadlock |
+| 4 | [04-planting.md](04-planting.md) | Partial — variety effect live; VS-02 auto-bind exists but tool description stale, partial-arg substitution |
+| 5 | [05-stewardship.md](05-stewardship.md) | Partial — SKU/lot gates live at planting; refuge attestation caller-trusted in default path |
+| 6 | [06-soil-interaction.md](06-soil-interaction.md) | Partial — soil-class ceiling live at planting; compaction/stone live at harvest grading; lime-stale bounded |
+| 7 | [07-profit.md](07-profit.md) | Not established economically |
 
-## Top open issues
-
-1. VS-01 — [Medium] get_variety_ranking cannot consume field stress or market destination
-2. VS-02 — [Medium] Planting activation requires both machine_id and operator with no auto-bind fallback
-3. VS-03 — [Low] Seed units vs inventory units normalized only at completion
-
-## Now-fixed since the prior v6 audit (source-verified)
-
-None recorded in the prior folder.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
-**Core gaps:** Medium 2, Low 2 open finding(s). No prior finding was resolved in this re-run. No runtime probe was run.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.
+Top findings: VS-01 (High, ranking has no field/destination/catalog-union surface), VS-02 description/partial-bind (Medium), refuge-order deadlock for signed refuge programmes (High, stage 3/5), default-path refuge is attestation-only (Medium).

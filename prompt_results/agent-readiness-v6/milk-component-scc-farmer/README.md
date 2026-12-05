@@ -1,54 +1,53 @@
-# Milk-component and SCC farmer — agent-readiness v6 (current-source re-audit)
+# Milk-component and SCC farmer — audit (prompt 71)
 
-## Overall verdict: Partially functional
+**Overall verdict: Partially functional.**
+**Technical support: Partial.** Component pricing, SCC gates, and the cold
+chain are live end-to-end at source level, and prompt items MC-01/MC-02 are
+resolved in current source — but the SCC diagnostic can launder a herd's SCC,
+kg-collected lots cannot be sold with `sell_product`, and the graded warm-tank
+dump is dead code on the sale path.
+**Economic viability: Not established.** No runtime probe was run; premium
+pricing is reachable only in a narrow late-lactation/low-SCC window
+(stage 7), and several strategies differ by tool choice rather than herd truth.
 
-Lactation, component derivation, SCC discounting and cold-chain mechanics are live and settled, and worker skill now reaches realized price (prior MC-02 resolved). One material gap remains: the sale path clamps `tankTempC` to the safe maximum before calling `milkAndBlock`, making its `TEMPERATURE` rejection unreachable at sale while collection honours the raw persisted value (MC-01, High). Two Low items: SCC thresholds are scattered across three modules with no shared constant (MC-03), and no persona-specific counterfactual exists (MC-04). **Source-only** audit; no runtime success claimed.
+Persona: milk-quality specialist — lactation curves/dry-off, SCC testing,
+cold-chain discipline, component-priced milk sale. Seed/ruleset/horizon for
+any probe (`--seed 1`, single `realism_v1` baseline, 365 days) recorded, not
+executed. Evidence: **source-verified** unless marked; **runtime-probed**:
+none.
 
-- **Technical support:** Partially functional — components/SCC/price execute; sale-vs-collect temperature parity is broken.
-- **Economic viability:** Not verifiable — committed lens `18-milk-components-scc-farmer` is dated evidence.
+## Re-audit guard outcomes (prompt notes re-checked at current owners)
+- **MC-01 — RESOLVED, contrary to the prompt's still-open note.** The sale path
+  no longer clamps: `bulkTankObservation(welfareHerds)` →
+  `headWeightedTankTempC` (deliberately unclamped,
+  `engine/dairy-operations.ts:352`) feeding `milkOutletBlock` +
+  `milkAndBlock` (`tools/livestock/registry-livestock-sales.ts:828,859,898`);
+  collect uses persisted `herd.tankTempC` (`registry-livestock.ts:1611`);
+  caller `tankTempC` is ignored and echoed (`ignoredArgs`). `headWeightedTankTempC`
+  **has** a live caller (`bulkTankObservation` l.379, used by sale + dairy status).
+- **MC-02 — RESOLVED as noted:** collect passes
+  `skillFactor: workerSkillFactor(state, boundMilker)` clamped 0.5–1.25 into
+  `milkComponentPricing` (`registry-livestock.ts:1678`).
 
-## Scope and run parameters
+## Index
+- `evidence-matrix.md` — all seven stages, one matrix.
+- `01-orientation.md` … `07-profit.md` — stage documents.
+- `findings-and-fixes.md` — ranked findings (MC-03…), exact fixes, +/− regressions.
+- `verification.md` — method and limits.
 
-Persona: milk-quality specialist deriving fat/protein, holding SCC inside premium gates, protecting the cold chain, selling component-priced milk. Out of scope: genetics, ration formulation, dairy processing, direct marketing. Seed would be `--seed 1`; ruleset `standard` default (`realism_v1` adds cohort/individual detail); opening: dairy opening with a milking parlor or serviced robotic milker; horizon 365 days. **No probe run — runtime not re-probed.**
-
-## Method and evidence labels
-
-Current `lat.md/` implementation-map docs, root `README.md`/`CHANGELOG.md`, and current `src/` registry, schema-fallback, dispatcher, dairy-operations, herd-health, sale-gate, observe and invariant symbols were read directly. Prior findings were leads only. No `bun test`, check chain, CLI, provider or probe. Labels: **source-verified**, **committed-artifact**, **historical**; no **runtime-probed**.
-
-## Severity counts (current open)
-
-| Critical | High | Medium | Low |
-|---|---|---|---|
-| 0 | 1 | 0 | 2 |
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Lactation | Fully functional | [stage-2-lactation.md](stage-2-lactation.md) |
-| 3 | Components | Fully functional | [stage-3-components.md](stage-3-components.md) |
-| 4 | SCC | Partially functional | [stage-4-scc.md](stage-4-scc.md) |
-| 5 | Cold chain | Partially functional | [stage-5-cold-chain.md](stage-5-cold-chain.md) |
-| 6 | Sale | Partially functional | [stage-6-sale.md](stage-6-sale.md) |
-| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
-
-## Top open issues
-
-- **MC-01 (High):** sale clamps `tankTempC` to `TANK_TEMP_SAFE_MAX_C` before `milkAndBlock`, so the `TEMPERATURE` block is unreachable at sale.
-- **MC-03 (Low):** mastitis/welfare/discount/rejection SCC thresholds spread across three modules without a shared constant.
-- **MC-04 (Low):** no persona-specific premium-vs-warm-vs-missed-milking counterfactual.
-
-## Now-fixed / resolved since prior audits
-
-- Prior MC-02 "`milkComponentPricing.skillFactor` has no live caller": **resolved** — collection passes `skillFactor: workerSkillFactor(state, boundMilker)` into `milkComponentPricing` (`tools/livestock/registry-livestock.ts:1405`); factor clamped in `engine/dairy-operations.ts:755-757`.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-audited against current `src/farmbench` (post-remediation working tree); earlier dates/commit metadata above are **historical** and prior status was never inherited.
-
-**Core gaps (current):** Open findings: High 1, Low 2. Resolved since prior audit: none confirmed.
-
-Runtime behavior was not re-probed; economic viability is not verifiable from source alone. Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`.
+## Top findings
+1. **MC-03 (High)** — SCC diagnostic re-rolls herd SCC from a seeded draw
+   (`80 + result*420`) and can overwrite a 390k SCC down to ~90k and clear
+   mastitis cases, upgrading saleability without treatment
+   (`engine/herd-health-programme.ts:290-314`).
+2. **MC-04 (Medium)** — `collect unit=kg` lots are invisible to
+   `sell_product product=milk` (unit filter), stranding the prompt's
+   collect→sell sequence with a bare `INSUFFICIENT_INVENTORY`.
+3. **MC-05 (Medium)** — graded tank-dump share is unreachable at sale:
+   `milkAndBlock` binary-blocks >4°C before the dump-share revenue scaling
+   (which therefore always sees share 0).
+4. **MC-06 (Medium)** — `milkOutletBlock.payableMultiplier` and disposal cost
+   are computed then discarded by the sale handler; alternate outlets get
+   processor pricing and refusals post no disposal cost.
+5. **MC-07 (Medium)** — sale mixes authorities: SCC/components are lot-settled,
+   but withdrawal and tank temperature are re-gated on the *current* herd.

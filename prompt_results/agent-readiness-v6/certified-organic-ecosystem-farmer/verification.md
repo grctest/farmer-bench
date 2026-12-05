@@ -1,42 +1,30 @@
-# Verification — certified-organic + ecosystem-services farmer
+# Verification — certified organic/ecosystem (manual source audit only)
 
-## Method
+**Runtime was NOT re-probed.** No shell/tests/lint/`lat check`/providers run.
 
-Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28). Design docs used as implementation map: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `compliance-trade.md`, `enterprise-economics.md`, `marketing-channels.md`, `information-programs.md`, `environmental-systems.md`, `land-water.md`, `community-welfare.md`, `finance.md`, `finance-night.md`, `scoring.md`, `entity-readiness-implementation.md`. No `plans/`, `deferred/`, tests or `.cache` used as authority.
+## Symbol existence (all found)
+- `certifications.ts`: `createCertificationApplication`, `certificationDaysRemaining`, `certificationUnreachableThisRun`, `certificationRecordsComplete`, `certificationPremiumPct`, `auditCertificationsNight`, `resolveCertificationSale`, `certificationStatus`, `certificationsWithTransitional`, `certificationHabitatWorkRecorded`/`certificationLowDriftTicketRecorded`/`POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` (prompt-named new symbols present in file).
+- `operations-log.ts`: `withAutoRecordedWorkOrders`, `recordsDue`, `operationsLogCoverage`, `loggedActionsFor`, `recordCompletedWorkOrder`, `fileOperationsLog`; `verification.ts#evaluateVerificationCheck`; `commands.ts#executeCommand` (intentional unwired per authority-map).
+- `ecosystem-markets.ts`: `verifyEcosystemCreditsFromState`, `ecosystemCreditPaymentCents`, `ecosystemPendingClawbackCents`, `expireEcosystemRecordsForState`, `ecosystemNavCents`, `ecosystemCreditsNavCents`, `ecosystemStackingConflict`, `ecosystemEnrollmentDuplicate`.
+- `programs.ts`: `postFsaArcPlc`, `fsaEligibility`, `programStackingConflict`, `allocateExtendedPrograms` (no live caller), `crpEnrollmentEffects` (published in enroll_crp response), `fsaElectionDayFor` (present, programs.ts:129).
+- Registries: `certification.ts#certificationToolEntries`, `records.ts#recordsToolEntries`, `scheduler.ts#schedulerToolEntries` (auto-log materialisation + verification), `advanced-systems.ts#advancedSystemsToolEntries` (get/enroll/verify/settle ecosystem), `programs.ts#programsToolEntries` (apply_grant, season enrol, cancel, close_program_documents), `leases.ts` (enroll_crp), `finance.ts` (file_acreage_report, get_fsa_payment).
+- Night: `finance/lending-night.ts#settlementSweepsNight` (postFsaArcPlc, compliance sweep/audit, certification audit), `finance/transfers-night.ts#crpRentalNight`, `finance-system.ts#createFinanceSystem` composer.
+- Invariants/scoring: `invariants-extra.ts#assertOperationsLogState`, `invariants-advanced-systems.ts#assertAdvancedSystemsState`, `observe.ts#buildObservation`, `tool-codes.ts#classifyToolError/#canonicalToolCode`, `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`.
 
-## Evidence classes applied
+## Live-caller spot checks
+- `auditCertificationsNight` ← `lending-night.ts:147` (prompt-note resolution verified).
+- `recordCompletedWorkOrder` ← `scheduler/index.ts:2269`; `withAutoRecordedWorkOrders` ← `tools/registry/scheduler.ts:1100`.
+- `expireEcosystemRecordsForState` ← `compliance.ts:252` ← `sweepComplianceFilings` ← Night.
+- `resolveCertificationSale` ← sell_spot, sell_direct, markets, logistics (elevator), specialty settle, livestock sales (grep-verified); **absent** from `marketing-contracts.ts` collections (disclosed in stage 04 as Not verifiable design question).
+- `postFsaArcPlc` ← Night settlement sweeps (day-215 gate inside the helper).
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage traces, F09-01, and the four resolved-status re-checks. |
-| committed-artifact | `lat.md/agent-readiness.md` wiring claims; catalog values; CHANGELOG notes. |
-| runtime-probed | **None** — no authorized dispatcher probe. |
-| historical | Earlier v6 folder, leads only; every status re-derived. |
+## Not verifiable
+- Catalog `credit_price_cents` magnitudes for ecosystem programs (file not read line-by-line; rates/fees verified, prices not).
+- Reinstatement tool handler ledger path (engine symbols verified; handler not traced end-to-end).
+- Generated fallback schemas for hand-schema-less tools; any runtime/365-day completion or profit claim; `lat check`.
 
-## Recorded persona parameters
-
-Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model, or fixed-seed season run.
-
-## Source-derived arithmetic (not runtime proof)
-
-- `certificationUnreachableThisRun` (`certifications.ts:176`): `organic` ⇒ `3*365 = 1095 > 365 - day`, true for all `day ∈ [1,365]`. This proves the 18% premium is unreachable inside the run without executing anything.
-- `organic_transitional` (0y/9%) and `pollinator_friendly` (0y/6%) satisfy `0 > 365 - day = false`, so they are reachable; actual audit/premium outcomes at runtime are **not re-probed**.
-- Source reasoning cannot prove a dispatcher path succeeds or that a premium actually posts.
-
-## Re-check of prior findings
-
-| Prior item | Current status | Basis | Evidence |
-|---|---|---|---|
-| Night audit unwired | **Resolved** | `lending-night.ts#settlementSweepsNight:132` | source-verified |
-| Auto-log unwired | **Resolved** | `scheduler/index.ts:2090` | source-verified |
-| `executeCommand` dead path | **Resolved as intentional** | `@intentional-unwired` + `lat.md` doc | source + committed-artifact |
-| Doc claims hooks dead | **Resolved** | `lat.md/agent-readiness.md` updated | committed-artifact |
-| 3-year organic premium | **Open as F09-01** | catalog + `certificationUnreachableThisRun:176` | source-verified |
-
-## Limits
-
-Source reasoning establishes the horizon impossibility and the wiring of the fixed seams; it cannot prove a dispatcher path succeeds, a premium actually posts, or the persona is profitable. **Economic verdict: Not verifiable.**
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded`, `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded`, `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`; changed files `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/engine/scheduler/index.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Historical disposition
+- `auditCertificationsNight` Night wiring: **resolved/live** (contrary to older audit lead).
+- Scheduler auto-log (`recordCompletedWorkOrder`): **live**; `executeCommand` path intentionally unwired.
+- Pollinator values: catalog now 0yr/6% (prior 3yr/18% stale — prompt note correct).
+- F09-01: full organic still unreachable by arithmetic; transitional path live. Medium stands.

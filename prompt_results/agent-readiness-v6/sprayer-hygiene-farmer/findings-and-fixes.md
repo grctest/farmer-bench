@@ -1,82 +1,82 @@
-# Findings and fixes — sprayer-hygiene farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — sprayer-hygiene farmer (36)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Severity per prompt §6. Prior IDs (H-36-1, H-36-2, M-36-3, L-36-5/7) historical only; statuses re-derived. Alias items L-36-5/L-36-7 fixed per prompt notes — not re-reported. Seed/ruleset/scenario: not re-probed. Horizon 365d. All source-verified.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## High
 
-## Still open in current source
+### L36-H1 — Pollinator coverage accepts invented or empty apiary ids (ex-H-36-1, still open)
+- **Where:** `src/farmbench/engine/sprayer-hygiene.ts#notifyPollinators` (apiaryId unchecked, cost 0) + `#pollinatorNoticeActive` (matches fieldId only) + registry notify case (missing apiaryId ⇒ `''` accepted). Consumers: `crop-operations.ts:1002-1017` (bloom efficacy ×0.9 when uncovered), `bees.ts:1110` coordinated flag.
+- **Fix:** validate apiaryId against real apiaries (`state.apiary` colony/site ids or accepted apiaryContracts for the field/season) in `notifyPollinators` ⇒ `UNKNOWN_APIARY` (state unchanged) when empty/unmatched; keep field+30d matching in `pollinatorNoticeActive` (notices then trustworthy). Optionally require the apiary to be sited on/near the field via existing seam placement.
+- **Regression (+):** notify with a real apiary id sited for the farm → notice recorded, bloom spray that day keeps full efficacy, hive drift roll coordinated.
+- **Regression (−):** notify with `apiaryId:"nonexistent"` or omitted → UNKNOWN_APIARY, no notice persisted, bloom spray takes the 0.9 factor.
 
-### H-36-1 — High — Invented apiary notice coverage
+### L36-H2 — Stored pesticide is paid for twice, never consumed, and purely punitive if recorded (ex-H-36-2, still open)
+- **Where:** `sprayer-hygiene.ts#inventoryPesticide` (charges catalog per-L price 1850–4800c via `pay`, appends record; expiryYearIndex never wraps, expiryDay clamped ≤365) + `#storageEfficacyFactor` (1.0 when no records; quantity-weighted decay to 0.5 floor) + consumption in `crop-operations.ts#applySprayWorkOrderCore` (draws `state.inventory` lots only, never storage records).
+- **Fix:** make storage the transfer: require matching inventory lots, decrement them by quantityL at inventory time, charge only the storage fee `PESTICIDE_STORAGE_CENTS_PER_L` (not full catalog price); at spray completion decrement storage records FIFO by consumed litres before falling back to lots; compute expiry as absolute ordinal (year+day wrap). Records with quantityL 0 drop out of the weighted factor.
+- **Regression (+):** buy 100L via order_input → inventory 60L → storage 60L, lots 40L remain, storage fee posted once; spray 50L → storage record 10L left, factor from fresh record = 1.
+- **Regression (−):** inventory quantity exceeding lot holdings → INSUFFICIENT_INVENTORY-style rejection, no cash posting, no record; expired-only stock → factor <1 disclosed in status alerts.
 
-**Finding (source-verified).** `notifyPollinators` (`engine/sprayer-hygiene.ts:521-551`) checks only `state.fields` and the notice cap before storing any `apiaryId` verbatim (`:539`). `pollinatorNoticeActive` (`:591-607`) keys only on `fieldId` and the 30-day window, never reading `apiaryId`; bloom-spray debit at `crop-operations.ts:728-730` and bee-side gates (`bees.ts:997,1503`) therefore treat any notice as coverage. The handler's `stringArgAny(input,'apiaryId','apiary_id','siteId')` (`registry/sprayer-hygiene.ts:117-122`) admits an invented identity through `siteId`, which is in the shared vocabulary (`input-schema-fallbacks.ts:768`) even though `apiaryId` is not.
+### L36-H3 — Severe-residue sale refusal is dead code; contaminated lots sell everywhere
+- **Where:** `sprayer-hygiene.ts#sprayResidueRefusal/#RESIDUE_REFUSAL_THRESHOLD` — grep: zero callers in `src/` (definition only). Lat `compliance-trade.md:99` claims every outlet refuses via it. Only consumer of contamination today is future-spray efficacy (`#sprayEfficacyMultiplier`).
+- **Fix:** call `sprayResidueRefusal` in the shared lot-outlet gate alongside `lotConsumptionBlock` (food-safety) so spot/contract/elevator/specialty/direct/donation/collateral outlets refuse above threshold or on uncleaned changeover, with enablingTool `manage_sprayer clean`; sub-threshold stays dockage via grade pricing.
+- **Regression (+):** field contamination >0.1 (two override hits) → harvest lot refused at sell_spot with RESIDUE_REFUSAL; after cleanSprayer clears per-machine debits (byField recomputed), sale proceeds.
+- **Regression (−):** contamination ≤0.1 → sale proceeds at grade-adjusted price as today.
 
-**Fix.** Validate `apiaryId` against `state.apiary`/accepted apiary contracts in `notifyPollinators`; include `apiaryId` in the coverage key of `pollinatorNoticeActive`.
+### L36-H4 — Hard label gates are caller-forgeable via legal-context overrides
+- **Where:** `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` (503-526: caller numbers win over derived PHI/REI/plant-back/distance/buffer) feeding BLOCKING_LABEL_REASONS in `work-order-label-checks.ts#checkZoneSprayBlocks/#checkStandardSprayBlocks`. Contradicts its own comment and the `spray_field` description ("cannot waive an active state stamp").
+- **Fix:** derived state values always win when defined; caller values used only as fallback when no stamp/neighbour exists, and echoed in `ignoredArgs` on the booking response. `bufferM` caller override likewise only when no label buffer exists (labels here always define bufferM for the five SKUs, so caller bufferM becomes always-ignored).
+- **Regression (+):** active REI stamp (hoursSince = reiHours−elapsed) with caller `hoursSinceApplication:999` → booking still refused REI; response lists ignored arg.
+- **Regression (−):** no stamps/neighbour on record → caller timing/distance values used as today, booking proceeds per labels.
 
-**Positive regression scenario (proposed).** A real apiary notice covers the field and bloom spray keeps full efficacy.
+## Medium
 
-**Negative regression scenario (proposed).** An invented apiary id is rejected and cannot cover the spray.
+### L36-M1 — Changeover gate bypassed by omitting machineId; bound dirty machine never re-checked
+- **Where:** `registry-work-orders.ts#createSprayWorkOrder:1779-1791` (gate on caller-named machine only) + `crop-operations.ts#applySprayWorkOrder:1268-1289` (residue written to booked??bound machine, contamination only on override flag). `sprayChangeoverRefusal` has no callers.
+- **Fix:** re-check changeover at activation/completion with the bound machine: in `activateOperationWorkOrder` spray branch (or `bindRunnableCropWorkOrder`) refuse/queue with UNCLEANED_CHANGEOVER when bound machine residueMode incompatible and no override on effectData; at completion, if bound machine was dirty and booking had no override, roll `recordContamination` exactly as the override path. Record contamination **before** core efficacy in the wrapper (apply roll to a cloned state fed into core, or fold factor into core).
+- **Regression (+):** dirty registered sprayer bound automatically → booking/activation refuses UNCLEANED_CHANGEOVER enabling manage_sprayer clean; after clean, same spray books and completes, residue = new product.
+- **Regression (−):** clean/empty bound machine → spray proceeds unchanged; unregistered fleet → legacy no-op path unchanged.
 
-### H-36-2 — High — Free/unlinked stored pesticide
+### L36-M2 — Lifetime record caps permanently deadlock rinsate, notices and storage
+- **Where:** `sprayer-hygiene.ts#disposeRinsate` (cap 24, no eviction), `#notifyPollinators` (cap 12, no eviction), `#inventoryPesticide` (cap 24, no eviction); contrast `#recordBoomSpill` slice(-24) eviction in same module.
+- **Fix:** append with `.slice(-MAX_*)` eviction (keep same-day idempotency checks before eviction for rinsate); invariants already bound lengths.
+- **Regression (+):** 25th rinsate disposal (new day/machine) → oldest evicted, new record posted, residue cleared.
+- **Regression (−):** same-day replay still ALREADY_CONTAINED; collections never exceed caps under invariant check.
 
-**Finding (source-verified).** `inventoryPesticide` (`:554-588`) validates only product mode and positive quantity, then writes `costCents:0` with caller shelf life (capped at 365 via `Math.min`). `storageEfficacyFactor` (`:627-641`) finds only the first matching product and ignores quantity. No caller in `registry-work-orders.ts` or `crop-operations.ts` reads `sprayerHygiene.storage`, so stored litres are never consumed; `shelfLifeDays` is absent from the closed schema, so the 365-day default always applies through the public tool.
+### L36-M3 — Booking violations persist when creation/activation later fails; retries duplicate fines
+- **Where:** `registry-work-orders.ts#createSprayWorkOrder:2003-2060` (`applySprayLabelChecks` records violations into `flagged`, then creation/activation failures return states derived from `flagged`/`proposed.state`) + `compliance.ts#recordViolation` (no dedupe). Dispatcher commits non-OK handler states (only invariant failures roll back).
+- **Fix:** compute label warnings without recording first; record violations only after the order is persisted (OK/QUEUED from maybeActivate), keyed to the order id; on failure return the original input `state`. Alternatively dedupe `recordViolation` by (kind, fieldId, day, sourceOrderId).
+- **Regression (+):** successful booking with MAX_RATE cut → exactly one violation per reason, warnings echoed.
+- **Regression (−):** booking that fails activation (NO_CAPABLE_EQUIPMENT) → violations list unchanged; retry after configuring machine → single violation set.
 
-**Fix.** Price storage fills through `pay()`; aggregate efficacy over in-date stock weighted by positive quantity; make `createSprayWorkOrder` draw from stored stock.
+### L36-M4 — Spray completion consumes whole litres and silently ignores inventory shortfall
+- **Where:** `crop-operations.ts#applySprayWorkOrderCore:838` (`quantityL = Math.round(rate×acres)`) and lot loop 842-870 (remaining>0 at loop end ignored; contrast fertilizer path throws TypeError at 782-786).
+- **Fix:** consume in millilitres (scale 1000, round half-up per lot take) preserving fractional rates/zones; if remaining >0 after lots exhausted, throw/settle-failed via the crop-completion failure path (`settlementFailedReason` + notice) instead of applying full field effects for free.
+- **Regression (+):** rate 0.75 L/ac × 10 ac → 7.5L consumed across lots (quantities/value split exact to mL rounding).
+- **Regression (−):** second order completing after lots drained → settlement failure recorded, no efficacy/damage stamps, inventory/ledger unchanged for that order.
 
-**Positive regression scenario (proposed).** Fresh stock restores 1.0 efficacy and litres fall after a booked spray.
+### L36-M5 — Per-machine contamination isolation leaks (ex-M-36-3 narrowed: written/consumed now, with defects)
+- **Where:** `sprayer-hygiene.ts#contaminationFactor` (machine supplied but absent ⇒ falls back to byField debit from any machine, 353-355); `agronomy-spray-efficacy.ts#sprayEfficacyForField` (calls multiplier without machineId ⇒ byField); cleanSprayer recomputes byField as max remaining (correct), but read paths above reintroduce bleed. (Writing/consuming themselves verified: `recordContamination` override path with machineId; core efficacy with boundMachineId.)
+- **Fix:** when machineId is supplied, use byMachine entry exclusively (missing ⇒ 0) if the machine is registered; `sprayEfficacyForField` passes the recent spray's bound/booked machineId. Keep byField for field-level historical debits only in no-machine reads.
+- **Regression (+):** machine A dirty on field F, machine B clean sprays F → B's efficacy undebited; A's next pass debited.
+- **Regression (−):** no-machine legacy reads unchanged (byField fallback only when machineId undefined).
 
-**Negative regression scenario (proposed).** A 1 L expired lot cannot penalise a fresh 200 L tank; free stock cannot be minted.
+## Low
 
-### M-36-1 — Medium — Unvalidated sprayer registration
+### L36-L1 — Discoverability/taxonomy drift in spray refusals
+- **Where:** UNCLEANED_CHANGEOVER booking payload lacks enablingTool (`registry-work-orders.ts:1785-1791`; engine `sprayChangeoverRefusal` carries `'manage_sprayer clean'` but is uncalled — see L36-M1); `field-work.ts` max-rate pre-check hard-rejects LABEL_RATE_EXCEEDED unconditionally while label-check taxonomy books MAX_RATE in standard mode (strict default-on makes them coincide in single mode — comment drift in `work-order-label-checks.ts:267-302`); expired-stock gate keys on lot id substring `'EXPIRED'` (`registry-work-orders.ts:1931-1933`); booking drift gate uses regional `dailyWeather` while completion geometry uses `fieldWeather` (verdicts can differ same day).
+- **Fix:** include enablingTool in changeover refusal; gate the field-work max-rate pre-check on strict policy (or remove it and let the unified checker own taxonomy); stamp expiry on inventory lots at purchase (expiryDay field) instead of id substring; use fieldWeather in booking drift check.
+- **Regression (+):** changeover refusal names manage_sprayer clean; over-rate in standard mode books with violation+damage pricing, in strict refuses.
+- **Regression (−):** expired-stamped lot without EXPIRED in id still blocked; substring-only lot id no longer false-positives.
 
-**Finding (source-verified).** `registerSprayer` (`:174-199`) rejects only an empty id; any non-empty string is accepted without checking `state.machinery`. Unregistered machines intentionally skip `changeoverReason`, so a fabricated id can bypass hygiene checks. `machineId` is in the shared vocabulary (`input-schema-fallbacks.ts:725`), so the path is caller-reachable.
+### L36-L2 — Illegal rinsate is never cheaper than legal; detection roll shared per day
+- **Where:** `sprayer-hygiene.ts#disposeRinsate:721-735,757-771` (cost 1,500c charged both paths; bernoulli coordinate `'rinsate'` not machine-scoped).
+- **Fix:** illegal path cost 0 when undetected (fine only when detected); scope detection coordinate with machineId (`rinsate:<machineId>`).
+- **Regression (+):** undetected illegal disposal → 0c posted, record legal:false detected:false; detected → 25,000c fine posting.
+- **Regression (−):** legal disposal unchanged 1,500c; two machines same day can draw independently.
 
-**Fix.** Require a delivered/identifiable machine id; emit `UNKNOWN_MACHINE` with an enabling tool.
+## Resolved / historical
 
-**Positive regression scenario (proposed).** A real machine id registers and joins changeover checks.
-
-**Negative regression scenario (proposed).** An invented id is rejected and cannot skip a changeover.
-
-### M-36-3 — Medium — Per-machine contamination never written/consumed
-
-**Finding (source-verified).** `applySprayWorkOrder` calls `recordContamination` with `(settled, order.fieldId, completedClock, seed)` and no `machineId` (`crop-operations.ts:989-994`), and calls `sprayEfficacyMultiplier` without `machineId` (`:717-722`; also `agronomy-spray-efficacy.ts:23`). `recordContamination` (`:246-260`) keys its debit on `machineId ?? 'unassigned'`, so `contaminationByMachine` is never written by live paths and `cleanSprayer`'s strongest-other-machine recompute (`:370-387`) cannot clear a field debit. Residue is now written with a resolved machine id (`:1002-1007`), but contamination is not.
-
-**Fix.** Resolve `bookedMachineId ?? order.machineId` before the contamination/efficacy calls and pass it into both; keep the strongest-other-machine recompute.
-
-**Positive regression scenario (proposed).** After a cleanout the machine's field debit returns to 0.
-
-**Negative regression scenario (proposed).** Another machine's contamination on the same field survives one machine's cleanout.
-
-### L-36-8 — Low — Dead residue-preview helper
-
-**Finding (source-verified).** `residueTestFromLot` exists only at `sprayer-hygiene.ts:314`; the live residue read is `food-safety.ts#residueTestOutcome`.
-
-**Fix.** Wire it into a lot-level residue read or remove it from the public surface.
-
-**Positive regression scenario (proposed).** A lot preview and sale gate use one helper and agree.
-
-**Negative regression scenario (proposed).** Removal changes no production behaviour.
-
-### L-36-9 — Low — Detection-risk rinsate path unreachable
-
-**Finding (source-verified).** The `rinsate` handler computes `const legal = input['legal'] !== false` (`registry/sprayer-hygiene.ts:86`); `legal` occurs zero times in `input-schema-fallbacks.ts` and `registry.ts`, so the generated closed `validationInputSchema` (`registry.ts:594-631`, `tool-validation.ts:59-68`, `dispatcher.ts:1291`) rejects `legal:false`. Only the default legal paid path is reachable through the public tool; the seeded detection/fine branch is not.
-
-**Fix.** Add `legal: { type:'boolean' }` to a declared `schemaWithExtraArgs('manage_sprayer','field_work',{legal:...})` or to `COMMON_TOOL_ARG_KEYS`.
-
-**Positive regression scenario (proposed).** `manage_sprayer action=rinsate legal:false` posts the published fine deterministically.
-
-**Negative regression scenario (proposed).** `legal:true` posts only the legal disposal cost and no fine.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **L-36-5 — verb/siteId alias gap — resolved (source-verified).** Closed by: tools/input-schema-fallbacks.ts#fallbackArgKeysFor / COMMON_TOOL_ARG_KEYS (verb, siteId admitted).
-- **L-36-7 — product/rate/rateLPerAc alias gap — resolved (source-verified).** Closed by: tools/input-schema-fallbacks.ts#fallbackArgKeysFor / SPRAY_HANDLER_ARG_KEYS.spray_field + REQUIRED_TOOL_ARGS.spray_field.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L`, `src/farmbench/engine/sprayer-hygiene.ts#STORAGE_EFFICACY_HALF_LIFE_DAYS`, `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`. Changed files: `src/farmbench/engine/sprayer-hygiene.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/tools/registry/sprayer-hygiene.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+- **Ex-M-36-3 (per-machine contamination): partially resolved** — written on override completions (incl. bound machine) and consumed in core efficacy + cleanout clearing; residual defects L36-M1/M5 above.
+- **Ex-H-36-1 → L36-H1, ex-H-36-2 → L36-H2:** still open (H2 mitigated only in that recording now charges catalog price instead of the old flat-free path; linkage/double-charge remains).
+- **L-36-5/L-36-7 schema aliases:** fixed per prompt implementation notes; not re-reported (no alias gap re-derived; `legal` default and machineId aliases verified in handlers).
+- No Critical found: no money mint in hygiene paths (all costs are cash-gated postings; storage recording charges rather than credits).

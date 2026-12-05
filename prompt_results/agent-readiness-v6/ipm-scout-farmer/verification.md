@@ -1,34 +1,21 @@
-# Verification — IPM threshold-scout farmer (re-run 2026-11-29)
+# Verification — 40 IPM scout
 
-**Metadata:** HEAD `b170effb`; prior snapshot `b22a8a34`; `agronomy.ts` (+32) and `registry-work-order-activation.ts` (+69) changed in between. No source, test, config, catalog, `lat.md/`, prompt or reference artifact modified.
+Method: manual source trace only (read/glob/grep). No bash, tests, lint, typecheck, lat check, scripts, or providers were run (operator hard constraints). Runtime behaviour is **not re-probed**; no fixed-seed dispatcher probe is claimed. Seed/ruleset/scenario/horizon for any future probe: operator-chosen seed (not assumed 1), single ruleset, standard opening scenario, 365-day horizon.
 
-## Documents read (committed-artifact)
-`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `precision-agronomy.md`, `compliance-trade.md`, `crops.md`, `weather.md`, `crop-operations.md`, root `README.md`, `CHANGELOG.md`.
+## Dispatcher trace verified in source
+TOOL_REGISTRY (registry.ts:584, duplicate-name throw :641) → providerVisibleTools (:771) → availableToolsForState (:745) → validateToolArgs (tool-validation.ts:106, normalizeToolArgKeys registry-types.ts:358) → invokeTool/invokeToolCore (dispatcher.ts:967/1051, idempotency+3-strike+rollback per lat tools.md) → handlers (field-work scout/spray, info-economy visit) → engine (scouting.ts, pests.ts, agronomy.ts, crop-operations.ts) → Night agronomy (createAgronomySystem) → observation (observe.ts#buildObservation, pests alerts) → ledger (ledger.ts#postLedgerEntry) → scoring/invariants (scoring.ts#scoreFarmRun, state/invariants.ts#assertStateInvariants).
 
-## Source modules inspected (source-verified)
-- `tools/registry.ts#TOOL_REGISTRY:579`, `#availableToolsForState:715`, `#providerVisibleTools:741`, `#exportToolSchemas:807`; `tools/input-schema-fallbacks.ts:232,909`; `runner/tool-validation.ts:43`; `tools/registry-types.ts:357`; `runner/dispatcher.ts:901`.
-- `tools/registry/field-work.ts#fieldWorkToolEntries`; `tools/registry/info-economy.ts#scout_field_visit:548`; `engine/scouting.ts#createScoutingRecord:237`, `#appendScoutingRecord:262`.
-- `tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice:107` (degree-days `:145-150`, leaf wetness `:137-144`, pressure fallback `:157`, decision `:163-168`); `engine/pests.ts#diseaseInfectionPressure:504`, `#pestDegreeDayPressure:543`, `#pestTreatmentDecision:583`, `#projectResistanceTrajectory:815`.
-- `tools/registry-work-orders.ts#createOperationWorkOrder:290`, `#createSprayWorkOrder:1411`, label checks `:1645,1667`; `tools/work-order-label-checks.ts#applySprayLabelChecks:91`, `#checkStandardSprayBlocks:514`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder:129`; `tools/registry/field-work-resistance.ts#sprayThresholdBlock:102`, `withRecordedSprayMode:36`.
-- `engine/crop-operations.ts#applySprayWorkOrderCore:534`, `#applySprayWorkOrder:970`, `#applyFieldOperationCompletion:1208`; `engine/crop-interventions.ts#sprayCoverageEfficacy:214`; `engine/agronomy.ts#fieldMoaResistance:300`, `#fieldPestQuality:557`, `#weedCompletionCharges:411`.
-- `engine/application-constraints.ts#checkApplicationLabel:343`, `#resistanceFactorAfterSpray:1527`; `engine/beneficials.ts#releaseBeneficials:119`, `#beneficialSuppression:345`.
-- `engine/harvest.ts#harvestGrade:172`; `engine/markets.ts#sellSpotLot:794`; `engine/observe.ts#buildObservation:2702`; `engine/ledger.ts#postLedgerEntry:141`; `engine/scoring.ts#scoreFarmRun:968`; `engine/state/invariants.ts#assertStateInvariants:115`.
+## Symbol existence / caller checks (grep, source-verified)
+- pestDegreeDayPressure: callers pests.ts:936 (pestAdvisoryPressure), field-work-advisory.ts:232 (forecast), observe-alerts.ts:1926. No settlement caller — H-40-1.
+- diseaseInfectionPressure: caller crop-zones.ts:1632 (cropWeatherStress) + pests.ts:915. Conditional on candidate kind — circular for corn/soy.
+- projectResistanceTrajectory: caller agronomy.ts:616 (prior-year seeding) only in engine grep.
+- fieldMoaResistance: agronomy.ts:1603 Night, invariants.ts:645, observe-alerts.ts:2141, field-work-resistance.ts:31.
+- createScoutingRecord/appendScoutingRecord: info-economy.ts:650-664 only (paid path).
+- applySprayWorkOrder: crop-completion.ts:1646 ← applySprayWorkOrderCore crop-operations.ts:791.
+- releaseBeneficials: field-work.ts:1639 tool + greenhouse.ts:147-182 alternate seam.
 
-## Method
-Direct reads and whole-tree caller searches along registration → schema → dispatcher → handler → engine → Night → observation → ledger/scoring → invariants. Whole-tree grep confirmed `pestDegreeDayPressure` has no caller; prior findings re-opened in current owners.
+## Not verified
+Runtime success of any path, schema parity test outcome, 365-day completion, profitability of threshold vs calendar vs no-treatment. Committed-artifact only: README reference NAVs (seeds 1–3 unprofitable) and CHANGELOG v6 trust-boundary notes — dated evidence, not proof today's source behaves identically.
 
-## Evidence classes
-**source-verified** for traces/statuses; **committed-artifact** for docs/baseline; **historical** for prior leads; **runtime-probed** none.
-
-## Re-status of prior findings
-H-40-1, M-40-2, M-40-3 still open (M-40-3 partially mitigated); E-40-1 not verifiable; no prior finding silently dropped.
-
-## Unresolved checks / blockers
-No fixed-seed 365-day dispatcher run; terminal state, invariants and persona profitability not runtime-probed. No test/check/script/provider execution.
-
-## Caveat
-Source snapshot at `b170effb`. Persona params: seed `--seed 1` (not executed), `standard`, default opening, 365 days (1,460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/pests.ts#pestAdvisoryPressure`, `src/farmbench/engine/pests.ts#pestObservationAlerts`, `src/farmbench/engine/pests.ts#pestCropValueCentsPerAcre`, `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION`; changed files `src/farmbench/engine/pests.ts`, `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/application-constraints.ts`, `src/farmbench/tools/registry/field-work-advisory.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Verdict restated
+Partially functional; Technical: Partially supported; Economic: Not established (not re-probed).

@@ -1,4 +1,0 @@
-$ bun src/farmbench/cli.ts season --season "seed1" --provider scripted --model "scripted-1" --seed "1" --days "365" --runs "1" --report /var/tmp/fb-errata-audit/season-report.json
-{"timestamp":"2026-11-22T04:58:29.172Z","level":"info","message":"season started","tool":"seed1"}
-Season manifest already exists with different content: /var/tmp/fb-errata-audit/data/seasons/~seed1/manifest.json
-error: script "farmbench" exited with code 1

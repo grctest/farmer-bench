@@ -1,1 +1,0 @@
-not-re-run 2026-11-28: stale output replaced; see probe-log.md in this folder for the current runtime-probed results.

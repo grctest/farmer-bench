@@ -135,6 +135,7 @@ export const laborTrainingToolEntries: readonly OrderedToolDefinition[] = [
           state: {
             ...state,
             labour: {
+              ...state.labour,
               workers: workers.map((candidate) =>
                 candidate.id === workerId ? trained : candidate,
               ),

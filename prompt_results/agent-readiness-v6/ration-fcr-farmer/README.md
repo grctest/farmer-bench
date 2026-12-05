@@ -1,63 +1,31 @@
-# ration-and-FCR farmer — agent readiness v6 (current-source re-run)
+# Ration-and-FCR farmer — audit (prompt 49)
 
-**Re-run metadata:** Re-audited 2026-11-29 against current source at commit `b170effb` (HEAD), after commits `2d7e676d`, `54238115`, `9fe6429a`, `d2ebf4c0`, `b170effb` landed over the prior audit's `b22a8a34`. All 10 deliverables were fully rewritten from direct `src/` and `lat.md/` reads; prior text is retained only as **historical** leads. No protected folder was modified.
+Scope: narrow feed-efficiency strategy over a 365-day season through the public tool surface only. Source mounted at `/workspace/farmer-bench`; audit method manual read/grep/`lat_locate` only. **No bash, tests, lint, typecheck, `lat check`, scripts or providers were run; runtime was NOT re-probed.** Every material claim is labelled **source-verified** (current code read), **committed-artifact** (README/CHANGELOG prose), **historical** (prompt §6 notes / prior IDs), or **not probed**. Prior IDs RF-01/RF-03/RF-06/RF-07 are historical labels only and were re-derived below.
 
-## Overall verdict: Partially functional
+Recorded context (illustrative, not executed): fixed seed `--seed 1` suggested by prompt, single ruleset (README: no `--ruleset`, former `realism_v1` physics are baseline) — **committed-artifact** `README.md:13`; opening scenario/active domains not instantiated; horizon 365 days / four phases (`M/A/E` + Night + `R`).
 
-**Technical support:** Ration design, weather adjustment, delivery discipline, growth and hazard gates are source-supported. Four narrow gaps remain: feed hazard recognizes only four legacy ingredient strings (RF-03), FCR readouts have no live caller (RF-04), species keys diverge between growth and calibrated tables (RF-05), and bunk/water discipline keeps a flat trough penalty (RF-07).
+## Verdict
 
-**Economic viability:** Not verifiable from source alone. The prior "no ration/FCR counterfactual" high finding (RF-02) is **RESOLVED** — `v6-ration-fcr-farmer` is now registered (`src/farmbench/validity/persona-lanes.ts:42`, spread at `runner/lifecycle-drivers-environmental.ts:1746`). The lane is `proxy: true`, prices a synthetic `CF-PERSONA-LOT`, runs only `end_phase`, and spans 90 days (`persona-lanes.ts:20,131,146`); it does not compare scored, heat-adjusted rations against unscored feed or measure gain per kg. Neither seed 1 nor the generic reference establishes persona profitability; no dispatcher run was executed.
-
-## Persona parameters and evidence policy
-
-Recorded parameters (not probed): `--seed 1`, `standard` ruleset, default opening scenario, 365-day horizon / 1,460 ticks.
-
-Evidence classes: **source-verified** (current `src/` reads at `b170effb`), **committed-artifact** (dated `lat.md/`, README, CHANGELOG, reference baseline), **historical** (prior text as leads only). No **runtime-probed** evidence: no dispatcher probe, `bun test`, check chain, script, CLI or live provider was run (no operator authorization).
-
-## Scope
-
-Purchased/mixed rations and feed conversion. Out of scope: breeding, health programmes, grazing rotations and price strategy except where a ration decision changes them (prompt section 5).
-
-## Severity counts
-
-| Severity | Count |
+| Axis | Result |
 |---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low | 4 |
+| Overall | **Partially functional** (source-verified) |
+| Technical support | **Partially supported** — feed→Night gain/yield loop is live; orientation observability, water sizing, hazard breadth and idempotency are partial |
+| Economic viability | **Not demonstrated / not verifiable in this audit** — source-only; generic reference seeds 1–3 are unprofitable in committed prose (`README.md:3`) but that driver is crop/layer, not this persona, so it neither proves nor disproves ration-farmer profit |
 
-## Stage documents
+## Index (one doc per §3 stage)
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Mix design | Fully functional by source | [stage-2-mix-design.md](stage-2-mix-design.md) |
-| 3 | Weather adjustment | Partially functional | [stage-3-weather-adjustment.md](stage-3-weather-adjustment.md) |
-| 4 | Delivery discipline | Fully functional by source | [stage-4-delivery-discipline.md](stage-4-delivery-discipline.md) |
-| 5 | Growth | Partially functional | [stage-5-growth.md](stage-5-growth.md) |
-| 6 | Hazards | Partially functional | [stage-6-hazards.md](stage-6-hazards.md) |
-| 7 | Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) |
+1. [01-orientation.md](01-orientation.md) — `get_herd_status`, `manage_livestock inspect/reserves/growth_curve`, `get_winter_ration`
+2. [02-mix-design.md](02-mix-design.md) — `order_input`, `mix_tmr`, `manage_livestock action=feed`, `evaluateRation`
+3. [03-weather-adjustment.md](03-weather-adjustment.md) — `water`, `manage_water`/`manage_water_ops`, `sizeWater`, freeze, `repair_infrastructure_asset`
+4. [04-delivery-discipline.md](04-delivery-discipline.md) — integer-kg debit, sequential shares, bunk, sorting waste, transition penalty
+5. [05-growth.md](05-growth.md) — `growth_curve` vs `advanceHerdForTick`/`advanceHerdDetail`, FCR baselines
+6. [06-hazards.md](06-hazards.md) — `moldRisk`, minerals, copper, sale-gate parity
+7. [07-profit.md](07-profit.md) — purchases, losses, settlement, NAV, second cycle
 
-## Top open issues
+Plus: [findings-and-fixes.md](findings-and-fixes.md) (severity-ranked, exact fix + positive/negative regression per finding), [verification.md](verification.md) (trace checklist, no runtime run).
 
-1. **RF-03 (Low):** `engine/livestock-depth.ts#feedHazard:205-251` recognizes only four legacy ingredient strings; catalog feed SKUs report `hazardous:false, note:'Unknown ingredient'` on the ingredient-name path (`:251`).
-2. **RF-04 (Low):** `engine/livestock-ration.ts#gainPerKgFeed:1309` and `#herdRationStatus:1321` have no live caller outside their defining file, so FCR is invisible in observation/NAV.
-3. **RF-05 (Low):** species keys diverge — `feedlot`/`swine` in `engine/livestock-growth.ts:63,75` vs `beef_feedlot`/`swine_finish` in `engine/calibrated-livestock.ts:26-27,46,52`.
-4. **RF-07 (Low, narrowed):** `engine/livestock-husbandry.ts#herdDiscipline:482-485` keeps a flat `+0.5` trough penalty rather than the `sizeWater` curve, though `sizeWater` now has a separate live tick caller.
+## Headline (source-verified)
 
-## Now-fixed / re-verified items
-
-- **RF-02 — RESOLVED (source-verified + committed-artifact).** `REAL_TOOL_PERSONA_LENSES` (`persona-lanes.ts:41,42`) contains `v6-ration-fcr-farmer`, wired into `V6_PERSONA_LENSES` (`lifecycle-drivers-environmental.ts:1746`) and run by `runV6PersonaCounterfactuals` (`scenario-library.ts:847`). Remains a `proxy:true` 90-day synthetic-lot lane, not a feed-conversion-priced lane.
-- **RF-01 — FIXED.** `feedLivestock` debits each `consumedComponents` lot with integer-share allocation and rejects short lots.
-- **RF-06 — FIXED.** `mineralBalancingDose` has live callers in `livestock-nutrition.ts` and follow-up registries.
-- **Bunk space — FIXED.** `assessBunkSpace` is consumed in `herdDiscipline` (`livestock-husbandry.ts:505`) and discounts gain/yield.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
-**Core gaps:** Low 3 open finding(s). Resolved: RF-02 — no ration/FCR lane (High); RF-01 — feedLivestock lot debits; RF-06 — mineralBalancingDose callers; RF-07 — sizeWater live (narrowed); assessBunkSpace. No runtime probe was run.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.
+- Live loop exists: `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:584`, duplicate-name throw at `:645`) → `availableToolsForState` (`:745`, `mix_tmr` livestock-gated `:732-742`) → `manageLivestock`/`feedLivestock` (`src/farmbench/tools/livestock/registry-livestock.ts:489`) → persisted `herd.feedLot` → Night `advanceHerdForTick` (`src/farmbench/engine/livestock-tick.ts:717,809`) → `herdDiscipline` (`src/farmbench/engine/livestock-husbandry.ts:173`) consuming `evaluateRation`, `rationSwitchPenalty`, `assessBunkSpace`, `sizeWater`.
+- `evaluateRation` is **not** response-only: Night gain/yield multipliers consume it (husbandry `:291-325`). RF-06/RF-07/RF-01 prompt notes are therefore substantially resolved in current source; RF-03 hazard breadth remains narrow.
+- Top defects: caller-forged water quality in `waterLivestock test`, no handler idempotency key on `feed`, ration completeness not re-readable after the feed response, trough undersizing only dings health (not intake/gain), dead `feedForGainKg` helper.

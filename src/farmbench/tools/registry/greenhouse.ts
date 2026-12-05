@@ -241,6 +241,8 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                   id: alert.id,
                   message: alert.message,
                   severity: alert.severity,
+                  requires: alert.requires,
+                  enablingTool: alert.enablingTool,
                 })),
               },
             };

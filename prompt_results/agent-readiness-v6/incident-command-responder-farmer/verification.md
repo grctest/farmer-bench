@@ -1,35 +1,64 @@
-# Verification — Incident-command responder farmer
+# 113 — Verification (no runtime re-probe)
 
-Re-run 2026-11-28; current source commit `b170effbbb0f7473ba89e2949e8633039fece41e`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+## Hard-limit compliance
 
-## Documents read (committed-artifact)
+- No bash/shell, tests, lint, typecheck, `lat check`, scripts, or providers.
+- Tools used: read/glob/grep/`lat_locate` only; writes only under
+  `prompt_results/agent-readiness-v6/incident-command-responder-farmer/`.
+- Runtime **NOT re-probed**; no dispatcher/tick success claimed.
+- `lat_locate` returned no matches for the §1 focus headings; direct reads used.
 
-`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/events-markets.md`, `lat.md/runner-scripts.md`, `lat.md/environmental-systems.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, root `README.md`, root `CHANGELOG.md`.
+## §1 design docs read
 
-## Source modules read or symbol-inspected (source-verified)
+- `README.md`, `CHANGELOG.md` — full.
+- `lat.md/events-markets.md` (Events `:27-31`, breadth `:41-47`),
+  `lat.md/runner-scripts.md` (Emergency response playbooks `:67-73` — note its
+  "charge cannot repeat" sentence is stale vs current ≤4-night code),
+  `lat.md/environmental-systems.md` (searched for worker-safety/incident seams),
+  `lat.md/finance.md` + `lat.md/finance-night.md` (Night settlement/order),
+  `lat.md/community-welfare.md`, `lat.md/marketing-channels.md`,
+  `lat.md/crop-operations.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`,
+  `lat.md/tools.md`, `lat.md/compliance-trade.md`.
+- §1-named `agent-readiness.md`/`remediation-state.md`/
+  `code-quality-improvements.md`/`navigation.md` absent from `lat.md/` direct
+  listing. Remaining direct `lat.md/*.md` files not all read line-by-line.
 
-`tools/registry.ts#TOOL_REGISTRY/#availableToolsForState/#providerVisibleTools/#exportToolSchemas`; `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`; `engine/emergency-response.ts#INCIDENT_PLAYBOOKS:29`, `#isIncidentKind:156`, `#openIncident:280`, `#respondToIncident:348`, `#applyPlaybookAssetEffect:171`, `#advanceIncidentsNight:451`, `#incidentAlerts:509`, `#incidentContainmentRate:538`; `tools/registry/emergency-response.ts#emergencyResponseToolEntries:19`; `engine/events.ts#scoreEventResponse:1012`, `:752-780` (event-driven incident open); `engine/labor-system.ts:689`; `engine/observe-views.ts` incident alerts.
+## Symbol existence + caller grep (source-verified)
 
-## Method
+| Symbol | Defined | Live callers |
+|---|---|---|
+| `INCIDENT_PLAYBOOKS` | `emergency-response.ts:36` | `openIncident:364`, `respondToIncident:438`, Night `:580,668`, `non-crop-insurance.ts:613`, observation `observe-views.ts:1630` |
+| `respondToIncident` | `:425` | registry `emergency-response.ts:57` |
+| `incidentContainmentRate` | `:682` | registry `:113` (`get_incident_status`) |
+| `scoreEventResponse` | `events.ts:1376` | registry `:75` only |
+| `emergencyResponseToolEntries` | registry `:19` | `TOOL_REGISTRY` assembly (`registry.ts:584`) |
+| `MAX_UNMITIGATED_LOSSES` / `REPLANT_SEED_UNITS` | `:162,164` | Night cap `:596,637`; replant effect `:205,237` |
+| `activeHazardCount` | `events.ts:1395` | events tick `:909`, registry `events.ts:210` |
+| `advanceIncidentsNight` | `:557` | `labor-system.ts:829` (`runNightDomainPasses`) |
+| `computeNav` (prompt §4 lead) | `scoring.ts:782` — **not** in `tools/registry/events.ts` | finance/observability tools |
 
-Traced `TOOL_REGISTRY` → provider-visible schemas → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night (`advanceIncidentsNight`) → observation → ledger → invariants using direct reads and symbol searches. Confirmed `INCIDENT_PLAYBOOKS` values are consumed by `respondToIncident` and `advanceIncidentsNight`, and that `scoreEventResponse` is pure and labelled advisory.
+Wiring verified in source: `createStandardSystems` adds the event system
+(`systems.ts:160-162`); finance Night composer does **not** carry incidents —
+losses post in the labour Night passes (`labor-system.ts:829`), a caller the
+prompt's "Night" trace must not miss. Dispatcher: validate
+(`dispatcher.ts:1362`), post-handler invariants incl. `assertIncidentState`
+unique-id/cap checks (`dispatcher.ts:1673-1690`, `invariants-extra.ts:1842-1863`).
 
-## Evidence classes used
+## Source-derived arithmetic
 
-- **source-verified** for every trace and finding status.
-- **committed-artifact** for design docs and root README/CHANGELOG.
-- **historical** for older audit folders used only as leads.
-- No **runtime-probed** evidence: no dispatcher probe, test, check chain, script, CLI run or live provider was executed.
+- Full-response totals: barn_fire 7,500c, flood 9,000c, escape 3,400c, spill
+  7,000c, outage 3,200c, hail 3,600c, wind 3,700c, replant 6,000c (stage 2 table).
+- Ignored worst case before cap: `4 × lossPerDay × compound(≤2)`; at
+  containment fraction f the per-night loss is `lossPerDay×(1−0.75f)×compound`.
+- First loss night at `elapsed = deadlineDays+1` whole days (stage 4).
 
-## Unresolved checks / blockers
+## Not verified / limits
 
-- No fixed-seed 365-day dispatcher run; terminal state and profitability are not runtime-probed.
-- No live probe of escalation/response timing was performed.
-
-## Caveat
-
-Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified. A source-only audit cannot assert dispatcher success or persona profitability.
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries`, `scoreEventResponse`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+- No event was rolled and no incident opened at runtime; catalogue event
+  probabilities/durations in `events-markets.md:31` were treated as design
+  claims, not re-derived from the catalogue JSON (catalogs out of write scope,
+  and reading them was not needed for the five stages).
+- Whether a 365-day seed-7919 run actually reaches 12 incidents is **not**
+  claimed — INC-01 is a structural lifetime-cap proof, labelled as such.
+- Insurance evidence formula (`non-crop-insurance.ts:605-632`) traced as a
+  reader only; claim settlement itself is out of this persona's scope.

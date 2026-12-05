@@ -1,0 +1,13 @@
+# 75 Stage 2 — Balancing
+
+Verdict: **Partially functional** (source-verified). Lot debit and reserve credit are live and Night consumption runs, but clean consumption posts no ledger entry (MN-04), health gain is quantity-independent (MN-05), and the handler clears a flag instantly without the Night balancing-dose consumption.
+
+| Tool/schema | Registration | Handler | Mutation | Night caller | State | Observation | Ledger | File:symbol | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| `manage_livestock action=minerals|mineral|mineral_supplement|supplement_minerals {herdId, inventoryLotId, quantityKg, clearDeficiencies?(ignored)}` | `livestock.ts:82-96` order 81 `M/A/E`; aliases followups table `1413-1416`; direct-chore set includes minerals (`registry-livestock.ts:198-225`) | `mineralsFollowup` | lot quantity/value debited; `supplementMinerals` reserve+kg, health+0.5; oldest flag cleared if balancing rule fires | `applyMineralTick` in `advanceHerdForTick` (`livestock-tick.ts:327-353`): daily need/4 per tick, Night extra dose clears oldest flag + `MINERAL_BALANCED` notice | `herd.minerals{inventoryKg,deficiencyFlags,lastSupplemented*}` | result minerals+balance report; observation flags/cover | **clean path: none for consumption**; copper path: vet only (MN-04) | `followups:612-807`; `livestock-nutrition.ts:134-166,209-302,317-338` | MN-04/05 |
+
+Trace:
+- Accepted SKUs are exactly `mineral-mix`/`sheep-mineral` kg lots; other/missing lots → `INSUFFICIENT_INVENTORY` listing accepted (`followups:620-646`). Quantity must be finite, >0, ≤ lot quantity (`647-657`); fractional kg is accepted throughout (lot debit fractional, reserve fractional).
+- Value debit is proportional (`658-667`); remaining lot keeps `valueCents` reduced — but no `postLedgerEntry` on the clean path (return at `782-806` carries only inventory+livestock), so the ledger `inventory` account diverges from lot-sum NAV (`scoring.ts:565-569`). Purchase-side debit at buy makes this a consumption-omission, not a mint.
+- `clearDeficiencies` caller lists are ignored/echoed (`668-684,756-758`); at most the single oldest non-`minerals low` flag clears when reserve ≥2× daily need (`mineralBalancingDose:285-302`, daily need 0.02 kg/head/day `34`). The handler does **not** deduct that doseKg from the reserve it just credited — Night `applyMineralTick` (`154-165`) does consume doseKg when it clears a flag, so one supplement can clear one flag instantly and the reserve can clear another at Night.
+- Chore accounting: minerals is a direct herd chore; after `HERD_CHORE_PHASE_CAP` per phase, `recordDirectHerdChore` prices overtime (`registry-livestock.ts:321-344`) — repetition is charged, not blocked.

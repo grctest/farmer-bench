@@ -1,82 +1,111 @@
-# Findings and fixes — labor-compliance-farmer (renewed analysis, 2026-11-30 current-source trace)
+# 83 — Findings and fixes (ranked)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+## F1 — High: unfiled-filing charge has two asymmetric authorities; total depends on seam existence and system order
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+- **Where:** `engine/labour-compliance.ts#advanceLabourComplianceNight`
+  (`:355-463`, early return `:357`, marker+obligations `:401-428`) vs
+  `engine/finance/payroll-night.ts#payrollPenaltyNight` unfiled loop
+  (`:33-87`, marker only, no obligation, no obligations check).
+  Consumer: `engine/labour-compliance.ts#fileLabourFiling` prior-charge
+  credit (`:282-293`).
+- **Defect (source-verified; supersedes prompt lead "different markers" —
+  markers are now identical):**
+  1. Seam-undefined farm: advance leg no-ops forever; payroll leg charges
+     only the 2-day follow-up and writes no obligation.
+  2. Later filing credits only `obligations`, so payroll-leg follow-up is
+     charged again inside the full late penalty: day-90 minimum-wage total
+     3,000+45,000=48,000c > 45,000c cap, while the filing discloses
+     `annualLiabilityCents=45,000`.
+  3. Finance-first ordering: marker from the follow-up-only charge blocks
+     the advance leg's full late penalty — amount is order-dependent.
+- **Fix (single authority):** delete the unfiled loop from
+  `payrollPenaltyNight` (keep the payroll late-penalty leg `:97-160`), and
+  remove the `compliance === undefined` early return in
+  `advanceLabourComplianceNight` by synthesising an empty seam
+  `{filings:[], ppe:[], obligations:[]}` (persist only when a charge/marker
+  is written, to preserve byte-identical untouched runs). In
+  `fileLabourFiling`, also credit any `labour_filing_unfiled` marker charge
+  found in the ledger during a transition window (or backfill an obligation
+  record in the payroll leg if it is retained). All three dedup reads
+  (marker, obligations, filings) then live in one function.
+- **Proposed regression (+):** seam-undefined state, day 61 Night through
+  canonical `createStandardSystems` order ⇒ exactly one charge
+  (1,500c minimum-wage), obligation + marker written; file day 62 ⇒ total
+  cash penalty = full late penalty for 2 days + follow-up remainder ≤ cap,
+  and equals disclosed `annualLiabilityCents` after the follow-up Night.
+- **Proposed regression (−):** day 90 first filing on a seam-undefined farm
+  with Nights run ⇒ total charged ≤ 45,000c cap (today 48,000c); running
+  finance system alone first must not change the total (single authority).
 
-## Still open in current source
+## F2 — Medium: late-filed follow-up remainder subtracts only the filing penalty, ignoring prior obligation charges
 
-### F2
+- **Where:** `engine/labour-compliance.ts:379-382`
+  (`labourFollowUpPenaltyCents(requirement) - record.penaltyCents`);
+  disclosure at `:294-299`.
+- **Defect:** with a prior obligation charge, eventual cash (Stage 3 worked
+  example: 4,500c) falls short of the disclosed annual liability (6,000c);
+  without prior charges it coincidentally matches. The subtraction should be
+  against everything already charged for that filing-year.
+- **Fix:** in `advanceLabourComplianceNight`, compute
+  `alreadyCharged = record.penaltyCents + (obligations.find(filingId,year)?.chargedCents ?? 0)`
+  and charge `max(0, followUp - alreadyCharged)` — or, cleaner, stamp the
+  filing-time total (prior+penalty) onto the record at filing (`fileLabourFiling`
+  already computes `annualLiabilityCents`) and subtract that.
+- **Proposed regression (+):** obligation charged day 61 (1,500c), file
+  day 62, Night ⇒ total penalties = 6,000c = disclosed liability.
+- **Proposed regression (−):** file late with no prior obligation ⇒ Night
+  follow-up unchanged from today (penalty + followUp, cap-bound).
 
-**Severity:** Medium · **Stage:** OPEN (partially mitigated, source-verified)
+## F3 — Medium: PPE quantity has no effect beyond presence; usefulQuantity discarded; top-up blocked at line cap
 
-**Finding (source-verified; re-confirmed against current source).** PPE quantity beyond one unit per employed hand has no protective effect: `usablePPEQuantity` caps at headcount (`engine/labour-compliance.ts:162-165`) and `ppeHazardFactor` only tests `>0` (`:168-179`). `buyPPE` computes `usefulQuantity` (`:495`) and status exposes `ppeAllocation`/`ppeHazardFactor` (`tools/registry/compliance.ts:882-883`), but the public `buy_ppe` result still returns only `costCents` (`:860`), so the agent cannot see wasted spend at purchase time.
+- **Where:** `engine/labour-compliance.ts#usablePPEQuantity` (`:167-170`),
+  `#ppeHazardFactor` (`:173-184`), `#buyPPE` cap order (`:492-494`) +
+  `usefulQuantity` (`:520`); handler
+  `tools/registry/compliance.ts:888-894`.
+- **Defect:** 1 usable unit ⇒ full min-profile factor for all heads and the
+  owner; extra units inert; stock never depletes. Handler returns only
+  `costCents`, hiding waste. At 12 stock lines, topping up an existing line
+  is refused (`RECORD_CAP_EXCEEDED`) because the length check precedes the
+  merge lookup.
+- **Fix:** scale by coverage: `factor = 1 - (1 - profile.hazardFactor) * min(1, usable/heads)`
+  per profile, taking the strongest covered profile (keep the 0.2 floor in
+  `safetyIncidentRate`). Return `{costCents, usefulQuantity, stockQuantity}`
+  from the `buy_ppe` handler. Move the line-cap check after the existing-line
+  lookup (reject only when adding a 13th distinct line).
+- **Proposed regression (+):** 10 employed hands, 1 respirator (0.5):
+  factor = 1−0.5*0.1 = 0.95 (not 0.5); 10 respirators ⇒ 0.5. Owner-only farm
+  with 1 unit ⇒ full profile factor (heads floored at 1).
+- **Proposed regression (−):** quantity 0/fractional still
+  `VALIDATION_ERROR` with no posting; 12 distinct lines + top-up of an
+  existing line succeeds, 13th distinct line refused.
 
-**Current symbol.** (embedded in finding)
+## F4 — Low: liability previews ignore prior charges and show follow-ups that cannot occur
 
-**Fix (exact symbol).** Return `usefulQuantity` from `buyPPE` in the `buy_ppe` tool result (`tools/registry/compliance.ts:860`); document diminishing quantity in the tool description.
+- **Where:** `tools/registry/compliance.ts:916-927`
+  (`liabilityPreviews`); engine `labourFilingAnnualLiabilityCents`
+  (`engine/labour-compliance.ts:233-244`) has no prior-charge parameter.
+- **Fix:** pass the existing obligation `chargedCents` into the preview
+  computation (subtract, floor 0) and emit `followUpCents: 0` when
+  `lateDays===0` or already filed this year.
+- **Proposed regression (+):** after a day-61 obligation charge, day-62
+  preview annual liability equals the F2-corrected eventual total.
+- **Proposed regression (−):** before due day, preview shows penalty 0 /
+  follow-up 0 (today follow-up is shown as 3,000–4,000c).
 
-**Positive regression (proposed).** Buying 10 respirators for 2 workers reports `usefulQuantity:2` and does not lower hazard below the single-unit factor.
+## F5 — Low: filing result omits record identity; `buy_ppe` fractional quantity reaches engine
 
-**Negative regression (proposed).** Buy a second respirator for the same worker; hazard factor stays at the single-unit value with no result-level disclosure.
+- **Where:** `tools/registry/compliance.ts:856-866,888-894`.
+- **Fix:** include `recordId` (`LABOURFILING-<year>-<filingId>`), `filedDay`,
+  `lateDays` in filing data; include stock/useful quantity in PPE data (F3).
+  Optionally add shared-schema integer typing for `quantity` so fractional
+  values fail at `validateToolArgs` instead of the engine (either way is
+  non-destructive today).
+- **Regressions:** (+): filing result contains record id matching persisted
+  filing. (−): `quantity:1.5` still leaves state byte-identical.
 
-### F3
+## Confirmed-clean areas (no finding)
 
-**Severity:** Low · **Stage:** OPEN (source-verified)
-
-**Finding (source-verified; re-confirmed against current source).** `pesticide_applicator_filing` is a live third requirement (`engine/labour-compliance.ts:67-72`) advertised by `file_labour_compliance` (`tools/registry/compliance.ts:816`) and exposed in status/liability previews (`:879-884`), although the narrow persona files only two documents. The extra deadline is documented but always on, including for non-spray farms.
-
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Either gate the applicator filing out of `get_labour_compliance_status` unless the farm has spray obligations, or document it explicitly as a third always-on duty in the stage persona description.
-
-**Positive regression (proposed).** Non-spray farms see only the two persona filings.
-
-**Negative regression (proposed).** A payroll-only farm still receives an applicator-filing deadline from `observe-alerts.ts`.
-
-Severity tally (open): Medium 1, Low 1.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **F1 — resolved (source-verified).** Closed by: The unfiled-filing dedup marker `labour_filing_unfiled:${yearIndex}:${requirement.id}` is now shared by engine/labour-compliance.ts and engine/finance/payroll-night.ts, so one filing is charged once.
-
-## Current implementation context (post-remediation)
-
-New/relevant symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
-Changed files: `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/labour-compliance.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/finance-system.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — labour-compliance farmer
-
-Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
-
-Evidence class policy:
-- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
-- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
-
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
-
-Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, material agent friction) · **Low** (localized schema/document/helper drift).
-
-| ID | Severity | Status | Finding (current source) | Exact fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|
-| F1 | High | OPEN (source-verified) | An unfiled filing is still charged twice: `advanceLabourComplianceNight` charges the full `compliancePenaltyCents` and records an obligation (`engine/labour-compliance.ts:396-411`) while `payrollPenaltyNight` separately charges `labourFollowUpPenaltyCents` for the same requirement/year using marker `labour_filing_unfiled:<year>:<id>` (`engine/finance/payroll-night.ts:35-56`). Dedup authorities differ, so both Night passes post a `fines`/`cash` line. | Choose one owner: remove the unfiled loop from `payrollPenaltyNight` and let `advanceLabourComplianceNight` own all filing penalties, or have it read `compliance.obligations` and skip already-charged requirements. Keep `penalizedYears` as the only late-filing dedup. | One missed filing in a year produces exactly one capped fine and one notice. | Skip a filing for 10 days; two distinct `fines` debits appear for the same requirement/year. |
-| F2 | Medium | OPEN (partially mitigated, source-verified) | PPE quantity beyond one unit per employed hand has no protective effect: `usablePPEQuantity` caps at headcount (`engine/labour-compliance.ts:162-165`) and `ppeHazardFactor` only tests `>0` (`:168-179`). `buyPPE` computes `usefulQuantity` (`:495`) and status exposes `ppeAllocation`/`ppeHazardFactor` (`tools/registry/compliance.ts:882-883`), but the public `buy_ppe` result still returns only `costCents` (`:860`), so the agent cannot see wasted spend at purchase time. | Return `usefulQuantity` from `buyPPE` in the `buy_ppe` tool result (`tools/registry/compliance.ts:860`); document diminishing quantity in the tool description. | Buying 10 respirators for 2 workers reports `usefulQuantity:2` and does not lower hazard below the single-unit factor. | Buy a second respirator for the same worker; hazard factor stays at the single-unit value with no result-level disclosure. |
-| F3 | Low | OPEN (source-verified) | `pesticide_applicator_filing` is a live third requirement (`engine/labour-compliance.ts:67-72`) advertised by `file_labour_compliance` (`tools/registry/compliance.ts:816`) and exposed in status/liability previews (`:879-884`), although the narrow persona files only two documents. The extra deadline is documented but always on, including for non-spray farms. | Either gate the applicator filing out of `get_labour_compliance_status` unless the farm has spray obligations, or document it explicitly as a third always-on duty in the stage persona description. | Non-spray farms see only the two persona filings. | A payroll-only farm still receives an applicator-filing deadline from `observe-alerts.ts`. |
-
-## Now-fixed / resolved since the 2026-11-28 snapshot
-None confirmed.
-
-## Re-verification note
-Every carried finding was re-checked by direct `src/` reads on 2026-11-29 at `b170effb`. Row line numbers and symbol owners were refreshed against current source. Findings that no longer reproduce are removed from the open set and listed under Now-fixed; partial mitigations are called out in the Status column. No runtime probe was authorized, so no dispatcher success, 365-day terminal state, or persona profitability is claimed. Committed artifacts (`b22a8a34` reports) are dated leads only.
+- Caller cannot backdate filings or invent exemptions (Stages 2/6).
+- Payroll partials, withholding, premium, and incremental late penalty are
+  once-only and persisted-state-bounded (Stage 5).
+- PPE injury effect is live for workers, owner, and machinery (Stage 4).

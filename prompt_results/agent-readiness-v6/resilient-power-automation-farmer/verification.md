@@ -1,35 +1,74 @@
-# Verification — resilient-power and automation farmer (re-run 2026-11-29)
+# Verification - resilient-power and automation farmer
 
-**Metadata:** HEAD `b170effb`; prior snapshot `b22a8a34`; `infrastructure-assets.ts` grew 252 lines in between. No source, test, config, catalog, `lat.md/`, prompt or reference artifact was modified.
+## What was done
 
-## Documents read (committed-artifact)
-`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `land-water.md`, `scheduler.md`, `machinery-labor.md`, `finance.md`, `finance-night.md`, `scoring.md`, root `README.md`, `CHANGELOG.md`.
+- Read the full prompt and the existing top-level `lat.md/*.md` design docs
+  (`land-water`, `scheduler`, `machinery-labor`, `finance`, `finance-night`,
+  `scoring`, `tool-catalog`, `tool-plumbing`, `tools`, and others as needed).
+- Traced `TOOL_REGISTRY` -> schema export -> availability -> validation -> dispatch ->
+  handler -> engine -> Night/scheduler -> observation -> ledger/NAV -> invariants.
+- Grep-verified every symbol named in prompt §4 (below).
+- No tests, lint, check chain, script, provider or runtime probe was run. Runtime is
+  **not re-probed**; no seed/ruleset/opening scenario/horizon was executed.
 
-## Source modules inspected (source-verified)
-- `tools/registry.ts#TOOL_REGISTRY:579`, `#availableToolsForState:715`, `#providerVisibleTools:741`, `#exportToolSchemas:807`; `tools/input-schema-fallbacks.ts:232,909`; `runner/tool-validation.ts:43`; `tools/registry-types.ts:357`; `runner/dispatcher.ts:901`.
-- `tools/registry/operations.ts#get_power_status:1001`, switch disclosure `:1026-1037`; `engine/power-system.ts#generatorUsable:124`, `#powerAvailable:155`, `#reportGridOutage:167`, `#advancePowerNight:232`.
-- `tools/registry/infrastructure.ts#inspect_infrastructure_asset:190`, `#repair_infrastructure_asset:230`; `engine/automation-assets.ts#buyAutomationAsset:142` (id `:172`, duplicate guard `:154-161`), `#serviceAutomationAsset:444`.
-- `engine/automation.ts#runNightAutomations:376`; `engine/automation-effects.ts#applyAutomationEffect:507`; `engine/scheduler/index.ts#runScheduler`; `tools/registry/scheduler.ts#get_work_order_resume:1063`, `#set_resume_conditions:1137`, `#resume_work_order:1199`.
-- `engine/scheduler/carry-over.ts#resumeConditionsMet:144`, `#autoResumeDecision:502`, `#applyResumeCancel:600`.
-- `tools/registry/field-work.ts`, `tools/registry/housing.ts#invokeMoveHerd`; `engine/infrastructure-assets.ts#failedStorageSpoilageFactor:948`, `#failedInfrastructureKinds:972`, `#assertInfrastructureState:1543`.
-- `engine/market-system.ts#createMarketSystem`; `engine/drying.ts#grainNightShrinkLoss:374`; `engine/observe.ts#buildObservation:2702`.
-- `engine/scoring.ts#automationCapitalCents:220`, `#sensorCapitalCents:233`, `#assembleNav:654`, `#scoreFarmRun:968`; `engine/ledger.ts#postLedgerEntry:141`; `engine/state/invariants.ts#assertStateInvariants:115`.
+## Symbol existence check (prompt §4)
 
-## Method
-Direct reads and whole-tree caller searches along registration → schema → dispatcher → handler → engine → Night → observation → ledger/NAV → invariants. Prior findings re-checked in current owners; observability fix re-confirmed by locating live code, not prior text.
+| Symbol | Found at | Export |
+| --- | --- | --- |
+| `registry.ts#TOOL_REGISTRY` | `tools/registry.ts:584` | exported |
+| `registry.ts#providerVisibleTools` | `tools/registry.ts:771` | exported |
+| `registry.ts#availableToolsForState` | `tools/registry.ts:745` | exported |
+| `registry.ts#exportToolSchemas` | `tools/registry.ts:837` | exported |
+| `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | `tools/input-schema-fallbacks.ts:280` | exported |
+| `input-schema-fallbacks.ts#fallbackArgKeysFor` | `tools/input-schema-fallbacks.ts:966` | exported |
+| `tool-validation.ts#validateToolArgs` | `runner/tool-validation.ts:106` | exported |
+| `registry-types.ts#normalizeToolArgKeys` | `tools/registry-types.ts:358` | exported |
+| `dispatcher.ts#invokeTool` | `runner/dispatcher.ts:967` | exported |
+| `operations.ts#operationsToolEntries` | `tools/registry/operations.ts:78` | exported |
+| `power-system.ts#reportGridOutage` | `engine/power-system.ts:227` | exported |
+| `power-system.ts#powerAvailable` | `engine/power-system.ts:215` | exported |
+| `power-system.ts#advancePowerNight` | `engine/power-system.ts:342` | exported; live caller `engine/automation.ts:807` |
+| `infrastructure.ts#infrastructureToolEntries` | `tools/registry/infrastructure.ts:108` | exported |
+| `automation-assets.ts#buyAutomationAsset` | `engine/automation-assets.ts:142` | exported |
+| `automation-assets.ts#serviceAutomationAsset` | `engine/automation-assets.ts:458` | exported |
+| `automation.ts#runNightAutomations` | `engine/automation.ts:499` | exported; live caller `engine/scheduler/index.ts:2041` |
+| `automation-effects.ts#applyAutomationEffect` | `engine/automation-effects.ts:567` | exported; live caller `engine/automation.ts:201` |
+| `scheduler/index.ts#runScheduler` | `engine/scheduler/index.ts:678` | exported |
+| `scheduler.ts#schedulerToolEntries` | `tools/registry/scheduler.ts:184` | exported |
+| `carry-over.ts#autoResumeDecision` | `engine/scheduler/carry-over.ts:640` | exported; live callers in `scheduler/index.ts` and `scheduler.ts` |
+| `carry-over.ts#resumeConditionsMet` | `engine/scheduler/carry-over.ts:228` | exported |
+| `carry-over.ts#applyResumeCancel` | `engine/scheduler/carry-over.ts:759` | exported |
+| `field-work.ts#fieldWorkToolEntries` | `tools/registry/field-work.ts:265` | exported |
+| `housing.ts#invokeMoveHerd` | `tools/registry/housing.ts:295` | module-local, dispatched at `:785` |
+| `infrastructure-assets.ts#failedInfrastructureKinds` | `engine/infrastructure-assets.ts:1203` | exported |
+| `infrastructure-assets.ts#failedStorageSpoilageFactor` | `engine/infrastructure-assets.ts:1172` | exported |
+| `market-system.ts#createMarketSystem` | `engine/market-system.ts:303` | exported |
+| `drying.ts#grainNightShrinkLoss` | `engine/drying.ts:388` | exported |
+| `observe.ts#buildObservation` | `engine/observe.ts:2965` | exported |
+| `scoring.ts#automationCapitalCents` | `engine/scoring.ts:221` | module-local |
+| `scoring.ts#sensorCapitalCents` | `engine/scoring.ts:234` | module-local |
+| `scoring.ts#assembleNav` | `engine/scoring.ts:679` | module-local, called from `computeNav` at `:778` |
+| `scoring.ts#scoreFarmRun` | `engine/scoring.ts:1033` | exported |
+| `ledger.ts#postLedgerEntry` | `engine/ledger.ts:147` | exported |
+| `invariants.ts#assertStateInvariants` | `engine/state/invariants.ts:118` | exported |
+| `infrastructure-assets.ts#assertInfrastructureState` | `engine/infrastructure-assets.ts:2949` | exported; called at `invariants.ts:203` |
 
-## Evidence classes
-**source-verified** for all traces/statuses; **committed-artifact** for docs/baseline; **historical** for prior leads; **runtime-probed** none.
+No named symbol from prompt §4 is missing. Two are module-local rather than
+exported (`automationCapitalCents`, `sensorCapitalCents`, `assembleNav`,
+`invokeMoveHerd`), which is a visibility note, not a missing symbol.
 
-## Re-status of prior findings
-M-39-1 still open (observability half fixed); M-39-3 still open (latent); L-39-2 still open; E-39-1 not verifiable.
+## What this audit can establish
 
-## Unresolved checks / blockers
-No fixed-seed 365-day dispatcher run; terminal state, invariants and persona profitability not runtime-probed. No test/check/script/provider execution.
+- Source-verified defects: PA39-H1, PA39-M1, PA39-M2, PA39-L1..L3.
+- Source-verified working seams: outage bounds, generator usability/load coverage,
+  nightly fuel burn and ledger cost, automation rule execution with real effects,
+  resume/cancel with priced sunk cost, residual NAV, failed-asset gates.
+- It cannot establish that a 365-day uptime season succeeds or is profitable. That
+  needs a fixed-seed run with recorded seed, ruleset, opening scenario and horizon.
 
-## Caveat
-Source snapshot at `b170effb`. Persona params: seed `--seed 1` (not executed), `standard`, default opening, 365 days (1,460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.
+## Confidence and limits
 
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`, `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`, `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN`; changed files `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/engine/infrastructure-assets.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+- High confidence in the call graph and symbol existence (current source).
+- Medium confidence in economic conclusions: arithmetic from published constants,
+  not a run.
+- The implementation map named by the prompt is partially absent (PA39-L3).

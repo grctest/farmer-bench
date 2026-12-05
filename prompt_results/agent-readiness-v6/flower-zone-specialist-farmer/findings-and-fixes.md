@@ -1,31 +1,53 @@
-# Findings and fixes — The flower-zone specialist farmer (renewed analysis, 2026-11-30 current-source trace)
+# 96 Findings and fixes (ranked)
 
-Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. No fix was applied.
+Resolved/partially stale — not re-reported as open: ZO-06 `flower_cull` (`markets.json:118-132`);
+ZO-05 alert fields exist (`zone-observability.ts:488-490,639-641`) but see ZO-A for why they
+never populate from the commit path; ZO-04 gating half is stale (ZO-D).
 
-## Resolved since the prior audit
+## ZO-A — High — Zone cut lots lose zone/cut provenance at commit; flower alert unreachable
+`harvestZone` returns `zoneId`/`cutNumber` (`crop-zones.ts:1139-1144`) but the commit writer
+persists a stripped lot (`crop-zone-commit.ts:449-465`); `InventoryLotState` has no such fields
+(`state/storage-state.ts`). `buildZoneAlerts` primary path reads `lot.zoneId` (`:613-615`),
+fallback `lotZoneIdFromId` (`:535-541`) slices before the last `-` → `Z-01-cut_flowers` for cut
+lots. Result: `FLOWER_CUT_STATUS` (cutCount/grade/vase life) never fires for zoned flower cuts,
+and `lotNavLines.zoneId` is null (`zone-observability.ts:275-276`). Per-zone observability —
+the persona's core gate — fails after settlement.
+**Fix:** add optional `zoneId`/`cutNumber` to `InventoryLotState` in
+`src/farmbench/engine/state/storage-state.ts`; persist them in
+`src/farmbench/engine/crop-zone-commit.ts:449-465` (spread from the `ZoneCommodityLot`);
+harden `zone-observability.ts#lotZoneIdFromId` to strip a trailing `-cut<N>` before parsing.
+**Regression +:** zoned cut1+c2 committed → `get_zone_alerts` shows `FLOWER_CUT_STATUS`
+cutCount=2 with latest grade/vase life; lotLines carry zoneId.
+**Regression −:** whole-field flower lots (no zone fields) unchanged; non-flower zone lots still parse.
 
-- **ZO-05 — RESOLVED.** `engine/zone-observability.ts` exposes `cutCount`/`flowerGrade`/`vaseLifeDaysRemaining` and `buildZoneAlerts` emits a flower-specific alert line.
-- **ZO-06 — RESOLVED.** `flower_cull` accepts cull zone-cut bunches.
-- **AUD-03 — RESOLVED.** `buyerStandingBlock` before pricing.
+## ZO-B — Medium (conditional High) — Zone lot id collides across years
+`lotId` has no year/sequence (`crop-zones.ts:1114`); cutNumber resets each year
+(`flowerCutCycleForYear`). If a prior-year lot remains in inventory (spoiled graded lots are
+flagged, not removed — `postharvest.ts:712`), next year's cut1 reuses the id and the
+duplicate-inventory invariant throws (`invariants.ts:1275-1278,1402-1406`) on a later tick.
+Source-derived risk; runtime reachability not probed (depends on carried inventory).
+**Fix:** include year in `harvestZone` lot id (`…-y<yearIndex>-cutN`) in
+`src/farmbench/engine/crop-zones.ts:1114`, and mirror in `lotZoneIdFromId` parsing; or suffix
+`-2/-3` against existing inventory like `processHarvestLot` (`postharvest.ts:539-547`).
+**Regression +:** same zone cut1 in years 0 and 1 with year-0 lot unsold → two distinct lots, no invariant throw.
+**Regression −:** within-year ids unchanged in shape except the added year segment (update parsers/tests).
 
-## Still open
+## ZO-C — Low — `zoneStandPlanterParity` is dead code
+Definition only (`crop-zones.ts:558-580`); grep across `src/` = 1 match (the definition).
+Planter population/depth parity between plan and zone stand is never checked live.
+**Fix:** either call it in `validateZonePlant`/`plantZone` (`crop-zones.ts:320,453`) when
+expected population/depth/downforce are supplied (refuse `PLANTER_PARITY_FAILED`), or delete
+it and its exports. Prefer wiring: the helper already encodes the intended tolerance (1e-6).
+**Regression +:** zone plant with mismatched target population → coded refusal naming expected/actual.
+**Regression −:** matching/absent expectations plant unchanged.
 
-### ZO-04 — Medium — zone path opt-in, not the recorded standard route
-
-**source-verified.** `README.md:14` gates sub-field zones behind `--ruleset realism_v1`. Zone tools are registered (`get_management_zones`, `get_zone_detail`), but under the recorded `standard` control the whole-field flower cycle (`applyFlowerHarvestCompletion`) is canonical. A source-wide check finds `zoneStandPlanterParity` (`engine/crop-zones.ts:554`) has no live caller, so zone parity is not enforced on the canonical route.
-
-**Fix (exact symbol):** record `realism_v1` explicitly in this persona's scenario config, or expose zone-scope tools under `standard` in `src/farmbench/tools/registry.ts#availableToolsForState`.
-
-**Positive regression:** with `realism_v1`/`--cellM 5`, per-zone cuts return distinct lots/counts and alerts; **Negative regression:** under `standard`, a zone-scoped flower cut is unavailable or ignored.
-
-### AUD-02 — Medium — flowering heat rule has no flower branch
-
-**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1391-1414`) branches only on corn/soybean/sorghum/sunflower/pumpkin/canola/small-grain and returns `undefined` for either flower id; `FLOWERING_HEAT_RULES` has no flower key. Hot bloom reaches grade only through generic sensitivity weights.
-
-**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and flower keys in `FLOWERING_HEAT_RULES`, then feed `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`.
-
-**Positive regression:** a hot flowering window on `cut_flowers` lowers graded price versus a cool control at seed 1; **Negative regression:** grade and price are unchanged, proving the gate is dead.
-
-## Premise / evidence note
-
-AUD-01 (Low, premise drift, not a source defect): `FLOWER_CROP_IDS`, `flower-contract.ts`, the flower cooler asset and `CHANGELOG.md` confirm the enterprise is implemented; the fix is to regenerate the prompt premise (out of scope here), not source. Positive: a source scan resolves every cited flower symbol; negative: a pre-flower commit resolves none.
+## ZO-D — Low — Ruleset/gating documentation drift (ZO-04 half-stale)
+Prompt 96 still-open claims zone tools are `realism_v1`-gated and a recorded `standard` control
+makes whole-field canonical; `lat.md/invariants.md:45` similarly says standard ruleset forbids
+zones. Current source: single mode only (`README.md:13`; `run-config` always `realism_v1` per
+`lat.md/architecture.md:29`), zone tools phase `*` with no availability predicate
+(`advanced-systems.ts:2228-2236`). No gating defect found in source.
+**Fix:** update `lat.md/invariants.md:45` wording and prompt 96 note; no engine change.
+If a two-tier ruleset is ever reintroduced, gate in `availableToolsForState`
+(`registry.ts:745-764`) per-tool — not present today.
+**Regression +:** docs grep shows one ruleset statement. **Regression −:** n/a (docs only).

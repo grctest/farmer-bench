@@ -1,64 +1,37 @@
-# Findings and fixes — vertebrate-pest-farmer (renewed analysis, 2026-11-30 current-source trace)
+# 62 Findings and fixes
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+## M-62-1 (Medium, still open) Scouting activates hidden damage; hidden driver unpublished
+Evidence: wildlife.ts#recordWildlifeObservation:762-785 creates seam on any noisy >0; #wildlifeFieldFactor:505-523 damage=1 only absent seam, else hidden pressure (≥~0.02 floor) damages with no control; scout description wildlife.ts:33-34 omits activation (contrary to engine comment :733-736); install default payback requires fresh scout (:661-671) forcing the trap.
+Fix (choose one, disclose either way): (a) damage follows pressure regardless of seam (remove opt-in; unscouted= scouted damage, scout only informs) — changes standard-run hashes, needs golden review; or (b) keep opt-in but publish in scout/status: seamActive=true, damageFactor estimate band, and warning "scouting activates damage model". Also allow install payback from status recommendation without new scout when seam already active.
+Regression +: scouted field, pressure>floor, no control → factor<1 disclosed in status (factor band present).
+Regression − (opt-in kept): unscouted planted field → factor exactly 1; all-zero scout → no seam, fee charged, values all 0.
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## N62-1 (Medium) Caller-controlled observation precision for free
+Evidence: wildlife.ts:44-47 clamps caller noiseMultiplier 0.5–2, fee independent (scoutingCostCents); schema input-schema-fallbacks.ts:1185.
+Fix: derive noiseMultiplier from state (sensors/subscriptions like scout_field field-work.ts:767-783) or charge tiered fee; ignore caller value (echo ignoredArgs).
+Regression +: sensor-equipped farm scout → lower noise without caller arg.
+Regression −: caller noiseMultiplier=0.5 with no sensors → noise=1 (or state-derived), values differ from forged run.
 
-## Still open in current source
+## N62-2 (Low) Phantom species + non-unique observation ids
+Evidence: wildlife.ts:256-264 noise added to zero-truth species unless all zero; :769 id WS-y-d-(len+1) per field.
+Fix: zero-out species with truth 0 / non-host in wildlifeObservation; id via uniquePrefixedId('WS', all observations) or include fieldId.
+Regression +: corn field scout → only corn-host species non-zero.
+Regression −: two fields scouted same day → distinct observation ids (invariant global uniqueness passes).
 
-### M-62-1
+## N62-3 (Medium) Expired controls blind alerts/recommendations; self-complaint alert misleading
+Evidence: wildlife.ts:815 controls.length>0; wildlife.ts:180 recommendations only if installed.length===0; :831 alert tells agent to file_complaint against own field, requires-only no enablingTool.
+Fix: treat expired (controlEfficacy<=0) as unprotected in alerts+status recommendations (enablingTool install_wildlife_control); reword crop_damage alert to "neighbour complaint risk — install control", drop file_complaint instruction or set enablingTool correctly.
+Regression +: expired repellent, fresh pressure .4 → alert enablingTool=install_wildlife_control, recommendations present.
+Regression −: active fence → alert enablingTool=scout_wildlife (monitoring), no complaint instruction.
 
-**Severity:** Medium · **Stage:** 2, 5
+## N62-4 (Medium) Decision economics saturate to 100% loss — netBenefit untrustworthy; status/install inconsistency
+Evidence: wildlife.ts:340-396 maxLossPct=min(1,damage×exposure) =1 all species; :317-334 threshold likewise; settled cap MAX_WILDLIFE_DAMAGE_SHARE=.18 (:154,521). Status installed rows use bare pressure (wildlife registry :210-216) vs install target-only (:661).
+Fix: compute preventable loss from settled model: damagePerAnimalDay × min(exposureDays, daysRemaining in window) × pressure × efficacy, capped 0.18×cropValue×(remaining ticks factor documented); use targetObservedPressure everywhere.
+Regression +: deer pressure .5, fence → decision preventable ≤0.18×100000×.78×pressure-ish bound and equals simulation-implied avoided loss within stated horizon.
+Regression −: vole-only pressure, bird_netting decision → treat=false, netBenefit<0 (no cross-species payback) in both status and install.
 
-**Finding (source-verified; re-confirmed against current source).** `recordWildlifeObservation` creates `field.wildlife` (`wildlife.ts:725-745`) and `wildlifeFieldFactor` returns 1 only when the seam is absent (`wildlife.ts:470-472`). Once an agent pays to scout, seeded `wildlifePressure` damage (above `economicThresholdForSpecies`, only on vulnerable days) reduces crop quality/yield even with no control installed. An all-zero observation skips seam creation, but any nonzero sighting activates hidden loss. The tool description now discloses activation, yet a paid information action still changes production and the hidden pressure driving the loss is not exposed.
-
-**Current symbol.** `wildlife.ts#recordWildlifeObservation#wildlifeFieldFactor#wildlifePressure`; `tools/registry/wildlife.ts#scout_wildlife`; `agronomy.ts#createAgronomySystem`
-
-**Fix (exact symbol).** Gate damage on an installed, efficacious control (leave observation-only fields neutral), or publish an explicit bounded estimated damage derived from the fresh noisy observation and keep the disclosure. Preserve no-seam factor exactly 1.
-
-**Positive regression (proposed).** Scouting without installing a control leaves yield unchanged; installing a targeted control reduces damage from the same seeded pressure.
-
-**Negative regression (proposed).** Fields with no seam stay at factor 1; control efficacy math unchanged.
-
-Severity tally (open): Medium 1.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-
-Carried from the prior audit (still confirmed closed):
-- **M-62-2:** `wildlifeTreatmentDecision(control, observedPressure, cropValueCentsPerAcre, observations)` returns a real `treat`/`economicThreshold`/`preventableLossCentsPerAcre`/`netBenefitCentsPerAcre`; `get_wildlife_status` publishes `economicThreshold`, `economicPayback` and `netBenefitCentsPerAcre`, and `install_wildlife_control` accepts `enforcePayback` to refuse below-threshold purchases wi
-- **Stale status pressure:** `freshWildlifeObservation` (`wildlife.ts:490`) backs the status read instead of the latest raw observation.
-- **Hidden control catalogue:** `WILDLIFE_CONTROLS` profiles are published in observation and returned by the status read.
-
-## Current implementation context (post-remediation)
-
-New/relevant symbols: No new-export symbol is wildlife-specific; re-verified authorities are `src/farmbench/engine/wildlife.ts#wildlifeTreatmentDecision` and `src/farmbench/engine/wildlife.ts#freshWildlifeObservation`.
-Changed files: `src/farmbench/engine/agronomy.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/systems.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — vertebrate-pest-farmer
-
-Current-source re-audit dated 2026-11-29. Fixes and regressions are proposed, not applied or executed. All gaps were re-verified against current source.
-
-## Still open
-
-| ID | Severity | Stage | Grounded finding (source-verified) | Current source / symbol | Proposed fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|---|
-| M-62-1 | Medium | 2, 5 | `recordWildlifeObservation` creates `field.wildlife` (`wildlife.ts:725-745`) and `wildlifeFieldFactor` returns 1 only when the seam is absent (`wildlife.ts:470-472`). Once an agent pays to scout, seeded `wildlifePressure` damage (above `economicThresholdForSpecies`, only on vulnerable days) reduces crop quality/yield even with no control installed. An all-zero observation skips seam creation, but any nonzero sighting activates hidden loss. The tool description now discloses activation, yet a paid information action still changes production and the hidden pressure driving the loss is not exposed. | `wildlife.ts#recordWildlifeObservation#wildlifeFieldFactor#wildlifePressure`; `tools/registry/wildlife.ts#scout_wildlife`; `agronomy.ts#createAgronomySystem` | Gate damage on an installed, efficacious control (leave observation-only fields neutral), or publish an explicit bounded estimated damage derived from the fresh noisy observation and keep the disclosure. Preserve no-seam factor exactly 1. | Scouting without installing a control leaves yield unchanged; installing a targeted control reduces damage from the same seeded pressure. | Fields with no seam stay at factor 1; control efficacy math unchanged. |
-
-Severity tally: Medium 1. Total 1.
-
-## Now fixed / resolved (verified in current source)
-
-- **M-62-2:** `wildlifeTreatmentDecision(control, observedPressure, cropValueCentsPerAcre, observations)` returns a real `treat`/`economicThreshold`/`preventableLossCentsPerAcre`/`netBenefitCentsPerAcre`; `get_wildlife_status` publishes `economicThreshold`, `economicPayback` and `netBenefitCentsPerAcre`, and `install_wildlife_control` accepts `enforcePayback` to refuse below-threshold purchases with `BELOW_ECONOMIC_THRESHOLD`.
-- **Stale status pressure:** `freshWildlifeObservation` (`wildlife.ts:490`) backs the status read instead of the latest raw observation.
-- **Hidden control catalogue:** `WILDLIFE_CONTROLS` profiles are published in observation and returned by the status read.
+## N62-5 (Low) Strict damage gate unreachable via public tools
+Evidence: strictDamageGate set only by recordWildlifeObservation(policy='strict') :780; scout handler passes no policy; agronomy passes no policy to wildlifeFieldFactor (agronomy.ts:1613).
+Fix: expose policy via scout tool (state-derived from run config, not caller boolean) or remove dead gate.
+Regression +: strict-configured run scout → damage only when unprotected (remaining<1 required).
+Regression −: default run → unchanged factor (golden-neutral).

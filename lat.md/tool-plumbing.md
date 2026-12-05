@@ -48,6 +48,8 @@ Per-operation work-order tools keep planting, harvest, lime, termination, activa
 
 The split leaves own `createPlantingWorkOrder`, `createHarvestWorkOrder`, `createLimeWorkOrder` and the zone-request resolvers, while the hub keeps `[[src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder]]` and the private zoned fan-out builder; leaves import hub primitives, never the reverse. On a zoned field, termination fans out per zone with a mixed-field notice instead of refusing a whole-field verb, while a `standard` field with no `zones` key keeps the legacy path. `[[src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder]]` binds chargeable work immediately when `requireRunnable` is set, but leaves harvest/terminate as proposals with an `activate_work_order` hint so the agent can see the work still needs scheduling. `[[src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder]]` re-derives `capacityResources` from state and checks machine/implement capabilities against the operation, so a proposal only becomes runnable when capable equipment is actually free.
 
+[[src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder]] validates a requested variety before selecting the zoned or legacy planting path, and [[src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder]] carries its ID, yield factor, and maturity target into the zoned planting effect.
+
 ## System tool groups
 
 Clock, foundation, information economy, events, records, land auctions, machinery configuration, logistics, manure, and operations each register their own tools.

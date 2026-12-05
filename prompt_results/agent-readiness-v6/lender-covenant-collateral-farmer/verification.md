@@ -1,33 +1,28 @@
-# Verification — lender-covenant and collateral farmer (re-run 2026-11-29)
+# 43 Verification — what was checked, what was not
 
-**Metadata:** HEAD `b170effb`; prior snapshot `b22a8a34`; `lender.ts` +49, `finance-credit.ts` +23. No source, test, config, catalog, `lat.md/`, prompt or reference artifact modified.
+## Method compliance
 
-## Documents read (committed-artifact)
-`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `finance.md`, `finance-night.md`, `enterprise-economics.md`, `land-water.md`, `scoring.md`, root `README.md`, `CHANGELOG.md`.
+- No bash/shell tool was used for any reason. No tests, lint, typecheck, `lat check`, scripts, or providers were run. Audit tools used: read, glob, grep, lat_locate (locate returned no matches for the queried headings; direct reads of `lat.md/` files were used instead), write (only under `prompt_results/agent-readiness-v6/lender-covenant-collateral-farmer/`).
+- No source, tests, catalogs, config, `lat.md/`, or prompts were modified. Writes are confined to this audit folder.
+- **Runtime was NOT re-probed** (no operator-authorized dispatcher probe). Therefore no claim below asserts that a dispatcher path *succeeds*; claims are source-verified trace facts, source-derived arithmetic, grep-verified caller presence, or historical labels. Evidence classes used per prompt: **source-verified**, **historical**, **committed-artifact** (none relied upon), **runtime-probed** (none).
 
-## Source modules inspected (source-verified)
-- `tools/registry.ts#TOOL_REGISTRY:579`, `#availableToolsForState:715`, `#providerVisibleTools:741`, `#exportToolSchemas:807`; `tools/input-schema-fallbacks.ts:232,909`; `runner/tool-validation.ts:43`; `tools/registry-types.ts:357`; `runner/dispatcher.ts:901`.
-- `tools/registry/finance.ts#financeToolEntries:255` (`borrow_operating_line:259`, `request_emergency_micro:382`, `get_credit_status:938`, `get_lender_status:1060`); `tools/registry/finance-credit.ts#financeCreditToolEntries:137` (`request_credit:141`, `file_lender_package:501`, pledge `:678`, release `:768`, notice ids `:741,828`, sequence `:351,438`).
-- `engine/lender.ts#lenderPackageStatus:99`, `#eligibleCollateralFromState:143` (zero classes `:163,165`, land equity `:154`), `#borrowingBaseFromState:171`, `#covenantResults:332`, `#covenantRemedy:403`, `#recordCollateralPledge:503`, `#recordLienRelease:615`, `#lienSaleGuard:663`, `#operatingLineRollover:707`, `#covenantInputsFromState:754`, `#checkLenderCovenants:798`, `#rolloverOperatingLine:952`, `#guaranteePricingCents:1032`, `#lenderReadoutExtras:1106`.
-- `engine/credit.ts#creditDecision:215`, `#applyRatingEvent:428`, `#applyOverdraftDistress:529`, `#creditRateBps:677`, `#commercialDenialOnRecord:689`; `engine/calibrated-finance.ts#CALIBRATED_LENDERS`; `engine/finance.ts#settleDueCreditDisbursements:668`; `engine/finance/lending-night.ts#interestAccrualNight:64`, `#covenantsNight:147`.
-- Outlet lien guards: `tools/registry/markets.ts#marketsToolEntries:223`, `tools/registry/machinery.ts`, `tools/registry/logistics.ts`, `tools/registry/market-channels.ts`.
-- `engine/ledger.ts#postLedgerEntry:141`; `engine/scoring.ts#scoreFarmRun:968`, `#assertNavBreakdownReconciles:1084`; `engine/state/invariants.ts#assertStateInvariants:115`.
+## Source trace performed
 
-## Method
-Direct reads and whole-tree symbol searches along registration → dispatcher → handler → engine → Night → observation → ledger/NAV → invariants. Prior fixed items re-confirmed by locating live callers; prior open items re-opened in changed owners.
+`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` (idempotency cache, phase/round guards) → handlers in `finance.ts`/`finance-credit.ts` → engine `lender.ts`, `credit.ts`, `finance.ts`, `calibrated-finance.ts` → Night composer `finance-system.ts` → `lending-night.ts` (`interestAccrualNight`, `covenantsNight`) → `settleDueCreditDisbursements` → ledger `postLedgerEntry` → `computeNav`/`scoreFarmRun` → `assertStateInvariants` (signature located; body not line-audited — noted as located-not-traced in §3.7).
 
-## Evidence classes
-**source-verified** for traces/statuses; **committed-artifact** for docs/baseline; **historical** for prior leads; **runtime-probed** none.
+Symbol-existence greps (live callers verified, not assumed): `covenantInputsFromState`, `covenantResults`, `covenantRemedy`, `checkLenderCovenants`, `covenantsNight`, `eligibleCollateralFromState`, `borrowingBaseFromState`, `recordCollateralPledge`, `recordLienRelease`, `lienSaleGuard`, `lenderPackageStatus`, `operatingLineRollover`, `rolloverOperatingLine`, `guaranteePricingCents`, `emergencyMicroDistressReason`, `recordWarehouseReceipt`, `hasWarehouseReceipt`, `creditDecision`, `creditRateBps`, `applyOverdraftDistress`, `applyRatingEvent`, `commercialDenialOnRecord`, `settleDueCreditDisbursements`, `CALIBRATED_LENDERS`. All named symbols exist in current source except where a finding states the opposite (e.g. no removal site for F43-2 markers — a grep-absence claim scoped to `src/`).
 
-## Re-status of prior findings
-M-43-1, M-43-2 still open; M-43-3, L-43-4 fixed; E-43-1 not verifiable.
+## Known limits of this audit
 
-## Unresolved checks / blockers
-No fixed-seed 365-day dispatcher run; terminal state, invariants and persona profitability not runtime-probed. No test/check/script/provider execution.
+1. `input-schema-fallbacks.json` is a single long line; generated fallback keys per tool could not be line-verified. F43-5 is therefore framed as TS-source parity unproven, with an exact probe (exported schema inspection) specified — not asserted as a confirmed provider rejection.
+2. Lien-outlet coverage is grep-scoped to the sale paths listed in §3; a fully exhaustive outlet census would need a runtime/cartography pass.
+3. `assertStateInvariants` and parts of `scoring.ts` were located by signature, not fully traced. NAV claims rely on `computeNav` call sites and lat-documented lien-agnostic scoring.
+4. No committed artifact (reference baseline, golden shards) was used as proof of current behaviour; `README.md`'s statement that published scripted seeds are unprofitable was read as context only.
 
-## Caveat
-Source snapshot at `b170effb`. Persona params: seed `--seed 1` (not executed), `standard`, default opening, 365 days (1,460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.
+## Proposed maintainer probes (not run)
 
-## Renewal verification
+Fixed-seed dispatcher probes for each finding's positive/negative regressions in `findings-and-fixes.md`, e.g.: guarantee request → scheduled amount inspection; unconsented borrow → day-306 covenant state across two year boundaries; refused lien sale → marker persistence; repeat `record_returned_payment` idempotency; `pay_off_lien` with secured term loan. Each probe should record seed, ruleset (single-mode per README), opening scenario, and 365-day horizon, and must be run only under explicit operator authorization.
 
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`, `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`; changed files `src/farmbench/engine/credit.ts`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/tools/registry/finance-credit.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Verdict restated
+
+**Partially functional.** Technical support: partial (loops live in source; cure/guarantee/payoff defects). Economic viability: not established (no probe; F43-1/F43-2 change the persona's core economics). Runtime success is not claimed anywhere in this pack.

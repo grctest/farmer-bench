@@ -1,37 +1,65 @@
-# Verification — rotation-planner farmer audit (v6 re-run, 2026-11-29)
+# Verification — rotation planner (89)
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard` (`realism_v1` zones opt-in); opening scenario `standard`; horizon 365 days / 1460 ticks.
+## Constraints honoured
 
-## What was done
+No bash/shell, tests, lint, typecheck, `lat check`, scripts, or providers.
+Tools: `read`, `glob`, `grep`, `lat_locate`, `write` only. **Runtime not
+re-probed** — no dispatcher/agronomy run executed; claims labelled
+source-verified (SV), source-derived arithmetic, committed-artifact, historical.
+Writes only under `prompt_results/agent-readiness-v6/rotation-planner-farmer/`.
 
-- Direct reads of the prompt, non-test `lat.md/*.md` (incl. `land-water.md`, `crops.md`, `crop-operations.md`, `spatial-realism.md`, `spatial-internals.md`, `scheduler.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-domains.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
-- Source reads/symbol searches for every prompt section-4 symbol: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`, `fieldWorkToolEntries`, `farmPlanToolEntries`, `recordCropPlan`, `cropPlanBudget`, `latestCropPlan`, `recordFarmPlan`, `farmPlanVariance`, `withFieldHistory`, `yearsSinceHistoryCrop`, `rotationAcceptance`, `rotationDiversityIndex`, `plantingRotationQuality`, `withPlantingHistoryQuality`, `historyForFieldZone`, `mergeFieldZoneHistoriesToField`, `rotationPenaltyForFieldZone`, `zonedRotationPenaltyFactor`, `rotationPenaltyForZone`, `plantZone`, `harvestZone`, `rotationPenaltyForZone`, `ROTATION_INTERVAL_YEARS`, `refinedRotationQualityFactor`, `rotationPathogenPressure`, `rotationWeedPressure`, `continuousCornFactorForHistory`, `continuousCornYieldFactor`, `soilMemoryYieldFactor`, `createAgronomySystem`, `createPlantingWorkOrder`, `runScheduler`, `applyCropWorkOrderCompletion`, `harvestToInventory`, `settledLotPriceCents`, `buildObservation`, `buildZoneAlerts`, `postLedgerEntry`, `accountBalanceCents`, `scoreFarmRun`, `assertStateInvariants`, `assertFarmPlanState`, `assertTillageState` — **source-verified**. Confirmed the harvest split into `crop-completion-harvest.ts` and its 3-argument `harvestedYield` call at `:539`.
-- Counterfactual lane `v6-rotation-diversity-farmer` (`runner/lifecycle-drivers-environmental.ts:1659-1666`) and `CHANGELOG.md:16` — **committed-artifact**. Prior v6 folder used only as **historical** lead.
+## Documents read
 
-## What was NOT done
+Prompt 89 (full, §§1–6 + footer); root `README.md`, `CHANGELOG.md`;
+`lat.md/` direct-Markdown glob enumeration (59 files, tests/cache excluded),
+focus reads: `land-water.md` (Crop history and rotation, Parcels and
+ownership in full), `crops.md`, `crop-operations.md`, `spatial-realism.md`,
+`spatial-internals.md`, `scheduler.md`, `finance.md`, `finance-night.md`,
+`scoring.md`, `invariants.md`, `tool-domains.md`, `tool-catalog.md`,
+`tool-plumbing.md`, `agent-readiness.md`, `remediation-state.md`,
+`code-quality-improvements.md` (implementation-map leads). `lat locate`
+tried on three sample queries, returned no sections; direct reads substituted.
+Not read: `plans/`, `deferred/`, prior audits (source-first per §1).
 
-- No `bun test`, full check chain, CLI command or scripted driver run.
-- No fixed-seed public-dispatcher probe (no operator authorization) — runtime **not runtime-probed**; no runtime success claimed.
-- No live model provider invoked.
-- No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
+## Symbol / caller checks (grep-verified)
 
-## Evidence-class legend
+Registry: `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`,
+`availableToolsForState` (`registry.ts:584,745,771,837`). Planning:
+`recordCropPlan`/`cropPlanBudget`/`latestCropPlan` (`crop-plan.ts:161,292,373`;
+handler `field-work.ts:1682` — no `amend` forwarded, read directly),
+`recordFarmPlan`/`farmPlanVariance` (`farm-plan.ts:94,172`; handler forwards
+`amend`, `farm-plan.ts:46`). History: `withFieldHistory`,
+`yearsSinceHistoryCrop`, `rotationAcceptance`, `rotationDiversityIndex`,
+`rotationDiversityAdvisory` (zero src callers), `plantingRotationQuality`,
+`withPlantingHistoryQuality`, `initialQuality` (definitions only),
+`zonedRotationPenaltyFactor` (live caller `agronomy.ts:1988`),
+`rotationPenaltyForZone` (definition only), `plantZone`/`harvestZone`
+(`crop-zones.ts:453,974`; harvest yield formula read at `:1059-1069`).
+Quality/yield: `refinedRotationQualityFactor` (`crop-quality.ts:640`;
+callers `agronomy.ts:1984`, `spatial/grid-tick.ts:670`),
+`ROTATION_INTERVAL_YEARS` (`crop-quality.ts:1643`),
+`continuousCornYieldFactor`/`continuousCornFactorForHistory`/`harvestedYield`
+(`yield.ts:62,75,341`; sole settlement caller
+`crop-completion-harvest.ts:597-602` — whole-field fixed, zone dropped).
+Planting gate: `rotationAcceptance` strict branch in
+`registry-work-order-planting.ts:1289-1312`; `strictPolicyFromInput`
+(`registry-work-orders.ts:125`). Observation: `get_field_status` history/
+pressure rows (`observability.ts:455,637,1048`). Durability:
+`assertFarmPlanState`, `assertTillageState` (`invariants-extra.ts:1784,1934`,
+hub `invariants.ts:141,152`).
 
-- **source-verified** — read directly from current `src/`/`lat.md/` on 2026-11-29.
-- **committed-artifact** — checked-in CHANGELOG/reference artifact (dated evidence).
-- **runtime-probed** — reserved; not used.
-- **historical** — prior report, used only as a lead.
+## Arithmetic (source-derived)
 
-## Finding-status changes versus the prior audit
+Intervals: potato/sugar_beet/dry_bean/alfalfa 3yr; canola/sunflower/pumpkin
+2yr; corn/soy/wheat/barley/oats/sorghum 1yr. Ceiling: yr2 −5%, yr3 −10%,
+yr4+ −15%. Acceptance penalty floor 0.7. History bound 4 seasons ≥ max
+interval 3 — no interval is unrememberable within the bound.
 
-| Prior finding | Status now | Evidence |
-|---|---|---|
-| R-01–R-04 | still open | source-verified |
-| R-05 dormant helpers | still partially closed; `zonedRotationPenaltyFactor` live | source-verified |
+## Provenance & limits
 
-No `lat.md/` changes were made, so `lat check` was not run. No files outside the eight assigned folders were modified.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: engine/crop-zones.ts:1166 rotationAcceptance returns penalty/reasons only; engine/yield.ts#continuousCornFactorForHistory (62-85) not wired into live harvest context. New/relevant symbols: `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity`, `src/farmbench/engine/soil.ts#coverFractionForField`.
-Changed files: `src/farmbench/engine/crop-zones.ts`, `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/engine/crop-quality.ts`, `src/farmbench/engine/soil.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+No executed evidence; seed 1/single-ruleset/default-opening/365-day appear
+only in proposed regressions. Reference seeds 1–3 losses are
+committed-artifact (`README.md:3`) about the scripted driver, not this persona.
+Source-only limits: schema-admission of the `rotationPolicy` opt-in key and
+runtime agronomy ordering were not probed; defects/impossibilities only.
+Fixes are proposals for the operator's normal check chain (not run here).

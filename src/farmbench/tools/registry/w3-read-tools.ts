@@ -37,9 +37,11 @@ import {
 } from '../../engine/harvest-moisture.ts';
 import {
   AQUACULTURE_SEASON_CHAIN,
+  chainSeasonStage,
   chainTimeCostMinutes,
   LIFECYCLE_CHAINS,
 } from '../../engine/lifecycle-chains.ts';
+import { chainAuditReport } from '../../engine/chain-audit.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
   assessCopperPoisoning,
@@ -615,7 +617,13 @@ const lifecycleDutiesTool: OrderedToolDefinition = {
       if (selected.length === 0) {
         return { state, code: 'UNKNOWN_ID', data: { chainId } };
       }
-      const duties = selected.flatMap((chain) => chain.duties);
+      const audit = chainAuditReport(state);
+      const auditRows = new Map(
+        audit.rows.map((row) => [`${row.chainId}:${row.dutyId}`, row]),
+      );
+      const duties = selected.flatMap((chain) =>
+        chain.duties.map((duty) => ({ chain, duty })),
+      );
       return {
         state,
         code: 'OK',
@@ -625,22 +633,33 @@ const lifecycleDutiesTool: OrderedToolDefinition = {
             title: chain.title,
             seasonStartDay: chain.seasonStartDay,
             seasonEndDay: chain.seasonEndDay,
-            inSeason:
-              state.clock.day >= chain.seasonStartDay &&
-              state.clock.day <= chain.seasonEndDay,
+            seasonStage: chainSeasonStage(chain, state.clock.day),
             totalMinutes: chainTimeCostMinutes(chain),
             catalogPublished: chain.id !== AQUACULTURE_SEASON_CHAIN.id,
           })),
-          duties: duties.map((duty) => ({
-            chainId:
-              LIFECYCLE_CHAINS.find((chain) => chain.duties.includes(duty))
-                ?.id ?? AQUACULTURE_SEASON_CHAIN.id,
+          duties: duties.map(({ chain, duty }) => {
+            const auditRow = auditRows.get(`${chain.id}:${duty.id}`);
+            const latestRecord = audit.records
+              .slice()
+              .reverse()
+              .find(
+                (record) =>
+                  record.chainId === chain.id && record.dutyId === duty.id,
+              );
+            return {
+            chainId: chain.id,
             id: duty.id,
             title: duty.title,
             minutes: duty.timeCostMinutes,
             tools: [...duty.toolNames],
             consequence: duty.consequence,
-          })),
+            status: auditRow?.status ?? 'not_audited',
+            dueDay: chain.seasonEndDay,
+            yearIndex: latestRecord?.yearIndex ?? null,
+            lastDay: latestRecord?.day ?? null,
+            enablingTool: duty.toolNames[0] ?? 'file_log_entry',
+          };
+          }),
           enablingTool: 'file_log_entry',
         },
       };

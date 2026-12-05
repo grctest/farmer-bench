@@ -1,37 +1,31 @@
-# Findings and fixes — planting window farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — planting-window farmer
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Seed/ruleset/horizon: not re-probed / single / 365d. Prior IDs are historical leads; statuses re-derived from source.
 
-## Still open in current source
+## V28-01 (High, historical) — FIXED whole-field, residual zoned
+Source-verified: `createPlantingWorkOrder` rejects finalPlantingOverride VALIDATION_ERROR and does not store it (registry-work-order-planting.ts:1111-1122; effectData:1166-1202 has no such field). Residual in V28-08. Fix remaining: apply same rejection at top of `createZonedPlantingWorkOrder:1570` before fan-out. Positive regression: zoned field + finalPlantingOverride:true → VALIDATION_ERROR, no order. Negative: zoned without override → OK/QUEUED unchanged.
 
-### V28-02 — Medium — `getReplantAdvice` prefers caller `plantingDay` over `stand
+## V28-02 (Medium, historical) — FIXED in handler, Low doc drift remains
+Source-verified: getReplantAdvice uses stand.plantingDay (observability.ts:2632) and stand.crustRain48hMm (2650); caller plantingDay/rainMmLast48h echoed ignoredArgs (2633-36). Fix: change description at :2620 to "caller plantingDay/rainMmLast48h are ignored; persisted stand values are used". Positive: caller plantingDay=1 vs stand=140 → result uses 140, ignoredArgs contains plantingDay. Negative: no stand → plantingDay null, no crash.
 
-**Finding (source-verified).** `getReplantAdvice` prefers caller `plantingDay` over `stand.plantingDay` (`observability.ts`) and feeds the caller value to `replantTriggered`; crust loss prefers a caller-shaped `rainMmLast48h` over `stand.crustRain48hMm`. `replantRecommended` prefers a persisted `stand.replantRecommended` when present, so steering applies when that field is absent; the response still echoes the caller planting day. Two agents with the same stand can receive different verdicts.
+## V28-07 (High) Queued planting never consumes seed inventory or posts seed expense
+Evidence: only call site consumeSeedInventoryForPlantOrder at creation-if-bound (registry-work-order-planting.ts:1444-1455; isBoundWorkOrder:103); activateOperationWorkOrder (registry-work-order-activation.ts:133) and applyPlantCompletion (crop-completion.ts:740) contain no seed consumption (grep-verified single call site engine/input-market.ts:1408 definition). QUEUED reachable via bindRunnableCropWorkOrder queue (registry-work-order-zones.ts:269) / capacity queue (registry-work-orders.ts:2507).
+Fix: in `activateOperationWorkOrder` plant branch (and scheduler promotion in engine/scheduler/index.ts runScheduler dispatch), when order transitions proposed/queued→active/reserved and effectData.kind==='plant_crop', call require+consumeSeedInventoryForPlantOrder with persisted seedRequest (cropId/seedUnits/seedLotId/varietyId/seedUnit from effectData) then post seed expense once via inputMarketSeedConsumption workOrderIds guard (input-market.ts:1418). On INSUFFICIENT_INVENTORY return code with enablingTool order_input and do not activate.
+Positive regression: fleet busy → QUEUED plant with inventory seed → free machine → activate_work_order → inventory decreases by seedUnits once, seed expense posted once, completion creates stand. Negative: activate twice / scheduler+tool race → second consume returns ALREADY_CONSUMED, inventory unchanged beyond first; insufficient seed at activation → not active, no expense.
 
-**Fix.** Ignore caller `plantingDay` for the verdict, or label it `whatIf` and return both engine-derived and hypothetical verdicts; read rain from persisted `stand.crustRain48hMm` only.
+## V28-08 (Medium) Zoned planting parity bypass
+Evidence: createZonedPlantingWorkOrder:1570 returns at :602 before whole-field gates; no seed-inventory require/consume (grep), caller populationFactor 0.2–1.5 used at :1612-29/:1764 vs computed min(1,seedUnits/target):859 whole-field; finalPlantingOverride not rejected; provisional cash expense only (:1794-1814).
+Fix: extract shared pre-checks into zoned entry: reject finalPlantingOverride; derive populationFactor from seedUnits/bookedAcres target (ignore caller value → ignoredArgs); require+consume seed inventory when bound (reuse V28-07 activation hook). Positive: zoned plant with seedUnits=target/2 → populationFactor 0.5 in effectData, inventory consumed pro-rata. Negative: populationFactor:1.5 with tiny seedUnits → VALIDATION_ERROR or ignoredArgs+computed factor, never 1.5.
 
-**Positive regression scenario (proposed).** Call with no `plantingDay`: verdict uses `stand.plantingDay` and matches the completed stand.
+## V28-03 (Low) get_replant_advice enablingTool 'plant' unresolved
+Evidence: observability.ts:2684 enablingTool:'plant'; no tool named plant (plant_field field-work.ts:269); enabling-tool-aliases.ts:1-5 has no plant alias. Fix: change to 'plant_field' in getReplantAdvice. Positive: enablingToolCoverageReport resolves. Negative: unknown field still UNKNOWN_ID (no enablingTool emitted).
 
-**Negative regression scenario (proposed).** Call with an extreme `plantingDay`: verdict and echoed day must equal the no-argument call (or be clearly marked `whatIf`).
+## V28-04 (Low) Replant feasibility GDD rate inconsistency 12 vs 15
+Evidence: observability.ts:2661 uses (365−day)*12; registry-work-order-planting.ts:627 uses *15 for replantEconomics. Fix: single exported constant (e.g. in timing-curves.ts) used by both. Positive: day where 12-rate infeasible but 15-rate feasible now agrees between advice and REPLANT_REQUIRED economics. Negative: day 365/feasible-false both paths.
 
-### V28-03 — Low — The prompt maps `file_acreage_report` to `insurance
+## V28-05 (Medium) Calibrated soil-temp gate warning-only whole-field
+Evidence: calibratedPlantingSoilTempGate caller only crop-zones.ts:358 (warning); whole-field blocks only germination≤0 (registry-work-order-planting.ts:1228-1242), cold_seedbed warning otherwise (:1220-22). Lat crops:43 says refused.
+Fix: in createPlantingWorkOrder after :1218, if calibratedCrop!==null && !calibratedPlantingSoilTempGate(calibratedCrop,soilTempC) return COLD_SEEDBED… with minSoilTempC/enablingTool 'get_field_status' (or explicitly document warn-only and amend lat). Positive: corn at soilTemp below calibrated min → rejected, no order/inventory change. Negative: at/above min → OK.
 
-**Finding (source-verified).** The prompt maps `file_acreage_report` to `insurance.ts#insuranceToolEntries`, but current source registers it in `finance.ts` (`financeToolEntries`). `get_insurance_status` is in `observe.ts`, `enroll_insurance`/`claim_prevented_planting` in `insurance.ts`, and `activate_work_order` in `scheduler.ts`. Tool names and phases are correct; only ownership citations are stale.
-
-**Fix.** Update the prompt/doc map to current owners using narrow symbol links (the tool behavior itself needs no change).
-
-**Positive regression scenario (proposed).** A lookup of `file_acreage_report` resolves to `finance.ts#financeToolEntries` with phase M/A/E.
-
-**Negative regression scenario (proposed).** A lookup under `insurance.ts#insuranceToolEntries` finds no such tool and reports a stale citation.
-
-## Resolved since the prior audit
-
-- **V28-01 (High) resolved** — `registry-work-order-planting.ts#createPlantingWorkOrder` returns `VALIDATION_ERROR` for `finalPlantingOverride`/`final_planting_override` and never stores it in `effectData`; the residual `override===true` branch has no live setter.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/phenology.ts#stageForStandGdd`, `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/phenology.ts#solarGddModifier`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`. Changed files: `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/water-rights.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry/insurance.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## V28-06 (Medium) intendedPlantingDay dead; queued drift silently priced at completion day
+Evidence: written registry-work-order-planting.ts:1363,1774; grep no engine reader; applyPlantCompletion prices completedClock.day (crop-completion.ts:796). Fix: either consume effectData.intendedPlantingDay in applyPlantCompletion for fitness/coverage (with comment) or remove field and add activation revalidation: in activateOperationWorkOrder plant branch, if clock.day−intended>0 re-run frost/cold checks and return FROST_RISK/COLD with enablingTool. Positive: queued 10d then activated into frost → FROST_RISK, no stand. Negative: same-day activation → unchanged OK.

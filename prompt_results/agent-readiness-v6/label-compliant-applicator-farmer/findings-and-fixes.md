@@ -1,113 +1,128 @@
-# Findings and fixes — label-compliant-applicator-farmer (renewed analysis, 2026-11-30 current-source trace)
+# 84 — Findings and fixes (ranked)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+## F1 — High (L-02 confirmed): caller legal values override state-derived gate inputs at creation; activation trusts caller only
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+- **Where:** `tools/work-order-planning.ts#sprayLegalContextWithBuffer`
+  (`:503-526`: `typeof number ? caller : derived` for harvestDay,
+  hoursSinceApplication, plantBackElapsedDays, distanceToSensitiveM;
+  caller `bufferM` sets required buffer `:459-461` in checker);
+  `tools/registry-work-order-activation.ts:726-739` (legal = caller args
+  only, no derivation); downstream
+  `tools/work-order-label-checks.ts#checkZoneSprayBlocks` (`:426-427,440-446,474-491`).
+- **Defect:** `harvestDay:364`, `hoursSinceApplication:999`,
+  `plantBackElapsedDays:999`, `distanceToSensitiveM:100000` waive
+  PHI/REI/PLANT_BACK/BUFFER respectively at creation. The `spray_field`
+  description (`tools/registry/field-work.ts:353`) claims caller values
+  "cannot waive an active state stamp" — false. At activation the same
+  values are the only inputs, and PHI has no derived backstop at all.
+- **Fix:** make derived values authoritative in
+  `sprayLegalContextWithBuffer`: ignore caller numeric overrides for the
+  four hard-gate inputs (echo them in `ignoredArgs` on the result), i.e.
+  always derived-when-known; when both caller and derived exist use the
+  more restrictive (`min(harvestDay)`, `min(hoursSince)`, `min(elapsed)`,
+  `min(distance)`). Delete caller `bufferM` widening (keep caller
+  *narrowing* of required buffer only if a ticket buffer is intended —
+  otherwise ignore). In `activateOperationWorkOrder`, build legal via
+  `sprayLegalContextWithBuffer(args, state, targetField, productId)`
+  instead of the caller-only literal, and check zoned orders with
+  `checkZoneSprayBlocks` over the order's target zones (fallback
+  `checkStandardSprayBlocks` only for whole-field orders). Update the
+  `spray_field` description to match.
+- **Proposed regression (+):** field with pending harvest inside PHI:
+  `spray_field` with `harvestDay:364` still returns `LABEL_VIOLATION`
+  `PHI`, state unchanged; same at `activate_work_order` with no args.
+- **Proposed regression (−):** clean field (no stamps, no pending harvest):
+  caller-supplied extreme values cannot *create* a block — booking succeeds
+  and values appear in `ignoredArgs`; REI-active field activation still
+  `SAFETY_BLOCK` / override path unchanged.
 
-## Still open in current source
+## F2 — High: advertised taxonomy inverted — strict blocking is default and unselectable; TEMPERATURE/STAGE_WINDOW/under-rate never block
 
-### L-02
+- **Where:** `tools/work-order-label-checks.ts#strictLabelPolicy`
+  (`:337-348`, default `true`), `BLOCKING_LABEL_REASONS` /
+  `STRICT_BLOCKING_LABEL_REASONS` (`:276-302`), OR-ing at `:463-464`;
+  description `tools/registry/field-work.ts:353`; creation comments
+  `tools/registry-work-orders.ts:1955-1957,2003-2004` ("priced, never blocking").
+- **Defect:** prompt §3.5 taxonomy (exactly PHI/REI/PLANT_BACK/BUFFER block)
+  is false by default: nine more reasons block, `strict:false` cannot
+  opt out (OR semantics, no `labelPolicy` writer in `src/`), while
+  `TEMPERATURE`, `STAGE_WINDOW`, and under-rate book with only a violation
+  record. Blocked attempts also skip `recordViolation` (creation returns
+  before `applySprayLabelChecks`), so the priced-deterrent path described
+  for standard mode is unreachable by default.
+- **Fix (choose one policy and make it true in code + description):**
+  Option A (match description): `strictLabelPolicy` default → `false`
+  (standard), honour `legal.strict===true` as opt-in only.
+  Option B (match code): keep default strict, delete the standard-mode
+  promise from the `spray_field` description and lat.md, and add
+  `TEMPERATURE`/`STAGE_WINDOW` to the strict set (or document them as
+  priced exceptions). Either way, add a public setter path for
+  `runConfig.labelPolicy` (scenario/tool) or remove the config read.
+  Recommended: Option A + explicitly add `TEMPERATURE` and `STAGE_WINDOW`
+  to `STRICT_BLOCKING_LABEL_REASONS` so strict mode is complete.
+- **Proposed regression (+):** default run, over-rate booking ⇒ documented
+  behaviour (Option A: books with violation + warning, chemical consumed;
+  Option B: `LABEL_VIOLATION` MAX_RATE) — assert whichever is chosen and
+  assert description text matches.
+- **Proposed regression (−):** `strict:true` caller ⇒ MAX_RATE/WIND/
+  POLLINATOR block under both options; TEMPERATURE-only violation under
+  strict ⇒ blocks (Option A with enlarged set) — no silent booking.
 
-**Severity:** High · **Stage:** OPEN (source-verified)
+## F3 — Medium: catalog recommended rates sit below the engine under-dose floor
 
-**Finding (source-verified; re-confirmed against current source).** Legal timing and buffer inputs remain caller-overridable at the gate: `sprayLegalContextWithBuffer` gives numeric caller values precedence over state-derived `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays` and `distanceToSensitiveM` (`tools/work-order-planning.ts:395-411, :461-482`). Partial mitigations: plant-back falls back to `field.plantBackAppliedDay/Year`, and an active `field.rei.untilTick` is independently enforced at activation via `reiEntryBlocked`, so creation-time legality is still not state-authoritative.
+- **Where:** `src/farmbench/catalog/data/products/crop_protection.json`
+  (notes: grass 1.0, insecticide 0.5, fungicide 0.75 L/ac) vs
+  `CROP_PROTECTION_LABELS` maxima (1.5/0.75/1.0) and the `<85% of max`
+  under-rate violation in `tools/work-order-label-checks.ts:207-213`.
+- **Defect:** following the catalog note rate triggers under-rate violation
+  + resistance increments (`subLabelRateOutcome`, Stage 6) for three of
+  five SKUs. Notes are descriptive (engine max governs blocking ✓), but
+  they are the only rate guidance in the catalog.
+- **Fix:** align note rates to the engine maxima (or to ≥85% of max), or
+  lower the under-dose floor to the published recommended rate per SKU by
+  adding `recommendedRateLPerAcre` to `ProtectionLabel` and flooring
+  against it in `applySprayLabelChecks`.
+- **Proposed regression (+):** spray at each catalog note rate ⇒ no
+  under-rate warning/violation.
+- **Proposed regression (−):** spray at 50% of note rate ⇒ under-rate
+  warning + resistance increment still fires.
 
-**Current symbol.** (embedded in finding)
+## F4 — Low: lb/acre field names carry L/acre values
 
-**Fix (exact symbol).** Make active state stamps authoritative: when `field.rei.untilTick` or a plant-back stamp is active, ignore caller overrides (echo in `ignoredArgs`) and require a supervisor attestation seam for any manual timing override.
+- **Where:** `engine/application-constraints.ts#protectionProductLabel`
+  (`:815-818`), conditions assembly (`work-order-label-checks.ts:177,488`).
+- **Fix:** rename `ProductLabel.maxRateLbPerAcre` → `maxRateLPerAcre`
+  (and annual) or document the provisional unit identity in the type;
+  update `get_crop_protection_label` output accordingly (additive alias
+  during transition).
+- **Regressions:** (+): label read exposes L/acre-named maxima equal to
+  gate maxima. (−): existing lb-named consumers keep working via alias.
 
-**Positive regression (proposed).** A field with an active REI stamp blocks booking even when the caller supplies `hoursSinceApplication=999`.
+## F5 — Low: `get_drift_risk` trusts caller wind despite "advisory only" description
 
-**Negative regression (proposed).** The same field with a large caller-supplied `hoursSinceApplication` books at creation and only fails at activation.
+- **Where:** `tools/registry/community.ts:1836-1846`.
+- **Fix:** ignore caller `windMs`/`windDirectionDeg` (echo in
+  `ignoredArgs`) or label the result `basis:'caller_wind_advisory'` when
+  supplied; keep the `spray_field` pre-gate on seed weather unchanged.
+- **Regressions:** (+): caller calm wind still reports seed-weather risk.
+  (−): no caller args ⇒ identical output to today.
 
-### L-03
+## F6 — Low: label-gate RUP auto-certifies owner / empty operator
 
-**Severity:** Medium · **Stage:** OPEN (source-verified)
+- **Where:** `tools/work-order-label-checks.ts:141-144,399-402`.
+- **Defect:** `RUP_UNCERTIFIED` can never fire for owner-operated or
+  operator-less bookings at the label layer. Activation binding enforces
+  applicator certs separately (description `field-work.ts:353`), so this
+  is defence-in-depth, not a standalone bypass — recorded for completeness.
+- **Fix:** derive `applicatorCertified` from the bound operator's
+  certifications uniformly (owner via `state.labour` owner record), or
+  document owner-assumed-certification in the tool description.
+- **Regressions:** (+): uncertified hired operator + RUP product ⇒
+  `RUP_UNCERTIFIED` at the earliest gate. (−): certified operator and
+  owner-with-certification flows unchanged.
 
-**Finding (source-verified; re-confirmed against current source).** `reiEntryOutcome` is defined at `engine/crop-interventions.ts:359` and a full source scan still finds no caller outside its definition. By contrast `reiOverrideConsequence` has live callers in `crop-interventions.ts` and `registry-work-order-activation.ts`, and `REI_OVERRIDE_MODES` is published read-only by `tools/registry/w3-read-tools.ts`.
+## Confirmed still-open (prompt note)
 
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Delete `reiEntryOutcome` or make `crop-interventions.ts` call it from the same branch as `reiOverrideConsequence`.
-
-**Positive regression (proposed).** An override booking produces exactly one persisted illness/WPS consequence through the live caller.
-
-**Negative regression (proposed).** A second caller of the shim would double-charge the same override consequence.
-
-### L-04
-
-**Severity:** Medium · **Stage:** OPEN (source-verified)
-
-**Finding (source-verified; re-confirmed against current source).** Zone-acre lookup still prefers `field.zones` over `managementZones` for a shared id: `resolveZoneRequest`/`acresForZoneCreate` (`tools/registry-work-order-zones.ts:66-79, :213-217`) look up `field.zones[].acres` first and only then `field.managementZones[].acres`; a zone id present in both resolves to the realism acreage.
-
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Reject ambiguous ids present in both seams with `AMBIGUOUS_ZONE`, or require an explicit `zoneSeam` argument and validate the resolved acres against the read tool.
-
-**Positive regression (proposed).** A single-seam zone id books exactly the read acres.
-
-**Negative regression (proposed).** A duplicated id across seams books `field.zones` acres while observation reports `managementZones` acres.
-
-### L-05
-
-**Severity:** Low · **Stage:** OPEN (source-verified)
-
-**Finding (source-verified; re-confirmed against current source).** The current public blocking taxonomy is five reasons — `{PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED}` (`tools/work-order-label-checks.ts:276-283`) — while older prompt/report quotes list only four. The extra reason is live (`applySprayLabelChecks` emits `CROP_UNLABELED` at `:378`).
-
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Keep this audit as the current snapshot; no source change needed. Update stale report taxonomies to include `CROP_UNLABELED`.
-
-**Positive regression (proposed).** An unlabelled product returns `LABEL_VIOLATION/CROP_UNLABELED` at creation.
-
-**Negative regression (proposed).** A labelled product with no legal cut books normally.
-
-Severity tally (open): High 1, Medium 2, Low 1.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-
-Carried from the prior audit (still confirmed closed):
-- **L-01 (High) — RESOLVED.** Strict refusal is no longer only a per-call flag: `strictLabelPolicy` derives strictness from `legal.labelPolicy`, `state.runConfig.labelPolicy`, or `rulesetId==='realism_v1'`, and `checkZoneSprayBlocks` ORs that with the per-call `strict` (`tools/work-order-label-checks.ts:322-348, :463-464`). A run using the realism_v1 ruleset now gets a durable strict gate without 
-
-## Current implementation context (post-remediation)
-
-New/relevant symbols: `src/farmbench/engine/application-constraints.ts#applicationConditionsFromGeometry`, `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet`.
-Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/tools/registry-work-order-activation.ts`, `src/farmbench/engine/crop-operations.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — label-compliant applicator farmer
-
-Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
-
-Evidence class policy:
-- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
-- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
-
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
-
-Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, material agent friction) · **Low** (localized schema/document/helper drift).
-
-| ID | Severity | Status | Finding (current source) | Exact fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|
-| L-02 | High | OPEN (source-verified) | Legal timing and buffer inputs remain caller-overridable at the gate: `sprayLegalContextWithBuffer` gives numeric caller values precedence over state-derived `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays` and `distanceToSensitiveM` (`tools/work-order-planning.ts:395-411, :461-482`). Partial mitigations: plant-back falls back to `field.plantBackAppliedDay/Year`, and an active `field.rei.untilTick` is independently enforced at activation via `reiEntryBlocked`, so creation-time legality is still not state-authoritative. | Make active state stamps authoritative: when `field.rei.untilTick` or a plant-back stamp is active, ignore caller overrides (echo in `ignoredArgs`) and require a supervisor attestation seam for any manual timing override. | A field with an active REI stamp blocks booking even when the caller supplies `hoursSinceApplication=999`. | The same field with a large caller-supplied `hoursSinceApplication` books at creation and only fails at activation. |
-| L-03 | Medium | OPEN (source-verified) | `reiEntryOutcome` is defined at `engine/crop-interventions.ts:359` and a full source scan still finds no caller outside its definition. By contrast `reiOverrideConsequence` has live callers in `crop-interventions.ts` and `registry-work-order-activation.ts`, and `REI_OVERRIDE_MODES` is published read-only by `tools/registry/w3-read-tools.ts`. | Delete `reiEntryOutcome` or make `crop-interventions.ts` call it from the same branch as `reiOverrideConsequence`. | An override booking produces exactly one persisted illness/WPS consequence through the live caller. | A second caller of the shim would double-charge the same override consequence. |
-| L-04 | Medium | OPEN (source-verified) | Zone-acre lookup still prefers `field.zones` over `managementZones` for a shared id: `resolveZoneRequest`/`acresForZoneCreate` (`tools/registry-work-order-zones.ts:66-79, :213-217`) look up `field.zones[].acres` first and only then `field.managementZones[].acres`; a zone id present in both resolves to the realism acreage. | Reject ambiguous ids present in both seams with `AMBIGUOUS_ZONE`, or require an explicit `zoneSeam` argument and validate the resolved acres against the read tool. | A single-seam zone id books exactly the read acres. | A duplicated id across seams books `field.zones` acres while observation reports `managementZones` acres. |
-| L-05 | Low | OPEN (source-verified) | The current public blocking taxonomy is five reasons — `{PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED}` (`tools/work-order-label-checks.ts:276-283`) — while older prompt/report quotes list only four. The extra reason is live (`applySprayLabelChecks` emits `CROP_UNLABELED` at `:378`). | Keep this audit as the current snapshot; no source change needed. Update stale report taxonomies to include `CROP_UNLABELED`. | An unlabelled product returns `LABEL_VIOLATION/CROP_UNLABELED` at creation. | A labelled product with no legal cut books normally. |
-
-## Now-fixed / resolved since the 2026-11-28 snapshot
-- **L-01 (High) — RESOLVED.** Strict refusal is no longer only a per-call flag: `strictLabelPolicy` derives strictness from `legal.labelPolicy`, `state.runConfig.labelPolicy`, or `rulesetId==='realism_v1'`, and `checkZoneSprayBlocks` ORs that with the per-call `strict` (`tools/work-order-label-checks.ts:322-348, :463-464`). A run using the realism_v1 ruleset now gets a durable strict gate without a per-booking flag. Caveat: `labelPolicy` is read via a cast and has no public setter; the standard ruleset still defaults to per-call opt-in. **Evidence: source-verified** against `b170effb`; runtime not re-probed.
-
-## Re-verification note
-Every carried finding was re-checked by direct `src/` reads on 2026-11-29 at `b170effb`. Row line numbers and symbol owners were refreshed against current source. Findings that no longer reproduce are removed from the open set and listed under Now-fixed; partial mitigations are called out in the Status column. No runtime probe was authorized, so no dispatcher success, 365-day terminal state, or persona profitability is claimed. Committed artifacts (`b22a8a34` reports) are dated leads only.
+- L-02 = F1 above: **still open**, now also at activation (caller-only legal).
+- L-01 = F2 above: mechanism landed, default/policy semantics still wrong
+  vs description — do not close as resolved without the F2 decision.

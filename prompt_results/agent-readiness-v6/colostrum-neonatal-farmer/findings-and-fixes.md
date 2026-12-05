@@ -1,83 +1,139 @@
-# Findings and fixes — colostrum-neonatal-farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — colostrum-neonatal (67)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+Ranked Critical > High > Medium > Low. Every finding is **source-verified**
+unless marked unverified; runtime success is never claimed. Resolved prompt-note
+items (CN-A/B/C/E/F) are not re-report­ed as open.
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## CN-D (Medium, prompt-note still-open — CONFIRMED at current owner)
 
-## Still open in current source
+**Evidence.** `giveColostrum` consumes only the free birth-minted reserve;
+`colostrumFollowup` (`tools/livestock/registry-livestock-followups.ts:855-909`)
+patches herd + chain-audit only. Grep of the handler body: no
+`postLedgerEntry`, no inventory lot read/write. `recordHerdBirth`
+(`engine/livestock-nutrition.ts:407-428`) mints `reserveL` with no lot/cash leg.
 
-### CN-D
+**Exact fix.** In `colostrumFollowup`, price litres used at a published
+replacer rate (new constant beside `COLOSTRUM_LITRES_PER_CALF`, e.g.
+`COLOSTRUM_REPLACER_CENTS_PER_LITRE` in `livestock-nutrition.ts`), post
+`postLedgerEntry(debit veterinary/feed, credit cash)` once per call for
+`litresUsed × rate` (integer cents, skip when 0), sync
+`finance.cashCents = accountBalanceCents(ledger,'cash')`, and return
+`costCents`. Reject `INSUFFICIENT_FUNDS` before mutating when cash < cost.
+Longer-term: debit a `colostrum-replacer` inventory lot when present.
 
-**Severity:** Medium · **Stage:** 2, 7
+**Proposed regressions.**
+- Positive: fixed-seed herd, reserve 4L, cash ≥ cost → `give_colostrum calves=2`
+  posts exactly one balanced entry, cash drops by `4×rate`, reserve 0, fed 2.
+- Negative: cash < cost → `INSUFFICIENT_FUNDS`, reserve/fed unchanged, no posting.
 
-**Finding (source-verified; re-confirmed against current source).** Both `give_colostrum` (via `manageLivestock action=colostrum`) and the follow-up handler mutate `herd.colostrum.reserveL` and fed/missed counts but post no ledger entry and consume no purchased colostrum-replacer lot (`registry-livestock-followups.ts:838-891`), so the two-day survival intervention has no direct cash trace.
+## CN-G1 (Medium) — Caller-controlled litresPerCalf + repeat-call overfeeding
 
-**Current symbol.** `tools/registry/foundation.ts#give_colostrum`; `tools/livestock/registry-livestock-followups.ts#colostrumFollowup`; `engine/livestock-nutrition.ts#giveColostrum`
+**Evidence.** Handler forwards caller `litresPerCalf` (followups:869-871);
+engine floors at 0.1 vs published 2 (nutrition:463-466). Per-call cap is
+`newborns`, not remaining unfed (459-462); `calvesFed` accumulates per call.
 
-**Fix (exact symbol).** Post a state-derived per-litre veterinary debit/cash credit or consume a `colostrum-replacer` inventory lot once per feeding and return `costCents`; keep the no-reserve path free.
+**Exact fix.** In `giveColostrum` ignore caller `litresPerCalf` (always
+`COLOSTRUM_LITRES_PER_CALF`; handler echoes it in `ignoredArgs` when supplied);
+cap `calves` at `max(0, newborns - calvesFed)` and, when that is 0 with a
+window open, return `allowed:true` zero-use with reason `already fed` instead
+of counting missed again. Clamp `calvesMissed` additions to the same remainder.
 
-**Positive regression (proposed).** A fed calf debits the published per-litre cost; a missed window produces no charge.
+**Proposed regressions.**
+- Positive: newborns=2, reserve=4L, call `litresPerCalf=0.1, calves=2` →
+  litresUsed=4, fed=2, cost per CN-D at 2L/calf.
+- Negative/repeat: second identical call → fed stays 2, missed stays 0,
+  reserve unchanged, no second posting.
 
-**Negative regression (proposed).** Herds with no colostrum reserve remain unbilled and survival math unchanged.
+## CN-G3 (Medium) — Nightly copper: unbilled vet fee, no death movement; bag-assuming alert
 
-### CN-G
+**Evidence.** (a) `applyNightlyCopperDose` (nutrition:909-961) returns herd
+only; tick comment asserts handler billing (tick:1874-1877). (b) Neither copper
+path appends a death movement (followups:723-724; nutrition:758-882).
+(c) `observe-alerts.ts:2784-2801` dose-sizes `mineral-mix` from
+`herd.minerals.inventoryKg` unconditionally.
 
-**Severity:** Low · **Stage:** 7
+**Exact fix.** (a) Return optional `vetCostCents` from
+`applyNightlyCopperDose`; in `livestock-tick.ts` copper block post the balanced
+veterinary/cash entry once per applied dose (keyed by the existing dose stamp)
+and sync cash — or bill in `applyCopperPoisoning` caller-side consistently.
+(b) Append `kind:'death', head:deathsHead` movement in both copper paths
+(handler followups branch; tick after `copperDose`). (c) In observe-alerts,
+only run the unconditional alert when inventory actually holds a
+`mineral-mix` lot (reuse the 2805-2811 lot check) and dose-size from that lot.
 
-**Finding (source-verified; re-confirmed against current source).** No paired timely-vs-missed colostrum counterfactual or profitability floor is published; `V6_PERSONA_LENS_IDS` has no neonatal lens and the reference baseline is dated with seed 1 unprofitable.
+**Proposed regressions.**
+- Positive: sheep herd fed via feed lot only → Night applies poisoning, one vet
+  posting, death movement head = deathsHead, disposal clock (69) sees it.
+- Negative: sheep on `sheep-mineral` reserve with no mineral-mix lot → no
+  copper alert, no posting, no movement.
 
-**Current symbol.** `runner/scenario-library.ts#runLensCounterfactual#V6_PERSONA_LENS_IDS`; `docs/reference/scripted-year-baseline.json` (committed-artifact)
+## CN-G6 (Medium) — Assist-birth banks colostrum newborn for a lost calf; early full-value delivery
 
-**Fix (exact symbol).** Publish a neonatal lens with surviving weaned-head and NAV deltas on a profitable seed and a reviewed floor.
+**Evidence.** Assist passes `COLOSTRUM_LITRES_PER_CALF` unconditionally
+(husbandry:855-872); tick passes 0 on loss (tick:1801-1803). Assist window is
+`gestation-7` with no prematurity term (husbandry:766-780); manual
+`parturition` has no dystocia roll (1480-1504).
 
-**Positive regression (proposed).** Timely care shows a positive survival/NAV delta.
+**Exact fix.** In `assistBirthLivestock` pass
+`calfLost ? 0 : COLOSTRUM_LITRES_PER_CALF` to `recordHerdBirth`. Add a
+prematurity factor: within the 7-day assist window scale newborn viability
+(e.g. loss probability from `dystociaRisk` + days-early) or restrict assist to
+`daysBred >= gestationDays` and route early cases to a priced `NOT_DUE` with
+`dueInDays` like parturition. Apply the same `dystociaAtCalving` roll in
+`parturitionLivestock` before crediting the litter.
 
-**Negative regression (proposed).** Missed care shows non-positive delta and fails closed.
+**Proposed regressions.**
+- Positive: seeded jack-loss case → death movement, `newborns` unchanged,
+  reserve unchanged, code `DYSTOCIA_LOSS`.
+- Negative: assist at `gestation-7` → either `NOT_DUE` (no head/ledger change)
+  or documented prematurity outcome — never a silent full-value calf.
 
-Severity tally (open): Medium 1, Low 1.
+## CN-G5 (Medium) — Mineral consumption posts no expense leg
 
-## Resolved since the prior audit
+**Evidence.** Stage 3: lot quantity/value reduced, no ledger entry in clean
+branch (followups:658-667,780-806).
 
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+**Exact fix.** In `mineralsFollowup` post one balanced entry for the consumed
+lot value (debit `feed`, credit `inventory`) using the already-computed
+`valueCents`, in both clean and poisoned branches; keep cash unchanged
+(credit is inventory, not cash).
 
+**Proposed regressions.**
+- Positive: dose 10kg from a lot worth 300c/kg → one posting 3000c
+  feed/inventory, lot −10kg, trial balance unchanged.
+- Negative: insufficient lot → `INSUFFICIENT_INVENTORY`, no posting, reserve unchanged.
 
-Carried from the prior audit (still confirmed closed):
-- **CN-A:** `livestock-nutrition.ts#colostrumStatus` uses `COLOSTRUM_WINDOW_DAYS = 2` and `resetColostrumForYear`.
-- **CN-B:** `mineralStatus` derives flags from state; `herdStatus` publishes `minerals: mineralStatus(herd, state.clock)`.
-- **CN-C:** `assessCopperRisk` and `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28` are live.
-- **CN-E:** `damSideDystociaRisk`/`herdStatus` publishes a dam-side risk when sire weight is absent.
-- **CN-F:** weaned-head accounting feeds sale and NAV.
+## CN-G2 (Low) — Same-day second birth undercounts newborns; stale reserve after year roll
 
-## Current implementation context (post-remediation)
+**Evidence.** `recordHerdBirth:415-426` (`sameBirth` adds reserve, not
+newborns); `resetColostrumForYear:390-404` retains `reserveL`.
 
-New/relevant symbols: `src/farmbench/engine/livestock-nutrition.ts#colostrumStatus`, `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`.
-Changed files: `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-constants.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
+**Exact fix.** Always add `round(litres/COLOSTRUM_LITRES_PER_CALF)` to
+`newborns` (drop the `sameBirth` term), and zero `reserveL` in
+`resetColostrumForYear` when rolled over. Add invariant in
+`invariants-livestock.ts` colostrum block: `calvesFed + calvesMissed <=
+newborns + lastBirthLitter` only after the first feeding semantics are locked —
+at minimum assert `calvesFed <= max(newborns, fedBeforeReset)`… simpler:
+assert non-negative (already) plus `reserveL <= newborns*20` sanity bound is
+**not** proposed; keep fix to the two writer lines.
 
-## Evidence limits
+**Proposed regressions.**
+- Positive: two litters same day (1+2) → newborns=3, reserve=6L.
+- Negative: birth year rollover with 3L stale reserve → status reserve 0,
+  window closed, counts 0.
 
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+## CN-G4 (Low) — Disclosure inconsistencies (reserve-gated herd alert; sire-known dystocia alert)
 
----
+**Evidence.** `foundation.ts:475-485` (reserve>0 gate) vs
+`observe-alerts.ts:2755-2767` (no gate); `foundation.ts:487-498` (bred &&
+sire unknown only).
 
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
+**Exact fix.** Drop the `reserveL > 0` condition in the foundation alert
+(message already states reserve); fire `CALVING_RISK` for any bred herd using
+`dystociaRisk.severity` (sire-known herds included, message from
+`dystociaRisk.reasons`).
 
-# Findings and fixes — colostrum-and-neonatal farmer
-
-Current-source re-audit dated 2026-11-29. Fixes and regressions are proposed, not applied or executed. All gaps were re-verified against current source.
-
-## Still open
-
-| ID | Severity | Stage | Grounded finding (source-verified) | Current source / symbol | Proposed fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|---|
-| CN-D | Medium | 2, 7 | Both `give_colostrum` (via `manageLivestock action=colostrum`) and the follow-up handler mutate `herd.colostrum.reserveL` and fed/missed counts but post no ledger entry and consume no purchased colostrum-replacer lot (`registry-livestock-followups.ts:838-891`), so the two-day survival intervention has no direct cash trace. | `tools/registry/foundation.ts#give_colostrum`; `tools/livestock/registry-livestock-followups.ts#colostrumFollowup`; `engine/livestock-nutrition.ts#giveColostrum` | Post a state-derived per-litre veterinary debit/cash credit or consume a `colostrum-replacer` inventory lot once per feeding and return `costCents`; keep the no-reserve path free. | A fed calf debits the published per-litre cost; a missed window produces no charge. | Herds with no colostrum reserve remain unbilled and survival math unchanged. |
-| CN-G | Low | 7 | No paired timely-vs-missed colostrum counterfactual or profitability floor is published; `V6_PERSONA_LENS_IDS` has no neonatal lens and the reference baseline is dated with seed 1 unprofitable. | `runner/scenario-library.ts#runLensCounterfactual#V6_PERSONA_LENS_IDS`; `docs/reference/scripted-year-baseline.json` (committed-artifact) | Publish a neonatal lens with surviving weaned-head and NAV deltas on a profitable seed and a reviewed floor. | Timely care shows a positive survival/NAV delta. | Missed care shows non-positive delta and fails closed. |
-
-Severity tally: Medium 1, Low 1. Total 2.
-
-## Now fixed / resolved (verified in current source)
-
-- **CN-A:** `livestock-nutrition.ts#colostrumStatus` uses `COLOSTRUM_WINDOW_DAYS = 2` and `resetColostrumForYear`.
-- **CN-B:** `mineralStatus` derives flags from state; `herdStatus` publishes `minerals: mineralStatus(herd, state.clock)`.
-- **CN-C:** `assessCopperRisk` and `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28` are live.
-- **CN-E:** `damSideDystociaRisk`/`herdStatus` publishes a dam-side risk when sire weight is absent.
-- **CN-F:** weaned-head accounting feeds sale and NAV.
+**Proposed regressions.**
+- Positive: newborns unfed, reserve 0 → both surfaces alert `give_colostrum`.
+- Negative: sire-known bred herd, severity watch → alert present with
+  `requires:'assist_birth'`; open herd → no alert on either surface.

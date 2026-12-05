@@ -245,6 +245,7 @@ export function farmWelfare(
   clock: SimClock = state.clock,
 ): {
   readonly herds: readonly WelfareReport[];
+  readonly herdCount: number;
   readonly averageScore: number;
   readonly band: WelfareBand;
   readonly minimumScore: number;
@@ -254,6 +255,7 @@ export function farmWelfare(
   if (herds.length === 0) {
     return {
       herds: [],
+      herdCount: 0,
       averageScore: 100,
       band: 'excellent',
       minimumScore: 100,
@@ -271,6 +273,7 @@ export function farmWelfare(
   const averageScore = Math.round(weighted / totalHead);
   return {
     herds,
+    herdCount: herds.length,
     averageScore,
     band: welfareBand(averageScore),
     minimumScore: Math.min(...herds.map((report) => report.score)),

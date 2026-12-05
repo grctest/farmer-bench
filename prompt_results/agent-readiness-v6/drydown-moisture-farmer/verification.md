@@ -1,40 +1,70 @@
-# Verification — grain dry-down and moisture farmer
-
-**Re-run metadata:** 2026-11-28, current source commit `b170effbbb0f7473ba89e2949e8633039fece41e`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
-
-**Frame:** seed 1 (not probed) · `standard` · default/base (not probed) · 365 days (1460 ticks).
-
-## Documents read (committed-artifact)
-
-`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/tool-domains.md`, `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/weather.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/scoring.md`, root `README.md`, `CHANGELOG.md`. Lat semantic search unavailable; direct reads used.
-
-## Source modules read or symbol-inspected (source-verified)
-
-- `tools/registry.ts#TOOL_REGISTRY:579-633`, `#validationSchemaFor:234-253`, `#fallbackInputSchema:256-269`, `#VALIDATION_ARG_KEYS:418-433`; `runner/tool-validation.ts:43-76`; `runner/dispatcher.ts:1291`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor:909`, `#COMMON_TOOL_ARG_KEYS:704-862`.
-- `tools/registry/storage.ts#manage_storage:1518-1545`, `#dryBatch:568-711`, `#aerateStorage:982-1030`, `#estimateStorage:1291+`, `#store_grain:1550`; `tools/registry/observability.ts:1777`; `tools/registry/field-work.ts#harvest_field:418`; `tools/registry/logistics.ts:1982-1983`; `tools/registry/markets-tool-sell-spot.ts#sell_spot`.
-- `engine/drying.ts#estimateDrying/#dryGrainLot/#planDryerBatch/#aerateGrainLot/#mycotoxinRiskIndex/#grainNightShrinkLoss`; `engine/harvest-moisture.ts#resolveAerationHumidity:323`, `#estimateFieldHarvestMoistureWithHumidityPct`, `#moistureCoupledHarvestLossPct`; `engine/calibrated-weather.ts`; `engine/harvest.ts#harvestGrade:172`, `#moistureDiscountCents:193`, `#harvestToInventory`; `engine/storage-logistics.ts#storageAirForDay:213-243`, `#advanceWetHoldingClocks:405`, `#siloHeatingRisk`; `engine/market-system.ts#createMarketSystem`; `engine/market-sale-paths.ts#settledLotPriceCents`; `engine/lender.ts#lienSaleGuard`; `engine/observe.ts#buildObservation`; `engine/state/invariants.ts`; `engine/scoring.ts`.
+# Verification — drydown-moisture-farmer (source-only)
 
 ## Method
 
-Traced registry → generated/declared schema → validation → `invokeTool` → handler → engine → Night → observation → ledger/NAV → invariants by direct reads. Whole-tree search confirmed `resolveAerationHumidity` has no caller; a direct string scan confirmed `targetMoisturePct`/`availableHours`/`maxMoisturePct` are absent from both schema vocabulary files. No dispatcher run, `bun test`, check chain or live provider.
+Manual source audit only: `read`/`glob`/`grep` (plus lat tools where available). No shell, no tests, no lint/typecheck, no scripts, no providers, and no runtime probe. Nothing outside `prompt_results/agent-readiness-v6/drydown-moisture-farmer/` was modified.
 
-## Evidence classes used
+The prompt-named map files `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` do not exist in this tree (glob). Intent was reconstructed from the remaining top-level `lat.md` files (`crop-operations.md`, `crops.md`, `weather.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `scoring.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`) plus `README.md`/`CHANGELOG.md`.
 
-**source-verified** for current traces; **committed-artifact** for `lat.md/`/root docs; **historical** for prior text; no **runtime-probed** evidence.
+Recorded parameters for all artifacts: no run executed (no seed); ruleset single mode `realism_v1`; opening scenario `standard`; horizon 365 days.
 
-## Re-status of prior findings
+## Symbol reality check (prompt §4)
 
-- **V31-01 / V31-02 / V31-03 — STILL OPEN (Low).** No source change resolved them.
-- **V31-04 — NEW (Low).** Newly verified closed-schema parity seam.
+All prompt-named symbols were located in the current tree; no missing symbol was invented.
 
-## Unresolved checks / blockers
+| Symbol | Location / note |
+|---|---|
+| `storageToolEntries` | `src/farmbench/tools/registry/storage.ts:1750` |
+| `observabilityToolEntries` | `src/farmbench/tools/registry/observability.ts` (contains `get_storage_status:226`, `get_field_status:458`) |
+| `fieldWorkToolEntries` | `src/farmbench/tools/registry/field-work.ts` (`harvest_field:599`) |
+| `logisticsToolEntries` | `src/farmbench/tools/registry/logistics.ts` |
+| `sellSpotToolEntries` | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:119` |
+| `fallbackArgKeysFor` | `src/farmbench/tools/input-schema-fallbacks.ts:966` |
+| `estimateDrying`, `dryGrainLot`, `planDryerBatch`, `dryerBatchFuelGallons`, `safeStorageMoisture` | `src/farmbench/engine/drying.ts:144,450,713,651,93` |
+| `MAX_DRYER_BUSHELS_PER_CALL` | `drying.ts:64` |
+| `aerateGrainLot`, `aerationEquilibriumMoisturePct` | `drying.ts:1712,809` |
+| `estimateFieldHarvestMoistureWithHumidityPct`, `resolveAerationHumidity` | `src/farmbench/engine/harvest-moisture.ts:136,323` |
+| `CALIBRATED_DRYDOWN`, `calibratedDrydownRatePctPerDay`, `soybeanShatterBushelsPerAcre` | `src/farmbench/engine/calibrated-weather.ts:487,513,558` |
+| `WET_REGIME_PROBABILITY_MULTIPLIER`, `majorFloodTrafficabilityDays` | `calibrated-weather.ts:151,473` |
+| `moistureCoupledHarvestLossPct` | `harvest-moisture.ts:373` |
+| `harvestGrade`, `moistureDiscountCents`, `harvestToInventory` | `src/farmbench/engine/harvest.ts:275,300,811` |
+| `applyCropWorkOrderCompletion` | `src/farmbench/engine/crop-completion.ts` (harvest moisture at `:653`) |
+| `advanceWetHoldingClocks`, `siloHeatingRisk`, `storageCapacityAvailable` | `src/farmbench/engine/storage-logistics.ts:788,1004,754` |
+| `mycotoxinRiskIndex`, `grainNightShrinkLoss` | `drying.ts:918,388` |
+| `createMarketSystem` | `src/farmbench/engine/market-system.ts:303` (wet clocks `:407`, Night shrink `:487-635`, co-storage `:621`) |
+| `settledLotPriceCents` | `src/farmbench/engine/market-sale-paths.ts:396` |
+| `sellSpotLot` | `src/farmbench/engine/markets.ts:802` |
+| `lienSaleGuard` | `src/farmbench/engine/lender.ts:815` |
+| `buildObservation` | `src/farmbench/engine/observe.ts:2965` |
+| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts:118` |
+| `computeNav`, `scoreFarmRun` | `src/farmbench/engine/scoring.ts:782,1033` |
+| `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `availableToolsForState` | `src/farmbench/tools/registry.ts:584,771,837,745` |
+| `validateToolArgs` | `src/farmbench/runner/tool-validation.ts:106` |
+| `normalizeToolArgKeys` | `src/farmbench/tools/registry-types.ts:358` |
+| `invokeTool` | `src/farmbench/runner/dispatcher.ts:967` |
+| `MAX_DRYING_AIR_TEMP_C` | `drying.ts:1467` |
 
-No fixed-seed 365-day run; terminal lot quantities, ledger, NAV and persona profitability not runtime-probed.
+## Historical IDs re-verified
 
-## Caveat
+| ID | Status |
+|---|---|
+| V31-01 (`resolveAerationHumidity` no production caller) | **Still open** (Low) → V31-01. Grep finds only the definition; `storageAirForDay` is the live humidity authority. |
+| V31-04 (dryer target/hours rejected by schema) | **Not reproduced** (Low, re-framed) → V31-04. Both keys are in the committed provider schema (`docs/reference/tools/storage.json:91,1319`), but `COMMON_TOOL_ARG_KEYS` omits them and the parity test asserts only `bushels`, so there is no shared guarantee. |
+| All four drydown findings "remain open" (prompt note) | Four additional current defects were derived from source: dryer fuel never metered and free without a dryer (V31-06), broken-dryer recovery dead-end (V31-07), dry-bean 35 °C ceiling not enforced (V31-10), and source/test drift on `MAX_DRYING_AIR_TEMP_C` (V31-09). |
 
-Source snapshot only; nothing outside this folder was modified. Source-only audit cannot assert dispatcher success or persona profitability.
+## Gate summary
 
-## Renewal verification
+- **Exposed** ✓: `manage_storage`, `store_grain`, `harvest_field`, `settle_elevator`, `sell_spot` each have one registry entry; schemas admit the audited arguments except the V31-04 target/window gap.
+- **Reachable** ✓: no hidden state for a normal dryer; a broken dryer is the exception (V31-07).
+- **Executed** ✓: handler mutations are synchronous; Night shrink/wet clocks run in `createMarketSystem`.
+- **Effective** ✓: persisted lot truth (moisture, grade, wet hours, DON, drying fee) drives settlement at every grain outlet.
+- **Observable and recoverable** Partial: `get_storage_status`/`ELEVATOR_REJECTED` name `manage_storage`, but `DRYER_BROKEN` names an unregistered tool.
+- **Settled and durable** ✓ in source: one Night shrink post per lot, ticket idempotency, balanced ledger entries, invariant guard.
+- **Repeatable and economical** Not verifiable: no fixed-seed moisture-persona run; reference farm unprofitable on seeds 1–3.
 
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`, `src/farmbench/engine/calibrated-weather.ts#majorFloodTrafficabilityDays`; changed files `src/farmbench/engine/drying.ts`, `src/farmbench/engine/calibrated-weather.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/tools/registry/observability.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Not verified
+
+- Any dispatcher/runtime success or failure path (no probe).
+- Whether the current minified per-tool table still matches the committed provider schema exports in `docs/reference/tools/` (the committed artifacts are dated evidence; they were used for `manage_storage` and `manage_harvest` membership).
+- Any realized yield, price, cash, NAV, or profit for this persona at any seed.
+- Whether the reference artifact's unprofitability is caused by any moisture mechanic.

@@ -13,6 +13,9 @@ export const NAMED_LANDLORD_ID = 'landlord-hansen';
 /** Last calendar day to give termination notice for a one-year lease. */
 export const LEASE_NOTICE_DAY = 185;
 
+/** Scheduled-item kind for a pending crop-share/flex lease settlement. */
+export const CROP_SHARE_SETTLEMENT_KIND = 'crop_share_settlement';
+
 /** Returns the latest day on which notice must be given to end the lease on time. */
 export function leaseNoticeRequiredDay(): number {
   return LEASE_NOTICE_DAY;

@@ -1,43 +1,52 @@
-# Verification — transplant nursery farmer
+# Verification — transplant nursery (102)
 
-## Method
+## Method (no shell, no tests run)
 
-Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28). Design docs: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `crops.md#Greenhouse climate and IPM`, `#Crop development`, `plan-prompts.md#Crop entities`, `enterprise-economics.md#Varieties and soil grading`, `agent-readiness.md#V3 findings remediation`. No `plans/`, `deferred/`, tests or `.cache` as authority.
+- Read prompt 102 in full; §1 lat files actually read: `lat.md/crops.md`
+  (Crop development, Greenhouse climate and IPM incl. transplant paragraphs
+  lines 73,125-127), `enterprise-economics.md` (Varieties and soil grading),
+  `tools.md`, `tool-catalog.md`, `tool-plumbing.md`, plus root
+  `README.md`/`CHANGELOG.md`. Prompt-named `plan-prompts.md` /
+  `agent-readiness.md` / `remediation-state.md` do not exist under `lat.md/`
+  (S-01). `lat_locate` returned no matches in this session; heading grep +
+  direct reads were used.
+- Traced: `TOOL_REGISTRY` → `cropAnimalExpansionToolEntries`
+  (`raise_transplants`/`plant_transplants`) →
+  `raiseTransplants`/`useTransplantBatch`/`transplantWeatherFactor`/
+  `transplantAlerts` (`transplants.ts`) → `createPlantingWorkOrder`
+  transplant branch (`registry-work-order-planting.ts`) → frost gate
+  (`water-rights.ts#frostPlantingGate`) → `applyPlantCompletion`
+  (`crop-completion.ts`) → Night `advanceTransplantNight`
+  (`labor-system.ts:842`) → observation (`observe-views.ts:4055-4084`,
+  `greenhouse.ts:226-244`) → scheduler marker clearing
+  (`scheduler/index.ts:150`).
+- Symbol existence + callers grep-verified for every §4 symbol:
+  `TRANSPLANT_CROPS`, `raiseTransplants`, `useTransplantBatch`,
+  `transplantWeatherFactor`, `transplantAlerts`,
+  `cropAnimalExpansionToolEntries`, `createPlantingWorkOrder`,
+  `advanceTransplantNight`, `clearTransplantFieldMarkers`,
+  `frostStandFailed` (writer only — no consumer), `replantRecommended`.
 
-## Evidence classes applied
+## Evidence classes
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage traces, F102-01/02/03 and resolved-status re-checks. |
-| committed-artifact | `lat.md` V3 remediation claims; CHANGELOG. |
-| runtime-probed | **None** — no authorized dispatcher probe. |
-| historical | Earlier v6 folder, leads only. |
+- **source-verified:** all stage matrices, including the dead-roll finding
+  (absence of consumer grep-verified across `src/farmbench/engine`).
+- **committed-artifact:** `tests/harvest-context.test.ts:252` and
+  `tests/unit/v6-domain-night.test.ts:294` exercise `transplantWeatherFactor`
+  only as a bonus multiplier — consistent with F102-01's "cosmetic" reading.
+- **historical:** prompt §Current notes (hand-off live — confirmed;
+  F102-01 health-field claim — contradicted by current source, narrowed).
+- **runtime-probed:** none. Bonus/cost arithmetic is source-derived
+  (profile table + caps in `yield.ts:495-515`); no season was played.
 
-## Recorded persona parameters
+## Limitations
 
-Seed `3`, ruleset `standard`, opening `default crop farm`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed season run.
-
-## Direct source chain establishing F102-01
-
-1. `transplants.ts#transplantWeatherFactor:198-203` returns 0.9/0.95/1.
-2. `useTransplantBatch:235-242` writes `field.transplantBonusPct = establishmentBonusPct * 100 * factor`, where `establishmentBonusPct ≤ 0.025`.
-3. `TransplantBatchState:70-79` has no health field; `crop-completion.ts#planterPopulationFactor:787` / `#yieldPopulationFactor:864` never read a transplant factor.
-4. Therefore the worst weather case reduces a ≤2.5% bonus to ≤2.25% and leaves stand population unchanged. This is a source-level effect-size proof, not a runtime inference.
-
-## Re-check of prior findings
-
-| Prior item | Current status | Basis | Evidence |
-|---|---|---|---|
-| Weather-killed plug becomes full-value crop | **Open as F102-01** | factor path (source-verified) | current HEAD |
-| Alerts without enabling tool | **Open as F102-02** | `transplantAlerts:261` | source-verified |
-| Reusable id / hidden nursery | **Open as F102-03** | `raiseTransplants:160` | source-verified |
-| Hand-off dead seam | **Resolved** | `createPlantingWorkOrder` wiring | source-verified |
-| `replantRecommended` stand guard | **Recently added** | `registry-work-order-planting.ts:593-596` | source-verified |
-
-## Limits
-
-No runtime success is asserted. Source reasoning establishes the missing stand effect and schema/alert gaps; it cannot prove a raise→plant→sell path succeeds, that a plug survives at runtime, or that the nursery pays back. **Economic verdict: Not verifiable.**
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `createPlantingWorkOrder`, `transplantWeatherFactor`, `TransplantBatchState` (no health field), `transplantAlerts`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+1. Whether dispatcher context always supplies a seed (frost-gate forecast
+   authority, `registry-work-order-planting.ts:1321-1324`) was traced in
+   source but not runtime-probed; with no seed the gate defaults forecast to
+   5 °C and does not gate. Flagged here rather than ranked, as public
+   dispatcher sessions bind a run seed by construction (lat.md/tools.md).
+2. Target-seeds-per-acre values per crop live in catalog data; economics are
+   given as formulas/bounds, not per-crop profit claims.
+3. Writes confined to `prompt_results/agent-readiness-v6/transplant-nursery-farmer/`.
+   No source/tests/catalogs/`lat.md/`/prompts modified.

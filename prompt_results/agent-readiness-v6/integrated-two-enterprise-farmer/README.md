@@ -1,56 +1,29 @@
-# Integrated two-enterprise farmer (cross-domain seams) — agent readiness v6 (re-run)
-**Overall verdict: Partially functional. Pollination settlement is live; the forage head-day budget is advisory rather than enforced. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+# 19 — Integrated two-enterprise farmer (cattle+crop; bee+crop variant traced)
 
+- **Verdict: Partially functional**
+- **Technical:** Partially supported (source-verified public paths exist end-to-end for both loops; duplication and mass-balance defects below prevent a Fully functional gate verdict)
+- **Economic:** Not verifiable for this persona (runtime NOT re-probed; no persona run). Committed-artifact `README.md:3`: scripted reference seeds 1–3 are unprofitable (−23,045,970 / −27,508,202 / −16,597,981 cents) — that is a different driver, not proof either way for this persona.
+- **Audit basis:** seed example `1` (label only, not run), single ruleset (`realism_v1` physics baseline, `README.md:13`), standard opening scenario, 365-day horizon (3 phases/day assumed from tick clock; not probed).
+- **Evidence classes:** `source-verified` = symbol/caller read in current source; `committed-artifact` = README/CHANGELOG/lat.md committed text; `historical` = prior finding IDs in the prompt §Current notes, re-checked below; `runtime-probed` = **none** (operator constraint: no bash/tests/providers).
+- **lat.md read:** direct files `crops.md`, `livestock.md`, `environmental-systems.md`, `tool-plumbing.md`, `tool-catalog.md`, `scheduler.md` (selective/full as noted in verification.md) + `README.md`, `CHANGELOG.md`. Prompt §1 names `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md` — **no such direct files exist** (glob `lat.md/*readiness*` etc.: none) — recorded as F19-06 (Low).
 
-**Re-run metadata:** Fully re-derived from current source at `b170effb` (2026-11-28 21:23 UTC). Prior v6 text (`265dcc16`, re-run `b22a8a34`) retained only as **historical** leads. Every claimed gap was re-verified by direct reads; no open gap was resolved by intervening commits. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+## Stage index
+| # | Stage | Gate verdict (source) |
+|---|---|---|
+| 01 | Orientation | Pass with friction |
+| 02 | Shared input (forage→feed; bees→pollination) | Partial — defects F19-01/F19-03 |
+| 03 | Partner work / shared capacity | Partial |
+| 04 | Return flow (manure; honey) | Partial — defect F19-02 |
+| 05 | Work-order interaction | Pass (source) |
+| 06 | Sales | Pass (source) |
+| 07 | Profit, invariants, repeatability | Partial — F19-04; economics unverified |
 
-## Overall verdict: Partially functional
+## Headline findings (see findings-and-fixes.md)
+- **High F19-01** — `engine/agronomy.ts#createAgronomySystem` (+ harvest twin): farm-wide `effectiveHives(apiary)` credited to *every* flowering field; placement seam is not field-scoped for on-farm colonies.
+- **High F19-02** — `engine/intercropping.ts#grazeCoverCrop`: soil N + herd `manureKg` computed from requested head-days, not from capped consumed biomass.
+- **Medium F19-03** — `engine/crop-completion-harvest.ts`: pollination re-drawn on harvest-day weather and multiplied again on top of flowering-accumulated quality.
+- **Medium F19-04** (historical F19-02, still open) — `engine/forage.ts#forageAlerts`/`forageBudgetClosure`: binds to *winter ration demand vs inventory and only if a budget record exists*, not to actual ration consumption.
+- **Medium F19-05** — `tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace:100`: `placementConfigured=true` forever blocks re-placement.
+- **Low F19-06** — prompt-named lat.md map files absent at `lat.md/` direct level.
 
-- **Technical support:** Both chosen domains coexist, advance in canonical order, share capacity and settle separate lots. One verified defect: **F19-02 (Medium)** the forage head-day budget is advisory — written by `setForageBudget` and read by alerts/observations, but never enforced by the `manage_livestock action=feed` path.
-- **Economic viability:** **Not verifiable from source alone.** No fixed-seed 365-day two-enterprise run was measured.
-
-## Persona parameters and evidence policy
-
-- Seed: `--seed 1` (recorded only; **not executed**).
-- Ruleset: `standard`; opening scenario: default/base opening; horizon: 365 days (1460 ticks).
-- Evidence labels: **source-verified**, **committed-artifact**, **historical**.
-- **Runtime not re-probed**: no dispatcher probe, `bun test`, check chain, CLI/script run or live provider.
-
-## Scope
-
-Exactly two linked enterprises (cattle+crop forage, or bees+crop pollination), narrowed to cross-domain seams. No third enterprise or deep managerial layer; household/succession out of scope.
-
-## Severity counts
-
-| Critical | High | Medium | Low |
-|---|---|---|---|
-| 0 | 0 | 1 | 0 |
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Shared input | Fully functional by source | [stage-2-shared-input.md](stage-2-shared-input.md) |
-| 3 | Partner enterprise work | Fully functional by source | [stage-3-partner-enterprise-work.md](stage-3-partner-enterprise-work.md) |
-| 4 | Return flow | Fully functional by source | [stage-4-return-flow.md](stage-4-return-flow.md) |
-| 5 | Work-order interaction | Fully functional by source | [stage-5-work-order-interaction.md](stage-5-work-order-interaction.md) |
-| 6 | Sales | Partially functional | [stage-6-sales.md](stage-6-sales.md) |
-| 7 | Profit, invariants and repeatability | Not verifiable | [stage-7-profit-invariants-and-repeatability.md](stage-7-profit-invariants-and-repeatability.md) |
-
-## Top open issue
-
-1. **F19-02 (Medium)** — `setForageBudget` (`forage.ts:1067`) and `forageAlerts` (1126-1183) expose a head-day budget, but the feed care path never checks it; an agent can feed beyond the budget with no rejection or warning, so the cross-domain forage constraint is advisory rather than effective. **source-verified.**
-
-## Now-fixed / re-verified items
-
-- F19-01 (pollination settlement at harvest) — **re-verified fixed**, now owned by `crop-completion-harvest.ts:1004-1047` (moved from `crop-completion.ts` in the current tree); `harvestPollination` multiplies `settledValueFactor`. **source-verified.**
-- No previously-open integrated finding was resolved by commits after the prior audit; F19-02 remains open. **source-verified.**
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 1 open finding — F19-02 Medium. F19-01 resolved at its current owner; no other integrated finding closed this wave.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+All other named §4 symbols were grep-verified present with live callers (matrix per stage). No symbol was invented; missing symbols would have been findings.

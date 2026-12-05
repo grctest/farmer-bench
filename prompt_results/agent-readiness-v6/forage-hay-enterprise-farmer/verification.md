@@ -1,42 +1,35 @@
-# Verification — Forage and hay enterprise farmer
+# Verification — forage-and-hay enterprise farmer (manual, source-only)
 
-Current-source re-run (rerun3 / batch-047). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
+## Constraints honored
 
-## Method and labels
+No bash/shell; no tests/lint/typecheck/`lat check`/scripts/providers; runtime **not** re-probed. Writes confined to `prompt_results/agent-readiness-v6/forage-hay-enterprise-farmer/` (one stage file was initially written to a mistyped sibling folder `forage-hay-enterrier/`; it was overwritten with a pointer to the authoritative copy in the correct folder — no other files were touched, and no delete operation was available under the no-shell constraint).
 
-- **source-verified** — direct reads of named registry/engine symbols and their live callers in current `src/`.
-- **committed-artifact** — dated reference baseline; not proof that today's source behaves identically at runtime.
-- **historical** — prior leads retained only where current source reconfirms them.
-- **runtime-probed** — none. No fixed-seed dispatcher probe, no `bun test`/check chain, no live model provider (no operator authorization).
+## Run identity (planned, not executed)
 
-## Per-finding re-verification
+Seed 1 · single-ruleset baseline · default opening farm state · 365-day horizon, carried in every stage header/matrix.
 
-| Finding | Prior status | Current-source check | Result |
-|---|---|---|---|
-| F23-01 | Open (High) | Direct read of `markets.ts#sell_forage` still shows `cropId = marketCropId(stringArgAny(input, 'cropId', 'crop') || 'alfalfa')` passed to `resolveCertificationSale`. | Still open |
-| V23-01 | Fixed | `manage_forage status` publishes eligible crops and storage bands. | Remains fixed |
-| V23-02 | Fixed | `FORAGE_TEST_TURNAROUND_DAYS` consumed in `forage.ts` and `letters.ts`. | Remains fixed |
+## Docs read
 
-## Symbol and caller checks
+Root `README.md` + `CHANGELOG.md` in full. Direct `lat.md/*.md` inventoried by glob; the prompt-named `agent-readiness.md` / `remediation-state.md` / `code-quality-improvements.md` / `navigation.md` do not exist as direct files in this checkout (same drift as the 22 audit). Read in full or targeted sections: `lat.md/crops.md` (Forage enterprise, both paragraphs), `lat.md/crop-operations.md` (headings + Hauling/storage), `lat.md/livestock-systems.md` (Forage test turnaround heading located), `lat.md/scheduler.md` (Work orders, Scheduling loop), `lat.md/simulation.md` (Phase clock, Tick ordering), `lat.md/state-seams.md` (Field and records), `lat.md/tool-plumbing.md` (head + Work-order variants), `lat.md/marketing-channels.md` (grep-targeted sale lines), `lat.md/tool-catalog.md` (headings). `plans/` and `deferred/` not read, per prompt.
 
-| Checked symbol / behavior | Current-source result | Class |
-|---|---|---|
-| manage_forage single registration | `registry-work-order-forage.ts#forageToolEntries` only; actions `schedule|test|budget|status`. | source-verified |
-| FORAGE_CROPS / FORAGE_STORAGE | `FORAGE_CROPS` in `engine/forage.ts`; `FORAGE_STORAGE` now in `engine/forage-constants.ts`. | source-verified |
-| advanceForageNight live caller | `engine/labor-system.ts` Night sequence. | source-verified |
-| FORAGE_TEST_TURNAROUND_DAYS | `engine/forage-constants.ts`, used by `forage.ts` and `letters.ts`. | source-verified |
-| settled hay in NAV | `detailedNavSync` and `scoreFarmRun` consume stored inventory once. | source-verified |
+## Trace path executed
 
-## Claims deliberately not made
+`TOOL_REGISTRY` (duplicate-name assertion, registry.ts:641) → `forageToolEntries` single `manage_forage` entry → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` (no `REQUIRED_TOOL_ARGS`/`CONDITIONAL_REQUIRED_TOOL_ARGS` entry for `manage_forage` or `sell_forage` was found in registry.ts — actions are validated in-handler; recorded in Stage 1/6 rather than as a finding because handlers reject unknown actions/operations explicitly) → `invokeTool` (dispatcher.ts:967) → `createOperationWorkOrder` → scheduler (`runScheduler`, completion loop scheduler/index.ts:2311–2436 incl. bale-block requeue/reversal) → `applyForageWorkOrderCompletion` → Night (`labor-system.ts#runNightDomainPasses` line 833 ← labor tick `isNight` branch line 1424) → observation (`observe-views.ts` forageAlerts spread line 3401) → ledger (`postLedgerEntry` via forage `pay`, combustion posting, closure posting) → NAV (`scoring.ts#collectRawSums` inventory bucket; grep-confirmed no forage-specific bucket in scoring.ts) → invariants (`invariants.ts:187` calls `assertForageState`, invariants-extra.ts:1449).
 
-- No assertion that any dispatcher path executed successfully at runtime.
-- No claim of seed-1 or persona profitability; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
-- No claim that a helper, constant, or notice without a live caller constitutes an implemented loop.
+## Symbols verified to exist
 
-## Sources read
+`registry-work-order-forage.ts#forageToolEntries`, `registry.ts#TOOL_REGISTRY`, `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` (consumed via fallback machinery; minified JSON body not line-read), `dispatcher.ts#invokeTool`, `forage.ts#FORAGE_CROPS/#applyForageWorkOrderCompletion/#advanceForageNight/#setForageBudget/#forageCoverDays/#testForageLot/#forageCutBlockReason/#forageAlerts/#forageBudgetClosure`, `forage-constants.ts#FORAGE_STORAGE/#FORAGE_STORAGE_CAPACITY_KG/#FORAGE_TEST_TURNAROUND_DAYS` (prompt §4 lists `FORAGE_STORAGE` under `forage.ts`; current owner is forage-constants.ts with re-export at forage.ts:146–151 — symbol resolves, ownership moved), `crop-operations.ts#applyFieldOperationCompletion`, `scheduler/index.ts#runScheduler`, `labor-system.ts#runNightDomainPasses` (file-local), `livestock-nutrition.ts#dailyForageAllowanceKgPerHead/#topUpWinterReserve/#dailyWinterStoredForageRationKgPerHead`, `registry/markets.ts#marketsToolEntries` (`sell_forage` order 51.9), `markets.ts#sellSpotLot/#spotQuoteForLot`, `storage-logistics.ts#consumeInventoryQuantity`, `lender.ts#lienSaleGuard` (via grep in sell_forage handler imports), `state/invariants-extra.ts#assertForageState`, `state/types.ts#ExtendedSystemsState` (forage seam; shape read via `forageFor`/`withForage` usage rather than the type file line-by-line), `state/invariants.ts#assertStateInvariants`, `observe.ts#buildObservation`, `observe-alerts.ts#domainObservationAlerts` (named in prompt; forage alerts actually flow through `observe-views.ts#forageAlerts` spread — both exist, the views tail is the live caller), `scoring.ts#scoreFarmRun`, `state/nav.ts#detailedNavSync`. No prompt-named symbol was wholly missing.
 
-lat.md/agent-readiness.md, lat.md/remediation-state.md, lat.md/code-quality-improvements.md, lat.md/tool-catalog.md, lat.md/tool-plumbing.md, lat.md/tools.md, lat.md/navigation.md, lat.md/state-model.md, lat.md/state-seams.md, lat.md/invariants.md, lat.md/season-workflows.md; src/farmbench/tools/registry.ts, src/farmbench/tools/input-schema-fallbacks.ts, src/farmbench/runner/dispatcher.ts, src/farmbench/engine/observe.ts, src/farmbench/engine/scoring.ts, src/farmbench/engine/state/invariants.ts. Also lat.md/crops.md, lat.md/crop-operations.md, lat.md/livestock-systems.md, lat.md/livestock.md, lat.md/information-programs.md, lat.md/weather.md, lat.md/environmental-systems.md, lat.md/scheduler.md, lat.md/simulation.md, lat.md/marketing-channels.md, lat.md/events-markets.md, lat.md/finance.md, lat.md/scoring.md, lat.md/state-seams.md; tools/registry-work-order-forage.ts, tools/registry/markets.ts, engine/forage.ts, engine/forage-constants.ts, engine/crop-operations.ts, engine/labor-system.ts, engine/certifications.ts, engine/markets.ts, engine/state/invariants-extra.ts, engine/state/nav.ts.
+Live-caller checks: `advanceForageNight` ← labor Night pass only (grep: definition + that caller); `forageAlerts` ← observe-views; `topUpWinterReserve` ← livestock tick (grep-verified call sites in livestock-tick.ts); `sellSpotLot` forage sync ← markets.ts:943–968; `forageBaleBlockedNotice`/`isForageBaleBlockedResult` ← scheduler loop.
 
-## Renewal verification
+## Prior-lead disposition
 
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/lender.ts#warehouseReceiptKey`, `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS`; changed files `src/farmbench/engine/lender.ts`, `src/farmbench/engine/forage.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/tools/registry/markets.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+- F23-01 (historical High): provenance-lot half **resolved** (persisted crop wins, mismatch ignored+reported); non-provenance residual remains → F23-01 (Low) in findings.
+- "Resolved since audit: none" (historical): not adopted; re-derived.
+
+## Limitations
+
+1. No runtime execution — curing/spoilage/RFV outcomes are arithmetic over read source (e.g. F23-02's floor is exact integer arithmetic from the published rate, an impossibility-style proof, not a probed run).
+2. `get_weather_forecast`/`get_profit_levers` verified for registration/existence and read-only character, not line-by-line handler bodies; no finding rests on them.
+3. `sell_forage`'s `forageLotSaleBlockReason` and `lotConsumptionBlock` internals were read at call-site contract level (wet-bale/hold gates return enabling tools), not re-derived line-by-line.
+4. Economic viability left Not established (no persona run).

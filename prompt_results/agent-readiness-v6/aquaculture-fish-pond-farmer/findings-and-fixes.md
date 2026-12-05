@@ -1,43 +1,21 @@
-# Findings and fixes — aquaculture fish pond farmer (renewed analysis, 2026-11-30 current-source trace)
+# 14 Findings and fixes
+Source-verified in current source. Regression scenarios are **proposed only** (nothing executed).
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+## F14-04 (Medium, still open — prompt lead re-verified, mechanism updated)
+`sell_fish` does not bind sale to a caller-selected lot. Tool invoke tools/registry/crop-animal-expansion.ts:664-685 reads only `quantityLb`; engine `sellFish` engine/animal-enterprises.ts:1574 takes no `lotId` and consumes lots FIFO :1606-1648. The prompt note said lotId was used only for the lien guard; current code ignores lotId entirely (lien guard runs over all inventory :670-673, comment :668-669). Compounding friction: the per-lot consumption block inside the FIFO loop :1608-1611 means a grade-C lot (UNSOUND_LOT, `fishLotConsumptionBlock` :1567) reached first aborts the entire sale — an immature early harvest (<60 growth-days mints grade C, stage 5) therefore poisons subsequent sales of good lots until removed, with no lot-targeted workaround.
+- Fix: add optional `lotId` to `sellFish` signature in `src/farmbench/engine/animal-enterprises.ts#sellFish` (validate lot exists, productId fish, unit lb; consume only that lot, prorating value), and thread `lotId` through the `sell_fish` invoke in `src/farmbench/tools/registry/crop-animal-expansion.ts` (lien guard then checks that lot). Keep FIFO as the no-lotId default. Emit a harvest-time warning data field when immature grade C is minted in `harvestFishPond`.
+- Proposed positive regression: two lots (A 100 lb first-listed C 50 lb second — order reversed), `sell_fish {quantityLb:100, lotId:<A>}` settles A-lot value exactly once, C lot untouched.
+- Proposed negative regression: `sell_fish {lotId:<C-grade>}` returns UNSOUND_LOT with no ledger/inventory change; unknown lotId returns UNKNOWN_ID non-destructively.
+- Historical note: prompt lists F14-01/02/03/05/06 as fixed/re-verified in a prior window. In current source, the double-advance concern (stage 4) and work-order activation gating (stage 5) are indeed consistent with closure; this audit does not re-open them. (F14-02 below is a *new* numbering in this audit, unrelated to the historical F14-02.)
 
-## Still open in current source
+## F14-NEW-01 (Medium) — `build_fish_pond` owned-field condition bypassed without a parcel record
+`buildFishPond` animal-enterprises.ts:1133-1142 rejects only when a parcel record exists and is not owned. A field whose `parcelId` has no entry in `state.land.parcels` (legacy/opening states without parcel seams) passes the owned check, contradicting the tool description "owned, unoccupied field" (crop-animal-expansion.ts:477) and the prompt's stage-2 check.
+- Fix: in `src/farmbench/engine/animal-enterprises.ts#buildFishPond`, treat missing parcel as not-owned for pond construction (or require explicit owned evidence): `if (parcel === undefined || parcel.tenure !== 'owned') → FIELD_NOT_OWNED + buy_land`, and name the legacy exception in the description if one is intended.
+- Proposed positive regression: owned-parcel field builds pond, capital posts once, structure resale = capital.
+- Proposed negative regression: leased parcel and no-parcel-record field both return FIELD_NOT_OWNED with state hash unchanged.
 
-### F14-04 — Medium — `sell_fish` reads `lotId` but uses it only for `lienSaleGuard` (`crop-animal-expansion
-
-**Finding (source-verified).** `sell_fish` reads `lotId` but uses it only for `lienSaleGuard` (`crop-animal-expansion.ts:607-611`); it calls `sellFish(state, quantityLb, clock)` (619-623), which filters fish lots and consumes them in inventory order (`animal-enterprises.ts:984-1046`). A caller naming a low/high-value lot can be filled from a different lot, so grade/value proration does not follow the requested id.
-
-**Fix.** Thread requested `lotId` into `sellFish` as optional arg; when present select only that lot, reject `NO_SUCH_LOT`/`INSUFFICIENT_INVENTORY` when absent/short, and apply lien guard to the same id.
-
-**Positive regression scenario (proposed).** Sell from a specified grade-A fish lot; assert exactly that lot's quantity/value are consumed and cash matches its prorated price.
-
-**Negative regression scenario (proposed).** Request nonexistent or pledged `lotId`; assert `NO_SUCH_LOT` or `SALE_REQUIRES_LIEN_RELEASE` with unchanged inventory and ledger.
-
-### F14-07 — Low — Harvest maturity gate is `status
-
-**Finding (source-verified).** Harvest maturity gate is `status.growthDays <= 0` (`animal-enterprises.ts:815`), not the published 120-day `FISH_GROWTH_DAYS` (line 48). After one growth day a pond yields a saleable lot with immature grade downgrade (B/C at 826-835) instead of a `NOT_READY` rejection.
-
-**Fix.** Enforce `growthDays >= FISH_GROWTH_DAYS` for the advertised maturity gate, or document early harvest as a deliberate grade-discounted option in the tool description and observation (engine already applies B/C downgrade).
-
-**Positive regression scenario (proposed).** Harvest at exactly 120 growth days; assert grade A and full 1.5 lb/fingerling quantity.
-
-**Negative regression scenario (proposed).** Harvest after one growth day; assert either `NOT_READY` or a disclosed immature grade with reduced quantity/value.
-
-## Resolved since the prior audit
-
-- **F14-01 resolved** — `animal-enterprises.ts#buildFishPond` checks `FIELD_NOT_OWNED` with `enablingTool:'buy_land'`.
-
-- **F14-02/F14-03 resolved** — `harvestFishPond` uses `WORK_ORDER_REQUIRED`/`WORK_ORDER_NOT_ACTIVE`, auto-booked `QUEUED` order and `activate_work_order`.
-
-- **F14-05 resolved** — `fishProvisionalPrice` resolves `fish-cents-per-lb` from the catalog with `source:'catalog'`.
-
-- **F14-06 resolved** — `advance_aquaculture_night` is a `previewOnly:true` read; the canonical tick owns growth.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/animal-enterprises.ts#sellFish`, `src/farmbench/engine/animal-enterprises.ts#fishPondStatus`, `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight`. Changed files: `src/farmbench/engine/animal-enterprises.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## F14-NEW-02 (Low) — prompt/lat doc drift for remediation map files
+Prompt §1 and lat references name `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` as the current map; glob shows none exist directly under `lat.md/`. Auditors following the instruction hit missing files.
+- Fix: either restore those files under `lat.md/` or update the prompt template + `lat.md/lat.md` index to name the files that actually carry readiness state (e.g. `validity-evidence.md`, `design-decisions.md`).
+- Proposed positive regression: every §1-reading-list path in prompts 13/14/15 resolves on disk (glob check).
+- Proposed negative regression: lat check fails on a deliberately dangling reading-list entry (desired fail-closed behaviour).

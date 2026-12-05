@@ -568,6 +568,17 @@ describe('tool registry inventory', () => {
       dutyId: 'not-a-duty',
     });
     expect(missingDuty.code).toBe('VALIDATION_ERROR');
+    const invalidEvidence = await invokeTool(
+      session,
+      'record_chain_audit',
+      {
+        chainId: 'crop-season',
+        dutyId: 'sell',
+        evidenceTool: 'get_market_offers',
+      },
+    );
+    expect(invalidEvidence.code).toBe('VALIDATION_ERROR');
+    expect(session.run.state.chainAudit?.records).toBeUndefined();
     const recorded = await invokeTool(session, 'record_chain_audit', {
       chainId: 'crop-season',
       dutyId: 'sell',

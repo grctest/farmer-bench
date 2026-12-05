@@ -1,40 +1,14 @@
-# Paid-information-portfolio farmer — agent-readiness v6 audit (re-run)
+# 110 — Paid-information-portfolio farmer (audit)
 
-## Renewal verdict (2026-11-30 current-source trace)
+- Persona/horizon: seed `110` (proposed-regression seed only), single baseline ruleset, standard catalog opening, 365-day primary horizon (strip-trial 3-year decision analysed across years where the code requires it). Runtime **not re-probed** (operator HARD constraint); claims **source-verified** or source-derived arithmetic. No tests/lint/checks run; nothing outside `prompt_results/` modified.
+- Lat read: `README.md`, `CHANGELOG.md`, direct `lat.md/*.md` focus files (`information-programs.md`, `precision-agronomy.md`, `events-markets.md`, `marketing-channels.md`, `scoring.md`, `tool-catalog.md`); prompt-named `agent-readiness.md`/`remediation-state.md`/`code-quality-improvements.md`/`navigation.md` absent under `lat.md/` (glob-verified).
 
-**Current verdict: Partially functional.** **Core gap:** purchase/fidelity/trial wiring resolved; information has no settled payoff (F110-01). **Still open:** F110-01 High. **Resolved since prior audit:** single infoEconomyToolEntries, centralized fidelity, settleStripTrialsNight.
+## Verdict (separate)
 
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+- **Technical: PARTIAL.** Purchase→fidelity→scouting/advice chain is live, and price-topic advice now reaches `sell_spot`/HTA settlement within a 100 bps cap (so prompt F110-01 is narrowed, not simply re-confirmed). Strip-trial variety decisions are written to state but consumed by no planting handler, and can only fire on 3-year trials; forecasts are scored read-only.
+- **Economic: WEAK/NEGATIVE by default.** Portfolio costs are real cash (sensors 12,000–65,000¢; subscriptions 18,000–60,000¢/yr) while the only automatic priced payoff is ≤1% of a spot sale per fresh signal. Source-derived break-even needs multi-million-cent sales per signal unless the agent manually converts reads into timing/variety choices (which the system does not bind).
 
+## Index
 
-
-## Verdict
-
-**Partially functional.** Sensor/subscription purchases, bounded fidelity, forecast scoring and strip-trial inference are live and state-bound. The defining economic loop is broken at the decision seam: the value-of-information readouts are observation-only and no tool consumes purchased fidelity into a priced marketing/agronomy decision (F110-01). **Technical support:** partial (1 open High). **Economic viability:** **Not verifiable** — no authorized fixed-seed 365-day information-portfolio run.
-
-## Audit basis (recorded persona parameters)
-
-- Source-only re-derivation on 2026-11-28, HEAD `b170effbbb0f7473ba89e2949e8633039fece41e`.
-- Seed `7`; ruleset `standard`; opening `default crop farm with cash for information purchases`; horizon `365 days (yearIndex 0)`.
-- No `bun test`, full check chain, live model or dispatcher probe. Runtime behavior **not re-probed**.
-
-## Evidence classes
-
-**source-verified** = direct current-source reads. **committed-artifact** = dated `lat.md`/CHANGELOG. **runtime-probed** = none. **historical** = earlier audit folders, leads only.
-
-## Stage summary
-
-| Stage | Technical status | Key evidence class | Finding |
-|---|---|---|---|
-| 1. Portfolio purchase | Cash, catalog price, unique state-bound assets | source-verified | none |
-| 2. Fidelity | Noise multipliers only over active/covered assets | source-verified | none |
-| 3. Forecast skill | Forecasts scored vs replayed weather/price | source-verified | none |
-| 4. Trial inference | Strip trials produce state-bound 80% CI | source-verified | none |
-| 5. Settlement | Costs post once, but VOI readouts never change a decision | source-verified | F110-01 |
-
-## Now-fixed / resolved since prior audit
-
-- `infoEconomyToolEntries` is the single registered view (`info-economy.ts:256`), with `subscribe` (`info-economy.ts:408`) and `buy_sensor` (`:260`) state-bound and catalog-priced (source-verified).
-- Fidelity multipliers are centralized in `info-sensors.ts#sensorNoiseMultiplier`, `info-subscriptions.ts#subscriptionNoiseMultiplier`, `info-network.ts#adviceQualityMultiplier` (source-verified).
-
-Full traces: `stage-1-portfolio-purchase.md` … `stage-5-settlement.md`, `findings-and-fixes.md`, `verification.md`.
+- `stage-1-portfolio-purchase.md`, `stage-2-fidelity.md`, `stage-3-forecast-skill.md`, `stage-4-trial-inference.md`, `stage-5-settlement.md`
+- `findings-and-fixes.md` (F110-01 narrowed + F110-02…), `verification.md`

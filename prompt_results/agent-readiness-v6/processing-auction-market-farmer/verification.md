@@ -1,33 +1,16 @@
-# Verification — processing-and-auction market farmer
+# 73 — Verification
 
-## Evidence classes used
+Runtime: **NOT re-probed** (no tests/lint/typecheck/scripts/providers run, per operator constraint; no shell used). Every material claim is source-verified from current code, committed-artifact (`README.md` reference results), or historical (prompt post-remediation notes, re-checked in source before use).
 
-- **source-verified**: read directly from current `src/` on 2026-11-29 (HEAD `b170effb`); all stage claims use this class.
-- **committed-artifact**: lens `43-live-animal-auction-farmer` in `docs/reference/scripted-year-baseline.json#lensCounterfactuals`; dated evidence.
-- **historical**: prompt capacity/settlement suspicions used as leads and explicitly refuted.
-- **runtime-probed**: none. No operator authorization; no `bun test`, check chain, CLI, provider or probe. Runtime behavior **not re-probed**.
+## §1 design-doc list (glob `lat.md/*.md`, 57 files present)
+agent-memory, agent-readiness (absent in this snapshot — glob no match), api-barrels, architecture, catalog, catalog-domains, catalog-loaders, cli-and-operations, cli-commands, code-quality-improvements (absent), community-welfare, compliance-trade, core-primitives, crop-operations, crops, design-decisions, engine-support, enterprise-economics, environmental-systems, error-model, events-markets, finance, finance-night, flowers, glossary, information-programs, invariants, land-water, lat, livestock, livestock-systems, machinery-labor, marketing-channels, navigation (absent), nutrient-herd-detail, persistence, persistence-formats, precision-agronomy, provenance-integrity, providers, public-api, remediation-state (absent), runner-internals, runner-scripts, scheduler, scoring, scripts-and-tooling, season-workflows, simulation, spatial-internals, spatial-realism, state-model, state-seams, testing, tool-catalog, tool-domains, tool-plumbing, tools, validity, validity-evidence, weather.
+Read in full/large part: livestock-systems.md, livestock.md, compliance-trade.md, tool-plumbing.md, events-markets.md, nutrient-herd-detail.md. Grep-read focused sections: finance.md, finance-night.md (via finance grep), scoring.md, enterprise-economics.md, tool-catalog.md. `lat_locate` was attempted for four section queries and returned no matches; direct reads used instead, per prompt §1 fallback. Root `README.md` and `CHANGELOG.md` read.
 
-## Run parameters (for any future authorized probe)
+## Registry→settlement trace performed
+`TOOL_REGISTRY` construction + duplicate-name throw (`tools/registry.ts:584-650`) → `providerVisibleTools`/`exportToolSchemas` (`771-889`) → `availableToolsForState` (`745-764`) → `normalizeToolArgKeys` (`registry-types.ts:358-406`) → `validateToolArgs` boundary via fallback/hand-written schemas (`registry.ts:236-275,599-637`) → handlers → engine helpers → Night (`createMarketSystem` night branch `market-system.ts:428-429`; `advanceMarketRhythmNight` via `finance-system.ts:201`) → observation (`buildObservation`, herd status, queue) → ledger/NAV (`ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun/collectRawSums`) → invariants (`tick.ts:116-118` default validation).
 
-Seed `--seed 1`; ruleset default `standard`; opening: default livestock opening with sale-ready herds; horizon 365 days. No probe executed.
+## Symbol/caller checks (grep-verified, current owners)
+`auctionFeeSchedule` (depth auction, sell commission, quotes preview), `processorDeliverySlots` (send, processor_delivery, queue), `DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD=500` + herd-scale override (`livestock-processing.ts:53,75-97`), `AUCTION_BID_SPREAD_FRACTION=0.16` (bids), `auctionSale` (depth auction), `cullSettlementCents` (inside auctionSale only — cull/sell outlets use their own arithmetic, PA-04), `processorTransportSettlement` (send only), `processorCapacityForState` (send/depth/queue), `livestockSaleGate` callers (cull via liveHead block, sell, auction, processor_delivery, process, send, sell_product×2), `saleGateForHerd` (only inside gate + one direct sell-path use), `weightClassAdvice` (market-rhythm tool only), `qualityAdjustedPriceCents` (market-sale-paths/marketing-contracts), `settleDueProcessing` (private, Night caller at `market-system.ts:429` — prompt's resolved note confirmed), `createMarketSystem` (systems.ts live tick), `postLedgerEntry`/`scoreFarmRun`/`livestockNavValueCents` (settlement + scoring paths above).
 
-## Dispatcher / shared-infrastructure chain (source-verified)
-
-`TOOL_REGISTRY:579` → `providerVisibleTools:741` / `exportToolSchemas:807` → `availableToolsForState:715` → `validateToolArgs` `runner/tool-validation.ts:43` / `normalizeToolArgKeys` `tools/registry-types.ts:357` → `invokeTool` `runner/dispatcher.ts:901` → handler → engine → `buildObservation:2702` → `postLedgerEntry:141` → `scoreFarmRun:968` → `assertStateInvariants:115`.
-
-## Symbols directly confirmed present
-
-`marketsToolEntries:223`, `marketRhythmToolEntries:20`, `manageLivestockDepth:163`, `sellLivestockProduct:357`, `animalCareToolEntries:1897`; `auctionFeeSchedule:335`, `processorDeliverySlots:601`, `DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD:45`, `AUCTION_BID_SPREAD_FRACTION:36`, `auctionSale:472`, `cullSettlementCents:384`, `processorTransportSettlement:834` (`livestock-processing.ts`); `livestockSaleGate`, `LIVESTOCK_SALE_GATE_CODES:52-54`, `saleGateForHerd:1380`, `checkLivestockSaleAllowed:92`, `withdrawalTicksRemaining:66`, `arrivalStandstill:1266`, `certificateForHerd:408`, `orderStandstill:201`; `createMarketSystem:198`, `settleDueProcessing:862` (caller `:324`); `weightClassAdvice:155`, `advanceMarketRhythmNight:83`, `qualityAdjustedPriceCents:158` (`market-rhythm.ts` / `market-sale-paths.ts`); `buildObservation:2702`, `observe-views.ts`; `postLedgerEntry:141`, `scoreFarmRun:968`, `livestockNavValueCents` (`zone-observability.ts`).
-
-## Repo-wide caller searches performed
-
-`send_to_processing` → only `species`/`headCount`/`pickupDay` read, first-match herd at `markets.ts:1133` (grounds PA-01). `weightClassAdvice` → only `market-rhythm.ts:155` and tool `:93` (grounds PA-02). `settleDueProcessing` → live caller `market-system.ts:324` (refutes prior concern). `processorCapacityForState` → both processor paths (refutes capacity concern).
-
-## Limits
-
-No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: tools/registry/markets.ts#send_to_processing (1180-1214, `find` at 1208, no herdId read). New/relevant symbols: `src/farmbench/engine/market-system.ts#depositFuturesMargin`, `src/farmbench/engine/market-system.ts#settleDueProcessing`.
-Changed files: `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/registry/markets.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Not verified (requires runtime authorization)
+Dispatcher acceptance of `head`/`herdId` through provider schemas at call time; dry-run preview equivalence; any fixed-seed profitability/terminal claim; whether `RangeError` paths (e.g. fractional `horizonDays` into `processorDeliverySlots`, `livestock-processing.ts:822-824`) surface as tool errors or harness faults.

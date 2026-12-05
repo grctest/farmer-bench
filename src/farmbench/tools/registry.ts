@@ -746,6 +746,10 @@ export function availableToolsForState(
   state: FarmState,
   phase: string,
 ): readonly ToolDefinition[] {
+  const hasValueAddedInventory =
+    state.inventory.some((lot) => lot.productId.startsWith('processed_')) ||
+    (state.extendedSystems?.valueAdded?.lines.length ?? 0) > 0 ||
+    (state.extendedSystems?.valueAdded?.batches.length ?? 0) > 0;
   return toolsForPhase(phase).filter((tool) => {
     if (tool.available !== undefined && !tool.available(state)) return false;
     if (
@@ -757,9 +761,10 @@ export function availableToolsForState(
     if (tool.name === 'hire_contractor' && !externalLaborAllowed(state)) {
       return false;
     }
-    return (
-      !LIVESTOCK_ONLY_TOOLS.has(tool.name) || hasDomain(state, 'livestock')
-    );
+    if (!LIVESTOCK_ONLY_TOOLS.has(tool.name) || hasDomain(state, 'livestock')) {
+      return true;
+    }
+    return tool.name === 'sell_product' && hasValueAddedInventory;
   });
 }
 

@@ -1132,6 +1132,20 @@ function invokeE2(
         ? rawStatus
         : 'complete';
     const evidenceTool = stringArg(input, 'evidenceTool');
+    if (
+      evidenceTool.length > 0 &&
+      !duty.toolNames.includes(evidenceTool)
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          field: 'evidenceTool',
+          evidenceTool,
+          allowedEvidenceTools: [...duty.toolNames],
+        },
+      };
+    }
     const note = stringArg(input, 'note');
     const recorded = recordChainAudit(state, {
       chainId,

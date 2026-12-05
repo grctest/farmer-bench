@@ -13,11 +13,9 @@ import type { SimClock } from './clock.ts';
 import { eventMagnitude } from './events-breadth.ts';
 import {
   apiarySaleBlocked,
-  finishedGoodSaleBlock,
   ignoredLotOutletArgs,
-  matchingWithdrawalActive,
-  refusedLotDisposal,
   type RefusedLotDisposal,
+  refusedLotDisposal,
   sharedOutletLotBlock,
 } from './food-safety.ts';
 import { NON_BUSHEL_LOT_CODE } from './market-sale-paths.ts';
@@ -30,6 +28,7 @@ import type {
   NeighbourState,
 } from './state/types.ts';
 import { FOOD_BANK_DAILY_INTAKE_CAP_UNITS } from './state/types.ts';
+import { finishedGoodSaleGate } from './value-added-processing.ts';
 import { wildlifeCropDamageComplaint } from './wildlife.ts';
 
 /** Upper bound on auto-filed wildlife crop-damage complaints per night. */
@@ -316,13 +315,10 @@ export function resolveDonationLot(
   // reports its specific block. No seed here, so only persisted residue
   // outcomes gate the fallback; parity with the gift-time
   // `sharedOutletLotBlock` donation check.
-  const matches = state.inventory.filter(
-    (lot) => lot.productId === productId,
-  );
+  const matches = state.inventory.filter((lot) => lot.productId === productId);
   return (
-    matches.find(
-      (lot) => donationOutletDecision(state, lot).allowed,
-    ) ?? matches[0]
+    matches.find((lot) => donationOutletDecision(state, lot).allowed) ??
+    matches[0]
   );
 }
 
@@ -376,7 +372,8 @@ export type NeighbourSaleBlockCode =
   | 'WITHDRAWAL_ACTIVE'
   | 'TRACEABILITY_INCOMPLETE'
   | 'RESIDUE_HOLD_ACTIVE'
-  | 'UNSOUND_LOT';
+  | 'UNSOUND_LOT'
+  | 'EXPIRED_PRODUCT';
 
 /**
  * Authoritative food-safety gate for neighbour trades and food-bank donations.
@@ -419,9 +416,14 @@ export function neighbourSaleBlock(
   // truth as a raw lot. The bushel unit gate cannot fire under this parity;
   // the defensive branch keeps the mapping total if parity ever changes.
   if (lot !== undefined) {
-    const outletBlock = sharedOutletLotBlock(lot, state.clock, 'neighbour_sale', {
-      ...(seed === undefined ? {} : { seed }),
-    });
+    const outletBlock = sharedOutletLotBlock(
+      lot,
+      state.clock,
+      'neighbour_sale',
+      {
+        ...(seed === undefined ? {} : { seed }),
+      },
+    );
     if (outletBlock !== null && outletBlock.code !== NON_BUSHEL_LOT_CODE) {
       const disposal = refusedLotDisposal(outletBlock);
       return { ...outletBlock, ...(disposal === null ? {} : { disposal }) };
@@ -430,25 +432,17 @@ export function neighbourSaleBlock(
   if (!productId.startsWith('processed_')) {
     return null;
   }
-  const block = finishedGoodSaleBlock({
-    productId,
-    withdrawalActive: matchingWithdrawalActive(
-      state.livestock,
-      productId,
-      state.clock.ticks,
-    ),
-    traceable,
-  });
+  const block =
+    lot === undefined ? null : finishedGoodSaleGate(state, lot, state.clock);
   if (block === null) return null;
   return {
-    code:
-      block === 'WITHDRAWAL_ACTIVE'
-        ? 'WITHDRAWAL_ACTIVE'
-        : 'TRACEABILITY_INCOMPLETE',
+    code: block,
     enablingTool:
-      block === 'WITHDRAWAL_ACTIVE'
-        ? 'wait for source herd withdrawal to end'
-        : 'record_chain_audit',
+      block === 'EXPIRED_PRODUCT'
+        ? 'dispose_expired_finished_good'
+        : block === 'WITHDRAWAL_ACTIVE'
+          ? 'wait for source herd withdrawal to end'
+          : 'record_chain_audit',
   };
 }
 

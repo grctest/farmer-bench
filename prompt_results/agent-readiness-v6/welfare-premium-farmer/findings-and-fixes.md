@@ -1,52 +1,31 @@
-# Findings and fixes — welfare-premium farmer (renewed analysis, 2026-11-30 current-source trace)
+# 50 findings-and-fixes (severity-ranked)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+## WP50-01 — High — transport welfare diverges by outlet; `processor_delivery` ignores journey entirely
+Evidence: `sell` honours caller transport (`registry-livestock.ts:2727-2774`), `auction` honours it (`depth.ts:329-410`), `send_to_processing` hardcodes standard/4h ignores caller (`markets.ts:1441-1502`), `processor_delivery` never calls `transportWelfare/processorTransportSettlement` (`depth.ts:642-700`).
+Fix: in `registry-livestock-depth.ts#manageLivestockDepth` processor_delivery branch, route through `engine/livestock-processing.ts#processorTransportSettlement` (honour `transportCondition/transportHours` like sell, or state-derived default standard/4 with ignoredArgs echo) and apply its mortality/effectiveHead + violation record before head removal; mirror the same fields in `markets.ts` send_to_processing instead of hardcoding (`condition:'standard',hours:4` at `:1498-1499`).
+Regression positive: poor/12h via processor_delivery → DELIVERY_REJECTED or discounted payout + welfare violation recorded, equal to sell path. Negative: careful/2h → payout ≥ standard path on every outlet.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## WP50-02 — High — welfare premium multiplier absent on live `sell` and `auction`
+Evidence: live sell price = procedure×transport only (`registry-livestock.ts:2645-2648,2772`); auction = book×grade×transport (`depth.ts:393-410`, `auctionSale processing.ts:747-754`). Premium exists only on sell_product (`sales.ts:962-963`), send_to_processing (`processing.ts:1138`), processor_delivery acceptance (`:1014`).
+Fix: multiply both live outlets by `welfarePremiumMultiplier(herdWelfare(state,herd).score)` once (in `registry-livestock.ts` sell pricing and `registry-livestock-depth.ts` auction base), publishing `welfareMultiplier` in response like `markets.ts:1657`.
+Regression positive: score 100 herd → live sell net/head > score 65 herd by the published premium share, transport held equal. Negative: score 40 → discount applies (0.9–1.0 curve), not neutral 1.0.
 
-## Still open in current source
+## WP50-03 — Medium — `farmMeetsWelfareStandard` reported, not gating, at settlement
+Evidence: processor_delivery computes it (`depth.ts:568`) but gates only herd<50 (`:569-582`); certification gates on it (`certifications.ts:395`).
+Fix: either document as herd-level premium (rename response field) or gate premium (not sale) on farm standard in `sellLivestockProduct`/`processorDeliveryAcceptance` callers: multiplier = farmMeets ? welfarePremium : min(multiplier,1).
+Regression positive: one herd <50, other ≥65 → premium leg =1.0 (no +8%) until farm compliant. Negative: all herds ≥50 → unchanged premium.
 
-### WP-03 — Low — `PROCESSOR_WELFARE_MINIMUM = 50` is local to `livestock-health
+## WP50-04 — Low — failed cold-chain vaccination still credits care ledger; repeat shear pays without wool
+Evidence: care recorded before efficacy known (`animal-care.ts:528,545-572`); shear wool guarded by year (`:577-580`) but task cost/record not.
+Fix: in `animal-care.ts` husbandry_task handler, when `!vaccineColdChain.effective` append a failed-efficacy flag excluding the record from `careStatus` credit (or refund spec cost); reject second same-year shear with `ALREADY_SHEARED` before `payCost`.
+Regression positive: seeded failing roll → careStatus lastVaccinateDays unchanged, cost refunded/flagged. Negative: second shear same year → rejection, no charge, no duplicate wool lot.
 
-**Finding (source-verified).** `PROCESSOR_WELFARE_MINIMUM = 50` is local to `livestock-health.ts` while the canonical floor is `WELFARE_MINIMUM_STANDARD` via `livestock-processing.ts`; both are 50 today but can drift. Applies to stage(s) 6.
+## WP50-05 — Low — no premium-vs-care aggregate read; vacuous farm welfare on empty herd list
+Evidence: `farmWelfare` empty → 100 (`livestock-welfare.ts:254-262`); no aggregate tool found.
+Fix: return `averageScore:null, belowStandardCount:0` (or keep 100 but publish `herdCount:0`) in `farmWelfare`; optionally add premium/care totals to `get_welfare_report` from ledger accounts.
+Regression positive: empty state report shows herdCount 0 / null average. Negative: one herd <50 → belowStandardCount 1 as today.
 
-**Fix.** Import and use `WELFARE_MINIMUM_STANDARD` in the pickup outcome instead of duplicating the literal.
-
-**Positive regression scenario (proposed).** Pickup refusal tracks the canonical floor after a catalog change.
-
-**Negative regression scenario (proposed).** Pickup and delivery disagree on the floor.
-
-### WP-04 — Low — `processorPickupOutcome` receives the average `healthPct` of species herds, not `herdWelfare(
-
-**Finding (source-verified).** `processorPickupOutcome` receives the average `healthPct` of species herds, not `herdWelfare(...).score`, so pickup risk is a health proxy. Applies to stage(s) 5.
-
-**Fix.** Pass `herdWelfare(state, herd).score` (with a documented no-herd default) into the pickup outcome.
-
-**Positive regression scenario (proposed).** A high-welfare, low-health herd is no longer refused on a welfare proxy.
-
-**Negative regression scenario (proposed).** Pickup risk still ignores the welfare band.
-
-### WP-05 — Low — Stale header comment claims stocking/grazing helpers have no tick/tool callers, contradicted by live callers
-
-**Finding (source-verified).** Stale header comment claims stocking/grazing helpers have no tick/tool callers, contradicted by live callers. Applies to stage(s) 3.
-
-**Fix.** Update the comment to reflect wired tick callers, retaining only genuine hay/silage caveats.
-
-**Positive regression scenario (proposed).** Comment matches the live call graph.
-
-**Negative regression scenario (proposed).** Auditors keep reading a live seam as dead.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **WP-02 — no welfare-premium lane (High) — resolved (source-verified).** Closed by: validity/persona-lanes.ts:41,49 declares v6-welfare-premium-farmer; spread at runner/lifecycle-drivers-environmental.ts:1746.
-- **WP-01 — care-feed money-mint (Critical) — resolved (source-verified).** Closed by: engine/care.ts#creditCareReserves (inventory-backed balanced posting); all-outlet engine/livestock-sale-gate.ts#livestockSaleGate and state-derived settledLotPriceCents.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`. Changed files: `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/registry/animal-care.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+## Resolved / historical (not findings)
+- WP-01: care feed inventory-backed + ledger + tick claim live (`animal-care.ts:456-540`).
+- WP-03: no `PROCESSOR_WELFARE_MINIMUM` in source; `DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD` (`livestock-processing.ts:481`) — prompt note stale.
+- `livestockSaleGate` parity, `settledLotPriceCents` state-derived pricing: live at outlets read.

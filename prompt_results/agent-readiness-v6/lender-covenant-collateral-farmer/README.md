@@ -1,57 +1,38 @@
-# Lender-covenant and collateral farmer — agent readiness v6 (re-run)
+# 43 — Lender-covenant and collateral farmer: audit index
 
-**Re-run metadata:** Re-audited 2026-11-29 from direct reads at HEAD `b170effb` (prior snapshot `b22a8a34`). `lender.ts` (+49), `finance-credit.ts` (+23), `finance.ts`, `credit.ts` and `markets.ts` were re-opened in current owners. Prior text is **historical** only.
+## Verdict
 
-## Overall verdict: Partially functional
+**Overall: Partially functional** (source-only; runtime **not re-probed**)
+**Technical support:** Partially supported — the core lender loop (orientation → covenant preview → Night check → pledge/release → package filing → rollover → credit disbursement) is live in source, but permanent covenant markers, a guarantee double-add, and a payoff seam break cure/promised economics.
+**Economic viability:** **Not established.** No fixed-seed persona run was probed, and source defects (guarantee 1.9× disbursement, irreversible breach markers) distort pricing enough that "bankability edge" cannot be claimed from generic reference profitability.
 
-Technical support (**source-verified**): covenant inputs/results, pledge/lien guards, review windows, guarantees, distress events and scheduled disbursements are wired through the public surface. Two Medium findings persist: `eligibleCollateralFromState` hardcodes identified-livestock and insured-growing-crop collateral to zero (`lender.ts:163,165`), and pledge/lien notice ids reuse array length (`finance-credit.ts:741,828`), so a release then re-pledge on one day reuses an id. Guarantee fee preview (M-43-3) and duplicate package-status reads (L-43-4) remain fixed.
+Method: manual source trace only (read/glob/grep/lat_locate). No bash, tests, lint, typecheck, `lat check`, or provider run. Every material claim is labelled **source-verified**, **historical**, or **committed-artifact**. Prior IDs (M-43-1, M-43-3, L-43-4) are historical only; current status below is re-derived from today's source.
 
-Economic viability: **Not verifiable from source alone**; no fixed-seed persona run (no probe authorization).
+## How to read this pack
 
-## Persona parameters and evidence policy
-- Seed `--seed 1` recorded, **not executed**; ruleset `standard`; default opening; 365-day horizon (1,460 ticks).
-- Evidence: **source-verified**, **committed-artifact**, **historical**; **no runtime-probed** claim.
-
-## Scope
-Covenant keeper: satisfy lender tests, pledge/release collateral, guard liened assets, file packages in review windows, price guarantees. Daily cash positioning, production and marketing out of scope.
-
-## Severity counts
-
-| Severity | Count |
+| File | Stage (prompt §3) |
 |---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 (M-43-1, M-43-2) |
-| Low | 0 |
-| Economic (not verifiable) | 1 (E-43-1) |
+| `01-orientation.md` | get_lender_status / get_credit_status / get_upcoming_obligations |
+| `02-covenant-tests.md` | previews vs Night `checkLenderCovenants` |
+| `03-collateral.md` | pledge / release / pay_off_lien / lien guards |
+| `04-review-windows.md` | file_lender_package, day 1/30/275/306, rollover |
+| `05-guarantees.md` | government_guaranteed vs whatIf guarantee preview |
+| `06-distress-interaction.md` | emergency micro, returned payment, supplier hold, denial provenance |
+| `07-credit-access.md` | applications → disbursement → loans → cash/debt/NAV reconciliation |
+| `findings-and-fixes.md` | severity-ranked findings with exact fixes + regressions |
+| `verification.md` | what was/was not verified; proposed probes (not run) |
 
-## Stage documents
+Evidence basis recorded per prompt §1/§2: seed/ruleset/opening/horizon for any runtime claim = **none** (not re-probed; 365-day horizon is the design horizon only). Design docs read (selective offsets): `lat.md/finance.md`, `finance-night.md`, `enterprise-economics.md`, `land-water.md`, `scoring.md`, `tool-catalog.md`, `tool-plumbing.md`, `marketing-channels.md` (lien outlets), root `README.md`, `CHANGELOG.md`. `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` do not exist as direct files under `lat.md/` in this checkout (glob source-verified) — treated as absent, not as proof.
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Fully functional by source | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 | Covenant tests | Fully functional by source | [stage-2-covenant-tests.md](stage-2-covenant-tests.md) |
-| 3 | Collateral | Partially functional | [stage-3-collateral.md](stage-3-collateral.md) |
-| 4 | Review windows | Fully functional by source | [stage-4-review-windows.md](stage-4-review-windows.md) |
-| 5 | Guarantees | Fully functional by source | [stage-5-guarantees.md](stage-5-guarantees.md) |
-| 6 | Distress interaction | Fully functional by source | [stage-6-distress-interaction.md](stage-6-distress-interaction.md) |
-| 7 | Credit access | Not verifiable | [stage-7-credit-access.md](stage-7-credit-access.md) |
+## Top findings (full detail in findings-and-fixes.md)
 
-## Top open issues
-1. **M-43-1 (Medium)** — `eligibleCollateralFromState` (`lender.ts:143-169`) hardcodes `livestockWithIdCents:0`, `insuredGrowingCropCents:0`; owned land equity is derived (`:154`).
-2. **M-43-2 (Medium)** — notice ids use `${applications.length}` (`finance-credit.ts:741,828`); a monotonic `credit_request_seq` already exists in the same handler (`:351,438`).
-3. **E-43-1** — persona economics not verifiable.
+1. **High** — Guarantee disbursement double-adds the guaranteed portion (90%): `request_credit government_guaranteed` schedules `amount + guaranteedCents ≈ 1.9×amount`. (`finance-credit.ts#financeCreditToolEntries:request_credit`, `finance.ts#settleDueCreditDisbursements`)
+2. **High** — Covenant breach markers are irreversible: `new_debt_without_consent` and `collateral_sold_without_consent` are never cleared, and `lender_consent:new_debt` is never read by `covenantInputsFromState`. Cure path is dead after first trigger.
+3. **Medium** — `pay_off_lien` grants the payoff marker at zero operating-loan balance even when a term-loan pending pledge is outstanding.
+4. **Medium** — Package documents other than `cash_flow_projection` are caller-named strings; completeness can be self-attested.
+5. **Medium** — `record_returned_payment` is repeatable caller-forged distress (fee + rating downgrade + hold every call, no payment object, no idempotency key).
+6. **Historical, resolved in current source** — M-43-1: `eligibleCollateralFromState` now computes livestock-with-ID and insured growing crops (not zero). M-43-3/L-43-4 are likewise superseded by current code (live guarantee fee posting; single `lenderFiledDocuments` path) — labels historical only.
 
-## Now-fixed / resolved items
-- **M-43-3 — FIXED.** `lenderReadoutExtras:1106` returns `guaranteePricingCents:1032` including `feeCents`; `get_lender_status` passes caller `guaranteePct`.
-- **L-43-4 — FIXED.** `lenderPackageStatus:99` is the single helper called from `finance.ts:301,1130` and `finance-credit.ts:585`.
-Both **source-verified.**
+## Gate summary
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-traced against current `src/` (post-remediation working tree); earlier commit/date metadata above is **historical** and prior status was never inherited.
-**Core gaps:** Medium 2 open finding(s). Resolved: M-43-3 — guarantee fee preview; L-43-4 — duplicate package-status path. No runtime probe was run.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`. Runtime behavior was not re-probed.
+Exposed: Partial (aliases are separate registry entries; `get_lender_status` has no declared schema). Reachable: Mostly pass (M/A/E finance tools; phase `*` reads). Executed: Pass in source for Night covenant/rollover/interest/disburse. Effective: Partial (markers/guarantee/payoff defects). Observable: Partial (rich status reads; preview-vs-Night covenant timing is easy to misread). Settled/durable: Pass in source (balanced `postLedgerEntry`, once-only disbursement removal, NAV via `computeNav`). Repeatable/economical: Not established (no probe; defects above).

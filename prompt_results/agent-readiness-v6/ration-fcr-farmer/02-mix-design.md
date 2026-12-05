@@ -1,0 +1,17 @@
+# 49.2 Mix design — partially functional (core loop live)
+
+| Tool/schema | Registration / availability | Handler | Mutation | Night caller | Persisted state | Observation | Ledger/NAV | File:symbol | Gate verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| `order_input` `M/A/E` | inputs entries | input purchase handler | inventory lot added, cash debited | n/a | `state.inventory[]` kg lot | lot id | purchase posting | `tools/registry/inputs.ts` (inputs group) | Reachable with cash |
+| `mix_tmr` `M/A/E`, closed schema (lot/kg aliases, pad/weather keys) | inputs order 51.1 `inputs.ts:604-652`; livestock-only gate `registry.ts:732-742` via `LIVESTOCK_ONLY_TOOLS` | inline `mix_tmr` invoke `:653` | debits 4 component lots, posts fuel+wear ledger, appends `tmr-ration` lot `TMR-<y>-<d>-<postings+1>` with `components`, `tmrMix.calibrationDebitPct` | consumed by `feed` + Night (stage 05) | `lot.components/tmrMix`, mixer fuel/condition, dairy `fedTMRUntilDay/Year` | `lotId, grainShare, calibrationDebitPct`; rejections name `repair_machine/schedule_maintenance/buy_machine/refuel` (`:800-998`) | `postLedgerEntry` fuel/wear (`:1029`) | `inputs.ts:653-1188` | Exposed ✓ Reachable ✓ Executed ✓ |
+| `manage_livestock action=feed` (`components, rationId, quantityKg, phase, transitionDays, bunkCmPerHead, moldRisk`) `M/A/E` | `livestock.ts:86-95`; schema via fallbacks + `WATER_ACTION_ARG_KEYS` merge for manage_water only (`input-schema-fallbacks.ts:297`) | `feedLivestock` | integer-kg debits per component, reserve credit, `feedLot` seam | `herdDiscipline` Night | `herd.feedLot{components,phase,bunkCmPerHead,lastRationChange*,rationOutputDebitPct}`, `feedReserveKg/ValueCents` | `rationComplete, outputMultiplier, consumedComponents[]` | copper vet posting only; feed value moved inventory→reserve | `registry-livestock.ts:489-1060`; `livestock-ration.ts:210` `evaluateRation`, `:58` `SPECIES_RATIONS`, `:98` `TMR_COMPONENTS` | Effective ✓ via Night |
+
+Key verification (resolves the prompt's central question): `evaluateRation` results reach gain, not only the response. `feedLivestock` calls it (`:609`) for the response and strict rejection, persists `rationComponents` (persisted TMR mix `:577-583` overrides caller `components` for scoring), and Night `herdDiscipline` re-evaluates `feedLot.components` (`livestock-husbandry.ts:291-302`): `gainMultiplier *= completeness.outputMultiplier*(1-rationDebit)`, dairy yield/health legs `:304-325`.
+
+Partial mechanics:
+- No standalone ration-scoring tool (source-verified absence in registry reads searched); scoring is only in `feed` response and Night notices.
+- Equal-share debit: multi-component feed debits `floor(quantityKg/n)` per component + remainder to first (`:820-850`) regardless of target proportions — proportion control exists only inside `mix_tmr` shares (`inputs.ts:752-768` bounds), not in direct `feed components`.
+- Component lot selection is `findIndex(productId && quantity>=amount)` (`:828-833`), not caller-named lot IDs — oldest/first matching lot is consumed silently.
+- Historical RF-01 (prompt note): resolved — each `consumedComponents` lot debited with integer shares, short lot rejects `INSUFFICIENT_INVENTORY` before mutation (`:835-849`).
+
+Gate: Exposed ✓ (one `mix_tmr`, livestock-gated), Reachable ✓, Executed ✓, Effective ✓, Observable ~ (score not re-readable), Settled ✓ (inventory→reserve, no cash mint), Repeatable ~ (no idempotency, Finding RF49-02).

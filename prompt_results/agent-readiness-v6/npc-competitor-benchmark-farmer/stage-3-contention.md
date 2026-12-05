@@ -1,27 +1,19 @@
 # Stage 3 — Contention
 
-**Verdict:** Partially functional. NPC elevator bookings genuinely shrink the agent's delivery capacity through `competitorQueueBuForDay`, but the reported NPC contractor-capacity percentage is not consumed by any live hiring or scheduling gate (F109-01).
+Claim class: source-verified; arithmetic source-derived.
 
 ## Evidence matrix
 
-| Claim | Current symbol / source | Evidence class | Status |
-|---|---|---|---|
-| Elevator contention enforced | `src/farmbench/tools/registry/logistics.ts#competitorQueueBuForDay:282`, callers `:472,561,643,1233` | source-verified | pass |
-| Slot-full gate | `logistics.ts:1235` (`already + npcBooked + bushels > capacityBu`) | source-verified | pass |
-| Contractor pct reported | `src/farmbench/engine/competitor-arena.ts#competitorArenaSummary:245`; `observe-views.ts:3190` | source-verified | pass |
-| Contractor pct consumed by live gate | `shareArenaCapacity` callers → only `validity/competitors.ts` | source-verified | **F109-01** |
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Pass | `get_competitors` publishes `sharedCapacity`, `sharedMarketClearing`, `contractorCapacity[].remainingCapacityPct` |
+| Reachable | Pass | Same handler (`advanced-systems.ts:2441-2529`) |
+| Executed | **Fail (contractor)** | `hire_contractor` capacity via `contractorContext` (`tools/registry/machinery/hire-contractor.ts:132-141`) = farm `bookedCrewDaysForWeek` + counterparty score only; `bookContractor` (`engine/contractor-capacity.ts:354-431`) never receives NPC share. `shareArenaCapacity` (`runner/competitors.ts:226-260`) is called only in the readout (`advanced-systems.ts:2441`) — F109-01 |
+| Effective | **Partial** | Elevator: `competitorQueueBuForDay` (`tools/registry/logistics.ts:287-295`) subtracted in `schedule_delivery` gate `:1309-1311` and haul booking `:683-685`, plus queue cost `:477,568`. Contractor: no. Basis: `clearSharedMarket.localBasisCents` (`runner/competitors.ts:190-193`) computed only in readout `:2463-2468`, never in sale pricing — F109-05 |
+| Observable/recoverable | Partial | `SLOT_FULL` returns `npcBookedBu/booked/capacityBu/nextAvailableDay` (`logistics.ts:1327-1340`); contractor readout reduces % but booking ignores it (agent told less capacity than bookable) |
+| Settled/durable | Partial | Farm slot mirror `withFarmSlotReservation:304-325`; NPC booking is constant 5,000/day (pct sum 120 capped) subtracted at **every** destination simultaneously — F109-03 |
+| Repeatable/economical | Fail | Same NPC bu fills all buyers (5000/6000/8000… bu/day, `catalog/.../receiving.json`) at once; beyond the 7-day slot window / across years queue reads 0 — F109-04 |
 
-## Complete trace
+## Trace
 
-- **Exposed:** `get_elevator_slots` and `get_shared_market` disclose `bookedUnits` and `availableUnits`.
-- **Reachable:** contention applies when a delivery/booking is scheduled on a slot with NPC occupancy.
-- **Executed:** delivery gate subtracts NPC booked bushels from receiving capacity.
-- **Effective:** elevator slots shrink; contractor-capacity percentage does not reduce the agent's contractor hours or scheduling capacity.
-- **Observable/recoverable:** `SLOT_FULL` code and next-available-day alternative.
-- **Settled/durable:** farm reservations mirrored onto slots across refresh.
-- **Repeatable/economical:** contention recomputed each tick.
-- **Finding link:** F109-01.
-
-## Renewal (current source)
-
-Renewed 2026-11-30: F109-01 resolved — `contractorSharePct` now scales published contractor capacity. Current symbols: `shareArenaCapacity` (live caller at `advanced-systems.ts:2053`), `DAILY_RETURN_BPS` (two tables), `competitorQueueBuForDay`. Historical stage analysis above is retained.
+Tool `hire_contractor` (registry machinery, `available: externalLaborAllowed`) → `contractorWeekQuote` (seeded regional, `contractor-capacity.ts:311-344`) → `contractorAdjustedRemainingPct(quote,{bookedCrewDays,contractorScore})` (`:440-453`) → `bookContractor` physical-free cap (`:388-396`). No `state.competitors` read anywhere in that chain (grep-verified). Elevator chain: `schedule_delivery`/`haul_load` → `competitorQueueBuForDay(state,dueDay)` (day-of-year only, no year) → `SLOT_FULL` before any ledger write. Basis chain stops at readout object; `sellSpotLot`/settlement pricing does not import `clearSharedMarket` (grep: only `advanced-systems.ts` + validity re-export).

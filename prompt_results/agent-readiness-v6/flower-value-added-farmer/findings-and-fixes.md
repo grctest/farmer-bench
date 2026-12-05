@@ -1,31 +1,45 @@
-# Findings and fixes — The flower value-added farmer (renewed analysis, 2026-11-30 current-source trace)
+# 97 Findings and fixes (ranked)
 
-Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. No fix was applied.
+Runtime not re-probed; all claims **source-verified** unless labelled otherwise.
 
-## Resolved since the prior audit
+## VA-07 — Critical — `processed_*` cannot be sold in a production run
 
-- **VA-05 — RESOLVED.** `getLotProvenance` (`tools/registry/quotes.ts`) resolves `processedFromLotId` to the raw `bunch` lot and reports `sourceLotId`/`traceabilityLotId`.
-- **VA-04 — RESOLVED (new since prior audit).** The public `process_value_added_batch` entry now reads `const packaged = input['packaged'] === true` and passes it to `processValueAddedBatch` (`tools/registry/value-added-processing.ts`); the packaging cost/shelf-life bonus is reachable from the agent surface. The prior "four-args only" premise is stale.
-- **AUD-03 — RESOLVED.** `buyerStandingBlock` before pricing.
+- Evidence: `createMarketState` seeds prices only from defaults + crop catalog (`src/farmbench/engine/markets.ts:383-423`; `src/farmbench/engine/scenario.ts:640-648`). `spotQuoteForLot('processed_bouquet')` → base price 0 (:748-762). `sellSpotLot` throws `UNPRICED_CROP` when the quote is 0 (:867-871). Test suite manually seeds the price to make sales work (`tests/unit/tools/wave-a-value-added.test.ts:60-68`) — committed-artifact evidence the seam is missing in production.
+- Exact fix: in `src/farmbench/engine/markets.ts#createMarketState`, seed a price profile per `PROCESSING_LINES` kind (`processed_<kind>` at `salePriceCentsPerKg`, unit `kg`); and in `spotQuoteForLot`/`sellSpotLot`, accept `finishedGoodPriceCentsPerKg(productId)` as the authoritative quote for `processed_*` lots (the `allowOrnamental` analogue), so a missing market row cannot zero the register. Wrap `sellFinishedGoodLot` in `src/farmbench/tools/registry/markets.ts` so a `ToolInputError` returns its code instead of relying on dispatcher classification.
+- Proposed + regression: fresh `createRun` (no manual price seeding) → build bouquet line → `process_value_added_batch` on a bunch lot → `sell_direct processed_bouquet` returns `OK` with `revenueCents > 0`.
+- Proposed − regression: spoiled `processed_bouquet` lot → `sell_direct` returns `EXPIRED_PRODUCT`, cash/inventory unchanged; caller `priceCents: 1000000000` echoed in `ignoredArgs` and does not change revenue.
 
-## Still open
+## VA-08 — High — direct outlet caps finished-good pay at booked cost; status advertises register revenue
 
-### VA-06 — Medium — finished-good prices provisional in-code, not catalog rows
+- Evidence: `settledLotPriceCents` payable `min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` (`src/farmbench/engine/market-sale-paths.ts:609-612`); `sell_direct` passes `valueCents: lot.valueCents` (`src/farmbench/tools/registry/market-channels.ts:1078-1089`); booked value = raw + processing costs (`value-added-processing.ts:763-768`). Status tool advertises register `expectedRevenueCents` (`src/farmbench/tools/registry/value-added-processing.ts:169-181`).
+- Exact fix: in `market-channels.ts` `sell_direct`, when `finishedPrice !== undefined`, omit `valueCents` from the `settledLotPriceCents` input (grade/default path) so payable follows the register quote; keep the book-value cap for non-finished lots.
+- Proposed + regression: process a bunch lot (booked < register) → `sell_direct` revenue equals register × quantity (channel premium/standing applied), greater than booked value.
+- Proposed − regression: a lot with booked value above register still caps at register; spoiled lot pays 0.
 
-**source-verified.** `PROCESSING_LINES[*].salePriceCentsPerKg` (`engine/value-added-processing.ts`) is an in-code register read by `finishedGoodPriceCentsPerKg`; no `processed_*` product rows exist in `catalog/data/products/` (**committed-artifact**). Catalog edits cannot reprice bouquets/wreaths/dried stems.
+## VA-06 — Medium (still open) — no catalog `processed_*` rows; prices are code-only
 
-**Fix (exact symbol):** add `processed_bouquet`/`processed_wreath`/`processed_dried_flowers` rows in `src/farmbench/catalog/data/products/` and resolve `src/farmbench/engine/value-added-processing.ts#finishedGoodPriceCentsPerKg` from the catalog.
+- Evidence: `value-added-processing.ts:49-52` admits "the product catalog has no `processed_*` rows yet"; grep finds no `processed_bouquet|processed_wreath|processed_dried_flowers` in catalog JSON.
+- Exact fix: add `processed_<kind>` product rows under `src/farmbench/catalog/data/products/` (price, unit `kg`, provenance `estimate/low`) and validate them against `PROCESSING_LINES.salePriceCentsPerKg` in the catalog loader; seed market profiles from the catalog (with VA-07).
+- Proposed + regression: catalog check passes with the new rows; fresh run sells a processed lot at the catalog price.
+- Proposed − regression: tampered catalog price diverging from the register is rejected by catalog validation.
 
-**Positive regression:** a catalog price edit changes realized finished-good cash; **Negative regression:** price unchanged, proving the in-code register is authoritative.
+## VA-11 — Medium — `sell_product` hidden on non-livestock farms
 
-### AUD-02 — Medium — flowering heat rule has no flower branch
+- Evidence: `LIVESTOCK_ONLY_TOOLS` includes `sell_product` (`src/farmbench/tools/registry.ts:732-742`); `availableToolsForState` hides it without the livestock domain (:760-762). The batch tool itself directs users to `sell_product` for dairy/meat lines.
+- Exact fix: in `availableToolsForState`, exempt `sell_product` when `state.extendedSystems?.valueAdded?.lines.length > 0` (or remove it from the set and let its handler's finished-good branch gate on lot kind).
+- Proposed + regression: flower-only farm with a bouquet line sees `sell_product` in available tools and can sell a conforming lot.
+- Proposed − regression: farm with no lines and no livestock still does not see `sell_product`.
 
-**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1391-1414`) branches only on corn/soybean/sorghum/sunflower/pumpkin/canola/small-grain and returns `undefined` for either flower id; `FLOWERING_HEAT_RULES` has no flower key. Hot bloom reaches grade only through generic sensitivity weights.
+## VA-10 — Medium — value-added status hides remaining daily capacity
 
-**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and flower keys in `FLOWERING_HEAT_RULES`, then feed `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`.
+- Evidence: `get_value_added_status` returns `lines/batches/profiles/finishedLots` only (`registry/value-added-processing.ts:159-205`); contrast `get_postharvest_status` `capacityRemainingKgByLine` (`registry/crop-animal-expansion.ts:157-166`).
+- Exact fix: aggregate `processedTodayKgByLine` (already persisted, `value-added-processing.ts:863-872`) into `capacityRemainingKgByLine` in the status handler.
+- Proposed + regression: after a batch, status shows `capacityKgPerDay − processedKg` for that line.
+- Proposed − regression: a new day resets remaining capacity to the profile value.
 
-**Positive regression:** a hot flowering window on `cut_flowers` lowers graded price versus a cool control at seed 1; **Negative regression:** grade and price are unchanged, proving the gate is dead.
+## VA-09 — Low — provenance readout loses fully-consumed raw lots
 
-## Premise / evidence note
-
-AUD-01 (Low, premise drift, not a source defect): `FLOWER_CROP_IDS`, `flower-contract.ts`, the flower cooler asset and `CHANGELOG.md` confirm the enterprise is implemented; the fix is to regenerate the prompt premise (out of scope here), not source. Positive: a source scan resolves every cited flower symbol; negative: a pre-flower commit resolves none.
+- Evidence: readout searches current inventory for `processedFromLotId` (`src/farmbench/tools/registry/quotes.ts:610-617`); full consumption deletes the raw lot (`src/farmbench/engine/storage-logistics.ts:882-883`); batch `sourceLotId` is not consulted.
+- Exact fix: in `get_lot_provenance`, fall back to the `valueAdded.batches` record (`sourceLotId`/`sourceProductId`) when the raw lot is absent, and report the batch's stored source product.
+- Proposed + regression: fully consume a bunch lot → provenance still names the raw lot id/product.
+- Proposed − regression: unknown lot id returns `NO_SUCH_LOT`/empty rows, not a fabricated source.

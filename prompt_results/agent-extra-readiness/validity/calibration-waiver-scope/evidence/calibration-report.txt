@@ -1,1 +1,0 @@
-runtime-probed 2026-11-28: bun run calibration:report -- --report-only => status=blocked, 560 blockers, 91 bands (82 pass / 7 documented / 2 missing), 5 accepted / 2 rejected deviations, acceptanceGate=blocked.

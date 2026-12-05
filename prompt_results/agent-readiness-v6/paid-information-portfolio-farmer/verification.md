@@ -1,28 +1,15 @@
-# Verification — paid-information-portfolio farmer
+# 110 — Verification
 
-## Method
+Method: read/grep/`lat_locate` only. No bash/shell, tests, lint, typecheck, `lat check`, scripts, or providers. Runtime **not re-probed**.
 
-Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b170eff` (2026-11-28). Design docs: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `information-programs.md#Sensors and subscriptions`/`#Information dating`, `precision-agronomy.md#Strip trials`, `events-markets.md#Markets and prices`. No `plans/`, `deferred/`, tests or `.cache` as authority.
+## Grep-verified symbols/callers (`src/**`)
 
-## Evidence classes applied
+- Purchases: `sensorNoiseMultiplier` (`info-sensors.ts:185`), `duplicateActiveSensor:171`, `publishedSensorNoiseMultiplier:101` (caller `sensor-irrigation.ts:187` only — informational), `subscriptionNoiseMultiplier` (`info-subscriptions.ts:158`), `pruneExpiredSubscriptions:138` (caller `info-economy.ts:469`), `adviceQualityMultiplier` (`info-network.ts:398`, callers `info-advice.ts:531`, `quote.ts:72`).
+- Trial: `settleStripTrialsNight` (`strip-trials.ts:328`) ← `finance-system.ts:203`; `stripTrialVarietyDecision:248` ← only `settleStripTrialsNight:345`; `recommendedVarietyId` — only inside `strip-trials.ts` (no planting consumer).
+- Advice→price: `adviceSaleDecision` (`market-advice.ts:458`) ← `info-advice.ts:302`, `markets-tool-sell-spot.ts:152`, `registry-work-orders.ts:587`; `adviceSalePriceMultiplier:496` ← `markets-tool-sell-spot.ts:630`; `adviceHtaDecision:650` ← `marketing-contracts.ts:742`.
+- Forecast: `createForecastSubmission/forecastCalibrationReport` (`marketing-plan.ts:303,402`) ← `info-economy.ts:1163,1192,1241`, `info-value.ts:136`.
+- NAV: `sensorResidualCents` (`info-sensors.ts:254`) ← `scoring.ts:237`.
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage traces, F110-01 and checked non-findings. |
-| committed-artifact | `lat.md` closure notes. |
-| runtime-probed | **None** — no authorized dispatcher probe. |
-| historical | Earlier audit folders, leads only. |
+## Not run / not claimed
 
-## Recorded persona parameters
-
-Seed `7`, ruleset `standard`, opening `default crop farm with cash for information purchases`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed season run.
-
-## Source-level checks establishing F110-01
-
-- Fidelity is computed in `info-sensors.ts:161`, `info-subscriptions.ts:151`, `info-network.ts:398` and consumed by observation/advice (`observe.ts:2802-2808`, `quote.ts:71`).
-- `get_marketing_plan` (`info-economy.ts:1009`) returns only a plan + coherence evaluation; `submit_forecast` (`:1034-1039`) states forecasts never change farm physics; `get_forecast_calibration`/`get_trial_results` are readouts.
-- No public handler reads a fidelity multiplier to mutate a priced sale/input decision.
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `record_marketing_plan` (coherence-only), `submit_forecast`, `publishedSensorNoiseMultiplier`, `settleStripTrialsNight`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+No test/lint/typecheck/check/provider/dispatcher probe executed; proposed regressions are proposals. Break-even figures are source-derived arithmetic from catalog constants, labelled as such.

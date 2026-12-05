@@ -1,63 +1,53 @@
-# Findings and fixes — manure and nutrient-plan farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — manure-nutrient-plan farmer (52)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Severity: Critical = core-loop blocker/corruption/crash/money mint; High = advertised capability dead/materially misleading/economically exploitable/major compliance gap; Medium = partial mechanic/hidden state/material friction; Low = localized drift. Every fix is a proposal only — no source was modified in this audit. Regressions are **proposed**, not run.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## MF-A — High — Haul freight is caller-controlled (default distance 0 ⇒ freight 0)
+- Evidence (source-verified): `tools/registry/manure-storage.ts:178 distanceKm=numberArg(input,'distanceKm',0)`; `engine/manure-storage.ts:768-779` validates only finite ≥0; `engine/elevator.ts:105-118 freightCostCents(0,loads)=0`. Stage 5.
+- Fix: in `manureStorageToolEntries case 'haul'|'sell'` require positive `distanceKm` (state-derived destination distance when a buyer/premises exists) and echo `distanceKmSource`; in `haulManure` reject `distanceKm<=0` for sell hauls. Exact symbols: `tools/registry/manure-storage.ts#manureStorageToolEntries`, `engine/manure-storage.ts#haulManure`.
+- Regression (+): sell 10,000 kg with `distanceKm:50` → receipt `freightCents>0`, `net = revenue-freight`, ledger net once. (−): omit `distanceKm` → `VALIDATION_ERROR`, facility level/herd pool/cash unchanged.
 
-## Still open in current source
+## MF-B — High — Construction review is self-attested, permanent, and mis-pointed
+- Evidence: `tools/registry/finance-filings.ts:38-76` accepts any safe-integer `yearIndex>=0`, posts no fee/evidence, returns `passed:true`; `engine/compliance.ts:531-551 constructionReviewPassed` accepts any year's marker forever; `engine/observe-alerts.ts:3346-3347` maps notices to `file_report`.
+- Fix: gate `record_construction_review` on `manureManagementStatus(...).constructionPermitReviewRequired`, require current/next yearIndex only, charge/record evidence marker with AU snapshot; remap `CONSTRUCTION_REVIEW_*` → `record_construction_review` in `NOTICE_TOOL_BY_CODE`. Symbols: `finance-filings.ts#record_construction_review` handler, `engine/compliance.ts#recordConstructionReview`, `observe-alerts.ts#NOTICE_TOOL_BY_CODE`.
+- Regression (+): ≥1000 AU filed farm records review for current year → Night sweep posts no construction penalty. (−): yearIndex=current+5 or below-threshold farm → rejection, applications unchanged, Night penalty still posts after 90d.
 
-### MF-01 — Medium — [Medium] [OPEN] MMP status advertises unconfigured cadence while a live Night sweep enforces it
+## MF-C — Medium — Filed AU capacity (design-only) diverges from effective AU used elsewhere
+- Evidence: filing stores `status.animalUnitCapacity` (`tools/registry/compliance.ts:172`); initial fee uses effective-based construction quote (`:130`); Night fee/penalty/construction read `plan.filings.at(-1).animalUnitCapacity` (`engine/compliance.ts:580-589,641-643`; duplicated in `manure-storage.ts:1252-1266 mmpCadenceView`).
+- Fix: persist `effectiveAnimalUnits` on the filing (keep design as separate field) and price Night from it; or recompute status in sweep. Symbols: `ManureManagementPlanFiling.animalUnitCapacity`, `sweepMmpDeadlines`, `mmpCadenceView`.
+- Regression (+): herd-only 600 AU, no CFO facilities → initial fee quoted, annual fee = clamp(15×600) in year 1. (−): design 100 AU + herd 600 AU → Night penalty not based on 100 AU minimum.
 
-**Finding (source-verified).** `engine/manure-management.ts#manureManagementStatus:201,214` returns literal `'unconfigured'` for `annualUpdateEnforcement` and `constructionPermitEnforcement`, while `engine/compliance.ts#sweepMmpDeadlines:557` is called by `engine/finance/lending-night.ts:124` and `engine/manure-storage.ts#mmpCadenceView:1139` recomputes real `overduePenaltyCents` (consumed at `:1086` and `engine/observe.ts:2622`, and exposed by `tools/registry/manure-storage.ts:111`). `tools/registry/compliance.ts:241` repeats the `'unconfigured'` literal.
+## MF-D (=MF-01) — Medium — P-index/soil cadence displayed, never enforced or cleared
+- Evidence: `mmpCadenceStatus` derives due flags from `initialFiledAt` only (`engine/manure-management.ts:160-188`); no writer updates last-test years; `sweepMmpDeadlines` ignores cadence flags. `get_nmp_status` separately advertises `annualRecordDeadlineEnforcement:'unconfigured'` (synthetic seam).
+- Fix: add `lastPIndexYearIndex/lastSoilTestYearIndex` to plan state, stamp on annual update (or a soil-test tool), clear due flags, and either enforce in `sweepMmpDeadlines` or relabel status fields `advisory`. Symbols: `manure-management.ts#mmpCadenceStatus/#MmpCadenceStatus`, `compliance.ts#sweepMmpDeadlines`.
+- Regression (+): file update in year 4 → next status `pIndexUpdateDue:false`. (−): no filing → Night posts cadence penalty/notice (if enforced) or status explicitly `advisory_only:true`.
 
-**Fix.** In `engine/manure-management.ts#manureManagementStatus`, replace the two literal strings with cadence values from a shared helper extracted from `engine/manure-storage.ts#mmpCadenceView`, and use the same helper in `tools/registry/compliance.ts:241`, so status and sweep agree.
+## MF-E — Medium — Finished compost re-charged at purchased-amendment catalog price (+ windrow lost if nutrients null)
+- Evidence: `applyFinishedCompost` calls `applySoilAmendment(state,fieldId,'compost',clock)` with no inventory requirement (`engine/manure-storage.ts:991`); `applySoilAmendment` cash-charges catalog×acres (`engine/soil-amendments.ts:276-300`); windrow removed even when `calculateManureNutrients` returns null (`manure-storage.ts:1063-1101`).
+- Fix: pass a prepaid/zero-cash seam (e.g. `requireInventory:false, prepaid:true` or a dedicated `recordPrepaidAmendment` path), keep amendment record for uptake, remove windrow only after nutrient application succeeds. Symbols: `manure-storage.ts#applyFinishedCompost`, `soil-amendments.ts#applySoilAmendment/#recordPrepaidAmendment`.
+- Regression (+): cured windrow applied with no compost inventory → cash unchanged by amendment leg, soil nutrients + amendment record present, windrow gone. (−): species with no profile → error, windrow retained, no charge.
 
-**Positive regression scenario (proposed).** File at year 0 with anniversary day 60; advance into year 1 past day 90 without paying: `get_mmp_status` reports due/overdue and a non-zero penalty, and the sweep posts exactly one `MMP_ANNUAL_UPDATE_LATE` notice.
+## MF-F — Medium — Late facility registration credits entire manure backlog in one Night
+- Evidence: early return without baseline update when no facilities (`engine/manure-storage.ts:563-564`); baseline maintained only with facilities (`:429-436,696`).
+- Fix: in `registerManureFacility`, stamp `manureStorageLastHerdKg=herdManureKg(state)` so fill starts at registration. Symbol: `manure-storage.ts#registerManureFacility`.
+- Regression (+): 100 days herd growth, then register → first Night fill ≈1 day delta. (−): register before any growth → identical to current behaviour.
 
-**Negative regression scenario (proposed).** With `lastAnnualFeePaidYearIndex` set to the current due year, status reports current and the sweep posts no penalty.
+## MF-G — Medium — Handler winter snow branch dead; caller snow/frozen inputs silently shadowed; AU basis inconsistent
+- Evidence: derived snow 5cm (`tools/registry/manure.ts:466-469`) < 10cm threshold (`engine/manure-application.ts:256-260`); caller values validated at `manure.ts:310-394` then unused in calibrated branch without `ignoredArgs`; AU = design-only `animalUnitCapacity` (`manure.ts:324-330`).
+- Fix: derive snow from weather snow depth (≥10cm when applicable) or lower handler derivation to emit the real depth; echo `snowCoverCm/groundFrozen/waterClass` in `ignoredArgs` whenever state/weather replaces them; use `effectiveAnimalUnits` for branch selection. Symbols: `manure.ts#applyManure`, `manure-application.ts#manureWinterSpreadAssessment`.
+- Regression (+): liquid profile, >500 AU effective, snow≥10cm weather → `winter_rule:snow_covered_ground`, efficacy ×0.5, violation recorded. (−): caller `snowCoverCm:0` on snow weather → still flagged and `ignoredArgs` contains `snowCoverCm`.
 
-### MF-03 — Medium — [Medium] [OPEN] Generic filing fallback accepts caller-authored penalty rate and cap
+## MF-H — Medium — Unknown `file_report report_type` returns OK with no record (MF-03 residue)
+- Evidence: `tools/registry/compliance.ts:551-576` fallback; named branch returns at `:533-550` making penalty leg unreachable for known ids.
+- Fix: return `VALIDATION_ERROR` listing supported report types for unknown types; delete dead fallback or wire it to a real requirement. Symbol: `compliance.ts#file_report invoke`.
+- Regression (+): `report_type:'mmp'` files as today. (−): `report_type:'bogus'` → `VALIDATION_ERROR`, filings/applications unchanged.
 
-**Finding (source-verified).** `tools/registry/compliance.ts:537-540` calls `filingPenaltyCents` with `daysLate`/`dailyPenaltyCents`/`capCents` all from `numberArg(input, ...)`; a caller can pass zero to avoid a modeled penalty on the generic fallback path (not the MMP-specific path). `COMPLIANCE_FILING_REQUIREMENTS` is already imported at `:18` and used at `:484`.
+## MF-I — Low — First compost turn interval wrong for piles built in year ≥1
+- Evidence: pile sets `lastTurnDay` without `lastTurnYearIndex` (`manure-storage.ts:910`); gate `(lastTurnYearIndex ?? 0)*365+lastTurnDay` (`:941-944`).
+- Fix: stamp `lastTurnYearIndex: clock.yearIndex` at build. Symbol: `buildCompostPile`.
+- Regression (+): build year 2 day 100, turn day 102 → `PREREQUISITE`. (−): turn day 107 → OK.
 
-**Fix.** In `tools/registry/compliance.ts#file_report` fallback, source `dailyPenaltyCents`/`capCents` from the published `COMPLIANCE_FILING_REQUIREMENTS` entry and echo caller-supplied values in `ignoredArgs`.
-
-**Positive regression scenario (proposed).** A late filing on a named requirement charges the published daily rate up to the cap; caller `capCents=0` is reported in `ignoredArgs`.
-
-**Negative regression scenario (proposed).** An on-time filing charges zero regardless of caller values.
-
-### MF-02 — Low — [Low] [OPEN] Cadence helper set has no production caller
-
-**Finding (source-verified).** `mmpPIndexUpdateDue` (`:298`), `mmpSoilTestDue` (`:315`), `mmpSoilSamplesRequired` (`:332`), `mmpAnniversaryMonthDue` (`:340`) and `syntheticNmpThresholdEnforcementStatus` (`:355`) are exported from `engine/manure-management.ts`, but a src-wide scan finds no caller outside that file.
-
-**Fix.** Wire the helpers into `engine/compliance.ts#sweepMmpDeadlines` / the `get_mmp_status` payload, or label them advisory-only in `lat.md/environmental-systems.md` and a public read tool.
-
-**Positive regression scenario (proposed).** A filed plan older than 4 years surfaces a P-Index-due flag with enabling tool `file_report`.
-
-**Negative regression scenario (proposed).** A freshly filed plan surfaces no cadence flag and no penalty.
-
-### MF-05 — Low — [Low] [OPEN] MMP threshold strict-greater-than while construction review is greater-or-equal
-
-**Finding (source-verified).** `manureManagementStatus` uses `effectiveAnimalUnits > MMP_ANIMAL_UNIT_THRESHOLD` (`engine/manure-management.ts:151`, threshold 500 at `:12`) while `constructionPermitReviewRequired` uses `>= 1_000` (`:205`), so exactly 500 AU is exempt from MMP but exactly 1000 AU triggers review.
-
-**Fix.** Align both comparisons to the calibrated framework's stated at-or-above rule in `engine/manure-management.ts#manureManagementStatus`, or document the boundary explicitly in `lat.md/environmental-systems.md`.
-
-**Positive regression scenario (proposed).** At 501 AU the plan is required; at exactly 500 AU it is not (strict rule retained).
-
-**Negative regression scenario (proposed).** At 1000 AU construction review is required and a fee is quoted.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **MF-04 — overflow fine re-charged nightly — resolved (source-verified).** Closed by: engine/manure-storage.ts uses extendedSystems.manureOverflowMarks episode markers (:514,523-531,550-555,619).
-- **MF-06 — MMP AU threshold unreachable — resolved (source-verified).** Closed by: engine/manure-management.ts#manureStorageAnimalUnits (:43-54) feeds animalUnitCapacity (:139-141).
-- **MF-07 — finished compost to soil — resolved (source-verified).** Closed by: engine/manure-storage.ts#applyFinishedCompost routes through applySoilAmendment.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/manure-management.ts#mmpCadenceStatus`, `src/farmbench/engine/manure-management.ts#MmpCadenceStatus`. Changed files: `src/farmbench/engine/manure-management.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/tools/registry/manure.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+## MF-J — Low — Status naming: `nightFillKg` is a one-night delta; duplicate registry order 19.1
+- Evidence: `manure-storage.ts:135 nightFillKg=manureReconciliation(state).fillKg`; orders in `manure-storage.ts:83` and `manure.ts:765` both 19.1.
+- Fix: rename/alias `lastNightFillKg` with `levelKg` already present; renumber one entry. Symbols: `manureStorageToolEntries`, `manureToolEntries`.
+- Regression (+): status after a Night shows delta ≠ level and labels match. (−): none (read-only).

@@ -230,11 +230,21 @@ describe('w3 read tools', () => {
       id: string;
       minutes: number;
       tools: string[];
+      status: string;
+      dueDay: number;
+      enablingTool: string;
     }[];
     expect(duties.length).toBeGreaterThan(10);
     expect(
-      duties.every((duty) => duty.minutes > 0 && duty.tools.length > 0),
+      duties.every(
+        (duty) =>
+          duty.minutes > 0 &&
+          duty.tools.length > 0 &&
+          duty.dueDay > 0 &&
+          duty.enablingTool.length > 0,
+      ),
     ).toBe(true);
+    expect(duties.some((duty) => duty.status === 'not_audited')).toBe(true);
     const chains = payload['chains'] as {
       chainId: string;
       catalogPublished: boolean;

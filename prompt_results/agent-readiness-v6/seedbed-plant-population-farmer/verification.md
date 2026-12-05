@@ -1,33 +1,23 @@
-# Verification — Seedbed and plant-population farmer
+# 57 Verification
 
-## Re-derivation performed
+Runtime **not re-probed** (no tests/lint/typecheck/lat check/scripts/providers). Claims source-verified / historical (SP-01/SP-02/SP-03 prompt notes) / committed-artifact (README).
 
-Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+## Symbol existence (source-verified)
+- Registries: `fieldWorkToolEntries` (`registry/field-work.ts:269` plant_field), `schedulerToolEntries`, `observabilityToolEntries` (`get_field_status:458`, `get_replant_advice:2611`, `get_soil_status:2186`), `w3ReadToolEntries` (`get_seed_population_guide:349`) — present.
+- `seedRateSeedsPerAcre` (`catalog/seed-populations.ts:203`), `plantingSeedbedFactor`, `downForceEstablishmentFactor` (`crop-interventions.ts:51,113`) — present; saturation caller passes actual `field.soil.saturation` (`crop-completion.ts:982`).
+- `createPlantingWorkOrder`, `createOperationWorkOrder`, `maybeActivateCropWorkOrder`, `bindRunnableCropWorkOrder`, `activateOperationWorkOrder` — present (files in stage 4).
+- `applyCropWorkOrderCompletion` (`crop-completion.ts`), `createCropStand` (`phenology.ts`) — present; plant-effect fields (depth/downforce/target) carried in effectData and written to stand (`crop-completion.ts:1079-1089`), zone fanout preserves them (`zone-fanout.ts:248-250`).
+- `crustingEmergenceLossFraction`, `frostKillFactor`, `replantTriggered` (`timing-curves.ts:481,248` + triggers `:510+`); `crustingStandFactor` deprecated delegating (`:233-245`) — SP-03 resolved confirmed. `createAgronomySystem` (`agronomy.ts:1151`, wired `systems.ts:176`).
+- `growingCropValueCents` (`crop-valuation.ts:47`), `isTrafficable`/`soilTrafficabilityReason`/`fieldCapacityMmForTexture` (`soil.ts`, consumed in planting + scheduler), `runScheduler` (`scheduler/index.ts`) — present.
+- `buildObservation`, `fieldDecisionProjection` (`observe-alerts.ts:2902`), `noticeEnablingTool` (`:3392`), `postLedgerEntry`, `computeNav` (`scoring.ts:782`), `assertStateInvariants` — present.
 
-Prompt: `prompts/scenario-prompts/57-seedbed-plant-population-farmer.md`. Only the eight assigned `prompt_results/agent-readiness-v6/` folders were written; no source, test, config, `lat.md/`, prompt, or reference artifact was modified.
+## Negative checks (source-verified absence)
+- `targetPlantsPerAcre` absent from `get_field_status` handler in observability.ts (SP-01).
+- No phantom NAV path from queued/proposed orders (scoring iterates stands).
+- No separate public seedbed-preparation tool (preparation is tillage state).
 
-## Symbol-by-symbol re-check (current source, source-verified)
+## Disposition
+- SP-01: still open (Medium). SP-02: half-resolved — supplied-mismatch hard blocks added; omission bypass remains (Medium). SP-03: resolved.
 
-| Symbol / path | Re-check result |
-|---|---|
-| `catalog/seed-populations.ts#seedRateSeedsPerAcre; engine/crop-interventions.ts#plantingSeedbedFactor#downForceEstablishmentFactor` | Seed-rate catalog and establishment factors consume depth/population/downforce/saturation. |
-| `tools/registry-work-order-planting.ts#createPlantingWorkOrder; engine/crop-completion.ts#applyCropWorkOrderCompletion; engine/phenology.ts#createCropStand` | Proposed/queued/active binding, seed debit at completion, stand creation live; no target persistence (SP-01). |
-| `engine/crop-zones.ts#bindRunnableCropWorkOrder; engine/scheduler/index.ts#runScheduler` | Zone fanout and resume paths live; no parity invariant (SP-04). |
-| `engine/timing-curves.ts#crustingEmergenceLossFraction#frostKillFactor#replantTriggered; engine/agronomy.ts#createAgronomySystem` | Live Night stand-loss effects; deprecated loam wrapper annotated (SP-03 resolved). |
-| `engine/crop-valuation.ts#growingCropValueCents; engine/soil.ts#isTrafficable#soilTrafficabilityReason; engine/scheduler/index.ts` | Traffic gate and stand value live; queued orders are not valued as completed stands. |
-
-## Findings removed or marked resolved
-
-- **SP-03** (Low): crustingStandFactor still uses 'loam' but is explicitly marked deprecated with new work directed to crustingEmergenceLossFraction; live callers pass actual texture. **source-verified**
-
-## Not re-probed
-
-No fixed-seed public-dispatcher probe was executed (no operator authorization), so no dispatcher-success claim is made. No bun test or full check chain was run. Economic viability is not inferred from seed 1 or the generic reference year; the committed reference marks all three published seeds unprofitable (committed-artifact).
-
-## Source drift since the prior deliverable
-
-Re-read 2026-11-29. Changed since prior deliverable: tools/registry-work-order-planting.ts (18:58), tools/registry/field-work.ts (19:05), engine/crop-completion.ts (17:54), engine/soil.ts (18:51), engine/scheduler/index.ts (17:44), engine/observe.ts (17:21), engine/state/invariants.ts (15:20). Warnings-only plate/meter handling and absent target persistence remain; SP-03 stays resolved.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/phenology.ts#stageForStandGdd`, `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `src/farmbench/engine/phenology.ts#solarGddModifier`, `src/farmbench/engine/soil.ts#coverFractionForField`; changed files `src/farmbench/engine/phenology.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/tools/registry-work-order-planting.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## To upgrade
+Operator-authorised probe: guide-rate plantings with/without custom target on corn (seeds/ac) and soybean (lb/ac), assert stand potential equality; crusting rain event → emerged stamp; thin stand → alert + replant within window; NAV before/after completion unchanged by queued order.

@@ -1,55 +1,77 @@
-# Verification — labour-compliance farmer
+# 83 — Verification
 
-Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+## Method (hard-constraint compliant)
 
-Evidence class policy:
-- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
-- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
+- Tools: read/glob/grep + `lat_locate` only. No bash/shell, tests, lint,
+  typecheck, `lat check`, scripts, or providers run.
+- Writes only under `prompt_results/agent-readiness-v6/labor-compliance-farmer/`.
+- Runtime **not re-probed**; no dispatcher-success claims. Labels:
+  **source-verified** (code read at current owner), **source-derived**
+  (arithmetic from read constants), **committed-artifact** (README reference).
+- Seed/ruleset/horizon: no probe; single-ruleset mode (`README.md`);
+  365-day arithmetic only.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
+## Docs read
 
-## Dispatcher and shared-infrastructure chain
-Dispatcher chain (source-verified on 2026-11-29): `TOOL_REGISTRY` (`tools/registry.ts:579`) → `providerVisibleTools` (`:741`) / `exportToolSchemas` (`:807`) → `availableToolsForState` (`:715`) → `validateToolArgs` (`runner/tool-validation.ts:43`) / `normalizeToolArgKeys` (`tools/registry-types.ts:357`) → `invokeTool` (`runner/dispatcher.ts:901`). Shared infrastructure: `buildObservation` (`engine/observe.ts:2702`), `postLedgerEntry` (`engine/ledger.ts:141`), `scoreFarmRun` / `computeDetailedNav` (`engine/scoring.ts:968` / `:1484`), `assertStateInvariants` (`engine/state/invariants.ts:115`).
+- Prompt 83 (full); `README.md`; `CHANGELOG.md`.
+- `lat.md/` root inventory by glob (non-test files enumerated; tests/cache
+  excluded). Deep-read: `lat.md/machinery-labor.md` (Labor, Hiring/morale/comp,
+  Worker skill sections) and `lat.md/compliance-trade.md` (Employment
+  compliance and PPE, Compliance filings, Records). `lat_locate` returned no
+  matches for section queries ⇒ direct reads used (prompt §1 allowance).
+  `lat.md/agent-readiness.md`, `remediation-state.md`,
+  `code-quality-improvements.md`, `navigation.md` are absent from the root
+  glob (**source-verified**) — treated as unavailable map files, not read.
+- Prompt "Current implementation notes" leads re-checked: MAX_SPEND /
+  FOREMAN symbols are outside this persona's traces (noted, not pursued).
+  F1 lead ("different dedup markers") is **outdated in its mechanism**:
+  both Night legs read/write the identical marker string today
+  (`labour-compliance.ts:401`, `payroll-night.ts:35`); the surviving defect
+  is obligation-record asymmetry + seam gate (F1). F2/F3 leads correspond
+  to F2/F3 here after re-derivation.
 
-## Symbol-location audit (current owners)
-| Symbol | Current location |
-|---|---|
-| `LABOUR_FILING_REQUIREMENTS / fileLabourFiling / advanceLabourComplianceNight / labourFollowUpPenaltyCents` | `src/farmbench/engine/labour-compliance.ts (:51, :342-435)` |
-| `compliancePenaltyCents` | `src/farmbench/engine/compliance-system.ts` |
-| `PPE_PROFILES / buyPPE / ppeHazardFactor / usablePPEQuantity` | `src/farmbench/engine/labour-compliance.ts (:142-179, :441-495)` |
-| `settleWorkerPay / failedReviewWithholdingCents` | `src/farmbench/engine/labor.ts` |
-| `PAYROLL_DEADLINE_DAYS / payrollPenaltyCents / workersCompPremiumCents` | `src/farmbench/engine/labour-management.ts` |
-| `evaluateWorkSafety / safetyHazardRate / recordSafetyIncident / safetyIncidentRate` | `src/farmbench/engine/safety.ts, safety-system.ts` |
-| `createLaborSystem / runNightDomainPasses / rollInjury` | `src/farmbench/engine/labor-system.ts` |
-| `payrollPenaltyNight` | `src/farmbench/engine/finance/payroll-night.ts (:19-56)` |
-| `laborPayrollToolEntries / complianceToolEntries` | `src/farmbench/tools/registry/labor-payroll.ts, compliance.ts (:816, :860, :882-884)` |
-| `buildObservation / postLedgerEntry / scoreFarmRun / assertStateInvariants` | `src/farmbench/engine/observe.ts (:2702), ledger.ts (:141), scoring.ts (:968), state/invariants.ts (:115)` |
+## Symbol existence / caller checks (grep-verified)
 
-## Evidence-class ledger
-| Material claim class | Count | Basis |
-|---|---|---|
-| source-verified | all open findings + every matrix row | direct `src/` reads on the re-run date |
-| committed-artifact | 0 used as evidence | prior 2026-11-28 reports read as leads only |
-| runtime-probed | 0 | no fixed-seed dispatcher probe authorized or run |
-| historical | 0 used as evidence | prior claims not relied on |
+- `LABOUR_FILING_REQUIREMENTS`, `fileLabourFiling`,
+  `advanceLabourComplianceNight`, `labourFollowUpPenaltyCents`,
+  `PPE_PROFILES`, `buyPPE`, `ppeHazardFactor` —
+  `engine/labour-compliance.ts:51,247,355,40,132,466,173`.
+  `compliancePenaltyCents` — `engine/compliance-system.ts` (imported `:10`).
+- `settleWorkerPay` — `engine/labor.ts:356` (not labour-management.ts);
+  `failedReviewWithholdingCents` — `:436`.
+- `PAYROLL_DEADLINE_DAYS=7`, `payrollPenaltyCents`,
+  `workersCompPremiumCents` — `engine/labour-management.ts:578,776,792`.
+- `evaluateWorkSafety`/`recordSafetyIncident` — `engine/safety.ts:71,164`
+  (existence; safety-gate path outside persona scope);
+  `safetyHazardRate` — `engine/safety.ts:20`;
+  `safetyIncidentRate` — `engine/safety-system.ts:7`, caller
+  `labor-system.ts:270`.
+- `createLaborSystem`/`runNightDomainPasses`/`rollInjury` —
+  `engine/labor-system.ts:865,818,235`; owner-injury PPE caller `:411`;
+  machinery PPE caller `engine/machinery-system.ts:438-439`.
+- `payrollPenaltyNight` — `engine/finance/payroll-night.ts:19`, called
+  `engine/finance-system.ts:177`; system order labour→finance
+  `engine/systems.ts:193-205`.
+- Tools: `laborPayrollToolEntries` (`tools/registry/labor-payroll.ts:15`),
+  `file_labour_compliance`/`buy_ppe`/`get_labour_compliance_status`
+  (`tools/registry/compliance.ts:843,874,901`).
+- Common seams: `postLedgerEntry` `engine/ledger.ts:147`;
+  `scoreFarmRun` `engine/scoring.ts:1033` (wages-payable liability `:1308`);
+  `assertStateInvariants` `engine/state/invariants.ts:118`;
+  `buildObservation` `engine/observe.ts:2965`;
+  `labourComplianceObservation` `engine/observe-alerts.ts:3191`.
+- `ppeHazardFactor(` callers (grep, engine scope): definition,
+  `ppeStatus`, `labor-system.ts:411`, `machinery-system.ts:438-439` —
+  plus `ppeStatus(state).factor` in `rollInjury` (`labor-system.ts:246`).
 
-## Gate coverage
-All applicable gates: **Exposed** (exactly one registry entry, correct phase/domain, provider-visible, schema admits every handler action/alias/alternative, no shadow registration) · **Reachable** (`availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity/inventory/cash/certifications) · **Executed** (dispatcher validation/normalization → real handler → engine mutation → scheduler/Night; idempotency) · **Effective** (intended variable changes; dependent reads and settlement consume persisted truth, not caller labels) · **Observable and recoverable** (status/alerts/deadlines name the next enabling tool; rejections specific and non-destructive) · **Settled and durable** (cash/receivables/inventory/NAV post once; invariants survive tick/phase/year boundary) · **Repeatable and economical** (second cycle works; guard paths fail safely; technical support reported separately from economic viability).
+## Arithmetic spot-checks (source-derived)
 
-Exposed: filing/PPE/payroll tools with aliases, phases and result codes present. Reachable: cash and employed-worker prerequisites. Executed: `advanceLabourComplianceNight`, `payrollPenaltyNight`, `settleWorkerPay` and safety rolls run. Effective: PPE presence discounts hazards, but quantity beyond cap has no effect and is undisclosed (F2); filing penalties are duplicated across two Night passes (F1). Observable: status shows filings, PPE allocation and obligations, plus a third applicator deadline (F3). Settled: duplicate `fines` lines possible (F1). Repeatable: second annual cycle structurally present; economics not re-probed.
-
-## Resolved-item verification
-- None.
-
-## Probe limitations
-Runtime behavior, one-seed profitability and the 365-day terminal-state path were **not re-probed**; no `bun test`, full check chain, or live provider was run. Conclusions are source-only: they establish defects/impossibilities in current code, not dispatcher success. Economic viability is reported separately from technical support and is **Not verifiable** by this audit.
-
-## Scope guardrails
-Filings, PPE and payroll compliance only. Skill development, safety exposure management, hiring-market timing and marketing are out of scope except where a filing decision directly changes them.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: engine/labour-compliance.ts:388 and engine/finance/payroll-night.ts:35 share the same unfiled-filing dedup marker. New/relevant symbols: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
-Changed files: `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/labour-compliance.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/finance-system.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+- Cap breach (F1): minimum_wage daily 1,500c, cap 45,000c, follow-up
+  2×1,500=3,000c. Day-61 payroll-leg charge 3,000 + day-90 filing penalty
+  (30×1,500=45,000, prior credited 0) = 48,000 > cap. Disclosed
+  `annualLiabilityCents` at filing = min(45,000, 0+45,000+3,000) = 45,000.
+- F2 example: day-61 obligation 1,500; day-62 filing penalty
+  max(0, 3,000−1,500)=1,500; Night remainder max(0, 3,000−1,500)=1,500;
+  cash total 4,500 vs disclosed min(cap,1500+1500+3000)=6,000.
+- PPE presence: heads=100, respirator quantity=1 ⇒ usable=1>0 ⇒ factor 0.5
+  for the whole crew (`usablePPEQuantity:167-170`, `ppeHazardFactor:179-181`).

@@ -1,47 +1,64 @@
-# Agent readiness v6 re-run — the conception-to-weaning farmer (prompt 90)
+# 90 — Conception-to-weaning farmer audit
 
-Audit control (re-run 2026-11-29): seed **1** (recorded, **not executed**); ruleset **`standard`**; opening scenario **`standard`** (`CANONICAL_OPENING_ID`); opening state canonical `buildStartingState`; horizon **365 days / 1460 ticks**. No fixed-seed dispatcher probe or live model provider was run (no operator authorization); runtime is **not runtime-probed**. Claims are **source-verified**, **committed-artifact** or **historical**.
+## Verdict
 
-## Overall verdict
+**Partially functional**
 
-- **Technical support: Partially functional.** Breeding, timed AI, gestation, assisted calving, neonatal care and sale gates are live in current source. Gaps: `mortalityCheck` is a compatibility stub rather than the live death engine (C-01), timed-AI parturition rows are forecast-only while `daysBred` is the real birth clock (C-02), caller `gestationDays` is published but clamped to the species window (C-03), and scratch files remain in `src/engine` (C-04, further partially closed). No public `wean` action exists, as the prompt anticipates.
-- **Economic viability: Not verifiable.** No persona-pure fixed-seed A/B; the published scripted driver is unprofitable on seeds 1–3 (`README.md:3`).
+- **Technical support: Partially functional.** The chain
+  breed → gestation (Night) → calving/dystocia → colostrum → wean → gated
+  sale is source-verified end-to-end for sheep/swine within 365 days, with a
+  single authoritative sale gate across outlets. For cattle, a fresh breeding
+  cannot reach weaning inside one 365-day season by published constants
+  (283d gestation + 180d minimum wean age = 463d — source-derived arithmetic,
+  C-03). The named `mortalityCheck` is a caller-less compatibility shim
+  (C-01, High, still open; live mortality runs elsewhere). Natural-calving
+  birth movement rows overstate head (C-04).
+- **Economic viability: Not verifiable (source-only).** Service/assist fees,
+  survival deltas, premiums, and sale receipts are all priced in source, but
+  no managed-vs-neglected paired run was executed. Generic reference losses
+  (`README.md:3`, committed-artifact) do not establish this persona.
 
-## Scope
+## Evidence basis
 
-Prompt 90 stages 1–7: conception, gestation, calving, neonatal care, weaning/sale gates and profit. Index-based mate selection, embryo transfer, ration optimisation and price strategy are out of scope except where a reproductive decision changes them.
+Full prompt §§1–6; §1 `lat.md/` glob-enumerated (59 direct files,
+tests/cache excluded), focus reads: `livestock-systems.md` (Genetics and
+breeding, Nutrition and growth, Welfare and husbandry, Movement/processing,
+Advanced reproduction), `livestock.md`, `nutrient-herd-detail.md`,
+`community-welfare.md` (Animal care), `finance*.md`, `scoring.md`,
+`invariants.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` leads;
+root `README.md`/`CHANGELOG.md`. `lat locate` sample queries returned no
+sections; direct reads used (`verification.md`). Trace: registry → schemas →
+availability → validate/normalize → invoke → livestock handlers → engine →
+Night tick → observation → ledger/NAV → invariants, grep-verifying callers
+(`mortalityCheck` zero callers; `dailyMortality`/`colostrumMortalityInputs`
+live). **Runtime not re-probed.** Claims: source-verified (SV),
+source-derived arithmetic, committed-artifact, historical. Seed 1 proposals only.
 
-## Severity counts — Critical 0, High 1, Medium 2, Low 1
+## Index
 
-## Stage documents
+| Stage | Document | Gate summary |
+|---|---|---|
+| 1 Orientation | `01-orientation.md` | Functional |
+| 2 Conception | `02-conception.md` | Functional (caller gestationDays correctly ignored) |
+| 3 Gestation | `03-gestation.md` | Functional; `daysBred` is the clock authority |
+| 4 Calving | `04-calving.md` | Functional (assisted + unassisted dystocia both live) |
+| 5 Neonatal | `05-neonatal.md` | Functional; C-01 shim beside live path |
+| 6 Weaning & sale gates | `06-weaning-and-sale-gates.md` | Partial (C-03 cattle horizon, C-04 movement head, C-05 processing herd pick) |
+| 7 Profit | `07-profit.md` | Not verifiable source-only |
+| Rankings/fixes | `findings-and-fixes.md` | C-01…C-06 with exact fixes + +/- regressions |
+| Method record | `verification.md` | — |
 
-| Stage | Verdict | Document | Top issue |
-|---|---|---|---|
-| 1 Orientation | Functional (source-only) | [stage-1-orientation.md](stage-1-orientation.md) | Herd/neonatal state observable before service. |
-| 2 Conception | Partially functional | [stage-2-conception.md](stage-2-conception.md) | C-03: `gestationDays` advertised but clamped. |
-| 3 Gestation | Partially functional | [stage-3-gestation.md](stage-3-gestation.md) | C-02: `daysBred` is the live clock, parturition is forecast. |
-| 4 Calving | Partially functional | [stage-4-calving.md](stage-4-calving.md) | Assist window live; risk inputs state-derived. |
-| 5 Neonatal | Partially functional | [stage-5-neonatal.md](stage-5-neonatal.md) | C-01: live mortality via reserves/colostrum, not `mortalityCheck`. |
-| 6 Weaning and sale gates | Partially functional | [stage-6-weaning.md](stage-6-weaning.md) | No `wean` action (by design); one authoritative sale gate. |
-| 7 Profit | Not verifiable | [stage-7-profit.md](stage-7-profit.md) | No persona-pure fixed-seed A/B. |
+## Prior-note reconciliation (source-first)
 
-## Top open issues
-
-1. **C-01 (High):** `mortalityCheck` has no live caller; citing it as the death engine audits a no-op.
-2. **C-02 (Medium):** timed-AI parturition rows are forecast-only, not the birth trigger.
-3. **C-03 (Medium):** caller `gestationDays` is advertised but species-clamped at breeding.
-4. **C-04 (Low):** scratch files remain in `engine/` (3 now, down from 5).
-
-## Now-fixed / resolved items
-
-No finding is fully resolved. C-02 and C-04 are **further partially closed**: `forecastOnly` is now published in observation (`engine/observe-views.ts:1872`, `tools/registry/foundation.ts:571`), and two of the five previously listed scratch files are gone (`livestock-value.ts.liv-rio-tmp`, `soil.ts.liv-rio-tmp`); three remain (`agronomy.ts.new`, `enabling-tool-integrity.ts.wtmp`, `machinery-system.ts.probe`). `v6-weaned-calf-premium-farmer` is a `proxyLens` (**committed-artifact**).
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-audited against current `src/farmbench` (post-remediation working tree); earlier dates/commit metadata above are **historical** and prior status was never inherited.
-
-**Core gaps (current):** Open findings: High 1, Medium 2, Low 1. Resolved since prior audit: none confirmed.
-
-Runtime behavior was not re-probed; economic viability is not verifiable from source alone. Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`.
+- C-01 still open, confirmed at owner: `mortalityCheck`
+  (`livestock.ts:175-185`) self-describes as "Compatibility shim"; grep over
+  `src/**` finds only the definition and a comment
+  (`livestock-tick.ts:3`). Live neonatal mortality: `dailyMortality`
+  (`livestock-reserves.ts:196`, caller `livestock-tick-helpers.ts:426`) and
+  `colostrumMortalityInputs` (`livestock-tick.ts:1244`). Not re-reported as a
+  live-engine failure — it is dead-code/misdirection at High per prompt rank.
+- C-02 partially closed, confirmed: `calvingDue.dueDay` published with
+  `forecastOnly` (`observe-views.ts:2521-2540`). Residual first-match/species
+  selection issues are C-06 (Low), not a re-report of C-02.
+- Hatchery/scratch-file item (C-04 in footer) reduced 5→3 files: not
+  re-verified here (out of this persona's chain) and not re-reported.

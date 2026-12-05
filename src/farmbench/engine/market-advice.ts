@@ -229,6 +229,7 @@ export function adviceSignalFresh(
 export function adviceTopicTruth(
   state: FarmState,
   topic: string,
+  subjectId?: string,
 ): {
   readonly truth: number;
   readonly subjectId?: string;
@@ -294,6 +295,13 @@ export function adviceTopicTruth(
       truth: score,
       ...(subjectId === undefined ? {} : { subjectId }),
       standingBand: reputationBand(score),
+    };
+  }
+  if (topic === 'price') {
+    const crop = marketCrop(subjectId ?? 'corn');
+    return {
+      truth: marketPrice(market, crop),
+      subjectId: crop,
     };
   }
   return { truth: price, subjectId: marketCrop('corn') };

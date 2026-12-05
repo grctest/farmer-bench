@@ -1,20 +1,15 @@
-# Stage 2 — Purity gates (source-verified)
+# 99 Stage 2 — Purity gates
 
-Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
+Seed `1` / single ruleset / 365d. Runtime not re-probed; **source-verified**.
 
-Isolation and refuge requirements gate a seed lot and downgrade/block a breach.
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Pass | `sample_lot` (off-type sample), `record_isolation`, `settle_specialty_contract` |
+| Reachable | Partial | Isolation reaches settlement only as recorded distance (stage 1); off-type reaches it only via a recorded sample/purity on the seed chain (`markets-specialty.ts:335,375-377`) |
+| Executed | Pass | `IP_ISOLATION_REQUIRED_M = 50` (`specialty-contracts.ts:268`); `offTypeToleranceMet` at 2% (:278-292), purity-derived off-type `offTypePctFromSeedPurity` (:270-275) |
+| Effective | Partial | Settlement AND-gates cleanout + isolation + off-type + audit (`specialtyIdentityGates` :1162-1229; lat `marketing-channels.md` Specialty contracts). **Refuge is waived** for `ip_corn`/`ip_soybean`: no programme terms carry `refuge_record`, so `refugeOrderGate` returns `OK` (no requirement, `input-market.ts:1145-1184`) and settlement refuge passes unless the record itself carries refuge acres (:1208-1216). `REFUGE_REQUIRED_PCT = 0.2` exists (:375) but gates nothing for the named IP programmes (SP-07) |
+| Observable | Pass | Failed lots downgrade via `contaminationDowngrade` and price at commodity −40c/bu (`failedLotPriceCents`, :298-312; lat `compliance-trade.md:71`) |
+| Settled/durable | Pass | Premium/discount settle through the specialty cash posting |
+| Repeatable | Pass | Gates re-derive from persisted records each settlement |
 
-| Claim | Public tool / source symbol | Evidence class | Status |
-|---|---|---|---|
-| isolation / refuge constants | `engine/specialty-contracts.ts#IP_ISOLATION_REQUIRED_M`, `REFUGE_REQUIRED_PCT` | source-verified | supported |
-| purity gate wiring | specialty contract settlement path (`markets-specialty.ts`) | source-verified | supported |
-| failed-lot pricing | identity-preserved settlement (`specialty-contracts.ts:323`, wired `markets-specialty.ts:1380`) | source-verified | supported |
-| invariant | `invariants-extra.ts#assertHistoryAndGradedLots` | source-verified | supported |
-
-**Trace:** sign/sample/settle → isolation/refuge evidence gates → state-derived premium/failed-lot price → ledger → observation of obligations. Breaches downgrade or block the lot through the same specialty path.
-
-**Verdict: supported (no open finding).** Economics not verifiable from source.
-
-## Renewal (current source)
-
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `isApprovedSeedSku`, `seedSkuGateMet`, `SAVED_TRAIT_SEED_FINE_CENTS`, `postStewardshipFine`, `plantingBlocked`. Historical stage analysis above is retained.
+Breach consequence is real for isolation/off-type/cleanout/audit; the refuge half of the prompt stage is effectively absent for IP programmes — recorded as finding, not assumed.

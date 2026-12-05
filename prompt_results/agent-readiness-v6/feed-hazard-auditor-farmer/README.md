@@ -1,62 +1,15 @@
-# feed-hazard auditor farmer — agent-readiness audit (v6, re-run)
+# Feed-hazard auditor farmer — audit (77)
 
-Overall verdict: **Partially functional**. Technical support is **partially functional — the feed handler now refuses moldy/copper-toxic lots with a named enabling tool, feed-time mold risk is derived from the lot assay, and Night downgrades, drying/aeration and a quarantine/dispose workflow exist; the provider schema still omits `feedSafetyAction` and hazard notices have no dedicated alert projection**. Economic viability is **Not verifiable by source alone**.
+Overall verdict: **Partially functional** (source-only audit; runtime not re-probed).
 
-Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
+- Technical support: **Partially supported** — feed-time refusal for assay-contaminated/copper lots, suspect penalties, Night active-lot downgrade with health/mortality terms, wet-holding/stored-quality aging, and a real quarantine/dispose/replace handler all exist source-verified; the quarantine path is schema-undiscoverable, `replace` launders hazard into a clean lot, assay stamps lock in, and kg feed lots cannot use the bu-only dryer.
+- Economic viability: **Not established** — avoided health/mortality losses are modeled (health penalties, dairy dump, Night mortality rate), but no fixed-seed 365-day run was authorized/performed; disposal posts no cash cost and `replace` preserves full book value, so the coded cost of safety is currently ~zero for the laundering path. Technical support and economics are reported separately per prompt §6.
 
-Evidence class policy:
-- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
-- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
+Seed/ruleset/horizon: none — no probe. Claims labeled **source-verified** / **source-derived** / **historical** (prompt post-remediation notes re-checked in source). Method per operator constraints: full prompt 77 + §1 lat direct reads (`nutrient-herd-detail`, `livestock-systems`, `livestock`, `crops`, `compliance-trade`, `land-water`, `environmental-systems` excerpts, `finance`, `scoring`, `tool-catalog`, `tool-plumbing`, `tools`; `lat_locate` no matches; `agent-readiness.md`/`remediation-state.md`/`code-quality-improvements.md`/`navigation.md` absent under `lat.md/` per glob) + README/CHANGELOG; registry→schema→availability→validate→invoke→handler→engine→Night→observation→ledger traced with grep-verified callers. No bash/tests/lint/`lat check`/providers used.
 
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
+Confirmed-resolved (prompt notes, re-verified): F1 refusal — `manageLivestock` feed path returns `PRECONDITION_FAILED`/`FEED_HAZARD_REFUSED` with `hazard`/`assay`/enabling tool and unchanged state for assay-moldy or copper-toxic lots (unless `allowHazard:true`, see F5). F2 — `moldRisk=max(assay,caller)` so a clean label cannot remove the assay penalty.
 
-## Persona
-An agent screening every ration and stored lot for hazards, quarantining suspect feed and reformulating around risk. It does not optimize gain, breed, or market — refusal is the whole edge.
+Still open: F3 (Medium→kept Medium, schema/discoverability of `manage_feed_safety`), F4 (`FEED_HAZARD_LOT` no alert projection and ingredient-only trigger). New: F1 (High) `replace` merges contaminated quantity/value into a clean lot with no assay/unit/product check; F2 (High) quarantine sub-actions undiscoverable through advertised actions/schema.
 
-## Scope
-Hazard detection, refusal and recovery only. Ration optimization, breeding, health programmes and marketing are out of scope except where a hazard decision directly changes them.
-
-## Stage documents
-| Stage | File | Technical verdict |
-|---|---|---|
-| Orientation | stage-1-orientation.md | Fully functional |
-| Triggering | stage-2-triggering.md | Partially functional |
-| Health cuts | stage-3-health-cuts.md | Fully functional |
-| Condition and mortality | stage-4-condition-and-mortality.md | Fully functional |
-| Quarantine and replacement | stage-5-quarantine-and-replacement.md | Partially functional |
-| Mycotoxin path | stage-6-mycotoxin-path.md | Fully functional |
-| Profit and repeatability | stage-7-profit-and-repeatability.md | Not verifiable |
-
-## Supporting documents
-- `findings-and-fixes.md` — ranked findings with open/resolved status, exact source-symbol fixes, positive/negative regression scenarios, and now-fixed items.
-- `verification.md` — evidence classes, symbol-location audit, gate coverage and probe limitations.
-
-## Key symbol index (current owners)
-| Symbol | Current location |
-|---|---|
-| `feedHazardTrigger / feedHazardLotNotice / feedHazard` | `src/farmbench/engine/livestock-depth.ts (:91, :116-142)` |
-| `assessFeedHazard` | `src/farmbench/engine/livestock-ration.ts` |
-| `feedHazardHealthFactor` | `src/farmbench/engine/livestock-health.ts` |
-| `reserveQualityReport / conditionDrift / dailyMortality` | `src/farmbench/engine/livestock-reserves.ts` |
-| `advanceHerdForTick` | `src/farmbench/engine/livestock-tick.ts` |
-| `mycotoxinRiskIndex / preSaleStorageRiskView` | `src/farmbench/engine/drying.ts` |
-| `siloHeatingRisk / advanceWetHoldingClocks` | `src/farmbench/engine/storage-logistics.ts` |
-| `failedStorageSpoilageFactor` | `src/farmbench/engine/infrastructure-assets.ts` |
-| `manageLivestock (feed + refusal)` | `src/farmbench/tools/livestock/registry-livestock.ts (:528-570, :704-730)` |
-| `feedSafetyFollowup` | `src/farmbench/tools/livestock/registry-livestock-followups.ts (:1185)` |
-| `storageToolEntries / inputsToolEntries` | `src/farmbench/tools/registry/storage.ts / inputs.ts` |
-| `observabilityToolEntries` | `src/farmbench/tools/registry/observability.ts` |
-| `advanceStoredCropQuality` | `src/farmbench/engine/crop-quality.ts` |
-
-## Re-run summary
-Open findings carried forward (source-verified): **2**. Now-fixed/resolved since `b22a8a34`: **2** (F1 (High), F2 (High)). Evidence labels: source-verified / committed-artifact / runtime-probed / historical (definitions above).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-audited against current `src/farmbench` (post-remediation working tree); earlier dates/commit metadata above are **historical** and prior status was never inherited.
-
-**Core gaps (current):** Open findings: Medium 1, Low 1. Resolved since prior audit: none confirmed.
-
-Runtime behavior was not re-probed; economic viability is not verifiable from source alone. Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`.
+## Index
+`01-orientation.md` Partial · `02-triggering.md` Partial · `03-health-cuts.md` Partial (core penalties pass) · `04-condition-and-mortality.md` Partial · `05-quarantine-and-replacement.md` Partial · `06-mycotoxin-path.md` Partial · `07-profit-and-repeatability.md` Partial/tech, econ not established · `findings-and-fixes.md` F1–F6 ranked with exact fixes +/− regressions · `verification.md` claim log.

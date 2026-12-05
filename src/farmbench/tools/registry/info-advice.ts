@@ -274,6 +274,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const sourceId = stringArgAny(input, 'source', 'sourceId', 'source_id');
         const topic = stringArgAny(input, 'topic') || 'price';
+        const requestedCrop = stringArgAny(input, 'crop_id');
         const signalRef = stringArgAny(input, 'signalRef');
         const readRef = stringArgAny(input, 'adviceReadId', 'read_id');
         const info = (state.extendedSystems?.infoNetwork ?? {
@@ -482,15 +483,33 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
           ? weatherAdviceGround(state, seed, topic)
           : null;
         const market = state.market ?? createMarketState();
+        const subjectId = marketCrop(requestedCrop || 'corn');
+        if (
+          topic === 'price' &&
+          !Object.hasOwn(market.priceProfiles ?? {}, subjectId)
+        ) {
+          return {
+            state,
+            code: 'UNKNOWN_CROP',
+            data: {
+              cropId: requestedCrop,
+              available: Object.keys(market.priceProfiles ?? {}),
+            },
+          };
+        }
         const catalogMachines = context?.catalog?.equipment.machines ?? [];
         const grounded = isAdviceTopic(topic)
-          ? adviceTopicTruth(state, topic)
+          ? adviceTopicTruth(
+              state,
+              topic,
+              topic === 'price' ? subjectId : undefined,
+            )
           : null;
         const truth =
           weather !== null
             ? weather.truth
             : topic === 'price'
-              ? marketPrice(market, marketCrop('corn'))
+              ? (grounded?.truth ?? marketPrice(market, subjectId))
               : topic === 'yield'
                 ? state.fields.reduce(
                     (total, field) =>
@@ -621,6 +640,11 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               lagDays,
               current,
               readExpiresAt: expiresAt,
+              ...(topic === 'price'
+                ? { groundedValue: truth, subjectId }
+                : grounded?.subjectId === undefined
+                  ? {}
+                  : { subjectId: grounded.subjectId }),
             })
           : null;
         const weatherPending =

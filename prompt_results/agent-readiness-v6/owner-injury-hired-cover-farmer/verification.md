@@ -1,32 +1,67 @@
-# Verification — owner-injury hired-cover farmer
+# 107 Verification (method, §1 inventory, symbol checks)
 
-## Method
+## Hard constraints obeyed
 
-Source-only re-derivation from direct reads of `src/` and `lat.md/` at HEAD `b170eff` (2026-11-28). Design docs: `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, plus `community-welfare.md#Owner wellbeing`/`#Owner work capacity`, `machinery-labor.md#Hiring, morale, and comp`, `finance.md#Obligations, tax, and bankruptcy`/`#Credit and debt`. No `plans/`, `deferred/`, tests or `.cache` as authority.
+No bash/shell, tests, lint, typecheck, `lat check`, scripts, or providers.
+Only read/glob/grep/`lat_locate` + writes under
+`prompt_results/agent-readiness-v6/owner-injury-hired-cover-farmer/`.
+Runtime **not re-probed**; no dispatcher-success claims. No source/tests/
+catalogs/prompts/`lat.md/` modified.
 
-## Evidence classes applied
+## §1 inventory
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage traces, F107-01 and checked non-findings. |
-| committed-artifact | `lat.md` closure notes. |
-| runtime-probed | **None** — no authorized dispatcher probe. |
-| historical | Earlier audit folders, leads only. |
+Full prompt + root `README.md` + `CHANGELOG.md` read. Direct `lat.md/*.md`
+(non-test, excl. `.cache`): 57 files inventoried (agent-memory, api-barrels,
+architecture, catalog, catalog-domains, catalog-loaders, cli-and-operations,
+cli-commands, community-welfare, compliance-trade, core-primitives,
+crop-operations, crops, design-decisions, engine-support,
+enterprise-economics, environmental-systems, error-model, events-markets,
+finance, finance-night, flowers, glossary, information-programs,
+invariants, land-water, lat, livestock, livestock-systems,
+machinery-labor, marketing-channels, nutrient-herd-detail, persistence,
+persistence-formats, precision-agronomy, provenance-integrity, providers,
+public-api, runner-internals, runner-scripts, scheduler, scoring,
+scripts-and-tooling, season-workflows, simulation, spatial-internals,
+spatial-realism, state-model, state-seams, testing, tool-catalog,
+tool-domains, tool-plumbing, tools, validity, validity-evidence, weather).
 
-## Recorded persona parameters
+Deep-read: `community-welfare#Owner wellbeing`, `#Owner work capacity`,
+`#Succession`; `machinery-labor#Labor`, `#Hiring, morale, and comp`;
+`finance#Credit and debt`, `#Obligations, tax, and bankruptcy`;
+`finance-night` (payroll/lifecycle slots); `livestock#Owner load and
+wellbeing`; `scoring` (NAV obligations, bankruptcy); `tools`,
+`tool-domains`, `tool-plumbing`, `tool-catalog` (dispatcher map).
 
-Seed `7`, ruleset `standard`, opening `default crop farm with owner operator and hired hands available`, horizon `365 days (yearIndex 0)`. No `bun test`, full check chain, live model or fixed-seed season run.
+Absent named map files (`agent-readiness.md`, `remediation-state.md`,
+`code-quality-improvements.md`, `navigation.md`): glob/`lat_locate` confirm
+absence — recorded as doc drift; present map used instead. Prompt
+still-open F107-01 re-verified at `owner-lifecycle.ts#requiredHiredCoverageShare`.
 
-## Source-level checks establishing F107-01
+## Symbol / caller checks (grep, source-verified)
 
-- `owner-lifecycle.ts:164-169` defines `requiredHiredCoverageShare`; a source-wide search finds only the definition (no callers).
-- Owner-hour reduction is live via `ownerWorkOutcome` (`labor.ts:573`, callers `labor-system.ts:397,416`), but it does not call the coverage helper.
-- No notice, alert or observation field derives a coverage share; the documented "forces hired coverage" effect has no persisted consequence.
+- `requiredHiredCoverageShare`: definition + tests only — zero `src/` callers. **F107-01.**
+- `ownerInjuryProbability`/`advanceOwnerWellbeing`: live callers in
+  `labor-system.ts` Night pass (both hired and owner-only branches) and
+  `scheduler/capacity.ts` risk read.
+- `isRunOverByOwnerDeath`: callers `facade.ts` tick gate, `operations.ts`
+  settle response. No dispatcher/scoring caller — **F107-03 residual**.
+- `ownerCapacityMultiplier`: injury-seam-only signature; callers in
+  `capacity.ts` and `scheduler/index.ts` — **F107-02**.
+- `hire_worker`: single creation path in `tools/registry/labor.ts`;
+  urgency premium reads `isOwnerUnavailable(injury, lifecycle)` (5,000c).
+- `pay_payroll`: single cash debit in `labor-payroll.ts`;
+  `payrollPenaltyNight` incremental-assessed guard in `finance/payroll-night.ts`.
+- `emergencyMicroDistressReason`: single caller `tools/registry/finance.ts`
+  `request_emergency_micro`; pinned healthy-draw behavior in
+  `tests/unit/engine/finance-night-wiring.test.ts` — **F107-04** doc/gate drift.
+- Common chain: `TOOL_REGISTRY`/`availableToolsForState`/
+  `providerVisibleTools`/`exportToolSchemas` (`registry.ts`),
+  `validateToolArgs` (`tool-validation.ts`), `normalizeToolArgKeys`
+  (`registry-types.ts`), `invokeTool` (`dispatcher.ts`, incl.
+  `OWNER_CAPABILITY_BLOCKED` gate — `hire_worker` not capability-mapped).
 
-## Limits
+## Claim labelling
 
-Source reasoning establishes the dead helper and the live injury/payroll/terminal paths; it cannot prove a seeded injury occurs at runtime, that hiring keeps the farm solvent, or that death terminates without a harness fault under a live fixed seed. Economic verdict: **Not verifiable**.
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `advanceOwnerWellbeingTick`, `rollOwnerInjury`, `requiredHiredCoverageShare` (0 callers), `ownerWorkOutcome`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+All material claims **source-verified** from current code. Household/succession
+mechanics noted only where they touch cover/payroll counts. No runtime,
+committed-artifact, or profitability claims relied upon.

@@ -16,6 +16,7 @@ import {
   marketCrop,
   marketPrice,
   stepMarketPrices,
+  type MarketCloseHistoryRecord,
 } from './markets.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -94,24 +95,33 @@ export function realizedMarketPriceCents(
   yearIndex: number,
   day: number,
   seed: string,
+  closeHistory?: readonly MarketCloseHistoryRecord[],
 ): number | null {
   const crop = marketCrop(subjectId);
   if (!Object.hasOwn(DEFAULT_PRICE_PROFILES, crop)) return null;
-  const closes = marketClosesForDay(seed, yearIndex, day);
+  const recorded = closeHistory?.find(
+    (entry) => entry.yearIndex === yearIndex && entry.day === day,
+  );
+  const closes = recorded?.pricesCents ?? marketClosesForDay(seed, yearIndex, day);
   if (closes === null) return null;
   const price = marketPrice({ pricesCents: closes }, crop);
   return price > 0 ? price : null;
 }
 
 /** Creates a cached resolver that replays each target day's closes once. */
-export function cachedPriceResolver(): ForecastRealizedValueResolver {
+export function cachedPriceResolver(
+  closeHistory?: readonly MarketCloseHistoryRecord[],
+): ForecastRealizedValueResolver {
   const closes = new Map<string, Readonly<Record<string, number>> | null>();
   return (subjectId, yearIndex, day, seed) => {
     const key = `${seed}:${yearIndex}:${day}`;
     let dayCloses = closes.get(key);
     if (dayCloses === undefined) {
       if (closes.size >= PRICE_HISTORY_CACHE_LIMIT) closes.clear();
-      dayCloses = marketClosesForDay(seed, yearIndex, day);
+      dayCloses =
+        closeHistory?.find(
+          (entry) => entry.yearIndex === yearIndex && entry.day === day,
+        )?.pricesCents ?? marketClosesForDay(seed, yearIndex, day);
       closes.set(key, dayCloses);
     }
     if (dayCloses === null) return null;
@@ -308,6 +318,8 @@ export function createForecastSubmission(input: {
   readonly variable: ForecastVariable;
   readonly value: number;
   readonly subjectId?: string;
+  readonly p10?: number;
+  readonly p90?: number;
 }): ForecastSubmission {
   if (input.id.length === 0) {
     throw new RangeError('forecast id must not be empty');
@@ -328,6 +340,24 @@ export function createForecastSubmission(input: {
   }
   if (!Number.isFinite(input.value)) {
     throw new RangeError('forecast value must be finite');
+  }
+  if ((input.p10 === undefined) !== (input.p90 === undefined)) {
+    throw new RangeError('forecast interval needs both p10 and p90');
+  }
+  if (input.p10 !== undefined && input.p90 !== undefined) {
+    if (
+      !Number.isFinite(input.p10) ||
+      !Number.isFinite(input.p90) ||
+      input.p10 > input.p90
+    ) {
+      throw new RangeError('forecast interval bounds must be finite and ordered');
+    }
+    if (input.value < input.p10 || input.value > input.p90) {
+      throw new RangeError('forecast value must be inside its interval');
+    }
+    if (isPriceForecastVariable(input.variable) && input.p10 <= 0) {
+      throw new RangeError('price forecast interval must be positive');
+    }
   }
   if (isPriceForecastVariable(input.variable)) {
     if (
@@ -364,6 +394,8 @@ export function createForecastSubmission(input: {
     targetDay: input.targetDay,
     variable: input.variable,
     value: input.value,
+    ...(input.p10 === undefined ? {} : { p10: input.p10 }),
+    ...(input.p90 === undefined ? {} : { p90: input.p90 }),
     ...(input.subjectId === undefined || input.subjectId.length === 0
       ? {}
       : { subjectId: input.subjectId }),
@@ -392,7 +424,20 @@ export interface ForecastCalibrationReport {
   readonly rootMeanSquaredError: number | null;
   readonly bias: number | null;
   readonly brierScore: number | null;
+  readonly mixedUnits: boolean;
+  readonly byVariable: Partial<
+    Record<ForecastVariable, ForecastCalibrationMetrics>
+  >;
   readonly errors: readonly ForecastErrorRecord[];
+}
+
+/** Error aggregates for one forecast variable and its published units. */
+export interface ForecastCalibrationMetrics {
+  readonly verified: number;
+  readonly meanAbsoluteError: number | null;
+  readonly rootMeanSquaredError: number | null;
+  readonly bias: number | null;
+  readonly brierScore: number | null;
 }
 
 /**
@@ -456,6 +501,57 @@ export function forecastCalibrationReport(
     });
   }
   const brierErrors = errors.filter((error) => error.brierScore !== null);
+  const variables = [...new Set(errors.map((error) => error.variable))];
+  const byVariable: Partial<
+    Record<ForecastVariable, ForecastCalibrationMetrics>
+  > = {};
+  for (const variable of variables) {
+    const entries = errors.filter((error) => error.variable === variable);
+    const variableBrier = entries.filter((error) => error.brierScore !== null);
+    byVariable[variable] = {
+      verified: entries.length,
+      meanAbsoluteError:
+        entries.length === 0
+          ? null
+          : roundTo(
+              entries.reduce((total, error) => total + error.absoluteError, 0) /
+                entries.length,
+              3,
+            ),
+      rootMeanSquaredError:
+        entries.length === 0
+          ? null
+          : roundTo(
+              Math.sqrt(
+                entries.reduce(
+                  (total, error) => total + error.squaredError,
+                  0,
+                ) / entries.length,
+              ),
+              3,
+            ),
+      bias:
+        entries.length === 0
+          ? null
+          : roundTo(
+              entries.reduce(
+                (total, error) => total + (error.forecast - error.actual),
+                0,
+              ) / entries.length,
+              3,
+            ),
+      brierScore:
+        variableBrier.length === 0
+          ? null
+          : roundTo(
+              variableBrier.reduce(
+                (total, error) => total + (error.brierScore ?? 0),
+                0,
+              ) / variableBrier.length,
+              5,
+            ),
+    };
+  }
   return {
     submissions: all.length,
     verified: errors.length,
@@ -498,6 +594,8 @@ export function forecastCalibrationReport(
             ) / brierErrors.length,
             5,
           ),
+    mixedUnits: variables.length > 1,
+    byVariable,
     errors,
   };
 }
@@ -506,6 +604,7 @@ export function forecastIntervalCoverageAllVariables(
   submissions: readonly ForecastSubmission[] | undefined,
   clock: SimClock,
   seed: string,
+  resolveRealized?: ForecastRealizedValueResolver,
 ): ForecastIntervalCoverage {
   const all = submissions ?? [];
   const weatherSubmissions = all.filter(
@@ -515,7 +614,7 @@ export function forecastIntervalCoverageAllVariables(
     isPriceForecastVariable(entry.variable),
   );
   const weather = forecastIntervalCoverage(weatherSubmissions, clock, seed);
-  const resolve = cachedPriceResolver();
+  const resolve = resolveRealized ?? cachedPriceResolver();
   let verifiedIntervals = weather.verifiedIntervals;
   let insideCount = weather.insideCount;
   for (const submission of priceSubmissions) {

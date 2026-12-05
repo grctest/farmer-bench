@@ -1,98 +1,36 @@
-# Findings and fixes — conservation-lease-farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — conservation lease (78)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+All **source-verified** unless noted. No source modified. Prompt-note traceability: old F1→F1 below (mechanism confirmed, remedy corrected), old F2→F2 (claimed resolved; **not** in current source — re-opened on source evidence), old F3 (id reuse)→F4, old F4 (cash-capped clawback)→F3.
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## F1 (High) — `landEnterpriseReceivable` NAV bucket is dead/misleading: exposed in breakdown, excluded from total, haircut with no effect
+- Evidence: `landEnterpriseNavBucket` sums active `annualPaymentCents` (`land-enterprises.ts:685-700`); `assembleNav` computes `landEnterpriseReceivable=apply(sums.landEnterprise,'landEnterprise')` (`scoring.ts:703`), emits it in breakdown (:753), and `total` (:705-727) excludes it. Enrollment already posted the same amount to cash (`land-enterprises.ts:229-246`), and `sums.cash` **is** in total — so the current total is single-count correct, but every consumer reading `landEnterpriseReceivable` as an asset (or the haircut table's `landEnterprise:1` entries, `scoring.ts:822,849`) is misled. Naively "adding it to total" (the literal old-F1 fix) would double-count and mint NAV.
+- Fix (choose one authority, do not do both): **Preferred** — rename/relabel as an informational audit bucket excluded from total (like `infrastructureAssetNavCents`/`manureFacilityNavCents` at `scoring.ts:760-763`): change breakdown field/comment and `NavBreakdown` docs to state cash already includes the payment; remove the `landEnterprise` haircut key. **Alternative** (if a true receivable is intended) — change `enrollLandEnterprise` to post debit `receivables`/credit income at enrollment and cash only in a Night settlement on `paymentDueDay`, then add the bucket to total. Regression must pin exactly-one-count either way.
+- Regressions: (+) enroll 10 easement acres, no other change → NAV total increases by exactly 65,000c **once** (cash path) and breakdown reconciles (`assertNavBreakdownReconciles`). (−) forced-liquidation basis also counts it once (haircut applied once); terminated/expired enrollment contributes 0 to both cash delta (net of clawback) and bucket.
 
-## Still open in current source
+## F2 (High) — Partial-acre easement does not stop planting on enrolled acres (prompt-note resolution absent in source)
+- Evidence: `enterpriseUse` set only when `croppingAcres<=0` (`land-enterprises.ts:250-262`); planting gate checks only `enterpriseUse` (`registry-work-order-planting.ts:514`); `planPlantFanout`'s `croppingAcresField` gate (`zone-fanout.ts:204-222`) has **no caller in `tools/`** (grep: no files); agronomy skips development only for fully-committed fields (`agronomy.ts:1141-1148`) while zone GDD filtering alone does not gate whole-field planting/harvest orders.
+- Fix: set `field.enterpriseUse='conservation_easement'` unconditionally for `restrictsCropping` profiles (keeping `enrolledAcres` partial), **and** gate planting/harvest by acreage: in `createPlantingWorkOrder`/`createHarvestWorkOrder` (tools) reject `requestedAcres > croppingAcresForLandEnterprise(field)` with enabling `terminate_land_enterprise`, passing `croppingAcresField: field` into `planPlantFanout`/`planHarvestFanout`. Keep `cropFullyCommittedForField` for development suppression.
+- Regressions: (+) partial easement (10/100 acres) → plant 90 acres succeeds, plant 100 acres → `PRECONDITION_FAILED` naming croppable acres; harvest capped likewise. (−) full easement → any planting refused (existing behavior pinned); hunting lease (no restriction) → planting unaffected.
 
-### F1
+## F3 (Medium; old F4) — Night breach clawback is cash-capped and forgiven; termination path refuses instead — inconsistent, negative-cash anomaly
+- Evidence: breach `clawbackCents=Math.min(next.finance.cashCents, …)` (`land-enterprises.ts:492-500`), duty still marked breached, no payable for the shortfall; with negative cash the computed clawback is negative, posting is skipped (`>0` guard :512) yet the notice reports that negative amount as "clawed back" (:549). Termination instead returns `INSUFFICIENT_FUNDS` with no mutation (:356-358).
+- Fix: clamp clawback at `max(0, min(cash, due))`, record the uncovered remainder through `postUncoveredObligation` (finance obligations-night, lat `finance#Obligations`) as a payable so NAV/liabilities carry it; make termination either (a) also post uncovered payable and proceed, or (b) document/test the deliberate asymmetry in both tool descriptions.
+- Regressions: (+) cash ≥ clawback: breach posts full 20% once, second Night does not re-post (breached flag). (−) cash < clawback: breach posts cash portion + payable remainder = full due, NAV liabilities reflect it; termination behavior matches the chosen (a)/(b) contract exactly.
 
-**Severity:** High · **Stage:** OPEN (source-verified)
+## F4 (Medium; old F3) — Enrollment sequence authority is split and fragile (id-reuse risk)
+- Evidence: `nextLandEnrollmentSequence` (`land-enterprises.ts:15-28`) derives next id from max(suffixes of **currently retained** enrollments, `programsState.funds.land_enrollment_seq`); the counter lives in the loosely-typed `programsState.funds` map and is rewritten wholesale at enrollment (:274-280). Terminated/swept ids survive only via that counter; `assertLandEnterpriseState` checks uniqueness only among retained enrollments (`invariants-extra.ts:1724-1743`). If the funds counter is ever dropped by another programsState writer, same-year ids can repeat — colliding with the `land-payment:{id}` once-key.
+- Fix: persist a monotonic `nextSequence` inside `extendedSystems.landEnterprises` state (typed, invariant-checked `>= max(existing suffix)+1`), sourced from that field only; keep the funds counter as a legacy max() input for one migration.
+- Regressions: (+) enroll→terminate→enroll same year yields strictly increasing ids and two distinct payment postings. (−) hand-crafted state with counter behind existing ids → invariant rejects (or sequence self-heals to max+1) rather than minting a duplicate.
 
-**Finding (source-verified; re-confirmed against current source).** `landEnterpriseNavBucket(state).valueCents` is computed (`engine/scoring.ts:678`) and exposed as `breakdown.landEnterpriseReceivable` (`:728`), but `assembleNav.total` (`:680-702`) never adds it. The published NAV line is breakdown-only; the promised contracted-value asset is dead (and is not double-counted with cash).
+## F5 (Medium) — No tenure/active-crop eligibility; field-wide duplicate guard blocks incremental partial enrollment with bare error
+- Evidence: `enrollLandEnterprise:176-204` checks only existence/acres/cap/duplicate/`enterpriseUse` — never `parcelId`→`tenure` (`land-state.ts:21`, FieldState parcel link) nor `cropStand`. Duplicate guard (:188-195) rejects any second enrollment on the field that year.
+- Fix: resolve the field's parcel and require `tenure==='owned'` (or an active lease permitting conservation use) else `PRECONDITION_FAILED`+enabling tool; refuse easement enrollment on acres with an active stand (or define acres-vs-stand subtraction); allow additional enrollments up to `croppingAcres`/field acres with per-enrollment acres recorded, returning `alreadyEnrolledAcres`/`remainingAcres` on rejection.
+- Regressions: (+) owned empty field enrolls; second partial enrollment within remaining acres succeeds with summed `enrolledAcres`. (−) leased parcel / standing-crop field → specific rejection, cash unchanged; over-remaining-acres → rejection naming remaining acres.
 
-**Current symbol.** (embedded in finding)
+## F6 (Low) — Fractional-acre integrity and `paymentDueDay` drift
+- Evidence: payment from raw acres vs stored 2dp acres (`land-enterprises.ts:205-214`); `paymentDueDay` (30/60) published/stored (:71,80,218) but payment posts at enrollment regardless of day (:229-246) and term expires at enrollment year-end (:220).
+- Fix: validate `acres` to 2dp (`Number.isInteger(acres*100)`, ≥0.01) and compute payment from the rounded value; either schedule payment at `paymentDueDay` via Night (with F1 alternative) or remove/rename `paymentDueDay` to informational and state "paid at enrollment, term expires year-end" in bands/tool description.
+- Regressions: (+) 10.25 acres → payment = round(10.25×rate), stored acres 10.25. (−) 0.004 acres / 3dp acres → `VALIDATION_ERROR`, no enrollment/posting.
 
-**Fix (exact symbol).** In `engine/scoring.ts#assembleNav`, include `landEnterpriseReceivable` in `total` only if the cash payment is amortized over the season; otherwise remove the bucket from `RawNavSums`/breakdown or document it as memo-only. Choose one valuation authority.
-
-**Positive regression (proposed).** With one active easement, detailed NAV reflects the banded value once and cash is not inflated.
-
-**Negative regression (proposed).** Today `computeDetailedNav().total` is unchanged by adding an enrollment while `breakdown.landEnterpriseReceivable` grows.
-
-### F3
-
-**Severity:** Medium · **Stage:** OPEN (source-verified)
-
-**Finding (source-verified; re-confirmed against current source).** Enrollment id `LAND-${kind}-${clock.yearIndex}-${enrollments.length+1}` (`engine/land-enterprises.ts:172`) reuses an id after early termination in the same year; `assertLandEnterpriseState` checks only live-id uniqueness, so stale notices/ledger labels can misbind.
-
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Use a monotonic counter in `extendedSystems.landEnterprises` (or a `uniqueNoticeId`-style suffix over historical ids) instead of array length.
-
-**Positive regression (proposed).** Terminate then re-enroll same year/kind; ids differ and the old notice still resolves.
-
-**Negative regression (proposed).** Terminate then re-enroll today; both ids equal `LAND-conservation_easement-<year>-1`.
-
-### F4
-
-**Severity:** Medium · **Stage:** OPEN (source-verified)
-
-**Finding (source-verified; re-confirmed against current source).** Night breach clawback is capped by current cash (`Math.min(next.finance.cashCents, ...)` at `engine/land-enterprises.ts:438-446`) and only posts when `clawbackCents>0` (`:457-476`); a cash-poor breacher is marked `breached` but pays 0 with no receivable or payable posted.
-
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Post the unpaid clawback to `receivables`/`obligations` with a single `postLedgerEntry` and let `scoreFarmRun` include it; keep the cash cap only for the immediate debit line.
-
-**Positive regression (proposed).** Breach with cash=0 creates a receivable and a later cash sweep collects it.
-
-**Negative regression (proposed).** Breach with cash=0 today pays nothing and no liability appears.
-
-Severity tally (open): High 1, Medium 2.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-
-Carried from the prior audit (still confirmed closed):
-- **F2 (High) — RESOLVED.** Partial-acre easements now stop cropping: `enrollLandEnterprise` sets `enterpriseUse:'conservation_easement'` unconditionally for `restrictsCropping` profiles instead of only when `acres>=field.acres` (`engine/land-enterprises.ts:206-216`). The prior 'enrolled acres remain plantable' claim no longer reproduces. **Evidence: source-verified** against `b170effb`; runtime n
-
-## Current implementation context (post-remediation)
-
-New/relevant symbols: No new-export symbol maps directly; re-verified authorities are `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` and `src/farmbench/engine/scoring.ts#assembleNav`.
-Changed files: `src/farmbench/engine/state/foundation-seams.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/engine/systems.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — conservation-lease farmer
-
-Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
-
-Evidence class policy:
-- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
-- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
-
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
-
-Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, material agent friction) · **Low** (localized schema/document/helper drift).
-
-| ID | Severity | Status | Finding (current source) | Exact fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|
-| F1 | High | OPEN (source-verified) | `landEnterpriseNavBucket(state).valueCents` is computed (`engine/scoring.ts:678`) and exposed as `breakdown.landEnterpriseReceivable` (`:728`), but `assembleNav.total` (`:680-702`) never adds it. The published NAV line is breakdown-only; the promised contracted-value asset is dead (and is not double-counted with cash). | In `engine/scoring.ts#assembleNav`, include `landEnterpriseReceivable` in `total` only if the cash payment is amortized over the season; otherwise remove the bucket from `RawNavSums`/breakdown or document it as memo-only. Choose one valuation authority. | With one active easement, detailed NAV reflects the banded value once and cash is not inflated. | Today `computeDetailedNav().total` is unchanged by adding an enrollment while `breakdown.landEnterpriseReceivable` grows. |
-| F3 | Medium | OPEN (source-verified) | Enrollment id `LAND-${kind}-${clock.yearIndex}-${enrollments.length+1}` (`engine/land-enterprises.ts:172`) reuses an id after early termination in the same year; `assertLandEnterpriseState` checks only live-id uniqueness, so stale notices/ledger labels can misbind. | Use a monotonic counter in `extendedSystems.landEnterprises` (or a `uniqueNoticeId`-style suffix over historical ids) instead of array length. | Terminate then re-enroll same year/kind; ids differ and the old notice still resolves. | Terminate then re-enroll today; both ids equal `LAND-conservation_easement-<year>-1`. |
-| F4 | Medium | OPEN (source-verified) | Night breach clawback is capped by current cash (`Math.min(next.finance.cashCents, ...)` at `engine/land-enterprises.ts:438-446`) and only posts when `clawbackCents>0` (`:457-476`); a cash-poor breacher is marked `breached` but pays 0 with no receivable or payable posted. | Post the unpaid clawback to `receivables`/`obligations` with a single `postLedgerEntry` and let `scoreFarmRun` include it; keep the cash cap only for the immediate debit line. | Breach with cash=0 creates a receivable and a later cash sweep collects it. | Breach with cash=0 today pays nothing and no liability appears. |
-
-## Now-fixed / resolved since the 2026-11-28 snapshot
-- **F2 (High) — RESOLVED.** Partial-acre easements now stop cropping: `enrollLandEnterprise` sets `enterpriseUse:'conservation_easement'` unconditionally for `restrictsCropping` profiles instead of only when `acres>=field.acres` (`engine/land-enterprises.ts:206-216`). The prior 'enrolled acres remain plantable' claim no longer reproduces. **Evidence: source-verified** against `b170effb`; runtime not re-probed.
-
-## Re-verification note
-Every carried finding was re-checked by direct `src/` reads on 2026-11-29 at `b170effb`. Row line numbers and symbol owners were refreshed against current source. Findings that no longer reproduce are removed from the open set and listed under Now-fixed; partial mitigations are called out in the Status column. No runtime probe was authorized, so no dispatcher success, 365-day terminal state, or persona profitability is claimed. Committed artifacts (`b22a8a34` reports) are dated leads only.
+## Confirmed-closed
+Full-field easement planting stop; hunting lease imposes no cropping restriction; duty ack one-time with `DUTY_OVERDUE`/`ALREADY_RESOLVED` guards; Night breach caller live (`events.ts:1228`, both farm types); expiry sweep frees fields; status returns full terms (not counts-only); payment is state-derived (no caller price).

@@ -1,33 +1,57 @@
-# Verification — dairy-cull and replacement farmer
+# Verification — dairy cull & replacement (prompt 72)
 
-## Evidence classes used
+Method: source-first. **No bash, tests, lint/typecheck, `lat check`, scripts,
+providers, or dispatcher probes were run.** Tools: read/glob/grep/lat_locate
+only (`lat_locate` returned no matches; direct reads used).
+**Runtime-probed: none** — including the DC-04 duplicate-id trigger, which is
+deterministic from source (restarting id sequence + no append guard +
+uniqueness invariant) but was not executed.
 
-- **source-verified**: read directly from current `src/` on 2026-11-29 (HEAD `b170effb`); all stage claims use this class.
-- **committed-artifact**: lens `45-cull-cow-sale-farmer` in `docs/reference/scripted-year-baseline.json#lensCounterfactuals`; dated evidence.
-- **historical**: prior DC-02 used as a lead and explicitly resolved/downgraded.
-- **runtime-probed**: none. No operator authorization; no `bun test`, check chain, CLI, provider or probe. Runtime behavior **not re-probed**.
+## Documents read
+- Prompt 72 in full; root `README.md`, `CHANGELOG.md`.
+- In depth: `lat.md/livestock-systems.md` (Genetics and breeding l.9,
+  Movement/processing/reportables l.95-115 incl. welfare-floor claim l.107,
+  Housing l.85), `lat.md/livestock.md` (Herds, Detail levels, Dairy),
+  `lat.md/finance.md` (Ledger; Credit and debt for replacement cash),
+  `lat.md/tool-domains.md` (Registry groups, Schema fallbacks, Argument
+  normalization); heading-inventoried the other §1 files
+  (`enterprise-economics.md`, `events-markets.md`, `state-seams.md`,
+  `invariants.md`, `simulation.md`, `scoring.md`, `tool-catalog.md`,
+  `tool-plumbing.md`, `tools.md`).
+- `lat.md/agent-readiness.md`, `remediation-state.md`,
+  `code-quality-improvements.md`, `navigation.md` do not exist in this
+  checkout (stale prompt §1 references; noted in all three verifications).
 
-## Run parameters (for any future authorized probe)
+## Source verified
+- Spine: `TOOL_REGISTRY`, `availableToolsForState`, `exportToolSchemas`,
+  `fallbackArgKeysFor`, `normalizeToolArgKeys`, `validateToolArgs`,
+  `invokeToolCore`; duplicate-name guard at registry construction.
+- Cull economics: `cullValueCents`, `defaultCullPriceCentsPerHead`,
+  `DEFAULT_CULL_WEIGHT_KG`, `cullClassForHerd`, `cullPriceCurve`,
+  `shouldDryOff` (71), `cullQuoteForHerd`, `procedureAdjustedSaleCents`
+  (live callers confirmed), `SalesCullObservation` producer.
+- Gates: `livestockSaleGate` (full read), `arrivalStandstill`,
+  `checkLivestockSaleAllowed`, `saleGateForHerd`, lot food-safety block;
+  all five outlet families grep-verified as gate callers.
+- Processing/auction: `auctionFeeSchedule`, `AUCTION_BID_SPREAD_FRACTION`
+  (via `auctionSpreadFractionForState`), `processorDeliverySlots`,
+  `DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD` (via capacity helper),
+  `processorPickupFromSale` (live caller in sales), `manageLivestockDepth`,
+  `settleDueProcessing` Night caller (`market-system.ts:429`).
+- Replacement/housing: `buyLivestock` (full read), `purchaseLactationDay`,
+  catalog dairy price/age (`animals.json`), `HOUSING_KINDS/HOUSING_FULL/
+  checkHousingCapacity`, `HERD_HOUSING_CAPS`, `replacementRate`,
+  `replacementTargetForHerd` (live callers `depth:827`, `foundation:419` —
+  DC-02 resolved), `removeHeadAndValue`, `appendGeneticsRecord` + genetics
+  uniqueness invariant.
 
-Seed `--seed 1`; ruleset `standard` default (`realism_v1` adds cohort/individual detail); opening: default benchmark dairy opening; horizon 365 days. No probe executed.
+## Not verified / not run
+- No seeded buy→standstill→cull→replace run; DC-01/DC-03/DC-04 magnitudes at
+  runtime, slot-capacity behaviour under load, and receivable settlement
+  timing are source-derived only.
+- `input-schema-fallbacks.json` minified lines exceed read limits; schema
+  membership argued from construction code.
+- Prior audit folders were not used as evidence (source-first per prompt).
 
-## Dispatcher / shared-infrastructure chain (source-verified)
-
-`TOOL_REGISTRY:579` → `providerVisibleTools:741` / `exportToolSchemas:807` → `availableToolsForState:715` → `validateToolArgs` `runner/tool-validation.ts:43` / `normalizeToolArgKeys` `tools/registry-types.ts:357` → `invokeTool` `runner/dispatcher.ts:901` → handler → engine → `buildObservation:2702` → `postLedgerEntry:141` → `scoreFarmRun:968` → `assertStateInvariants:115`.
-
-## Symbols directly confirmed present
-
-`livestockToolEntries:81`, `animalCareToolEntries:1897`, `marketsToolEntries:223`, `manageLivestockDepth:163`, `buyLivestock:1404`, `sellLivestockProduct:357`, `cullQuoteForHerd:2079`; `cullValueCents:82`, `defaultCullPriceCentsPerHead:140`, `DEFAULT_CULL_WEIGHT_KG:108` (`livestock-breeding.ts`), `cullClassForHerd:1380` (`livestock-cohorts.ts`), `cullPriceCurve:1228` (`livestock-ration.ts`), `shouldDryOff:539`, `purchaseLactationDay:214`; `livestockSaleGate` (`livestock-sale-gate.ts`), `arrivalStandstill:1266`, `checkLivestockSaleAllowed:92`, `saleGateForHerd` (`livestock-cohorts.ts`); `auctionFeeSchedule:335`, `AUCTION_BID_SPREAD_FRACTION:36`, `processorDeliverySlots:601`, `DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD:45`, `processorPickupFromSale:283` (`livestock-processing.ts`); `HOUSING_KINDS:34`, `HOUSING_FULL:70`, `checkHousingCapacity:500`; `replacementRate:361`, `replacementTargetForHerd:611` (`livestock-genetics.ts`); `SalesCullObservation` (`observe.ts`).
-
-## Repo-wide caller searches performed
-
-`replacementTargetForHerd` → `registry-livestock-depth.ts:719`, `foundation.ts:324` (resolves prior no-caller). `lactating`/`lactationDay` → `registry-livestock-sales.ts:1563-1566` with fixed price at `:1570-1571` (grounds DC-01). `settleDueProcessing` → `market-system.ts:324` (live Night caller).
-
-## Limits
-
-No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: tools/livestock/registry-livestock-sales.ts:1563-1576 caller lactating/lactationDay; catalog fixed heifer price unchanged. New/relevant symbols: `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents`, `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`.
-Changed files: `src/farmbench/engine/dairy-operations.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/livestock/registry-livestock-depth.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+Future probe context: `--seed 1`, single `realism_v1` baseline, individual
+detail, 365 days — recorded, not executed.

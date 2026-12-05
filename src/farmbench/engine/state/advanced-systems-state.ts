@@ -348,6 +348,7 @@ export interface SupplyShockRecordState {
   /** Rationing cap 0..100 (percent of normal availability). */
   readonly rationingPct?: number;
   readonly affectedProductIds?: readonly string[];
+  readonly affectedProductCategories?: readonly string[];
   readonly substitutes?: readonly string[];
 }
 

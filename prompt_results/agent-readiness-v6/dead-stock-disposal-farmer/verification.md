@@ -1,33 +1,71 @@
-# Verification — dead-stock and disposal farmer
+# Verification — dead-stock-disposal (69)
 
-## Evidence classes used
+## Hard constraints honoured
 
-- **source-verified**: read directly from current `src/` on 2026-11-29 (HEAD `b170effb`); all stage claims use this class.
-- **committed-artifact**: lens `47-deadstock-versus-cull-farmer` in `docs/reference/scripted-year-baseline.json#lensCounterfactuals` (seed 3, metric nav, delta 605000); dated evidence, not proof of today's runtime.
-- **historical**: prior DS-01/DS-02 used only as leads; explicitly resolved.
-- **runtime-probed**: none. No operator authorization; no `bun test`, check chain, CLI, provider or fixed-seed probe. Runtime behavior **not re-probed**.
+No bash/shell, tests, lint, typecheck, `lat check`, scripts, or providers.
+Tools: read, glob, grep, lat_locate, write only under
+`prompt_results/agent-readiness-v6/dead-stock-disposal-farmer/`.
+Runtime **not re-probed**; claims source-verified / committed-artifact /
+historical only. Ruleset framing: current tree is single-mode
+(`README.md:13`); prompt `standard`/`realism_v1` compounding split treated
+as historical and re-derived from symbols (stage 4).
 
-## Run parameters (for any future authorized probe)
+## §1 reading
 
-Seed `--seed 1`; rulesets `standard` and `realism_v1` tested separately (compounding gate at `livestock-husbandry.ts:1496-1497`); opening: default benchmark livestock opening with mortality-capable herds; horizon 365 days, four-phase clock. No probe executed.
+All Markdown directly under `lat.md/` enumerated by glob (58 files; tests/
+`.cache` excluded). Prompt-named `agent-readiness.md`, `remediation-state.md`,
+`code-quality-improvements.md`, `navigation.md` absent under `lat.md/` direct
+(glob-verified). `README.md` + `CHANGELOG.md` read in full. Focused in-full
+reads: `livestock-systems.md` (Welfare/Predation/Disposal sections),
+`livestock.md`, `environmental-systems.md` via waste lat refs,
+`compliance-trade.md` (Food safety), `community-welfare.md` via lat refs,
+`finance-night.md` via lat refs, `finance.md` (Ledger), `tool-catalog.md`,
+`tool-plumbing.md`, `tools.md`, `tool-domains.md`. Remaining §1 files
+inventoried by glob only — stated deviation under the no-shell constraint.
+No `plans/`/`deferred/` read.
 
-## Dispatcher / shared-infrastructure chain (source-verified)
+## Source trace
 
-`TOOL_REGISTRY` `tools/registry.ts:579` → `providerVisibleTools:741` / `exportToolSchemas:807` → `availableToolsForState:715` → `validateToolArgs` `runner/tool-validation.ts:43` / `normalizeToolArgKeys` `tools/registry-types.ts:357` → `invokeTool` `runner/dispatcher.ts:901` / `invokeToolCore:985` → handler → engine → `buildObservation` `engine/observe.ts:2702` → `postLedgerEntry` `engine/ledger.ts:141` → `scoreFarmRun` `engine/scoring.ts:968` → `assertStateInvariants` `engine/state/invariants.ts:115`.
+Registry (`registry.ts` assembly incl. predation/animal-care/operations;
+`availableToolsForState`, `providerVisibleTools`, `exportToolSchemas`) →
+fallbacks (`input-schema-fallbacks.ts#fallbackArgKeysFor`) →
+`normalizeToolArgKeys` (`registry-types.ts:358`) → dispatcher phase gates
+(`dispatcher.ts:1143-1224`) → handlers
+(`animal-care.ts#husbandry_task` incl. dispose block 618-727;
+`predation.ts#manage_predation` whole file; `operations.ts#get_waste_status`)
+→ engine (`livestock-husbandry.ts#disposalClock/staleDisposalClock/
+disposalCompoundCharge/advanceDisposalCompounding`;
+`care.ts#pairedDisposalClear/recordCareTask` cap 20;
+`predation.ts#chooseDisposalMethod/DISPOSAL_METHODS/
+predationIntroductionMultiplier/deadStockDisposalGate/advancePredationNight`;
+`waste-system.ts#deadStockDeadlineHours/advanceWasteNightTick/
+sampleWasteDutiesForInspection/wasteInspectionOutcome`;
+`automation.ts#advanceWasteInspectionNight/runNightAutomations`;
+`finance/lifecycle-night.ts#disposalCompoundingNight`;
+`finance-system.ts` composer; `livestock-tick.ts` death movements +
+introduction multiplier) → observation (`observe-views.ts:1076-1107`,
+`foundation.ts` preview) → ledger (`postLedgerEntry`/`payCost`/`applyEffects`
+call sites) → scoring/invariants (`livestock-sale-gate.ts:608-625`;
+`invariants-livestock.ts#assertPredationState` via lat/grep;
+`invariants-waste.ts` via lat).
 
-## Symbols directly confirmed present
-
-`predationToolEntries` (`tools/registry/predation.ts:23`), `animalCareToolEntries` (`:1897`), `operationsToolEntries` (`tools/registry/operations.ts:72`); `disposalClock:1334`, `staleDisposalClock:1425`, `LATE_DISPOSAL_FINE_CENTS:1327`, `disposalCompoundCharge:1464`, `DISPOSAL_COMPOUND_CAP_CENTS:1407`, `DISPOSAL_COMPOUND_PATHOGEN:1413`, `advanceDisposalCompounding:1490` (`engine/livestock-husbandry.ts`); `disposalCompoundingNight:47` (`engine/finance/lifecycle-night.ts`), caller `finance-system.ts:136`; `DISPOSAL_METHODS:130`, `chooseDisposalMethod:519`, `predationIntroductionMultiplier:718`, `advancePredationNight:595` (`engine/predation.ts`); `pairedDisposalClear:561`, `recordDisposalCareTask:583` (`engine/care.ts`); `deadStockDeadlineHours:239`, `deadStockCompliance:252`, `noticeFineCents:291`, `WASTE_DUTY_REGULATIONS:552`, `wasteDutyCostCents:142`, `pollutionLiabilityCents:656`, `SPILL_RESPONSE_HOURS:45`, `sampleWasteDutiesForInspection:622`, `wasteInspectionOutcome:687` (`engine/waste-system.ts`); disposal observation `observe.ts:1574-1584`, `observe-views.ts:609-640`.
-
-## Repo-wide caller searches performed
-
-`wasteInspectionOutcome` → sole caller `automation.ts:320` (grounds DS-04). `recordDisposalCareTask` → `predation.ts:542` (resolves prior DS-01). `disposal` observation slice → `observe.ts:1574-1584` built at `observe-views.ts:609-640` (resolves prior DS-02). `disposalCompoundingNight` → `finance-system.ts:136` (live Night caller confirmed).
+Caller greps (grep-verified): `enableDisposalCompounding` (1 hit, declaration),
+`pairedDisposalClear` (care def; husbandry ×2, predation ×2),
+`sampleWasteDutiesForInspection` (def + outcome internal),
+`advanceWasteNightTick` (lending-night caller), `runNightAutomations`
+(scheduler caller), `predationIntroductionMultiplier` (tick caller).
 
 ## Limits
 
-No claims about unread regions. No horizon-impossibility arithmetic needed. No runtime success claimed.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: engine/livestock-husbandry.ts#advanceDisposalCompounding (1574-1577 gate); tools/registry/animal-care.ts (609 renderer→render). New/relevant symbols: `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `src/farmbench/engine/waste-system.ts#pollutionRiderPremiumCents`.
-Changed files: `src/farmbench/engine/livestock-husbandry.ts`, `src/farmbench/engine/waste-system.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/tools/registry/animal-care.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+1. Night pass **ordering** between finance composer and scheduler automations
+   traced by call sites, not by executed tick; double-charge claim is
+   source-structural (two live callers, disjoint stamps), runtime frequency
+   not probed.
+2. `invariants-waste.ts#assertWasteState` and finance-night lat sections were
+   grep/lat-verified rather than read in full.
+3. Second-cycle completion source-traced (new movement ids charge again);
+   365-day terminal state not runtime-probed.
+4. Minified schema JSON admission for `method`/`disposalMethod` keys not
+   directly readable (single-line record >64KiB via allowed grep); handler
+   acceptance is source-verified, provider-schema admission unverified.
+5. No `lat check` run (hard constraint).

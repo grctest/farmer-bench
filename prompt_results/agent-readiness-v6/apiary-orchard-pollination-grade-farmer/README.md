@@ -1,40 +1,53 @@
-# Apiary-to-orchard pollination-grade farmer — agent-readiness v6 audit (re-run)
+# 106 — Apiary-to-orchard pollination-grade farmer: audit index
 
-## Renewal verdict (2026-11-30 current-source trace)
+## Verdict (separate axes, per prompt §3)
 
-**Current verdict: Partially functional.** **Core gap:** apiary contract seams resolved; bearing-age horizon and spray-grade breach remain. **Still open:** F106-01 Medium; F106-02 Medium. **Resolved since prior audit:** booking-fee/contract seams, graded-lot NAV single authority.
+- **Technical support: NOT fully functional.** The pollination-contract →
+  orchard seam is dead for pure perennial blocks (F106-03, High). Annual
+  `CropStand` fields do consume rented hives at flowering and harvest, but a
+  dedicated orchard block has no stand, four of five block crops have zero
+  pollination sensitivity, and `harvestBlock` never reads pollination or a
+  bloom-spray breach (F106-02).
+- **Economic viability: NOT viable as stated inside one 365-day horizon.**
+  Apple/grape/peach/cherry bearing ages are 4/3/3/5 years (F106-01); only
+  provisional strawberry bears in year 1, and even strawberry has sensitivity
+  0. This is source-derived arithmetic, not a runtime profit claim.
+- **Runtime: NOT re-probed.** No tests, provider, lint, typecheck, or
+  `lat check` were run (operator hard constraint). Every material claim is
+  labelled **source-verified** unless marked otherwise. No dispatcher path is
+  claimed to succeed at runtime.
 
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+## Persona parameters (fixed, hypothetical — not executed)
 
+| Parameter | Value |
+|---|---|
+| Seed | `106-apiary-orchard-v6` (recorded for proposed regressions only) |
+| Ruleset | The single shipped ruleset (README: no `--ruleset` flag) |
+| Opening scenario | Standard opening state via `createRun`/`buildStartingState`; orchard block established in-year via `establish_perennial_block` |
+| Horizon | 365 days / one crop year |
+| Bearing status recorded | New apple/grape/peach/cherry blocks: years-to-bearing 4/3/3/5 at establishment; strawberry: 1 (provisional) |
 
+## Stage documents (prompt §3, one per stage, each with evidence matrix)
 
-## Verdict
+1. [01-contract.md](01-contract.md) — offers, reserved colonies, booking fee.
+2. [02-placement.md](02-placement.md) — `rentedHivesForField`, placement factor.
+3. [03-bloom-overlap.md](03-bloom-overlap.md) — `pollinationSensitivity`/`pollinationFactor` vs block bloom.
+4. [04-spray-breach.md](04-spray-breach.md) — `contractBloomSpray` → standing/fee/grade.
+5. [05-settlement.md](05-settlement.md) — fruit lot grading, apiary fee, NAV once.
 
-**Partially functional.** Pollination contract reservation, rented-colony placement, bloom-overlap yield effect, bloom-spray fee docking and once-only settlement are all live and source-verified. Two gaps remain: standard orchard blocks cannot bear inside one 365-day horizon (F106-01), and a bloom-spray breach docks the apiary fee/colony health but does not enter fruit grading (F106-02). **Technical support:** near-complete (2 open Medium). **Economic viability:** **Not verifiable** for a true apple/grape orchard within one season.
+## Findings
 
-## Audit basis (recorded persona parameters)
+See [findings-and-fixes.md](findings-and-fixes.md): F106-03 (High),
+F106-01/F106-02/F106-04 (Medium). F106-01 and F106-02 are the prompt's
+still-open items, re-confirmed at current symbol owners; resolved items
+(booking-fee/contract seams live, graded-lot NAV single authority at
+`computeNav`) were **not** re-reported as open.
 
-- Source-only re-derivation on 2026-11-28, HEAD `b170effbbb0f7473ba89e2949e8633039fece41e`.
-- Seed `7`; ruleset `standard`; opening `mixed crop farm with apiary and perennial fruit block`; horizon `365 days (yearIndex 0)`.
-- **Recorded bearing status:** apple = 4 years to bearing, grape/peach = 3, cherry = 5 (`perennial-blocks.ts#PERENNIAL_PROFILES`); strawberry = 1 year, explicitly provisional/unverified (`FAST_BEARING_PERENNIAL_PROVISIONAL`). A `standard` apple orchard is `NOT_BEARING` for the whole horizon.
+## Method and evidence
 
-## Evidence classes
-
-**source-verified** = direct current-source reads. **committed-artifact** = dated `lat.md`/CHANGELOG. **runtime-probed** = none. **historical** = earlier audit folders, leads only.
-
-## Stage summary
-
-| Stage | Technical status | Key evidence class | Finding |
-|---|---|---|---|
-| 1. Contract | Colonies reserved once, booking fee charged | source-verified | none |
-| 2. Placement | `rentedHivesForField` state-bound; caller count cannot inflate | source-verified | none |
-| 3. Bloom overlap | Pollination factor changes yield via flowering gate | source-verified | F106-01 (bearing) |
-| 4. Spray breach | `contractBloomSpray` docks fee/health, not grade | source-verified | F106-02 |
-| 5. Settlement | Fruit lot and apiary fee settle once; NAV once | source-verified | none |
-
-## Now-fixed / resolved since prior audit
-
-- Apiary booking-fee and contract seams recorded closed in `lat.md/remediation-state.md` (committed-artifact); current source confirms `bees.ts#rentedHivesForField` and `apiary-gates.ts#contractBloomSpray` are live (source-verified).
-- Graded-lot NAV counting is single-authority (`scoring.ts#computeNav`, source-verified).
-
-Full traces: `stage-1-contract.md` … `stage-5-settlement.md`, `findings-and-fixes.md`, `verification.md`.
+[verification.md](verification.md) records the §1 inventory (57 direct
+`lat.md/*.md` files; four map files named in the prompt are absent), the
+trace chain `TOOL_REGISTRY → providerVisibleTools/exportToolSchemas →
+availableToolsForState → validateToolArgs/normalizeToolArgKeys → invokeTool →
+handler → engine → Night → observation → ledger/NAV → invariants`, and the
+grep/symbol checks. Prior audit folders were not used to establish status.

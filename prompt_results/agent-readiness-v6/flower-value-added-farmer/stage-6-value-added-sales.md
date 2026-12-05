@@ -1,21 +1,17 @@
-# Stage 6 — Value-added sales (source-verified)
+# 97 Stage 6 — Value-added sales
 
-Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
+Seed `1` / single ruleset / 365d. Runtime not re-probed; **source-verified**. This stage fails.
 
-All outlets gate finished goods on traceability/spoilage and ignore caller prices.
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Partial | `sell_direct` accepts `processed_*` on direct channels (`finishedPrice` bypass, `market-channels.ts:452,481`); `sell_product` advertises `processed_*` settlement (`markets.ts:733,743-776`) but is in `LIVESTOCK_ONLY_TOOLS` (`registry.ts:732-742,760-762`) — hidden on a flower-only farm (VA-11) |
+| Reachable | Fail | No production seeding of `processed_*` market prices: `createMarketState` prices only `DEFAULT_PRICE_PROFILES` + crop base prices (`markets.ts:383-423`; `scenario.ts:640-648,779`); no catalog `processed_*` rows (VA-06) |
+| Executed | **Fail** | `sellSpotLot` requires a positive authoritative quote: `spotQuoteForLot → marketPrice('processed_bouquet') = 0 → throw UNPRICED_CROP` (`markets.ts:748-762,861-871`). `sell_direct` catches → `INVALID_SALE` (`market-channels.ts:1214-1220`); `sell_product` throws → dispatcher classification (`dispatcher.ts:1600-1619`). Flower-sourced lots additionally hit the bushel-only block in `sell_product` (ornamental `storageQuality` copied at `value-added-processing.ts:845-847`; `bushelOnlyLotBlock` `market-sale-paths.ts:205-226`) |
+| Effective | Fail | Committed test proof of the missing seam: `tests/unit/tools/wave-a-value-added.test.ts:60-68` manually seeds `pricesCents.processed_cheese` before any sale can settle — production `createRun` never does |
+| Observable | Partial | `get_value_added_status` advertises register `expectedRevenueCents` (`registry/value-added-processing.ts:178-181`) that no outlet pays — misleading (VA-08) |
+| Settled/durable | Fail | No sale → no cash posting; finished lots age to spoilage and disposal cost |
+| Repeatable/economical | Fail | Second cycle mints more unsellable lots |
 
-| Claim | Public tool / source symbol | Evidence class | Status |
-|---|---|---|---|
-| finished-good sale gate | `engine/value-added-processing.ts#finishedGoodSaleGate` | source-verified | supported |
-| price authority | `finishedGoodPriceCentsPerKg` (`:195`) — provisional register (VA-06) | source-verified | partial |
-| traceability / withdrawal | `food-safety.ts#traceabilityComplete`, `#finishedGoodSaleBlock`, `chain-audit.ts#recordChainAudit` | source-verified | supported |
-| caller-price rejection | `market-sale-paths.ts#settledLotPriceCents` (`market-channels.ts:359` standing) | source-verified | **AUD-03 fixed** |
-| outlets | `markets.ts#marketsToolEntries`, `market-channels.ts#marketChannelsToolEntries` | source-verified | supported |
+Gate parity itself is sound where reached: `finishedGoodSaleGate` (spoiled/traceability/withdrawal, `value-added-processing.ts:433-468`) is consulted by `sell_direct` (:787-805), `sell_product` path (:196-207), specialty settle (`markets-specialty.ts:995-1013`), and the Night market pass (`market-system.ts:1451-1463`); caller prices are echoed ignored. The blocker is upstream: the quote can never be positive.
 
-**Trace:** `sell_direct`/`sell_product` → finished-good gate + traceability/withdrawal + standing → state-derived price → one-time inventory consumption → ledger/NAV. Spoiled or untraceable goods are rejected; caller price keys are ignored.
-
-**Verdict: supported (AUD-03 resolved; VA-06 carried).** Economics not verifiable from source.
-
-## Renewal (current source)
-
-Renewed 2026-11-30: VA-06 open — `PROCESSING_LINES` prices are in-code, no catalog `processed_*` rows. Current symbols: `getLotProvenance`, `processValueAddedBatch` (`packaged` arg now passed), `PROCESSING_LINES`, `finishedGoodPriceCentsPerKg`. Historical stage analysis above is retained.
+Findings: VA-07 (Critical), VA-08 (High), VA-11 (Medium), VA-06 (Medium).

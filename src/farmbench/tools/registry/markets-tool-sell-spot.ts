@@ -54,6 +54,7 @@ import { counterpartySalePriceCents } from '../../engine/market-system.ts';
 import {
   createMarketState,
   IGNORED_SALE_PRICE_ARGS,
+  marketCrop,
   marketPrice,
   sellSpot,
   sellSpotLot,
@@ -165,6 +166,27 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, signalRef: signalRefArg },
           };
         }
+        if (
+          signalDecision?.ok === true &&
+          signalDecision.signal.topic === 'price' &&
+          marketCrop(signalDecision.signal.subjectId ?? 'corn') !==
+            marketCrop(crop)
+        ) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: {
+              rejectionCode: 'ADVICE_SUBJECT_MISMATCH',
+              reason: 'price advice must be grounded in the sold crop',
+              crop: marketCrop(crop),
+              signalSubjectId: marketCrop(
+                signalDecision.signal.subjectId ?? 'corn',
+              ),
+              signalRef: signalRefArg,
+              enablingTool: 'get_advice',
+            },
+          };
+        }
         const saleMemoSuffix =
           signalDecision?.ok === true
             ? adviceSaleMemo(signalDecision.signal)
@@ -238,11 +260,11 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           'quantity',
           numberArg(input, 'qty', 0),
         );
-        const marketCrop = crop === 'corn_early' ? 'corn' : crop;
+        const marketCropId = crop === 'corn_early' ? 'corn' : crop;
         const quote = counterpartySalePriceCents(
           state,
           COUNTERPARTY.elevator,
-          marketCrop,
+          marketCropId,
         );
         const cropDefinition = context?.catalog?.crops.crops.find(
           (candidate) => candidate.id === crop,
@@ -364,7 +386,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
         const certificationOutcome = resolveCertificationSale({
           state,
           definitions: certificationDefinitions,
-          cropId: marketCrop,
+          cropId: marketCropId,
           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
           clock: state.clock,
           saleUnits: quantity,
@@ -415,7 +437,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           const catalogUnitPrice = cropDefinition?.base_price?.amount_cents;
           const rawQuote = marketPrice(
             state.market ?? createMarketState(),
-            marketCrop,
+            marketCropId,
           );
           const unitPrice =
             lotUnit !== undefined &&
@@ -429,7 +451,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               : price;
           const handlingProfile = context?.catalog?.grainHandling.profiles.find(
             (profile) =>
-              profile.crop_id === crop || profile.crop_id === marketCrop,
+              profile.crop_id === crop || profile.crop_id === marketCropId,
           );
           const isProduceLot = handlingProfile?.handling_class === 'produce';
           const dryingGate = handlingProfile?.elevator_drying_gate_pct;

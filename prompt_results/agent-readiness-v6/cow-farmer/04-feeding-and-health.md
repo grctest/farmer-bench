@@ -1,0 +1,16 @@
+# Stage 4 — Feeding and health (cow)
+
+**Gate verdict: Functional in source gates.**
+
+| Trace element | Evidence (exact symbol) | Class |
+|---|---|---|
+| Feed/water/minerals | `feedLivestock` (`registry-livestock.ts:489`): backed kg lot required, declared components debited from real lots in equal shares (`:806-852`), `evaluateRation` completeness (`livestock-ration.ts:210`), forbidden-component strictness, copper/mycotoxin hazards with state-derived assay, `allowHazard` opt-in only; `waterLivestock` need-capped fills, working-source gate. Tick consumes reserves (`updateLivestock`) and `rationSwitchPenalty` prices abrupt switches at Night via husbandry discipline (`livestock-husbandry.ts:373`) | source-verified |
+| TMR | `mix_tmr` (`tools/registry/inputs.ts:606`) mints mixed lot from purchased components; persisted mix components drive ration scoring (caller labels cannot substitute, `registry-livestock.ts:577-583`); feeding `tmr-ration` top-dresses dairy yield 1.1× for 7 d (`:894-897`, consumed `livestock-tick-helpers.ts:530-534`) | source-verified |
+| Treat / vet | `treat` (product/dose/route/withdrawalTicks handler-side), `call_vet`; withdrawal enforced by `saleGateForHerd`/`checkLivestockSaleAllowed` at collect and every sale outlet; precision failures block species mismatch/restricted products | source-verified |
+| Health programme | `schedule_health_programme` → `scheduleHealthProgramme` (`herd-health-programme.ts:108`, bounded 12/herd, skill floors, cert gate); `run_herd_diagnostic` (`:211`) charges vet ledger, seeded result, SCC>250k records mastitis + withdrawal, vaccination only if cold-chain roll passes `vaccineEfficacy`; `dueHealthTasks`/`healthProgrammeCoverage` feed observation alerts (`:449,477`) | source-verified |
+| Herd work | `manage_herd_work schedule/weigh/drench/trim` (`tools/registry/herd-work.ts` → `engine/herd-work.ts`): completion gated on due day + phase crew hours (`herdWorkCompletionGate`); weigh seeds from state (unweighed → species baseline, caller weights ignored); drench reuses `drenchEfficacy` + resistance accumulator; fridge warming lowers `vaccineEfficacy` at Night (`advanceHerdWorkNight` in `runNightDomainPasses:844`) | source-verified |
+| Routine procedures | `dehorn/castrate/tag_id/hoof_trim/dental` via `ROUTINE_PROCEDURES`/`applyRoutineProcedure` (`engine/routine-husbandry.ts`), skill+ cash gated, seeded complications, bounded records; procedure history feeds welfare/sale multiplier (`procedureAdjustedSaleCents`, `livestock-sale-gate.ts:145`, callers `registry-livestock.ts:2480,2645`) | source-verified |
+| Biosecurity / movement | `herdQuarantined`, arrival standstill 6 d, material-vector episodes, movement certificates state-derived; `report_disease` → 30 d standstill; quarantine tool `quarantine_herd` clamps days ≤90 and never shortens (`registry-livestock-sales.ts:1578-1620`) | source-verified |
+| Direct-chore capacity | `manage_livestock` direct actions counted by `recordDirectHerdChore` (cap 8/phase, overtime after) — see chicken stage 4; herd-work sessions additionally consume crew hours | source-verified |
+
+**Residual friction:** ration phase for cattle keys off herd `daysSinceBirth`, so after a herd-level calving the adult herd's phase/gain uses newborn age (see 03-reproduction) — visible in `growth_curve` reads, not hidden.

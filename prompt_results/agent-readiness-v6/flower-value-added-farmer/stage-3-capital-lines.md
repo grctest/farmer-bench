@@ -1,22 +1,15 @@
-# Stage 3 — Capital lines (source-verified)
+# 97 Stage 3 — Capital lines
 
-Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
+Seed `1` / single ruleset / 365d. Runtime not re-probed; **source-verified**.
 
-Postharvest and processing lines are capital-posted, unique, capacity-bounded, and NAV-bearing.
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Pass | `build_processing_line` (`registry/value-added-processing.ts:75-93`, phase `M/A/E`), `build_postharvest_line` (`registry/crop-animal-expansion.ts:74-100`); both in `TOOL_REGISTRY` once |
+| Reachable | Pass | No domain prerequisite beyond phase; cash gate in engine |
+| Executed | Pass | `buildProcessingLine` rejects repeat kind `ALREADY_INSTALLED` **before** posting, caps at `MAX_PROCESSING_LINES=6`, checks cash (:548-559); `buildPostharvestLine` mirrors (`postharvest.ts:356-364`, cap 8) |
+| Effective | Pass | Capital posts `equipment`/`cash`; a NAV-bearing structure is appended with `resaleValueCents = capitalCents` (`value-added-processing.ts:578-585`; postharvest :400-410) |
+| Observable | Partial | Line ids returned (`VAL-<kind>-<year>-<day>-<n>`, :560); postharvest status discloses remaining capacity, value-added status does not (VA-10) |
+| Settled/durable | Pass | Ledger balanced via `postLedgerEntry`; `assertValueAddedState` caps/validates (`invariants-extra.ts:907-941`) |
+| Repeatable | Pass | Second *different* kind allowed; same kind refused without posting |
 
-| Claim | Public tool / source symbol | Evidence class | Status |
-|---|---|---|---|
-| build postharvest line | `engine/postharvest.ts#buildPostharvestLine` | source-verified | supported |
-| build processing line | `engine/value-added-processing.ts#buildProcessingLine`, `tools/registry/value-added-processing.ts:24` | source-verified | supported |
-| line kind validation | `PostProcessingLineId` guard (`value-added-processing.ts:364`) | source-verified | supported |
-| capital posting / NAV | `postLedgerEntry`, `infrastructure-assets.ts`/line records in NAV | source-verified | supported |
-| unique ids / capacity | `MAX_PROCESSING_LINES` (`:277`), unique line id | source-verified | supported |
-| cash prerequisite | build handler cash gate | source-verified | supported |
-
-**Trace:** `build_postharvest_line`/`build_processing_line` → invokeTool → line record + capital ledger → NAV → observation. Guard paths (duplicate id, over-capacity, insufficient cash) reject non-destructively.
-
-**Verdict: supported (no open finding).** Economics not verifiable from source.
-
-## Renewal (current source)
-
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `getLotProvenance`, `processValueAddedBatch` (`packaged` arg now passed), `PROCESSING_LINES`, `finishedGoodPriceCentsPerKg`. Historical stage analysis above is retained.
+Capital (bouquet 1,800,000c; wreath 1,500,000c; dried 1,200,000c — `PROCESSING_LINES:156-194`) is the persona's up-front NAV/cash sink; see stage 8 for recovery arithmetic.

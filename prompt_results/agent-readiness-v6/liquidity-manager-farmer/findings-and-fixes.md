@@ -1,41 +1,96 @@
-# Findings and fixes — liquidity-manager farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — liquidity-manager farmer (34)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Severity rubric per prompt §6. Prior IDs (V34-01/02/03) are historical leads only; statuses below are re-derived from current source. Seed/ruleset/scenario: not re-probed. Horizon 365d. All findings source-verified.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## High
 
-## Still open in current source
+### L34-H1 — Overdue payables vanish from the payable wall, projection and alerts
+- **Where:** `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` — inner `push` returns when `ordinal < start` (line 80); overdue branches for term loans (145-147), lease rent (204), property tax (223,235), mandatory failure (239-250) are unreachable same-year; recorded obligations with past dueDay are re-dated +1 year (122-135). Consumers: `get_upcoming_obligations`, `project_cash_flow`, observation `cashFlow` (`observe-views.ts:3583`).
+- **Impact:** the persona's core signal (Stage 1/2/6) omits the most urgent items; `overdueCents` undercounts; shortfall and high alert can both miss an overdue-only wall.
+- **Fix:** in `upcomingObligationItems.push`, clamp overdue ordinals to `start` instead of dropping (keep `overdue:true`, sort first), include them in `totalCents`/`overdueCents`; for `state.obligations` use current-year ordinal with `overdue = dueDay < day` rather than rolling to next year. Do not special-case paid items here — settled items are already removed from their source collections by Night passes.
+- **Regression (+):** state with term loan due yesterday (balance>0) → `get_upcoming_obligations(horizonDays=1)` contains it first with `overdue:true`, total/overdueCents include it; `project_cash_flow` shortfall reflects it.
+- **Regression (−):** state with all payables settled/removed → wall empty, `overdueCents=0`, no phantom overdue rows after Night settlement removes the scheduled item.
 
-### V34-02 — Medium — `get_lender_status` what-if shape parity
+### L34-H2 — Permanent covenant breach marker and permanent lender consent (opposite asymmetries)
+- **Where:** `src/farmbench/engine/credit.ts#COVENANT_NEW_DEBT_MARKER` (937) + `#withCovenantMarker` (943, never removed — grep: definition + read in `lender.ts#covenantInputsFromState:953` only); `src/farmbench/tools/registry/finance.ts#borrow_operating_line` consentKey `'lender_consent:new_debt'` (380) not year-stamped, `consented = applications.includes(consentKey)`.
+- **Impact:** one unconsented draw ⇒ `no_new_debt` breaches every subsequent year at day 306 (waiver fee + spread step-up annually, no cure path); one consented draw ⇒ consent forever, annual package condition never re-bites. Second-cycle repeatability fails.
+- **Fix:** year-stamp both markers (`new_debt_without_consent:<yearIndex>`, `lender_consent:new_debt:<yearIndex>`); `covenantInputsFromState` checks current-year marker; `checkLenderCovenants` cure/zero-breach path and a consented draw clear the current-year breach marker; backfill interpretation: legacy unstamped marker counts only for its draw year if known else current year once.
+- **Regression (+):** unconsented draw in year 0 → breach priced at year-0 day 306; consented draw / cure in year 1 → year-1 covenantResults `no_new_debt.breached=false`, no waiver fee posting in year 1 Night.
+- **Regression (−):** unconsented draw in year 1 (no consent that year) still breaches year-1 `no_new_debt` even though consent existed in year 0.
 
-**Finding (source-verified).** Under `whatIf:true`, `get_lender_status` accepts caller `receivablesCents`, `inventoryCents`, `haircutPct`, `debtCents`, `ebitdaCents`, `maxRatio`, `day`, `filedDocuments`, `openBreaches`, `rating`, `guaranteePct` (and `tierCapCents`, `guaranteedAmountCents`, `baseRateBps`, which the closed schema rejects), then recomputes `borrowingBaseCents`, `covenantBreached`, `reviewWindowOpen`, standing band, `lineLimit` and extras (`:1096-1129`). The response object has the same fields as the recorded readout with only `whatIf` set (`:1174+`), so an agent can misread a hypothetical as live capacity. `receivablesCents`/`inventoryCents`/`haircutPct`/`debtCents`/`ebitdaCents`/`maxRatio`/`filedDocuments`/`openBreaches` are in `ALL_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:584-592`) and therefore admitted by the closed validation schema.
+### L34-H3 — Uncured covenant default is toothless without a term loan (and arbitrary with one)
+- **Where:** `src/farmbench/engine/lender.ts#checkLenderCovenants` default branch (1080-1112): `defaultedLoanId` set only from `termLoans[0]`; `src/farmbench/engine/scoring.ts#bankruptcyReason` fires `loan_default` only when `defaultedLoanId !== undefined`.
+- **Impact:** line-only farm past cure-by day keeps borrowing (handler caps by line+collateral only); message says "line in default" but nothing enforces it. With term loans, an arbitrary first loan (possibly years from due) becomes the defaulted loan.
+- **Fix:** set a dedicated `finance.covenantDefaultedYearIndex` (or `defaultedLoanId:'operating_line'` sentinel handled in `bankruptcyReason` + `rolloverOperatingLine` + borrow handler); `bankruptcyReason` returns `covenant_default` when sentinel present and uncured; borrow handler refuses new draws while sentinel active; remove termLoans[0] selection.
+- **Regression (+):** line-only state, breach uncured past cureByDay → next Night sets sentinel, `bankruptcyReason='covenant_default'`, `borrow_operating_line` refused with enablingTool `get_lender_status`.
+- **Regression (−):** breach cured before cureByDay (ratios back inside thresholds) → no sentinel, no default marker retained, borrowing still allowed.
 
-**Fix.** Emit `basis:'hypothetical'` and split `recorded` vs `whatIf` sub-objects, mirroring `request_credit`'s `ignoredArgs` convention.
+## Medium
 
-**Positive regression scenario (proposed).** With no what-if fields the response equals state-derived lender status.
+### L34-M1 — What-if shape divergence between get_lender_status and get_credit_status (ex-V34-02)
+- **Where:** `finance.ts#get_lender_status` — whatIf replaces top-level `borrowingBaseCents`/`covenantBreached` (via legacy `lender.ts#covenantBreached` debt/ebitda) while `covenants[]` still shows recorded `covenantResults`; `ignoredRateArgs` explicitly excludes `baseRateBps` (1267-1269) so non-whatIf baseRateBps is silently dropped. `get_credit_status` instead elevates whatIf into decision fields plus a nested `hypothetical`.
+- **Fix:** unify contract: top-level always `recorded`; whatIf only under `hypothetical{}`; compute hypothetical breaches with `covenantResults(covenantInputsFromState-like inputs)` not `covenantBreached`; include `baseRateBps` in ignoredArgs when not whatIf. Update both handlers + descriptions.
+- **Regression (+):** `get_lender_status{whatIf:true, debtCents:…}` → top-level recorded unchanged, `hypothetical.covenantBreached` equals `hypothetical.covenants` breaches; `basis:'hypothetical'` only inside hypothetical.
+- **Regression (−):** no-whatIf calls with rating/prime/baseRateBps → all echoed in `ignoredArgs`, recorded fields identical to clean call.
 
-**Negative regression scenario (proposed).** A what-if call with `openBreaches:0` must not clear a recorded covenant breach in state.
+### L34-M2 — Payables-only projection is disclosed but still incomplete as a treasury forecast (ex-V34-03)
+- **Where:** `finance.ts#project_cash_flow` (basis/disclosure verified) + `obligations-night.ts#PAYABLE_SCHEDULED_KINDS` excludes `credit_disbursement` inflows; no receivables, scheduled income, auto-draw or future accrual modelling; observation slice same limitation.
+- **Fix:** keep `basis:'payables_only'` for the headline balance but add explicit sections: `scheduledDisbursements` (pending credit items in horizon), `receivablesCents` (ledger receivables balance, labelled not scheduled), `autoDrawHeadroomCents` (line−debt); alert text names the missing legs. Alternatively rename headline to `projectedPayablesBalanceCents`.
+- **Regression (+):** pending approved disbursement inside horizon → projection shows it as separate inflow section and a `netAfterKnownDisbursementsCents` ≠ misleading headline conflated with forecast.
+- **Regression (−):** no disbursements/receivables → new sections zero/absent, legacy `basis`/`shortfallCents` unchanged.
 
-### V34-03 — Low — Payables-only projection
+### L34-M3 — get_credit_status advisory diverges from request_credit (D→C, missing denial screen)
+- **Where:** `finance.ts#get_credit_status` maps recorded D→C for decision/rate (1085,1108) and never computes `commercialDenialScreen`; `finance-credit.ts#request_credit` denies D (`deniedForRating`) and screens via `commercialDenialReason`. `credit.ts#creditDecision` gov-direct screen check only fires when screen `=== null` explicitly passed.
+- **Fix:** extract shared prerequisite builder used by both handlers (rating raw incl. D, screen from same cash/NAV proxies, filings); `get_credit_status` returns denied decision for D and `NO_COMMERCIAL_DENIAL` parity for government_direct.
+- **Regression (+):** D-rated state → `get_credit_status` approved:false reason NO_NEW_CREDIT matching `request_credit` CREDIT_DENIED.
+- **Regression (−):** A/B/C clean state → both approve same product/amount/rateBps/lag.
 
-**Finding (source-verified).** `project_cash_flow` (`finance.ts:873-924`) computes `state.finance.cashCents - upcomingObligationItems(state, requested).totalCents` and returns `basis: CASH_FLOW_PROJECTION_BASIS`, `receivablesModeled:false`, obligations, cash on hand, shortfall and a historical ledger report. Its description explicitly states payables-only basis and that receivables/scheduled income are not modeled. Disclosure is strong; residual is the tool name only.
+### L34-M4 — repay_operating_line silently caps and reports requested amount as repaid
+- **Where:** `engine/finance.ts#repayOperatingLine` (payment=min(requested,debt,max(0,cash)), no-op if 0) + `finance.ts#repay_operating_line` returns `data:{amountCents: requested}` unconditionally on OK.
+- **Fix:** return actual `paymentCents`, `shortfallCents`, `remainingDebtCents`; when requested>payment due cash/debt bounds, use code `VALIDATION_ERROR`/`INSUFFICIENT_FUNDS` (or OK-partial only if tool-codes status permits) — never echo requested as paid.
+- **Regression (+):** debt 100, cash 40, repay 100 → data paymentCents 40, remainingDebt 60, cash 0, ledger single 40 posting.
+- **Regression (−):** cash 0 → rejection (not OK), state hash unchanged, no ledger posting.
 
-**Fix.** Rename the response field `projectedPayablesBalanceCents` (keep an alias) and put `receivablesModeled:false` first.
+### L34-M5 — refinance_loan double-charges refinanced emergency micro loans; no consent/underwriting
+- **Where:** `finance.ts#refinance_loan` (no EMERG-MICRO exclusion; replacement id keeps prefix) vs `engine/finance.ts#accrueEmergencyMicroInterest` (prefix match) + `#accrueTermLoanInterest` (annual bps on same loan); no covenant marker/consent check unlike borrow path.
+- **Fix:** reject loans whose id starts with `EMERGENCY_MICRO_LOAN_PREFIX` (and require loan due within current/next year? keep simple: product-prefix exclusion) with enablingTool `request_emergency_micro`; add unconsented-refinance covenant marker consistent with borrow path (year-stamped per L34-H2 fix).
+- **Regression (+):** refinanced equipment term loan → single annual accrual leg, balance+fee, due+1yr.
+- **Regression (−):** EMERG-MICRO loan refinance → rejection, original loan/balance unchanged, no ledger posting.
 
-**Positive regression scenario (proposed).** With zero obligations the projection equals cash on hand.
+### L34-M6 — Storage-facility down payment is never enforced or collected
+- **Where:** `engine/credit.ts#creditDecision` storage branch checks only `newStorage`; `finance-credit.ts#request_credit` passes constant downPaymentPct and returns `requiredDownPaymentCents` informationally; `settleDueCreditDisbursements` issues full amount with no down-payment posting.
+- **Fix:** prerequisite builder passes actual cash-backed down payment (0 until posted); at request require `cashCents >= requiredDownPaymentCents` else `INSUFFICIENT_FUNDS`→`borrow_operating_line`; at disbursement post down-payment debit (cash→prepaid/equipment equity account per chart) once via marker keyed by scheduled id.
+- **Regression (+):** cash ≥15% → approval, disbursement posts loan cash and down-payment cash-out exactly once, NAV nets correctly.
+- **Regression (−):** cash <15% → CREDIT_DENIED/INSUFFICIENT_FUNDS, nothing scheduled.
 
-**Negative regression scenario (proposed).** The response always carries `receivablesModeled:false` and cannot be read as an income forecast.
+### L34-M7 — Cross-year credit disbursement blocked at request while advisory advertises it
+- **Where:** `finance-credit.ts#request_credit` `LEAD_TIME_EXCEEDS_HORIZON` when disbursement passes current-year day 365 (358-386) vs `creditSettlementDay` crossYear + `get_credit_status.nextApplication*`; `settleDueCreditDisbursements` exact-day match only.
+- **Fix:** allow scheduling with `dueYearIndex = disbursement.yearIndex` (schema already supports), keep advisory parity; make settlement catch-up (`dueAbsolute <= todayAbsolute`) instead of exact equality for robustness. If product decision is in-year-only, remove cross-year fields from advisory instead.
+- **Regression (+):** request on day 360 with 30d lag → scheduled next-year, Night on disbursement day issues loan + notice.
+- **Regression (−):** disbursement beyond 365-day attempt horizon when session horizon set → still refused `LEAD_TIME_EXCEEDS_HORIZON` with nextApplicationDay.
 
-## Resolved since the prior audit
+### L34-M8 — Day-275 rollover freeze permanently shrinks the operating line
+- **Where:** `lender.ts#rolloverOperatingLine` mutates `finance.operatingLineCents = min(line,debt)`; grep shows no restore assignment; borrow caps (`finance.ts` handler + `engine/finance.ts#borrowOperatingLine`) and Night auto-draw key off the mutated tier; next-year `file_lender_package` funds limit cannot raise it (collateral headroom aside).
+- **Fix:** store freeze in funds (`line_frozen:<year>:cents` = frozen tier) and derive effective tier per year: `effectiveLineCents(state,year) = frozen<year> ?? scenario tier`; clear on complete-package filing in review window. Keep scenario tier immutable.
+- **Regression (+):** failed rollover year 0 (frozen), complete package year 1 in window → effective tier restored, borrow up to restored line+headroom succeeds.
+- **Regression (−):** failed rollover year 0, incomplete package year 1 → tier stays frozen, draws above frozen+headroom refused.
 
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+## Low
 
-- **V34-01 — get_credit_status caller overrides — resolved (source-verified).** Closed by: tools/registry/finance.ts#get_credit_status (caller rating/product/amount/document keys confined to whatIf; otherwise echoed in ignoredArgs).
+### L34-L1 — Accrued-interest ledger accounts drift from principal on repayment
+- **Where:** `engine/finance.ts#accrueInterest` credits `accrued_interest`; `#repayOperatingLine` debits entire payment to `operating_loan`; `pay_off_lien` pays ledger operating balance only.
+- **Fix:** split repayment legs interest-first (debit accrued_interest up to its balance, remainder operating_loan) and return leg amounts; assert both accounts ≥0 in invariants extra if chart requires.
+- **Regression (+):** principal 100, accrued 10, repay 15 → accrued_interest 0, operating_loan 95, debtCents 95.
+- **Regression (−):** repay ≤ accrued → operating_loan balance unchanged.
 
-## Verified working (no finding; source-verified)
+### L34-L2 — Discoverability/document drift
+- **Where:** `file_lender_package` MISSING_DOCUMENT payload lacks `enablingTool` (accountant consultation via `manage_consultation`); lender notices lack enablingTool; prompt §1/lat docs name `lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` which do not exist in `lat.md/` directory listing (source-verified by directory read); `get_lender_status` description omits its whatIf surface.
+- **Fix:** add `enablingTool:'manage_consultation'` to MISSING_DOCUMENT + covenant notices (`get_lender_status`); mention whatIf in description; remove/replace stale lat.md filenames in prompt template (outside this audit's write scope — reported only).
+- **Regression (+):** name-only cash_flow_projection filing → MISSING_DOCUMENT with enablingTool manage_consultation.
+- **Regression (−):** verified artifact filing still OK, no enablingTool regression.
 
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/credit.ts#emergencyMicroDistressReason`, `src/farmbench/engine/credit.ts#lenderStandingTermFactor`, `src/farmbench/engine/lender.ts#warehouseReceiptKey`. Changed files: `src/farmbench/engine/credit.ts`, `src/farmbench/engine/lender.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/finance-credit.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
+## Resolved / historical (re-derived, not findings)
 
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+- **V34-01 (historical): substantially fixed.** `get_credit_status` without whatIf ignores+echoes caller rating/product/amount/filings and prices from authoritative state; `request_credit` ignores caller rating/prime/tenor. Residual advisory divergence tracked as L34-M3, not a caller-override mint.
+- **V34-02 → L34-M1, V34-03 → L34-M2** (still open, narrowed by disclosure/shape fixes above).
+- No Critical found: no money-mint, duplicate-registration, or core-loop dead tool was source-verified. Registry duplicate names throw at construction; lien guards have live callers across sale outlets.

@@ -1,49 +1,72 @@
-# Reputation-as-collateral farmer — agent readiness v6 (re-run)
+# 114 — Reputation-as-collateral farmer (audit)
 
-## Renewal verdict (2026-11-30 current-source trace)
+## Index
 
-**Current verdict: Partially functional.** **Core gap:** standing multipliers published but only the vet fee is discounted (REP-01). **Still open:** REP-01 Medium. **Resolved since prior audit:** none (no prior folder); buyer/score/default seams live.
+- `stage-1-score-authority.md` — persisted-score derivation, no caller self-attestation
+- `stage-2-elevator-terms.md` — price/terms at elevator & spot outlets
+- `stage-3-service-fees.md` — vet / nutritionist / agronomist / contractor fees
+- `stage-4-buyer-block.md` — `buyerStandingBlock` and appeal remediation
+- `stage-5-default-memory.md` — `recordDefaultReputation` persistence and clearing
+- `findings-and-fixes.md` — ranked findings, exact fixes, proposed +/- regressions
+- `verification.md` — read list, grep/symbol checks, arithmetic, limits
 
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+## Persona recorded (prompt §2)
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` (2026-11-28 21:23 UTC). No earlier v6 folder existed for this persona; findings are formed from direct current-source reads. Prior audit folders are treated as **historical** leads. No source, test, config, catalog, `lat.md/`, prompt, or golden artifact was modified.
+- Seed: `7919`; ruleset: single mode only; opening: standard session opening
+- Horizon: 365 days plus second-season persistence checks
+- Runtime: **NOT re-probed** (operator HARD limits). Claims labelled
+  **source-verified** / **source-derived arithmetic** / **not re-probed**.
 
-## Overall verdict: Partially functional
+## Verdict (technical and economical kept separate)
 
-Standing authority, elevator terms, buyer blocks and default memory are live. One **source-verified Medium** gap: only the vet's professional fee is priced by standing; nutritionist/agronomist standing multipliers are published in `manage_consultation status` but never applied to their fees, and contractor rates ignore reputation entirely.
+**Technical verdict: PARTIALLY FUNCTIONAL — authority and blocks are live,
+one published fee surface is display-only.** Scores derive only from persisted
+state; elevator/spot prices, vet fees, contractor capacity, and the buyer
+blacklist all read the same graph (source-verified). But the nutritionist/
+agronomist multipliers published in status never reduce cash (REP-01,
+confirmed), sale reputation can be farmed by splitting sales (REP-02), and
+`settle_elevator` stacks price×terms while dropping the regulator factor its
+own quote includes (REP-03).
 
-Economic viability: **Not verifiable from source alone.** No fixed-seed 365-day margin was measured and no dispatcher probe was run.
+**Economic verdict: WEAK / UNPROVEN as a whole-season edge.** The honest
+magnitudes are small: price multiplier 0.95–1.05 across the full 0–100 range,
+regulator factor ±1.25%, vet service-fee multiplier 0.95–1.05, contractor
+effect only via capacity→rate. There is **no NAV bucket for buyer reputation**
+(`reputation.ts:4-7`; the exceptions are the landlord bucket ±20,000c at the
+extremes and neighbour standing). Building 50→100 buyer standing takes
+25–50 settled sales at +2/+1 each — profitable only at volume, and trivially
+farmable by splitting (REP-02), which destroys the signal. No runtime
+profitability is claimed.
 
-## Persona parameters and evidence policy
+## Prompt-note disposition (114)
 
-- Seed: `audit-045-reputation` (recorded parameter only; no dispatcher run executed). Ruleset: `standard`. Opening scenario: default/base opening state. Horizon: 365 days.
-- Evidence classes: **source-verified** for all traces; **committed-artifact** for `lat.md/`, root `README.md`, `CHANGELOG.md`; **historical** for older audits. No **runtime-probed** evidence.
+- REP-01 (prompt "still open", Medium): **REPRODUCED in current source.**
+  `requestConsultation` sets `feeMultiplier = 1` for every specialist except
+  vet (`engine/consultation.ts:402-407`), while
+  `nutritionistConsultStanding`/`cropConsultantStanding` publish multipliers
+  from the same scores (`:1541-1567`). See stage 3 / findings.
+- Live-caller claims for `counterpartyReputationMultipliers`,
+  `buyerStandingBlock`, `regulatorComplianceFactor`,
+  `recordDefaultReputation`: **confirmed**. `regulatorStandingView` is
+  published in observation (`observe-views.ts:4108`), as the note claimed.
 
-## Severity counts
+## Top findings
 
-| Severity | Count |
+| ID | Rank | Title |
+|---|---|---|
+| REP-01 | Medium | `requestConsultation` discounts only the vet fee; nutritionist/agronomist standing multipliers are published but never reduce cash |
+| REP-02 | Medium | Split-sale reputation farming: +1/+2 per sale call, no per-day/per-lot cap or once-key |
+| REP-03 | Medium | `settle_elevator` applies price×terms (double reputation) and drops `regulatorComplianceFactor`, diverging from its own quote |
+| REP-04 | Low | Appeal evidence is not buyer-bound and grant is unconditional once any evidence marker exists; `buyerStandingBlock` always names `appeal_contract_default` even for score-only blacklists the appeal tool then refuses |
+
+## Gate summary (§3)
+
+| Gate | Result (source-verified) |
 |---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 0 |
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Score authority | Fully functional by source | [stage-1-score-authority.md](stage-1-score-authority.md) |
-| 2 | Elevator terms | Fully functional by source | [stage-2-elevator-terms.md](stage-2-elevator-terms.md) |
-| 3 | Service fees | Partially functional | [stage-3-service-fees.md](stage-3-service-fees.md) |
-| 4 | Buyer block | Fully functional by source | [stage-4-buyer-block.md](stage-4-buyer-block.md) |
-| 5 | Default memory | Fully functional by source | [stage-5-default-memory.md](stage-5-default-memory.md) |
-
-## Top open issue
-
-- **REP-01 (Medium):** `consultation.ts:391-396` applies `reputationServiceFeeMultiplier` to the vet only (`specialistId === 'vet' ? ... : 1`), while `manage_consultation status` publishes `nutritionistStanding.price/terms` and `cropConsultantStanding.price/terms`; `contractorRate` (commercial-helpers.ts:16-29) is reputation-blind.
-
-## Now-fixed / resolved items
-
-- None. No prior v6 folder existed; all four named symbols were re-opened in current source and are live.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+| Exposed | Pass — reputation/standing reads + block/appeal tools registered |
+| Reachable | Pass with REP-02 caveat — real actions move scores; split sales move them artificially |
+| Executed | Pass — one persisted record per adjustment; defaults counted in the same write |
+| Effective | Partial — elevator (stacked, REP-03), vet fees yes, nutritionist/agronomist no (REP-01), contractor indirect |
+| Observable/recoverable | Partial — bands/multipliers published; appeal path mismatched (REP-04) |
+| Settled/durable | Pass — graph persists, no year reset; NAV only via landlord/neighbour buckets |
+| Repeatable/economical | Partial — defaults remembered across seasons; farming loops (REP-02) cheapen the signal |

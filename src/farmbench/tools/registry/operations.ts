@@ -16,22 +16,16 @@ import {
   sellAutomationAsset,
   serviceAutomationAsset,
 } from '../../engine/automation-assets.ts';
-import {
-  binDustFireRisk,
-  recordBinEntry,
-  resolveBinEntrySafety,
-} from '../../engine/bin-entry.ts';
+import { performBinEntry } from '../../engine/bin-entry.ts';
 import {
   ENERGY_GRID_EXPORT_SHARE,
   ENERGY_SETTLEMENT_DAYS,
 } from '../../engine/diversified-enterprises.ts';
-import { binEntryAllowed } from '../../engine/drying.ts';
 import {
   GRID_OUTAGE_ANNUAL_PROBABILITY,
   GRID_OUTAGE_DAYS,
 } from '../../engine/events.ts';
 import { theftDeterrenceFactor } from '../../engine/farm-security.ts';
-import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import {
   isRunOverByOwnerDeath,
   ownerLifecycleOf,
@@ -46,7 +40,7 @@ import {
   reportGridOutage,
   standalonePowerSurplusKwh,
 } from '../../engine/power-system.ts';
-import { recordSafetyIncident } from '../../engine/safety.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   AUTOMATION_RULE_KINDS,
   type AutomationRuleKind,
@@ -619,91 +613,27 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Request confined-space entry into a grain bin. Oxygen, crusting, harness and standby-observer gates are enforced; a denied entry records a safety incident. Also reports dust/fire risk for the selected lot from moisture, temperature and wet-holding hours.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
-        // Same state-derived authority as manage_storage/enter_bin (GB-07):
-        // caller-attested oxygen/harness/observer is ignored and disclosed.
-        const safety = resolveBinEntrySafety(state, input);
-        const gate = binEntryAllowed(
-          safety.oxygenPct,
-          safety.crustedGrain,
-          safety.harnessUsed,
-          safety.standbyObserver,
-        );
-        const lotId = stringArgAny(input, 'lotId', 'lot_id');
-        const lot = state.inventory.find((candidate) => candidate.id === lotId);
-        if (lotId.length > 0 && lot === undefined) {
-          return { state, code: 'UNKNOWN_LOT', data: { lotId } };
-        }
-        const grainTemperatureC =
-          typeof input['grainTemperatureC'] === 'number'
-            ? input['grainTemperatureC']
-            : 20;
-        const dustFireRiskIndex = binDustFireRisk(lot, grainTemperatureC);
-        if (!gate.allowed) {
-          let next = recordSafetyIncident(state, {
-            category: 'grain bin entry denied',
-            detail: gate.reasons.join('; '),
-          });
-          next = recordBinEntry(
-            next,
-            {
-              lotId,
-              allowed: false,
-              reasons: gate.reasons,
-              dustFireRiskIndex,
-            },
-            state.clock,
-          );
-          return {
-            state: next,
-            code: 'ENTRY_DENIED',
-            data: {
-              allowed: false,
-              reasons: gate.reasons,
-              dustFireRiskIndex,
-              ...(safety.ignoredArgs.length > 0
-                ? { ignoredArgs: safety.ignoredArgs }
-                : {}),
-            },
-          };
-        }
-        const recorded = recordBinEntry(
+        const air = weatherForRunDay({
+          seed: context?.seed ?? 'farmbench',
+          climate: state.climate,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        });
+        const result = performBinEntry(
           state,
+          input,
           {
-            lotId,
-            allowed: true,
-            reasons: [],
-            dustFireRiskIndex,
-          },
-          state.clock,
-        );
-        const next = resolveOwnerExposure(
-          recorded,
-          {
-            id: `EXPOSURE-BIN-${lotId || 'unknown'}-${state.clock.day}`,
-            kind: 'confined_space',
-            guarded: true,
-            sourceId: 'bin_entry',
+            airTemperatureC: air.tMaxC,
+            relativeHumidityPct: air.relativeHumidityPct,
           },
           state.clock,
         );
         return {
-          state: next,
-          code: 'OK',
-          data: {
-            allowed: true,
-            reasons: [],
-            lotId: lotId || null,
-            dustFireRiskIndex,
-            note:
-              dustFireRiskIndex > 40
-                ? 'wet warm grain: aerate or unload before entry; dust/fire risk elevated'
-                : 'confined-space gates cleared',
-            ...(safety.ignoredArgs.length > 0
-              ? { ignoredArgs: safety.ignoredArgs }
-              : {}),
-          },
+          state: result.state,
+          code: result.code,
+          data: result.data,
         };
       },
     },

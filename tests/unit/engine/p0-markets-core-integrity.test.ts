@@ -31,6 +31,7 @@ import {
   MARKET_BASE_PRICE_FALLBACK_PROVENANCE,
   marketPrice,
   marketPriceProvenance,
+  spotQuoteForLot,
 } from '../../../src/farmbench/engine/markets.ts';
 import {
   openOptionPosition,
@@ -285,7 +286,7 @@ describe('P0 market core integrity', () => {
       ...run.state,
       inventory: [lot, ...run.state.inventory],
     };
-    const quote = marketPrice(base.market ?? createMarketState(), 'corn');
+    const quote = spotQuoteForLot(base, lot.id).priceCentsPerUnit;
     const resting: FarmState = {
       ...base,
       scheduled: [
@@ -309,6 +310,9 @@ describe('P0 market core integrity', () => {
       false,
     );
     expect(filled.finance.cashCents).toBeGreaterThan(resting.finance.cashCents);
+    expect(filled.finance.cashCents - resting.finance.cashCents).toBe(
+      Math.round(lot.quantity * quote),
+    );
     assertLedgerBalanced(filled.ledger);
     const unfilled: FarmState = {
       ...base,

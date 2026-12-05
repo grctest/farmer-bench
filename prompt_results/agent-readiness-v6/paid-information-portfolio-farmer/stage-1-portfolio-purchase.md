@@ -1,27 +1,19 @@
 # Stage 1 — Portfolio purchase
 
-**Verdict:** Fully functional. Sensors and subscriptions cost real cash, bind to fields/sources with unique ids, and cannot be bought with caller prices.
+Claim class: source-verified.
 
 ## Evidence matrix
 
-| Claim | Current symbol / source | Evidence class | Status |
-|---|---|---|---|
-| Sensor purchase | `src/farmbench/tools/registry/info-economy.ts:260` (`buy_sensor`) | source-verified | pass |
-| Subscription purchase | `info-economy.ts:408` (`subscribe`; cash, cap, dir) | source-verified | pass |
-| Catalog-derived cost | `info-economy.ts:457-479` (`offer.costCents` from catalog) | source-verified | pass |
-| Residual ≤ purchase cost | `src/farmbench/engine/info-sensors.ts#sensorResidualCents:224` | source-verified | pass |
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Pass | `infoEconomyToolEntries` (`tools/registry/info-economy.ts:258ff`): `buy_sensor` (261), `get_sensors` (401), `subscribe` (440), `get_subscriptions` (539), `scout_field_visit` (581), `run_strip_trial`, `get_trial_results`, `record_marketing_plan`, `submit_forecast` (1067), `get_forecast_calibration` (1229); spread in `tools/registry.ts:142` |
+| Reachable | Pass | Phase `*`; availability via `availableToolsForState` (no extra gate). Catalog-priced: sensor from `SENSOR_CATALOG` (`engine/info-sensors.ts:34-95`), subscription from `SUBSCRIPTION_CATALOG` (`engine/info-subscriptions.ts:32-85`) — caller price args never read |
+| Executed | Pass with flaw | `buy_sensor`: unknown→`UNKNOWN_ID`, field-required, `duplicateActiveSensor` (`:318-331`), cash (`:339-349`), owner hours (`:350-354`), one `payCash` (`:364-369`), ids `SEN-<id>-<y>-<d>-<n>` (`:356-363`). Flaw: quantity 1–10 creates identical copies bypassing the duplicate check (F110-02). `subscribe`: prune expired (`pruneExpiredSubscriptions:138-143`), `ALREADY_ACTIVE`, cash+hours, `payCash` (`info-economy.ts:469-524`) |
+| Effective | Pass | Records persisted in `extendedSystems.infoNetwork` (`readInfo/withInfo`) + mirrored `state.sensors` (`:375-381`); expiry via `addInfoDays(lifetime)` |
+| Observable/recoverable | Pass | `get_sensors` returns active/expired/catalogue/residuals; `get_subscriptions` returns per-source multipliers (`:562-572`); errors name `available` ids |
+| Settled/durable | Pass | Single ledger debit per purchase (`payCash`); subscription cost 365-day term (`durationDays:365`); NAV residual ≤ cost via `sensorResidualCents` (`info-sensors.ts:254-266`, consumed `scoring.ts:237`) so purchase cannot mint NAV |
+| Repeatable/economical | Partial | Rebuy blocked while active (`DUPLICATE_SENSOR`/`ALREADY_ACTIVE`); sensor cap counts expired records (F110-03) |
 
-## Complete trace
+## Trace
 
-- **Exposed:** `buy_sensor`/`subscribe` registered once with state-bound schemas.
-- **Reachable:** requires cash, owner setup hours and a real field/source; `MAX_SUBSCRIPTIONS` cap applies.
-- **Executed:** one expense posts (`payCash`) and one state-bound record with unique id is created.
-- **Effective:** assets are active from the purchase date with catalog fidelity/lag; caller price ignored.
-- **Observable/recoverable:** `get_sensors`, `get_subscriptions` disclose coverage, lag and expiry; enabling tools named.
-- **Settled/durable:** records persist with expiry across ticks/year boundary.
-- **Repeatable/economical:** a second season must re-purchase; no free reuse.
-- No open finding in this stage.
-
-## Renewal (current source)
-
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `record_marketing_plan` (coherence-only), `submit_forecast`, `publishedSensorNoiseMultiplier`, `settleStripTrialsNight`. Historical stage analysis above is retained.
+`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` (order 79/80) → `availableToolsForState` → `validateToolArgs` → handler (catalog lookup → cash/hours checks → `createInstalledSensor`/`createActiveSubscription` → `payCash` → `withInfo`) → Night: racks filtered by `activeSensors/activeSubscriptions` at use time (no Night caller needed) → observation `get_sensors/get_subscriptions` → NAV: sensor residual bucket.

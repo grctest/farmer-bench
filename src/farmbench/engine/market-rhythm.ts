@@ -5,7 +5,7 @@
 // @lat: [[events-markets#Market report rhythm]]
 import { uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
-import { marketCrop } from './markets.ts';
+import { marketCrop, recordMarketClose } from './markets.ts';
 import type { FarmState, SupplyShockRecordState } from './state/types.ts';
 import {
   activeSupplyShocks,
@@ -107,9 +107,13 @@ export function advanceMarketRhythmNight(
     if (current === undefined) continue;
     prices[key] = Math.max(1, Math.round(current * (1 + bps / 10_000)));
   }
+  const market = recordMarketClose(
+    { ...state.market, pricesCents: prices },
+    { yearIndex: clock.yearIndex, day: clock.day },
+  );
   return {
     ...state,
-    market: { ...state.market, pricesCents: prices },
+    market,
     extendedSystems: {
       ...state.extendedSystems,
       marketRhythm: {
@@ -159,6 +163,9 @@ export function weightClassAdvice(
   const cls = WEIGHT_CLASSES[species];
   if (weightKg < cls.lightKg) {
     return { cls: 'light', advice: 'wait', targetKg: cls.targetKg };
+  }
+  if (weightKg < cls.targetKg) {
+    return { cls: 'target', advice: 'finish', targetKg: cls.targetKg };
   }
   if (weightKg > cls.heavyKg) {
     return { cls: 'heavy', advice: 'sell', targetKg: cls.targetKg };

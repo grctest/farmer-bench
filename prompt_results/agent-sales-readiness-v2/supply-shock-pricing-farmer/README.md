@@ -1,34 +1,59 @@
-# Supply-shock-pricing farmer — agentic readiness audit (agent-sales-readiness-v2)
+# Supply-shock-pricing farmer — audit index
 
-**Verdict: Partially ready.** The input-shock mechanic is live and settles real cash, but the catalog is input-only and every published lens proof for this persona is a corn spot-price proxy.
+Prompt: `prompts/sales-prompts/05-supply-shock-pricing-farmer.md` (§§1–6).
+Evidence label for every claim below: **source-verified** (read/grep/lat_locate only).
+**No runtime re-probe was run** — operator override beats the prompt's `--seed 1`
+dispatcher-probe instruction. No tests/lint/scripts/providers were run. A
+**committed-artifact** reference is only `README.md`'s scripted-year baseline
+(seeds 1–3 unprofitable), which is not shock-attributed and is not used as
+shock evidence.
 
-**Lens:** Input-side supply shocks re-quote fuel/fertilizer while output-commodity shocks may be absent. **Persona:** seed-1 agent re-quoting inputs and choosing which enterprise to sell and when.
+## Verdict (separate axes)
 
-## Method and evidence labels
-- Design grounding: `lat.md/events-markets.md#Markets and risks#Supply shocks and competitors`, `lat.md/catalog-domains.md#Catalog domains#Products, markets, and finance`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md#Input market quote derivation`, plus `README.md`.
-- All section-3 symbols were opened in current `src/` and their live callers traced. Evidence is labeled **source-verified** (file/symbol + live-caller chain), **runtime-probed** (Node 26 TS-transpile loader, fixed seed 1), or **committed-artifact** (`docs/reference/scripted-year-baseline.json`).
-- No bun runtime: a full `farmbench run --driver ... --seed 1` dispatcher probe was not run; runtime probes are pure-function calls only. No model provider invoked. No source/test/config/`lat.md`/artifact modified.
+- **Technical: CONDITIONAL PASS (input side) / FAIL (output-sale lens).**
+  Seeded input shocks roll, record, re-quote and ration on live paths into
+  `placeInputOrder`, the input quote, the diesel quote and pending-order
+  revalidation, with real ledger effects. No output-commodity shock exists in
+  the catalog and no sale price consumes a shock — confirmed by design
+  (`salePriceEffect: 'none'`), not by a broken wire.
+- **Economic: PARTIAL.** The margin-squeeze channel is real: fuel/fertilizer
+  cost rises (and fills shrink) while the crop sale price is unmoved, so a
+  shocked year is genuinely worse. But the persona's edge — "watch the shock,
+  re-quote, adjust what/when to sell" — has no sale-price upside to capture;
+  adaptation is enterprise-mix/cost avoidance only.
 
-## Document index
-| Stage | Document | Status |
-|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | WORKS: `get_input_market` exposes shocks and quotes; seed 1 opens quiet. |
-| 2. Shock rolling | [stage-2-shock-rolling.md](stage-2-shock-rolling.md) | WORKS with live system caller; catalog is input-only. |
-| 3. Shock record | [stage-3-shock-record.md](stage-3-shock-record.md) | WORKS: real category/magnitude/duration record. |
-| 4. Price multiplier | [stage-4-price-multiplier.md](stage-4-price-multiplier.md) | WORKS for inputs; no output-commodity category exists. |
-| 5. Rationing | [stage-5-rationing.md](stage-5-rationing.md) | WORKS and reaches order fills; substitute recovery masks the cap. |
-| 6. Input-market wiring | [stage-6-input-market-wiring.md](stage-6-input-market-wiring.md) | PARTIAL: 20%/25% fires on order path, not on read quote. |
-| 7. Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | WORKS at settlement; raw JSON still lists one rejected key. |
-| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | REAL CASH, but published proof is a spot-price proxy. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | 5 open + 1 partial-low + 1 works note + 1 resolved item |
-| Evidence log | [verification.md](verification.md) | probe inventory, artifact evidence, boundaries |
+## Common trace (all sale/quote paths in this audit series)
 
-## Cross-cutting facts
-- `createSupplyShockSystem` is wired at `src/farmbench/engine/systems.ts:110`; annual roll happens once per year in `advanceSupplyShocks` (`supply-shocks.ts:268-306`). (**source-verified**)
-- Engine-derived prices win: `IGNORED_SALE_PRICE_ARGS` (`markets.ts:118-130`) and `fallbackArgKeysFor` (`input-schema-fallbacks.ts:881-899`). (**source-verified**)
-- Committed artifact: seeds 1/2/3 profit −20,105,289 / −26,548,381 / −13,077,812 cents (all `profitable:false`); eight sales lenses are `marketLens` rows at seed 3 with `pass:true`. (**committed-artifact**)
-- All eight section-3 spot-price lanes lack the `proxy:true` flag that `LensCounterfactualSpec` publishes (`lifecycle-drivers-environmental.ts:199-200,224-244,630-655`). (**source-verified**)
+`tools/registry.ts` aggregation → generated/declared schema
+(`registry.ts:593-637`, `tools/input-schema-fallbacks.ts:325,966` price-key
+filter, `runner/tool-validation.ts:106 validateToolArgs`, dispatcher
+`runner/dispatcher.ts:1363`) → phase availability (`TOOLS_BY_PHASE`,
+`registry.ts:673`) → handler `invoke` → engine quote/settlement →
+Night systems (`engine/systems.ts:createStandardSystems`, finance/market
+Night passes) → `engine/observe.ts#buildObservation` +
+`engine/observe-views.ts#buildSalesObservationSlices` → ledger
+(`engine/ledger.ts#postLedgerEntry`) → NAV (inventory/prepaid/cash balances) →
+buyer standing (`engine/buyer-standing.ts#recordBuyerSale`,
+`engine/reputation.ts`) → invariants (`engine/state/invariants-*.ts`).
 
-## Now-fixed since the prior sweep
-- Raw-schema caller-price finding is resolved in the live schema: `fallbackArgKeysFor('sell_spot')` removes `priceCents` even though the raw JSON still lists it. Downgraded to a Low provenance nit (F-06). (**source-verified** + runtime-probed)
-- Core shock mechanics (roll, record, multiplier, rationing, refund posting) were confirmed still live; no regression found.
+## Documents (prompt §3 stages 1–8)
+
+1. `01-orientation.md` — shocks/quotes visible before committing
+2. `02-shock-rolling.md` — `rollSupplyShocks` live caller
+3. `03-shock-record.md` — `createSupplyShockRecord`
+4. `04-price-multiplier.md` — `supplyShockPriceMultiplier`, input-only
+5. `05-rationing.md` — `rationedSupplyQuantity` → orders/quotes
+6. `06-input-market-wiring.md` — supplier price-shock draw on the quote path
+7. `07-caller-price-rejection.md` — caller price vs engine quote (order + sale)
+8. `08-settlement-and-evidence.md` — cash/prepaid/inventory/NAV/standing landing
+
+`findings-and-fixes.md` — severity-ranked findings with exact file/symbol
+fixes and proposed ± regressions, each citing its live-caller chain.
+
+## Lat/docs read (§1)
+
+`lat.md/events-markets.md` (Supply shocks), `lat.md/catalog-domains.md`,
+`lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`
+(Input market quote derivation), `lat.md/tools.md`/`tool-plumbing.md` traces,
+plus project `README.md`. Design docs in `plans/`, `deferred/`, `lat.md/tests/**`
+were not read, per prompt §1.

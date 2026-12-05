@@ -1,47 +1,40 @@
-# Findings and fixes — pure tenant farmer (renewed analysis, 2026-11-30 current-source trace)
+# 20 Findings and fixes
+Runtime NOT re-probed; statuses source-verified. Historical IDs are leads only.
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+## F20-02 High — Termination does not release possession (parcel/field)
+- **Where:** `src/farmbench/tools/registry/leases.ts#terminate_lease:1814-1825` (agreement flag + scheduled drop only) and `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay:1389-1396` (notice-termination same). Materialized parcel/field from create_lease (leases.ts:439-464) persist; no plant/irrigate gate on terminated lease for that parcel was found (agronomy filter agronomy.ts:1196 is restriction-scoped only).
+- **Fix:** on termination (both paths) remove the leased parcel + its materialized fields (or stamp `released` and gate plant/irrigate/harvest/activate for fields whose parcelId has no active lease, returning PRECONDITION_FAILED with enablingTool `create_lease`). Also unblock ALREADY_HELD re-lease (F20-02 enables stage-07 repeat).
+- **Regression (+):** terminate → parcel/fields gone (or gated), re-`create_lease` same parcel OK, rent resumes.
+- **Regression (−):** terminate with standing crop → crop/field handled per published rule (harvest-before-release window or void), no silent free harvest; other parcels' fields unaffected.
 
-## Still open in current source
+## F20-03 High — Mid-year leases skip installments (free possession)
+- **Where:** `src/farmbench/engine/lease-engine.ts#LEASE_INSTALLMENT_DAYS=[1,215]:39`; `engine/finance/obligations-night.ts#leaseRentNight:344` posts only on days 1/215 regardless of agreement start; agreements carry no startDay (createLeaseAgreement:168-230). Lease created day 216+ → zero rent year 1; day 2–214 → only day-215 half posts.
+- **Fix:** stamp `startYearIndex/startDay` on agreement; in leaseRentNight, post a pro-rated first installment on the first Night after creation (or schedule amountCents at creation), and make `remainingContractedLeaseRentCents`/`contractedLeaseRentCents` use start/payment records not calendar days.
+- **Regression (+):** lease created day 300 → pro-rated rent posts within that year; wall shows it.
+- **Regression (−):** lease created day 1 → exactly two half installments, no third posting on creation night.
 
-### F20-01 — Medium — `PAYABLE_SCHEDULED_KINDS` contains only `contractor_booking`, `lease_payment` and `coop_ca
+## F20-01 Medium — Payable wall amounts for flex/crop-share are not landlord cents (historical F20-01 revised)
+- **Where:** kind filter is **fixed** (`obligations-night.ts:55` CROP_SHARE_KIND; alias lease-engine.ts:1029 = 'crop_share_settlement' market-sale-paths.ts:34). Amounts: crop-share `amountCents: revenueCents` gross (leases.ts:1642) vs `landlordCents` 50% (:1668); flex `amountCents: agreement.annualRentCents` (:1509) vs computed `landlordCents` (:1473,:1534).
+- **Fix:** schedule `amountCents: settlement.landlordCents` (crop-share) and `amountCents: landlordCents` (flex, recomputed/returned value).
+- **Regression (+):** 100bu @ engine price, 50% share → wall amount = landlordCents.
+- **Regression (−):** flex with bonus > floor → wall = computed landlordCents, not annualRentCents; fixed leases unchanged.
 
-**Finding (source-verified).** `PAYABLE_SCHEDULED_KINDS` contains only `contractor_booking`, `lease_payment` and `coop_capital_call`; `settle_crop_share` schedules kind `crop_share_settlement` (`CROP_SHARE_KIND`), so pending share/flex rent is absent from the `get_upcoming_obligations` payable wall.
+## F20-04 Medium — NAV omits flex/crop-share remaining rent; paid flags calendar-derived
+- **Where:** `src/farmbench/engine/scoring.ts#contractedLeaseRentCents:1248-1266` skips flex/crop_share; paid = `installmentDay < clock.day`.
+- **Fix:** include flex liability at floored annualRentCents until its scheduled settlement posts (then remove via scheduled-item consumption), crop-share at expected landlord share once lot scheduled; derive paid flags from ledger rent postings/shortfall AP rather than day comparison.
+- **Regression (+):** flex lease mid-year unscheduled → NAV reduced by ≥ annualRent; after Night settlement → liability gone, cash down once.
+- **Regression (−):** fixed lease fully paid → NAV liability 0 and no double-count with uncovered AP from a shortfall year.
 
-**Fix.** Add `CROP_SHARE_KIND` to `PAYABLE_SCHEDULED_KINDS` so the item appears with amount and due day.
+## F20-05 Medium — Parcel-less leases silently skipped by renewal
+- **Where:** `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay:1347-1351`: `parcelId===undefined && (no timely notice) → continue` — no renewal rent update, no notice, no termination handling for such agreements on day 185.
+- **Fix:** treat parcel-less agreements identically (renew/terminate + notice); only parcel sync is conditional.
+- **Regression (+):** parcel-less lease, no notice → day-185 Night renews with notice + new rent stamp.
+- **Regression (−):** parcel-less lease with timely notice → terminated at renewal (with F20-02 release semantics).
 
-**Positive regression scenario (proposed).** Schedule a flex settlement and assert a `crop_share_settlement` payable appears with the agreed rent.
+## F20-06 Low — Default leaseId can collide
+- **Where:** `src/farmbench/tools/registry/leases.ts:421-423` `LEASE-${agreements.length+1}`; a prior caller-supplied `LEASE-2` collides with the next default.
+- **Fix:** use `uniqueId` scanning existing leaseIds (as settle_crop_share does for scheduled ids, :1460).
+- **Regression (+):** create custom `LEASE-2`, then default create → distinct id. **(−):** explicit duplicate leaseId → ALREADY_* rejection, state unchanged.
 
-**Negative regression scenario (proposed).** Schedule a fixed lease and assert no share payable is invented; settle/cancel and assert the item disappears.
-
-### F20-02 — Medium — Flex rent uses `Math
-
-**Finding (source-verified).** Flex rent uses `Math.max(0, accountBalanceCents(state.ledger,'crop_sales'))` — cumulative whole-farm crop sales across all leases and years, not revenue attributable to the leased acreage or current year. Confirmed in both handler (`leases.ts:1252-1254`) and Night path (`lease-engine.ts:1047-1050`).
-
-**Fix.** Scope revenue to the current crop year and leased-field/lot provenance, or make flex rent strictly the engine-derived `flexLeaseRentWithTriggerCents` of the agreed annual rent floor.
-
-**Positive regression scenario (proposed).** Settle a flex lease after recording sales from its leased field and assert landlord rent matches that field revenue.
-
-**Negative regression scenario (proposed).** Record large sales from an unrelated owned field and assert flex rent on the leased parcel is unchanged.
-
-### F20-03 — Low — The exported `settle_crop_share` schema admits `bushels`, `price`, `priceCentsPerUnit`, `l
-
-**Finding (source-verified).** The exported `settle_crop_share` schema admits `bushels`, `price`, `priceCentsPerUnit`, `landlordSharePct`, `inputCostCents`, `revenueCents`, `triggerCents`, `flexSharePct` and `bonusSharePct`; the handler collects them into `ignoredArgs` (1235-1247). Caller economics can be expressed but are silently discarded.
-
-**Fix.** Remove ignored economics keys from the hand-written schema, or mark them deprecated in the description and return a specific rejection when supplied.
-
-**Positive regression scenario (proposed).** Provide a real `lotId` and `quantity` and assert settlement succeeds with the engine price.
-
-**Negative regression scenario (proposed).** Supply inflated `priceCentsPerUnit` and `landlordSharePct` and assert a specific rejection rather than silent ignoring.
-
-## Resolved since the prior audit
-
-No previously-open finding was fully closed in this remediation window; partial improvements are noted on the still-open findings above.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/water-rights.ts#fieldSetbackDistancesFromFeatures`, `src/farmbench/engine/water-rights.ts#withFieldSetbacks`, `src/farmbench/engine/programs.ts#fsaElectionDayFor`. Changed files: `src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/programs.ts`, `src/farmbench/tools/registry/leases.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## Verified not findings
+Opening already zero-owned (scenario.ts:581); odd-rent split safe (splitLeaseRent:238); fixed Night shortfall/AP/standing path live (obligations-night:349-414); crop-share reservation prevents double-sell (leases.ts:1585, market-sale-paths). Historical F20-01 kind-omission: **closed in current source** (alias included) — residual amount defect tracked above.

@@ -1,57 +1,108 @@
-# Findings and fixes — Macro-coupling farmer
+# Findings and fixes — macro-coupling farmer
 
-Evidence classes: **source-verified** (file/symbol + live caller), **runtime-probed** (Node 26 TS-transpile loader, seed 1), **committed-artifact** (reference-year baseline). No bun: no full dispatcher probe; no model provider invoked.
+Severity-ranked; **source-verified** evidence with live-caller chains.
+No probes claimed (operator override). + = proposed new regression,
+− = behavior to preserve.
 
-## Summary table
-| ID | Severity | Finding | Stage | Status |
-|---|---|---|---|---|
-| F-01 | High | Energy leg hard-coded to zero at every production caller | 2,4,6 | OPEN |
-| F-02 | High | Published lens cash delta does not exercise beta pass-through | 8 | OPEN |
-| F-03 | Medium-High | FSA calibrated reference is not the coupling baseline | 1,5 | OPEN |
-| F-04 | Medium | Supplier price-shock event omitted from the read quote | 1,6 | OPEN |
-| F-05 | Low | Raw schema JSON still lists a rejected caller price (filtered live) | 7 | PARTIALLY FIXED |
-| — | Info (works) | Commodity leg, close derivation and settlement are live | 1-4,6,8 | VERIFIED |
+## F-06-1 — High — Energy leg hard-coded to zero at every live caller
 
----
+- **Evidence.** `engine/input-market.ts:102-106#macroAdjustedUnitPriceCents`
+  defaults `energyMovePct = 0`; the only three production callers omit it:
+  `input-market.ts:753#placeInputOrder`,
+  `tools/registry/market-input-quote.ts:73#inputMarketQuote`,
+  `engine/machinery.ts:1355#dieselQuoteCentsPerL`. No energy series exists in
+  `MarketState` (`engine/markets.ts:51`). Betas at stake:
+  `input-market.ts:62-65` diesel energy .6, fertilizer .25, chemical .15,
+  feed .05. Comments concede it (`:80`, `:743`).
+- **Impact.** Diesel quotes never respond to energy moves — the prompt's
+  named suspect seam, confirmed. A +10% energy move should add +6% to diesel
+  and +2.5% to fertilizer; today it adds 0%.
+- **Fix.** (1) Add an energy reference to market state: cheapest honest
+  option is a stepped `energy` price in `stepMarketPrices`
+  (`engine/markets.ts:467`) seeded on its own stream key with a published
+  base (e.g. reuse the diesel catalog base), or derive `energyMovePct` from
+  the diesel product's own catalog index deviation — pick one authority.
+  (2) Pass it at all three call sites above. (3) Surface `energyMovePct` and
+  the applied `energyBeta` in `inputMarketQuote` output and order results.
+  (4) Update lat `marketing-channels#Product quote` numbers.
+- **Proposed regression.** + unit test: fixed state, corn move 0, energy
+  move +10% ⇒ diesel unit price ×1.06, fertilizer ×1.025, feed ×1.005 via
+  `macroAdjustedUnitPriceCents` *and* via `placeInputOrder`/`get_input_market`
+  parity. − commodity-only cases byte-identical to today.
 
-## F-01 — High — Energy leg hard-coded to zero at every caller
-- **Evidence (source-verified + runtime-probed):** betas are real (`input-market.ts:58-65`), but `macroAdjustedUnitPriceCents` is called with three args at `input-market.ts:706-710`, `market-input-quote.ts:73-77`, `machinery.ts:1178-1182`; `energyMovePct` defaults 0. Probe: `1000 diesel +10 commodity → 1010` vs `+10 energy → 1070`.
-- **Effect:** Diesel/chemical quotes ignore up to 60% of advertised pass-through.
-- **Fix:** Define a seeded energy reference and thread it to all three callers; disclose per-leg contribution cents.
-- **Stage docs:** [stage-2-beta-table.md](stage-2-beta-table.md), [stage-4-adjusted-quote.md](stage-4-adjusted-quote.md), [stage-6-live-wiring.md](stage-6-live-wiring.md)
+## F-06-2 — Medium — Calibrated FSA baseline disconnected from coupling
 
-## F-02 — High — Published lens does not exercise beta pass-through
-- **Evidence (source-verified + committed-artifact):** `marketLens('macro-coupling-farmer','market.corn price',540,310)` + `sell_spot` (`lifecycle-drivers-environmental.ts:1065-1068`); artifact +14,952c `pass:true`, no proxy flag.
-- **Effect:** A zero-beta engine passes the same gate.
-- **Fix:** Add a beta-led paired counterfactual with an indexed input purchase; flag proxy lanes and regenerate the artifact.
-- **Stage doc:** [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
+- **Evidence.** `engine/calibrated-finance.ts:281#FSA_CALIBRATED_REFERENCE_CENTS`
+  (corn 442) is used only by programs/FSA readouts
+  (`engine/programs.ts:242`, `engine/fsa.ts:86`,
+  `tools/registry/programs.ts:175`). All coupling call sites use profile
+  base (default corn 500): `input-market.ts:751`, `markets.ts:1696`,
+  `machinery.ts:1353`.
+- **Impact.** Two different "reference" corn prices coexist; the calibrated
+  one the prompt expects is inert for quotes. Move% differs by ~13% relative
+  between baselines at the same close.
+- **Fix.** Decide one baseline. If FSA: replace `priceProfiles['corn']
+  .basePriceCents` with `FSA_CALIBRATED_REFERENCE_CENTS.corn` at the three
+  call sites (single helper, e.g. `commodityReferenceMovePct` gains the
+  baseline argument at `input-market.ts:82`). If profile base is intended:
+  document that in lat and treat this finding as doc-only.
+- **Proposed regression.** + test: corn close 500 ⇒ move +13.12% (FSA) or 0%
+  (profile) consistently across order/quote/diesel. − ARC/PLC payments
+  unchanged.
 
-## F-03 — Medium-High — FSA calibrated reference is not the coupling baseline
-- **Evidence (source-verified):** `FSA_CALIBRATED_REFERENCE_CENTS.corn = 442` (`calibrated-finance.ts:281-286`) consumers are `engine/fsa.ts`, `engine/programs.ts`, `tools/registry/programs.ts`; coupling uses `priceProfiles.corn.basePriceCents` (500 fallback / catalog base).
-- **Effect:** Documented calibration does not ground the macro path; agent sees an unlabeled base.
-- **Fix:** Declare one baseline, expose it with `sourceId` in the quote, add a calibration band if FSA is intended.
-- **Stage docs:** [stage-1-orientation.md](stage-1-orientation.md), [stage-5-calibration.md](stage-5-calibration.md)
+## F-06-3 — Low — Betas and energy move unpublished at orientation
 
-## F-04 — Medium — Supplier price shock omitted from the read quote
-- **Evidence (source-verified + runtime-probed):** `input-market.ts:715-732` applies 20%/25% on a seeded draw (`supplierQuotedUnitPriceCents(500,100,true,25) → 625`); `market-input-quote.ts:70-77` does not. Only `fuel_terminal` flagged.
-- **Effect:** Observed and paid input prices can diverge.
-- **Fix:** Share one seeded quoter between read and order paths; flag a fertilizer supplier if needed.
-- **Stage docs:** [stage-1-orientation.md](stage-1-orientation.md), [stage-6-live-wiring.md](stage-6-live-wiring.md)
+- **Evidence.** Quotes publish `commodityMovePct` but not the applied beta
+  or energy term (`market-input-quote.ts:111-143`); `get_market_prices`
+  publishes profiles only. Agent must read source to learn betas are
+  provisional and energy is 0.
+- **Fix.** Add `betaCommodity`/`betaEnergy`/`energyMovePct` (null index ⇒
+  nulls) to `inputMarketQuote` return and `placeInputOrder` result data.
+- **Proposed regression.** + schema/observation test asserting fields;
+  − existing fields unchanged.
 
-## F-05 — Low — Raw schema JSON lists a rejected caller price (PARTIALLY FIXED)
-- **Evidence (source-verified + runtime-probed):** raw `input-schema-fallbacks.json` lists `priceCents` under `sell_spot`; `fallbackArgKeysFor('sell_spot')` removes it and the handler echoes `ignoredArgs`.
-- **Effect:** Source/provider-schema parity drift only.
-- **Fix:** Regenerate raw JSON from the TS filter and pin parity.
-- **Stage doc:** [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
+## F-06-4 — Medium (economic) — Single corn reference for all indexes
 
-## Info (works) — Commodity leg, close derivation, settlement live
-- **Evidence:** `commodityReferenceMovePct(560,500) → 12` (runtime-probed); evening-only `stepMarketPrices`; order cost posts ledger.
-- **Fix:** Preserve while fixing F-01/F-02/F-03.
+- **Evidence.** All three callers compute the move from corn only
+  (`input-market.ts:750`, `markets.ts:1695`, `machinery.ts:1352`), including
+  for feed (βc .45) and chemical (.2) whose natural references differ.
+  Soybean/wheat closes exist in the same `pricesCents` map but are unused.
+- **Impact.** A soybean rally does not move feed/fertilizer quotes; a corn
+  rally moves everything whether or not that input co-moves with corn.
+  Economic distortion, not a wiring break.
+- **Fix.** Per-index reference map in `input-market.ts` (e.g.
+  `REFERENCE_CROP_BY_INDEX = { fertilizer:'corn', feed:'soybean', … }`)
+  used by the three call sites; keep corn fallback for unmapped indexes.
+- **Proposed regression.** + test: soybean-only move changes feed quote, not
+  fertilizer. − corn-move cases unchanged if corn stays their reference.
 
-## Now-fixed / removed since the prior sweep
-- Beta table is no longer a stub — real per-input coefficients are published; defect narrowed to missing energy threading.
-- Live schema caller-price finding resolved; retained only as F-05 parity nit.
-- No stale caller claims kept: all named helpers have verified live callers.
+## F-06-5 — Low — Scheduler fuel burn bypasses macro/catalog diesel authority
 
-## Recommended fix order
-1. F-01 energy threading → 2. F-02 lens proxy → 3. F-03 baseline disclosure → 4. F-04 read/order parity → 5. F-05 schema parity.
+- **Evidence.** `engine/scheduler/index.ts:1872-1896#postWorkOrderCosts`
+  prices burn at `DIESEL_PRICE_CENTS_PER_L × supplyShockPriceMultiplier`
+  (raw, non-date-filtered records) vs the canonical
+  `engine/machinery.ts:1329#dieselQuoteCentsPerL` (catalog base × filtered
+  shocks × macro) used by refuel/TMR/observation.
+- **Impact.** Two fuel prices in one run; coupled/shocked diesel still posts
+  the uncoupled burn cost through work orders.
+- **Fix.** Route `postWorkOrderCosts` through `dieselQuoteCentsPerL`
+  (pass catalog diesel product + market), date-filtering shocks inside it.
+- **Proposed regression.** + test: active fuel shock + corn move ⇒ burn
+  posting equals diesel-quote-based litres cost. − no-shock/no-move burn
+  unchanged at published base.
+
+## F-06-6 — Info — Negative commodity moves discount inputs without a floor at base
+
+- **Evidence.** `macroAdjustedUnitPriceCents:115-124` floors only at 1¢;
+  a −20% corn deviation cuts fertilizer ≈7%. Lat documents cents floor only
+  (`marketing-channels#Product quote`).
+- **Fix.** None unless design wants asymmetry; if so floor at base in the
+  same function and update lat.
+- **Proposed regression.** − current symmetric behavior pinned by test
+  either way.
+
+## Verified-good
+
+Commodity-leg parity across order/quote/diesel; caller-price rejection
+(07); evening-close derivation and idempotence (03); catalog `price_index`
+linkage for the four indexed families (02).

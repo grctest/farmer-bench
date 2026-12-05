@@ -16,6 +16,7 @@ import {
 } from './grade-discounts.ts';
 import { reputationPriceMultiplier } from './reputation.ts';
 import { CONTRACT_FALLBACK_FACTOR, contractSaleMode } from './timing-curves.ts';
+import { CROP_SHARE_SETTLEMENT_KIND } from './lease-shared.ts';
 import {
   barleyMoistureDockCentsPerBu,
   cropQualityRefusal,
@@ -31,7 +32,7 @@ export const NO_CONTRACT_CODE = 'NO_CONTRACT';
 export const UNSELLABLE_CROP_CODE = 'UNSELLABLE_CROP';
 export const CROP_QUALITY_REFUSED_CODE = 'CROP_QUALITY_REFUSED';
 export const STRAW_INCOME_POST_KEY = 'straw-bedding:other_income';
-export const CROP_SHARE_SETTLEMENT_KIND = 'crop_share_settlement';
+export { CROP_SHARE_SETTLEMENT_KIND } from './lease-shared.ts';
 
 /** Quantity already promised to pending crop-share deliveries for one lot. */
 export function cropShareReservedQuantity(

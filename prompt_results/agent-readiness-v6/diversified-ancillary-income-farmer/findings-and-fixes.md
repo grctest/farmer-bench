@@ -1,37 +1,48 @@
-# Findings and fixes — diversified ancillary income farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — diversified / ancillary-income farmer (18)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Source-verified unless labelled. F18-01 (historical) = F18-AUD-07.
 
-## Still open in current source
+## F18-AUD-01 — High (economic) — Energy generation is paid twice: contract pays 100% of kWh, export meter pays the 50% export share again
+- Evidence: `diversified-enterprises.ts#settleEnergyContracts` revenue/site = max(40% floor, kwhGenerated×buyTariff) on **100%** of generation (L808-829), then credits `exportKwh = 50%×kwhGenerated` to the meter (L827, L893 `creditPowerExportMeter` — its only production caller). `power-system.ts#settlePowerExport` then pays meter×8¢ cash. Published payback (7.5y solar) uses contract revenue only, so actual first-year cash ≈150% of generation value.
+- Fix: in `#settleEnergyContracts`, value only the non-export share in contract revenue — metered base = kwhGenerated×(1−ENERGY_GRID_EXPORT_SHARE) (floor unchanged) — keeping the meter credit for the export share; total per-kWh payment then equals tariff exactly once. Regenerate energy economics disclosures from the same split.
+- Regression (+): solar site, anchor weather: contract revenue + subsequent export credit sum to generation×tariff (within floor cases). (−): settle contracts then sell export same year — combined cash ≤ generation value + floor adjustment; second export settle → ALREADY_SETTLED/NO_POWER_EXPORT.
 
-### F18-01 — Medium — With insufficient cash, `retire_enterprise target=energy` clears all `energySites` (`diver
+## F18-AUD-02 — High — Annual energy/biogas settlements have no date/feedstock gate: full-year revenue collectible on build day
+- Evidence: `settleEnergyContracts` tool layer always sums 365 days of weather (`diversification.ts` L269-284) regardless of `clock.day`; engine stamps `lastSettledYearIndex` with no day check. `settleBiogasRevenue` pays flat 1,000,000¢ any day after build, with herd rechecked only at build (settle digestate kg = max(1, head×10), cash flat even at head 0). Digester retire+rebuild same year resets the stamp (new incarnation).
+- Fix: in `#settleEnergyContracts` and `#settleBiogasRevenue`, require `clock.day` ≥ settlement due day (365, or prorate by days since installedDay for staged first year); require head ≥ DIGESTER_MIN_HEAD at biogas settle (or prorate); key the digester annual stamp to farm+year (persist on diversified state, survive retire/rebuild within the year).
+- Regression (+): site built day 1 settles day 365 for full year; digester built at ≥100 head settles day 365. (−): convert/build + settle same day → PRECONDITION_FAILED with enabling due-day data, no ledger posting; retire+rebuild+settle same year → ALREADY_SETTLED.
 
-**Finding (source-verified).** With insufficient cash, `retire_enterprise target=energy` clears all `energySites` (`diversification.ts:734-737`) so `diversifiedDecommissionLiabilityCents(state)` becomes zero, while `accounts_payable` still holds the unpaid decommission balance. Result reports `unpaidDecommissionCents` (745) but no state field or NAV bucket carries the residual obligation after site removal.
+## F18-AUD-03 — High — Wage-only ancillary income is caller-priced and owner-hours check is caller-overridable
+- Evidence: `finance.ts#record_ancillary_income`: `offFarmHours`/`wageCentsPerHour` taken verbatim from args (wageOnly path needs no offer/evidence); conflict check uses caller `ownerHours` when supplied (default units+offFarmHours, L2503) so `{offFarmHours:100, wageCentsPerHour:100000, ownerHours:0}` passes `ownerHourConflict(0,12)`. Bounds are only phase caps (≤19,500¢/day) + season cap 4,000,000¢. Custom path likewise accepts caller daysLate/completed/costs (declared on-time, zero-cost).
+- Fix: in `#record_ancillary_income`, derive ownerHours = offFarmHours + custom units (ignore caller `ownerHours`, echo in `ignoredArgs`); cap `wageCentsPerHour` at a published catalog wage and `offFarmHours` at remaining daily owner budget tracked in the ancillary seam (persist hours booked today); derive daysLate/completed from the work-order/offer records for custom work instead of caller flags.
+- Regression (+): wageOnly 4h at catalog wage with owner available posts capped real cash once. (−): inflated wage/hours or ownerHours:0 override ⇒ gross recomputed from capped wage/budget or CAPACITY_EXCEEDED; no cash beyond caps.
 
-**Fix.** Keep the unpaid liability as a recorded state field until the payable is cleared, or derive the readout from `accountBalanceCents(state.ledger,'accounts_payable')`; include it in terminal NAV.
+## F18-AUD-04 — Medium — `post_custom_offer` self-grants the custom-work licence; listed rate is self-authored
+- Evidence: `finance.ts#post_custom_offer` adds `custom_work_licence` when caller passes `licenceGranted:true` (L2309-2314), defeating the `LICENCE_REQUIRED` gate in `#record_ancillary_income` (policy should come from certification state, cf. neighbour-authored `custom-job-market.ts`). Duplicate offerId with different rate/units creates multiple keys; record loop keeps the **last** matching entry.
+- Fix: remove `licenceGranted` handling from `#post_custom_offer` (licence only appended by certification/lender-package paths); make duplicate offerId with different rate/units return `ALREADY_SETTLED`/conflict in `#post_custom_offer`.
+- Regression (+): offer posted, licence held in state ⇒ record settles against listed rate×units. (−): `licenceGranted:true` without held licence ⇒ record with licenceRequired offer returns `LICENCE_REQUIRED`, no cash.
 
-**Positive regression scenario (proposed).** Pay the full payable at retirement; assert both state readout and ledger payable reach zero.
+## F18-AUD-05 — Medium — Agritourism >20-head insurance gate accepts zero-cover/stale-year policies; 40-event lifetime cap never evicts
+- Evidence: `programs.ts#nonCropCoverageForAgritourism` (L1019): any decoded policy with day-only `policyActive` (no yearContext) qualifies — sumInsured may be 0 (enroll accepts 0), lapsed-last-year policies read active before renewalDay. `hostAgritourism` cap `MAX_AGRITOURISM_EVENTS=40` on retained collection length with no eviction (contrast yield-history slice).
+- Fix: in `#nonCropCoverageForAgritourism`, require `sumInsuredCents>0` and call `policyActive` with `{yearIndex, lapsedYearIndex, reEnrolledYearIndex}`; in `#hostAgritourism`, prune events older than current year (retain summary income) before cap check, or raise/replace lifetime cap with a per-year cap.
+- Regression (+): active positive-cover policy unlocks 60-head u-pick in season. (−): zero-cover or lapsed-prior-year policy ⇒ `INSURANCE_REQUIRED`+enabling tool; 41st event in a new year after pruning succeeds under daily caps.
 
-**Negative regression scenario (proposed).** Retire with zero cash; assert residual decommission liability remains observable and in NAV instead of disappearing with the site.
+## F18-AUD-06 — Medium — Staged energy conversion locks the whole field and ignores perennial/enterprise occupancy
+- Evidence: `energyConversionQuote` clamps staged acres (≥1, rounded) but `#convertFieldToEnergy` sets `field.energyUse` unconditionally (whole field) and `ALREADY_CONVERTED` blocks converting the remainder; guards check only cropStand/energyUse — perennialBlock, enterpriseUse, fish pond fields pass (perennial establish checks all four).
+- Fix: in `#convertFieldToEnergy`, reject `FIELD_OCCUPIED` when perennialBlock/enterpriseUse/fishPond present (mirror `#establishBlock`); either remove staging (convert whole field only) or track converted acres on the field and allow top-up conversions of the unconverted remainder with site acres summed in settlement.
+- Regression (+): whole-field solar conversion settles annually, field excluded from crops. (−): staged 1-acre conversion of a 100-acre field either rejected as partial or leaves 99 acres plantable/top-uppable per chosen design; orchard field conversion → FIELD_OCCUPIED.
 
-### F18-02 — Medium — `settleBiogasRevenue` credits `other_income` for the digestate coproduct's book value with
+## F18-AUD-07 — Medium (historical F18-01, still open) — Energy retirement clears sites while decommission payable remains; no disposal proceeds; liability invisible in obligations wall
+- Evidence: `diversification.ts` retire-energy branch: sites=[], structures removed, pays min(liability, payableBalance, cash) — remainder stays in accounts_payable (NAV-deducted via `outstandingObligationsCents`) but `diversifiedDecommissionLiabilityCents(state)` (site-summed) returns 0 and `get_enterprise_status` reports 0; no `diversifiedDisposalProceedsCents` paid for energy structures (digester branch pays proceeds — asymmetry); `upcomingObligationItems` never lists decommission payables.
+- Fix: in retire-energy branch, (a) pay disposal proceeds for energy structures via `#diversifiedDisposalProceedsCents` netted against liability (mirror digester branch, with equipment credit), and (b) persist residual liability as a dated obligation (e.g. `state.obligations` row or a `residualDecommissionCents` seam included in `#diversifiedDecommissionLiabilityCents` and `#upcomingObligationItems`).
+- Regression (+): retire energy with cash ≥ liability+proceeds: proceeds in, liability paid, status total 0, wall clean. (−): retire with cash 0: unpaid remainder appears in enterprise status + obligations wall with due day, sites gone but liability not vanished from disclosure.
 
-**Finding (source-verified).** `settleBiogasRevenue` credits `other_income` for the digestate coproduct's book value without a matching cost-of-production charge (`diversified-enterprises.ts:1035-1051`), so annual settlement raises income and inventory value without cash. The DIGESTATE lot is real and later consumed by `applyDigestate`, but income is recognized at settlement rather than at use.
+## F18-AUD-08 — Low — Digester NAV disclosure ignores decommission/digestate costs; digestate value expensed twice; retire proceeds bypass equipment account
+- Evidence: `#digesterNavDeltaCents` = revenue + 60%·capital − capital (+200,000¢ published) omits 10% decommission (200,000¢) and digestate cash costs ⇒ actual ≈ −3,000¢ at 100 head (Stage 4). `#settleBiogasRevenue` debits fertilizer digestateValue as production cost, then `#applyDigestate` debits fertilizer consumedValue again (inventory credited) — value expensed twice in P&L accounts (cash unaffected). Retire-digester proceeds credit other_income with no equipment reversal; retire-livestock/apiary pay no proceeds at all.
+- Fix: correct `#digesterNavDeltaCents` to include decommission share and expected digestate handling at MIN_HEAD; in `#settleBiogasRevenue` book production as inventory debit / cash credit only (drop income+fertilizer pair); in retire branches credit equipment for structure basis alongside proceeds (and decide+publish livestock/apiary proceeds policy).
+- Regression (+): settle+apply digestate: fertilizer expense recognised once (handling + consumed), inventory account →0. (−): disclosed digester navDelta matches ledger-derived NAV delta at 100 head within rounding.
 
-**Fix.** Book digestate value only when the produced lot is consumed (`applyDigestate`), or add a matching production-cost debit at settlement so net income reflects a real cost and cash basis.
-
-**Positive regression scenario (proposed).** Settle biogas, consume the digestate lot, assert net income ties to cash plus realized coproduct use.
-
-**Negative regression scenario (proposed).** Settle with no herd/digestate use; assert no inventory or `other_income` value appears from the coproduct alone.
-
-## Resolved since the prior audit
-
-No previously-open finding was fully closed in this remediation window; partial improvements are noted on the still-open findings above.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/diversified-enterprises.ts#DIGESTATE_HANDLING_COST_CENTS_PER_KG`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`. Changed files: `src/farmbench/engine/diversified-enterprises.ts`, `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/diversification.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## F18-AUD-09 — Low (non-finding for money) — Two registry entries for one power-export settlement (canonical + alias)
+- Evidence: `sell_power_export` + `settle_power_export` both registered (orders 132.4/132.5) sharing `settlePowerExportTool`→`#settlePowerExport`; caller price/qty ignored+echoed; meter sequence+year guard and meter→0 prevent double collection. Prompt §6 “exactly one registry entry” fails literally; duplication is disclosed in both descriptions/results (`canonicalTool`/`aliasOf` markers).
+- Fix (optional): keep alias but mark it `placeholder`/alias metadata in registry so provider-visible count is one canonical entry, or accept as documented alias with a registry test pinning shared-handler identity.
+- Regression (+): either name settles a meter balance once at tariff. (−): second call via the other name same year ⇒ ALREADY_SETTLED/NO_POWER_EXPORT, cash unchanged.

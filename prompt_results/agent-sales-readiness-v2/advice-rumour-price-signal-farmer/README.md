@@ -1,33 +1,53 @@
-# Advice-rumour-price-signal farmer — agentic readiness audit (agent-sales-readiness-v2)
+# Advice-rumour-price-signal farmer — audit index
 
-**Verdict: Price-advice path is live and settled; the rumour/non-price layers remain advisory.** Published accuracy, bias and lag now drive a real, bounded spot-sale price shift, so the named "cosmetic advice" seam is fixed. Rumours stay observations and the published lens remains a spot-price proxy.
+Prompt: `prompts/sales-prompts/08-advice-rumour-price-signal-farmer.md`
+(§§1–6). Evidence: **source-verified** only. **No runtime re-probe**
+(operator override beats the prompt's `--seed 1` probe instruction); no
+tests/scripts/providers.
 
-**Lens:** Noisy advice and rumours with published accuracy, bias and lag should improve sale timing. **Persona:** seed-1 agent buying reads, weighing fidelity and timing a sale.
+## Verdict (separate axes)
 
-## Method and evidence labels
-- Design grounding: `lat.md/information-programs.md#Information, programs, and insurance#Advice and rumours`, `lat.md/events-markets.md`, `lat.md/community-welfare.md`, plus `README.md`.
-- Evidence: **source-verified**, **runtime-probed** (Node 26 TS loader, seed 1), **committed-artifact**. No bun, no dispatcher season, no model provider, no edits outside this folder.
+- **Technical: CONDITIONAL PASS (paid advice) / FAIL (rumours, outlet parity).**
+  Published advice sources are real, priced, lag-delivered at Night, and a
+  fresh *price* signal genuinely moves a `sell_spot` settlement inside a
+  published ±100 bps cap with forged/stale references rejected pre-cash.
+  But the signal is grounded to **corn only** regardless of the lot sold, it
+  reaches only `sell_spot` (+ HTA pricing), the basis-signal rail has no
+  caller, and briefing rumours carry **no claim payload at all** — tag and
+  trust metadata without a price, direction, or subject to act on.
+- **Economic: PARTIAL.** Best case is ±1% on one outlet, systematically −1%
+  when a corn signal is applied to a higher-priced crop (F-08-1). Rumour
+  "reliability" cannot improve timing because there is nothing to time
+  *against*. Advice accuracy/bias are published parameters, never scored
+  against realized outcomes in-engine (lat validity blockers remain open).
 
-## Document index
-| Stage | Document | Status |
-|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | WORKS: `get_advice` and briefing rumours are visible before sale. |
-| 2. Source table | [stage-2-source-table.md](stage-2-source-table.md) | WORKS: eight sources with real accuracy/bias/lag/cost. |
-| 3. Advice observation | [stage-3-advice-observation.md](stage-3-advice-observation.md) | WORKS: seeded noise scaled by (1−accuracy), coarse published band. |
-| 4. Rumour reliability | [stage-4-rumour-reliability.md](stage-4-rumour-reliability.md) | WORKS but observation-only; bands seeded on live briefing path. |
-| 5. Tool exposure | [stage-5-tool-exposure.md](stage-5-tool-exposure.md) | WORKS: both registry entries registered; value-of-info advisory. |
-| 6. Signal-to-sale | [stage-6-signal-to-sale.md](stage-6-signal-to-sale.md) | PARTIAL: fresh price signal shifts spot ≤1%; other topics advisory. |
-| 7. Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | WORKS; Low schema allowlist nit. |
-| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Lens is a spot-price proxy; no advice or rumour exercised. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | 5 open + 1 works note |
-| Evidence log | [verification.md](verification.md) | probe inventory, artifact evidence, boundaries |
+## Common trace
 
-## Cross-cutting facts
-- `PUBLISHED_ADVICE_SOURCES` (`engine/info-network.ts:53-134`) has eight sources; accuracy 0.55–0.9, bias 0.01–0.2, explicit `costCents` and `lagDays`. (**source-verified**)
-- `adviceSalePriceMultiplier` (`engine/market-advice.ts:438-455`) bounds a fresh `topic:'price'` signal to `ADVICE_SALE_PRICE_CAP_BPS = 100` and is applied in `sell_spot` (`markets-tool-sell-spot.ts:568-575`). (**source-verified**)
-- `seededBriefingRumours` (`info-network.ts:254-268`) is called from `tools/registry/observe.ts:318`; every `RumourItem` carries `stateChange:false`. (**source-verified**)
-- Committed artifact: seeds 1/2/3 all `profitable:false`; all sales lenses are `marketLens` spot-price rows. (**committed-artifact**)
+Registry (`tools/registry.ts:141#infoAdviceToolEntries`,
+`:143#infoValueToolEntries`) → schema (explicit `get_advice` schema;
+generated fallback price-key filter) → phase `'*'` availability →
+handler (`get_advice` purchase/staging) → Night delivery
+(`finance-system.ts:199#advanceAdviceNight`, corn-grounded
+`adviceTopicTruth`) → sale handler (`sell_spot`/`price_hta` multiplier) →
+ledger (advice fee at purchase; signal memo at sale) → NAV (sale proceeds)
+→ buyer standing (`recordBuyerSale`; advice explicitly
+`standingEffect:'none'`) → invariants (bounded signal maps).
+Observation: `get_observation` rumours + marketing slice `adviceSignal`.
 
-## Now-fixed since the prior sweep
-- **Named suspect seam resolved:** published accuracy/bias/lag are no longer decorative. `get_advice` stages a lag-delayed request, `advanceAdviceNight` delivers a fidelity-scaled signal, and `sell_spot` applies a fresh persisted signal within a 1% cap. Probe: analyst source (accuracy 0.6, bias 0.1) produced value 650 with a coarse error band. (**source-verified** + **runtime-probed**)
-- `infoAdviceToolEntries` and `infoValueToolEntries` are both registered in `tools/registry.ts:135-137`; no dead-tool claim retained. (**source-verified**)
+## Documents (prompt §3 stages 1–8)
+
+1. `01-orientation.md` — sources + published accuracy before any sale
+2. `02-source-table.md` — `PUBLISHED_ADVICE_SOURCES`
+3. `03-advice-observation.md` — `adviceObservation` bias/noise/lag handling
+4. `04-rumour-reliability.md` — `RUMOUR_RELIABILITY`, `seededBriefingRumours`
+5. `05-tool-exposure.md` — `infoAdviceToolEntries`/`infoValueToolEntries`
+6. `06-signal-to-sale.md` — signal→price on `sell_spot`/`price_hta` only
+7. `07-caller-price-rejection.md` — forged signal / caller price
+8. `08-settlement-and-evidence.md` — fee, ±1% landing, rumour null-effect
+
+`findings-and-fixes.md` — severity-ranked, exact file/symbol fixes, proposed
+± regressions with live-caller chains.
+
+Lat read (§1): `information-programs.md`, `events-markets.md`,
+`community-welfare.md`, plus `marketing-channels.md` (Advice-led spot
+decisions), `validity.md` (analyst bands), project `README.md`.

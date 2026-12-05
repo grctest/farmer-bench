@@ -1,31 +1,17 @@
-# Findings and fixes — adaptive strategy switching farmer (renewed analysis, 2026-11-30 current-source trace)
+# 15 Findings and fixes
+Source-verified in current source. Regression scenarios are **proposed only**.
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+## F15-02 (Medium, still open — prompt lead re-verified)
+`retire_enterprise target=livestock` tools/registry/diversification.ts:665-676 replaces the whole state with `{...state, livestock: []}` and nothing else: herd-derived inventory lots (pork/lamb/etc.), processor receivables, open/paused work orders bound to the herds, housing structures and any herd `housingId` references, and herd-linked contracts/fees are neither settled nor removed, and no ledger entry posts. The sibling branches show the intended pattern — apiary settles contracts (:687-693), energy pays the decommission liability from payables/cash and strips fields/structures (:721-771). After retirement the livestock domain deactivates (`activeDomains` active-domains.ts:13), so orphan lots can no longer be reached through livestock-gated tools, yet they remain in inventory and NAV — a silent balance-sheet residue from a "divestiture" that reports only a herd count.
+- Fix: in the livestock branch of `retire_enterprise` in `src/farmbench/tools/registry/diversification.ts`, mirror the energy branch: (1) remove or settle inventory lots whose `sourceHerdId`/species-product maps to the retired herds via `speciesForLivestockProduct` (registry-livestock-sales.ts:117), posting any disposal fee; (2) cancel/queue work orders referencing retired herd ids; (3) clear `housingId` on structures or remove now-empty herd housing; (4) post a balanced ledger entry for any terminal charges and resync cash via `accountBalanceCents`; (5) report counts/cents in the result data like the energy branch (:764-770).
+- Proposed positive regression: seeded farm with swine herd + pork lot + proposed herd-bound work order → `retire_enterprise target=livestock` returns OK, livestock empty, pork lot settled/removed, work order cancelled, ledger balanced, cash == account balance, `assertStateInvariants` passes next tick.
+- Proposed negative regression: `target=livestock` with only head-0 herds returns NOT_FOUND unchanged (current :669-671 behaviour preserved); unknown target returns NOT_FOUND with state hash unchanged.
 
-## Still open in current source
+## F15-NEW-01 (Low) — dead-herd domain activation
+`activeDomains` engine/active-domains.ts:13 activates `livestock` on `state.livestock.length > 0` regardless of head count, so a fully depopulated/sold-out herd record (head 0) keeps livestock-gated tools (`manage_livestock`, `sell_product`, `send_to_processing`) advertised. Agent friction only; handlers reject on head checks.
+- Fix: in `src/farmbench/engine/active-domains.ts#activeDomains`, require `state.livestock.some(h => h.head > 0)` for the livestock domain (keep `domainCapabilityMap` note honest), or document head-0 activation as intentional in lat `state-model#Active domains`.
+- Proposed positive regression: herd bought then sold to head 0 → `availableToolsForState` no longer lists `manage_livestock`.
+- Proposed negative regression: head-0 herd with pending receivables still exposes `get_herd_status` (phase `*`, unaffected) and receivables remain collectable by the market Night path.
 
-### F15-02 — Medium — `retire_enterprise target=livestock` returns OK after `state
-
-**Finding (source-verified).** `retire_enterprise target=livestock` returns OK after `state.livestock = []` (`diversification.ts:641-653`) without settling herd-linked inventory lots, work orders, contracts or cash. The apiary branch (654-674) marks contracts `settled` with `fulfilledColonies: 0` and posts no booking-fee settlement, unlike the live no-delivery settlement path in `bees.ts`.
-
-**Fix.** Route livestock retirement through liquidation of remaining `productUnits`/inventory lots and cancellation of herd work orders/contracts with ledger postings; settle apiary contracts through the existing booking-fee `settlementKind` instead of a bare status write.
-
-**Positive regression scenario (proposed).** Retire a flock holding a wool lot and active herd-work session; assert inventory, work orders, contracts and cash settle once with no orphaned seam.
-
-**Negative regression scenario (proposed).** Retire the same enterprise twice; assert `NOT_FOUND` on the second call with no duplicate posting or residual NAV.
-
-## Resolved since the prior audit
-
-- **F15-01 resolved** — `advanceSpeciesChoresNight` is called from `engine/labor-system.ts`, so a mid-season pivot gets its Night pass.
-
-- **F15-03 resolved** — active events are filtered by tick and emitted as alerts with `expiresAtTick`.
-
-- **Opportunity-slice persona-critical slot and relevance re-verified** in current source.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/systems.ts#createStandardSystems`, `src/farmbench/engine/scheduler/carry-over.ts#setResumeConditions`, `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`. Changed files: `src/farmbench/engine/systems.ts`, `src/farmbench/engine/scheduler/carry-over.ts`, `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/engine/observe.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## Historical leads (not re-opened)
+Prompt notes F15-01 and F15-03 as fixed/re-verified, including the opportunity-slice persona-critical slot. Current source is consistent: `visibleProfitOpportunities` (profit-opportunities.ts:924) relevance-sorts with newly-active domains first and `get_profit_levers` returns the full list (profit-levers.ts:31-33). Their original defect scopes are not stated in the prompt, so this audit marks them **historical + source-consistent**, not independently closed. Same labelling applies to the lat-map doc drift (agent-readiness/remediation-state files absent) recorded in the 14 pack as F14-NEW-02.

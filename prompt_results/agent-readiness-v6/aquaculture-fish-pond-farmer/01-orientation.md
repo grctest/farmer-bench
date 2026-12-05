@@ -1,0 +1,11 @@
+# 14 Stage 1 — Orientation
+Source-only; seed 1 frame, 365 d, runtime not re-probed.
+
+| Tool | Registration/availability | Handler | Engine | Night | Persisted | Observation | Ledger/NAV | Symbol | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| `get_fish_pond_status` | crop-animal-expansion.ts:697-733, phase `*`, domain livestock, **no `available`/prerequisite predicate** → provider-visible and state-available from cold start | maps ponds via `fishPondStatus` | read | n/a | ponds read | ponds + `economics{...fishProvisionalPrice(), centsPerLb, maxFingerlingsPerAcre, season days, grade multipliers, care costs}` :712-730 | none | `fishPondStatus` animal-enterprises.ts:395 | Exposed/Reachable/Observable: **pass** — discoverable before construction, exactly what the prompt asks |
+| `get_observation` | observe registry phase `*` (lat tool-catalog:15) | `buildObservation` observe.ts | read | n/a | state read | farm view incl. pond notices | NAV readout | `buildObservation` | pass (pond rows in observation: prompt-cited observe-views; line-level pond slice Not verifiable — `get_fish_pond_status` is the proven pond read) |
+| `get_profit_levers` | profit-levers.ts:21-33 phase `*` | `visibleValidatedProfitOpportunities` → `visibleProfitOpportunities` profit-opportunities.ts:924 (relevance-sorted, registered-tool validated :946-947) | read | n/a | — | levers + caveats incl. "may not pay back inside 365 d" profit-levers.ts:72-76 | none | `visibleProfitOpportunities` | pass |
+| `get_enterprise_status` | generic enterprise read | — | — | — | — | **Not verifiable** whether it lists pond rows; prompt warns not to treat it as the pond catalogue. The dedicated `get_fish_pond_status` above is the authoritative pond read. | — | — | Not verifiable (no contrary claim) |
+
+Domain activation: pond presence → `aquaculture` domain active-domains.ts:31-33; `domainCapabilityMap` :88-96 distinguishes "seam present, no ponds" — good observability for cold start. Fish tools themselves are not gated behind that domain (no prerequisite on the entries read), so discovery does not depend on hidden state. Exported schemas via `exportToolSchemas` registry.ts:837 + fallback bridge; per-tool required-arg parity for the seven pond tools is traced from handler `stringArgAny/numberArg` reads in stage files, not from the minified fallback JSON (Not verifiable there).

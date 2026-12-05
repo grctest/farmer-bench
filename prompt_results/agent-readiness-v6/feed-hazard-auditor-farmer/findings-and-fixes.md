@@ -1,85 +1,36 @@
-# Findings and fixes — feed-hazard-auditor-farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — feed-hazard auditor (77)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+All **source-verified** unless noted. No source modified. Prompt-note IDs: F1/F2 (old) resolved — confirmed, not re-reported; old F3/F4 still open — kept below as F2/F4 to preserve traceability (renumbered in this audit's ranking: read "old F3" = F2 here).
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## F1 (High) — `replace` launders contaminated lots into clean lots at full value, any product/unit
+- Evidence: `feedSafetyFollowup` replace branch (`registry-livestock-followups.ts:1302-1331`): finds any non-quarantined `replacementLotId`, adds source `quantity+valueCents` into it, splices source. No product/unit/assay/moisture check, no weighted assay transfer, no ledger posting. `dispose` (:1265-1301) similarly posts no cash loss.
+- Fix: in replace branch require `replacement.productId===lot.productId && replacement.unit===lot.unit && feedSafetyAssay(replacement)==='safe'` (else `PRECONDITION_FAILED`+enablingTool); write merged lot with quantity-weighted `moisturePct` and `hazardAssay` = worst-of(source assay, replacement assay) recomputed via `feedSafetyAssay` on the merged fields; post the hazard write-down (source value × (1−valueFactor)) to `losses`/cash via `postLedgerEntry`. In dispose, post debit `losses`/credit `inventory` (verify chart direction against `ledger.ts#CHART_OF_ACCOUNTS`) instead of debit-inventory/credit-feed, so cash/NAV cannot rise on disposal.
+- Regressions: (+) clean same-product kg replacement merges with weighted assay and posted write-down; feedable only if merged assay < contaminated. (−) moldy hay → clean bu grain replacement → `PRECONDITION_FAILED`, both lots unchanged; dispose contaminated lot → cash unchanged, inventory NAV down by lot value, no `inventory` debit mint.
 
-## Still open in current source
+## F2 (Medium; old F3 still open) — Quarantine path undiscoverable: no advertised action, no `feedSafetyAction` in schema/description
+- Evidence: `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts:3258-3289`) lacks `manage_feed_safety`; tool description (`livestock.ts:91`) omits it plus `feedSafetyAction`/`replacementLotId`/`allowHazard`; handler requires `action=manage_feed_safety` **and** `feedSafetyAction=<sub>` (`registry-livestock-followups.ts:1221`), else `VALIDATION_ERROR`.
+- Fix: add `'manage_feed_safety','feed_safety'` to `MANAGE_LIVESTOCK_ACTIONS`; extend description + fallback schema keys (`feedSafetyAction: sample|hold|release|dispose|replace`, `replacementLotId`, `allowHazard`) in `tools/livestock/livestock.ts` / `tools/input-schema-fallbacks.ts`; in `feedSafetyFollowup`, also accept bare sub-actions (`action:'hold'` routed from `manageLivestock`) so refusal enabling text works verbatim.
+- Regressions: (+) schema-driven call `action=manage_feed_safety, feedSafetyAction=hold` succeeds and subsequent feed → `FEED_HOLD`. (−) unknown sub-action → `VALIDATION_ERROR` naming valid sub-actions, state unchanged.
 
-### F3
+## F3 (Medium) — Assay stamp lock-in: hold freezes `hazardAssay`; release/dry never re-assay
+- Evidence: hold stamps assay (`:1242-1253`); `feedSafetyAssay` returns stamp first (`livestock-depth.ts:475`); release clears only `quarantined` (:1254-1264); drying `dryBatch` does not clear/refresh `hazardAssay` on the dried lot (`storage.ts:896-921` spreads dried lot fields).
+- Fix: on `release`, recompute assay from current moisture/quality (clear stamp if derived assay improves); in `dryBatch`/`aerateStorage` completions and Night `advanceStoredCropQuality`, delete stale `hazardAssay` when derived assay differs; add `assayBasis` (stamp vs derived) to sample/status output.
+- Regressions: (+) hold contaminated lot → dry to ≤14% → sample shows derived `safe`/`suspect`, feed allowed (suspect penalty) — or explicitly still refused with basis named. (−) safe-stamped lot whose moisture rises ≥18% re-assays `contaminated` and feed refuses.
 
-**Severity:** Medium · **Stage:** OPEN (source-verified)
+## F4 (Medium; old F4 still open) — `FEED_HAZARD_LOT` notice unreachable for real SKUs; no alert projection
+- Evidence: `feedHazardLotNotice` requires `feedHazardTrigger` (literal ingredient table, `livestock-depth.ts:91-142,205-252`); tick calls it only inside the downgrade block (`livestock-tick.ts:1426-1435`) where wet/damp/spoilage/copper hazards have non-matching `productId`s; grep: `FEED_HAZARD_LOT` occurs only in `livestock-depth.ts` — no `observe-alerts.ts` projection/enabling tool.
+- Fix: change tick to pass the computed `lotHazard`/reason set into `feedHazardLotNotice` (trigger on `lotHazard`, not ingredient lookup); add an observe-alerts projection mapping `FEED_HAZARD_LOT` → alert with `enablingTool:'manage_livestock action=manage_feed_safety'`.
+- Regressions: (+) damp (moisture 20%) active lot Night → downgrade + `FEED_HAZARD_LOT` notice + observation alert naming lot/herd/tool. (−) clean dry lot Night → no notice/alert, `feedQuality` unchanged.
 
-**Finding (source-verified; re-confirmed against current source).** Quarantine/hold/dispose is implemented (`tools/livestock/registry-livestock-followups.ts#feedSafetyFollowup:1185`, action parsed via `feedSafetyAction`) but `manage_livestock`'s exported key set in `tools/input-schema-fallbacks.ts` has 0 `feedSafetyAction` occurrences, and the tool description (`tools/livestock/livestock.ts:90`) still omits `manage_feed_safety`. Only permissive dispatch validation keeps the sub-action callable by a schema-driven client.
+## F5 (Medium) — Refusal bypassable by `allowHazard:true`; suspect mold masks copper toxicity
+- Evidence: refusal condition `input['allowHazard']!==true` (`registry-livestock.ts:689-692`); `assessFeedHazard` early-returns mycotoxin for suspect/moldy before forbidden/copper checks (`livestock-ration.ts:397-424`).
+- Fix: reorder `assessFeedHazard` to evaluate forbidden/copper before mold (return combined code or copper priority for sheep+`mineral-mix`); refuse assay-`contaminated` regardless of `allowHazard` (reserve `allowHazard` for suspect with recorded confirmation + notice), or require `confirmHazard:true` echoing lot id.
+- Regressions: (+) sheep + `mineral-mix` + suspect lot → `FEED_HAZARD_REFUSED`/`COPPER_TOXICITY` unchanged state even with `allowHazard:true` (contaminated) . (−) suspect non-copper lot with `allowHazard:true` feeds at 0.7×/2hp and result echoes the override.
 
-**Current symbol.** (embedded in finding)
+## F6 (Medium) — Recovery unit mismatch + dual hazard authorities (assay vs mycotoxin index)
+- Evidence: feed requires `unit==='kg'` lots (`registry-livestock.ts:533`); `dryBatch` requires `unit==='bu'` (`storage.ts:761-772` → `NON_GRAIN_LOT`); `get_storage_status` index uses weather-mean temp (`observability.ts:243-255`) vs Night 25°C assumption (`market-system.ts:450`) vs assay moisture/quality thresholds. No writer maps index→assay.
+- Fix: publish `feedSafetyAssay`+basis in `get_storage_status` rows (single feed-side authority), and either accept kg lots in a feed-drying path (with mass-loss shrink) or state in feed refusal/`FEED_HOLD` results that kg lots cannot be dried (enabling tool = replace/dispose). Align the status temperature basis constant with the Night provisional in one exported constant.
+- Regressions: (+) status row for a moisture-20% kg lot shows assay `contaminated` consistent with feed refusal. (−) `manage_storage dry` on kg lot returns `NON_GRAIN_LOT` with enabling recovery tool named (already coded — pin it).
 
-**Fix (exact symbol).** Add `feedSafetyAction`, `inventoryLotId` and `lotId` to the `manage_livestock` schema key set in `tools/input-schema-fallbacks.ts` and document the sub-action in `tools/livestock/livestock.ts:90`; keep action-scoped `CONDITIONAL_REQUIRED_TOOL_ARGS`.
-
-**Positive regression (proposed).** Provider-exported schema shows a `feedSafetyAction` enum (sample/hold/release/dispose) and a hold call validates cleanly.
-
-**Negative regression (proposed).** A generated-schema-only client rejects `feedSafetyAction` as unknown — current provider view.
-
-### F4
-
-**Severity:** Low · **Stage:** OPEN (source-verified)
-
-**Finding (source-verified; re-confirmed against current source).** `FEED_HAZARD_LOT` notice (`engine/livestock-depth.ts:108,132-140`) has no dedicated alert projection (no `FEED_HAZARD` code in `engine/observe*.ts`), and `feedHazardLotNotice` builds its id via `uniqueNoticeId(..., [])` (`:132-135`), relying solely on the tick's `alreadyPosted` flag for dedup.
-
-**Current symbol.** (embedded in finding)
-
-**Fix (exact symbol).** Pass the live notices array to `uniqueNoticeId` and project hazard notices into `engine/observe-alerts.ts` with `enablingTool:'manage_livestock action=manage_feed_safety'`.
-
-**Positive regression (proposed).** A hazard night surfaces a named alert with a hold/replace remedy and two same-day checks get distinct notice ids.
-
-**Negative regression (proposed).** Two same-day hazard checks currently rely solely on `alreadyPosted`; no alert names the hold tool.
-
-Severity tally (open): Medium 1, Low 1.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-
-Carried from the prior audit (still confirmed closed):
-- **F1 (High) — RESOLVED.** The advertised refusal path is now live: `manageLivestock` evaluates `feedSafetyAssay(lot)` and `assessFeedHazard`, and returns `PRECONDITION_FAILED` with `rejectionCode:'FEED_HAZARD_REFUSED'`, `hazard`, `assay` and `enablingTool:'manage_livestock action=manage_feed_safety'` with unchanged state when `assayRisk==='moldy'` or `hazard.code==='COPPER_TOXICITY'` unless `all
-- **F2 (High) — RESOLVED.** Feed-time `moldRisk` is no longer a caller-only label: it is derived from `feedSafetyAssay(lot)` (`assayRisk`) and combined as the maximum of assay and caller risk (`registry-livestock.ts:528-544`). A caller can no longer label a contaminated lot `'none'` to escape the health penalty or dairy dump; they can only self-inflict an escalation on a clean lot. The prior 'call
-
-## Current implementation context (post-remediation)
-
-New/relevant symbols: `src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk`, `src/farmbench/engine/events.ts#activeHazardCount`.
-Changed files: `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — feed-hazard auditor farmer
-
-Re-run against current source: 2026-11-29, HEAD `b170effb` (prior audit snapshot `b22a8a34`, 2026-11-28).
-
-Evidence class policy:
-- **source-verified** — traced directly in current `src/` on 2026-11-29; this is the basis of every material finding below.
-- **committed-artifact** — the prior dated report (`b22a8a34` / 2026-11-28); a lead only, not proof that today's source behaves identically.
-- **runtime-probed** — a fixed-seed public-dispatcher execution; none was authorized or run, so runtime behavior is **not re-probed**.
-- **historical** — a prior-audit claim not re-established against current source.
-
-Design context: 365-day horizon, four-phase day clock. Seed/ruleset/opening scenario/horizon are recorded where the design documents them, but **no fixed-seed run evidence is claimed**. `bun test`, the full check chain, and live model providers were not run. A source-only audit establishes a defect or an arithmetic impossibility; it cannot establish runtime success or one-seed persona profitability. Prior `agent-readiness*/`, `code-quality*/`, sales and environmental reports were consulted only after current findings were formed.
-
-Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, material agent friction) · **Low** (localized schema/document/helper drift).
-
-| ID | Severity | Status | Finding (current source) | Exact fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|
-| F3 | Medium | OPEN (source-verified) | Quarantine/hold/dispose is implemented (`tools/livestock/registry-livestock-followups.ts#feedSafetyFollowup:1185`, action parsed via `feedSafetyAction`) but `manage_livestock`'s exported key set in `tools/input-schema-fallbacks.ts` has 0 `feedSafetyAction` occurrences, and the tool description (`tools/livestock/livestock.ts:90`) still omits `manage_feed_safety`. Only permissive dispatch validation keeps the sub-action callable by a schema-driven client. | Add `feedSafetyAction`, `inventoryLotId` and `lotId` to the `manage_livestock` schema key set in `tools/input-schema-fallbacks.ts` and document the sub-action in `tools/livestock/livestock.ts:90`; keep action-scoped `CONDITIONAL_REQUIRED_TOOL_ARGS`. | Provider-exported schema shows a `feedSafetyAction` enum (sample/hold/release/dispose) and a hold call validates cleanly. | A generated-schema-only client rejects `feedSafetyAction` as unknown — current provider view. |
-| F4 | Low | OPEN (source-verified) | `FEED_HAZARD_LOT` notice (`engine/livestock-depth.ts:108,132-140`) has no dedicated alert projection (no `FEED_HAZARD` code in `engine/observe*.ts`), and `feedHazardLotNotice` builds its id via `uniqueNoticeId(..., [])` (`:132-135`), relying solely on the tick's `alreadyPosted` flag for dedup. | Pass the live notices array to `uniqueNoticeId` and project hazard notices into `engine/observe-alerts.ts` with `enablingTool:'manage_livestock action=manage_feed_safety'`. | A hazard night surfaces a named alert with a hold/replace remedy and two same-day checks get distinct notice ids. | Two same-day hazard checks currently rely solely on `alreadyPosted`; no alert names the hold tool. |
-
-## Now-fixed / resolved since the 2026-11-28 snapshot
-- **F1 (High) — RESOLVED.** The advertised refusal path is now live: `manageLivestock` evaluates `feedSafetyAssay(lot)` and `assessFeedHazard`, and returns `PRECONDITION_FAILED` with `rejectionCode:'FEED_HAZARD_REFUSED'`, `hazard`, `assay` and `enablingTool:'manage_livestock action=manage_feed_safety'` with unchanged state when `assayRisk==='moldy'` or `hazard.code==='COPPER_TOXICITY'` unless `allowHazard===true` (`tools/livestock/registry-livestock.ts:528-570`). The prior 'always debits / no refusal' claim no longer reproduces. Caveat: the refusal trigger is limited to moldy/copper; abrupt-switch and cross-species hazards still post penalties rather than refusing. **Evidence: source-verified** against `b170effb`; runtime not re-probed.
-- **F2 (High) — RESOLVED.** Feed-time `moldRisk` is no longer a caller-only label: it is derived from `feedSafetyAssay(lot)` (`assayRisk`) and combined as the maximum of assay and caller risk (`registry-livestock.ts:528-544`). A caller can no longer label a contaminated lot `'none'` to escape the health penalty or dairy dump; they can only self-inflict an escalation on a clean lot. The prior 'caller label escapes the penalty' claim no longer reproduces. **Evidence: source-verified** against `b170effb`; runtime not re-probed.
-
-## Re-verification note
-Every carried finding was re-checked by direct `src/` reads on 2026-11-29 at `b170effb`. Row line numbers and symbol owners were refreshed against current source. Findings that no longer reproduce are removed from the open set and listed under Now-fixed; partial mitigations are called out in the Status column. No runtime probe was authorized, so no dispatcher success, 365-day terminal state, or persona profitability is claimed. Committed artifacts (`b22a8a34` reports) are dated leads only.
+## Confirmed-closed
+Old F1 (refusal with hazard/assay/enabling, unchanged state) and old F2 (`moldRisk=max(assay,caller)`) verified at `registry-livestock.ts:666-708`. Night stored-quality (`agronomy.ts:2092`), wet clocks (`market-system.ts:407`), and sale grade (`drying.ts#effectiveGradeForLot`) have live callers.

@@ -10,7 +10,7 @@ import type { SimClock } from './clock.ts';
 import { greenhouseDiseaseFactorForDay } from './greenhouse-climate.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
-import { dailyWeather } from './weather.ts';
+import { weatherForRunDay } from './weather.ts';
 
 /** Published transplant crops and provisional economics. */
 // @lat: [[crops#Crops and soil#Crop development]]
@@ -274,8 +274,12 @@ export function raiseTransplants(
 }
 
 /** Live-weather establishment factor; capacity and expiry windows are untouched. */
-export function transplantWeatherFactor(seed: string, day: number): number {
-  const weather = dailyWeather(seed, day);
+export function transplantWeatherFactor(
+  seed: string,
+  day: number,
+  yearIndex = 0,
+): number {
+  const weather = weatherForRunDay({ seed, day, yearIndex });
   if (weather.tMinC <= 0) return 0.9;
   if (weather.tMinC <= 5) return 0.95;
   return 1;
@@ -318,6 +322,12 @@ export function useTransplantBatch(
   const profile = TRANSPLANT_CROPS[batch.cropId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_CROP' };
   const healthFactor = transplantHealthPopulationFactor(batch);
+  const weatherFactor = transplantWeatherFactor(
+    seed,
+    clock.day,
+    clock.yearIndex,
+  );
+  const effectiveHealthFactor = healthFactor * weatherFactor;
   const { transplantHealthPct: _previousHealth, ...fieldWithoutHealth } =
     field;
   void _previousHealth;
@@ -329,11 +339,12 @@ export function useTransplantBatch(
       Math.round(
         profile.establishmentBonusPct *
           100 *
-          healthFactor *
-          transplantWeatherFactor(seed, clock.day),
+          effectiveHealthFactor,
       ) / 100,
     ),
-    ...(healthFactor === 1 ? {} : { transplantHealthPct: batch.healthPct }),
+    ...(effectiveHealthFactor === 1
+      ? {}
+      : { transplantHealthPct: effectiveHealthFactor * 100 }),
   };
   return {
     ok: true,

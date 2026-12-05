@@ -1,40 +1,15 @@
-# Honey farmer (apiary only) — agent-readiness re-audit (current source)
+# Honey farmer (apiary only) — source audit (v6)
 
-**Overall verdict: Partially functional. Technical support: strong across colony, pollination, harvest and sale. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+**Overall verdict: Partially functional. Technical support: Partially functional (source-verified, with High defects). Economic viability: Not verifiable.**
+Evidence: **source-verified** paths; **committed-artifact** reference baseline (mixed driver, not apiary); **historical** HNY-01..05. **Runtime NOT re-probed.** Proposed probes: seed `1`, standard ruleset, apiary-only opening, 365-day horizon.
 
-Re-run re-derived the loop from current `src/` and `lat.md/` by direct reads. Recorded persona parameters: **seed 1–3 (reference only), ruleset `standard`, opening scenario scripted crop-and-layer, horizon 365 days**; no apiary-only fixed-seed driver exists, so no persona profitability is claimed.
+| Stage | Doc | Verdict (source) |
+|---|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) | Pass |
+| 2 Establishment | [02-establishment.md](02-establishment.md) | Pass |
+| 3 Colony management | [03-colony-management.md](03-colony-management.md) | Pass w/ extraction gate defect (HNY-V6-03) |
+| 4 Pollination | [04-pollination.md](04-pollination.md) | Pass source path |
+| 5 Harvest | [05-harvest.md](05-harvest.md) | **Partial — HNY-V6-01 wage, HNY-V6-02 repeat/capacity + CAPACITY_EXCEEDED mutation** |
+| 6 Sale and profit | [06-sale-and-profit.md](06-sale-and-profit.md) | Mechanism pass; **economic Not verifiable** (HNY-01) |
 
-## Stage index (section 3 of the prompt)
-
-| Stage | File | Verdict | Top finding |
-|---|---|---|---|
-| 1. Orientation | `stage-1-orientation.md` | Partially functional | HNY-03 |
-| 2. Establishment | `stage-2-establishment.md` | Fully functional (technical) | HNY-01 |
-| 3. Colony management | `stage-3-colony-management.md` | Fully functional (technical) | HNY-01 |
-| 4. Pollination | `stage-4-pollination.md` | Fully functional (technical) | HNY-01 |
-| 5. Harvest | `stage-5-harvest.md` | Fully functional (technical) | HNY-02 (resolved) |
-| 6. Sale and profit | `stage-6-sale-and-profit.md` | Not verifiable | HNY-01 |
-
-## Finding summary
-
-**2 open findings — HNY-01 High; HNY-03 Low** Full fixes and regression scenarios in `findings-and-fixes.md`.
-
-## Now-fixed / no-longer-reproducing items
-
-**HNY-02 resolved:** advisory extraction now explicitly advertises the distinction. `manageBeesExtraction` results carry `mintsLot: false` and `enablingTool: 'manage_bees action=harvest'` (`registry-livestock-bees-actions.ts:1333,1386`), and the harvest handler enforces `requiredPhase: 'evening'` (`registry-apiary-harvest.ts:68-72`). This is the prior proposed fix. [source-verified]
-
-**HNY-04 resolved (prior wave, re-confirmed):** `registry-livestock-bees.ts:87` publishes `choreCapacityBound`, `:173` publishes `maxColonies`. [source-verified]
-
-**HNY-05 resolved (prior wave, re-confirmed):** `registry-apiary-contracts.ts#inspect_contracts:227` returns raw contracts including `settlementKind` (`bees.ts:304,1537,1575`). [source-verified]
-
-**HNY-03 partial:** caller overrides are ignored and echoed via `ignoredArgs`; only the dedicated status alias remains open. [source-verified]
-
-## Evidence limits
-
-No runtime probe, no `bun test`, no full check chain. Apiary-only profitability is not established by the dated mixed-enterprise reference.
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 2 open findings — HNY-01 High; HNY-03 Low. HNY-02/04/05 resolved; no fixed-seed apiary margin.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+Historical re-check: HNY-02 — **partially resolved**: extraction returns `mintsLot:false` + enabling harvest (`registry-livestock-bees-actions.ts:1443-1444,1498-1499`) but is **not Evening-gated** in current source (HNY-V6-03). HNY-04 — resolved: `choreCapacityBound`/`maxColonies` published (`registry-livestock-bees.ts:100,285-291`). HNY-05 — source-present via contract `settlementKind` set at Night settlement (`bees.ts:1646,1696`) and returned raw by `inspect_contracts` (`registry-apiary-contracts.ts:229-235`); handler itself does not annotate kind. HNY-03 — action aliases `grade`/`honey_grade`, `standing`/`buyer_standing` **now dispatch** (`registry-livestock-bees.ts:254,269`); residual Low is standing-counter persistence (HNY-V6-05). HNY-01 — **still open economically**.

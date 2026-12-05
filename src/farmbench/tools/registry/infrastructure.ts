@@ -481,6 +481,13 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           lotId.length > 0
             ? state.inventory.filter((lot) => lot.id === lotId)
             : state.inventory;
+        if (lotId.length > 0 && lots.length === 0) {
+          return {
+            state,
+            code: 'UNKNOWN_LOT',
+            data: { lotId, enablingTool: 'manage_storage' },
+          };
+        }
         return {
           state,
           code: 'OK',
@@ -885,10 +892,9 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                   fieldId: field.id,
                   tileInstalled: drainage.tileInstalled,
                   tileBlowout: drainage.tileBlowout === true,
-                  tileConditionPct:
-                    drainage.tileCondition === undefined
-                      ? 1
-                      : Math.round(drainage.tileCondition * 100),
+                  tileConditionPct: Math.round(
+                    (drainage.tileCondition ?? 1) * 100,
+                  ),
                   effectiveDrainageMmPerDay:
                     effectiveDrainageCoefficientMmPerDay(drainage),
                   infrastructureServiceFactor: drainage.assetServiceFactor ?? 1,
@@ -898,17 +904,32 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                   retentionPct:
                     controlledDrainageRetention(drainage, state.clock.day) *
                     100,
-                  waterwayConditionPct: drainage.waterwayCondition ?? null,
-                  blowoutProbability: stormTileBlowoutProbability({
-                    rainMm,
-                    windMs,
-                    slopePct: slopePctForField(field),
-                    ...(drainage.tileCondition === undefined
-                      ? {}
-                      : { tileCondition: drainage.tileCondition }),
-                    outletBlocked: drainage.outletBlocked === true,
-                  }),
-                  enablingTool: 'repair_tile',
+                  waterwayConditionPct: Math.round(
+                    (drainage.waterwayCondition ?? 1) * 100,
+                  ),
+                  blowoutProbability:
+                    drainage.tileInstalled && !drainage.tileBlowout
+                      ? stormTileBlowoutProbability({
+                          rainMm,
+                          windMs,
+                          slopePct: slopePctForField(field),
+                          ...(drainage.tileCondition === undefined
+                            ? {}
+                            : { tileCondition: drainage.tileCondition }),
+                          outletBlocked: drainage.outletBlocked === true,
+                          ...(drainage.outletControl === undefined
+                            ? {}
+                            : { outletControl: drainage.outletControl }),
+                          ...(drainage.outletSetDay === undefined
+                            ? {}
+                            : { outletSetDay: drainage.outletSetDay }),
+                        })
+                      : 0,
+                  enablingTool: !drainage.tileInstalled
+                    ? 'install_tile'
+                    : drainage.tileBlowout
+                      ? 'repair_tile'
+                      : 'manage_water',
                 };
               }),
           },

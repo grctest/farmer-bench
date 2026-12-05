@@ -1,27 +1,21 @@
 # Stage 1 — Opening
 
-**Verdict:** Fully functional. The arena is created at run open from the validated competitor catalog and the shared seed; opening economics and booked units are written once.
+Claim class: source-verified (no runtime probe).
 
 ## Evidence matrix
 
-| Claim | Current symbol / source | Evidence class | Status |
-|---|---|---|---|
-| Opening economics | `src/farmbench/engine/competitor-arena.ts#competitorOpeningEconomics:51` | source-verified | pass |
-| Booked units | `competitor-arena.ts#competitorBookedUnits:28` | source-verified | pass |
-| Arena creation | `competitor-arena.ts#createCompetitorArenaState:140`; caller `facade.ts:167` | source-verified | pass |
-| Dispatcher wiring | `runner/dispatcher.ts:462` (`createCompetitorSystem`) | source-verified | pass |
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Pass | `get_competitors` (`tools/registry/advanced-systems.ts:2399-2534`, order 112) in `advancedSystemsToolEntries` → `TOOL_REGISTRY`; `get_elevator_slots` (`tools/registry/foundation.ts:191`, alias at :1171) |
+| Reachable | Pass | `createRun` stamps arena when catalog has competitors: `engine/facade.ts:197-205` calls `createCompetitorArenaState(catalog.competitors, options.seed)` |
+| Executed | Pass | `competitorOpeningEconomics` (`engine/competitor-arena.ts:57-79`): NAV ±2% jitter, standing 50±5, cash 12% aggressive / 22% else; `competitorState:81-101`; `createCompetitorArenaState:153-169` (throws on empty seed) |
+| Effective | Pass | Rows carry `contractorCapacityPct` from catalog (`catalog/.../competitors.json`: 35/20/55/10); `competitorBookedUnits:34-38` = pct × 5,000/100 |
+| Observable | Pass | `competitorArenaSummary` (`competitor-arena.ts:193-256`) via `get_competitors`, observe elevator slice (`engine/observe-views.ts:1419-1454`), `npcContractorCapacityPct` (`observe-views.ts:3972`) |
+| Settled/durable | Pass (source) | Arena in persisted `FarmState.competitors`; invariants `engine/state/invariants-advanced-systems.ts:649` (percent bounds) |
+| Repeatable | Pass (source) | New run → new `createCompetitorArenaState` from same seed/catalog; no cross-run store |
 
-## Complete trace
+## Trace
 
-- **Exposed:** `get_competitors`, `get_shared_market`, `get_elevator_slots` provider-visible with no shadow actor (`tools/registry/foundation.ts:160-170`).
-- **Reachable:** created at run open from catalog + non-empty seed (`competitor-arena.ts:144`).
-- **Executed:** every competitor seeded once from catalog definition and shared seed.
-- **Effective:** booked units occupy elevator slots; opening NAV/standing are deterministic.
-- **Observable/recoverable:** `publicCompetitorRows` and summary disclose arena without hidden state.
-- **Settled/durable:** arena persisted on `state.competitors`.
-- **Repeatable/economical:** a fresh run creates a fresh arena; no double seeding source-identified.
-- No open finding in this stage.
+Registry: `advancedSystemsToolEntries` spread in `tools/registry.ts` → `availableToolsForState` (phase `*`, `get_competitors` readOnly) → `validateToolArgs` (no required args) → handler builds runner-shaped `CompetitorArena` adapter from `state.competitors` + catalog behaviours (`advanced-systems.ts:2417-2440`) → engine state mutated only at open (`facade.ts:200`) → scheduler/Night: none (opening write) → observation: `get_competitors`/`get_elevator_slots` + observe views → ledger/NAV: NPC NAV is not farm NAV; farm NAV gets occupancy adjustment (`engine/scoring.ts:992-1008`, applied :1059-1081).
 
-## Renewal (current source)
-
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `shareArenaCapacity` (live caller at `advanced-systems.ts:2053`), `DAILY_RETURN_BPS` (two tables), `competitorQueueBuForDay`. Historical stage analysis above is retained.
+Opening arithmetic (source-derived): pct sum 35+20+55+10=120; `elevatorSlots` caps total booked at 5,000 (`competitor-arena.ts:121-124`), so the shared elevator opens fully booked every slot day — see findings F109-03.

@@ -1,27 +1,20 @@
-# Findings and fixes — swine pork farmer (renewed analysis, 2026-11-30 current-source trace)
+# 13 Findings and fixes
+All source-verified in current source unless marked historical. Runtime not re-probed; regression scenarios are **proposed only**.
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+## F13-01 (Low, still open — prompt lead re-verified)
+`feedForGainKg` engine/calibrated-livestock.ts:144 has no live caller: grep over `src/` returns only the definition and a re-export in engine/livestock.ts:6. Published FCR helper is dead; live growth uses `weightAtAgeKg`/ration paths instead.
+- Fix: in `src/farmbench/engine/calibrated-livestock.ts#feedForGainKg`, either wire it into the swine feed-draw/grade path (e.g. feedlot/swine FCR read in livestock-processing grade) or delete it and its re-export in `src/farmbench/engine/livestock.ts`, keeping `SPECIES_LIFECYCLE_BASELINES` as the single FCR source.
+- Proposed positive regression: unit scenario asserts a named consumer's output changes when `SPECIES_LIFECYCLE_BASELINES.swine_finish.feedConversionRatio` changes.
+- Proposed negative regression: grep/orphan-export check in CI fails if `feedForGainKg` has zero callers outside its definition/re-export.
 
-## Still open in current source
+## F13-02 (Medium) — advertised `manage_livestock` enum/description omit handled actions
+`MANAGE_LIVESTOCK_ACTIONS` tools/livestock/registry-livestock.ts:3258-3289 and the tool description tools/livestock/livestock.ts:91 omit `auction` (handled registry-livestock-depth.ts:261), `castrate`/`tag_id`/`hoof_trim`/`dehorn`/`dental` (registry-livestock-husbandry.ts:1571-1575), and aliases `give_colostrum`/`feed_colostrum` (registry-livestock-followups.ts:1424-1425). `exportToolSchemas` (registry.ts:837) projects schemas from the minified fallback bridge, so provider parity for these actions is Not verifiable by read tools — but the exported enum that lat/docs cite is demonstrably narrower than the handler tables. An agent relying on the enum will never discover auction/routine procedures.
+- Fix: add the handled action strings to `MANAGE_LIVESTOCK_ACTIONS` in registry-livestock.ts and to the description in livestock.ts (`auction (headCount)`, `castrate/tag_id (skill-gated routine procedures)`, `give_colostrum alias of colostrum`); regenerate `tools/input-schema-fallbacks.json` via the schema migration script so `exportToolSchemas` admits them.
+- Proposed positive regression: dispatcher scenario calls `manage_livestock action=auction` and `action=castrate` (skilled operator) through `invokeTool` and expects OK, not VALIDATION_ERROR.
+- Proposed negative regression: `action=castrate` with operator skill below `applyRoutineProcedure` minimum (routine-husbandry.ts:236) expects the skill rejection and no state hash change; unknown action still rejected.
 
-### F13-01 — Low — Published FCR helper `feedForGainKg` has no live caller
-
-**Finding (source-verified).** Published FCR helper `feedForGainKg` has no live caller. A repository-wide symbol search in current source finds only its definition and re-export; ration completeness/heat/bunk are consumed by `manageLivestockHusbandry`, and `weightAtAgeKg` drives cohort growth, so the advertised gain-to-feed figure never changes feed draw or settlement.
-
-**Fix.** Consume `feedForGainKg` in the live cohort growth tick when converting gain to feed draw, or remove the public re-export and label it advisory in domain docs.
-
-**Positive regression scenario (proposed).** Feed a growing swine cohort to market weight; assert feed draw equals `feedForGainKg(gain)` within rounding and gain reaches catalog market weight in-window.
-
-**Negative regression scenario (proposed).** Pass negative/non-finite gain; assert helper is never invoked on the live path and no inventory/ledger mutation occurs.
-
-## Resolved since the prior audit
-
-No previously-open finding was fully closed in this remediation window; partial improvements are noted on the still-open findings above.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`, `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS`. Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-welfare.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/livestock-sale-gate.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## F13-03 (Medium) — `send_to_processing` cannot target a specific herd
+tools/registry/markets.ts:1230-1232 selects `findIndex(herd.speciesId===species && herd.head>=headCount)` — the first matching swine herd. With a sow herd and a finisher herd both present, the agent cannot choose the finisher; the gate/weight/grade of the wrong herd are used (returned `herdId` in errors mitigates observability only after the fact).
+- Fix: in `send_to_processing` invoke (markets.ts:1186ff), accept optional `herdId` and select that herd (validate species/head), falling back to current first-match only when absent; echo ignored `herdId` handling for unknown ids as UNKNOWN_ID.
+- Proposed positive regression: two swine herds (different avgWeightKg), `send_to_processing {species:swine, headCount, herdId:<finisher>}` books the finisher's weight/grade and decrements only it.
+- Proposed negative regression: unknown `herdId` returns UNKNOWN_ID with state unchanged; herdId pointing at a feedlot-expecting species mismatch returns VALIDATION_ERROR.

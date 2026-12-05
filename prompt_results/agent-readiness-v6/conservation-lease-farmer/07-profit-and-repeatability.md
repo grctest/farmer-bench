@@ -1,0 +1,15 @@
+# 07 Profit and repeatability — Partially functional (tech); economics not established
+
+Evidence class: **source-verified** wiring + **source-derived** arithmetic; runtime **not re-probed**.
+
+| Loop element | Registration | Handler | Mutation | Night caller | State | Observation | Ledger/NAV | file:symbol | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| enroll → honour → terminate/expire within 365d | orders 158–160 | stage 02/04/05 handlers | payment + duty ack + clawback/expiry | breach via `events.ts:1228` | enrollment lifecycle in one record | status/alerts/notices at each step | payment once-key `land-payment:{id}`; clawback postings separate memos | `land-enterprises.ts:169-562`; `tools/registry/land-enterprises.ts` | Partial |
+| NAV recognition | n/a | `collectRawSums → assembleNav` (`scoring.ts:621,665,679-765`) | n/a | scoring at run end / covenant checks | cash includes payment | breakdown field `landEnterpriseReceivable` | **cash counted once in total; bucket excluded from total** (F1) | `scoring.ts:703,705-727,753`; `land-enterprises.ts#landEnterpriseNavBucket:692` | Partial (label/authority, F1) |
+| repeat year | enroll again after sweep | sweep frees field (stage 05) | new enrollment id (seq++) | Night sweep | renewed term | status | new payment posting (new once-key) | `land-enterprises.ts:15-28,302-338` | Partial (F4 counter) |
+
+Repeatability (source): duplicate enrollment same field/year fails safe; duty ack is one-time; terminate/expiry remove the record so re-enrollment is possible next year; invariant `assertLandEnterpriseState` rejects duplicate ids in persisted state. No runtime second-cycle proof was performed.
+
+NAV analysis (**source-verified**, decisive for F1): enrollment posts the full annual payment to **cash** immediately (debit cash / credit gov_payments|other_income, stage 02). `collectRawSums` puts that in `sums.cash`, which `assembleNav` includes in `total` (:705-706). `landEnterpriseNavBucket` sums the same `annualPaymentCents` for active enrollments, `assembleNav` haircuts it into `landEnterpriseReceivable` (:703) and puts it in the breakdown (:753) but **not** in `total` (:705-727). Adding it to total as the prompt-note F1 literally suggests would count the same cents twice (cash + receivable) and mint NAV at 6,500c/acre. The defect is therefore the misleading dead bucket/label (+ haircut key with no total effect), not a missing asset — see F1 fix options. This matches lat `scoring#NAV and outcomes` ("credits its annual payment once through cash: the former duplicate receivable was removed") and CHANGELOG "Removed the land-enterprise NAV double count" — both **historical/committed** corroboration, re-verified against current `assembleNav`.
+
+Economics: gross posting is certain and immediate (6,500/2,500c per acre); net persona profit depends on foregone crop margin (stage 06, unpriced in-tool), duty compliance (breach clawback 20%), and the F2 partial-acre gate. **Technical support Partial; economic viability Not established.**

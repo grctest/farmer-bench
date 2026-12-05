@@ -1,50 +1,40 @@
-# Non-crop-asset-insurance farmer — agent readiness v6 (re-run)
+# 115 — Non-crop asset insurance farmer (agent-readiness-v6)
 
-## Renewal verdict (2026-11-30 current-source trace)
+Persona: agent playing one 365-day season to insure buildings/machinery under a
+non-crop policy and test premium, coinsurance, notice, inspection and lapse on an
+actual asset loss. Fixed probe config (recorded, **not runtime-probed**): seed `7`,
+single ruleset (`README.md`: no `--ruleset` flag), standard opening state, horizon
+365 days (yearIndex 0). No dispatcher probe was run (operator constraint); every
+material claim below is **source-verified** unless labelled historical.
 
-**Current verdict: Partially functional.** **Core gap:** claim notice clock now state-derived (INS-01 resolved); underwriter inspection still uncalled (INS-02). **Still open:** INS-02 High. **Resolved since prior audit:** INS-01 (newly resolved), indemnityCentsFromPolicy Night caller.
+## Verdict
 
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+- **Technical: PARTIALLY FUNCTIONAL.** The registry → handler → Night premium →
+  claim → ledger → NAV loop is wired, and lapse/double-claim guards are live.
+  Inspection is dead in play (INS-02).
+- **Economic: NOT VIABLE as insurance.** Premium can be deferred to the renewal day
+  (or avoided in the claim year), the loss amount can be the asset book value with
+  no peril, and carried/deductible/sum-insured are caller assertions at enrolment.
+  An honest strategy is dominated by the exploit; see INS-03/INS-04.
+- **Overall: FAIL — not agent-ready.** Top findings: INS-03 (Critical, free
+  pre-renewal coverage, no inception), INS-04 (Critical, peril-free asset-value
+  loss), INS-01 (High, caller `lossDay`), INS-02 (High, inspection never called).
 
-**Re-run metadata:** Re-audited 2026-11-28 against current source at commit `b170effbbb0f7473ba89e2949e8633039fece41e` (2026-11-28 21:23 UTC). No earlier v6 folder existed for this persona; findings are formed from direct current-source reads. Prior audit folders are **historical** leads only. No source, test, config, catalog, `lat.md/`, prompt, or golden artifact was modified.
+## Index (one document per §3 stage, each with an evidence matrix)
 
-## Overall verdict: Partially functional
+- [01-policy-authority.md](01-policy-authority.md) — Stage 1 Policy authority
+- [02-inspection.md](02-inspection.md) — Stage 2 Inspection
+- [03-loss.md](03-loss.md) — Stage 3 Loss
+- [04-claim.md](04-claim.md) — Stage 4 Claim
+- [05-lapse.md](05-lapse.md) — Stage 5 Lapse
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regressions
+- [verification.md](verification.md) — method, §1 doc list, symbol/caller verification
 
-Policy purchase, coinsurance payout, lapse handling and single indemnity posting are live. Two **source-verified** gaps: `underwriterInspection` has no live caller (no inspection gate exists), and the claim notice clock uses a caller-supplied `lossDay` instead of the state-derived loss day, so a late claim can pass the 30-day window.
+## Still-open items carried from the prompt (re-verified, not assumed)
 
-Economic viability: **Not verifiable from source alone.** No fixed-seed 365-day margin was measured and no dispatcher probe was run.
-
-## Persona parameters and evidence policy
-
-- Seed: `audit-045-noncrop` (recorded parameter only; no dispatcher run executed). Ruleset: `standard`. Opening scenario: default/base opening state. Horizon: 365 days.
-- Evidence classes: **source-verified** for all traces; **committed-artifact** for `lat.md/`, root `README.md`, `CHANGELOG.md`; **historical** for older audits. No **runtime-probed** evidence.
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 0 |
-| Low | 0 |
-
-## Stage documents
-
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Policy authority | Fully functional by source | [stage-1-policy-authority.md](stage-1-policy-authority.md) |
-| 2 | Inspection | Not functional (dead helper) | [stage-2-inspection.md](stage-2-inspection.md) |
-| 3 | Loss | Fully functional by source | [stage-3-loss.md](stage-3-loss.md) |
-| 4 | Claim | Partially functional | [stage-4-claim.md](stage-4-claim.md) |
-| 5 | Lapse | Fully functional by source | [stage-5-lapse.md](stage-5-lapse.md) |
-
-## Top open issues
-
-1. **INS-01 (High):** `registry/insurance.ts:990` takes `lossDay` from the caller and feeds it to `claimNoticeMet`; `reportedDay` is forced to `currentDay`, so naming `lossDay = currentDay` always satisfies the 30-day window even for an old, state-derived loss.
-2. **INS-02 (High):** `non-crop-insurance.ts#underwriterInspection:264` has no live caller in `src/` (only a public re-export and a unit test); the advertised upkeep/records inspection gate and its exclusions never affect coverage or premium.
-
-## Now-fixed / resolved items
-
-- None. No prior v6 folder existed; `coinsurancePayoutCents`, `claimNoticeMet`, `nonCropLapsedYear` and the claim ledger path were re-opened and are live (except the notice-day issue above).
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Prompt §"Current implementation notes" lists INS-01 (High) and INS-02 as still open
+and the Night caller for `indemnityCentsFromPolicy` (`insurance-night.ts:241` in the
+prompt's dating; current symbol at `insurance-night.ts:268` in crop settlement) as
+resolved. Both still-open items re-verify at their current owners below; the
+resolved crop-Night item was not re-reported. Two further Critical findings
+(INS-03, INS-04) are new from this source trace.

@@ -1,41 +1,35 @@
-# Verification — cut-flower farmer audit (current-source re-run, 2026-11-29)
+# 92 — Verification
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
+## Method
 
-## What was done
+Read/glob/grep + `lat_locate` only (lat_locate: no matches on all queries — direct reads used). No bash, tests, lint/typecheck, `lat check`, scripts, or providers. Runtime **not re-probed**; no seed executed.
 
-- Direct reads of the prompt, non-test `lat.md/*.md` (incl. `flowers.md`, `crops.md`, `crop-operations.md`, `catalog-domains.md`, `enterprise-economics.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `machinery-labor.md`, `weather.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `scheduler.md`, `invariants.md`, `scoring.md`, `state-seams.md`, `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
-- Direct source reads/symbol searches for every prompt section-4 symbol: `TOOL_REGISTRY`, `TOOL_ARG_KEYS_BY_NAME`, `invokeTool`, `CROP_IDS`/`FLOWER_CROP_IDS`, `varietiesForCrop`, `seedRateSeedsPerAcre`, `TRANSPLANT_CROPS`, `createPlantingWorkOrder`, `applyCropWorkOrderCompletion`, `createCropStand`, `stageForGdd`, `FLOWERING_GDD_FRACTION`, `floweringHeatGroup`, `FLOWERING_HEAT_RULES`, `yieldPotential`, `harvestedYield`, `runScheduler`, `createLaborSystem`, `buildPostharvestLine`, `processHarvestLot`, `advancePostharvestNight`, `POSTHARVEST_GRAED_SHELF_LIFE_DAYS`, `gradedLotSaleGate`, `consumeInventoryQuantity`, `marketsToolEntries`, `marketChannelsToolEntries`, `settledLotPriceCents`, `directCapacityRemaining`, `directSalePriceCents`, `buyerStandingBlock`, `traceabilityComplete`, `buildObservation`, `domainObservationAlerts`, `postLedgerEntry`, `scoreFarmRun`, `detailedNavSync`, `assertStateInvariants`, `assertHistoryAndGradedLots` — **source-verified**.
-- Catalog JSON reads (`markets/markets.json` `florist_direct`/`flower_cull`, `schemas.ts`) and `CHANGELOG.md:7` — **committed-artifact**. Prior flower folders used only as **historical** leads.
+## Symbol / caller verification
 
-## What was NOT done
-
-- No `bun test`, full check chain, CLI command or scripted driver run.
-- No fixed-seed public-dispatcher probe (no explicit operator authorization) — runtime is **not runtime-probed**. No claim of runtime success is made.
-- No live model provider invoked.
-- No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
-
-## Evidence-class legend
-
-- **source-verified** — claim read directly from current `src/` or `lat.md/` on 2026-11-29.
-- **committed-artifact** — checked-in catalog/CHANGELOG artifact (dated evidence, not proof of today's runtime behavior).
-- **runtime-probed** — reserved; not used in this audit (no probe authorized).
-- **historical** — prior audit/report content, used only as a lead.
-
-## Finding-status changes versus the prior (2026-11-28) re-run
-
-| Prior finding | Status now | Evidence |
+| Symbol | Exists | Live callers |
 |---|---|---|
-| FF-03 no `flower_cull` channel | **FIXED — removed** | source-verified / committed-artifact (`markets.json:108-122`) |
-| FF-04 no cooler/holding invariant | **FIXED — removed** | source-verified (`infrastructure-assets.ts:305,379`; `storage.ts:1073`) |
-| AUD-03 sell_direct ignores standing | still fixed | source-verified (`market-channels.ts:359-370`) |
-| HI-04 flowers absent from TRANSPLANT_CROPS | still fixed | source-verified (`transplants.ts`) |
-| Prompt premise "no flower enterprise" | superseded | source-verified / committed-artifact |
-| AUD-02 floweringHeatGroup no flower branch | still open | source-verified (`crop-zones.ts:1343-1377`) |
-| FF-05 no flower NAV bucket | still open | source-verified (`scoring.ts:1490`) |
+| `FLOWER_CROP_IDS` / `isFlowerCropId` / `FLOWER_SALE_UNIT` | yes (`catalog/schemas.ts:68`, `flower-contract.ts:25,67`) | contract, quality, completion, zones, channels |
+| `createCropStand` + `createFlowerCuttingState` | yes (`phenology.ts:371`, `flower-contract.ts:162`) | planting completion (`crop-completion.ts:1065,1103`) |
+| `stageForGdd` / `FLOWERING_GDD_FRACTION` / `stageForStandGdd` | yes (`452,131,575`) | agronomy tick; flower hold at flowering |
+| `flowerStandHarvestReady` / `flowerHarvestReady` | yes (`phenology.ts:332`, contract `:130`) | whole-field completion, zoned gate, booking |
+| `applyFlowerHarvestCompletion` | yes (`crop-completion.ts:1322`) | `crop-completion-harvest.ts:400` |
+| `harvestQualityOverlay` (flower) / `evaluateFlowerQuality` | yes (crop-quality; `flower-quality.ts:85`) | completion + zoned commit |
+| `flowerCoolingGate` / capacity gate / `buildFlowerCoolerStructure` | yes (`infrastructure-assets.ts:409,480,556`) | completion, storage hold, sell_direct, alerts |
+| `advanceFlowerQuality` | yes (`flower-quality.ts:153`) | `advanceStoredCropQuality` (`crop-quality.ts:1265`) ← agronomy Night (`agronomy.ts:2092`) |
+| `processHarvestLot` / `advancePostharvestNight` | yes (`postharvest.ts:440s,651`) | postharvest tools; Night via `labor-system.ts:832` |
+| `settledLotPriceCents` / `directCapacityRemaining` / `buyerStandingBlock` | yes (`market-sale-paths.ts:396`, direct-channels, buyer-standing) | sell_direct (`427,857,1078`) |
+| `postFlowerCutLabour` / fallback labour | yes (`labor.ts:228`) | whole-field completion only — **not** zoned commit (F92-04) |
+| `flowerEnterpriseBudget/Observation` | yes (`flower-enterprise.ts:576,646`) | `diversification.ts:564`, observation views |
+| NAV assembly / invariants | yes (`scoring.ts:565-759`; `invariants.ts:1042-1078`) | no flower bucket (F92-05) |
+| `TRANSPLANT_CROPS` flower rows | yes (`transplants.ts:50-65`) | transplant tools |
 
-`lat check` was not run because this audit made no `lat.md/` changes; no files outside the eight assigned `prompt_results/agent-readiness-v6/` folders were modified.
+## Limitations
 
-## Renewal verification
+- Generated fallback schema key lists in single-line `input-schema-fallbacks.json` could not be enumerated with allowed tools (same limitation as 91 verification.md); construction logic verified instead.
+- Scheduler re-activation of a cooler-queued harvest order after `build_structure` was not traced to a definite resume edge in read code; labeled not probed, not claimed functional.
+- Specialty settlement cooler parity (F92-03) is based on the traced handler sections (940–1489) plus grep for the gate symbols across tools; a gate in an unread slice would refute the specialty half of F92-03 — the zoned-mint half is directly read.
+- Economics: source arithmetic only; catalog provenance is estimate/low throughout the flower enterprise.
 
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `FLOWER_CROP_IDS`, `applyFlowerHarvestCompletion`, `flowerCoolingGate`, `buyerStandingBlock`, `flower_cull`, `harvestGradeForCrop`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+## Compliance
+
+Writes only under `prompt_results/agent-readiness-v6/flower-farmer/`. No source/tests/catalogs/`lat.md/`/prompts modified.

@@ -146,6 +146,8 @@ export interface CropStandValuation {
 /** Structured crop stand exchanged between phenology callers. */
 export interface CropStand {
   readonly cropId: string;
+  /** Catalog variety selected for planting, when the stand was named. */
+  readonly varietyId?: string;
   readonly baseTempC: number;
   readonly upperTempC?: number;
   readonly gddTarget: number;
@@ -269,6 +271,7 @@ export interface DailyQualityRecord {
 /** Structured crop stand input exchanged between phenology callers. */
 export interface CropStandInput {
   readonly cropId: string;
+  readonly varietyId?: string;
   readonly baseTempC: number;
   readonly upperTempC?: number;
   readonly gddTarget: number;

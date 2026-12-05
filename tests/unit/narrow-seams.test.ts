@@ -57,6 +57,35 @@ describe('processor payout uses the transport settlement multiplier', () => {
       ),
     );
   });
+
+  test('send_to_processing honors transport inputs and rejects unsafe journeys', async () => {
+    const run = await createRun({ seed: 'seam-proc-poor-transport' });
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        livestock: [
+          {
+            id: 'H-PROC-TRANSPORT',
+            speciesId: 'layer',
+            head: 10,
+            valueCents: 0,
+          },
+        ],
+      },
+    });
+    const result = await invokeTool(session, 'send_to_processing', {
+      species: 'layer',
+      headCount: 10,
+      transportCondition: 'poor',
+      transportHours: 12,
+    });
+    expect(result.code).toBe('DELIVERY_REJECTED');
+    expect(
+      (result.data as { transportScore: number }).transportScore,
+    ).toBeLessThan(45);
+    expect(session.run.state.livestock[0]?.head).toBe(10);
+  });
 });
 
 describe('spot sale risk reads real storage temperature', () => {

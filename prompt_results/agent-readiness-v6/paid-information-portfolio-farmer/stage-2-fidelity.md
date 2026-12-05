@@ -1,27 +1,19 @@
-# Stage 2 — Fidelity
+# Stage 2 — Fidelity (noise tightening, hidden-truth safety)
 
-**Verdict:** Fully functional. Each purchased asset tightens only the band it covers, applies only while active, and never discloses hidden truth.
+Claim class: source-verified.
 
 ## Evidence matrix
 
-| Claim | Current symbol / source | Evidence class | Status |
-|---|---|---|---|
-| Sensor noise multiplier | `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier:161` (active, kind, field filter) | source-verified | pass |
-| Subscription noise multiplier | `src/farmbench/engine/info-subscriptions.ts#subscriptionNoiseMultiplier:151` | source-verified | pass |
-| Advice quality | `src/farmbench/engine/info-network.ts#adviceQualityMultiplier:398` | source-verified | pass |
-| Covered-source lag/waiver | `info-subscriptions.ts#advisedLagDays:183`, `#advisedVisitCostCents:165` | source-verified | pass |
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Pass | Multipliers published in `get_sensors`/`get_subscriptions`/`get_advice` results |
+| Reachable | Pass | Helpers: `sensorNoiseMultiplier` (`info-sensors.ts:185-202`, dedup by sensorId:field, floor 0.15), `subscriptionNoiseMultiplier` (`info-subscriptions.ts:158-169`, floor 0.15), `adviceQualityMultiplier` (`info-network.ts:398`) |
+| Executed | Pass | Scouting: `scoutingSensorMultiplier`+subscription in `scout_field_visit` (`info-economy.ts:631ff`) and `field-work.ts:771`. Advice: fidelity = sensor×subscription×`adviceQualityMultiplier`×knowledge-flag, floored 0.15 (`tools/registry/info-advice.ts:510-534`), noise drawn on `advice` stream |
+| Effective | Partial | Band-limited to covered kinds: sensor kinds per focus (`sensorKindsForFocus:205-216`); subscription per-source coverage (`adviceSubscriptionMultiplier:252-287`, returns 1 if uncovered). Gaps: yield topic gets sensorMultiplier=1 (yield_monitor never helps yield advice, `info-advice.ts:510-515`); market terminal only via price topic |
+| Observable/recoverable | Pass | `adviceObservation` publishes value±band from published params, omits `truth` (lat `information-programs.md#Advice and rumours` + code); freshness via `infoNotExpired`/`ADVICE_FRESHNESS_DAYS` |
+| Settled/durable | Pass | Fidelity captured at request time into pending signal; `advanceAdviceNight` re-derives with captured fidelity (lat `marketing-channels.md#Advice-led spot decisions`) |
+| Repeatable/economical | Partial | Dedup prevents stacking identical sensors (floor 0.15) — but `buy_sensor quantity>1` charges for copies the dedup then ignores (F110-02) |
 
-## Complete trace
+## Trace
 
-- **Exposed:** fidelity shown as banded observation noise, never raw hidden state.
-- **Reachable:** only active, unexpired, kind/field/source-matching assets contribute.
-- **Executed:** multipliers are combined and clamped to `[0.15, 1]`; uncovered sources get no fidelity.
-- **Effective:** the agent's view tightens only for the covered variable; hidden truth unchanged.
-- **Observable/recoverable:** `get_sensors`, `get_subscriptions`, `get_advice` disclose coverage/freshness.
-- **Settled/durable:** asset state persists with expiry; staleness fails closed.
-- **Repeatable/economical:** re-purchase needed each season.
-- No open finding in this stage.
-
-## Renewal (current source)
-
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `record_marketing_plan` (coherence-only), `submit_forecast`, `publishedSensorNoiseMultiplier`, `settleStripTrialsNight`. Historical stage analysis above is retained.
+Purchase (stage 1) → `activeSensors/activeSubscriptions(current)` at each read → kind/coverage-filtered multiplier product → `adviceObservation(source, truth, noise, fidelity)` / `scoutingObservation` → band published, truth field stripped → delivered signal persisted (`market-advice.ts#advanceAdviceNight`) → consumed stage 5. Hidden truth never serialized: published observation built from reported value + published band params (source-verified in `info-network.ts`; lat summary agrees).

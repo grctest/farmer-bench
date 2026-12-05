@@ -1,27 +1,19 @@
-# Stage 4 — Choice
+# Stage 4 — Choice (route around contention)
 
-**Verdict:** Fully functional. When a shared slot is taken, the agent gets a specific `SLOT_FULL` rejection and a named, state-derived next available day rather than a permanent block.
+Claim class: source-verified.
 
 ## Evidence matrix
 
-| Claim | Current symbol / source | Evidence class | Status |
-|---|---|---|---|
-| Slot-full with alternative | `src/farmbench/tools/registry/logistics.ts:1235-1254` | source-verified | pass |
-| Shop-up to 8 days | `logistics.ts:1237-1250` | source-verified | pass |
-| Enabling read tool | `get_elevator_slots` (`foundation.ts:168`) | source-verified | pass |
-| Report-only alerts | `src/farmbench/engine/observe-alerts.ts:1934-1939` | source-verified | pass |
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Pass | Enabling alternatives named in results: `schedule_delivery`, `haul_load`, `sell_spot`, `get_elevator_matrix` (lat `marketing-channels.md#Elevator and freight`) |
+| Reachable | Partial | Other-destination routing works only where `receivingCapacityBu(dest) > npcBooked` (`logistics.ts:133-142` bands: processor 8000, coop/feed_mill 6000 > 5000 NPC; elevator/spot_elevator 5000 = NPC, so any positive load fails in-window) |
+| Executed | Partial | `rankHaulDestinations:440-534` adds NPC occupancy share to `queuedBu` by distance (`:490-525`) — advisory ranking, gate is booking-time cap |
+| Effective | Partial | `nextAvailableDay` search (`:1312-1326`) scans ≤8 days; days beyond the 7-day arena window report NPC=0, so "no contention" days are an artefact of slot horizon, not arena behaviour (F109-04) |
+| Observable/recoverable | Pass | `SLOT_FULL` payload includes `nextAvailableDay`, `farmBookedBu`, `npcBookedBu`; observe elevator slice gives `availableUnits` + `enablingTool:'get_elevator_slots'` (`observe-views.ts:1430-1453`) |
+| Settled/durable | Pass (source) | Successful booking mirrors `farmBookedUnits` onto slot (`logistics.ts:1353-1358` via `withFarmSlotReservation`) |
+| Repeatable/economical | Partial | Agent is never permanently blocked (future window / larger buyer / `sell_spot` without scheduled haul remain), but the intended same-week elevator path is saturated by construction (F109-03) |
 
-## Complete trace
+## Trace
 
-- **Exposed:** enabling read tools provider-visible.
-- **Reachable:** alternative offered from the same catalog/state capacity.
-- **Executed:** booking retries on the next day within 8-day lookahead.
-- **Effective:** agent can route around contention without hidden state.
-- **Observable/recoverable:** specific code, next day and alerts with enabling tool.
-- **Settled/durable:** no destructive mutation on rejection.
-- **Repeatable/economical:** repeat attempts target different days.
-- No open finding in this stage.
-
-## Renewal (current source)
-
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `shareArenaCapacity` (live caller at `advanced-systems.ts:2053`), `DAILY_RETURN_BPS` (two tables), `competitorQueueBuForDay`. Historical stage analysis above is retained.
+`get_elevator_matrix`/`rankHaulDestinations` (read) → agent picks dest/day → `schedule_delivery` gate (`:1308-1341`) or `haul_load` booking (`:682-699`) → `createOperationWorkOrder('haul',…)` (`:734-739`) → settlement later via elevator ticket. Contractor alternative when pool full: `CONTRACTOR_UNAVAILABLE` + `nextAvailableWeek` (`contractor-capacity.ts:425-430`) — but NPC share never enters that pool, so the contractor "choice" is illusory in the opposite direction (more capacity bookable than published).

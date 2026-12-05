@@ -561,8 +561,11 @@ export function tileBlowoutRepairCostCents(
   system: TileSystem = DEFAULT_TILE_SYSTEM,
 ): number {
   assertFieldDrainage(field);
-  validateTileSystem(system);
-  return Math.round(field.acres * system.installCostCentsPerAcre * 0.08);
+  const installedSystem = field.tile ?? system;
+  validateTileSystem(installedSystem);
+  return Math.round(
+    field.acres * installedSystem.installCostCentsPerAcre * 0.08,
+  );
 }
 
 /** Degrades a drainage record after a blowout and reports the repair bill. */

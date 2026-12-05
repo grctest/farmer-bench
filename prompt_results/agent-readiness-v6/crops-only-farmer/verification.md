@@ -1,24 +1,25 @@
-# Verification record — crops-only farmer (current-source re-run)
+# Verification — crops-only farmer (source-only)
 
-## Parameters recorded
-- **Seed:** 1–3 (published reference only). **Ruleset:** `standard` (zone slicing requires opt-in `realism_v1`). **Opening scenario:** scripted crop-and-layer. **Horizon:** 365 days. No crops-only driver run.
-- **Dispatcher probe:** none (not authorized). Runtime marked **not re-probed**.
+## Method
 
-## Evidence classes
-- **source-verified** — every finding and verified-working claim re-derived from current `src/`/`lat.md/` this re-run.
-- **committed-artifact** — `docs/reference/scripted-year-baseline.json`, `README.md` NAVs.
-- **runtime-probed** — none. **historical** — prior CRO ids retained as leads only.
+Manual source audit only (read/glob/grep + lat tools). No shell, tests, lint, or runtime probes; nothing outside `prompt_results/agent-readiness-v6/crops-only-farmer/` modified. The prompt-named lat docs `agent-readiness.md`/`remediation-state.md`/`code-quality-improvements.md` do not exist in `lat.md/` (shared drift); intent reconstructed from the remaining top-level lat files (esp. `crops.md`, `crop-operations.md`, `scheduler.md`, `nutrient-herd-detail.md`, `machinery-labor.md`, `weather.md`, `land-water.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md`) + README/CHANGELOG.
 
-## Re-verification log
-- CRO-01 economics → no crops-only driver/band; still open.
-- CRO-02 haul helper → `scheduleHaulBooking:598` still helper-only; rejection reason now names `scheduleHaul` (partial improvement); `receivableDueDay` absent; still open.
-- CRO-03 zone capability → no `zoneCapable`/ruleset in field status; `strict` at `observe.ts:386` is spray-label only; still open.
-- CRO-04 opportunity slice → **resolved** (prior wave, re-confirmed at `observe.ts:633`).
-- CRO-05 soil latency → no `resultDueDay`; still open.
+## Symbol reality check (prompt §4)
 
-## Not claimed
-No runtime success, no dispatcher path proof, no persona profitability. Work-order and settlement loops are source-proven; settlement success is not.
+All verified present with live callers: `createWorkOrder/advanceWorkOrder/completeWorkOrder/isOrderCoverageComplete` (`engine/scheduler/work-orders.ts`), `runScheduler` (`scheduler/index.ts:678`) + `createSchedulerSystem` (`:2018`), `maybeActivateCropWorkOrder` (`registry-work-orders.ts:2520`) + `bindRunnableCropWorkOrder` (`registry-work-order-zones.ts:269`), `fieldWorkToolEntries`, `createPlantingWorkOrder`, `createHarvestWorkOrder`, `schedulerToolEntries`, `exportToolSchemas`, `fallbackArgKeysFor` (`input-schema-fallbacks.ts:966`), `applyCropWorkOrderCompletion` (`crop-completion.ts:1617`), `applyFieldOperationCompletion` (caller `scheduler/index.ts:2344`), `harvestToInventory` (`harvest.ts:811`), `estimateFieldHarvestMoisturePct` (`harvest-moisture.ts`), `estimateDrying` (`drying.ts:144`), `storageCapacityAvailable` (`storage-logistics.ts:754`), `sellSpotToolEntries`, `cropSaleRedirectFor`, `scheduleHaulBooking` (**helper only, no registry entry** — verified by grep; live paths are `haul_load`/`schedule_delivery`/`sell_spot scheduleHaul`), `rankHaulDestinations`, `buildSettlementTicket`, `settledLotPriceCents`, `resolveRunConfig`/`runTick`/`assertStateInvariants`/`buildObservation`/`postLedgerEntry`/`scoreFarmRun`, `MAX_DRYING_AIR_TEMP_C` (`drying.ts:1467`, live in storage/observability), `publishedTestWeightBandForCrop` (`crop-quality.ts:2612`, callers `:2657,2678`).
 
-## Renewal verification
+## Historical IDs re-verified
 
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`; changed files `src/farmbench/engine/drying.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+| ID | Status |
+|---|---|
+| CRO-01 (no crops-only margin) | **Still open** → CRO-V6-02 |
+| CRO-03 (zone VRI requires realism_v1) | **Resolved by single-mode:** `resolveRunConfig` always returns `realism_v1` with `zonesEnabled:true, gridEnabled:true` (`run-config.ts:88-92,240-242`); opening fields materialise zones. VRI still requires management zones (`NO_MANAGEMENT_ZONES`, `imagery.ts:295`) with `soil_test` enabling path disclosed |
+| CRO-04 (opportunity slot + proposed orders consume seed) | **Half resolved:** persona-critical slot verified (`observe.ts:106-122,649-669`); proposed orders indeed don't consume seed pre-binding — but queued→active path never consumes either → CRO-V6-01 (Critical) supersedes the original framing |
+
+## Gate summary
+
+Exposed ✓ (required-arg alternatives in registry; hand-written zone/combine schemas) · Reachable ✓ (bind-or-queue with hints) · Executed Partial (scheduler live; CRO-V6-01 seed hole; CRO-V6-05 settlement-failure handling) · Effective Partial (CRO-V6-03 spray overcommit) · Observable ✓ mostly (CRO-V6-04 phantom QUEUED) · Settled ✓ in source (reserved-quantity guards on sale, ticket idempotency) · Repeatable/economical Not verifiable.
+
+## Not verified
+
+Any dispatcher runtime success; full-season terminal reachability for a crops-only agent; realised yields/prices at any seed; the reference artifact's `harvestedCropLots:0` cause (committed-artifact only). Proposed regressions are designs, not results.

@@ -1,107 +1,124 @@
-# Findings and fixes — advanced-reproduction-farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — advanced reproduction (prompt 70)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+Ranked per §6. Every item: exact file/symbol fix + proposed positive and
+negative regression. Claims are **source-verified**; no regression was run
+(runtime not re-probed).
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## AR-02 (High) — "next Night" copy is false; embryo forecast clamps to day 365
+- Evidence: `tools/registry/advanced-reproduction.ts:26` description vs
+  `engine/advanced-reproduction.ts#SYNC_PROTOCOLS` (7/10/14d);
+  `transferEmbryo` l.426 `Math.min(365, clock.day + gestationDays)`.
+  The sync `aiDay` rollover (l.189-196) is correct — prompt note's sync clamp
+  is **resolved**; this finding is the residual copy + forecast clamp.
+- Fix: description → "Timed AI resolves at Night on the protocol AI date
+  (7–14 days)"; forecast `dueDay/dueYearIndex` computed with the same
+  ordinal rollover as `scheduleSyncProtocol` (l.186-196), never clamped.
+- **+ regression:** book `co_synch` on day 360 → status/next-Night machine
+  shows AI due day 367 = year+1 day 2, resolution after 7 nights, not night 1.
+- **− regression:** embryo transfer day 300 → forecast due ordinal = day 583
+  (year+1 day 218), `forecastOnly:true`; assert no day-365 clamp and no birth
+  from the forecast row.
 
-## Still open in current source
+## AR-01 (Medium; downgraded from prompt High) — alias keys missing from provider schema
+- Evidence: canonical `protocolId/donorHerdId/recipientHerdId` now admitted via
+  `REPRODUCTION_ID_ARG_KEYS` (`tools/input-schema-fallbacks.ts:253`) +
+  `TOOL_ARG_KEYS_BY_NAME` merge; but `donorId`, `recipientId`, `donor_id`
+  absent (only `recipient_id`). `normalizeToolArgKeys`
+  (`tools/registry-types.ts:358`) checks the **original** record per alias, so
+  `donor_id→donorId` does not chain to `donorHerdId` in one pass.
+- Fix: add `donor_id, donorId, recipientId` to `REPRODUCTION_ID_ARG_KEYS`;
+  add `REQUIRED_TOOL_ARGS` entries for `schedule_sync_protocol`
+  (`herdId|herd_id`, `protocolId|protocol_id`) and `transfer_embryo`
+  (donor/recipient groups) in `tools/registry.ts` so empty calls fail as
+  `VALIDATION_ERROR` with named paths instead of `UNKNOWN_PRODUCT`.
+- **+ regression:** provider-schema call with `{donorId, recipientId}` and
+  `{donor_id, recipient_id}` both reach `transferEmbryo` OK; empty
+  `schedule_sync_protocol` → `VALIDATION_ERROR` listing `/herdId`, `/protocolId`.
+- **− regression:** call with only `donorHerdId` (missing recipient) →
+  `VALIDATION_ERROR`; bogus `protocolId:'xyz'` still `UNKNOWN_PRODUCT` with
+  the offending id echoed.
 
-### AR-01
+## AR-03 (Medium) — donor eligibility and donor-side record missing
+- Evidence: `transferEmbryo` checks recipient open (l.355) and species match
+  (l.349) but never donor age/condition/open/bred (`isBreedingReady` l.93 is
+  unused here); record+stamp written only to recipient (l.398-418).
+- Fix: gate donor with `isBreedingReady(donor)` → `BREEDING_NOT_READY`;
+  append a mirrored transfer record (or donor outcome entry) to the donor's
+  `advancedReproduction.transfers`; surface both herds in
+  `get_advanced_reproduction_status`.
+- **+ regression:** ready open cow donor → transfer records on both herds.
+- **− regression:** bred/immature donor → `BREEDING_NOT_READY`, no fee posted,
+  no records.
 
-**Severity:** High · **Stage:** 2,4
+## AR-04 (Medium) — sire/semen/nitrogen cannot reach timed AI
+- Evidence: Night caller passes no insemination
+  (`engine/labor-system.ts:830` → `advanceReproductionNight(next,clock,seed)`);
+  `syncProtocolConception({args:{}})` (`advanced-reproduction.ts:253`) →
+  `syncProtocolSireSelection` defaults `standard` (`livestock-genetics.ts:862`);
+  `SEMEN_FEES_CENTS` (`livestock-ration.ts:534`) uncharged on this path.
+- Fix: persist `sireId/semenSku/nitrogenTankLevelPct` on `SyncProtocolRecord`
+  at booking (new optional booking args, schema-admitted) and pass as
+  `insemination` in `#advanceReproductionNight`; charge the semen fee delta
+  at booking.
+- **+ regression:** book with `semenSku:'premium'` → conception chance uses
+  0.75 baseline and fee differs by tier.
+- **− regression:** book with unknown semen key → validation error, no record,
+  no charge; default booking unchanged (0.68 standard).
 
-**Finding (source-verified; re-confirmed against current source).** Provider-facing closed schemas omit `protocolId`, `donorHerdId`/`recipientHerdId`; only dispatch-side `stringArgAny` admits them
+## AR-05 (Medium) — lifetime 8-protocol cap never rolls off
+- Evidence: `scheduleSyncProtocol` rejects when
+  `protocols.length >= FOUNDATION_BOUNDS.maxSyncProtocols` (8,
+  `engine/state/foundation-seams.ts:12`); completed records are retained, so a
+  herd is permanently exhausted after 8 lifetime protocols. Within 365 days a
+  failed-cycle cow can legitimately attempt more (7-day `co_synch` cycles).
+- Fix: cap **incomplete + retained-completed-per-year** instead (e.g. count
+  only `startedYearIndex === clock.yearIndex`), or prune completed records
+  beyond a retention window while keeping ids monotonic via a persisted
+  sequence. Keep invariant in `invariants-extra.ts` l.613 in step.
+- **+ regression:** herd with 8 completed protocols in year 0 books a 9th in
+  year 1 (and, under per-year counting, a 9th same-year attempt still fails
+  cleanly if that is the chosen rule — assert chosen rule).
+- **− regression:** 2nd incomplete protocol same herd → `PRECONDITION_FAILED`
+  unchanged; cap breach → `RECORD_CAP_EXCEEDED`, no charge.
 
-**Current symbol.** `tools/registry/advanced-reproduction.ts:30,57-74` (handler reads); `input-schema-fallbacks.ts:493-495` (V4 list, donorId/recipientId only), `COMMON_TOOL_ARG_KEYS:704` (no canonical ids); `registry.ts#fallbackInputSchema:256` uses `additionalProperties:false` (source-verified)
+## AR-06 (Medium) — `succeeded` reported without pregnancy
+- Evidence: `advanceReproductionNight` l.271-295 sets `succeeded` from the
+  draw, then suppresses the `bred` mutation when the herd is no longer open.
+- Fix: record `succeeded` = pregnancy established (draw success **and** bred
+  mutation applied); add outcome field (`outcome:'conceived'|'failed'|'superseded'`)
+  preserving the draw result for diagnostics.
+- **+ regression:** natural breed during the wait → protocol completes with
+  `superseded`, herd breeding untouched, status shows no false success.
+- **− regression:** failed draw → `succeeded:false`, herd remains open,
+  rebookable.
 
-**Fix (exact symbol).** Add a per-tool entry in `TOOL_ARG_KEYS_BY_NAME:232` with `protocolId`, `protocol_id`, `donorHerdId`, `recipientHerdId`, `recipient_id`
+## AR-09 (Medium, economic) — NAV ignores pregnancy; late protocols are pure loss
+- Evidence: `livestockNavValueCents` (`zone-observability.ts:306`) uses
+  head/health/condition only; gestation 283d/147d (`livestock-breeding.ts:42`).
+- Fix (product decision, agent-visible first): publish in
+  `get_advanced_reproduction_status` the latest in-horizon conception day per
+  herd and warn when `aiDay` exceeds it; optionally credit bred herds in NAV
+  by expected calf value. Either change needs a scoring-policy version bump.
+- **+ regression:** cow booked day 350 → status warns "cannot calve in-horizon";
+  NAV (if credited) includes at-risk pregnancy value once.
+- **− regression:** cow booked day 10 → no warning; horizon arithmetic
+  unchanged for ewe (day 218 cut-off).
 
-**Positive regression (proposed).** `exportToolSchemas():807` admits all handler identifier spellings
+## AR-07 (Low) — invariants don't enforce repro id uniqueness/caps
+- Evidence: `invariants-extra.ts` l.613-636 checks bounds/types only; no
+  duplicate protocol/transfer id, `aiYearIndex`, donor≠recipient, or transfer
+  count checks. ET id uniqueness relies on retention (resolved prompt item).
+- Fix: extend that block: unique protocol ids per herd, unique transfer ids
+  farm-wide, `donorHerdId !== recipientHerdId`, `aiYearIndex >= startedYearIndex`.
+- **+ regression:** hand-built duplicate-id state → `TypeError` naming herd.
+- **− regression:** valid 3-protocol/2-transfer state passes unchanged.
 
-**Negative regression (proposed).** An unknown key is still rejected; `herdId` remains admitted
-
-### AR-02
-
-**Severity:** High · **Stage:** 2,3
-
-**Finding (source-verified; re-confirmed against current source).** `aiDay: Math.min(365, clock.day+profile.daysToAi)` clamps year-end protocols to day 365, compressing the 7/10/14-day interval
-
-**Current symbol.** `engine/advanced-reproduction.ts#scheduleSyncProtocol:182-183`; Night compares absolute ordinal `aiYearIndex*365+aiDay` (`advanceReproductionNight:224`) (source-verified)
-
-**Fix (exact symbol).** Compute absolute ordinal `yearIndex*365+day+daysToAi`, split back to `{aiYearIndex, aiDay}`
-
-**Positive regression (proposed).** A presynch booked on day 360 resolves 14 days later in the next year
-
-**Negative regression (proposed).** A mid-season protocol still resolves on the originally published day
-
-### AR-03
-
-**Severity:** Medium · **Stage:** 3,6
-
-**Finding (source-verified; re-confirmed against current source).** `syncProtocolSireSelection`/`syncProtocolConception` are advisory helpers with no live caller; Night calls `conceptionProbability` with `semenSku:'standard'`
-
-**Current symbol.** `engine/livestock-genetics.ts:775,793,808` (only internal caller); `engine/advanced-reproduction.ts#advanceReproductionNight:230-244` (source-verified)
-
-**Fix (exact symbol).** Wire the selected sire SKU into the Night draw or label the helper explicitly advisory
-
-**Positive regression (proposed).** A booked heat-tolerant sire changes protocol conception probability
-
-**Negative regression (proposed).** Omitting a sire keeps the `standard` baseline unchanged
-
-### AR-04
-
-**Severity:** Low · **Stage:** 7
-
-**Finding (source-verified; re-confirmed against current source).** No assisted-vs-omitted/failed/repeated counterfactual
-
-**Current symbol.** `docs/reference/scripted-year-baseline.json#lensCounterfactuals` (no assisted-reproduction lens among 120) (committed-artifact)
-
-**Fix (exact symbol).** Publish a fixed-seed assisted-reproduction lens with a reviewed floor
-
-**Positive regression (proposed).** A working protocol shows a positive productive-head/NAV delta
-
-**Negative regression (proposed).** A failed protocol shows fee loss without production gain
-
-Severity tally (open): High 2, Medium 1, Low 1.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-
-Carried from the prior audit (still confirmed closed):
-- Prior "transfer_embryo has no unique transfer id": **resolved** — `id: ET-${yearIndex}-${day}-${recipientHerdId}-${globalTransfers+1}` (`engine/advanced-reproduction.ts:360`).
-- A prompt-side suspicion that private settlement helpers lack Night callers is out of scope for this persona; where relevant, `settleDueProcessing` is called at `engine/market-system.ts:324` (source-verified).
-
-## Current implementation context (post-remediation)
-
-New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
-Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`, `src/farmbench/engine/livestock-cohorts.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — advanced-reproduction farmer (current-source re-audit)
-
-Source-only snapshot dated 2026-11-29, re-derived from current `src/` (HEAD `b170effb`). No test, probe, CLI or provider was run; proposed regressions are not executed. Every prior claim was re-checked against current source.
-
-## Still open
-
-| ID | Severity | Stage | Grounded finding | Current source (exact symbol) | Proposed fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|---|
-| AR-01 | High | 2,4 | Provider-facing closed schemas omit `protocolId`, `donorHerdId`/`recipientHerdId`; only dispatch-side `stringArgAny` admits them | `tools/registry/advanced-reproduction.ts:30,57-74` (handler reads); `input-schema-fallbacks.ts:493-495` (V4 list, donorId/recipientId only), `COMMON_TOOL_ARG_KEYS:704` (no canonical ids); `registry.ts#fallbackInputSchema:256` uses `additionalProperties:false` (source-verified) | Add a per-tool entry in `TOOL_ARG_KEYS_BY_NAME:232` with `protocolId`, `protocol_id`, `donorHerdId`, `recipientHerdId`, `recipient_id` | `exportToolSchemas():807` admits all handler identifier spellings | An unknown key is still rejected; `herdId` remains admitted |
-| AR-02 | High | 2,3 | `aiDay: Math.min(365, clock.day+profile.daysToAi)` clamps year-end protocols to day 365, compressing the 7/10/14-day interval | `engine/advanced-reproduction.ts#scheduleSyncProtocol:182-183`; Night compares absolute ordinal `aiYearIndex*365+aiDay` (`advanceReproductionNight:224`) (source-verified) | Compute absolute ordinal `yearIndex*365+day+daysToAi`, split back to `{aiYearIndex, aiDay}` | A presynch booked on day 360 resolves 14 days later in the next year | A mid-season protocol still resolves on the originally published day |
-| AR-03 | Medium | 3,6 | `syncProtocolSireSelection`/`syncProtocolConception` are advisory helpers with no live caller; Night calls `conceptionProbability` with `semenSku:'standard'` | `engine/livestock-genetics.ts:775,793,808` (only internal caller); `engine/advanced-reproduction.ts#advanceReproductionNight:230-244` (source-verified) | Wire the selected sire SKU into the Night draw or label the helper explicitly advisory | A booked heat-tolerant sire changes protocol conception probability | Omitting a sire keeps the `standard` baseline unchanged |
-| AR-04 | Low | 7 | No assisted-vs-omitted/failed/repeated counterfactual | `docs/reference/scripted-year-baseline.json#lensCounterfactuals` (no assisted-reproduction lens among 120) (committed-artifact) | Publish a fixed-seed assisted-reproduction lens with a reviewed floor | A working protocol shows a positive productive-head/NAV delta | A failed protocol shows fee loss without production gain |
-
-Severity tally: High 2, Medium 1, Low 1.
-
-## Now fixed / resolved in current source (historical)
-
-- Prior "transfer_embryo has no unique transfer id": **resolved** — `id: ET-${yearIndex}-${day}-${recipientHerdId}-${globalTransfers+1}` (`engine/advanced-reproduction.ts:360`).
-- A prompt-side suspicion that private settlement helpers lack Night callers is out of scope for this persona; where relevant, `settleDueProcessing` is called at `engine/market-system.ts:324` (source-verified).
+## AR-08 (Low) — orientation split across three reads
+- Evidence: status tool omits protocol-free breedable herds and protocol
+  catalogue/costs; `get_herd_status` lacks AI dates (stage 1 doc).
+- Fix: status payload adds `breedableHerds[]` (open/ready, with
+  `nextAction` + protocol catalogue from `SYNC_PROTOCOLS`) or document the
+  three-read flow in the tool description.
+- **+ regression:** fresh farm → status lists the breedable herd with
+  `nextAction:'schedule_sync_protocol'`.
+- **− regression:** farm with no livestock → empty lists, code `OK`, no throw.

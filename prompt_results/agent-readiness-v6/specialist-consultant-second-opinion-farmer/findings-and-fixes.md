@@ -1,26 +1,26 @@
-# Findings and fixes — the specialist-consultant second-opinion farmer (renewed analysis, 2026-11-30 current-source trace)
+# 111 — Findings and fixes (ranked)
 
-Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. Regression scenarios are proposed, not executed. No fix was applied.
+## F111-01 — High — Second-opinion reconciliation unreachable publicly; free single-source clearance remains (prompt still-open, CONFIRMED narrowed)
+- Evidence: engine two-reply branch exists (`consultation.ts:1031-1069`) but public handler never passes `secondId` and schema lacks the field (`tools/registry/consultation.ts:43-60,277-284`); legacy branch stamps clearance from seeded `extension_bulletin` draw at cost 0 (`consultation.ts:1070-1102`); gate limited to agronomist/crop + nutritionist/nutrition (`:1020-1023`); `cleared` ignores suggestion agreement (`:1059-1062`).
+- Exact fix: add `secondId`/`second_id` to `manage_consultation` inputSchema and pass `stringArgAny(input,'secondId','second_id')` into `resolveSecondOpinion(..., secondId)`; in engine, require secondId for `cleared=true` (legacy branch → `cleared:false` or a small fee), require `target.suggestion===second.suggestion` (or documented compatible pair), set `sourceId` from the two records in reconciled branch.
+- Regression (+): two paid resolved replies (agreeing, ≥0.6) via public tool → `cleared:true`, `reconciled:true`. Regression (−): disagreeing suggestions → `cleared:false`, hold remains; no-secondId call → not cleared.
 
-## Resolved since the prior audit
+## F111-03 — High — Contract-review gate absent-neutral and missing on `sell_spot`
+- Evidence: `contractReviewBlock` returns null with no review (`consultation.ts:1289-1290`); consumers are `sell_forage/sell_product/sell_direct` paths only; `sell_spot` file has no call (grep).
+- Exact fix: decide policy in one place — if mandatory: `contractReviewBlock` returns `CONTRACT_REVIEW_REQUIRED` when no fresh review exists, and add the call to `sell_spot` handler before pricing; if advisory-hold: rename codes/docs/lat to say so and remove "requires review" claims.
+- Regression (+, mandatory form): fresh blocked/stale/absent review → `sell_spot` blocked with enablingTool; fresh approved → sale settles. Regression (−): no-consultation legacy states in existing tests updated explicitly (policy change), other gates unaffected.
 
-- **Resolved:** single consultation registry entry with action/alias schemas; `contractReviewBlock`/`unionRepLabourBlock` consumed in live sale/payroll handlers; caller-forged fee/reply rejected; per-specialist caps and brief grading live.
+## F111-02 — Medium — `request_consultation` alias not session-visible (prompt still-open, CONFIRMED narrowed)
+- Evidence: alias entries + `exportToolSchemas` inclusion (`registry.ts:851`) and `findTool` alias (`:694`) exist, but `TOOL_REGISTRY` spreads only `consultationToolEntries` (`registry.ts:147` area), so `providerVisibleTools` (= registry minus placeholders, `:771-773`) and `providerToolsForSession` name filter (`prompt.ts:1061-1068`) exclude it.
+- Exact fix: spread `...consultationAliasToolEntries` into `TOOL_REGISTRY` assembly in `tools/registry.ts` (check name-uniqueness vs `manage_consultation` action field), or remove alias from `exportToolSchemas`.
+- Regression (+): `providerToolsForSession` in morning phase includes `request_consultation`; invoking it books identically to `manage_consultation action=request`. Regression (−): no duplicate tool names in exported schemas.
 
-## Still open
+## F111-04 — Medium — Union payroll gate absent-neutral; freshness boundary disagrees with contract gate
+- Evidence: absent advice → null (`consultation.ts:1228-1229`); sole consumer `labor-payroll.ts:51`. Stale: union `now>=expiry` (`:1211`) vs contract inclusive `infoNotExpired` (`:1146-1152`).
+- Exact fix: if mandatory, require fresh union advice before `pay_wages` (configurable by employment seam presence); unify stale predicate on `consultationIsFresh` for both gates.
+- Regression (+): expiry-day union advice behaves identically at contract gate (fresh through expiry day). Regression (−): fresh ≥0.6 non-verify advice → wages proceed.
 
-### F111-01 — Medium — second opinion is single-source clearance, not reconciliation
-
-**source-verified.** `resolveSecondOpinion` (`engine/consultation.ts:1003`) is gated to `(agronomist,crop)` or `(nutritionist,nutrition)` with an existing suggestion and no prior second opinion, and derives confidence from one `extension_bulletin` source plus a seeded draw (verified). It does not reconcile two paid replies from published confidence bands.
-
-**Fix (exact symbol):** generalize `src/farmbench/engine/consultation.ts#resolveSecondOpinion` to take a second paid reply id, reconcile both persisted suggestions, and record both sources; keep the single-source clearance as a backward-compatible case.
-
-**Positive regression:** book two conflicting crop consults; assert resolved confidence reflects both persisted replies; **Negative regression:** book a single consult; assert no two-reply reconciliation and the existing clearance still works.
-
-### F111-02 — Low — request_consultation alias not provider-visible
-
-**source-verified.** `request_consultation` is a redirect alias only (`consultation.ts#CONSULTATION_TOOL_ALIASES:31`); a source-wide check finds it absent from `exportToolSchemas`, so a provider discovering tools from schemas cannot see the documented name (`tools/registry.ts#findTool` still resolves it).
-
-**Fix (exact symbol):** add `request_consultation` as a provider-visible alias in `src/farmbench/tools/registry.ts#exportToolSchemas`, or remove it and document `manage_consultation` as the single public name.
-
-**Positive regression:** export tool schemas; assert the name is either present with a complete schema or absent consistently; **Negative regression:** dispatch `request_consultation` via `findTool`; assert it still reaches the handler.
-
+## F111-05 — Low — Cross-year replies rejected; brief quality purely length-graded
+- Evidence: arrival-year guard rejects any next-year arrival (`consultation.ts:419-431`); `briefQuality=0.6+len/200` capped 1 (`:434`).
+- Exact fix: drop/condition year guard on run horizon (pass horizon end), or disclose same-year-only in tool description; grade brief on topic/field tokens present, not raw length.
+- Regression (+): day-364 booking with 6-day lag in 2-year run books, reply arrives year+1. Regression (−): booking beyond actual horizon still rejected.

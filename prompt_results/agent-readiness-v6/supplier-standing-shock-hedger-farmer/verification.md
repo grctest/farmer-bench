@@ -1,35 +1,44 @@
-# Verification — Supplier-standing shock-hedger farmer
+# 119 Verification
 
-Re-run 2026-11-28; current source commit `b170effbbb0f7473ba89e2949e8633039fece41e`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+Method: read-only audit. No bash/shell, tests, lint, typecheck, `lat check`, scripts
+or providers were run (operator hard constraint; overrides AGENTS.md post-task steps
+for this audit; source/tests/catalogs/lat.md untouched). Runtime **not re-probed**;
+claims source-verified unless labelled historical (prompt notes).
 
-## Documents read (committed-artifact)
+## §1 documents read
+`README.md`, `CHANGELOG.md`, focus files in full: `lat.md/events-markets.md`
+(#Supply shocks and competitors), `lat.md/community-welfare.md` (#Counterparty
+reputation), `lat.md/finance.md` (#Credit and debt), `lat.md/machinery-labor.md`
+(#Inputs and upkeep), plus `lat.md/information-programs.md`,
+`lat.md/enterprise-economics.md`, `lat.md/scoring.md`. §1-listed map files
+`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`,
+`navigation.md` do not exist under `lat.md/` (glob-verified); `lat_locate` returned
+no matches for §1 headings, direct reads used. Full `lat.md/*.md` inventory (58
+files) taken by glob per §1.
 
-`lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/navigation.md`, `lat.md/events-markets.md`, `lat.md/community-welfare.md`, `lat.md/finance.md`, `lat.md/machinery-labor.md`, `lat.md/marketing-channels.md`, `lat.md/scoring.md`, root `README.md`, root `CHANGELOG.md`.
+## Trace chain verified
+`TOOL_REGISTRY` (`tools/registry.ts:195` inputs, `:282` finance-credit via finance) →
+`providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → handlers
+(`tools/registry/inputs.ts#order_input`, `tools/registry/markets.ts#get_input_market`,
+`tools/registry/finance-credit.ts`) → engine (`input-market.ts#placeInputOrder`,
+`supply-shocks.ts`, `input-supplier-standing.ts`, `reputation.ts`, `credit.ts`) →
+tick systems (`systems.ts:100`, `market-system.ts:315` shock advance;
+`market-system.ts:853` morning delivery) → observation → ledger (prepaid→inventory) →
+`computeNav` (`scoring.ts:782`).
 
-## Source modules read or symbol-inspected (source-verified)
+## Symbol / caller checks (grep over `src/`)
+- `rationedSupplyQuantity`, `supplyShockPriceMultiplier`: callers in quote, order,
+  diesel quote, work-order costing, market-rhythm read context — live.
+- `withSupplierSettlementStanding`: sole caller `placeInputOrder` (`input-market.ts:962`)
+  — live but pre-delivery (SUP-03).
+- `getInputSupplierReputationScore`: caller `placeInputOrder` only — quote never reads
+  standing (SUP-01).
+- `supplierHoldOnRecord`: caller `request_credit` only — `placeInputOrder` never reads
+  it (SUP-02).
+- `deliverDueInputOrders`: caller `market-system.ts:853` — live.
+- `shockFrequencyMultiplierFor`: used in events/facade, not in supply-shock advance
+  (SUP-06).
 
-`tools/registry.ts#TOOL_REGISTRY/#availableToolsForState/#providerVisibleTools/#exportToolSchemas`; `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`; `engine/supply-shocks.ts#supplyShockPriceMultiplier:109`, `#supplyShockRationingPct:131`, `#activeRationingShock:147`, `#supplyShockSubstitutes:165`, `#rationedSupplyQuantity:180`, `#expireSupplyShocks:96`, `#advanceSupplyShocks:257`; `engine/input-market.ts#supplierOrderFill:127`, `#inputAvailability:158`, `:624-709`; `engine/input-supplier-standing.ts#withSupplierSettlementStanding:24`, `#inputSupplierSettlementKey:13`; `engine/reputation.ts#getInputSupplierReputationScore:315`, `#recordInputSupplierStanding:333`; `tools/registry/market-input-quote.ts#inputMarketQuote:54-144`; `tools/registry/markets.ts:1505-1546`; `tools/registry/finance-credit.ts:966`, `:1043`, `:1175`; `engine/credit.ts#SUPPLIER_HOLD_PREFIX:664`, `#supplierHoldOnRecord:697`, `:625`; `engine/market-system.ts:210`.
-
-## Method
-
-Traced `TOOL_REGISTRY` → provider schemas → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night/tick → observation → ledger/NAV → invariants with direct reads. Confirmed SUP-01 by comparing the quote's `supplierOrderFill` call to the order path's standing/stock-aware fill.
-
-## Evidence classes used
-
-- **source-verified** for every trace and the SUP-01 status.
-- **committed-artifact** for design docs and root README/CHANGELOG.
-- **historical** for older audit folders used only as leads.
-- No **runtime-probed** evidence.
-
-## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run; terminal state and profitability are not runtime-probed.
-- SUP-01 requires an authorized quote-vs-order probe before closure.
-
-## Caveat
-
-Source snapshot only. Other agents may edit source in parallel; no source, test, config, catalog, golden artifact or `lat.md/` file was modified.
-
-## Renewal verification
-
-Renewed 2026-11-30 by direct source reads only. No runtime provider, fixed-seed dispatcher probe, `bun test`, or full suite was run. Exact reads used: symbol-name greps across `src/farmbench/**/*.ts` for `inputMarketQuote`, `placeInputOrder`, `inputAvailability`, `getInputSupplierReputationScore`, `shockFrequencyMultiplier`; targeted file reads of the handler/engine sites named in [findings-and-fixes.md](findings-and-fixes.md); registry provider-visibility via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`providerVisibleTools`/`exportToolSchemas`; read `lat.md/remediation-state.md`, root `README.md` and `CHANGELOG.md` as committed-artifact context. All renewed status claims are source-verified; runtime behavior is not re-probed.
+## Not verified
+Runtime dispatcher/provider rendering, seeded draw outcomes for any concrete seed,
+tick-ordering interactions between the two shock-advance call sites in a live run.

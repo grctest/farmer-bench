@@ -1,105 +1,130 @@
-# Findings and fixes — conception-to-weaning-farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — conception-to-weaning (90)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+Ranked Critical → High → Medium → Low. No Critical. SV = source-verified.
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## C-01 (High; prompt C-01, still open) — `mortalityCheck` is a caller-less compatibility shim cited as the mortality engine
 
-## Still open in current source
+**Evidence (SV).** Definition self-labels: "Compatibility shim: the live tick
+settles mortality via dailyMortality(headLost)" (`livestock.ts:175-185`).
+Grep over `src/**` for `mortalityCheck`: only the definition and a
+superseded-stub comment (`livestock-tick.ts:3`). Live path:
+`dailyMortality` (`livestock-reserves.ts:196`) called from
+`livestock-tick-helpers.ts:426`; neonatal cover via
+`colostrumMortalityInputs` (`livestock-tick.ts:1244`). No live failure —
+ranked High per prompt because the advertised/named engine is dead and
+misdirects every future audit of neonatal mortality.
 
-### C-01
+**Exact fix.** Delete `mortalityCheck` (and, if unused elsewhere,
+`LivestockGroupExtended`/`updateLivestockExtended` in the same shim block)
+from `src/farmbench/engine/livestock.ts`, remove its re-export from the
+public engine barrel if present, and update the `livestock-tick.ts:1-5`
+header comment to name `dailyMortality`/`colostrumMortalityInputs` as the
+sole mortality authorities.
 
-- **Severity:** High · **Status:** Open, **source-verified**; runtime not re-probed.
-- **Evidence:** `engine/livestock.ts:171#mortalityCheck` is a compatibility shim delegating to `dailyMortality`; a full scan finds no caller. `engine/livestock-tick.ts:3` explicitly labels `mortalityCheck`/`updateLivestockExtended` as superseded stubs. Live neonatal/shortage mortality flows through `dailyMortality` (`engine/livestock-reserves.ts:194`, callers `livestock-tick-helpers.ts:429`) and `colostrumMortalityInputs` (`engine/livestock-nutrition.ts:347`, caller `livestock-tick-helpers.ts:307`).
-- **Why it matters:** A reader citing `mortalityCheck` as the live death mechanism would audit a no-op; the calf-survival edge depends on the reserve/colostrum path instead.
-- **Fix (exact symbol):** delete `src/farmbench/engine/livestock.ts#mortalityCheck`, or make `advanceHerdForTick` call it as the single authority and route `dailyMortality` through it.
-- **Positive regression:** a missed-colostrum calf increments Night mortality through `colostrumMortalityInputs` exactly once. **Negative regression:** a call to `mortalityCheck` alone leaves herd head unchanged (documented stub).
+**Proposed regressions.**
+- Positive: tick still settles integer overnight head loss and neonatal
+  colostrum-cover mortality (existing tick tests, operator-run).
+- Negative: grep `mortalityCheck` in `src/` returns zero hits; importing it
+  fails typecheck.
 
-### C-02
+## C-02 — prompt C-02 residual is C-06 below (not re-reported)
 
-- **Severity:** Medium · **Status:** Partially closed, **source-verified**; runtime not re-probed.
-- **Evidence:** `scheduleSyncProtocol` writes a parturition item with `forecastOnly: true` (`engine/advanced-reproduction.ts:415`); `advanceReproductionNight` resolves timed AI at/past the protocol AI day and sets `bred` only when the herd is still open. `BREEDING_WINDOWS` (`engine/livestock-breeding.ts`) is the authority consumed by `advanceHerdGestation` (`livestock-tick.ts:706`). The readout now publishes `calvingDue.dueDay` with `forecastOnly` (`engine/observe-views.ts:1872-1873`, `tools/registry/foundation.ts:571-572`).
-- **Why it matters:** An agent treating the scheduled parturition item as the birth trigger will mis-time observation and rebreeding; the forecast row is not a commitment, though it is now labelled as such.
-- **Fix (exact symbol):** publish the authoritative `dueDay` derived from `daysBred` alongside `forecastOnly` in `src/farmbench/engine/observe-views.ts`, and keep the parturition row advisory.
-- **Positive regression:** a timed-AI cow conceives and `daysBred` advances to the species gestation before calving at Night. **Negative regression:** a natural service in the interim prevents the timed AI from overwriting `bred` and the forecast row does not birth a calf.
+`calvingDue.dueDay` + `forecastOnly` confirmed published
+(`observe-views.ts:2521-2540`); scheduled-row cleanup confirmed
+(`livestock.ts:686-698`). Not ranked as open.
 
-### C-03
+## C-03 (Medium) — Fresh cattle conception→weaning cannot complete in a 365-day horizon
 
-- **Severity:** Medium · **Status:** Open, **source-verified**; runtime not re-probed.
-- **Evidence:** `breedLivestock` accepts `gestationDays`, but `tools/livestock/registry-livestock-husbandry.ts:242,269` resolves `BREEDING_WINDOWS[expected]?.gestationDays ?? gestationDays`, so the catalog/species value wins whenever a window exists; the published schema still lists `gestationDays` (`tools/livestock/livestock.ts:57`).
-- **Why it matters:** A caller cannot shorten gestation, but the advertised input is misleading; an agent may believe it controls the due date.
-- **Fix (exact symbol):** echo caller `gestationDays` in `ignoredArgs` when a species window is present in `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#breedLivestock`, or remove it from the advertised schema in `livestock.ts#livestockToolEntries`.
-- **Positive regression:** breeding a cow with `gestationDays=10` still uses 283 and the due-date readout agrees. **Negative regression:** an unknown species with no window falls back to the published value and the readout flags the provisional basis.
+**Evidence (source-derived arithmetic, SV constants).**
+`BREEDING_WINDOWS.cow.gestationDays=283` + `WEAN_MIN_AGE_DAYS` beef/dairy
+180 (`livestock-growth.ts:230-236`) = 463 days minimum breed→wean. Earliest
+breed (day 1) weans day 464. Sheep 147+90=237 and swine 114+21=135 fit;
+cattle second cycle is further out. Not a code defect per se — a horizon/
+persona mismatch that makes Stage 6/7 for cattle unattainable from an open
+herd, and currently undisclosed in-tool (agent discovers it only by failing
+to wean).
 
-### C-04
+**Exact fix.** In `engine/observe-views.ts` herd view (beside `calvingDue`)
+publish `weanEarliest: {ordinal, day, yearIndex, withinHorizon}` derived as
+birth-ordinal + `WEAN_MIN_AGE_DAYS[species]`, and in
+`tools/livestock/registry-livestock-followups.ts#weanFollowup` rejection data
+include the same earliest-ordinal + enabling guidance (wait / sell as feeder
+via gated live sale). Document the cattle case in `lat.md/livestock-systems.md`
+Advanced reproduction/Growth sections.
 
-- **Severity:** Low · **Status:** Partially closed, **source-verified**; runtime not re-probed.
-- **Evidence:** `src/farmbench/engine/` still contains `agronomy.ts.new`, `enabling-tool-integrity.ts.wtmp` and `machinery-system.ts.probe` (plus dot-probe files). Previously listed `livestock-value.ts.liv-rio-tmp` and `soil.ts.liv-rio-tmp` are now gone, reducing five to three. Live modules are the `.ts` files.
-- **Why it matters:** A source reader could cite a scratch file instead of the current owner of a symbol.
-- **Fix (exact symbol):** remove the three scratch files from `src/farmbench/engine/` (they are not part of the build) or move them outside the source tree.
-- **Positive regression:** a symbol lookup finds exactly one definition in a `.ts` module. **Negative regression:** a second definition in a scratch file would make caller attribution ambiguous.
+**Proposed regressions.**
+- Positive (arithmetic): breed beef herd day 1 (seed 1 proposal) →
+  `calvingDue` day 284, `weanEarliest` day 464, `withinHorizon=false`.
+- Negative: sheep breed day 1 → weanEarliest day 238, `withinHorizon=true`;
+  wean attempt before eligibility returns reason + earliest ordinal, no state change.
 
-Severity tally (open): High 1, Medium 2, Low 1.
+## C-04 (Medium) — Night birth movement rows record post-calving total head, not litter size
 
-## Resolved since the prior audit
+**Evidence (SV).** Tick: `appendHerdMovement(..., {kind:'birth', head:
+gestation.head ?? 1})` (`livestock-tick.ts:1815-1822`) where `gestation.head`
+is total herd head after calving (`livestock-breeding.ts:309`). Assisted
+birth uses `head:1` (`registry-livestock-husbandry.ts:884-890`); manual
+parturition uses `head: litter` (`:1524-1531`). A 41-head post-calving herd
+records 41 "births" for a single calf — movement-ledger corruption (cap
+256 fills ~6× faster; birth audits/standstill proofs reading movements are
+misled). Head/value seams themselves are correct (birthGain stack,
+`livestock-tick.ts:786-789`), so NAV is unaffected.
 
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+**Exact fix.** In `src/farmbench/engine/livestock-tick.ts:1817` change
+`head: gestation.head ?? 1` to `head: Math.max(0, birthGain)` (the variable
+already computed at `:786-789` and used for detail gain at `:1825`).
 
-- None confirmed in this renewal.
+**Proposed regressions.**
+- Positive: 40-head herd calves 1 (seeded) → exactly one birth movement,
+  `head=1`; herd head 41.
+- Negative: dystocia calf-lost night → no birth row, one death row `head=1`
+  (existing branch), head unchanged.
 
-## Current implementation context (post-remediation)
+## C-05 (Medium) — `send_to_processing` picks first species match; multi-herd farms cannot select the herd
 
-New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`.
-Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/engine/livestock-nutrition.ts`, `src/farmbench/engine/observe-views.ts`.
+**Evidence (SV).** Handler finds `findIndex(herd => speciesId===species &&
+head>=headCount)` (`markets.ts:1230-1240`), validates integer head
+(`:1204-1211`), then gates that herd (`:1248`). With ≥2 same-species herds,
+a gated first herd blocks processing of a clean second herd, and a clean
+first herd silently ships instead of the intended (e.g. heavier) herd.
+Other outlets accept herd identity (`sell` by herd, depth by herd/animalIds).
 
-## Evidence limits
+**Exact fix.** In `src/farmbench/tools/registry/markets.ts#send_to_processing`
+invoke: accept optional `herdId` (validate species/head against it, refuse
+`UNKNOWN_HERD`/`INSUFFICIENT_INVENTORY` on mismatch); when omitted, iterate
+candidate herds of the species and use the first that passes
+`livestockSaleGate`, returning the chosen `herdId` in success data.
 
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+**Proposed regressions.**
+- Positive: two beef herds, first quarantined, second clean, no `herdId` →
+  second processes, receipt carries second herdId.
+- Negative: `herdId` of a broiler herd with `species:'beef_cow_calf'` →
+  validation refusal, no slot/head movement.
 
----
+## C-06 (Low; C-02 residual) — Scheduled-parturition cleanup and due lookup match herds by species, first hit
 
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
+**Evidence (SV).** Cleanup: `livestock.find(c => c.speciesId === item.productId)`
+(`livestock.ts:694-697`) decides row retention by the first same-species
+herd's bred status. Due view: `state.scheduled.find(item.kind==='parturition'
+&& item.id.startsWith('BREED-'+herd.id+'-'))` (`observe-views.ts:2522-2526`)
+is herd-scoped (good) but first-match — safe only because cleanup removes
+due rows for open herds; with C-05-style multi-herd ambiguity the cleanup
+can retain/drop the wrong row.
 
-# Findings and fixes — the conception-to-weaning farmer (v6 re-run, 2026-11-29)
+**Exact fix.** Stamp `herdId` on the parturition scheduled item at breed time
+(`registry-livestock-husbandry.ts:553-565`, alongside `productId`), and match
+by `item.herdId === herd.id` in both `livestock.ts:688-698` cleanup and
+`observe-views.ts:2522-2526` (fall back to id-prefix for legacy rows).
 
-Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime probe. Statuses are **source-verified** against current `src/farmbench`. Severity: Critical · High (dead capability/materially misleading/exploitable/major compliance gap) · Medium (partial mechanic/hidden state/agent friction) · Low (localized drift). No fix was applied.
+**Proposed regressions.**
+- Positive: two beef herds, one bred due today, one open → only the bred
+  herd's row retained/published.
+- Negative: legacy row without `herdId` still resolves by prefix (back-compat),
+  no throw.
 
-## C-01 — `mortalityCheck` is a compatibility stub, not the mortality engine
+## Economic verdict (separate)
 
-- **Severity:** High · **Status:** Open, **source-verified**; runtime not re-probed.
-- **Evidence:** `engine/livestock.ts:171#mortalityCheck` is a compatibility shim delegating to `dailyMortality`; a full scan finds no caller. `engine/livestock-tick.ts:3` explicitly labels `mortalityCheck`/`updateLivestockExtended` as superseded stubs. Live neonatal/shortage mortality flows through `dailyMortality` (`engine/livestock-reserves.ts:194`, callers `livestock-tick-helpers.ts:429`) and `colostrumMortalityInputs` (`engine/livestock-nutrition.ts:347`, caller `livestock-tick-helpers.ts:307`).
-- **Why it matters:** A reader citing `mortalityCheck` as the live death mechanism would audit a no-op; the calf-survival edge depends on the reserve/colostrum path instead.
-- **Fix (exact symbol):** delete `src/farmbench/engine/livestock.ts#mortalityCheck`, or make `advanceHerdForTick` call it as the single authority and route `dailyMortality` through it.
-- **Positive regression:** a missed-colostrum calf increments Night mortality through `colostrumMortalityInputs` exactly once. **Negative regression:** a call to `mortalityCheck` alone leaves herd head unchanged (documented stub).
-
-## C-02 — Timed-AI parturition rows are forecast-only; the real birth clock is `daysBred` (partially closed)
-
-- **Severity:** Medium · **Status:** Partially closed, **source-verified**; runtime not re-probed.
-- **Evidence:** `scheduleSyncProtocol` writes a parturition item with `forecastOnly: true` (`engine/advanced-reproduction.ts:415`); `advanceReproductionNight` resolves timed AI at/past the protocol AI day and sets `bred` only when the herd is still open. `BREEDING_WINDOWS` (`engine/livestock-breeding.ts`) is the authority consumed by `advanceHerdGestation` (`livestock-tick.ts:706`). The readout now publishes `calvingDue.dueDay` with `forecastOnly` (`engine/observe-views.ts:1872-1873`, `tools/registry/foundation.ts:571-572`).
-- **Why it matters:** An agent treating the scheduled parturition item as the birth trigger will mis-time observation and rebreeding; the forecast row is not a commitment, though it is now labelled as such.
-- **Fix (exact symbol):** publish the authoritative `dueDay` derived from `daysBred` alongside `forecastOnly` in `src/farmbench/engine/observe-views.ts`, and keep the parturition row advisory.
-- **Positive regression:** a timed-AI cow conceives and `daysBred` advances to the species gestation before calving at Night. **Negative regression:** a natural service in the interim prevents the timed AI from overwriting `bred` and the forecast row does not birth a calf.
-
-## C-03 — Caller `gestationDays` is published but clamped to the species window at breeding
-
-- **Severity:** Medium · **Status:** Open, **source-verified**; runtime not re-probed.
-- **Evidence:** `breedLivestock` accepts `gestationDays`, but `tools/livestock/registry-livestock-husbandry.ts:242,269` resolves `BREEDING_WINDOWS[expected]?.gestationDays ?? gestationDays`, so the catalog/species value wins whenever a window exists; the published schema still lists `gestationDays` (`tools/livestock/livestock.ts:57`).
-- **Why it matters:** A caller cannot shorten gestation, but the advertised input is misleading; an agent may believe it controls the due date.
-- **Fix (exact symbol):** echo caller `gestationDays` in `ignoredArgs` when a species window is present in `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#breedLivestock`, or remove it from the advertised schema in `livestock.ts#livestockToolEntries`.
-- **Positive regression:** breeding a cow with `gestationDays=10` still uses 283 and the due-date readout agrees. **Negative regression:** an unknown species with no window falls back to the published value and the readout flags the provisional basis.
-
-## C-04 — Stale scratch files remain in the source tree (further partially closed)
-
-- **Severity:** Low · **Status:** Partially closed, **source-verified**; runtime not re-probed.
-- **Evidence:** `src/farmbench/engine/` still contains `agronomy.ts.new`, `enabling-tool-integrity.ts.wtmp` and `machinery-system.ts.probe` (plus dot-probe files). Previously listed `livestock-value.ts.liv-rio-tmp` and `soil.ts.liv-rio-tmp` are now gone, reducing five to three. Live modules are the `.ts` files.
-- **Why it matters:** A source reader could cite a scratch file instead of the current owner of a symbol.
-- **Fix (exact symbol):** remove the three scratch files from `src/farmbench/engine/` (they are not part of the build) or move them outside the source tree.
-- **Positive regression:** a symbol lookup finds exactly one definition in a `.ts` module. **Negative regression:** a second definition in a scratch file would make caller attribution ambiguous.
-
-## Status changes versus the prior v6 audit
-
-| Prior finding | Status now | Evidence |
-|---|---|---|
-| C-01 mortalityCheck stub | still open | source-verified (`livestock.ts:171`, `livestock-tick.ts:3`) |
-| C-02 parturition forecast-only | still partially closed; `forecastOnly` now published | source-verified (`advanced-reproduction.ts:415`, `observe-views.ts:1872`) |
-| C-03 caller gestationDays | still open | source-verified (`registry-livestock-husbandry.ts:269`) |
-| C-04 scratch files | further partially closed (5 → 3) | source-verified (direct `engine/` listing) |
+Not verifiable source-only. All levers are priced, but seeded draws
+(conception, gestation loss, dystocia, neonatal mortality) cannot be
+aggregated from source into a NAV claim, and cattle cannot complete the
+chain in-horizon from a fresh breeding (C-03). No profitability claim made.

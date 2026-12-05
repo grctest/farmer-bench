@@ -38,6 +38,7 @@ import { lienSaleGuard } from '../../engine/lender.ts';
 import { cullClassForHerd } from '../../engine/livestock-cohorts.ts';
 import { feedConversionAtWeight } from '../../engine/livestock-growth.ts';
 import { COHORT_MARKET_WEIGHT_KG } from '../../engine/livestock-health.ts';
+import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
   applyLateSaleDiscountCents,
   beefCarcassGradeForHerd,
@@ -56,7 +57,6 @@ import {
 } from '../../engine/livestock-processing.ts';
 import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
 import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
-import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import { removeHeadAndValue } from '../../engine/livestock-value.ts';
 import {
   herdWelfare,
@@ -1439,10 +1439,6 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const payoutCents = payoutPerHead * headCount;
         const ignoredArgs = [
-          'transport',
-          'transportCondition',
-          'transportHours',
-          'hours',
           'capacityBu',
           'capacityHead',
           'dailyCapacityHead',
@@ -1494,9 +1490,37 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const transportCondition =
+          stringArgAny(input, 'transportCondition', 'transport') || 'standard';
+        if (
+          transportCondition !== 'careful' &&
+          transportCondition !== 'standard' &&
+          transportCondition !== 'poor'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              transportCondition,
+              allowed: ['careful', 'standard', 'poor'],
+            },
+          };
+        }
+        const transportHours = numberArg(
+          input,
+          'transportHours',
+          numberArg(input, 'hours', 4),
+        );
+        if (!Number.isFinite(transportHours) || transportHours < 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { transportHours, minimum: 0 },
+          };
+        }
         const transportOutcome = processorTransportSettlement({
-          condition: 'standard',
-          hours: 4,
+          condition: transportCondition,
+          hours: transportHours,
           head: headCount,
           welfareScore: welfare.score,
         });

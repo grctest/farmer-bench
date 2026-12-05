@@ -1,44 +1,18 @@
-# Verification — Perennial orchard / vineyard farmer (re-run)
+# Verification — perennial orchard/vineyard farmer (17)
 
-**Re-run metadata:** 2026-11-28, current source `b170effb` (21:23 UTC). Re-verified after `d65e9624`, `b22a8a34`, `54238115`, `9fe6429a`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+Constraints honoured: no bash/shell, no tests/lint/typecheck/lat check/scripts/providers. Read/glob/grep only. `lat_locate`/`lat_section` were attempted and returned no match for the orchard section, so design intent was taken from direct reads (`lat.md/crops.md` L83-93 Orchard and perennial husbandry, plus README/CHANGELOG and §1-named files inventoried by glob). Runtime not re-probed; arithmetic in Stage 7 is source-derived proof of impossibility, not a dispatcher claim.
 
-## Documents read (committed-artifact)
+## Symbol existence (grep/read-verified)
+Registry: `perennial-blocks.ts#perennialBlockToolEntries` — establish (141), prune (241), thin (275), harvest (338), sell (378), record (397), remove (437), profiles (461), status (518); `#PERENNIAL_OWNER_HOURS` (31), `#perennialCapacityGate` (42). Engine: `perennial-blocks.ts#PERENNIAL_PROFILES` (85), `#TRAINING_SYSTEM_FACTORS` (214), `#FAST_BEARING_PERENNIAL_PROVISIONAL` (178), `#establishBlock` (328), `#pruneBlock` (431), `#thinFruit` (478), `#recordBlockYield` (560), `#recordBlockWinterInjury` (608), `#harvestBlock` (850), `#sellPerennialFruitLot` (995), `#disposePerennialFruitLot` (1127), `#removeBlock` (1187), `#perennialBlockFactor` (1269), `#perennialBlockView` (1321), `#perennialBlockAlerts` (1389), `#perennialBlockValueCents` (251), `#blockStructureId` (246). State/invariants: `field-state.ts#PerennialBlockState` (293); `invariants-extra.ts#assertExpansionState` block check (491). NAV: `crop-valuation.ts#perennialStandValueCents` (75, stand-kind only); `scoring.ts#cropAssetValues` (1196), `#computeDetailedNav`/`#scoreFarmRun` (perennial bucket from stands), `#terminalSettlementPayout` (1435). Occupancy: `field-work.ts#plant_field` perennial refusal (287). Lender: `lender.ts#lienSaleGuard` (via sell call site), `#recordWarehouseReceipt` (169) ← `finance-credit.ts` (1314). Wear: `household-night.ts#structuresWearNight` (16) ← `finance-system.ts` Night; `machinery.ts#applyStructureConditionWrite` (521). Frost caller: `agronomy.ts` → `winterInjuryStampedField` (grep-verified). Disposal callers: `community.ts`, `market-channels.ts`, `value-added-processing.ts` (grep-verified).
 
-`lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/land-water.md`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/state-model.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/scheduler.md`, `lat.md/simulation.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/season-workflows.md`, root `README.md`, `CHANGELOG.md`.
+## Caller checks
+- `harvestBlock` ← registry only (single settlement consumer for pure blocks, per lat.md L89) ✔; `perennialBlockFactor` ← harvest + `perennialQualityFactorForField` ✔.
+- `recordBlockYield` ← registry advisory path + `harvestBlock` real path ✔ (two writers, advisory flag separates).
+- `disposePerennialFruitLot` ← 3 outlet registries (donation/processing/market) ✔ live.
+- `perennialBlockValueCents` ← establish (cost+structure), status payback alert ✔.
 
-## Source modules read or symbol-inspected (source-verified)
+## Arithmetic check (Stage 7)
+All ¢/acre figures computed directly from `PERENNIAL_PROFILES` constants read in source; bearing years from `age = yearIndex − establishedYearIndex + 1` at `harvestBlock` L863 and status tools. Strawberry cycle estimate uses qualityFactor formula L1279-1311 (0.25 + age/(B×1.5), ×0.85 unpruned, noise 0.97–1.0, clamp) — labelled source-derived estimate, ranges given, no runtime claim.
 
-- `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` — eight tools: establish 141, prune 241, thin 275, harvest 337, sell 378, record yield 397, remove 437, profiles 461, status 518. `yieldScore` validation 406-415; payback disclosures 461-497.
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY:579` / `#exportToolSchemas:807`; `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; `runner/dispatcher.ts#invokeTool:901`.
-- `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES:36-115` (apple 44, grape 60, peach 76, cherry 92, strawberry 113) / `#TRAINING_SYSTEM_FACTORS` / `#establishBlock:189` / `#perennialBlockValueCents` / `#pruneBlock` / `#thinFruit` / `#perennialBlockAlerts` / `#recordBlockYield:425-454` / `#harvestBlock:463-477` / `#perennialBlockFactor:720-729` / `#sellPerennialFruitLot` / `#removeBlock`.
-- `src/farmbench/engine/ledger.ts#postLedgerEntry`; `lender.ts#lienSaleGuard`; `storage-logistics.ts#consumeInventoryQuantity`; `state/field-state.ts#PerennialBlockState`; `state/invariants-extra.ts#assertExpansionState`; `state/invariants.ts#assertStateInvariants`.
-- `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents`; `scoring.ts#scoreFarmRun` / `#computeDetailedNav`; `state/nav.ts#detailedNavSync`; `observe.ts#buildObservation`; `observe-alerts.ts#perennialPaybackAlerts:898-906`; `tools/registry/field-work.ts#fieldWorkToolEntries`.
-
-## Method
-
-Traced registry → schemas → availability → dispatcher → handler → engine mutation → observation → ledger/NAV → invariants by direct reads and symbol searches. Verified bearing-age arithmetic directly from `PERENNIAL_PROFILES` and `harvestBlock`; checked advisory yield filtering, duplicate-establishment and sale gates, lien behavior and NAV buckets.
-
-## Evidence classes used
-
-- **source-verified** for current traces, arithmetic and finding status.
-- **committed-artifact** for `lat.md/` docs and root docs.
-- **historical** for prior-audit leads.
-- **runtime-probed**: none (no dispatcher probe, test, check chain, script or live provider).
-
-## Re-status of prior findings
-
-- **F17-01 — STILL OPEN (source-verified arithmetic):** bearing ages 4/3/3/5 vs one-year horizon; `harvestBlock:477` rejects `age < bearingAgeYears`.
-- **F17-02 — FIXED (re-verified):** advisory yield history filtered from the biennial mean.
-
-## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run; terminal state, invariants and strawberry-cycle profitability **not runtime-probed**.
-- Bearing-age impossibility proven from source; no horizon change made.
-
-## Caveat
-
-Source snapshot at `b170effb`. Other agents may edit source in parallel. A source-only audit cannot assert dispatcher success or persona profitability.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `src/farmbench/engine/lender.ts#hasWarehouseReceipt`, `src/farmbench/engine/lender.ts#warehouseReceiptKey`; changed files `src/farmbench/engine/lender.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/tools/registry/field-work.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Not done (by constraint)
+No dispatcher probe, no 365-day run, no tests. Regressions in findings are proposals. “Functional” means registration+handler+mutation+ledger/Night-consumer all read in current source.

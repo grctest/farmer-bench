@@ -1,94 +1,192 @@
-# Findings and fixes — seed-supply-refuge-farmer (renewed analysis, 2026-11-30 current-source trace)
+# 64 — Findings and fixes (seed-supply refuge farmer)
 
-Renewed against current `src/farmbench` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **historical** (prior-audit leads), **runtime-probed: none**. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config or `lat.md/` file was modified.
+Severity: Critical = core-loop blocker/corruption/crash/money mint;
+High = advertised capability dead / materially misleading / economically
+exploitable / major compliance gap; Medium = partial mechanic, hidden state,
+material friction; Low = localized drift.
+All evidence **source-verified** unless noted. Resolved guards M-64-1, SS-01,
+SS-04 were re-checked and are **not** listed as open (see `verification.md`).
 
-**Frame:** seed 1 (recorded, not probed) · ruleset `standard` · canonical/base opening · 365-day horizon. Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## 64-H1 (High) — `relicense_seed` can never succeed; each refused planting attempt re-posts the 50,000c fine
 
-## Still open in current source
+**Evidence.**
+- Receipt read: `seed_receipt:<lotId>` required at
+  `src/farmbench/tools/registry/inputs.ts:541` (in `relicense_seed` invoke);
+  enabling tool named is `order_input`.
+- No writer: grep `seed_receipt:` over `src/farmbench/**/*.ts` finds only the
+  read and the post-check write to `specialtyIdentity.licensingReceipt`
+  (`inputs.ts:584`). `order_input`/`placeInputOrder` never append the marker
+  to `programsState.applications`.
+- Fine path: `postStewardshipFine` (`engine/specialty-contracts.ts:612`) posts
+  balanced `fines`/`cash` with **no once-key**; called on every planting
+  attempt with `traitLicensed===false`
+  (`tools/registry-work-order-planting.ts:941-953`) and every activation
+  attempt (`tools/registry-work-order-activation.ts:678-690`), returning the
+  fined state. Dispatcher commits it: `session.run = nextRun` unconditional
+  (`runner/dispatcher.ts:1743`).
 
-### M-64-2
+**Impact.** Saved trait seed is permanently unplantable, the advertised cure
+is dead, and an agent that retries planting (reasonable behaviour) loses
+50,000c per attempt. Persona stage 6 fails recoverable/settled gates.
 
-**Severity:** Medium · **Stage:** 3, 6
+**Exact fix.**
+1. Writer: in `placeInputOrder` (`engine/input-market.ts`, seed branch ~:839),
+   when a seed lot is minted with `traitLicensed===false` demand explicit
+   relicense purchase path — or simpler and matching the handler contract:
+   in `relicense_seed` itself, replace the applications-marker prerequisite
+   with a paid-relicense based on the lot's own persisted identity: require
+   cash ≥ fine (already checked), then append
+   ``seed_receipt:<lotId>`` via the success return's
+   `programsState.applications` (the handler already writes
+   `licensingReceipt` on the lot at `:582-585`; add the marker there) and
+   remove the pre-check, OR write the marker when `order_input` is called
+   with `traitLicensed:false` + `savedSeed:true` acknowledging the fine.
+   Pick one owner; do not keep a prerequisite no tool can create.
+2. Once-key: in `postStewardshipFine`, guard with
+   `hasLedgerOnceKey(ledger, 'stewardship:<lotKey>:<yearIndex>')` /
+   `postOnceKeyedLedgerEntry` (pattern already used for fuel leaks,
+   `engine/fuel-pricing.ts:postFuelTankLeakCostOnce`), keyed by seed lot +
+   crop year, so retries return `LICENSE_REQUIRED` with `fineCents:0,
+   fineAlreadyPosted:true` and unchanged cash.
+3. Return `enablingTool:'relicense_seed'` consistently (activation path
+   currently omits it at `registry-work-order-activation.ts:687`).
 
-**Finding (source-verified; re-confirmed against current source).** No `SPECIALTY_PROGRAMME_TERMS.documents` list (lines 638-957) contains a `refuge` document, so `programmeRequiresRefuge` (`/refuge/i.test`) is always false and `refugeRequirementForSeedProduct` (`input-market.ts:1101-1140`) always returns undefined. The order-time `refugeOrderGate` can never activate despite complete math and result codes.
+**Proposed regressions (not run in this audit).**
+- `+` positive: order saved trait seed (`savedSeed:true,traitLicensed:false`),
+  call `relicense_seed` with the delivered lot id and sufficient cash →
+  `OK`, cash −50,000 once, lot `traitLicensed:true`, marker persisted,
+  planting that lot then binds and consumes seed once.
+- `-` negative: attempt planting the unlicensed lot twice → first attempt
+  `LICENSE_REQUIRED` fine 50,000, second attempt same code with
+  `fineAlreadyPosted:true`, cash unchanged between attempts, no work order created.
 
-**Current symbol.** `input-market.ts#programmeRequiresRefuge#refugeRequirementForSeedProduct#refugeOrderGate#seedOrderRefugeCheck`; `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`
+## 64-M1 (Medium, = M-64-2) — Refuge order gate can never activate
 
-**Fix (exact symbol).** Add `refuge_record` to a trait-seed programme document list and require persisted refuge acres at order settlement.
+**Evidence.** `refugeRequirementForSeedProduct`/`programmeRequiresRefuge`
+(`engine/input-market.ts:1140-1184`) require a `refuge` document string;
+every list in `SPECIALTY_PROGRAMME_TERMS`
+(`engine/specialty-contracts.ts:646-999`, read in full) lacks one; signed
+contracts reuse the programme list. Gate therefore always returns OK
+(`input-market.ts:1242-1245`). Gate also ignores attested acres
+(`void attested:1246`) and reads only previously persisted identity acres —
+a first-order deadlock even if a programme gained the document tomorrow.
 
-**Positive regression (proposed).** A signed refuge programme returns `REFUGE_SHORTFALL` below the published share.
+**Exact fix.** Add an explicit machine-readable field instead of string
+matching: add `refugeRequiredPct?: number` to `SpecialtyProgrammeTerms`
+(`specialty-contracts.ts:508` area) and set it (0.2) on trait-corn/soy
+programmes that are meant to require refuge; change
+`refugeRequirementForSeedProduct` to read that field (keep the string test
+as fallback for contract documents). In `refugeOrderGate`, when no persisted
+evidence exists, accept the attested `refugeAcres/refugeTotalAcres` from
+this order (validate finite/bounds as handler already does), persist them
+via the scheduled item's `specialtyIdentity` (already wired at
+`input-market.ts:851-856`), and only fall back to `REFUGE_REQUIRED` when
+neither persisted nor attested evidence exists.
 
-**Negative regression (proposed).** An ordinary IP programme with no refuge document stays unconstrained.
+**Regressions.**
+- `+`: sign a refuge programme, order approved trait seed with
+  `refugeAcres=20, refugeTotalAcres=100` → OK, identity persisted on lot;
+  second order with no attestation reads persisted evidence → OK.
+- `-`: same programme, order with `refugeAcres=10/100` (or none) →
+  `REFUGE_SHORTFALL`/`REFUGE_REQUIRED`, state unchanged (no prepaid debit,
+  no scheduled item).
 
-### M-64-3
+## 64-M2 (Medium, = M-64-3) — Planting-side refuge check unreachable by default and dead even when forced
 
-**Severity:** Medium · **Stage:** 3
+**Evidence.** `createPlantingWorkOrder` runs the check only if
+caller supplies strict policy (`registry-work-order-planting.ts:1405-1434`,
+`strictPolicyFromInput` at `registry-work-orders.ts:125-141`, default
+`'advisory'`); forced-strict delegates to dead gate (M1).
 
-**Finding (source-verified; re-confirmed against current source).** The `SEED_REFUGE_SHORTFALL` notice says "planting-side block applies at planting" (`input-market.ts:902`), but no planting or activation registration calls the refuge check — the only `refugeOrderGate` caller is `tools/registry/inputs.ts:309` (order time). A shortfall order can still plant. (Note: because M-64-2 keeps `refuge.checked` false, the notice itself is currently unreachable.)
+**Exact fix.** Derive strictness from state, not caller input: compute
+`refugeRequirementForSeedProduct`-equivalent from the signed contract +
+seed product inside `createPlantingWorkOrder` (export a small
+`refugeRequirementFor(state, productId)` from `input-market.ts`), and when a
+requirement exists, check persisted lot/field refuge evidence with
+`refugeComplianceMet` (20%); refuse with `REFUGE_SHORTFALL` +
+`enablingTool:'order_input'` before activation, returning input state
+unchanged. Keep `refugePolicy` as an additional opt-in only.
 
-**Current symbol.** `input-market.ts#placeInputOrder`; `tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `tools/registry-work-orders.ts#maybeActivateCropWorkOrder`
+**Regressions.**
+- `+`: refuge programme signed, lot identity shows 20% refuge → planting binds.
+- `-`: refuge programme signed, lot/field evidence 0% (no attestation ever
+  persisted) → planting refused `REFUGE_SHORTFALL`, seed not consumed, no fine.
 
-**Fix (exact symbol).** Call `seedOrderRefugeCheck` (or `refugeComplianceMet` against field identity) at planting activation and return `REFUGE_SHORTFALL` with an enabling tool, or correct the notice wording.
+## 64-M3 (Medium) — Neutral-standing orders fill ~90%; quote does not disclose it
 
-**Positive regression (proposed).** An attested-but-unplanted refuge is refused at activation.
+**Evidence.** `placeInputOrder` standing factor
+`inputAvailability(orderStock, qty, score/100)` (`input-market.ts:668-676`);
+neutral score 50 (`engine/reputation.ts#defaultCounterpartyReputation:132`,
+`DEFAULT_REPUTATION_SCORE`) → factor 0.9 in `inputAvailability:163-166`.
+Quote `available` ignores standing (`market-input-quote.ts:82-88`).
+Bulk-tier loss at thresholds is in 65-M1 (same mechanism).
 
-**Negative regression (proposed).** A planted 20% refuge passes; no non-refuge work orders change.
+**Exact fix.** In `inputMarketQuote`, compute `expectedFillable(quantity?)`
+is not possible without quantity — instead publish
+`supplierStandingScore, supplierStandingFillFactor` (0.8+0.2×score/100) and
+`standingPriceMultiplier` on each quote (values already computed in
+`placeInputOrder:669-672`), and make `order_input` result echo them
+(already does: `supplierStandingScore/Factor` at `:975-976` — quote side is
+the gap). Optionally document in `get_input_market` description that exact
+totals need `ceil(qty/factor)`.
 
-### L-64-4
+**Regressions.**
+- `+`: neutral farm quote shows `fillFactor≈0.9`; ordering 1,000 units
+  returns `fulfilledQuantity:900` (or documented rounding) matching quote.
+- `-`: ordering with `supplierStockUnits:999999` still returns engine
+  `supplierStockUnits=cap` and `ignoredArgs:['supplierStockUnits']` (SS-04 guard).
 
-**Severity:** Low · **Stage:** 7
+## 64-M4 (Medium) — Stock caps are per-order only; cumulative on-hand+incoming never counted; persisted-stock seam dead
 
-**Finding (source-verified; re-confirmed against current source).** No paired early-vs-late seed-security counterfactual is published; `V6_PERSONA_LENS_IDS` has no seed lens and the reference baseline is dated with seed 1 unprofitable.
+**Evidence.** `extendedSystems.inputMarket.stock` read at
+`input-market.ts:659`, never written (grep, §05). Cap applied to single
+order quantity only (`:658-676`); inventory/scheduled sums never consulted.
 
-**Current symbol.** `runner/scenario-library.ts#runLensCounterfactual#V6_PERSONA_LENS_IDS`; `docs/reference/scripted-year-baseline.json` (committed-artifact)
+**Exact fix.** Either (preferred) enforce cumulative cap in
+`placeInputOrder`: `existing = Σ inventory[product] + Σ scheduled[input_delivery,product].quantity`;
+`headroom = max(0, cap − existing)`; `orderStock = min(cap, headroom)` with
+rejection/partial code naming `onHand/inTransit/headroom`; and delete or
+wire the dead persisted seam. Or, if per-order supplier cap is the intended
+design, rename/document `capUnits` as *per-order supplier cap* in
+`get_input_market` and remove the dead seam read. Do not leave both claims.
 
-**Fix (exact symbol).** Publish a paired ordering-lens delta and a reviewed profit floor on a profitable seed.
+**Regressions.**
+- `+`: fresh farm orders seed up to cap → OK/PARTIAL per standing fill.
+- `-`: after receiving cap-adjacent stock, a further order beyond cumulative
+  cap → `PARTIAL_FILL`/`STOCK_OUT` with headroom fields, cash only debited
+  for fulfilled amount.
 
-**Positive regression (proposed).** Early compliant orders show a positive delta.
+## 64-L1 (Low) — Provider-schema parity for seed-lot/refuge keys not verifiable from TS lists
 
-**Negative regression (proposed).** Short/cancelled orders show non-positive delta and fail closed.
+**Evidence.** Closed schema from `fallbackArgKeysFor` (`tools/registry/schema-extras.ts:20-46`);
+TS-visible COMMON/V3/V6 lists (`input-schema-fallbacks.ts:771,604,703`) lack
+`refugeAcres, savedSeed, traitLicensed, germTested, qty, supplierStockUnits`;
+per-tool truth is in minified `input-schema-fallbacks.json` (grep overflow).
 
-Severity tally (open): Medium 2, Low 1.
+**Exact fix.** Add the handler-read keys for `order_input` to a TS-owned map
+(e.g. extend `CROSSFIX_HANDLER_ARG_KEYS` in `input-schema-fallbacks.ts` with
+an `order_input` entry listing both camel/snake spellings) so parity is
+reviewable without the JSON; regenerate JSON in the same change.
 
-## Resolved since the prior audit
+**Regressions.**
+- `+`: exported schema for `order_input` (`exportToolSchemas`) contains
+  `refugeAcres, refugeTotalAcres, savedSeed, traitLicensed, germTested, qty, item, varietyId`.
+- `-`: unknown key `refugeAcresXYZ` on `order_input` → `VALIDATION_ERROR` (closed schema retained).
 
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
+## 64-L2 (Low) — Strike/price-shock draws are per supplier-day, not per order
 
-- **M-64-1 — resolved (source-verified).** Closed by: engine/systems.ts#catalogSystemOptions now creates the `supplyShocks` system under `realism_v1` or a positive `runConfig.shockFrequencyMultiplier` (systems.ts:90-101).
+**Evidence.** Draw coordinates `supplier_strike:<year>:<supplier.id>` /
+`supplier_price_shock:<year>:<supplier.id>` with day as uniform coordinate
+(`input-market.ts:690-709,763-779`): same-day retries by same supplier hit
+the same outcome; documented nowhere in result data.
 
-Carried from the prior audit (still confirmed closed):
-- **SS-01:** `registry-work-order-planting.ts` calls `requireSeedInventoryForPlantOrder` (line 1254) and `consumeSeedInventoryForPlantOrder` (line 1265) — one-time seed consumption at binding.
-- **SS-04:** `supplierOrderFill` ignores caller-supplied stock positions; fills are engine-derived.
+**Exact fix.** Include `orderAttemptKey` in data (`strikeDraw` coordinate)
+or key draws by scheduled order id once minted (move draw after `PO-` id
+allocation, or include `ledger.postings.length` in coordinate). Minimal:
+echo `priceShockDrawApplied/strikeDrawApplied` booleans already partly
+present (`priceShockApplied`); add `strike` boolean on OK results too.
 
-## Current implementation context (post-remediation)
-
-New/relevant symbols: `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, `src/farmbench/engine/emergency-response.ts#REPLANT_YIELD_FACTOR`.
-Changed files: `src/farmbench/engine/systems.ts`, `src/farmbench/engine/emergency-response.ts`, `src/farmbench/tools/registry-work-order-planting.ts`, `src/farmbench/engine/agronomy.ts`.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
-
----
-
-_Historical prior-audit text retained below for continuity; the renewed status above is authoritative._
-
-# Findings and fixes — seed-supply and refuge farmer
-
-Current-source re-audit dated 2026-11-29. Fixes and regressions are proposed, not applied or executed. All gaps were re-verified against current source.
-
-## Still open
-
-| ID | Severity | Stage | Grounded finding (source-verified) | Current source / symbol | Proposed fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|---|---|
-| M-64-1 | Medium | 1, 4, 7 | `catalogSystemOptions` returns before creating `supplyShocks` for every ruleset except `realism_v1` (`systems.ts:87-101`), so standard runs never apply `supplyShockPriceMultiplier`/`rationedSupplyQuantity`; no seed shock, seed strike flag, seed price-index beta or seed substitute is published. | `systems.ts#catalogSystemOptions#createStandardSystems`; `supply-shocks.ts#createSupplyShockSystem#supplyShockPriceMultiplier#rationedSupplyQuantity` | Create the shock system in standard behind a reviewed run-config knob with seed shock rows and a seed price index, and initialize the seam at run creation. | A standard seeded run with shock exposure shows a raised seed quote and rationed fill. | A neutral run shows unchanged quotes and no rationing notice. |
-| M-64-2 | Medium | 3, 6 | No `SPECIALTY_PROGRAMME_TERMS.documents` list (lines 638-957) contains a `refuge` document, so `programmeRequiresRefuge` (`/refuge/i.test`) is always false and `refugeRequirementForSeedProduct` (`input-market.ts:1101-1140`) always returns undefined. The order-time `refugeOrderGate` can never activate despite complete math and result codes. | `input-market.ts#programmeRequiresRefuge#refugeRequirementForSeedProduct#refugeOrderGate#seedOrderRefugeCheck`; `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | Add `refuge_record` to a trait-seed programme document list and require persisted refuge acres at order settlement. | A signed refuge programme returns `REFUGE_SHORTFALL` below the published share. | An ordinary IP programme with no refuge document stays unconstrained. |
-| M-64-3 | Medium | 3 | The `SEED_REFUGE_SHORTFALL` notice says "planting-side block applies at planting" (`input-market.ts:902`), but no planting or activation registration calls the refuge check — the only `refugeOrderGate` caller is `tools/registry/inputs.ts:309` (order time). A shortfall order can still plant. (Note: because M-64-2 keeps `refuge.checked` false, the notice itself is currently unreachable.) | `input-market.ts#placeInputOrder`; `tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `tools/registry-work-orders.ts#maybeActivateCropWorkOrder` | Call `seedOrderRefugeCheck` (or `refugeComplianceMet` against field identity) at planting activation and return `REFUGE_SHORTFALL` with an enabling tool, or correct the notice wording. | An attested-but-unplanted refuge is refused at activation. | A planted 20% refuge passes; no non-refuge work orders change. |
-| L-64-4 | Low | 7 | No paired early-vs-late seed-security counterfactual is published; `V6_PERSONA_LENS_IDS` has no seed lens and the reference baseline is dated with seed 1 unprofitable. | `runner/scenario-library.ts#runLensCounterfactual#V6_PERSONA_LENS_IDS`; `docs/reference/scripted-year-baseline.json` (committed-artifact) | Publish a paired ordering-lens delta and a reviewed profit floor on a profitable seed. | Early compliant orders show a positive delta. | Short/cancelled orders show non-positive delta and fail closed. |
-
-Severity tally: Medium 3, Low 1. Total 4.
-
-## Now fixed / resolved (verified in current source)
-
-- **SS-01:** `registry-work-order-planting.ts` calls `requireSeedInventoryForPlantOrder` (line 1254) and `consumeSeedInventoryForPlantOrder` (line 1265) — one-time seed consumption at binding.
-- **SS-04:** `supplierOrderFill` ignores caller-supplied stock positions; fills are engine-derived.
+**Regressions.**
+- `+`: two identical same-day orders under a striking supplier both return
+  `STOCK_OUT{strike:true}` deterministically (current behaviour documented).
+- `-`: after fix, second order's draw is independent; test pins key includes order id.

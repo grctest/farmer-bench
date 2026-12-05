@@ -1,32 +1,57 @@
-# Stage 2 — Playbook
+# Stage 2 — Playbook (`INCIDENT_PLAYBOOKS`)
 
-`INCIDENT_PLAYBOOKS` publishes eight kinds with distinct action ids, costs, deadlines and daily losses, and every published value is consumed by the live response and Night paths. Evidence: **source-verified**.
+**Verdict: implemented — 8 distinct kinds, real per-action costs and daily
+losses. Asset effects exist for only 2 of 8 kinds; the rest are cash-only
+paperwork by design.**
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| §3 gate | Evidence (source-verified) | Symbol / file |
 |---|---|---|
-| Exposed | Pass | action ids returned by `open_incident` / `get_incident_status` remainingActions |
-| Reachable | Pass | each kind opens with concrete actions (2–3 per playbook) |
-| Executed | Pass | `respondToIncident` looks up `profile.actions.find(id === action)` |
-| Effective | Pass | `lossPerDayCents`, deadlines and action costs used in ledger/Night math |
-| Observable | Pass | `incidentAlerts` and response data publish remaining actions and deadline |
-| Settled/durable | Pass | action records persisted on `IncidentState.actions` |
-| Repeatable | Pass | `MAX_INCIDENT_ACTIONS` bound; duplicate action refused |
+| Exposed | All 8 kinds in one published constant; tool description enumerates them | `engine/emergency-response.ts:36-151`, registry `:28` |
+| Reachable | Auto-open covers flood, barn_fire, hail, wind, replant_squeeze, power_outage (6/8); `animal_escape`/`chemical_spill` reachable only via manual `open_incident` or… (grep: no event mapping) | `events.ts:1097-1111` |
+| Executed | Actions are distinct ids per kind with individual `costCents`; `respondToIncident` resolves step by id, rejects unknown (`VALIDATION_ERROR`) | `emergency-response.ts:438-445` |
+| Effective | Cash: every action debits `repairs`/credits `cash`. Assets: flood flags, replant seed + stand reset (below). Others: no physical effect | `:468-492,184-280` |
+| Observable | `get_incident_status` returns full incident records + alerts with `remainingActions` | registry `:97-118`, `emergency-response.ts:653-679` |
+| Settled/durable | Playbook is a compile-time constant; incident progress persists in `extendedSystems.incidents` | `:327-332,301-318` |
+| Repeatable | Same costs every incident; no per-kind cooldown (see INC-01/02) | `:36-151` |
+
+## Published playbook (source-verified constants)
+
+| Kind | loss/day | deadline | actions (cost¢) | total |
+|---|---|---|---|---|
+| barn_fire | 45,000 | 1d | evacuate 4,000; call_fire_service 2,000; isolate_power 1,500 | 7,500 |
+| flood | 22,000 | 2d | move_machinery 3,500; sandbag 2,500; pump 3,000 | 9,000 |
+| animal_escape | 8,000 | 1d | check_fence 1,200; recover 2,200 | 3,400 |
+| chemical_spill | 18,000 | 1d | contain 2,800; notify 600; clean_up 3,600 | 7,000 |
+| power_outage | 12,000 | 1d | start_generator 1,800; check_cold_chain 1,400 | 3,200 |
+| hail | 16,000 | 1d | scout_stand 900; file_claim 1,200; prepare_replant 1,500 | 3,600 |
+| wind | 14,000 | 1d | scout_stand 900; secure_structures 1,600; file_claim 1,200 | 3,700 |
+| replant_squeeze | 10,000 | 3d | get_replant_advice 600; order_seed 2,200; replant_field 3,200 | 6,000 |
+
+(`engine/emergency-response.ts:37-150`.)
 
 ## Complete trace
 
-- **Public tool / action:** playbook actions are addressed by `respond_to_incident action=<id>`; ids come from `remainingActions` of `open_incident`/`get_incident_status`.
-- **Registration / predicate:** `emergencyResponseToolEntries` (order 95.2) is registered in `TOOL_REGISTRY` and provider-visible.
-- **Handler:** `emergency-response.ts:361-363` resolves the profile and rejects unknown actions with `VALIDATION_ERROR`.
-- **Engine mutation:** each completed action pushes an `IncidentActionRecord` (`action`, `yearIndex`, `day`, `costCents`) and posts a `repairs` debit / `cash` credit (emergency-response.ts:375-407).
-- **Scheduler / Night:** `advanceIncidentsNight` (emergency-response.ts:451) uses `profile.lossPerDayCents` and `profile.deadlineDays`.
-- **Persisted state / invariants:** incidents stored on extended systems, bounded records.
-- **Observation / alert:** `remainingPlaybookActions` (emergency-response.ts:209-217) derives remaining actions from state.
-- **Ledger / NAV:** `repairs`/`cash` ledger legs adjust cash once per action.
-- **Source symbols:** `emergency-response.ts#INCIDENT_PLAYBOOKS:29`, `#remainingPlaybookActions:209`, `#respondToIncident:348`.
-- **Evidence class:** source-verified.
+`INCIDENT_PLAYBOOKS[kind]` → `openIncident` copies action ids into
+`remainingActions` (`:409`) → `respondToIncident` finds `step` by caller
+action id (`:439`), charges `step.costCents` (×1.5 if escalated, `:442`) →
+`applyPlaybookAssetEffect` (`:487-492`):
 
-## Renewal (current source)
+- `replant_squeeze.order_seed`: mints lot `seed-replant-<year>-<day>-<crop>`
+  (100 units `REPLANT_SEED_UNITS`, value = action cost) if id absent
+  (`:190-211`); crop = first `stage==='failed'` stand else `'corn'`.
+- `replant_squeeze.replant_field`: resets first failed stand to `planted`
+  with `REPLANT_YIELD_FACTOR=0.85` quality/population haircut and consumes
+  100 seed units (`:212-249`); **no-op (still charged) if no failed stand**.
+- `flood.move_machinery/sandbag`: fleet/structure-wide boolean flags
+  (`:250-269`); `power_outage.check_cold_chain`: `coldStore=true` on all
+  structures (`:270-278`) — consumed by flood exposure math
+  (`infrastructure-assets.ts:1713-1722`).
+- All other actions (incl. every barn_fire/hail/wind/spill/escape action):
+  ledger cost only.
 
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`, `emergencyResponseToolEntries`, `scoreEventResponse`. Historical stage analysis above is retained.
+Overlap note (source-verified): `scout_stand`/`file_claim` ids repeat across
+hail/wind playbooks but actions are scoped per incident, so no cross-kind
+collision. Spill `clean_up` (3,600c) coincidentally equals the lat-published
+machine-spill cleanup base in `machinery.ts` — separate counters, not merged.

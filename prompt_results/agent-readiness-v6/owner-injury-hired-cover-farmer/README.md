@@ -1,40 +1,49 @@
-# Owner-injury hired-cover farmer — agent-readiness v6 audit (re-run)
+# 107 — Owner-injury hired-cover farmer: audit index
 
-## Renewal verdict (2026-11-30 current-source trace)
+## Verdict (separate axes, per prompt §3)
 
-**Current verdict: Partially functional.** **Core gap:** injury/payroll seams resolved; coverage obligation helper has no caller (F107-01). **Still open:** F107-01 High. **Resolved since prior audit:** wellbeing/injury Night pass, owner-death terminal, payroll Night order.
+- **Technical support: PARTIAL.** Injury risk, Night wellbeing, hiring,
+  pooled crew capacity, payroll accrual/penalty, and the death freeze are
+  all live in source. But the coverage obligation itself is dead code:
+  `requiredHiredCoverageShare` has zero non-test callers (F107-01, High) —
+  injury is *broadcast* (a binary hint in observation) but never converted
+  into a quantified obligation with a deadline or an enabling tool, and the
+  solo-owner guidance pointedly omits `hire_worker`.
+- **Economic viability: CONDITIONAL / not proven.** Cover is priced and
+  bounded (catalog hire cost + surge, 5,000c urgency premium, wage bands,
+  onboarding ramp; payroll counted once in NAV). Whether a given injuring
+  season stays solvent depends on seed/cash/credit — not re-probed here, so
+  no profitability claim is made in either direction.
+- **Runtime: NOT re-probed.** No tests/provider/lint/typecheck/`lat check`
+  run (hard constraint). Claims are **source-verified** unless labelled.
 
-This renewal supersedes the dated verdict and open-issue summary below; the stage index and historical analysis are retained.
+## Persona parameters (fixed, hypothetical — not executed)
 
+| Parameter | Value |
+|---|---|
+| Seed | `107-owner-injury-v6` (proposed regressions only) |
+| Ruleset | Single shipped ruleset (no `--ruleset` flag) |
+| Opening scenario | Standard opening; owner injury rolled at Night via `rollOwnerInjury`, or lifecycle illness via severe-injury escalation |
+| Horizon | 365 days; owner death treated only as terminal run condition (succession/home life out of scope per prompt) |
 
+## Stage documents
 
-## Verdict
+1. [01-risk-accrual.md](01-risk-accrual.md) — `ownerInjuryProbability`, `advanceOwnerWellbeing`.
+2. [02-coverage-requirement.md](02-coverage-requirement.md) — `requiredHiredCoverageShare` (dead helper, F107-01).
+3. [03-hired-capacity.md](03-hired-capacity.md) — `hire_worker`, urgency premium, scheduler capacity.
+4. [04-payroll.md](04-payroll.md) — Night accrual, `pay_payroll`, penalties, distress.
+5. [05-boundary.md](05-boundary.md) — recovery; death terminality.
 
-**Partially functional.** Seeded injury risk reduces owner hours through a live wellbeing night pass; hired workers execute queued work and payroll/solvency are wired; owner death terminates cleanly. The documented coverage bridge is broken: `requiredHiredCoverageShare` is a dead helper with no live caller, so missing owner hours never become a visible hiring obligation with an enabling tool (F107-01). **Technical support:** partial (1 open High). **Economic viability:** **Not verifiable** — no authorized fixed-seed 365-day runway probe.
+## Findings
 
-## Audit basis (recorded persona parameters)
+[findings-and-fixes.md](findings-and-fixes.md): F107-01 (High, still-open
+confirmed), F107-02/F107-03 (Medium), F107-04 (Low). Resolved items
+(wellbeing/injury Night pass wired, death consumed by facade/operations,
+payroll Night order + insolvency path) were re-verified and not re-reported
+as open; F107-03 is the *residual* dispatcher/scoring gap, not the resolved
+freeze.
 
-- Source-only re-derivation on 2026-11-28, HEAD `b170effbbb0f7473ba89e2949e8633039fece41e`.
-- Seed `7`; ruleset `standard`; opening `default crop farm with owner operator and hired hands available`; horizon `365 days (yearIndex 0)`.
-- Household life and post-death succession out of scope; owner death is in scope only as a terminal run condition.
+## Method
 
-## Evidence classes
-
-**source-verified** = direct current-source reads. **committed-artifact** = dated `lat.md`/CHANGELOG. **runtime-probed** = none. **historical** = earlier audit folders, leads only.
-
-## Stage summary
-
-| Stage | Technical status | Key evidence class | Finding |
-|---|---|---|---|
-| 1. Risk accrual | Injury probability and wellbeing seeded, nightly | source-verified | none |
-| 2. Coverage requirement | `requiredHiredCoverageShare` has no caller; no obligation surfaced | source-verified | F107-01 |
-| 3. Hired capacity | Hired workers arrive at bounded cost and bind work orders | source-verified | none |
-| 4. Payroll | Wages accrue Night; distress path wired | source-verified | none |
-| 5. Boundary | Recovery restores hours; death ends run without crash | source-verified | none |
-
-## Now-fixed / resolved since prior audit
-
-- Owner wellbeing/injury night pass is wired (`labor-system.ts#advanceOwnerWellbeingTick`, `#rollOwnerInjury`, source-verified).
-- Owner-death terminal condition is consumed by the facade and operations tool (`facade.ts:312`, `operations.ts:837`, source-verified).
-
-Full traces: `stage-1-risk-accrual.md` … `stage-5-boundary.md`, `findings-and-fixes.md`, `verification.md`.
+[verification.md](verification.md): §1 inventory (57 files; four named map
+files absent), common dispatcher chain, grep caller checks.

@@ -1,45 +1,18 @@
-# Verification — Diversified / ancillary-income farmer (re-run)
+# Verification — diversified / ancillary-income farmer (18)
 
-**Re-run metadata:** 2026-11-28, current source `b170effb` (21:23 UTC). Re-verified after `d65e9624`, `b22a8a34`, `54238115`, `9fe6429a`. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+Constraints honoured: no bash/shell, no tests/lint/typecheck/lat check/scripts/providers. Read/glob/grep only (+ lat_locate-style tools not needed; direct reads used for `lat.md/enterprise-economics.md` Ancillary/Diversified/Final-energy sections L9-71, README, CHANGELOG). Runtime not re-probed.
 
-## Documents read (committed-artifact)
+## Symbol existence (grep/read-verified)
+Registry: `diversification.ts#diversificationToolEntries` — offer_agritourism (153), convert_field_to_energy (191, declared schema), settle_energy_contracts (262), sell_power_export (302), settle_power_export (314), build_digester (326), settle_biogas_revenue (351), apply_digestate (385), get_enterprise_status (425), retire_enterprise (643); helpers `settlePowerExportTool` (100), `powerExportLienBlock` (83), `regimeWeatherForDay` (61). Finance: `finance.ts#post_custom_offer` (2279), `#record_ancillary_income` (2332), `#completedHarvestWorkEvidence` (175), `#OWNER_ANCILLARY_HOURS_AVAILABLE` (154). Engines: `diversified-enterprises.ts#AGRITOURISM_OFFERINGS` (32), `#ENERGY_ECONOMICS` (83), `#hostAgritourism` (433), `#convertFieldToEnergy` (570), `#energyConversionQuote` (167), `#settleEnergyContracts` (765), `#buildDigester` (952), `#settleBiogasRevenue` (1077), `#applyDigestate` (1202), `#diversifiedDisposalProceedsCents` (418), `#diversifiedDecommissionLiabilityCents` (401), `#digesterNavDeltaCents` (910), `#energyPaybackYears` (378), `#energyNavDeltaCentsPerAcre` (383); `power-system.ts#creditPowerExportMeter` (503), `#powerExportQuoteCents` (575), `#settlePowerExport` (598), `#standalonePowerSurplusKwh` (547), `#GENERATOR_REGISTRATION_KW/FUEL_L` (98-99 — advisory constants, not persona settlement inputs); `ancillary-income.ts#ancillaryIncomeCents` (55), `#phaseAncillaryCapCents` (46), `#ancillaryDominanceGuard` (190), `#customWorkMarginCents` (135), `#customWorkLateLiabilityCents` (155), `#SEASON_ANCILLARY_CAP_CENTS` (34); `programs.ts#nonCropCoverageForAgritourism` (1019). NAV/invariants: `scoring.ts#outstandingObligationsCents` (1279), `#assembleNav` (679, landEnterprise excluded from total); `land-enterprises.ts#landEnterpriseNavBucket` (692); `invariants-extra.ts#assertDiversifiedState` (250) ← `invariants.ts` (138); agronomy energy exclusion `agronomy.ts` L1219-1226.
 
-`lat.md/enterprise-economics.md`, `lat.md/land-water.md`, `lat.md/environmental-systems.md`, `lat.md/compliance-trade.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/crops.md`, `lat.md/livestock-systems.md`, `lat.md/state-model.md`, `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, root `README.md`, `CHANGELOG.md`.
+## Caller checks
+- `settleEnergyContracts` / `settleBiogasRevenue` / `settlePowerExport`: **no Night/finance-system caller** (grep in engine/: definitions only) — manual tools only ✔ (stated in README/Stage 3/4).
+- `creditPowerExportMeter` production caller: only `#settleEnergyContracts` (grep: 3 hits = definition, standalone helper, energy settlement) ✔ — basis of F18-AUD-01.
+- `hostAgritourism` ← registry only; `nonCropCoverageForAgritourism` ← host only ✔.
+- `recordWarehouseReceipt` ← `finance-credit.ts` (lien path for pledged sites/lots) ✔.
 
-## Source modules read or symbol-inspected (source-verified)
+## Arithmetic spot-checks (source-derived)
+Energy: solar 900k¢/ac capital, metered ≈12kW×0.8×seasonMJ/3.6 kWh ≈ anchor-annual revenue ~120k¢ ⇒ double-pay excess ≈50% of generation value. Biogas at 100 head: kg=1000, value=2000¢, handling=1000¢ ⇒ cash +997,000¢ on settle. Ancillary caps: phases 6000+9000+4500=19,500¢/day ×365 = 7,102,500¢ > season cap 4,000,000¢ (season binds). Agritourism u_pick max/day: 60 heads ⇒ 108,000¢ gross vs 10,800¢ labour at 1800¢/h.
 
-- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` — agritourism/offer (~100-140), power canonical/alias (250-352), `retire_enterprise` (621-754, energy branch 675-747).
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY:579`; `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`; `runner/dispatcher.ts#invokeTool:901`.
-- `src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS` / `#hostAgritourism` / `#convertFieldToEnergy` / `#settleEnergyContracts` / `#buildDigester` / `#settleBiogasRevenue:999-1088` / `#applyDigestate:1091-1201` / `#diversifiedDisposalProceedsCents` / `#diversifiedDecommissionLiabilityCents:397` / `#DIGESTATE_VALUE_CENTS_PER_KG:289`.
-- `src/farmbench/engine/non-crop-insurance.ts#policyActive`; `power-system.ts#settlePowerExport` / `#powerExportQuoteCents:539`; `soil.ts#applyNutrients`; `ancillary-income.ts#ancillaryIncomeCents` / `#phaseAncillaryCapCents` / `#ancillaryDominanceGuard` / `#customWorkMarginCents` / `#customWorkLateLiabilityCents`.
-- `src/farmbench/engine/custom-job-market.ts`; `finance-system.ts#createFinanceSystem`; `agronomy.ts#createAgronomySystem`; `land-enterprises.ts#landEnterpriseNavBucket`; `scoring.ts#scoreFarmRun` / `#environmentalQualityBreakdown`; `ledger.ts#postLedgerEntry`.
-- `src/farmbench/engine/observe.ts#buildObservation`; `state/invariants.ts#assertStateInvariants`; `state/invariants-extra.ts#assertDiversifiedState`.
-
-## Method
-
-Traced registry → schemas → availability → dispatcher → handler → engine mutation → observation → ledger/NAV → invariants by direct reads and symbol searches. Checked caps, caller-rate rejection (`ignoredArgs`), annual idempotency, canonical/alias power export, digestate income recognition and retirement liability persistence.
-
-## Evidence classes used
-
-- **source-verified** for current traces and finding status.
-- **committed-artifact** for `lat.md/` docs and root docs.
-- **historical** for prior-audit leads.
-- **runtime-probed**: none (no dispatcher probe, test, check chain, script or live provider).
-
-## Re-status of prior findings
-
-- **F18-01 — STILL OPEN:** `retire_enterprise` energy branch clears `energySites` and reports unpaid decommission without persisting it.
-- **F18-02 — STILL OPEN:** `settleBiogasRevenue:1035-1051` credits `other_income` for digestate value at settlement without cost-of-production debit.
-
-## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run; terminal state, invariants and profitability **not runtime-probed**.
-- No tests/check chain/live provider (per prompt guardrails).
-
-## Caveat
-
-Source snapshot at `b170effb`. Other agents may edit source in parallel. A source-only audit cannot assert dispatcher success or persona profitability.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/diversified-enterprises.ts#DIGESTATE_HANDLING_COST_CENTS_PER_KG`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW`, `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L`; changed files `src/farmbench/engine/diversified-enterprises.ts`, `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/finance-system.ts`, `src/farmbench/tools/registry/diversification.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Not done (by constraint)
+No dispatcher probe or 365-day persona run; regressions are proposals. “Functional” = registration+handler+mutation+ledger (+Night where claimed) all present in current source.

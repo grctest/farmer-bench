@@ -30,6 +30,7 @@ function completedSpray(): FarmState {
     id: 'WO-SPRAY-1',
     operation: 'spray',
     fieldId: 'F-001',
+    operatorId: 'W-OPERATOR',
     acres: 40,
     status: 'complete',
     // Resistance projection reads the completion tick of finished field work.
@@ -93,11 +94,23 @@ describe('records and logbooks', () => {
       action: 'spray',
       targetId: 'F-001',
     });
+
     expect(filed.ok).toBe(true);
     if (!filed.ok) throw new TypeError('filing failed');
     expect(recordsDue(filed.state)).toHaveLength(0);
     expect(operationsLogCoverage(filed.state)).toBe(100);
     expect(operationsLogAlerts(filed.state)).toHaveLength(0);
+  });
+
+  test('bound log actor comes from the work-order operator, not caller text', () => {
+    const filed = fileOperationsLog(completedSpray(), {
+      action: 'spray',
+      workOrderId: 'WO-SPRAY-1',
+      actor: 'forged-owner',
+    });
+    expect(filed.ok).toBe(true);
+    if (!filed.ok) throw new TypeError('filing failed');
+    expect(filed.data.entry.actor).toBe('W-OPERATOR');
   });
 
   test('observation surfaces records-due alerts only when records are missing', () => {

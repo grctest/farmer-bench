@@ -1,34 +1,75 @@
-# Verification — records-and-logbook farmer (re-run 2026-11-29)
+# Verification - records-and-logbook farmer
 
-**Metadata:** HEAD `b170effb`; prior snapshot `b22a8a34`. No source, test, config, catalog, `lat.md/`, prompt or reference artifact was modified.
+## What was done
 
-## Documents read (committed-artifact)
-`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `compliance-trade.md`, `information-programs.md`, `finance.md`, `finance-night.md`, `scoring.md`, root `README.md`, `CHANGELOG.md`.
+- Read the full prompt and the existing top-level `lat.md/*.md` design docs
+  (`compliance-trade`, `information-programs`, `finance`, `finance-night`,
+  `scoring`, `tool-catalog`, `tool-plumbing`, `tools`, and others as needed).
+- Traced `TOOL_REGISTRY` -> schema export -> availability -> validation -> dispatch ->
+  handler -> engine -> Night/scheduler -> observation -> ledger/NAV -> invariants.
+- Grep-verified every symbol named in prompt §4 (below).
+- No tests, lint, check chain, script, provider or runtime probe was run. Runtime is
+  **not re-probed**; no seed/ruleset/opening scenario/horizon was executed.
 
-## Source modules inspected (source-verified)
-- `tools/registry.ts#TOOL_REGISTRY:579`, `#availableToolsForState:715`, `#providerVisibleTools:741`, `#exportToolSchemas:807`; `tools/input-schema-fallbacks.ts:232,909`; `runner/tool-validation.ts:43`; `tools/registry-types.ts:357`; `runner/dispatcher.ts:901`.
-- `tools/registry/records.ts#recordsToolEntries:20` (`file_log_entry:24`, `get_records_status:55`); `engine/operations-log.ts#MAX_OPERATIONS_LOG_ENTRIES:14`, `#appendOperationsLogEntry:74`, `#withAutoRecordedWorkOrders:136`, `#recordCompletedWorkOrder:147`, `#fileOperationsLog:176`, `#allDueRecords:219`, `#recordsDue:245`, `#operationsLogCoverage:250`, `#operationsLogAlerts:265`.
-- `engine/scheduler/index.ts:2090` (`recordCompletedWorkOrder` caller); `tools/registry/scheduler.ts:1023` (`withAutoRecordedWorkOrders` caller); `engine/commands.ts:1,69` (intentionally unwired).
-- `tools/registry/compliance.ts#file_report:450`; `engine/compliance-system.ts#evaluateComplianceFiling:181`; `engine/compliance.ts#sweepComplianceFilings:245`, `#auditComplianceFilings:407`, `#sweepMmpDeadlines:557`.
-- `engine/verification.ts#evaluateVerificationCheck:253`, `#recordVerificationOutcome:700`, `#verificationFieldsFor:787`, `#cleanAuditCreditCents:851`; `engine/chain-audit.ts#recordChainAudit:115`; `engine/lifecycle-chains.ts#allDuties:428`, `#chainTimeCostMinutes:473`; `tools/registry/foundation.ts:144,176`.
-- `tools/registry/letters.ts#lettersToolEntries:75`, dispatch at `:183`; `engine/letters.ts#routeLetter:371`; `tools/registry/programs.ts#close_program_documents:1019`; `engine/observe.ts#buildObservation:2702`.
-- `engine/ledger.ts#postLedgerEntry:141`; `engine/scoring.ts#scoreFarmRun:968` (coverage consumption at `:939`); `engine/state/invariants.ts#assertStateInvariants:115`; `engine/state/invariants-extra.ts#assertOperationsLogState:1750`.
+## Symbol existence check (prompt §4)
 
-## Method
-Traced registration → schema → dispatcher → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants by direct reads and whole-tree symbol searches. Every prior finding was re-opened in its current owner.
+| Symbol | Found at | Export |
+| --- | --- | --- |
+| `registry.ts#TOOL_REGISTRY` | `tools/registry.ts:584` | exported |
+| `registry.ts#providerVisibleTools` | `tools/registry.ts:771` | exported |
+| `registry.ts#availableToolsForState` | `tools/registry.ts:745` | exported |
+| `registry.ts#exportToolSchemas` | `tools/registry.ts:837` | exported |
+| `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | `tools/input-schema-fallbacks.ts:280` | exported |
+| `input-schema-fallbacks.ts#fallbackArgKeysFor` | `tools/input-schema-fallbacks.ts:966` | exported |
+| `tool-validation.ts#validateToolArgs` | `runner/tool-validation.ts:106` | exported |
+| `registry-types.ts#normalizeToolArgKeys` | `tools/registry-types.ts:358` | exported |
+| `dispatcher.ts#invokeTool` | `runner/dispatcher.ts:967` | exported |
+| `records.ts#recordsToolEntries` | `tools/registry/records.ts:20` | exported |
+| `operations-log.ts#fileOperationsLog` | `engine/operations-log.ts:199` | exported |
+| `operations-log.ts#recordsDue` | `engine/operations-log.ts:285` | exported |
+| `operations-log.ts#operationsLogCoverage` | `engine/operations-log.ts:290` | exported |
+| `operations-log.ts#recordCompletedWorkOrder` | `engine/operations-log.ts:153` | exported; live caller `engine/scheduler/index.ts:2269` |
+| `operations-log.ts#withAutoRecordedWorkOrders` | `engine/operations-log.ts:142` | exported; live caller `tools/registry/scheduler.ts:1100` |
+| `scheduler.ts#schedulerToolEntries` | `tools/registry/scheduler.ts:184` | exported |
+| `commands.ts#executeCommand` | `engine/commands.ts:69` | exported; intentionally unwired (`@intentional-unwired`) |
+| `compliance.ts#complianceToolEntries` | `tools/registry/compliance.ts:459` | exported |
+| `compliance-system.ts#evaluateComplianceFiling` | `engine/compliance-system.ts:181` | exported |
+| `compliance.ts#sweepComplianceFilings` | `engine/compliance.ts:247` | exported |
+| `compliance.ts#auditComplianceFilings` | `engine/compliance.ts:409` | exported |
+| `compliance.ts#sweepMmpDeadlines` | `engine/compliance.ts:559` | exported |
+| `verification.ts#evaluateVerificationCheck` | `engine/verification.ts:264` | exported |
+| `verification.ts#recordVerificationOutcome` | `engine/verification.ts:757` | exported |
+| `verification.ts#verificationFieldsFor` | `engine/verification.ts:846` | exported |
+| `foundation.ts#foundationToolEntries` | `tools/registry/foundation.ts:1221` | exported |
+| `chain-audit.ts#recordChainAudit` | `engine/chain-audit.ts:115` | exported |
+| `lifecycle-chains.ts#allDuties` | `engine/lifecycle-chains.ts:436` | exported |
+| `lifecycle-chains.ts#chainTimeCostMinutes` | `engine/lifecycle-chains.ts:481` | exported |
+| `letters.ts#lettersToolEntries` | `tools/registry/letters.ts:37` | exported |
+| `letters.ts#routeLetter` | `engine/letters.ts:371` | exported |
+| `programs.ts#programsToolEntries` | `tools/registry/programs.ts:282` | exported |
+| `observe.ts#buildObservation` | `engine/observe.ts:2965` | exported |
+| `ledger.ts#postLedgerEntry` | `engine/ledger.ts:147` | exported |
+| `scoring.ts#scoreFarmRun` | `engine/scoring.ts:1033` | exported |
+| `verification.ts#cleanAuditCreditCents` | `engine/verification.ts:916` | exported |
+| `invariants.ts#assertStateInvariants` | `engine/state/invariants.ts:118` | exported |
+| `invariants-extra.ts#assertOperationsLogState` | `engine/state/invariants-extra.ts:1866` | exported; called at `invariants.ts:150` |
 
-## Evidence classes
-**source-verified** for all traces/finding statuses; **committed-artifact** for docs and baseline; **historical** for prior leads; **runtime-probed** none.
+No named symbol from prompt §4 is missing.
 
-## Re-status of prior findings
-M-38-1, M-38-2, L-38-4 still open; M-38-3 closed as intentional.
+## What this audit can establish
 
-## Unresolved checks / blockers
-No fixed-seed 365-day dispatcher run; terminal state, invariants and persona profitability not runtime-probed. No test/check/script/provider execution.
+- Source-verified defects: FS38-H1, FS38-M1..M5, FS38-L1.
+- Source-verified working seams: log filing/retention/invariants, machine
+  completion logging, verification evidence binding and missing-record pricing,
+  clean-audit credit settlement, MMP sweeps, mail routing to real effects, program
+  document closure.
+- It cannot establish that a 365-day documented season succeeds or is profitable.
+  That needs a fixed-seed run with recorded seed, ruleset, opening scenario and
+  horizon.
 
-## Caveat
-Source snapshot at `b170effb`. Persona params in every artifact: seed `--seed 1` (not executed), `standard`, default opening, 365 days (1,460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.
+## Confidence and limits
 
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/operations-log.ts#recordCompletedWorkOrder`, `src/farmbench/engine/operations-log.ts#withAutoRecordedWorkOrders`, `src/farmbench/engine/commands.ts#executeCommand`; changed files `src/farmbench/engine/observe.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/registry/letters.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+- High confidence in the call graph and symbol existence (current source).
+- Medium confidence in economic conclusions: arithmetic from published constants,
+  not a run.
+- The implementation map named by the prompt is partially absent (FS38-L1).

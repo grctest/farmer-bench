@@ -1,21 +1,17 @@
-# Stage 2 — Raw stem supply (source-verified)
+# 97 Stage 2 — Raw stem supply
 
-Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
+Seed `1` / single ruleset / 365d. Runtime not re-probed; **source-verified**.
 
-Cut stems form the raw lot supply; grading and one-time consumption are live.
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Pass | `harvest_field` (field-work entries) mints bunch lots for `cut_flowers`/`sunflower_flowers`; `process_harvest_lot` in `crop-animal-expansion.ts:104-131` |
+| Reachable | Partial | Flower harvest re-gated at completion (`flowerStandHarvestReady`, `src/farmbench/engine/crop-completion.ts:1344-1354`); cooler gate queues the order with notice instead of failing it (:1399-1432) |
+| Executed | Pass | `applyFlowerHarvestCompletion` mints lot `FL-<order.id>`, integer bunch quantity, persisted flower grade/storage quality (:1491-1512); zoned path mirrors with `-cutN` lots (lat `flowers.md` Repeat-cut lifecycle) |
+| Effective | Pass | Lot `productId` is the crop id (`cut_flowers`), unit `bunch`; `rawInputProductId('cut_flowers') → 'flower'` (`value-added-processing.ts:246-254`) — the prompt's "missing raw-input id" premise is **resolved in current source** |
+| Observable | Pass | Lot carries `harvestReport`, grade, `storageQuality.flowerQuality` |
+| Settled/durable | Pass | Harvest labour posts once per crop-year-cut (see 98 SL-12 for the once-key scope flaw); nutrients settle at harvest |
+| Repeatable | Pass | Non-final cut resets stand to `planted`, increments `cutsThisYear` (:1526-1544); 4 cuts (cut_flowers) / 3 (sunflower_flowers) per catalog (lat `flowers.md:17`) |
 
-| Claim | Public tool / source symbol | Evidence class | Status |
-|---|---|---|---|
-| harvest raw lot | `harvest_field`, `crop-completion.ts#applyFlowerHarvestCompletion` | source-verified | supported |
-| grade / provenance | `flower-quality.ts#flowerHarvestGrade`, `crop-completion.ts:1305-1324` | source-verified | supported |
-| process raw lot | `postharvest.ts#processHarvestLot`, `tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` | source-verified | supported |
-| one-time raw consumption | `storage-logistics.ts#consumeInventoryQuantity` | source-verified | supported |
-| raw-input product id alias | `PROCESSING_LINES[*].inputProductId` accepts flower bunch (`value-added-processing.ts:44-188`) | source-verified | supported |
+One-time consumption: `processValueAddedBatch` consumes via `consumeInventoryQuantity` (`value-added-processing.ts:769-773`), which removes a fully consumed lot (`src/farmbench/engine/storage-logistics.ts:882-883`) — a raw lot cannot be processed twice. Partial consumption floors flower units to whole bunches (:699-702).
 
-**Trace:** cut → graded `bunch` lot → `consumeInventoryQuantity` at batch start → finished lot minted. No flower raw-input product catalog row is needed because the line accepts the bunch lot directly.
-
-**Verdict: supported (no open finding).** Economics not verifiable from source.
-
-## Renewal (current source)
-
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `getLotProvenance`, `processValueAddedBatch` (`packaged` arg now passed), `PROCESSING_LINES`, `finishedGoodPriceCentsPerKg`. Historical stage analysis above is retained.
+No stage-2 finding (premise drift recorded in README).

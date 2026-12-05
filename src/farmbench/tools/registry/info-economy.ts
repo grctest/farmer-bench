@@ -33,11 +33,13 @@ import {
   subscriptionNoiseMultiplier,
 } from '../../engine/info-subscriptions.ts';
 import {
+  cachedPriceResolver,
   createForecastSubmission,
   createMarketingPlanRecord,
   evaluateMarketingPlan,
   FORECAST_SUBMISSION_LIMIT,
   forecastCalibrationReport,
+  forecastIntervalCoverageAllVariables,
   isPriceForecastSubject,
   type MarketingPlanEvaluation,
   priceForecastSubjects,
@@ -1136,27 +1138,26 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           numberArg(input, 'forecastValue', Number.NaN),
         );
         const info = readInfo(state);
-        const intervalKeys = ['p10', 'p90'] as const;
-        const p10Arg = input[intervalKeys[0] as string];
-        const p90Arg = input[intervalKeys[1] as string];
-        const hasInterval =
-          typeof p10Arg === 'number' &&
-          Number.isFinite(p10Arg) &&
-          typeof p90Arg === 'number' &&
-          Number.isFinite(p90Arg);
-        if (
-          (typeof p10Arg === 'number' && !Number.isFinite(p10Arg)) ||
-          (typeof p90Arg === 'number' && !Number.isFinite(p90Arg)) ||
-          (hasInterval && (p10Arg as number) > (p90Arg as number))
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              field: 'p10/p90',
-              reason: 'interval bounds must be finite with p10 <= p90',
-            },
-          };
+        const p10Arg = input['p10'];
+        const p90Arg = input['p90'];
+        let interval: { readonly p10: number; readonly p90: number } | undefined;
+        if (p10Arg !== undefined || p90Arg !== undefined) {
+          if (
+            typeof p10Arg !== 'number' ||
+            !Number.isFinite(p10Arg) ||
+            typeof p90Arg !== 'number' ||
+            !Number.isFinite(p90Arg)
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                field: 'p10/p90',
+                reason: 'both finite interval bounds are required',
+              },
+            };
+          }
+          interval = { p10: p10Arg, p90: p90Arg };
         }
         let submission: ReturnType<typeof createForecastSubmission>;
         try {
@@ -1167,15 +1168,10 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             targetDay,
             variable,
             value,
+            ...(interval ?? {}),
             ...(variable === 'price' ? { subjectId: priceSubject } : {}),
           });
-          submission = hasInterval
-            ? {
-                ...base,
-                p10: p10Arg as number,
-                p90: p90Arg as number,
-              }
-            : base;
+          submission = base;
         } catch (error) {
           return {
             state,
@@ -1193,6 +1189,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           submissions,
           state.clock,
           seed,
+          cachedPriceResolver(state.market?.closeHistory),
         );
         const weatherSubmissions = submissions.filter(
           (entry) => entry.variable !== 'price',
@@ -1211,12 +1208,18 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             pending: submissions.length,
             calibration: {
               ...verified,
-              intervalCoverage: forecastIntervalCoverage(
+              intervalCoverage: forecastIntervalCoverageAllVariables(
+                submissions,
+                state.clock,
+                seed,
+                cachedPriceResolver(state.market?.closeHistory),
+              ),
+              legacyIntervalCoverage: forecastIntervalCoverage(
                 weatherSubmissions,
                 state.clock,
                 seed,
               ),
-              intervalCoverageScope: 'weather',
+              intervalCoverageScope: 'all',
             },
           },
         };
@@ -1242,6 +1245,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           info.forecastSubmissions,
           state.clock,
           seed,
+          cachedPriceResolver(state.market?.closeHistory),
         );
         const weatherSubmissions = (info.forecastSubmissions ?? []).filter(
           (entry) => entry.variable !== 'price',
@@ -1251,12 +1255,18 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             ...report,
-            intervalCoverage: forecastIntervalCoverage(
+            intervalCoverage: forecastIntervalCoverageAllVariables(
+              info.forecastSubmissions,
+              state.clock,
+              seed,
+              cachedPriceResolver(state.market?.closeHistory),
+            ),
+            legacyIntervalCoverage: forecastIntervalCoverage(
               weatherSubmissions,
               state.clock,
               seed,
             ),
-            intervalCoverageScope: 'weather',
+            intervalCoverageScope: 'all',
             errors: includeErrors ? report.errors : report.errors.slice(0, 10),
           },
         };

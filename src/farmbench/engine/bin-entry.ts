@@ -2,9 +2,12 @@
 
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
+import { ORG_OWNER_ID } from './delegation.ts';
 import { binEntryAllowed, mycotoxinRiskIndex } from './drying.ts';
 import { usablePPEQuantity } from './labour-compliance.ts';
 import { postLedgerEntry } from './ledger.ts';
+import { resolveOwnerExposure } from './owner-exposure.ts';
+import { recordSafetyIncident } from './safety.ts';
 import type { FarmState } from './state/types.ts';
 
 declare module './state/types.ts' {
@@ -51,7 +54,8 @@ export interface ResolvedBinEntrySafety {
  * harness and standby observer come from persisted inventory/PPE and labour
  * records. Caller-attested oxygen/harness/observer values are ignored and
  * echoed in `ignoredArgs`, so a forged attestation cannot open a bin. Crusting
- * remains an on-site physical observation.
+ * Caller-attested crusting is ignored; the persisted wet-holding limit is the
+ * state-backed proxy for a crust or bridge.
  */
 export function resolveBinEntrySafety(
   state: FarmState,
@@ -88,12 +92,15 @@ export function resolveBinEntrySafety(
     ) ?? false;
   return {
     oxygenPct,
-    crustedGrain: input['crustedGrain'] === true,
+    crustedGrain: false,
     harnessUsed,
     standbyObserver,
-    ignoredArgs: ['oxygenPct', 'harnessUsed', 'standbyObserver'].filter(
-      (key) => input[key] !== undefined,
-    ),
+    ignoredArgs: [
+      'oxygenPct',
+      'harnessUsed',
+      'standbyObserver',
+      'crustedGrain',
+    ].filter((key) => input[key] !== undefined),
     sources: {
       oxygen:
         typeof probe === 'number' && Number.isFinite(probe)
@@ -171,24 +178,46 @@ export function performBinEntry(
   readonly code: 'OK' | 'ENTRY_DENIED' | 'UNKNOWN_LOT';
   readonly data: Readonly<Record<string, unknown>>;
 } {
-  const lotId = typeof input['lotId'] === 'string' ? input['lotId'] : '';
+  const rawLotId = input['lotId'] ?? input['lot_id'];
+  const lotId = typeof rawLotId === 'string' ? rawLotId : '';
+  if (lotId.length === 0) {
+    return {
+      state,
+      code: 'UNKNOWN_LOT',
+      data: { lotId, reason: 'lot id is required' },
+    };
+  }
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined || lot.quantity <= 0) {
+    return {
+      state,
+      code: 'UNKNOWN_LOT',
+      data: { lotId },
+    };
+  }
+  const crustedGrain =
+    lot.wetHoldingLimitHours !== undefined &&
+    (lot.wetHoldingHours ?? 0) > lot.wetHoldingLimitHours;
   const gate = binEntryAllowed(
     safety.oxygenPct,
-    safety.crustedGrain,
+    crustedGrain,
     safety.harnessUsed,
     safety.standbyObserver,
   );
-  const lot = state.inventory.find((candidate) => candidate.id === lotId);
-  const risk =
-    lot === undefined
-      ? 0
-      : binDustFireRisk(
-          lot,
-          lot.grainTemperatureC ?? air.airTemperatureC,
-          lot.grainHumidityPct ?? air.relativeHumidityPct,
-        );
-  const next = recordBinEntry(
-    state,
+  const risk = binDustFireRisk(
+    lot,
+    lot.grainTemperatureC ?? air.airTemperatureC,
+    lot.grainHumidityPct ?? air.relativeHumidityPct,
+  );
+  let next = state;
+  if (!gate.allowed) {
+    next = recordSafetyIncident(next, {
+      category: 'grain bin entry denied',
+      detail: gate.reasons.join('; '),
+    });
+  }
+  next = recordBinEntry(
+    next,
     {
       lotId,
       allowed: gate.allowed,
@@ -197,22 +226,43 @@ export function performBinEntry(
     },
     clock,
   );
+  const operatorId =
+    input['operator'] ?? input['operatorId'] ?? input['operator_id'];
+  if (
+    gate.allowed &&
+    (operatorId === undefined || operatorId === ORG_OWNER_ID)
+  ) {
+    next = resolveOwnerExposure(
+      next,
+      {
+        id: uniqueNoticeId(
+          `EXPOSURE-BIN-${clock.yearIndex}-${clock.day}`,
+          next.extendedSystems?.ownerExposure?.events ?? [],
+        ),
+        kind: 'confined_space',
+        guarded: true,
+        sourceId: 'enter_bin',
+      },
+      clock,
+    );
+  }
   return {
     state: next,
     code: gate.allowed ? 'OK' : 'ENTRY_DENIED',
-    data:
-      lotId.length === 0
-        ? { allowed: gate.allowed, reasons: [...gate.reasons] }
-        : {
-            lotId,
-            allowed: gate.allowed,
-            reasons: [...gate.reasons],
-            dustFireRiskIndex: risk,
-            recorded:
-              next.extendedSystems?.binEntries?.some(
-                (entry) => entry.lotId === lotId && entry.day === clock.day,
-              ) === true,
-          },
+    data: {
+      lotId,
+      allowed: gate.allowed,
+      reasons: [...gate.reasons],
+      dustFireRiskIndex: risk,
+      recorded:
+        next.extendedSystems?.binEntries?.some(
+          (entry) => entry.lotId === lotId && entry.day === clock.day,
+        ) === true,
+      crustedGrain,
+      ...(safety.ignoredArgs.length === 0
+        ? {}
+        : { ignoredArgs: safety.ignoredArgs }),
+    },
   };
 }
 
@@ -364,12 +414,11 @@ export function assertBinEntryState(state: FarmState): void {
   if (!Array.isArray(entries) || entries.length > MAX_BIN_ENTRIES) {
     throw new TypeError('binEntries must be a bounded array');
   }
-  const lotIds = new Set(state.inventory.map((lot) => lot.id));
   for (const entry of entries) {
     if (entry.id.length === 0) throw new TypeError('bin entry id is blank');
-    if (!lotIds.has(entry.lotId)) {
-      throw new TypeError(`bin entry references unknown lot ${entry.lotId}`);
-    }
+    // Historical records remain valid after their lot is sold or consumed.
+    if (entry.lotId.length === 0)
+      throw new TypeError('bin entry lot id is blank');
     if (!Number.isSafeInteger(entry.yearIndex) || entry.yearIndex < 0) {
       throw new TypeError('bin entry year is invalid');
     }

@@ -1,57 +1,21 @@
-# Findings and fixes — nitrogen mrtn steward farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — nitrogen-MRTN steward
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Seed/ruleset/horizon: not re-probed / single / 365d. Prior IDs historical leads re-derived.
 
-## Still open in current source
+## V29-04R (High, residual of historical V29-04) MRTN tool ≠ builder credited rate
+Evidence: tool observe.ts:725/817-883 (band−nitrate only, appliedToBand:false, OM credit 0:875); builder authoritativeCreditedNRecommendation only corn-on-corn+fertilizer-n registry-work-orders:1405-1419, surfaces creditedNRecommendation:1663 only there. Reachability half fixed: fallback keys input-schema-fallbacks:109-114 + hand schema observe:702.
+Fix: make get_corn_mrtn_n_rate_band call authoritativeCreditedNRecommendation with {previousCropId, soilNitrateLbNPerAcre (decayed), manureLbNPerAcre (from records:802-816), cover/alfalfa inputs when field history proves them} and publish recommendedLbNPerAcre + credit breakdown; make createFertilizerWorkOrder compute it for every corn/corn_early stand (not only lastCrop=corn+fertilizer-n) and include in result data. Positive: corn-after-soybean field with manure record → tool rate == builder credited rate, both < band midpoint by manure+nitrate (soy embedded not double-subtracted). Negative: unsupported previous crop → UNSUPPORTED, no rate; no field_id → base band with nitrateCredit.available=false.
 
-### V29-04 — High — MRTN guidance unreachable at the dispatcher boundary
+## V29-01 (High) Fall-N gate caller-opt-in
+Evidence: fallNitrogenOrderCheck work-order-planning.ts:392-399 returns null unless caller supplies form/inhibitor/springPrecipMm; createFertilizerWorkOrder:1552-1573 only gates then. Default warm fall application books.
+Fix: in fallNitrogenOrderCheck, always assess for fertilizer-n when applicationDay>=274 or soilTempC>=10 (state-derived day/temp already passed at registry-work-orders:1555-56); default form from product (current unknown-form→urea:400-404 is wrong for anhydrous intent — require form arg only to distinguish, default urea assessment still applies wetSpringRetention). Persist retentionFactor whenever assessed. Positive: day 280, soil 15°C, fertilizer-n, no form → FALL_N_GATED or retention<1 persisted, no order. Negative: day 280 soil 5°C inhibitor=true → allowed with retentionFactor in effectData.
 
-**Finding (source-verified).** The tool entry `get_corn_mrtn_n_rate_band` (`tools/registry/observe.ts:678-852`) declares no `inputSchema`, so `TOOL_REGISTRY` builds a closed generated schema with `additionalProperties:false` (`registry.ts:594-631`). Neither `previousCropId` nor `previous_crop` appears in `input-schema-fallbacks.ts` or `registry.ts`, so `validateToolArgs` (`runner/tool-validation.ts:59-68`, called at `dispatcher.ts:1291`) rejects the call before the handler; a call omitting the arg fails the `previousCropId === ''` guard. The guidance stage has no successful public path.
+## V29-02 (Medium) Split-N omission bypass + persisted retention short-circuit
+Evidence: crop-operations:500-505 untagged→efficacy1; fertilizer.ts:37-44 persistedRetentionFactor returns early ignoring split/incorporation.
+Fix: untagged nitrogen completion default efficacy 0.67 (single upfront) unless a completed tagged split exists; nitrogenRetentionForApplication return min(persisted, split*incorporation) not persisted alone. Positive: untagged single → soil N = rate×0.67. Negative: two distinct tagged stages → 1.0; fall-retention 0.75 + split 0.67 → 0.5025.
 
-**Fix.** Declare `inputSchema: schemaWithExtraArgs('get_corn_mrtn_n_rate_band', 'observe', { previousCropId: { type: 'string' }, previous_crop: { type: 'string' }, field_id: { type: 'string' }, fieldId: { type: 'string' } })` in `observe.ts`, or add the two keys to `COMMON_TOOL_ARG_KEYS` in `input-schema-fallbacks.ts:704`.
+## V29-03 (Medium) Urea incorporation rain hardcoded 0; carryover helper dead
+Evidence: crop-operations:508-513 rainMmBeforeIncorporation:0; nutrient-timing ureaIncorporationEfficacyFromHistory:106 and carryoverNitrateCredit:147 have no production callers (grep). Fix: completion calls ureaIncorporationEfficacyFromHistory with field weather history (precipMmBeforeDay) or remove helpers and document. Positive: unincorporated urea + ≥15mm rain → efficacy 0.55 in soil. Negative: incorporated → 1.0.
 
-**Positive regression scenario (proposed).** get_corn_mrtn_n_rate_band with previousCropId:'soybean' returns a band with minimumRateLbNPerAcre/maximumRateLbNPerAcre and code:'OK'.
-
-**Negative regression scenario (proposed).** previousCropId:'alfa' returns UNSUPPORTED; an unknown field_id returns VALIDATION_ERROR without state change.
-
-### V29-01 — Medium — `nitrateCreditDecay` has no production caller
-
-**Finding (source-verified).** Whole-tree search finds `nitrateCreditDecay` only at `engine/nutrient-timing.ts:126` (definition only). `wetSpringRetentionFromHistory` and `soilTestNitrateCredit` are live, but no path invokes decay on the persisted soil-test date, so the advertised decay cannot change any credited rate.
-
-**Fix.** Call `nitrateCreditDecay` from `authoritativeCreditedNRecommendation` (`nutrient-recommendations.ts`) using the persisted test timestamp and `state.clock`, or delete the helper and its prose claim.
-
-**Positive regression scenario (proposed).** Two otherwise identical fields with nitrate tests 30 days apart produce different credited rates (older credit smaller).
-
-**Negative regression scenario (proposed).** A grep finds a production caller of nitrateCreditDecay outside nutrient-timing.ts.
-
-### V29-02 — Low — Read tool omits the builder's final credited rate
-
-**Finding (source-verified).** `observe.ts:701-847` computes adjusted bands by subtracting the latest nitrate credit and returns `nitrateCredit`, `nitrogenCredits`, `adjustmentsApplied`, `limitation`, `appliedToBand:false`, `evidenceStatus:'provisional'`. The work-order builder uses `authoritativeCreditedNRecommendation` (`registry-work-orders.ts:1104-1113`) which nets alfalfa, manure, OM, nitrate and rye immobilization; the read payload still lacks the builder's exact `rateLbNPerAcre`/`creditKinds`.
-
-**Fix.** Include `rateLbNPerAcre`, `appliedCreditLbNPerAcre` and `creditKinds` in the read payload, or alias the whole payload `provisionalBandOnly` and keep the current disclosure.
-
-**Positive regression scenario (proposed).** Corn-after-soybean with recorded credits: tool output and builder rate agree or are explicitly labelled provisional.
-
-**Negative regression scenario (proposed).** Feeding the tool's band directly into fertilise_field must not post a rate above the builder's credited recommendation.
-
-### V29-03 — Low — Dead credit-band constants
-
-**Finding (source-verified).** `SOYBEAN_NITROGEN_CREDIT_BAND` (`nutrient-recommendations.ts:177`) and `ALFALFA_NITROGEN_CREDIT_BANDS` (`:214`) have no callers; live paths use point constants via `rotationNitrogenCredits`/`cornNitrogenRecommendation`.
-
-**Fix.** Consume the bands in `cornNitrogenRecommendation` to bound the point credits, or delete them and update prose.
-
-**Positive regression scenario (proposed).** A band lookup and the credited-rate breakdown agree on the applicable credit range.
-
-**Negative regression scenario (proposed).** An out-of-band alfalfa stand quality is clamped to the published band.
-
-## Resolved since the prior audit
-
-No previously-open finding was fully closed in this remediation window; partial improvements are noted on the still-open findings above.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/soil.ts#runoffForField`. Changed files: `src/farmbench/engine/fertilizer.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-nutrients.ts`, `src/farmbench/tools/registry/observability.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Persona profitability is not claimed where no fixed-seed persona driver exists.
+## V29-05 (Low) Soil-test ID length-based
+Evidence: field-work.ts:1054 ST-…-(soilTests.length+1); append-only today (:1192) so unique live, but any future prune/retry reuses IDs. Fix: persisted per-field sequence high-water (like other seams) or include tick+random suffix from seed stream. Positive: two tests same day → distinct IDs after pruning. Negative: repeat same call same day → new ID, cost charged again (documented behavior unchanged).

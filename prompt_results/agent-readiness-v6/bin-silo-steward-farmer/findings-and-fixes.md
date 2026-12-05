@@ -1,52 +1,32 @@
-# Findings and fixes — bin-and-silo steward farmer (renewed analysis, 2026-11-30 current-source trace)
+# Findings and fixes — 42 bin/silo steward
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+Note: historical H-42-1/M-42-2 below are resolved; new findings use H-42-1R/M-42-3R numbering to avoid confusion with prompt notes — prompt-note IDs are quoted as lineage only.
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## H-42-1R (High) — Move/transfer paths bypass moisture-mixing, failed-structure, and handling gates enforced on fresh intake
+- **Evidence (source-verified):** Fresh store_grain: STRUCTURE_FAILED (:1831), profile required (:1844), BIN_MOISTURE_SPREAD via binMixingDecision (:2031-2048). Transfer inside store_grain (:1937-1994) and moveStorageLot (:1333-1525): only capacity (raw quantity) checks; transferGrainLot (storage-logistics.ts:898-944) checks capacity only, throws RangeError (handler pre-checks in move, store path pre-checks converted bu but transfer sums raw). Night prices spread after the fact (market-system.ts:521-559) — gate becomes a fee.
+- **Exact fix:** Extract shared `assertIntakeGates(state, lot, destination)` in storage.ts used by fresh, transfer, and move: failedStorageSpoilageFactor>1 → STRUCTURE_FAILED; binMixingDecision(lot.moisture, residents, limit, lot.handlingClass, residentClasses) → BIN_MOISTURE_SPREAD/BIN_HANDLING_CLASS_MISMATCH; handling profile recheck for grain/oilseed. Call it before transferGrainLot in both transfer sites; on failure return original state (non-destructive).
+- **Positive:** move wet lot (25%) into bin with dry residents (14%) → BIN_MOISTURE_SPREAD, lot stays in origin bin.
+- **Negative:** move into failed grain_bin asset structure → STRUCTURE_FAILED enabling repair_infrastructure_asset; move within-spread compatible lot → OK, stamps cleared, isolation charged once if mates existed.
 
-## Still open in current source
+## M-42-3R (Medium, lineage M-42-3) — Prep cannot be refreshed within year after 180-day expiry; alreadyPrepped response overstates baited
+- **Evidence:** prepBin short-circuit (storage.ts:542-565) any same-year stamp → OK cost0, baited=structure.binBaited??true. binPrepStampMatchesYear requires elapsed≤180 (storage-logistics.ts:656-658) — after day 180 multiplier=1.0 but prepBin still refuses refresh. Empty-fraction: enforced in prepBin (:574-585) and in binPrepSpoilageMultiplier only when caller passes storedQuantity (:680-689; sole caller market-system.ts:511-517 passes bin total incl. all units). Prompt claim "one tool path only" updated: Night path now passes quantity, but function signature makes it optional — future callers omitting it restore the bypass.
+- **Exact fix:** In prepBin short-circuit, only return alreadyPrepped when binPrepStampMatchesYear(structure,clock) is true; if stale, fall through to re-prep (charge again, restamp). Return baited: structure.binBaited===true (no ??true). Make storedQuantity required in binPrepSpoilageMultiplier (drop optional) or compute inside from inventory param.
+- **Positive:** prep day 10, attempt day 300 same year (bin empty-ish) → charged 2500, restamped, Night multiplier 0.6/0.45 resumes.
+- **Negative:** prep day 10, attempt day 100 → alreadyPrepped cost0 unchanged; bin >2% full at refresh → VALIDATION_ERROR.
 
-### M-42-3 — Medium — `binPrepSpoilageMultiplier` keys on `lastBinPrepYearIndex`/`Day` and `binBaited` only (`storage-logistics
+## M-42-4 (Medium) — Aeration has no per-period cap; repeated same-day calls each charge fan cost and re-equilibrate
+- **Evidence:** aerateGrainLot caps hours per call only (drying.ts:1747-1750); no stamp of last aeration day checked; tool passes capped hours each time (storage.ts:1178). Dispatcher idempotency dedupes only identical callId+args cache entries.
+- **Exact fix:** Stamp lot.storageQuality.lastAeratedOrdinal in aerateGrainLot; refuse/echo no-op when called again same ordinal with equilibrium already reached (|moisture−equilibrium|<0.05), or cap total airflowHours per ordinal (e.g. AERATION_MAX per day aggregate). Keep fan charge per actual hour.
+- **Positive:** aerate to equilibrium, second call same day → OK no-change, fanCost 0.
+- **Negative:** next day with changed weather equilibrium → aeration runs and charges.
 
-**Finding (source-verified).** `binPrepSpoilageMultiplier` keys on `lastBinPrepYearIndex`/`Day` and `binBaited` only (`storage-logistics.ts:276-311`); `BIN_PREP_EMPTY_FRACTION=0.02` (`:263`) is enforced only in `tools/registry/storage.ts:443-455`, so a non-registry writer could stamp a fresh multiplier on a partly filled bin. Applies to stage(s) 2.
+## L-42-1 (Low) — bin_prep_status omits freshness-remaining; grain grade aging has two consumers of storageLossPct
+- **Evidence:** binPrepFreshDaysRemaining exists (storage-logistics.ts:705) but binPrepStatus payload (storage.ts:695-706) lacks it. grainGradeAfterAging (markets.ts:1029, Night) and settlementGradeAfterStorage (elevator.ts:1204, sale) both read storageLossPct — ordering not runtime-probed.
+- **Exact fix:** Add freshDaysRemaining to bin_prep_status rows. Assert in Night/sale ordering docs or guard settlementGradeAfterStorage to be idempotent on already-aged grade (grade index monotonic check).
+- **Positive:** status shows days remaining → agent plans re-prep before expiry.
+- **Negative:** sale same tick after Night aging → grade not downgraded twice (assert grade unchanged vs single-application expectation).
 
-**Fix.** Check structure occupancy inside `binPrepSpoilageMultiplier` or the engine prep writer before stamping the record.
-
-**Positive regression scenario (proposed).** Prepping an empty bin grants the multiplier; prepping a full bin is refused.
-
-**Negative regression scenario (proposed).** A partly filled bin cannot be re-prepped for a fresh multiplier.
-
-### L-42-4 — Low — `binMixingDecision` computes only moisture spread (`storage-logistics
-
-**Finding (source-verified).** `binMixingDecision` computes only moisture spread (`storage-logistics.ts:743`); catalog handling-class compatibility is not part of the gate even though `handlingClass === 'oilseed'` is read for heating at `:654` and `market-system.ts:411`. Applies to stage(s) 3.
-
-**Fix.** Include catalog handling class in `binMixingDecision` compatibility.
-
-**Positive regression scenario (proposed).** Mixing incompatible handling classes is refused or priced.
-
-**Negative regression scenario (proposed).** Compatible lots of different moisture still price spread.
-
-### E-42-1 — Economic — No fixed-seed persona run; committed reference belongs to the scripted driver
-
-**Finding (source-verified).** No fixed-seed persona run; committed reference belongs to the scripted driver. Applies to stage(s) 7.
-
-**Fix.** Authorize fixed-seed 365-day persona probe recording seed/ruleset/opening/horizon; compare conditioned vs neglected storage NAV.
-
-**Positive regression scenario (proposed).** Conditioning yields higher persona NAV than neglect.
-
-**Negative regression scenario (proposed).** Seed-1 reference loss is not attributed to this persona.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **H-42-1 — caller-controlled aeration cost — resolved (source-verified).** Closed by: tools/registry/storage.ts#aerateStorage (single caller of engine/drying.ts#aerateGrainLot; rule-owned fan cost, no caller-supplied rate).
-- **M-42-2 — heating shrink — resolved (source-verified).** Closed by: engine/market-system.ts#siloHeatingLossBu (siloHeatingRisk folded into the shared shrink ledger).
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C`, `src/farmbench/engine/infrastructure-assets.ts#COLD_STORE_FLOOD_PROTECTION_FACTOR`, `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop`. Changed files: `src/farmbench/engine/drying.ts`, `src/farmbench/engine/storage-logistics.ts`, `src/farmbench/engine/infrastructure-assets.ts`, `src/farmbench/tools/registry/observability.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+## Resolved (historical, source-verified fixed — do not re-report)
+- H-42-1 (lineage): caller-controlled aeration cost — aerateStorage forces AERATION_FAN_COST (storage.ts:1180), caller weather ignored+echoed.
+- M-42-2 (lineage): heating shrink — siloHeatingLossBu deducted at Night with notice (market-system.ts:563-588).
+- MAX_DRYING_AIR_TEMP_C (drying.ts:1467), COLD_STORE_FLOOD_PROTECTION_FACTOR, publishedTestWeightBandForCrop (crop-quality.ts:2612) present in source per prompt notes.

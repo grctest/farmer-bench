@@ -1,56 +1,49 @@
-# Input bulk-buyer farmer — agent readiness v6 (current-source re-audit)
+# Input bulk-buyer farmer — audit index (65)
 
-Re-audited 2026-11-29 against current `src/` and `lat.md/`. Every claimed gap was re-derived from source; no source, test, config, prompt, golden artifact or `lat.md/` file was modified.
+Persona: procurement timer — watch macro signals, buy fuel/fertilizer/
+chemicals in bulk within caps, keep yard tank and sheds full through shocks.
+365-day horizon; would-be probe seed `--seed 1`.
 
-**Overall verdict: Partially functional.** Technical support is partial (2 High, 3 Medium, 1 Low); economic viability is not verifiable from source.
+## Verdict
 
-## Recorded persona context (intent, not executed)
+- **Overall: Partially functional**
+- **Technical support: Partially functional** (source-verified). Bulk fuel
+  (yard tiers, cumulative 2,000 L cap, delivery), bulk inputs (coop tiers,
+  caps, rationing) and shock revalidation are live. Energy macro leg is dead,
+  two default suppliers publish no bulk tiers, and the payable wall omits
+  prepaid scheduled deliveries.
+- **Economic viability: Not verifiable / not established.** No runtime probe
+  (no authorization). Committed reference is unprofitable on seeds 1–3
+  (`README.md:3`, committed-artifact) and does not settle persona profit.
 
-Seed 1 (prompt example), ruleset `standard`, canonical opening with inputs/machinery/markets domains, 365-day horizon. No fixed-seed dispatcher probe was authorized, so runtime behavior is **not re-probed**. The committed scripted-year baseline is dated **committed-artifact** evidence and seed 1 is unprofitable.
+Evidence: **source-verified** / **committed-artifact** / **historical**
+(prompt notes) / runtime-probed (none).
 
-## Technical support (source-verified)
+## Files
 
-`refuel` (including yard restock without `machineId`) and `order_input` settle real cash and inventory through catalog-derived, macro-aware quotes with bulk tiers, stock caps, delivery scheduling and a live payable-wall read. Fuel tiers, 2,000 L yard capacity and reserve floor are live. The persona's core "buy low through shocks" edge is not supported in standard play: supply shocks are `realism_v1`-only (IB-01), the energy beta has no caller passing `energyMovePct` (IB-04), no per-lot inventory carrying cost exists (IB-02), `chemical_dealer`/`fuel_terminal` publish empty `bulk_discounts` (IB-03), and prepaid input deliveries are excluded from the payable wall (IB-05). All six prior findings were re-verified and remain open.
+| Stage (§3) | Document | Summary |
+|---|---|---|
+| 1 Orientation | `01-orientation.md` | Partial — quotes/on-hand/in-transit/ETAs/tank visible; standing fill + energy signal absent |
+| 2 Macro pricing | `02-macro-pricing.md` | Partial — commodity leg live and shared; **energy leg never fed (IB-04)**; yard-fuel 120c floor diverges on dips |
+| 3 Bulk fuel | `03-bulk-fuel.md` | Mostly functional — tiers 2%/5%, cumulative cap, delivery live; `grade` ignored on yard restock |
+| 4 Bulk inputs | `04-bulk-inputs.md` | Partial — coop tiers live; **chemical_dealer/fuel_terminal empty tiers (IB-03)**; exact-threshold orders lose discount via 90% fill |
+| 5 Shocks | `05-shocks.md` | Functional — IB-01 resolved confirmed; rationing/refunds live |
+| 6 Cash interplay | `06-cash-interplay.md` | Partial — carry charge wired (IB-02 resolved) but shock-only/all-lots/silent; **payable wall omits prepaid deliveries (IB-05)** |
+| 7 Profit | `07-profit.md` | Path source-verified; persona economics not established |
 
-## Economic viability (not verifiable from source)
+`findings-and-fixes.md`, `verification.md` follow the same pattern as prompt 64.
 
-No fixed-seed 365-day persona run was executed. Purchase timing, stockout avoidance, consumption, work completion, crop sale gates, cash and NAV were traced but not measured; the reference baseline is a committed artifact and seed 1 is unprofitable.
+## Top findings
 
-## Stage documents
-
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 | Macro pricing | [stage-2-macro-pricing.md](stage-2-macro-pricing.md) | Partially functional |
-| 3 | Bulk fuel | [stage-3-bulk-fuel.md](stage-3-bulk-fuel.md) | Fully functional |
-| 4 | Bulk inputs | [stage-4-bulk-inputs.md](stage-4-bulk-inputs.md) | Partially functional |
-| 5 | Shocks | [stage-5-shocks.md](stage-5-shocks.md) | Not functional in standard ruleset |
-| 6 | Cash interplay | [stage-6-cash-interplay.md](stage-6-cash-interplay.md) | Partially functional |
-| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
-
-## Severity counts
-
-Critical 0; High 2; Medium 3; Low 1. Total open findings: 6.
-
-## Top open issues
-
-- **IB-01 (High):** `supplyShocks` created only under `realism_v1`.
-- **IB-02 (High):** no inventory carrying cost; holding stock is free apart from terminal haircuts.
-- **IB-03 (Medium):** `chemical_dealer` and `fuel_terminal` have empty `bulk_discounts`.
-- **IB-04 (Medium):** `MACRO_COUPLING_BETAS.energy` has no caller passing `energyMovePct`.
-- **IB-05 (Medium):** `input_delivery` excluded from `PAYABLE_SCHEDULED_KINDS`.
-- **IB-06 (Low):** no purchase-timing counterfactual.
-
-## Now-fixed items
-
-None. All six prior v6 findings were re-verified and remain open in current source.
-
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
-
-## Renewal (current source, 2026-11-30)
-
-**Current verdict: Partially functional.** Re-audited against current `src/farmbench` (post-remediation working tree); earlier dates/commit metadata above are **historical** and prior status was never inherited.
-
-**Core gaps (current):** Open findings: High 2, Medium 3, Low 1. Resolved since prior audit: none confirmed.
-
-Runtime behavior was not re-probed; economic viability is not verifiable from source alone. Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; the stage verdicts in the index above were renewed against current `src/`.
+1. **Medium (IB-04, still open) — energy beta dead:** no caller passes
+   `energyMovePct`; diesel beta 0.6 / fertilizer 0.25 never move a quote.
+2. **Medium (IB-03, still open) — empty bulk tiers** for `chemical_dealer`
+   and `fuel_terminal` in `catalog/data/products/manifest.json:84,104`.
+3. **Medium (new) — exact-threshold bulk orders lose their discount:**
+   tier gated on fulfillable (≈90% at neutral standing), not requested qty.
+4. **Medium (IB-05, still open) — `input_delivery` absent from payable wall**
+   (`PAYABLE_SCHEDULED_KINDS`, obligations-night.ts:51); fix must surface
+   prepaid deliveries without double-counting them as future payables.
+5. **Medium (new) — three diesel price paths diverge:** yard delivery floors
+   base at 120c/L, pump and `order_input` diesel do not; `order_input` diesel
+   has no bulk tiers at all while `refuel` does.

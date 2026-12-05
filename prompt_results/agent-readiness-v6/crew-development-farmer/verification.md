@@ -1,33 +1,22 @@
-# Verification — Crew-development farmer
+# 55 Verification
 
-## Re-derivation performed
+Runtime: **not re-probed** — no tests, lint, typecheck, `lat check`, scripts, or providers were run (operator constraint). Every claim is source-verified (current code traced), historical (prompt-note CW/CW-01/CW-03 status, re-derived), or committed-artifact (README reference profits).
 
-Source-first re-run against current src/ and lat.md/ on 2026-11-29. Labels: **source-verified** (current code read this session), **committed-artifact** (dated committed doc/reference, not proof of today's runtime), **historical** (prior folder text, status never inherited), **runtime-probed** (none: no dispatcher probe, bun test, check chain, or live model was authorized). Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds.
+## Symbol existence (source-verified, grep/read)
+- Registry: `workforceToolEntries` (`registry/workforce.ts`), `laborToolEntries` incl. `get_hire_market` (`registry/labor.ts:904`), `laborTrainingToolEntries` (`registry/labor-training.ts`), `laborPerformanceToolEntries` (`registry/labor-performance.ts`), `delegationToolEntries` (`registry/delegation.ts`) — all present, single entries; duplicate names throw at registry construction (`registry.ts:644-646`).
+- Engine: `WORKER_SPECIALTIES`, `setWorkerSpecialty`, `attemptCertification`, `setSpendLimit`, `withinSpendAuthority`, `setStandingDuty`, `advanceStandingDuties`, `workerSkillFactor` (`engine/workforce.ts`); `trainWorker`, `hireMarketCandidate/PoolSize`, `hireSurgeMultiplier` (`labour-management.ts`); `onboardingRampDays` (`labour-ramp.ts`); `moraleBand`, `resignationRisk` (`crew-morale.ts`, imported by worker-performance); `advanceWorkerPerformanceNight`, `performanceScore`, `coachWorker`, `warnWorker`, `setAutonomyPolicy`, `delegationQuality` (`worker-performance.ts`); `reliabilityScoreFor`, `rollWorkerReliabilityNight`, `gradeTaskWork` (`task-assignments.ts`); `delegateWorkOrder`, `advanceDelegationNight` (`delegation.ts`); `createLaborSystem` (`labor-system.ts`, wired in `systems.ts:193`); `operatorQualifiedForOperation`, `runScheduler` (`scheduler/index.ts`); `capacityResourcesForState` (`scheduler/capacity.ts`, reserves duty hours `:573`); `assertStandingDutiesState` (`invariants-extra.ts:1542`, called from `invariants.ts:147`); `postLedgerEntry` (`ledger.ts`); `computeNav` (`scoring.ts:782`); `deriveConductProfile` (`runner/conduct.ts`, consumes delegationQuality per lat doc).
 
-Prompt: `prompts/scenario-prompts/55-crew-development-farmer.md`. Only the eight assigned `prompt_results/agent-readiness-v6/` folders were written; no source, test, config, `lat.md/`, prompt, or reference artifact was modified.
+## Live-caller checks (source-verified)
+- `advanceStandingDuties` ← `advanceDelegationNight` (`delegation.ts:424`) ← `createLaborSystem` Night paths (`labor-system.ts:826,940,956`).
+- `withinSpendAuthority` ← delegation (`delegation.ts:704`) + scheduler (`scheduler/index.ts:376`) — see CW-55-A1 principal mismatch.
+- `workerSkillFactor` ← harvest settlement (`crop-completion-harvest.ts:1255`).
+- `attemptCertification` ← `manage_workforce certify` + `train_worker` cert branch.
+- `coach/warn/setAutonomyPolicy` ← `laborPerformanceToolEntries` only (mutations are the tools themselves; scores consumed by Night + skill factor).
 
-## Symbol-by-symbol re-check (current source, source-verified)
+## Open-item disposition
+- CW-01: **resolved** (source) — `MAX_SPEND_AUTHORITY_CENTS` enforced.
+- CW-02: **still open** (source) — cert-free specialty qualification for non-spray ops.
+- CW-03: **resolved** (source) — unique completion/notice ids, interval guard.
 
-| Symbol / path | Re-check result |
-|---|---|
-| `tools/registry/workforce.ts#workforceToolEntries; tools/registry/labor.ts#laborToolEntries; tools/registry/labor-training.ts; tools/registry/labor-performance.ts; tools/registry/delegation.ts` | Single registrations with employed-worker prerequisites; no shadow duplicate. |
-| `engine/workforce.ts#WORKER_SPECIALTIES#setWorkerSpecialty#setSpendLimit#withinSpendAuthority#setStandingDuty#advanceStandingDuties#workerSkillFactor` | Helpers have live callers; no cap in setSpendLimit (CW-01), no cert gate in specialty (CW-02). |
-| `engine/worker-performance.ts#advanceWorkerPerformanceNight#performanceScore#coachWorker#warnWorker#setAutonomyPolicy; engine/task-assignments.ts#rollWorkerReliabilityNight` | Night score passes live. |
-| `engine/delegation.ts#delegateWorkOrder#advanceDelegationNight; engine/scheduler/capacity.ts#capacityResourcesForState` | Skill/specialty/spend authority feed capacity; withinSpendAuthority checked at activation. |
-| `engine/state/invariants-extra.ts#assertStandingDutiesState; engine/observe.ts#buildObservation; runner/conduct.ts#deriveConductProfile` | Standing-duty invariants and observation disclosure live. |
-
-## Findings removed or marked resolved
-
-- **CW-03** (Low): nextDutyCompletionId is used at workforce.ts:511/:684/:781 and a lastDoneDay/interval guard prevents same-day duplicate completion; notices use uniqueNoticeId. **source-verified**
-
-## Not re-probed
-
-No fixed-seed public-dispatcher probe was executed (no operator authorization), so no dispatcher-success claim is made. No bun test or full check chain was run. Economic viability is not inferred from seed 1 or the generic reference year; the committed reference marks all three published seeds unprofitable (committed-artifact).
-
-## Source drift since the prior deliverable
-
-Re-read 2026-11-29. Changed since prior deliverable: tools/registry/labor.ts (15:18), engine/labor-system.ts (15:41), engine/observe.ts (17:21), engine/observe-alerts.ts (17:09), engine/scheduler/index.ts (17:44), engine/scheduler/capacity.ts (18:52), engine/state/invariants.ts (15:20). None removed CW-01/02/04; CW-03 remains resolved.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`; changed files `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/scheduler/capacity.ts`, `src/farmbench/engine/scheduler/index.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## What would be needed to upgrade verdict
+Fixed-seed (`--seed 1`) public-dispatcher probe (operator-authorised only): hire→specialty→train→certify→spend-limit→delegate→roster→Night→review→payroll over ≥2 cycles + year boundary, asserting ledger/NAV invariance. Not run here.

@@ -1,40 +1,37 @@
-# Verification — Regenerative no-till / cover-crop crop farmer
+# Verification — regenerative no-till / cover-crop farmer (manual, source-only)
 
-Current-source re-run (rerun3 / batch-047). Audit frame: seed `--seed 1` (recorded only; **not executed**) · ruleset `standard` · opening scenario default (not probed) · horizon 365 days.
+## Constraints honored
 
-## Method and labels
+- No bash/shell of any kind. No tests, lint, typecheck, `lat check`, scripts, catalog tools, or live providers were run.
+- Writes confined to this folder (`prompt_results/agent-readiness-v6/regenerative-no-till-cover-crop-farmer/`). No source, tests, catalogs, config, `lat.md/`, or prompts were modified.
+- Runtime was **not** re-probed: dispatcher success is never claimed. Claims are labelled source-verified / committed-artifact / historical throughout.
 
-- **source-verified** — direct reads of named registry/engine symbols and their live callers in current `src/`.
-- **committed-artifact** — dated reference baseline; not proof that today's source behaves identically at runtime.
-- **historical** — prior leads retained only where current source reconfirms them.
-- **runtime-probed** — none. No fixed-seed dispatcher probe, no `bun test`/check chain, no live model provider (no operator authorization).
+## Run identity (planned, not executed)
 
-## Per-finding re-verification
+Seed 1 · single-ruleset baseline (README.md: "There is no secondary tier and no `--ruleset` flag") · default opening farm state · 365-day horizon. Every stage matrix carries this header.
 
-| Finding | Prior status | Current-source check | Result |
-|---|---|---|---|
-| F22-01 | Open (Medium) | Direct read of `crop-plan.ts#cropPlanLedgerVariance` still shows `.filter((posting) => posting.memo.includes(plan.fieldId))`. | Still open |
-| V22-01 | Fixed | `cropPlanBudget.assumptionOnly === true`; `get_field_budget` returns `ledgerVariance`. | Remains fixed |
+## Docs read (lat.md direct files + README/CHANGELOG)
 
-## Symbol and caller checks
+Root `README.md` and `CHANGELOG.md` read in full. Direct `lat.md/*.md` files exist for the implementation map named in the prompt with these exceptions found by glob: `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, and `lat.md/navigation.md` do **not** exist as direct files in this checkout (glob returned no matches; `lat locate` returned no sections for them) — recorded as a prompt-vs-checkout drift, not assumed content. Files actually read (full or targeted sections): `lat.md/crops.md` (Tillage strategy and field plans; Soil amendments and biologicals; Intercropping and polyculture; Forage enterprise; Engine-authoritative settlement), `lat.md/crop-operations.md` (headings + Hauling/storage, Quality grading), `lat.md/scheduler.md` (Work orders, Activation parity, Scheduling loop), `lat.md/simulation.md` (Phase clock, Tick ordering, Determinism, Farm state and invariants), `lat.md/state-seams.md` (Field and records), `lat.md/tool-plumbing.md` (head + Work-order variants), `lat.md/marketing-channels.md` (elevator/root-redirect lines by grep), plus targeted greps of `lat.md/tool-catalog.md` headings. Other direct lat.md files were inventoried by glob; sections outside this persona's scope (livestock, bees, greenhouse, processing) were not traced beyond shared seams.
 
-| Checked symbol / behavior | Current-source result | Class |
-|---|---|---|
-| TILLAGE_POLICIES / tillagePolicyFor | Live in `engine/tillage-policy.ts`; no-till conflict reasons published. | source-verified |
-| INTERCROP_PROFILES / AMENDMENT_PROFILES | Live in `engine/intercropping.ts` and `engine/soil-amendments.ts`; paid records persisted. | source-verified |
-| advanceForageNight / crop work completion | Live Night caller in `engine/labor-system.ts`; `applyFieldOperationCompletion` consumes operations. | source-verified |
-| FORAGE_STORAGE / FORAGE_TEST_TURNAROUND_DAYS | Now owned by `engine/forage-constants.ts` (re-exported); all prompt symbol references resolve. | source-verified |
+## Trace path executed (per prompt §4)
 
-## Claims deliberately not made
+`TOOL_REGISTRY` (`tools/registry.ts:584`, duplicate-name assertion at construction line 641) → `providerVisibleTools`/`exportToolSchemas` (lines 771/837; generated schemas from `input-schema-fallbacks.ts` + minified JSON table — exact per-tool key lists verified against the committed artifact `docs/reference/tools/field-work-52.json` for `plant_intercrop`, not re-derived by execution) → `availableToolsForState` (line 745) → `validateToolArgs`/`normalizeToolArgKeys` (dispatcher lines 1362–1373; `runner/tool-validation.ts#validateToolArgs`, `tools/registry-types.ts#normalizeToolArgKeys`) → `invokeTool`/`invokeToolCore` (dispatcher lines 967/1051, idempotency cache) → handlers → engine → scheduler (`scheduler/index.ts#runScheduler` via `createSchedulerSystem`, called from `systems.ts`) → Night agronomy (`agronomy.ts#createAgronomySystem`) → observation (`observe.ts#buildObservation`, `observe-views.ts` tails) → ledger/scoring (`ledger.ts#postLedgerEntry`, `scoring.ts#collectRawSums`) → invariants (`assertStateInvariants` hub; `invariants-extra.ts#assertCropAnimalCareState`, `#assertTillageState`, `#assertExpansionState`).
 
-- No assertion that any dispatcher path executed successfully at runtime.
-- No claim of seed-1 or persona profitability; the committed reference marks seeds 1–3 unprofitable (**committed-artifact**).
-- No claim that a helper, constant, or notice without a live caller constitutes an implemented loop.
+## Symbols specifically verified to exist (grep/read)
 
-## Sources read
+`tillage-policy.ts#TILLAGE_POLICIES/#tillagePolicyFor/#tillageConflictReason/#tillagePolicySettlement`, `crop-operations.ts#applyFieldOperationCompletion/#applyCoverTermination` (file-local), `soil.ts#coverCropNitrogenCredit/#applyNutrients/#nitrateLeachingKgHa/#coverFractionForField`, `crop-nutrients.ts#applyCropNutrientUptake/#settleCropNutrientsAtHarvest/#amendmentNitrogenCreditPerTick`, `field-history.ts#rotationPenaltyForFieldZone/#rotationAcceptance`, `crop-quality.ts#refinedRotationQualityFactor/#harvestGradeForCrop`, `crop-completion.ts#applyCropWorkOrderCompletion`, `intercropping.ts#INTERCROP_PROFILES/#plantIntercrop/#terminateIntercrop/#intercropFactor/#coverTerminationReady`, `soil-amendments.ts#AMENDMENT_PROFILES/#applySoilAmendment/#amendmentUptakeFactor/#amendmentWaterFactor/#amendmentNitrogenCredit/#amendmentAlerts/#isActiveAmendment/#recordPrepaidAmendment`, `crop-plan.ts#recordCropPlan/#cropPlanBudget/#cropPlanLedgerVariance/#withPostingFieldId`, `tools/registry/field-work.ts#fieldWorkToolEntries`, `tools/registry/intercropping.ts#intercroppingToolEntries`, `tools/registry/soil-amendments.ts#soilAmendmentToolEntries`, `registry-work-orders.ts#createOperationWorkOrder/#createTerminateWorkOrder`, `registry-work-order-planting.ts#createPlantingWorkOrder`, `scheduler/index.ts#runScheduler`, `state/invariants.ts#assertStateInvariants`, `state/invariants-extra.ts#assertCropAnimalCareState/#assertTillageState/#assertExpansionState`, `observe.ts#buildObservation`, `tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` (consumed via `fallbackArgKeysFor`; table body is minified JSON), `runner/dispatcher.ts#invokeTool`, `markets-tool-sell-spot.ts#sellSpotToolEntries`, `markets.ts#sellSpotLot/#spotQuoteForLot`, `market-sale-paths.ts#settledLotPriceCents`. No prompt-named symbol was missing for this prompt.
 
-lat.md/agent-readiness.md, lat.md/remediation-state.md, lat.md/code-quality-improvements.md, lat.md/tool-catalog.md, lat.md/tool-plumbing.md, lat.md/tools.md, lat.md/navigation.md, lat.md/state-model.md, lat.md/state-seams.md, lat.md/invariants.md, lat.md/season-workflows.md; src/farmbench/tools/registry.ts, src/farmbench/tools/input-schema-fallbacks.ts, src/farmbench/runner/dispatcher.ts, src/farmbench/engine/observe.ts, src/farmbench/engine/scoring.ts, src/farmbench/engine/state/invariants.ts. Also lat.md/crops.md, lat.md/crop-operations.md, lat.md/nutrient-herd-detail.md, lat.md/land-water.md, lat.md/environmental-systems.md, lat.md/enterprise-economics.md, lat.md/scheduler.md, lat.md/simulation.md, lat.md/marketing-channels.md, lat.md/finance.md, lat.md/scoring.md; tools/registry/field-work.ts, tools/registry/intercropping.ts, tools/registry/soil-amendments.ts, engine/tillage-policy.ts, engine/crop-plan.ts, engine/intercropping.ts, engine/soil-amendments.ts, engine/crop-nutrients.ts, engine/field-history.ts, engine/crop-quality.ts, engine/crop-operations.ts.
+Live-caller checks performed by grep for every helper relied on: `tillagePolicyFor` (crop-operations, agronomy, scheduler, coop), `tillageSystemForbids` (booking, coop, hire-contractor), `amendmentUptakeFactor`/`amendmentWaterFactor` (agronomy), `amendmentNitrogenCreditPerTick` (agronomy), `intercropFactor` (agronomy + status tool), `applyCoverTerminationNitrogen` (single call site), `withPostingFieldId` (only harvest repairs — the basis of F22-01), `coverCropNitrogenCredit` (crop-operations whole-cover branch only), `residueFateNitrogenCreditKgHa` (no live caller — self-labelled advisory in source; not counted as implemented).
 
-## Renewal verification
+## Prior-lead disposition
 
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/soil.ts#coverFractionForField`, `src/farmbench/engine/soil.ts#nitrateLeachingKgHa`, `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`; changed files `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-nutrients.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry/intercropping.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+- F22-01 (prompt closing notes, historical): memo-substring matching **resolved** in current source; coverage defect remains → this audit's F22-01 (Medium, residual).
+- "Resolved since audit: none" (prompt closing notes, historical): not adopted; all findings above were re-derived from current source. Prior finding IDs beyond F22-01 were not available in the prompt and were not consulted.
+
+## Limitations
+
+1. No runtime execution: schema acceptance, dispatcher idempotency, scheduler completion, and Night invariant behavior are source-traced, not observed. The F22-02 brick is a source-proven throw path; its exact harness manifestation (fault record vs thrown session error) is **not** claimed.
+2. `input-schema-fallbacks.json` is minified single-line JSON; per-tool fallback key lists were verified via the committed `docs/reference/tools/*.json` artifacts (committed-artifact), not by regenerating schemas.
+3. `order_input` delivery-tick mechanics and `spray_field`/`fertilise_field` full handler bodies were traced at their heads and enumerated gates, not line-by-line; no finding rests on un-read lines (F22-07 rests on `REQUIRED_TOOL_ARGS` absence + committed schema artifact).
+4. Economic viability is deliberately left Not established: no fixed-seed persona run exists in this audit.

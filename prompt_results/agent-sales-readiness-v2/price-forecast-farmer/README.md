@@ -1,33 +1,53 @@
-# Price-forecast farmer — agentic readiness audit (agent-sales-readiness-v2)
+# Price-forecast farmer — audit index
 
-**Verdict: Measurement-ready, decision-advisory.** Price forecasts with intervals are accepted, persisted and scored against replayed evening closes, so the named weather-only seam is fixed. No sale path consumes a forecast, however, and the published lens never submits one.
+Prompt: `prompts/sales-prompts/07-price-forecast-farmer.md` (§§1–6).
+Evidence: **source-verified** only. **No runtime re-probe** (operator override
+beats the prompt's `--seed 1` probe instruction); no tests/scripts/providers.
+Where the prompt's suspected seam is stale, this audit says so from source.
 
-**Lens:** Documented price forecasts with intervals and forecast-driven selling versus weather-only forecast variables. **Persona:** seed-1 agent submitting price forecasts and selling when the forecast favours a date.
+## Verdict (separate axes)
 
-## Method and evidence labels
-- Design grounding: `lat.md/marketing-channels.md#Marketing channels#Marketing plans`, `lat.md/information-programs.md`, `lat.md/precision-agronomy.md`, `lat.md/validity.md`, plus `README.md`.
-- Evidence: **source-verified**, **runtime-probed** (Node 26 TS-transpile loader, seed 1), **committed-artifact**. No bun, no full dispatcher probe, no model provider, no modifications outside the assigned folder.
+- **Technical: CONDITIONAL PASS (measurement) / FAIL (forecast-driven
+  settlement).** Contrary to the prompt's suspect seam, price forecasts are
+  real: `ForecastVariable` includes `'price'`, submissions persist with
+  intervals via the tool, and calibration scores them against replayed
+  evening closes. But a forecast can never move a sale price or even be
+  referenced by one — forecasts are measurement-only by explicit design
+  (`assertForecastNotSettlementInput`), and the replayed "actual" can diverge
+  from the live close the agent actually traded at.
+- **Economic: FAIL as a priced edge, PASS as a scorekeeping tool.** The only
+  way a forecast changes proceeds is the agent's own timing (sell before/
+  after the target day at the then-current engine close) — legitimate agency,
+  but the engine neither rewards forecast quality in price nor reports
+  forecast-vs-realized-sale error. Pooled MAE mixing cents/°C/mm/% further
+  blunts the signal.
 
-## Document index
-| Stage | Document | Status |
-|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | WORKS for tools; own forecasts hidden unless market rhythm is on. |
-| 2. Forecast variables | [stage-2-forecast-variables.md](stage-2-forecast-variables.md) | FIXED: `ForecastVariable` includes `price`. |
-| 3. Submission | [stage-3-submission.md](stage-3-submission.md) | WORKS: `submit_forecast` persists price + p10/p90; engine constructor split remains. |
-| 4. Calibration | [stage-4-calibration.md](stage-4-calibration.md) | PARTIAL: price MAE/RMSE/bias live; interval coverage weather-only. |
-| 5. Price path link | [stage-5-price-path-link.md](stage-5-price-path-link.md) | WORKS via replayed `stepMarketPrices` closes; replay uses fallback bases. |
-| 6. Forecast-driven sale | [stage-6-forecast-driven-sale.md](stage-6-forecast-driven-sale.md) | GAP: no sale path reads a forecast submission. |
-| 7. Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | WORKS; Low raw-JSON parity nit. |
-| 8. Settlement and evidence | [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md) | Lens is a spot-price proxy; no forecast submitted. |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) | 6 open + 1 low + 1 works note |
-| Evidence log | [verification.md](verification.md) | probe inventory, artifact evidence, boundaries |
+## Common trace
 
-## Cross-cutting facts
-- `ForecastVariable = 'tMaxC' | 'tMinC' | 'precipMm' | 'rainProbability' | 'price'` (`engine/info-state.ts:128-133`) and `ForecastSubmission` carries `p10`/`p90` (`:136-148`). (**source-verified**)
-- `forecastCalibrationReport` scores price forecasts via a resolver that replays `stepMarketPrices` evening closes (`engine/marketing-plan.ts:51-75,398-469`). (**source-verified**)
-- `submit_forecast` (`tools/registry/info-economy.ts:1020-1178`) validates crop subject and interval bounds, stores the submission and reports calibration with `intervalCoverageScope:'weather'`. (**source-verified**)
-- Committed artifact seeds 1/2/3 all `profitable:false`; eight sales lenses are `marketLens` spot-price rows. (**committed-artifact**)
+Registry (`tools/registry.ts:143#infoValueToolEntries`, info-economy entries)
+→ schema/availability (`phase:'*'` submit/calibration tools) → handler
+(`submit_forecast`, `get_forecast_calibration`,
+`get_value_of_information`) → engine (`createForecastSubmission`,
+`forecastCalibrationReport`, `stepMarketPrices` replay) → Night (evening
+close in `createMarketSystem`) → observation (`marketing` slice) → ledger
+(none — forecasts post nothing; sales post via `sell_spot`) → NAV/standing
+(via the timed sale only) → invariants (`assertForecasts`). Sale-side chain
+see supply-shock README.
 
-## Now-fixed since the prior sweep
-- **Named suspect seam resolved:** forecast variables and skill scoring are no longer weather-only. `price` is a first-class variable and calibration verifies it against replayed market closes. Probe: forecast 520 vs replayed close 470 → `MAE 50, verified 1`. (**source-verified** + **runtime-probed**)
-- `submit_forecast` and `get_forecast_calibration` are registered dispatcher tools, so the measurement loop is reachable. (**source-verified**)
+## Documents (prompt §3 stages 1–8)
+
+1. `01-orientation.md` — submission tools + intervals visible
+2. `02-forecast-variables.md` — `ForecastVariable` incl. price (seam stale)
+3. `03-submission.md` — `createForecastSubmission` + p10/p90 tool layer
+4. `04-calibration.md` — `forecastCalibrationReport`, pooled metrics
+5. `05-price-path-link.md` — `stepMarketPrices` close vs replay divergence
+6. `06-forecast-driven-sale.md` — no forecastRef on any sale outlet
+7. `07-caller-price-rejection.md` — forecast value ≠ sale price
+8. `08-settlement-and-evidence.md` — timing-only landing
+
+`findings-and-fixes.md` — severity-ranked, exact file/symbol fixes, proposed
+± regressions with live-caller chains.
+
+Lat read (§1): `marketing-channels.md#Marketing plans`,
+`information-programs.md`, `precision-agronomy.md`, `validity.md`, plus
+`events-markets.md` (prices) and project `README.md`.

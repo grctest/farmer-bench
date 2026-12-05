@@ -1,39 +1,68 @@
-# Verification — worker-safety and PPE farmer (current-source re-run, 2026-11-29)
+# Verification — worker safety PPE (46)
 
-Current source commit `b170effb` (HEAD); prior deliverables at `b22a8a34`. All 10 files in this folder were replaced. No source, test, config, catalog, golden/reference artifact or `lat.md/` file was modified.
+Method: manual source trace only (read/grep/lat_locate). No shell, tests,
+lint, scripts, or providers run. Runtime **not re-probed**; no finding below
+claims a dispatcher path succeeds at runtime — defects are source-proven
+(dead writers, divergent handlers, missing validation), which source-only
+audit can establish.
 
-## Documents read (committed-artifact)
+## Trace chain verified
 
-`lat.md/environmental-systems.md`, `lat.md/compliance-trade.md`, `lat.md/machinery-labor.md`, `lat.md/community-welfare.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/navigation.md`, `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/v6-remediation.md`, `lat.md/validity.md`, `README.md`, `CHANGELOG.md`, `docs/reference/scripted-year-baseline.json`.
+TOOL_REGISTRY (tools/registry.ts:584, duplicate-name throw :641–650) →
+providerVisibleTools (:771) / exportToolSchemas (:837, closed schemas) →
+availableToolsForState (:745; livestock-only set contains none of this
+persona's tools; rest_worker/rest_until_fit use `available` predicates) →
+validateToolArgs + normalizeToolArgKeys in invokeToolCore
+(runner/dispatcher.ts:1362–1373) → tool.invoke (:1601) → handlers →
+engine → Night (createLaborSystem/runNightDomainPasses,
+labor-system.ts:818–856, 922–951, 1423–1426) → observation
+(get_safety_status et al.) → ledger (postLedgerEntry) / scoring
+(herd valueCents sum, scoring.ts:592) → invariants (assertStateInvariants,
+invariants.ts:118 incl. assertBinEntryState :205).
 
-## Source modules read or symbol-inspected (source-verified)
+## Symbol existence (named in prompt §4 — all found unless noted)
 
-`tools/registry.ts#TOOL_REGISTRY/#providerVisibleTools/#availableToolsForState/#exportToolSchemas`; `tools/input-schema-fallbacks.ts`; `runner/tool-validation.ts#validateToolArgs`; `runner/dispatcher.ts#invokeTool`; `tools/registry/observe.ts#observeToolEntries`; `tools/registry/compliance.ts#complianceToolEntries`; `engine/observe.ts#buildObservation`; `tools/registry/labor-training.ts`, `tools/registry/workforce.ts#workforceToolEntries`; `engine/workforce.ts#attemptCertification`; `engine/safety.ts#evaluateWorkSafety`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `engine/task-assignments.ts#cdlGateForHaul`; `engine/labor-system.ts#rollInjury`; `engine/labour-compliance.ts#buyPPE/#ppeHazardFactor`; `engine/safety-system.ts#safetyIncidentRate/#heatInjuryFactor/#ergonomicInjuryRate`; `engine/wellbeing-system.ts#ownerInjuryProbability`; `engine/owner-exposure.ts#ownerExposureHazard`; `engine/labor-system.ts#advanceOwnerWellbeing`; `tools/registry/operations.ts`, `tools/registry/storage.ts`, `engine/bin-entry.ts#performBinEntry/#recordBinEntry`; `engine/labour-compliance.ts#fileLabourFiling/#advanceLabourComplianceNight`; `engine/labour-management.ts#workersCompPremiumCents/#workersCompClaimCents`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants`; `validity/persona-lanes.ts#REAL_TOOL_PERSONA_LENSES`; `runner/lifecycle-drivers-environmental.ts:1746`; `runner/scenario-library.ts#runV6PersonaCounterfactuals`.
+- registry.ts#TOOL_REGISTRY/providerVisibleTools/availableToolsForState/
+  exportToolSchemas ✓; dispatcher.ts#invokeToolCore ✓ (prompt name
+  `invokeTool` is the exported wrapper family; core traced at :1051).
+- workforce.ts#attemptCertification ✓ :964; safety.ts#evaluateWorkSafety ✓ :71;
+  labour-compliance.ts#buyPPE ✓ :466, #ppeHazardFactor ✓ :173,
+  #fileLabourFiling ✓ :247, #advanceLabourComplianceNight ✓ :355.
+- safety-system.ts#safetyIncidentRate ✓ :7, #heatInjuryFactor ✓ :73,
+  #ergonomicInjuryRate ✓ :24; labor-system.ts#rollInjury ✓ :235 (file-local),
+  #advanceOwnerWellbeingTick ✓ :437 (file-local wrapper exists).
+- bin-entry.ts#performBinEntry ✓ :160, #recordBinEntry ✓ :270,
+  #assertBinEntryState ✓ :361; storage.ts enterBin ✓ :711;
+  operations.ts bin_entry ✓ :616.
+- labour-management.ts#workersCompPremiumCents ✓ :792,
+  #workersCompClaimCents ✓ :804.
+- productivity-opportunities lever (WSP-7 historical): **not verified** —
+  grep overshot; left open.
 
-## Method
+## Caller checks (grep, source-verified)
 
-`TOOL_REGISTRY` → provider/schema export → `availableToolsForState` → validation/normalization → `invokeTool` → handler → engine mutation → Night roll → observation → ledger/NAV → invariants. Direct reads only; each prior finding's exact symbol re-opened at `b170effb`.
+- ppeHazardFactor consumers: labor-system :411, machinery-system :438,
+  dispatcher :245, activation :508, compliance status :915.
+- advanceLabourComplianceNight caller: labor-system :853 only (Night) ✓.
+- consumeOwnerExposure caller: labor-system :612 ✓.
+- binEntrySafety writers: **none found** (WSP-A).
+- safety.ppeStock writers: **none found** (WSP-D).
 
-## Evidence classes used
+## Docs read
 
-**source-verified**, **committed-artifact**, **historical** only. No **runtime-probed** evidence (no dispatcher probe, `bun test`, check chain, script, CLI or live provider).
+Prompt §1 lat list (selective offsets): environmental-systems.md (Worker
+safety :41–47), compliance-trade.md (Employment compliance and PPE :73–79),
+livestock-systems.md (health/genetics context), machinery-labor via prompt
+focus (traced in code), tool-catalog.md, tool-plumbing.md, README.md,
+CHANGELOG.md (Unreleased, lines 1–48). `lat locate` returned no matches for
+the queried headings; direct reads used instead.
+Note: lat.md/agent-readiness.md, remediation-state.md, and
+code-quality-improvements.md named in prompt §1 do not exist directly under
+lat.md/ in this checkout (glob: no agent-readiness*.md) — recorded, not invented.
 
-## Re-status of prior findings
+## Not verified
 
-- WSP-5 — **RESOLVED**: `v6-worker-safety-ppe-farmer` lane now exists (`persona-lanes.ts:77`) and is runnable; it is a `proxy:true` 90-day synthetic-lot lane, not an incident-priced lane.
-- WSP-7 — **STILL OPEN** (`profit-opportunities.ts` has no safety case).
-- WSP-8, WSP-2/4/6, bin-entry parity — **RESOLVED/CLOSED** (re-verified).
-
-## Unresolved checks / blockers
-
-- No fixed-seed 365-day dispatcher run; terminal state, incidents and persona profitability not runtime-probed.
-- No `bun test`, check chain, script, CLI or live provider run.
-- The proxy persona lane prices a synthetic lot, not certified/PPE crew outcomes; it cannot establish zero-harm profitability.
-
-## Caveat
-
-Source snapshot only at `b170effb`; parallel edits possible. Source-only audit can establish defects, not dispatcher success or persona profitability.
-
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`, `src/farmbench/engine/safety.ts#SAFETY_INCIDENT_COST_CENTS`; changed files `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/labour-compliance.ts`, `src/farmbench/tools/registry/operations.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+- Runtime behaviour of any path (not re-probed by instruction).
+- finance-night payroll penalty posting authority (comment-claimed).
+- fatigue recovery rate in labour.ts Night (description-only).
+- WSP-7 opportunity-catalog lever (above).

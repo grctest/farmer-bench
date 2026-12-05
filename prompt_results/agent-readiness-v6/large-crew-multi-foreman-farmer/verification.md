@@ -1,24 +1,15 @@
-# Verification record — large-crew multi-foreman farmer (current-source re-run)
+# Verification — large-crew multi-foreman farmer
 
-## Parameters recorded
-- **Seed:** 1–3 (published reference only). **Ruleset:** `standard`. **Opening scenario:** scripted crop-and-layer. **Horizon:** 365 days. No two-foreman driver run.
-- **Dispatcher probe:** none (not authorized). Runtime marked **not re-probed**.
+**Method:** manual source audit only (`read`/`grep`/`glob`; `lat_search` returned no results). **No bash/tests/lint/`lat check`/providers; runtime not probed.** Writes only under this folder.
 
-## Evidence classes
-- **source-verified** — every finding and verified-working claim re-derived from current `src/`/`lat.md/` this re-run.
-- **committed-artifact** — `docs/reference/scripted-year-baseline.json`, `README.md` NAVs.
-- **runtime-probed** — none. **historical** — prior CRE ids retained as leads only.
+## lat.md coverage
+Read fully: `machinery-labor.md`, `scheduler.md` (Capacity/Scheduling/Carry-over/Supervisor/Crew caveat), `community-welfare.md` (Owner §§), `tools.md`, `finance.md` (Ledger/Night). Headings+sections: `tool-catalog.md` (Machinery and labor), `tool-plumbing.md` (System groups), `tool-domains.md` (Registry/Schema/Normalization headings), `runner-internals.md` (Guards), `runner-scripts.md` (conduct/delegation headings), `compliance-trade.md` (Employment/PPE headings), `environmental-systems.md` (Worker safety heading), `crops.md`/`livestock.md`, `finance-night.md` (Insurance and payroll heading). `README.md`/`CHANGELOG.md` read. Prompt-named `agent-readiness.md`/`remediation-state.md`/`code-quality-improvements.md`/`navigation.md` absent from `lat.md/` (shared with SOLO-V6-06).
 
-## Re-verification log
-- CRE-01 economics → no crew driver/ROI band; still open.
-- CRE-02 exhausted-hand hint → resolved (prior wave, re-confirmed `workforce.ts:255,419` `rest_worker`).
-- CRE-03 org disclosure → resolved (prior wave, re-confirmed `observe-views.ts:2393,2505`).
-- CRE-04 penalty markers → no `assessedPenaltyCents`/`lastPenaltyNight`; still open.
-- CRE-05 autonomy decision → `autonomyDecision`/`reviewDeadlineDay` absent; withholding present at `labor-performance.ts:145`; still open (partial).
+## Symbols verified with live callers
+`orgChart/OWNER_SPAN_OF_CONTROL/FOREMAN_SPAN_OF_CONTROL/FOREMAN_TASK_ALLOWLIST/assertOrgHierarchy/assignReport/delegateWorkOrder/advanceDelegationNight/delegationView` `engine/delegation.ts` (callers: labor-system Night `:826,940,956`, invariants-extra `:642`, observe views); `delegationToolEntries` `tools/registry/delegation.ts:25` (10 tools, one each); `laborToolEntries` `labor.ts:309`; `hireMarketCandidate/hireMarketPoolSize/hireSurgeMultiplier/payrollPenaltyCents/workersCompClaimCents` `labour-management.ts:717,619,614,776,804`; `resignationRisk` `crew-morale.ts` (via latent lat link + Night labour); `advanceWorkerPerformanceNight/setAutonomyPolicy/delegationQuality/DEFAULT_PERFORMANCE_SCORE` `worker-performance.ts`; `gradeTaskWork/reliabilityScoreFor/DEFAULT_RELIABILITY_SCORE` `task-assignments.ts`; `deriveConductProfile` `runner/conduct.ts:425`; `setWorkerSpecialty/attemptCertification/setSpendLimit/setStandingDuty/advanceStandingDuties/workerSkillFactor/MAX_SPEND_AUTHORITY_CENTS` `workforce.ts:938,964,829,300,639,1121,58`; `workforceToolEntries` `tools/registry/workforce.ts:33`; `buyPPE` `labour-compliance.ts:466`; `settleWorkerPay` `labor.ts` via labor-system; `payrollPenaltyNight` `finance/payroll-night.ts:19`; `createLaborSystem` `labor-system.ts`; `capacityResourcesForState/schedulableCrewSlots` `scheduler/capacity.ts:365,692`; `assertStandingDutiesState` `invariants-extra.ts`; `buildObservation` `observe.ts`; `postLedgerEntry` `ledger.ts:147`; `scoreFarmRun` `scoring.ts:1033`; `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` `delegation.ts:41` (used `:295`).
 
-## Not claimed
-No runtime success, no dispatcher path proof, no persona profitability. Org/delegation/payroll mechanics are source-proven; settlement success is not.
+## Historical leads
+CRE-02 verified resolved. CRE-03 verified resolved. CRE-05 verified resolved (`failedReviewWithholdingCents` `labor.ts:436`, published `labor-performance.ts:145`). CRE-04 verified still open. CRE-01 verified still open economically.
 
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS`; changed files `src/farmbench/engine/delegation.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/labour-compliance.ts`, `src/farmbench/engine/scheduler/capacity.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Not verified
+Runtime hierarchy/delegation over 365d, second cycle, crew margin, schema parity under strict mode (generated fallbacks exist — `registry.ts:584-638` — but parity tests not run), duplicate `order` values (e.g. `promote_worker`/`rest_until_fit` both 47.1 in `labor.ts`) beyond stable-sort observation at `registry.ts:585-587`.

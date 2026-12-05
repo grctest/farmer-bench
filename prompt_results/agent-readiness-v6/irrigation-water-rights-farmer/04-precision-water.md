@@ -1,0 +1,22 @@
+# Stage 4 — Precision water (`set_variable_irrigation`, `schedule_fertigation`)
+
+Horizon 365 days; seed/ruleset/scenario: not re-probed. Evidence: **source-verified**.
+
+## Evidence matrix
+
+| Tool / schema | Registration / availability | Handler | Mutation | Night caller | Persisted state | Observation | Ledger/NAV | File:symbol | Class | Gate |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `set_variable_irrigation` (`M/A/E`) | `crop-animal-expansion.ts:248`; `rates` typed in fallback schema (array ≤6, factor 0–3 in schema vs 0.5–1.5 enforced in engine) | parses rates → `setVariableIrrigation`: ≤6 zones (`MAX_VRI_ZONES`), known zone ids only, no duplicates, factor ∈ [0.5,1.5] finite, else `VALIDATION_ERROR` with **no partial application** (tool rejects malformed entries as a whole) | `field.variableIrrigation` replaced; stale `vriSettlement` deleted | settlement reads factors at irrigation completion (Stage 6) | field VRI record | response echoes rates | none | `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation`, `#variableIrrigationZoneFactors`, `#irrigationZoneIds` | source-verified | Pass (set), Fail (settle F27-01) |
+| VRI settlement | — | `settleVariableIrrigation(field, appliedMm)`: each zone `appliedMm` = full depth, `effectiveMm` = applied×factor (factor default 1). `applyIrrigateCompletion` acreage-weights zone effectiveMm into whole-field soil credit, but charges rights volume + energy on **full appliedMm** | zone `soilWaterMm` stamped per zone + whole-field soil `waterMm` | crop-completion irrigation dispatch | `field.vriSettlement[]`, zone soil water | capacity-clamp/notice paths | rights usedMl += full pumped volume; energy on full appliedMm | `variable-irrigation.ts#settleVariableIrrigation` (100–124); `water-rights.ts#applyIrrigateCompletion` (1749–1831) | source-verified | **Fail F27-01** |
+| `schedule_fertigation` (`M/A/E`) | `crop-animal-expansion.ts:347` | books irrigation first (gated), verifies persisted order, then fertilizer on the irrigated state; **if fertilizer leg fails, returns original state** (`irrigationOrderRolledBack:true`) — booking atomicity verified in code; returns QUEUED if either leg queued | two independent work orders (own statuses) | scheduler completes each independently (lat.md: "does not promise that two independently scheduled operations activate in the same pass") | both orders persisted or neither | per-leg ids/statuses returned | fertilizer inventory/cost at its completion; irrigation energy at its completion | `crop-animal-expansion.ts#schedule_fertigation` (353–440); `registry-work-orders.ts#createFertilizerWorkOrder`, `#createIrrigateWorkOrder` | source-verified | Pass (booking), Partial (activation pairing) |
+| Sensor uncertainty | — | `sensorIrrigationAdvice` seeded noisy reading; installed probe narrows error; drift accrues daily (`accrueSensorDrift`), recalibration priced (`recalibrateSensor`) | advice only at schedule time | Night drift accrual | sensor seam | advice + error basis returned | recalibration fee when invoked | `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice` | source-verified | Pass |
+
+## F27-01 analysis (still reproduces)
+
+Worked source arithmetic: appliedMm = 20, two equal zones, factors 0.5/0.5. `settleVariableIrrigation` → each zone effective 10mm. Whole-field effective = weighted mean 10mm × deliveryFactor. Rights charged volume for 20mm × acres; energy for 20mm. The field receives half the paid water and VRI saves **zero** pumped volume/rights/energy at any factor <1; at factor >1 it receives more effective water than pumped (before field-capacity retention cap) while still paying only pumped. The prompt's characterisation ("charges rights for the full ordered millimetres, so two equal zones receive half the paid water") matches current code for sub-1.0 factors. The in-code comment frames this as intentional ("neutral zone never under-watered while whole pass still charged"), but that makes `set_variable_irrigation` unable to fulfil its advertised purpose (save water where zones need less) — the prompt gate (Effective + Settled: saved water counted once, pumped = effective accounting) fails.
+
+Caller zone maps cannot fabricate hidden moisture: zones must exist on the field (`irrigationZoneIds`), factors bounded; sensor advice never publishes exact moisture. Pass on that sub-gate.
+
+## Verdict
+
+**Partially functional.** VRI recording/bounds and fertigation booking atomicity pass; VRI settlement economics fail (F27-01, High).

@@ -255,11 +255,16 @@ export function wildlifeObservation(
     : 1;
   const values: Record<string, number> = {};
   for (const [index, id] of WILDLIFE_IDS.entries()) {
+    const speciesPressure = truth[id] ?? 0;
+    if (speciesPressure === 0) {
+      values[id] = 0;
+      continue;
+    }
     const raw = uniform(seed, 'wildlife', clock.day, phase, 20 + index);
     const noise = (raw - 0.5) * 0.5 * clampedNoise;
     values[id] = Math.max(
       0,
-      Math.min(1, Math.round(((truth[id] ?? 0) + noise) * 100) / 100),
+      Math.min(1, Math.round((speciesPressure + noise) * 100) / 100),
     );
   }
   return values;
@@ -325,7 +330,7 @@ export function economicThresholdForSpecies(
   return economicThresholdPressure({
     cropValueCentsPerAcre,
     maxYieldLossPct: Math.min(
-      1,
+      MAX_WILDLIFE_DAMAGE_SHARE,
       profile.damagePerAnimalDay * wildlifeExposureDaysForSpecies(speciesId),
     ),
     treatmentCostCentsPerAcre: chosen?.costCentsPerAcre ?? 0,
@@ -358,15 +363,17 @@ export function wildlifeTreatmentDecision(
     observations === undefined
       ? observedPressure
       : targetObservedPressure(control, observations);
-  const exposureDays = Math.max(
-    1,
-    ...targets.map((id) => wildlifeExposureDaysForSpecies(id)),
-  );
   const maxLossPct = Math.min(
-    1,
-    ...targets.map(
-      (id) => WILDLIFE_PROFILES[id].damagePerAnimalDay * exposureDays,
-    ),
+    MAX_WILDLIFE_DAMAGE_SHARE,
+    targets.reduce((total, id) => {
+      const pressure = observations?.[id] ?? effectivePressure;
+      return (
+        total +
+        pressure *
+          WILDLIFE_PROFILES[id].damagePerAnimalDay *
+          wildlifeExposureDaysForSpecies(id)
+      );
+    }, 0),
   );
   const economicThreshold = Math.max(
     0,
@@ -375,7 +382,7 @@ export function wildlifeTreatmentDecision(
     ),
   );
   const preventableLossCentsPerAcre = Math.round(
-    effectivePressure * cropValueCentsPerAcre * maxLossPct * control.efficacy,
+    cropValueCentsPerAcre * maxLossPct * control.efficacy,
   );
   const netBenefitCentsPerAcre =
     preventableLossCentsPerAcre - control.costCentsPerAcre;
@@ -449,7 +456,9 @@ export function birdDamagePctForExposure(input: {
   if (days <= 0) return 0;
   const netted = Math.max(0, Math.min(1, input.nettingRemaining ?? 0));
   const raw = days * BIRD_DAMAGE_PCT_PER_DAY * (1 - netted);
-  return Math.round(Math.max(0, Math.min(BIRD_DAMAGE_MAX_PCT, raw)) * 100) / 100;
+  return (
+    Math.round(Math.max(0, Math.min(BIRD_DAMAGE_MAX_PCT, raw)) * 100) / 100
+  );
 }
 
 /** Cheapest published control that actually targets one species. */
@@ -623,6 +632,8 @@ export type WildlifeResult =
 export interface WildlifeInstallOptions {
   /** Refuse a purchase when the target species are below payback. */
   readonly requireEconomicPayback?: boolean;
+  /** Seed for a state-derived current-pressure fallback when the seam is active. */
+  readonly seed?: string;
 }
 
 /** Buys and records one wildlife control on a field. Duplicate active
@@ -658,7 +669,11 @@ export function installWildlifeControl(
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const observations = freshWildlifeObservation(field, clock)?.values;
+  const observations =
+    freshWildlifeObservation(field, clock)?.values ??
+    (field.wildlife === undefined
+      ? undefined
+      : wildlifePressure(options.seed ?? 'farmbench', clock, field));
   const decision = wildlifeTreatmentDecision(
     profile,
     targetObservedPressure(profile, observations),
@@ -765,8 +780,11 @@ export function recordWildlifeObservation(
   ) {
     return { ok: true, state };
   }
+  const taken = state.fields.flatMap(
+    (candidate) => candidate.wildlife?.observations ?? [],
+  );
   const record: WildlifeObservationRecord = {
-    id: `WS-${clock.yearIndex}-${clock.day}-${observations.length + 1}`,
+    id: uniquePrefixedId('WS', taken),
     yearIndex: clock.yearIndex,
     day: clock.day,
     values,
@@ -812,8 +830,10 @@ export function wildlifeAlerts(state: FarmState): readonly {
     const species = Object.entries(observation.values).sort(
       (left, right) => right[1] - left[1],
     )[0];
-    const controlsInstalled = field.wildlife.controls.length > 0;
-    const enablingTool = controlsInstalled
+    const hasActiveControls = field.wildlife.controls.some(
+      (control) => controlEfficacy(control, state.clock) > 0,
+    );
+    const enablingTool = hasActiveControls
       ? 'scout_wildlife'
       : 'install_wildlife_control';
     alerts.push({
@@ -828,9 +848,10 @@ export function wildlifeAlerts(state: FarmState): readonly {
       alerts.push({
         id: `wildlife:${field.id}:crop_damage`,
         kind: 'event',
-        message: `Observed wildlife pressure ${Math.round(complaint.pressure * 100)}% is damaging neighbouring crops; file a crop_damage complaint with file_complaint`,
+        message: `Observed wildlife pressure ${Math.round(complaint.pressure * 100)}% creates neighbour-complaint risk; install a targeted control`,
         severity: 'high',
-        requires: 'file_complaint',
+        requires: 'install_wildlife_control',
+        enablingTool: 'install_wildlife_control',
       });
     }
   }

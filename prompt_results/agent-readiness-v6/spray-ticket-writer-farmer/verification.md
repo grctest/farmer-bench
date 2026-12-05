@@ -1,40 +1,26 @@
-# Verification — spray-ticket writer farmer audit (v6 re-run, 2026-11-29)
+# 85 Verification (source-only audit trail)
 
-Audit control: seed **1** (recorded, not executed); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks.
+## Constraints honoured
+No shell/bash, tests, lint, typecheck, `lat check`, scripts or providers were run. Tools used: read/glob/grep/lat_locate (lat_locate returned no sections for every query tried, including exact headings — direct reads used instead) and write under `prompt_results/agent-readiness-v6/spray-ticket-writer-farmer/` only. No source/tests/catalogs/lat.md/prompts modified.
 
-## What was done
+## Claim ledger (material claims)
 
-- Direct reads of the prompt, non-test `lat.md/*.md` (incl. `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `compliance-trade.md`, `scheduler.md`, `weather.md`, `scoring.md`), root `README.md` and `CHANGELOG.md` — **source-verified / committed-artifact**.
-- Direct source reads and symbol searches for every prompt section-4 symbol: `TOOL_REGISTRY`, `providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` (`tools/registry.ts`), `validateToolArgs` (`runner/tool-validation.ts`), `normalizeToolArgKeys` (`tools/registry-types.ts`), `invokeTool` (`runner/dispatcher.ts`), `createSprayWorkOrder`/`extractSprayTicketFields`/`sprayTicketCompleteness`/`scoreSprayTicketInstruction`/`sprayTicketDriftMultiplier`/`applySprayTicketDriftTerm`/`priceSprayStopBreach`/`weatherForSprayStop`, `applySprayWorkOrder`, `runScheduler`, `evaluateVerificationCheck`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` — **source-verified**.
-- Checked the counterfactual harness (`runner/lifecycle-drivers-environmental.ts:1639-1648`) and `CHANGELOG.md:16` for the strict-ticket lane — **committed-artifact**.
-- Prior `agent-readiness-v6/spray-ticket-writer-farmer/` findings used only as **historical** leads.
-
-## What was NOT done
-
-- No `bun test`, full check chain, CLI command or scripted driver run.
-- No fixed-seed public-dispatcher probe (no explicit operator authorization) — runtime behavior is **not runtime-probed**; no runtime success is claimed.
-- No live model provider invoked.
-- No source, test, config, catalog, `lat.md/`, prompt, golden or reference artifact modified.
-
-## Evidence-class legend
-
-- **source-verified** — read directly from current `src/` or `lat.md/` on 2026-11-29.
-- **committed-artifact** — read from a checked-in catalog/CHANGELOG/reference artifact (dated evidence, not proof of today's runtime behavior).
-- **runtime-probed** — reserved; not used (no authorized probe).
-- **historical** — prior report content, used only as a lead.
-
-## Finding-status changes versus the prior audit
-
-| Prior finding | Status now | Evidence |
+| Claim | Class | Basis |
 |---|---|---|
-| T-01 blank/vague tickets book and run | still open; strict mode is proxy-only | source-verified / committed-artifact |
-| T-02 breach priced at completion | still open; new compliance violation path at `compliance.ts:785` | source-verified |
-| T-03 wording advisory | still open | source-verified |
-| T-04 buffer caller-overridable | still open | source-verified |
+| One `spray_field` registry entry, M/A/E, closed schema admitting ticket keys | source-verified | `field-work.ts:345-442`; `input-schema-fallbacks.ts:241-243,604-645` |
+| Blank tickets book/run; strict only on opt-in | source-verified | `spray-ticket-terms.ts:523-526`; `registry-work-orders.ts:1836-1867` |
+| Wording persisted, settlement omits it; two helpers dead | source-verified | `crop-operations.ts:1135`; `registry-work-orders.ts:1084-1101`; grep def-only |
+| Drift multipliers 0.5 / 0.75 / 1.5× | source-verified (arithmetic from source) | `spray-ticket-terms.ts:169-185`; `task-assignments.ts:198,371-399` |
+| Stop pre-pause only for strict orders; completion pricing live | source-verified | `scheduler/index.ts:642-675,1013-1027`; `crop-operations.ts:1147-1214` |
+| Night violation conversion live (`recordSprayStopBreachViolations`) | source-verified | `compliance.ts:253,809-830` |
+| `bufferM` distance conflation; tolerance split | source-verified | `work-order-planning.ts:449-454,519-520`; `application-constraints.ts:33`; `community.ts:775` |
+| Audit lift always zero via public packet | source-verified | grep `sprayTicketsForAudit` def-only; `registry/labor.ts:1852` |
+| Single ruleset; reference seeds unprofitable | committed-artifact | `README.md:3,13` |
+| T-01 still open; T-02 gained live violation consequence | historical (prompt notes) + source-verified above | prompt §"Current implementation notes" |
+| Runtime dispatch of any path; snapshot persistence of `strictTicketPolicy` | **not re-probed** | no run executed |
 
-No `lat.md/` changes were made, so `lat check` was not run. No project files outside the eight assigned `prompt_results/agent-readiness-v6/` folders were modified.
+## Verdict restated
+Technical: **Partially functional**. Economic: **not established**. Overall prompt verdict: **Partially functional**.
 
-## Renewal verification
-
-Renewed 2026-11-30. Exact source reads used: engine/spray-ticket-terms.ts#sprayTicketCompleteness callers (154, 337) only price drift and build audit input; no booking gate. New/relevant symbols: `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`, `src/farmbench/engine/application-constraints.ts#DRIFT_RISK_TOLERANCE`.
-Changed files: `src/farmbench/engine/application-constraints.ts`, `src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/events.ts`, `src/farmbench/tools/registry-work-order-activation.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Prior-ID mapping
+T-01 confirmed still open (refined: booking identical, field-completeness prices drift). T-02 confirmed and strengthened (wording dead at settlement; dead helpers). T-03/T-04 are this audit's numbering for buffer/stop-readback defects (prompt notes reference T-01..T-04 generically; §6 finding IDs here are new — do not conflate beyond T-01/T-02 which match the notes).

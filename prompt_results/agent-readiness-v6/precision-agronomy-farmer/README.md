@@ -1,50 +1,30 @@
-# Precision-agronomy farmer — agent-readiness v6 audit (re-run against current source)
+# Precision-agronomy / data-driven crop farmer — source audit (v6)
 
 ## Verdict
+- **Overall: Partially functional**
+- **Technical support: Partially functional** (information loop largely live; variable-rate consumption break + strip-trial decision horizon are High)
+- **Economic viability: Not verifiable** — information spend vs yield/cash benefit is not established by source alone; F08-02 ("noise is advisory, not priced" in settlement) remains open per prompt note, re-verified below. Runtime **not** re-probed.
 
-**Overall verdict: Partially functional. Information purchases, soil testing, imagery/VRI and interventions are wired; the in-season strip-trial result and priced information payoff are not. Economic viability: not verifiable.** Evidence class: **source-verified** for current findings; **committed-artifact** for dated references; **runtime-probed: none**; **historical** only where a prior audit is named.
+## Audit frame
+- Persona: data-driven farmer — sensors/subscriptions, scouting, soil tests, zones/prescriptions, imagery + variable-rate irrigation, strip trials, beneficials/wildlife, consultations; verifies information spend changes yield/profit. No livestock/bees/processing/land expansion.
+- Recorded parameters: seed `farmer-bench-08-proposed` (proposed only), single shipped ruleset, default opening, 365-day horizon. No runtime claim.
+- Evidence: source-verified / historical / committed-artifact as labelled; runtime-probed = none (no shell/tests/providers).
+- Lat coverage: headings + relevant sections of existing named files (`precision-agronomy`, `information-programs`, `crops`, `weather`, `spatial-realism`, `spatial-internals`, `land-water`, `compliance-trade`, `tool-catalog`, `tool-plumbing`, `tool-domains`, `tools`, `finance`, `finance-night`, `scoring`, `marketing-channels`), plus README/CHANGELOG. Prompt-named `agent-readiness.md`/`remediation-state.md`/`code-quality-improvements.md`/`navigation.md` absent under `lat.md/` (see F08-07 Low).
+- Dispatcher spine: `tools/registry.ts#TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `invokeToolCore` (`normalizeToolArgKeys`, `validateToolArgs`).
 
-## Audit basis (recorded persona parameters)
+## Index
+- [01 Orientation](01-orientation.md), [02 Invest in information](02-invest-in-information.md), [03 Ground truth](03-ground-truth.md), [04 Imagery and prescriptions](04-imagery-and-prescriptions.md), [05 Targeted intervention](05-targeted-intervention.md), [06 Experiments](06-experiments.md), [07 Sale and profit](07-sale-and-profit.md) — all Partially functional except 03 (Partially, zone-timing defect)
+- [Findings and fixes](findings-and-fixes.md) — F08-01…F08-08
+- [Verification](verification.md)
 
-- Source-only re-derivation from direct reads of `src/` and `lat.md/` at current HEAD `b170effb` (2026-11-28). The prior folder was authored at `b22a8a34`; source advanced through `2d7e676d8`, `54238115`, `9fe6429a`, `d2ebf4c0`, `b170effb`. Every finding below was re-opened against current source.
-- Seed `3`; ruleset `standard`; opening `default crop farm`; horizon `365 days (yearIndex 0)`. Parameters recorded for evidence only; **no fixed-seed season was executed**.
-- No `bun test`, full check chain, live model provider, or public-dispatcher probe (no operator authorization). Runtime behavior **not re-probed**.
-
-## Evidence classes
-
-- **source-verified** — re-derived by direct reads of current source symbols in this run.
-- **committed-artifact** — dated repo artifacts (`lat.md`, CHANGELOG, catalogs); not proof of today's runtime behavior.
-- **runtime-probed** — none in this audit.
-- **historical** — earlier audit folders, used only as leads; every status re-derived.
-
-## Stage summary
-
-| Stage | Technical status | Key evidence class | Finding |
+## Top findings
+| ID | Sev | Finding | Symbol |
 |---|---|---|---|
-| 1. Orientation | Exposed/reachable; freshness visible, portfolio labelled descriptive | source-verified | F08-02 |
-| 2. Invest in information | Sensors/subscriptions/consultation/mail exposed and priced | source-verified | F08-02 |
-| 3. Ground truth | Soil test → zones → prescription; normal `fertilise_field` consumes plan | source-verified | none |
-| 4. Imagery and prescriptions | Sensor-aware imagery; VRI work orders need activation | source-verified | none |
-| 5. Targeted intervention | Beneficials/wildlife/label gates live | source-verified | none |
-| 6. Experiments | Trials/CIs persist; no result inside one season, no pending alert | source-verified | F08-01, F08-03 |
-| 7. Sale and profit | Harvest/sale outlets live; information cost–yield seam absent | source-verified | F08-01, F08-02 |
-
-## Open findings (see `findings-and-fixes.md`)
-
-- **F08-01 (High)** — a 1-year strip trial yields no estimate within the 365-day horizon.
-- **F08-02 (Medium)** — information products are advisory-only; no priced decision seam changes yield/NAV.
-- **F08-03 (Low)** — no trial-result alert or actionable next-result deadline.
-
-## Now-fixed / resolved since prior audit (source-verified)
-
-- **Imagery freshness is sensor-aware:** `src/farmbench/engine/imagery.ts#orderImagery:171` multiplies noise by `weatherSensorMultiplier` (committed at `b22a8a34`); still present at current HEAD.
-- **Per-zone VRI / standard-ruleset management zones** recorded closed in `lat.md/agent-readiness.md` (committed-artifact); current source confirms `setVariableIrrigation`/`settleVariableIrrigation` are live.
-- **No shadow `variable_rate_apply` registration** — one exported definition via `observability.ts`.
-
-Full traces, evidence matrices and regression scenarios: `stage-1-orientation.md` … `stage-7-sale-and-profit.md`, `findings-and-fixes.md`, `verification.md`.
-
-## Renewal (current source, 2026-11-30)
-
-**Core gaps:** 3 open findings — F08-01 High; F08-02 Medium; F08-03 Low. Imagery/VRI drift resolved; F08-02 advisory half and stripTrialAlerts verified.
-
-Resolved findings and their exact closing symbols are listed in `findings-and-fixes.md`; stage verdicts above were renewed against current `src/`. Runtime behavior was not re-probed.
+| F08-01 | High | Strip-trial decision (`recommendedVarietyId`) needs 3yr+high confidence — unreachable in 365d; estimate visible day-300 but not decision-grade (historical, partially remediated) | `engine/strip-trials.ts#stripTrialEstimate/#stripTrialVarietyDecision/#stripTrialYearReady` |
+| F08-02 | High (economic) | Sensor/subscription noise reduction is observation-only; spray efficacy reads scouting as boolean, not precision — spend not priced into settlement (historical, still open) | `engine/info-sensors.ts#sensorNoiseMultiplier`, `engine/crop-operations.ts` scoutingFactor |
+| F08-03 | High | `variable_rate_apply` marks prescriptions `applied`; `createFertilizerWorkOrder` only consumes `planned` — persisted VRA rates are then invisible to fertilise | `tools/registry/observability-variable-rate.ts#variableRateApply`; `tools/registry-work-orders.ts#createFertilizerWorkOrder` |
+| F08-04 | Medium | Precision-grid soil test persists zones+prescriptions immediately, before 1–3 business-day turnaround | `tools/registry/field-work.ts#soil_test` zonePlan |
+| F08-05 | Medium | Imagery prescription applies one uniform factor to all zones; `nitrogenFactor` computed but unused | `engine/imagery.ts#applyImageryPrescription/#imageryAdvice` |
+| F08-06 | Medium | `run_strip_trial` accepts `stripAcres` but costs/owner-hours use whole-field acres | `tools/registry/info-economy.ts#run_strip_trial` |
+| F08-07 | Low | Prompt lat-map files absent; `sensorResidualCents` kind-mapping approximate | `engine/info-sensors.ts#sensorResidualCents` |
+| F08-08 | Low | Trial/scout/imagery ids are length-derived (fragile if records pruned) | `info-economy.ts` id templates; `engine/imagery.ts#orderImagery` |

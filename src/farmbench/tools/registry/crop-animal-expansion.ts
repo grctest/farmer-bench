@@ -884,11 +884,24 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         action: 'plant_transplants',
         phase: 'M/A/E',
         description:
-          'Plant a ready nursery-raised batch into the selected field, booking a population-adjusted establishment bonus through the normal planting work order.',
+          'Plant a ready nursery-raised batch into the selected field, booking a population-adjusted establishment bonus through the normal planting work order. A frostOverride is required when the seeded planting-weather gate reports FROST_RISK; an override can still produce a reduced stand.',
+        inputSchema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            fieldId: { type: 'string' },
+            field_id: { type: 'string' },
+            batchId: { type: 'string' },
+            batch_id: { type: 'string' },
+            frostOverride: { type: 'boolean' },
+            frost_override: { type: 'boolean' },
+          },
+          required: ['batchId'],
+        },
         invoke: (state, args, context) => {
           const input = asRecord(args);
           const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-          const batchId = stringArgAny(input, 'batchId');
+          const batchId = stringArgAny(input, 'batchId', 'batch_id');
           const batch = (
             state.extendedSystems?.transplants?.batches ?? []
           ).find((entry) => entry.id === batchId);
@@ -900,6 +913,13 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             {
               fieldId,
               cropId: batch.cropId,
+              ...(() => {
+                const frostOverride =
+                  input['frostOverride'] ?? input['frost_override'];
+                return typeof frostOverride === 'boolean'
+                  ? { frostOverride }
+                  : {};
+              })(),
             },
             context,
             { transplantBatch: true, transplantCells: batch.cells },

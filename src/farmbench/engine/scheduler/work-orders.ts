@@ -138,6 +138,9 @@ export type WorkOrderEffectData =
       readonly trafficLaneId?: string;
       readonly seedQuality?: number;
       readonly trafficOverride?: boolean;
+      /** Seeded frost-failure outcome resolved by the planting gate. */
+      readonly frostStandFailed?: boolean;
+      readonly failedStandRisk?: number;
       /** Seedbed multiplier actually applied at completion, for observability. */
       readonly seedbedFactorApplied?: number;
       /** Booking this planting fulfils; set by the enabling `plant_field` tool. */

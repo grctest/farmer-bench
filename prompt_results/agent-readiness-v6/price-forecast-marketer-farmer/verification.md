@@ -1,35 +1,26 @@
-# Verification — price-forecast marketer farmer (re-run 2026-11-29)
+# 44 Verification — scope and limits
 
-**Metadata:** HEAD `b170effb`; prior snapshot `b22a8a34`; `marketing-plan.ts` +50, `info-value.ts` +46, `info-network.ts` +56, `markets.ts` +52, new `validity/persona-lanes.ts` (+214). No source, test, config, catalog, `lat.md/`, prompt or reference artifact modified.
+## Compliance
 
-## Documents read (committed-artifact)
-`lat.md/agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `navigation.md`, `marketing-channels.md`, `events-markets.md`, `information-programs.md`, `finance.md`, `finance-night.md`, `weather.md`, root `README.md`, `CHANGELOG.md`, `docs/reference/scripted-year-baseline.json`.
+No bash/shell, tests, lint, typecheck, `lat check`, scripts, or providers were used. Tools: read/glob/grep/lat_locate (headings not found via locate; direct `lat.md/` reads used), write only under `prompt_results/agent-readiness-v6/price-forecast-marketer-farmer/`. No source/tests/catalogs/config/`lat.md/`/prompts modified. **Runtime not re-probed** — no claim asserts a dispatcher path succeeds at runtime. Labels: source-verified (trace/grep), historical (PFM-07/PFM-08 prior IDs), committed-artifact (README reference-seed profitability — context only).
 
-## Source modules inspected (source-verified)
-- `tools/registry.ts#TOOL_REGISTRY:579`, `#availableToolsForState:715`, `#providerVisibleTools:741`, `#exportToolSchemas:807`; `tools/input-schema-fallbacks.ts:232,909`; `runner/tool-validation.ts:43`; `tools/registry-types.ts:357`; `runner/dispatcher.ts#invokeTool:901` (seed pass-through `:1495`).
-- `tools/registry/market-rhythm.ts#marketRhythmToolEntries:20` (`manage_markets:24`, cash bid `:60`, weight class `:93`); `tools/registry/observe.ts#observeToolEntries`; `engine/market-rhythm.ts#advanceMarketRhythmNight:83`, `#cashBidCents:137`, `#weightClassAdvice:155`, `#supplyShockReadContext:195`.
-- `tools/registry/info-advice.ts#infoAdviceToolEntries:232`, `adviceObservation` dispatch `:514`; `engine/info-network.ts#adviceObservation:337`; `engine/info-sensors.ts#sensorNoiseMultiplier:161,216`; `engine/info-subscriptions.ts#subscriptionNoiseMultiplier:151`.
-- `tools/registry/info-economy.ts#scout_field_visit:548`, `record_marketing_plan:948`, forecast preview/calibration `:622,884,923,1158,1204`, `evaluateMarketingPlan:162,1000,1022`; `tools/registry/info-value.ts#infoValueToolEntries:41`, `set_marketing_plan:66`, `forecastCalibration:115-116`.
-- `engine/marketing-plan.ts#createMarketingPlanRecord:169`, `#evaluateMarketingPlan:228`, `#createForecastSubmission:303`, `#forecastCalibrationReport:402`.
-- `engine/finance-system.ts#createFinanceSystem`; `engine/markets.ts#seasonalMarketFactor:433`, `#stepMarketPrices:460`, `#spotQuoteForLot:721`, `#sellSpotLot:794`; `engine/market-sale-paths.ts#settledLotPriceCents:205`; `engine/market-system.ts#applyDeliveryWindowMisses:325,743`; `engine/marketing-contracts.ts#settleDueForwardContracts:754`.
-- `engine/competitor-arena.ts#createCompetitorSystem:159`; `engine/supply-shocks.ts#supplyShockPriceMultiplier:109`; `engine/observe.ts#buildObservation:2702` (forecast projections `:168,598,3006`); `engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS:68`, `#adviceSalePriceMultiplier:438`, consumed `tools/registry/markets-tool-sell-spot.ts:570`.
-- `runner/lifecycle-drivers-environmental.ts#marketLens:633`, `price-forecast-farmer` lens `:1072`, `#V6_PERSONA_LENSES:1592`, spread `:1746`; `validity/persona-lanes.ts#REAL_TOOL_PERSONA_LENSES:41`, `v6-price-forecast-timing-farmer:85`, `personaLotLane:118`; `engine/ledger.ts#postLedgerEntry:141`; `engine/scoring.ts#scoreFarmRun:968`.
+## Trace performed
 
-## Method
-Direct reads and whole-tree symbol searches along registration → dispatcher → handler → engine → Night → observation → ledger/scoring → invariants. Prior line cites were re-resolved where symbols moved (notably `buildObservation`); new proxy lane was read directly rather than assumed.
+Registry → dispatcher (`invokeTool`, `validateToolArgs`/`normalizeToolArgKeys`, idempotency) → `get_market_prices`/`manage_markets` (`market-rhythm.ts` tool + engine) → `get_advice` staging + `advanceAdviceNight` + `adviceTopicTruth`/`adviceSalePriceMultiplier` → sensors/subscriptions catalogs and noise multipliers → `submit_forecast`/`forecastCalibrationReport`/`marketClosesForDay` replay → marketing-plan create/evaluate → Night composer slot (`finance-system.ts:201` market rhythm; :199 advice) → `stepMarketPrices`/`seasonalMarketFactor` → `sell_spot` full handler → `sign_marketing_contract`/`settleDueForwardContracts`/`settleDueCollections` → `schedule_delivery`/`haul_load` (entry-level)/`settle_elevator` → `applyDeliveryWindowMisses` → observation `buildObservation` forecast projection → ledger/scoring signatures (`postLedgerEntry` ledger.ts:147, `scoreFarmRun` scoring.ts:1033 — located; full bodies not line-audited).
 
-## Evidence classes
-**source-verified** for traces/statuses; **committed-artifact** for docs/baseline/lens registry; **historical** for prior leads; **runtime-probed** none.
+Caller-verified by grep: `advanceMarketRhythmNight` (finance-system only), `enableMarketRhythm` (tool + dispatcher session), `advanceAdviceNight` (finance-system), `applyDeliveryWindowMisses`/`settleDueForwardContracts`/`settleDueProcessing` (market-system :427-431), `createCompetitorSystem` (facade:317), `supplyShockPriceMultiplier` (input/scheduler/machinery consumers; salePriceEffect none for crops).
 
-## Re-status of prior findings
-PFM-08/02/04/09 still open; PFM-01/03/05/06/07 closed; PFM-07 re-fixed with current line numbers; historical blanket claim corrected.
+## Limits
 
-## Unresolved checks / blockers
-No fixed-seed 365-day dispatcher run; terminal state, invariants and persona profitability not runtime-probed. No test/check/script/provider execution.
+1. `haul_load` and direct-channel handlers were verified at entry + lat/grep level, not full line trace (scope guardrail: contract mechanics out of depth except timing).
+2. Generated fallback schemas (no declared schema on `manage_markets`, `submit_forecast`, plan tools) could not be fully enumerated from TS lists; Exposed-gate verdicts rest on handler-read keys vs TS fallback lists read, same caveat as 43 F43-5. The long-line `input-schema-fallbacks.json` was not used as proof.
+3. Replay-divergence (F44-1) is structural/source-derived: live catalog bases (`scenario.ts:779`) vs replay defaults is a code-path fact; magnitude in any specific seed was not probed.
+4. No committed artifact was treated as current-behaviour proof.
 
-## Caveat
-Source snapshot at `b170effb`. Persona params: seed `--seed 1` (not executed), `standard`, default opening, 365 days (1,460 ticks). A source-only audit cannot assert dispatcher success or persona profitability.
+## Proposed probes (not run, operator authorization required)
 
-## Renewal verification
+F44-1: assert forecast scored actual == live close on catalog-seeded market (incl. report day). F44-2: three-arm fixed-seed lane (accurate/inaccurate/no-info, report-day+1 Evening sale). F44-3: soybean advice grounding. F44-4: report step persistence across two closes. Each with seed/ruleset/opening/horizon recorded.
 
-Renewed 2026-11-30. Exact source reads used: `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`, `src/farmbench/engine/info-sensors.ts#duplicateActiveSensor`, `src/farmbench/engine/info-subscriptions.ts#pruneExpiredSubscriptions`, `src/farmbench/engine/market-system.ts#depositFuturesMargin`; changed files `src/farmbench/engine/info-sensors.ts`, `src/farmbench/engine/info-subscriptions.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/tools/registry/info-advice.ts`. Each still-open finding's symbol was re-opened in current `src/` and each resolved finding was confirmed closed at the symbol recorded in `findings-and-fixes.md`. No live model provider, public-dispatcher probe, `bun test`, or full check suite was run; no source, test, plan, config, or `lat.md/` file was modified.
+## Verdict restated
+
+**Partially functional.** Technical: partial (execution/info live; forecast scoring + corn-only advice defective). Economic: not established (PFM-08 lane absent; accuracy has no direct cash seam beyond 1%-capped corn advice).

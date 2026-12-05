@@ -1,27 +1,19 @@
 # Stage 5 — Reporting
 
-**Verdict:** Partially functional. Relative rank is disclosed beside farm NAV and kept out of the official score, but the live engine and the validity/evidence arena use different return tables, so published standing can diverge from the run state (F109-02).
+Claim class: source-verified.
 
 ## Evidence matrix
 
-| Claim | Current symbol / source | Evidence class | Status |
-|---|---|---|---|
-| Rank beside farm | `src/farmbench/runner/competitors.ts#relativeNavRanking:276` | source-verified | pass |
-| Out of official board | `src/farmbench/validity/competitors.ts#relativeNavEvidence:36` (evidence only, no score write) | source-verified | pass |
-| Live return table | `src/farmbench/engine/competitor-arena.ts#DAILY_RETURN_BPS:35` (2/3/5) | source-verified | F109-02 |
-| Evidence return table | `src/farmbench/runner/competitors.ts#DAILY_RETURN_BPS:85` (1/2/4) | source-verified | F109-02 |
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Pass | `get_competitors` returns `relativeNavRows` (`advanced-systems.ts:2469-2472,2503`) |
+| Reachable | Pass | Handler adapters `state.competitors` rows to runner `CompetitorFarm` incl. catalog behaviour (`:2417-2440`); farm NAV via `computeNav(state).total` |
+| Executed | Pass | `relativeNavRanking` (`runner/competitors.ts:276-310`): farm row explicit, exact-tie shared rank, `relativeToFarmPct` |
+| Effective | Pass with caveat | Rank is absolute NAV: catalog openings 52M–780M cents (`competitors.json`) vs farm opening — scale, not performance. NPC tick growth ~20–34 bps/day (source-derived, stage-2) widens Prairie/Hansen lead mechanically |
+| Observable/recoverable | Partial | Rank only in `get_competitors`; default observation shows slots + `npcContractorCapacityPct` but no rank, no enabling alert when overtaken. `relativeNavEvidence` (`validity/competitors.ts:33-51`) has **zero callers in src** (grep) — validity-lane reporting is dead code, not a live loop |
+| Settled/durable | Pass | Rows derived from persisted arena each call; official board `buildLeaderboard` (`runner/results.ts:1088ff`) consumes only validated `RunResultRecord`s — NPC rows cannot enter it (grep: no competitor reference in results.ts path) |
+| Repeatable/economical | Pass | Fresh run reseeds arena; second season cannot inherit NPC rows from prior run record |
 
-## Complete trace
+## Trace
 
-- **Exposed:** `relativeNavEvidence` and competitor summary disclose rank; no leaderboard write.
-- **Reachable:** evidence built from catalog + seed like the run arena.
-- **Executed:** live NAV path uses engine table; fairness evidence uses runner table.
-- **Effective:** the two tables produce different NAV paths from the same seed/catalog, so evidence standing need not match the live arena.
-- **Observable/recoverable:** discriminator (`contractorSource`) disclosed; no hidden-state leak.
-- **Settled/durable:** each table's state persists in its own structure.
-- **Repeatable/economical:** both deterministic, but not identical.
-- **Finding link:** F109-02.
-
-## Renewal (current source)
-
-Renewed 2026-11-30: F109-02 open — engine 2/3/5 vs runner 1/2/4 return tables. Current symbols: `shareArenaCapacity` (live caller at `advanced-systems.ts:2053`), `DAILY_RETURN_BPS` (two tables), `competitorQueueBuForDay`. Historical stage analysis above is retained.
+`computeNav` (farm, holding basis) + arena adapter → `relativeNavRanking` → tool result data (bounded by dispatcher) → no ledger/NAV mutation, no fairness-evidence writer (V-gates in `validity/gates.ts` do not call `relativeNavEvidence`). Hidden-state leakage check: rows expose only arena fields already public via `publicCompetitorRows` (`competitor-arena.ts:181-185`); no farm seed/flow fields (source-verified by inspection of row shape).

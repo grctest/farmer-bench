@@ -1,51 +1,38 @@
-# Findings and fixes — lime-and-pH farmer (renewed analysis, 2026-11-30 current-source trace)
+# 58 Findings and fixes (severity-ranked)
 
-Renewed against current `src/` using this prompt's post-remediation implementation notes. Labels: **source-verified** (current-source trace), **committed-artifact** (dated reference only), **runtime-probed: none**, **historical** (prior-audit leads). No live model provider, dispatcher probe, `bun test`, or full suite was run.
+All fixes are proposals; no source was modified. Each has a proposed +/− regression (not run).
 
-**Frame:** seed 1 (not probed) · rulesetId `standard` · default/base opening (not probed) · 365 days (1460 ticks). Findings are severity-ranked; each carries an exact file/symbol fix plus a proposed positive and negative regression.
+## L58-1 High — 400 kg hopper cap makes normal `apply_lime` orders impossible
+Evidence: `tools/registry-work-order-lime.ts:95-101` (`requestedTons*1000 > LIME_HOPPER_CAPACITY_KG`, constant 400 at :20); refusal data has no `enablingTool`/split guidance. Any rate×acres >0.4 t fails — i.e. essentially all whole-field liming.
+Fix: in `createLimeWorkOrder`, replace the hard refusal with a trips plan: `loads = ceil(requestedKg / LIME_HOPPER_CAPACITY_KG)`, stamp `loads` on the `lime_soil` effect (`engine/scheduler/work-orders.ts` lime shape), and scale order duration/fuel by loads in completion; or raise the constant to the bound spreader's catalog capacity and refuse only above it with `enablingTool:'apply_lime'` split guidance (`acresPerPass` in data).
++/− regression: (+) 2 t/ac × 40 ac with kitted spreader + 80 t inventory → one order, loads=200, completes, inventory −80 t, pH shift from 2 t/ac. (−) same call without `lime_spreader_kit` → `LIME_SPREADER_REQUIRED`, zero inventory/ledger delta.
 
-## Still open in current source
+## L58-2 Medium (LP-03, still open) — no completed-soil-test precondition for `recommend_lime`/`apply_lime`
+Evidence: `w3-read-tools.ts:296-321` (fallback disclosed in `basis`, empty fieldId defaults to `fields[0]`); `createLimeWorkOrder` contains no soil-test check.
+Fix: in `recommend_lime`, require `fieldId` and return `SOIL_TEST_REQUIRED` (enabling `soil_test`) when no available test exists, keeping field-pH mode only behind explicit `basis:'field_ph_override'`; in `createLimeWorkOrder`, warn-or-refuse when the latest test is unavailable/stale beyond the lime window.
++/−: (+) completed test + targetPh → per-zone rates. (−) no test → refusal naming `soil_test`, state unchanged.
 
-### LP-02 — Medium — variableRateApply returns UNSUPPORTED_PRODUCT for lime with redirect apply_lime, while limeRecommendationsByZone and read tools produce per-zone t/ac …
+## L58-3 Medium — stale-lime observation disagrees with settlement after retest
+Evidence: `engine/observe-alerts.ts:2909-2918` omits last-soil-test; `engine/crop-completion-harvest.ts:687-718` passes it.
+Fix: pass latest `soilTests.at(-1).availableAt` (and sampledAt>applied check inside `limeStaleStatus`) in `fieldDecisionProjection`.
++/−: (+) lime day 1, retest day 300, read day 320 → projection `limeStale:false` = settlement. (−) no retest → both stale:true, drag 0.97.
 
-**Finding (source-verified).** variableRateApply returns UNSUPPORTED_PRODUCT for lime with redirect apply_lime, while limeRecommendationsByZone and read tools produce per-zone t/ac prescriptions that cannot settle as one VRA plan. Applies to stage(s) 3,4.
+## L58-4 Medium — precision-grid prescriptions published before lab turnaround
+Evidence: `field-work.ts:1140-1198` persists `zonePlan` at submission; `soilTestResultAvailable` false until `availableAt`.
+Fix: persist zones/prescriptions in `settleSoilTestNitrateCredits` (or a Night prescription step in `engine/strip-trials.ts` caller) when the result matures; return `prescriptionsPending:true` at submission.
++/−: (+) day+3 read after turnaround → zones/prescriptions present. (−) submission-day read → no prescription lines yet.
 
-**Fix.** Implement a lime branch in variableRateApply creating one apply_lime work order per approved zone with inventory debit, or have limeRecommendationsByZone emit an advisory marker and enablingTool apply_lime.
+## L58-5 Medium — no lime spend reconciliation (`get_field_budget` is plan-only)
+Evidence: `field-work.ts:1790-1815`; `engine/crop-plan.ts#cropPlanBudget` prices caller assumptions.
+Fix: add ledger-memo rollup (`Soil testing`, `Apply lime`, purchase memos) to `get_field_status` or a budget read: `limeSpendCents{testCents,purchaseCents,applicationCents}` derived from `postLedgerEntry` memos/accounts.
++/−: (+) after test+lime → rollup equals ledger debits. (−) caller plan with invented figures → rollup unchanged, variance flagged.
 
-**Positive regression scenario (proposed).** A precision-grid lime prescription creates zoned apply_lime orders and each soil pH changes once.
+## L58-6 Low (LP-02) — VRA lime fan-out exists but is unreachable dead code
+Evidence: `createLimeVraWorkOrders` (`registry-work-order-lime.ts:244`) zero callers (grep); `variableRateApply` redirects lime to `apply_lime` (`observability-variable-rate.ts:110`).
+Fix: wire a `variable_rate_apply` lime branch (or a tool action) to `createLimeVraWorkOrders` when a completed prescription exists, keeping per-zone refusal lines; delete the export if intentionally abandoned.
++/−: (+) one VRA lime call, 2 zones → 2 priced orders. (−) zone without pH → per-line `UNKNOWN_ZONE`, other zone still books.
 
-**Negative regression scenario (proposed).** A non-lime VRA product continues through the existing path.
-
-### LP-03 — Medium — recommend_lime requires a finite positive targetPh and optional bufferPh but still returns a recommendation from field pH when no completed soil test …
-
-**Finding (source-verified).** recommend_lime requires a finite positive targetPh and optional bufferPh but still returns a recommendation from field pH when no completed soil test exists; apply_lime delegates to createLimeWorkOrder with no soil-test precondition, accepting caller rate aliases. Applies to stage(s) 2,3,4.
-
-**Fix.** Require soilTestResultAvailable for the field in recommend_lime/apply_lime handlers and echo ignoredArgs for caller rates above a published ceiling.
-
-**Positive regression scenario (proposed).** A recommendation without a completed soil test returns PRECONDITION_FAILED naming soil_test.
-
-**Negative regression scenario (proposed).** A completed test yields a range-bounded rate and a normal application.
-
-### LP-04 — Low — applyVariableRateToField is referenced only inside soil-variable-rate
-
-**Finding (source-verified).** applyVariableRateToField is referenced only inside soil-variable-rate.ts#applyVariableRatePrescription; no public tool settles a lime or VRA prescription through it. Applies to stage(s) 4.
-
-**Fix.** Wire applyVariableRateToField into the VRA apply tool for non-lime products, or document it as an internal helper in lat.md/precision-agronomy.md.
-
-**Positive regression scenario (proposed).** An approved non-lime VRA prescription mutates zone soil through a public tool.
-
-**Negative regression scenario (proposed).** A lime prescription remains redirected to apply_lime.
-
-## Resolved since the prior audit
-
-These previously-open findings no longer reproduce at current source. Each is closed by the exact current symbol named; they are carried for continuity only and are **not** open findings.
-
-- **LP-01 — three-season lime payback beyond horizon (High) — resolved (source-verified).** Closed by: engine/soil-grading.ts sets LIME_AUDIT_HORIZON_DAYS=365, LIME_STALE_DAYS_WITHIN_HORIZON=274 with PAYBACK_BEYOND_HORIZON disclosure.
-
-## Verified working (no finding; source-verified)
-
-Current relevant symbols re-opened in `src/`: `src/farmbench/tools/registry-work-order-lime.ts#LIME_HOPPER_CAPACITY_KG`, `src/farmbench/tools/registry-work-order-lime.ts#LIME_PH_CEILING`, `src/farmbench/engine/soil.ts#coverFractionForField`. Changed files: `src/farmbench/tools/registry-work-order-lime.ts`, `src/farmbench/engine/soil.ts`, `src/farmbench/engine/crop-completion.ts`, `src/farmbench/tools/registry-work-orders.ts`. Each was confirmed present at its current owner; where a symbol only partially closes a gap, that is recorded on the still-open finding instead of as a closure.
-
-## Evidence limits
-
-All statuses are source-verified; runtime behavior was not re-probed. Committed reference artifacts are dated evidence, not proof of today's dispatcher behavior. Source-derived arithmetic can establish an impossibility but cannot prove a dispatcher path succeeds; persona profitability is not claimed without a fixed-seed persona run.
+## L58-7 Low — `apply_lime` has no declared schema / required-args entry
+Evidence: registry entry `field-work.ts:586-594` (no `inputSchema`); absent from `REQUIRED_TOOL_ARGS` (`registry.ts:278`); provider schema is generated fallback, so `tonsPerAcre` alternatives and `spreaderId` are undiscoverable from the exported schema alone (description mentions only `tonsPerAcre`).
+Fix: declare `inputSchema` mirroring `createLimeWorkOrder` reads (all four rate aliases, `spreaderId`, zone scope) and add `REQUIRED_TOOL_ARGS.apply_lime` groups `[fieldId|field_id]`, `[tonsPerAcre|…]`.
++/−: (+) `exportToolSchemas()` shows rate alternatives. (−) empty call → boundary `VALIDATION_ERROR` naming the missing group.

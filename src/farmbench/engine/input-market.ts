@@ -318,7 +318,7 @@ export function seedOrderRefugeCheck(input: {
 }): {
   readonly checked: boolean;
   readonly compliant: boolean | null;
-  readonly code?: 'OK' | 'REFUGE_SHORTFALL';
+  readonly code?: 'OK' | 'REFUGE_REQUIRED' | 'REFUGE_SHORTFALL';
   readonly enablingTool?: string;
   readonly ignoredArgs?: readonly string[];
   readonly requiredRefugePct?: number;
@@ -344,7 +344,7 @@ export function seedOrderRefugeCheck(input: {
     return {
       checked: true,
       compliant: gate.code === 'OK',
-      code: gate.code === 'OK' ? 'OK' : 'REFUGE_SHORTFALL',
+      code: gate.code,
       ...(data.enablingTool === undefined
         ? {}
         : { enablingTool: data.enablingTool }),
@@ -1142,7 +1142,7 @@ function programmeRequiresRefuge(documents: readonly string[]): boolean {
 }
 
 /** The active signed refuge requirement for a seed product, if any. */
-function refugeRequirementForSeedProduct(
+export function refugeRequirementForSeedProduct(
   state: FarmState,
   productId: string,
 ):
@@ -1243,13 +1243,21 @@ export function refugeOrderGate(
   if (requirement === undefined) {
     return { code: 'OK', data: { productId, required: false } };
   }
-  void attested;
   const persisted = persistedRefugeAcres(state, productId);
-  const acres = persisted.acres;
-  const total = persisted.totalAcres;
+  const persistedIdentity =
+    persisted.acres !== undefined || persisted.totalAcres !== undefined;
+  const useAttestation = !persistedIdentity;
+  const acres = persistedIdentity ? persisted.acres : attested?.refugeAcres;
+  const total = persistedIdentity
+    ? persisted.totalAcres
+    : attested?.refugeTotalAcres;
   const ignoredArgs = [
-    ...(attested?.refugeAcres === undefined ? [] : ['refugeAcres']),
-    ...(attested?.refugeTotalAcres === undefined ? [] : ['refugeTotalAcres']),
+    ...(!persistedIdentity || attested?.refugeAcres === undefined
+      ? []
+      : ['refugeAcres']),
+    ...(!persistedIdentity || attested?.refugeTotalAcres === undefined
+      ? []
+      : ['refugeTotalAcres']),
   ];
   const common = {
     ...requirement,
@@ -1281,7 +1289,15 @@ export function refugeOrderGate(
     requirement.requiredRefugePct,
   );
   return compliant
-    ? { code: 'OK', data: { ...common, required: true, compliant } }
+    ? {
+        code: 'OK',
+        data: {
+          ...common,
+          required: true,
+          compliant,
+          ...(useAttestation ? { persistedViaAttestation: true } : {}),
+        },
+      }
     : {
         code: 'REFUGE_SHORTFALL',
         data: {

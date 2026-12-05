@@ -123,13 +123,12 @@ export function compactionUplift(input: {
 }
 
 /**
- * Advisory vs persisted compaction basis. `compactionUplift` is an advisory
- * per-tick projection for the current pass (estimate/low, never a settlement
- * input); the persisted `deepCompaction` field on the parcel is the only
- * compaction value that reaches settlement through `soilGradingQualityFactor`
- * and scoring. ProjectionsCompound here: `soilMemoryYieldFactor` (yield.ts) is
- * likewise advisory. Distinct ids: advisory `soil:compaction_projection`,
- * persisted `soil:deep_compaction_carryover`.
+ * `compactionUplift` estimates the current pass and is not read directly by
+ * settlement; planting completion persists its bounded value into the field's
+ * compaction, which later reaches settlement through `soilGradingQualityFactor`
+ * and scoring. `soilMemoryYieldFactor` (yield.ts) is likewise advisory.
+ * Distinct ids: advisory `soil:compaction_projection`, persisted
+ * `soil:deep_compaction_carryover`.
  */
 export const COMPACTION_PROJECTION_ID = 'soil:compaction_projection';
 export const DEEP_COMPACTION_CARRYOVER_ID = 'soil:deep_compaction_carryover';
@@ -201,7 +200,7 @@ export function deepCompactionCarryover(input: {
         0,
         Math.min(
           1,
-          current * Math.pow(DEEP_COMPACTION_ANNUAL_PERSISTENCE, yearsElapsed),
+          current * DEEP_COMPACTION_ANNUAL_PERSISTENCE ** yearsElapsed,
         ),
       ) * 10_000,
     ) / 10_000;

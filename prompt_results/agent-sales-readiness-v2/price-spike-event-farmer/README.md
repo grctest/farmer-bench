@@ -1,35 +1,54 @@
-# Price-spike event farmer — audit index
+# Price-spike-event farmer — FarmBench sales-readiness audit (04)
 
-**Overall verdict: Partially functional (source-verified).** A seeded `price_spike` event is rolled and wired into a bumped evening close that sales consume, and the ceiling permits a meaningful bump. But the persisted `spikeMultiplier` is never read back and the notice does not disclose that the close is event-overlaid. Economics: **not verifiable** — no runtime probe was authorized.
+Lens (prompt §1–2): a seeded `price_spike` event bumps a new evening close and
+should change realized sale proceeds.
 
-**Audit frame:** seed `1` (`--seed 1`) recorded, ruleset `standard`, opening `buildStartingState(catalog)` default opening, day 1 morning, horizon 365 days / 1460 phase ticks. No dispatcher probe, no `bun test`, no live provider. Runtime behavior is **not re-probed**.
+## Evidence rule
 
-## Stage documents
+Runtime **not re-probed** (operator override) — in particular, whether seed 1
+rolls a spike within 365 days is **not claimed** either way. Labels:
+`[source-verified]` (file/symbol + live-caller chain), `[committed-artifact]`,
+`[historical]`. Docs read: `README.md`, `lat.md/events-markets.md`
+(Events :27-31, magnitude :41-47), `lat.md/marketing-channels.md`,
+`lat.md/weather.md`, plus shared chain docs as in audit 01.
 
-- [Stage 1 — Orientation](stage-1-orientation.md)
-- [Stage 2 — Event rolling](stage-2-event-rolling.md)
-- [Stage 3 — Event magnitude](stage-3-event-magnitude.md)
-- [Stage 4 — Close update](stage-4-close-update.md)
-- [Stage 5 — Market wiring](stage-5-market-wiring.md)
-- [Stage 6 — Sale decision](stage-6-sale-decision.md)
-- [Stage 7 — Caller-price rejection](stage-7-caller-price-rejection.md)
-- [Stage 8 — Settlement and evidence](stage-8-settlement-and-evidence.md)
-- [Findings and fixes](findings-and-fixes.md)
+## Verdict (tech and econ separate)
 
-## Top current findings
+- **Technical: PASS WITH FINDINGS.** The prompt's suspect seam ("multiplier may
+  live only in the market step, with no event wiring") is **refuted**: events run
+  before markets in the same tick (`engine/systems.ts:138-150` order),
+  `createEventSystem` is assembled whenever the events catalog is supplied
+  (`systems.ts:160-162`; dispatcher supplies it, `runner/dispatcher.ts:467`),
+  and `createMarketSystem` reads active spikes and overlays the bump on the
+  unshocked close (`engine/market-system.ts:330-404`). Findings are about
+  magnitude reachability, notice gaps, persistence semantics and a dead helper
+  (`rollEvents`, F-04).
+- **Economic: FAIL at spot, PARTIAL via limit/futures.** A catalog `price_spike`
+  (severity low) computes to **×1.32** on the close (stage 03) — meaningful, not
+  cosmetic — but the spot-family book cap (audit 01 F-01) pays
+  `min(book, gradeAdjusted(1.32×close))`, so a spike over catalog base books
+  **zero extra cash** at `sell_spot`/`settle_elevator`. The raw-close Night limit
+  executor and futures marks do capture the bump — again via the parity defect.
+  And the event is rare: annual probability 0.20, duration 1 tick
+  (`catalog/data/events/events.json:32-39`) — expected 0.2 spikes/year, so most
+  single-year personas never see one (seed-1 occurrence unprobed, unverified).
 
-| ID | Severity | Finding |
-|---|---|---|
-| PS-01 | Medium | `spikeMultiplier` is written to `MarketState` but never read back; no active-event field for observation |
-| PS-03 | Low | The spike close is rebuilt from `basePrices × multiplier`, overriding the stepped close, but the notice does not disclose the overlay |
+## Stage index (prompt §3)
 
-## Now-fixed / stale suspicions resolved
+| # | Stage | Doc | Tech | Econ |
+|---|-------|-----|------|------|
+| 1 | Orientation | `01-orientation.md` | Pass (one-tick ghost, F-05) | — |
+| 2 | Event rolling | `02-event-rolling.md` | Pass (rare; `rollEvents` dead, F-04) | ~20%/yr |
+| 3 | Event magnitude | `03-event-magnitude.md` | Pass ×1.32 (cap 1.5 not binding) | Capped at spot (F-01) |
+| 4 | Close update | `04-close-update.md` | Partial (overlay, not in step; silent off-evening, F-02) | Persists to next close |
+| 5 | Market wiring | `05-market-wiring.md` | Pass | — |
+| 6 | Sale decision | `06-sale-decision.md` | Pass | Spot upside 0 (F-01); limit captures |
+| 7 | Caller-price rejection | `07-caller-price-rejection.md` | Pass | — |
+| 8 | Settlement and evidence | `08-settlement-and-evidence.md` | Pass | Spot: cosmetic upside |
 
-- **Event→market wiring is live** — `createEventSystem` is pushed by `createStandardSystems` when `options.events` is supplied (`systems.ts:170-172`); `createMarketSystem:225-233` reads active spikes and `:264-276` writes bumped closes. The prompt's suspected missing-wiring seam is **stale/resolved** (PS-02). [source-verified]
-- **`EVENT_MAGNITUDE_CEILING=1.5`** permits a meaningful bump, not a cosmetic cap (`events-breadth.ts:66,70`). [source-verified]
-- **Active events surface in observation alerts** (`observe-views.ts:2745-2791`) with name/severity/expiry, though not the spike multiplier (PS-01). [source-verified]
-- **Caller prices rejected** — sales use engine quotes (`markets-tool-sell-spot.ts:194,365-368`). [source-verified]
+Findings: `findings-and-fixes.md` (F-01 book cap HIGH, F-02 silent non-evening
+bump MED, F-03 rarity/duration MED, F-04 dead `rollEvents` MED, F-05 observation
+ghost tick LOW, F-06 write-only `spikeMultiplier` LOW).
 
-## Evidence labels
-
-`source-verified` = current `src/`; `committed-artifact` = dated doc evidence; `runtime-probed` = none here; `historical` = stale report lead. No runtime-success claim is made.
+Shared settlement chain: as audit 01 README (`sellSpotLot` → ledger cash/
+receivables → `recordBuyerSale` → NAV fold → invariants).

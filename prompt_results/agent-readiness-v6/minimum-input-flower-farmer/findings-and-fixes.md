@@ -1,32 +1,48 @@
-# Findings and fixes — The minimum-input flower farmer (renewed analysis, 2026-11-30 current-source trace)
+# 93 — Findings and fixes (ranked)
 
-Audit control: seed **1** (recorded, **not executed**); ruleset `standard`; opening scenario `standard`; horizon 365 days / 1460 ticks. No runtime provider, dispatcher probe, or `bun test` run. All claims **source-verified** against current `src/farmbench`; catalog/reference artifacts are labelled **committed-artifact**. No fix was applied.
+All **source-verified**; runtime not re-probed; regressions proposed only.
 
-## Resolved since the prior audit
+## Critical
 
-- **MI-04 — RESOLVED.** `applyFlowerHarvestCompletion` (`engine/crop-completion.ts`) posts a `Flower cut labour` `labor`/`cash` line sized by `handHarvestLabourRequirementForCrop` and divided by `workerSkillFactor`.
-- **MI-06 — RESOLVED.** `flower_cull` admits cull bunches (`markets.json`; `engine/direct-channels.ts#isCullChannel`).
-- **AUD-03 — RESOLVED.** `buyerStandingBlock` runs before pricing (`tools/registry/market-channels.ts`).
-- **HI-04 — RESOLVED.** Flower ids are in `TRANSPLANT_CROPS` (`engine/transplants.ts`).
+### M93-01 — Absent/lean cooler blocks the entire persona loop (MI-05 expanded)
+- Evidence: harvest completion queues without a serviceable cooler and mints no lot (`crop-completion.ts:1399-1432`); `hold_flowers` refuses without one (`storage.ts:1257-1263`); `sell_direct` refuses without one (`market-channels.ts:681-696`); the only cooler spec is fixed 400,000¢ / 2,400 bunches / ~1,100¢/day operating base (`infrastructure-assets.ts:344-362`) — no lean size exists.
+- Fix: add an explicit no-cooler holding mode: (a) harvest completion accepts `holdingMode:'no_cooler'` (or a published lean spec) stamping `holdingTempC=NO_COOLER_TEMPERATURE_C` with **no** structure link; (b) `hold_flowers` accepts a `mode:'ambient'` action writing `holdingMode:'no_cooler'` on storageQuality; (c) `sell_direct` cooler gate passes when lot `holdingMode==='no_cooler'` (decay already applied at Night). Alternatively publish a small-cooler build spec (e.g. 300 bunches) — but the persona asks for absent, so (a)–(c) is the faithful fix.
+- Regression (+): no-cooler farm: plant → cut mints bunch lot → Night decay at 24°C → sell_direct florist_c settles cash once. (−): lot held ambient past vase life downgrades to cull and only `flower_cull`/disposal clears it; cooler-held lots unchanged.
 
-## Still open
+## Medium
 
-### MI-05 — Medium — no-cooler holding mode unreachable (half-resolved)
+### M93-02 — `holdingMode` is never persisted; no-cooler decay reachable only by accident (MI-05 literal half)
+- Evidence: `holdFlowers` writes temp/Rh/structure only (`storage.ts:1296-1308`); storage-quality type has no `holdingMode` field (grep-verified); Night re-derives mode from linked structure/temp presence (`crop-quality.ts:1253-1277`), so fresh lots stamped with cooler temp decay as "cooler" even if never held or the cooler later fails.
+- Fix: add `holdingMode?: 'cooler'|'no_cooler'` to `InventoryStorageQualityState` (`engine/state/storage-state.ts`), write it in whole-field harvest completion, zoned commit, and `holdFlowers`; Night reads the persisted field first.
+- Regression (+): held lot's decay mode survives cooler failure as `no_cooler` with accelerated downgrade. (−): unheld fresh lot defaults cooler mode as today.
 
-**source-verified.** `FlowerNightInput.holdingMode` and `NO_COOLER_TEMPERATURE_C/RH_PCT` exist and `advanceFlowerQuality` (`engine/flower-quality.ts`) branches on `no_cooler`, but the live call site (`engine/crop-quality.ts`) never passes `holdingMode`, and `holdFlowers` (`tools/registry/storage.ts`) requires a serviceable cooler via `flowerCoolingGate`. The decay variant is modeled but unreachable.
+### M93-03 — Zoned path bypasses cooler gate and cut labour (parity hole that also leaks the lean path)
+- Evidence: zoned commit mints flower lots with no cooler gate/labour posting (`crop-zone-commit.ts:343-488`); zoned lots carry no temp stamp so Night decays them `no_cooler` (`crop-zones.ts:1082-1091`).
+- Fix: apply the same completion gates as whole-field (either both require cooler, or both accept explicit `no_cooler` per M93-01) and post per-cut labour in zoned commit.
+- Regression (+): zoned and whole-field cuts produce identical gate/labour outcomes for same inputs. (−): zoned cut without cooler and without no-cooler election queues like whole-field.
 
-**Fix (exact symbol):** thread `holdingMode` from a public field/action in `src/farmbench/tools/registry/storage.ts#holdFlowers` through the persisted `storageQuality` consumed by `src/farmbench/engine/crop-quality.ts#advanceFlowerQuality`.
+### M93-04 — Enterprise budget excludes owner labour (persona's defining cost)
+- Evidence: budget labour sums employed postings only (`flower-enterprise.ts:600-609`); owner fallback posts cash labour outside postings (`crop-completion.ts:1560-1580`).
+- Fix: include fallback `Flower cut labour (<order>)` ledger credits in `flowerEnterpriseBudget.labourCents` (memo-prefix sum like cooler costs at `:193-213`), or record fallback as a posting record.
+- Regression (+): owner-cut-only farm budget margin matches ledger-derived margin. (−): employed farm unchanged, no double count.
 
-**Positive regression:** an unheld lot decays at 24 °C/55% RH and grades down faster than a held control; **Negative regression:** both decay identically because `holdingMode` is never set.
+### M93-05 — Cheapest-seed discovery is misleading (per-seed ≠ per-acre)
+- Evidence: 8¢×45,000=360,000¢/ac vs 12¢×18,000=216,000¢/ac (`seed.json:246-276`, crop seed rates).
+- Fix: publish `costCentsPerAcreAtReferenceRate` in `get_input_market`/crop-guide seed rows (catalog-derived, no new authority).
+- Regression (+): agent ranking by per-acre cost picks sunflower_flowers for minimum cash/acre. (−): per-seed prices unchanged.
 
-### AUD-02 — Medium — flowering heat rule has no flower branch
+## Low
 
-**source-verified.** `floweringHeatGroup` (`engine/crop-zones.ts:1391-1414`) branches only on corn/soybean/sorghum/sunflower/pumpkin/canola/small-grain and returns `undefined` for either flower id; `FLOWERING_HEAT_RULES` has no flower key. Hot bloom reaches grade only through generic sensitivity weights.
+### M93-06 — Per-cut quality reset caps the no-input penalty (design note)
+- Evidence: reset at `crop-completion.ts:1536`; flower weights pest .13/nutrient .12 (`phenology.ts:799`).
+- Fix: none required for correctness; document in crop guide that skipping inputs is priced per cycle, or carry a decaying fraction of prior-cycle quality if the design intends cumulative stress.
+- Regression (+): two-cycle no-input stand shows measurably lower grade than sprayed baseline in a fixed-seed harness (runtime proposal). (−): resets remain bounded/non-negative.
 
-**Fix (exact symbol):** add flower branches in `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` and flower keys in `FLOWERING_HEAT_RULES`, then feed `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`.
+### M93-07 — Employed-cut path needs worker+PPE; owner path diverges in hours/value treatment
+- Evidence: `labor.ts:241-266` gates; hours cap 24 (`:188-192`); value factor floor 0.5 (`:195-203`).
+- Fix: surface gate reasons in harvest booking response (already returns reasons from posting helper — verify tool echoes them), and align budget (M93-04).
+- Regression (+): booking without PPE/worker returns actionable reason, owner route still settles. (−): employed path unchanged.
 
-**Positive regression:** a hot flowering window on `cut_flowers` lowers graded price versus a cool control at seed 1; **Negative regression:** grade and price are unchanged, proving the gate is dead.
+## Resolved (verified present)
 
-## Premise / evidence note
-
-AUD-01 (Low, premise drift, not a source defect): `FLOWER_CROP_IDS`, `flower-contract.ts`, the flower cooler asset and `CHANGELOG.md` confirm the enterprise is implemented; the fix is to regenerate the prompt premise (out of scope here), not source. Positive: a source scan resolves every cited flower symbol; negative: a pre-flower commit resolves none.
+MI-04 owner/employed labour ledger lines · MI-06 `flower_cull` outlet · AUD-03 standing block · HI-04 transplant crops (optional path) · AUD-02 flower heat branch (prompt note stale).

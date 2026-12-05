@@ -17,6 +17,7 @@ import { runDayFromCalendarDate } from '../../core/calendar.ts';
 import { fieldMoaResistance } from '../agronomy.ts';
 import { assertBinEntryState } from '../bin-entry.ts';
 import { clockAtTick, PHASES } from '../clock.ts';
+import { MARKET_CLOSE_HISTORY_LIMIT } from '../markets.ts';
 import {
   LEGACY_NMP_FILING_FEE_CENTS,
   SYNTHETIC_NMP_FILING_FEE_CENTS,
@@ -1608,6 +1609,30 @@ function assertMarket(state: FarmState): void {
       market.lastClose.day > 365)
   ) {
     throw new TypeError('market close date is invalid');
+  }
+  const closeHistory = market.closeHistory ?? [];
+  if (
+    closeHistory.length > MARKET_CLOSE_HISTORY_LIMIT ||
+    new Set(
+      closeHistory.map((entry) => `${entry.yearIndex}:${entry.day}`),
+    ).size !== closeHistory.length
+  ) {
+    throw new TypeError('market close history must be unique and bounded');
+  }
+  for (const entry of closeHistory) {
+    if (
+      !Number.isSafeInteger(entry.yearIndex) ||
+      entry.yearIndex < 0 ||
+      !Number.isSafeInteger(entry.day) ||
+      entry.day < 1 ||
+      entry.day > 365 ||
+      Object.entries(entry.pricesCents).some(
+        ([crop, price]) =>
+          crop.length === 0 || !Number.isSafeInteger(price) || price <= 0,
+      )
+    ) {
+      throw new TypeError('market close history entry is invalid');
+    }
   }
   const contractIds = new Set<string>();
   for (const contract of market.contracts ?? []) {

@@ -62,6 +62,9 @@ export function createSupplyShockRecord(input: {
     priceMultiplier: input.definition.price_multiplier,
     rationingPct: input.definition.rationing_pct,
     substitutes: [...input.definition.substitutes],
+    affectedProductCategories: [
+      ...input.definition.affected_product_categories,
+    ],
     ...(input.affectedProductIds === undefined ||
     input.affectedProductIds.length === 0
       ? {}
@@ -113,7 +116,9 @@ export function supplyShockPriceMultiplier(
 ): number {
   let multiplier = 1;
   for (const record of records ?? []) {
-    if (record.status !== 'active' || record.category !== category) continue;
+    if (record.status !== 'active' || !shockAffectsCategory(record, category)) {
+      continue;
+    }
     if (
       productId !== undefined &&
       record.affectedProductIds !== undefined &&
@@ -134,7 +139,9 @@ export function supplyShockRationingPct(
 ): number {
   let cap = 100;
   for (const record of records ?? []) {
-    if (record.status !== 'active' || record.category !== category) continue;
+    if (record.status !== 'active' || !shockAffectsCategory(record, category)) {
+      continue;
+    }
     cap = Math.min(cap, record.rationingPct ?? 100);
   }
   return Math.max(0, Math.min(100, cap));
@@ -152,7 +159,7 @@ export function activeRationingShock(
 ): SupplyShockRecordState | undefined {
   return activeSupplyShocks(records, clock).find(
     (record) =>
-      record.category === category &&
+      shockAffectsCategory(record, category) &&
       (record.rationingPct ?? 100) < 100 &&
       (productId === undefined ||
         record.affectedProductIds === undefined ||
@@ -168,12 +175,24 @@ export function supplyShockSubstitutes(
 ): readonly string[] {
   const substitutes = new Set<string>();
   for (const record of records ?? []) {
-    if (record.status !== 'active' || record.category !== category) continue;
+    if (record.status !== 'active' || !shockAffectsCategory(record, category)) {
+      continue;
+    }
     for (const substitute of record.substitutes ?? []) {
       substitutes.add(substitute);
     }
   }
   return [...substitutes];
+}
+
+function shockAffectsCategory(
+  record: SupplyShockRecordState,
+  category: SupplyShockRecordState['category'],
+): boolean {
+  return (
+    record.category === category ||
+    record.affectedProductCategories?.includes(category) === true
+  );
 }
 
 /** Available quantity after rationing; substitutes recover a provisional share. */
@@ -383,7 +402,10 @@ export function revalidateSupplyShockExposure(input: {
     };
   }
   const startedCategories = new Set(
-    input.started.map((record) => record.category),
+    input.started.flatMap((record) => [
+      record.category,
+      ...(record.affectedProductCategories ?? []),
+    ]),
   );
   const productCategoryById = new Map(
     (input.products?.products ?? []).map((product) => [

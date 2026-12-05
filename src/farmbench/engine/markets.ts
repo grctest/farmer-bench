@@ -24,6 +24,14 @@ export interface MarketClose {
   readonly day: number;
 }
 
+/** One bounded, realized market close retained for forecast verification. */
+export interface MarketCloseHistoryRecord extends MarketClose {
+  readonly pricesCents: Readonly<Record<string, number>>;
+}
+
+/** Maximum realized close history retained on one market state. */
+export const MARKET_CLOSE_HISTORY_LIMIT = 3650;
+
 /** Structured market price profile exchanged between markets callers. */
 export interface MarketPriceProfile {
   readonly basePriceCents: number;
@@ -52,6 +60,7 @@ export interface MarketState {
   readonly pricesCents: Readonly<Record<string, number>>;
   readonly priceProfiles?: Readonly<Record<string, MarketPriceProfile>>;
   readonly lastClose?: MarketClose;
+  readonly closeHistory?: readonly MarketCloseHistoryRecord[];
   readonly contracts?: readonly ForwardMarketingContract[];
   readonly positions?: readonly FuturesPosition[];
   /** Unshocked engine close used as the base for event bumps and mark-to-market. */
@@ -60,6 +69,25 @@ export interface MarketState {
   readonly spikeMultiplier?: number;
   /** Source of each base-price quote, projected from catalog provenance when supplied. */
   readonly priceProvenance?: Readonly<Record<string, MarketPriceProvenance>>;
+}
+
+/** Records or replaces one date's realized close without growing the history unbounded. */
+export function recordMarketClose(
+  market: MarketState,
+  close: MarketClose,
+): MarketState {
+  const history = (market.closeHistory ?? []).filter(
+    (record) =>
+      record.yearIndex !== close.yearIndex || record.day !== close.day,
+  );
+  history.push({
+    ...close,
+    pricesCents: { ...market.pricesCents },
+  });
+  return {
+    ...market,
+    closeHistory: history.slice(-MARKET_CLOSE_HISTORY_LIMIT),
+  };
 }
 
 /**

@@ -1,21 +1,17 @@
-# Stage 2 — Peak hiring (source-verified)
+# 98 Stage 2 — Peak hiring
 
-Control: seed **1** recorded (not executed), ruleset **`standard`**, scenario **`standard`**, canonical `buildStartingState`, 365 days / 1460 ticks; runtime **not runtime-probed**.
+Seed `1` / single ruleset / 365d. Runtime not re-probed; **source-verified**.
 
-Peak hiring draws from a state-derived candidate pool with a peak premium and one-time hiring cost.
+| Gate | Verdict | Evidence |
+|---|---|---|
+| Exposed | Pass | `hire_worker` phase `M/A/E`, availability `externalLaborAllowed` (`registry/labor.ts:313-319`) |
+| Reachable | Partial — **caller-forged season phase** | Handler accepts caller `seasonPhase` and uses it for pool/skill/cost (`registry/labor.ts:360-362,375-396,574-585`), then echoes it as ignored when it differs from the clock-derived phase (:646-650) — the echo claims ignore, the pricing uses it (SL-11) |
+| Executed | Pass | Identity: duplicate id refused (`DUPLICATE_WORKER`, :624-628), owner id reserved (`WORKER_ID_RESERVED`, :324-330), headcount cap `OWNER_SPAN_OF_CONTROL` (:331-340); skill clamped to the seeded market ceiling (:401-423); wage clamped to catalog band, out-of-band refused (`WAGE_OUT_OF_BAND`, :454-485); certifications cannot be declared (:498-514) |
+| Effective | Pass (generic) | `hiringCostCents` = base × surge × low-reliability upcharge (`labour-management.ts:677-690`); peak pool shrinks 6–9 vs 12–16 (:619-653); onboarding ramp 14d (+2 peak) via `labour-ramp.ts` |
+| Observable | Pass | Returns worker + `hiringCostCents` + wage basis; ledger memo records the surge multiplier |
+| Settled/durable | Partial | Hiring cost posts balanced (`labor`/`cash`, :660-676) but `finance.cashCents` is decremented arithmetically (:692) rather than re-read from the ledger — consistent only while the two stay synced |
+| Repeatable | Pass | Rejection paths return prior state unchanged |
 
-| Claim | Public tool / source symbol | Evidence class | Status |
-|---|---|---|---|
-| hire action | `hire_worker`, `engine/labour-management.ts#hireWorker` | source-verified | supported |
-| seasonal demand / peak phase | `seasonalCrewDemand`, `isPeakHirePhase` | source-verified | supported |
-| pool size / surge / cost | `hireMarketPoolSize`, `hireSurgeMultiplier`, `hiringCostCents` | source-verified | supported |
-| onboarding ramp | `engine/labour-ramp.ts#onboardingHoursFactorForWorker`, `ONBOARDING_PEAK_PHASES` | source-verified | supported |
-| rejection rollback | `hireWorker` returns `{ok:false}` before state change | source-verified | supported |
+Trace: `get_hire_market` (seeded pool) → `hire_worker` handler → `hireMarketPoolSize/hireMarketCandidate/hiringCostCents/hireSurgeMultiplier` → `hireWorker` append + seam upsert (`reliabilityScore`, `noShowProb`, comp flag) → ledger → invariants. `onboardingHoursFactorForWorker` (`labour-ramp.ts`) prices ramp hours generically; no flower-cut-specific ramp effect was found (see stage 4).
 
-**Trace:** `hire_worker` → state-derived market pool → candidate identity/skill band → hiring cost ledger → worker record → observation. Guard paths (unknown candidate, over-capacity) reject non-destructively.
-
-**Verdict: supported (no open finding).** Economics not verifiable from source.
-
-## Renewal (current source)
-
-Renewed 2026-11-30: this stage is fully functional in current source; no renewed finding touches it. Current symbols: `applyFlowerHarvestCompletion` (Flower cut labour line), `setStandingDuty`, `handHarvestLabourRequirementForCrop`, `workerSkillFactor`. Historical stage analysis above is retained.
+Finding: SL-11 (Medium, caller seasonPhase). `seasonalCrewDemand` dead helper: SL-13.
