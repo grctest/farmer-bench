@@ -6,6 +6,7 @@ import {
   buyerStandingPremiumPct,
   honeyGradeFromHiveState,
 } from '../../engine/apiary-quality.ts';
+import { CULL_PRODUCT_BY_SPECIES } from '../../engine/animal-enterprises.ts';
 import { derivedApiaryBuyerStanding } from '../../engine/bees.ts';
 import {
   calibratedPeakYieldKg,
@@ -1239,17 +1240,38 @@ export function sellLivestockProduct(
   );
   const weanedProduct =
     WEANED_LIVESTOCK_PRODUCTS.has(productId) || weanedPremiumCents > 0;
+  const productSpecies = speciesForLivestockProduct(productId);
+  const isMatchingCullProduct =
+    productSpecies !== null &&
+    CULL_PRODUCT_BY_SPECIES[productSpecies] === productId;
+  if (
+    requestedHead > 0 &&
+    alreadyRemovedHead === 0 &&
+    !weanedProduct &&
+    !isMatchingCullProduct
+  ) {
+    return {
+      state: preAuditState,
+      code: 'VALIDATION_ERROR',
+      data: {
+        productId,
+        field: 'head',
+        reason:
+          'live head can only be removed when selling the matching cull product',
+        enablingTool: 'sell_livestock or send_to_processing',
+      },
+    };
+  }
   const ignoredHeadArgs =
     alreadyRemovedHead > 0 || weanedProduct ? ['head', 'headCount'] : [];
   let headRemoved =
-    alreadyRemovedHead > 0 || weanedProduct
+    alreadyRemovedHead > 0 || weanedProduct || !isMatchingCullProduct
       ? 0
       : Number.isSafeInteger(requestedHead) && requestedHead > 0
         ? Math.min(requestedHead, quantity)
         : inventoryUnit === 'head'
           ? quantity
           : 0;
-  const productSpecies = speciesForLivestockProduct(productId);
   const herdIndex =
     headRemoved > 0 && productSpecies !== null
       ? state.livestock.findIndex(
@@ -1258,6 +1280,43 @@ export function sellLivestockProduct(
         )
       : -1;
   if (herdIndex < 0) headRemoved = 0;
+  if (schedulePickup && headRemoved > 0 && herdIndex >= 0) {
+    const herd = state.livestock[herdIndex];
+    if (herd !== undefined) {
+      const gate = livestockSaleGate(state, {
+        herd,
+        ordinal: state.clock.yearIndex * 365 + state.clock.day,
+        currentTick: state.clock.ticks,
+        allowImmatureLiveSale: true,
+      });
+      if (!gate.allowed) {
+        return {
+          state: gate.state,
+          code: gate.code,
+          data: {
+            productId,
+            herdId: herd.id,
+            head: headRemoved,
+            reason: gate.reason,
+            enablingTool: gate.enablingTool,
+            ...(gate.code === 'STANDSTILL_BLOCK'
+              ? { daysRemaining: gate.daysRemaining }
+              : {}),
+            ...(gate.code === 'QUARANTINE_BLOCK'
+              ? { pathogen: gate.pathogen }
+              : {}),
+            withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
+            blockingTreatmentId: gate.blockingTreatmentId,
+            blockedIds: gate.blockedIds,
+            ...(gate.evasionFinePosted
+              ? { evasionFineCents: gate.evasionFineCents }
+              : {}),
+          },
+        };
+      }
+      state = gate.state;
+    }
+  }
   const effectivePickupDay =
     pickupDayArg !== 0 ? pickupDayArg : state.clock.day + 14;
   const pickupItem = schedulePickup
