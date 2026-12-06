@@ -11,6 +11,8 @@ import {
   COVENANT_COLLATERAL_SALE_MARKER,
   withCovenantMarker,
 } from '../../engine/credit.ts';
+import { validatePastureAssignment } from '../../engine/housing.ts';
+import { PASTURE_FORAGE_CEILING_KG_HA } from '../../engine/housing-grazing.ts';
 import {
   CROP_SHARE_KIND,
   clampAnimalUnitMonths,
@@ -27,8 +29,10 @@ import {
   type LeaseStructure,
   leaseAuctionReserveCentsPerAcre,
   leaseEarlyTerminationCents,
+  leaseIdentityConflict,
   leaseImprovementCompensationCents,
   leaseStructureSettlement,
+  nextLeaseSequenceId,
 } from '../../engine/lease-engine.ts';
 import { NAMED_LANDLORD_ID } from '../../engine/lease-shared.ts';
 import {
@@ -417,10 +421,23 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const structure = structureRaw as LeaseStructure;
+        const agreements = state.leases?.agreements ?? [];
+        const leaseId =
+          stringArg(input, 'leaseId') ||
+          nextLeaseSequenceId(agreements, 'LEASE');
+        const conflict = leaseIdentityConflict(agreements, {
+          leaseId,
+          parcelId: parcel.id,
+        });
+        if (conflict !== null) {
+          return {
+            state,
+            code: conflict.code,
+            data: { leaseId, parcelId: parcel.id, detail: conflict.detail },
+          };
+        }
         const lease = createLeaseAgreement({
-          leaseId:
-            stringArg(input, 'leaseId') ||
-            `LEASE-${(state.leases?.agreements.length ?? 0) + 1}`,
+          leaseId,
           acres,
           annualRentCentsPerAcre,
           structure,
@@ -550,10 +567,23 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           : (namedLandlords[0]?.id ?? NAMED_LANDLORD_ID);
         const annualRentCentsPerAcre =
           clampLeaseRentPerAcreCents(agreedPriceCents);
+        const agreements = state.leases?.agreements ?? [];
+        const leaseId =
+          stringArg(input, 'leaseId') ||
+          nextLeaseSequenceId(agreements, 'LEASE');
+        const conflict = leaseIdentityConflict(agreements, {
+          leaseId,
+          parcelId: parcel.id,
+        });
+        if (conflict !== null) {
+          return {
+            state,
+            code: conflict.code,
+            data: { leaseId, parcelId: parcel.id, detail: conflict.detail },
+          };
+        }
         const lease = createLeaseAgreement({
-          leaseId:
-            stringArg(input, 'leaseId') ||
-            `LEASE-${(state.leases?.agreements.length ?? 0) + 1}`,
+          leaseId,
           acres: parcel.acres,
           annualRentCentsPerAcre,
           structure: 'fixed',
@@ -1275,14 +1305,53 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'grazing lease rent must be positive' },
           };
         }
+        const agreements = state.leases?.agreements ?? [];
+        if (boundField !== undefined) {
+          const assignment = validatePastureAssignment(
+            state,
+            boundField.id,
+            Math.min(boundField.acres, acres),
+          );
+          if (!assignment.ok) {
+            return {
+              state,
+              code: assignment.code,
+              data: {
+                fieldId: boundField.id,
+                acres,
+                fieldAcres: boundField.acres,
+                ...(assignment.enablingTool === undefined
+                  ? {}
+                  : { enablingTool: assignment.enablingTool }),
+              },
+            };
+          }
+        }
         const leaseId =
           stringArg(input, 'leaseId') ||
-          `PASTURE-${(state.leases?.agreements.length ?? 0) + 1}`;
+          nextLeaseSequenceId(agreements, 'PASTURE');
         const parcelId =
           boundField?.parcelId ??
           stringArgAny(input, 'parcelId', 'parcel_id') ??
           `GRAZING-${leaseId}`;
         const fieldId = boundField?.id ?? nextFieldId(state);
+        const conflict = leaseIdentityConflict(agreements, {
+          leaseId,
+          parcelId,
+          pastureFieldId: fieldId,
+        });
+        if (conflict !== null) {
+          return {
+            state,
+            code: conflict.code,
+            data: {
+              leaseId,
+              parcelId,
+              fieldId,
+              detail: conflict.detail,
+            },
+          };
+        }
         const lease = createLeaseAgreement({
           leaseId,
           acres,
@@ -1307,7 +1376,10 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             ? {
                 ...field,
                 pastureAcres: Math.min(field.acres, acres),
-                forageKgHa: field.forageKgHa ?? 1500,
+                forageKgHa: Math.min(
+                  PASTURE_FORAGE_CEILING_KG_HA,
+                  field.forageKgHa ?? 1500,
+                ),
               }
             : field,
         );
@@ -1327,7 +1399,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                   gddAccrued: 0,
                   soil: createSoil('loam' as SoilTexture),
                   pastureAcres: acres,
-                  forageKgHa: 1500,
+                  forageKgHa: Math.min(PASTURE_FORAGE_CEILING_KG_HA, 1500),
                 },
               ]
             : fields;
@@ -1816,10 +1888,17 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             ? { ...candidate, terminated: true }
             : candidate,
         );
+        const applications = (state.programsState?.applications ?? []).filter(
+          (entry) => !entry.startsWith(`lease_notice:${leaseId}:`),
+        );
         return {
           state: {
             ...state,
             leases: { agreements },
+            programsState: {
+              applications,
+              funds: state.programsState?.funds ?? {},
+            },
             scheduled: state.scheduled.filter(
               (item) => item.productId !== leaseId,
             ),

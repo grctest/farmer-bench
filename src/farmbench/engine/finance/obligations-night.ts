@@ -12,6 +12,7 @@ import { applyUpkeepDeferredAccrual } from '../finance-upkeep.ts';
 import { insuranceSubsidyCents } from '../insurance-engine.ts';
 import {
   CROP_SHARE_KIND,
+  expireRentRenegotiationsForState,
   payableLeaseInstallmentCents,
 } from '../lease-engine.ts';
 import {
@@ -335,7 +336,9 @@ export function leaseRentNight(
 ): FarmState {
   // Lease rent installments on the two canonical payment days.
   const clock = ctx.clock;
-  let next = state;
+  // Renegotiation requests past their published deadline close before any
+  // rent is touched, so a stale pending request cannot later be accepted.
+  let next = expireRentRenegotiationsForState(state, clock);
   const agreements = next.leases?.agreements ?? [];
   for (const agreement of agreements) {
     if (agreement.terminated) {
@@ -404,10 +407,12 @@ export function leaseRentNight(
         );
       }
       if (shortfallCents > 0) {
+        // The day is part of the marker: a lease has two installments a year,
+        // and a day-1 shortfall must not suppress the day-215 posting.
         next = postUncoveredObligation(
           next,
           clock,
-          `lease_rent:${agreement.leaseId}`,
+          `lease_rent:${agreement.leaseId}:${clock.day}`,
           shortfallCents,
           'rent',
         );

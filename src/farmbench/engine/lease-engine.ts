@@ -169,6 +169,68 @@ export function cropShareLotPriceCents(
   return { priceCentsPerUnit: pricing.priceCentsPerUnit, crop };
 }
 
+/** Conflict a new lease would create against persisted agreements. */
+export interface LeaseIdentityConflict {
+  readonly code:
+    | 'DUPLICATE_LEASE_ID'
+    | 'PARCEL_ALREADY_LEASED'
+    | 'FIELD_ALREADY_LEASED';
+  readonly detail: string;
+}
+
+/**
+ * One pre-write identity gate for every lease creator. A duplicate lease id
+ * would brick the next invariant sweep, and a second active lease on the same
+ * parcel or pasture field double-books rent and grazing.
+ */
+export function leaseIdentityConflict(
+  agreements: readonly LeaseAgreement[],
+  identity: {
+    readonly leaseId: string;
+    readonly parcelId?: string;
+    readonly pastureFieldId?: string;
+  },
+): LeaseIdentityConflict | null {
+  for (const agreement of agreements) {
+    if (agreement.leaseId === identity.leaseId) {
+      return { code: 'DUPLICATE_LEASE_ID', detail: identity.leaseId };
+    }
+    if (agreement.terminated) continue;
+    if (
+      identity.parcelId !== undefined &&
+      agreement.parcelId === identity.parcelId
+    ) {
+      return { code: 'PARCEL_ALREADY_LEASED', detail: identity.parcelId };
+    }
+    if (
+      identity.pastureFieldId !== undefined &&
+      agreement.pastureFieldId === identity.pastureFieldId
+    ) {
+      return {
+        code: 'FIELD_ALREADY_LEASED',
+        detail: identity.pastureFieldId,
+      };
+    }
+  }
+  return null;
+}
+
+/** Next free `<prefix>-<n>` id above every numeric suffix already persisted. */
+export function nextLeaseSequenceId(
+  agreements: readonly LeaseAgreement[],
+  prefix: string,
+): string {
+  const pattern = new RegExp(`^${prefix}-(\\d+)$`);
+  let highest = 0;
+  for (const agreement of agreements) {
+    const match = pattern.exec(agreement.leaseId);
+    if (match?.[1] !== undefined) {
+      highest = Math.max(highest, Number(match[1]));
+    }
+  }
+  return `${prefix}-${highest + 1}`;
+}
+
 // @lat: [[land-water#Land, leases, and water#Leases]]
 /** Creates a land-lease record from the negotiated lease terms. */
 export function createLeaseAgreement(input: {
@@ -1335,7 +1397,7 @@ export function renewLeasesOnNoticeDay(
   if (clock.day !== noticeDeadline) return state;
   const agreements = state.leases?.agreements ?? [];
   if (agreements.length === 0) return state;
-  const applications = state.programsState?.applications ?? [];
+  let applications = [...(state.programsState?.applications ?? [])];
   let next = state;
   let updated = [...agreements];
   let parcels = [...(next.land.parcels ?? [])];
@@ -1366,6 +1428,11 @@ export function renewLeasesOnNoticeDay(
     if (delta !== 0) {
       next = adjustReputation(next, standingKey, delta, 'lease standing');
     }
+    // The notice belongs to the term that just closed; a stale entry must
+    // not terminate (or excuse) the next term.
+    applications = applications.filter(
+      (entry) => !entry.startsWith(`lease_notice:${agreement.leaseId}:`),
+    );
     if (terms.renews) {
       const renewed = withLeaseAnnualRent(
         agreement,
@@ -1420,6 +1487,10 @@ export function renewLeasesOnNoticeDay(
         ...next,
         leases: { agreements: updated },
         land: { ...next.land, parcels },
+        programsState: {
+          applications,
+          funds: next.programsState?.funds ?? {},
+        },
       }
     : next;
 }
@@ -1591,6 +1662,7 @@ export type RentRenegotiationDecisionCode =
   | 'OK'
   | 'UNKNOWN_REQUEST'
   | 'ALREADY_DECIDED'
+  | 'EXPIRED'
   | 'LEASE_UNAVAILABLE'
   | 'NOT_ACCEPTABLE';
 
@@ -1624,6 +1696,28 @@ export function decideRentRenegotiationForState(input: {
   }
   if (request.status !== 'pending') {
     return { state, code: 'ALREADY_DECIDED', request };
+  }
+  // The published decision window is enforced here as well as by the Night
+  // sweep, so a request past its deadline can never move rent.
+  const expiredRequest = expireRentRenegotiations(
+    [request],
+    state.clock.yearIndex,
+    state.clock.day,
+  )[0];
+  if (expiredRequest !== undefined && expiredRequest.status === 'expired') {
+    return {
+      state: {
+        ...state,
+        landAuctions: {
+          ...state.landAuctions,
+          renegotiations: current.map((entry, entryIndex) =>
+            entryIndex === index ? expiredRequest : entry,
+          ),
+        },
+      },
+      code: 'EXPIRED',
+      request: expiredRequest,
+    };
   }
   const agreement = (state.leases?.agreements ?? []).find(
     (entry) => entry.leaseId === request.leaseId,

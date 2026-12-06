@@ -413,8 +413,9 @@ export function createCropStand(input: CropStandInput): CropStand {
       ? {}
       : {
           emergedPlantsPerAcre:
-            Math.round(input.targetPlantsPerAcre * input.populationFactor * 100) /
-            100,
+            Math.round(
+              input.targetPlantsPerAcre * input.populationFactor * 100,
+            ) / 100,
         }),
     soilNutrientUptakeKgHa: {
       nitrogenKgHa: 0,

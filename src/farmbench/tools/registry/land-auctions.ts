@@ -4,6 +4,8 @@ import {
   createLeaseAgreement,
   decideRentRenegotiationForState,
   leaseAuctionReserveCentsPerAcre,
+  leaseIdentityConflict,
+  nextLeaseSequenceId,
   renegotiateLeaseRent,
   rentRenegotiationDeadline,
   settleLeaseAuction,
@@ -427,8 +429,26 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           fieldId,
         });
         if (isRent) {
+          const agreements = state.leases?.agreements ?? [];
+          const leaseId = nextLeaseSequenceId(agreements, 'LEASE');
+          const conflict = leaseIdentityConflict(agreements, {
+            leaseId,
+            parcelId: parcel.id,
+          });
+          if (conflict !== null) {
+            return {
+              state,
+              code: conflict.code,
+              data: {
+                auctionId,
+                leaseId,
+                parcelId: parcel.id,
+                detail: conflict.detail,
+              },
+            };
+          }
           const lease = createLeaseAgreement({
-            leaseId: `LEASE-${definition.id}`,
+            leaseId,
             acres: parcel.acres,
             annualRentCentsPerAcre: bidCents,
             structure: 'fixed',

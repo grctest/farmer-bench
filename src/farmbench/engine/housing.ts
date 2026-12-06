@@ -451,7 +451,10 @@ export function establishPaddockResult(
       reason: error instanceof Error ? error.message : 'invalid paddock',
     };
   }
-  const farmAcres = state.fields.reduce((total, field) => total + field.acres, 0);
+  const farmAcres = state.fields.reduce(
+    (total, field) => total + field.acres,
+    0,
+  );
   if (farmAcres > 0 && paddock.acres > farmAcres) {
     return {
       ok: false,

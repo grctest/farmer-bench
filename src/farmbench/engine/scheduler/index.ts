@@ -797,8 +797,13 @@ export function runScheduler(
         boundOperator === null
           ? undefined
           : state.labour?.workers.find((worker) => worker.id === boundOperator);
+      // An injured or ill hand is as unavailable as an exhausted one: the
+      // order pauses instead of being worked by someone who cannot work.
       operatorExhausted =
-        boundWorker !== undefined && boundWorker.fatigue >= 90;
+        boundWorker !== undefined &&
+        (boundWorker.fatigue >= 90 ||
+          boundWorker.injury !== undefined ||
+          boundWorker.illness !== undefined);
     }
     if (operatorExhausted) {
       const pausedOrder = pauseWorkOrder(

@@ -154,7 +154,10 @@ export function pastureIntake(input: {
       takenTotalKg += takenKg;
       return {
         ...field,
-        forageKgHa: Math.max(0, (field.forageKgHa ?? 0) - takenKg / pastureAreaHa),
+        forageKgHa: Math.max(
+          0,
+          (field.forageKgHa ?? 0) - takenKg / pastureAreaHa,
+        ),
       };
     });
     pastureFeedKgPerHead = takenTotalKg / Math.max(1, headAfterFox);

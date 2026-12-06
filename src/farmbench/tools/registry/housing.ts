@@ -69,7 +69,8 @@ function paddockTMinC(
   state: FarmState,
   context?: ToolInvocationContext,
 ): number {
-  const seed = typeof context?.seed === 'string' ? context.seed : state.configId;
+  const seed =
+    typeof context?.seed === 'string' ? context.seed : state.configId;
   return (
     weatherForStateRead({
       seed,
@@ -82,7 +83,10 @@ function paddockTMinC(
 
 /** True when the herd already had its one grazing bout today. */
 function grazedTodayToday(
-  herd: { readonly lastGrazeYearIndex?: number; readonly lastGrazeDay?: number },
+  herd: {
+    readonly lastGrazeYearIndex?: number;
+    readonly lastGrazeDay?: number;
+  },
   state: FarmState,
 ): boolean {
   return (
@@ -503,7 +507,12 @@ function invokeFenceCheck(
         },
       },
       code: 'OK',
-      data: { paddockId, fenceOk: true, repaired: true, costCents: FENCE_REPAIR_COST_CENTS },
+      data: {
+        paddockId,
+        fenceOk: true,
+        repaired: true,
+        costCents: FENCE_REPAIR_COST_CENTS,
+      },
     };
   }
   return {
@@ -570,8 +579,7 @@ function invokeRotatePasture(
       },
     };
   }
-  const fromPaddockId =
-    found.herd.paddockId ?? requestedFromPaddockId;
+  const fromPaddockId = found.herd.paddockId ?? requestedFromPaddockId;
   const paddocks = state.paddocks ?? [];
   const toIndex = paddocks.findIndex((paddock) => paddock.id === toPaddockId);
   if (toIndex < 0 || toPaddockId.length === 0) {
@@ -1022,7 +1030,8 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and rests the vacated paddock.',
-      invoke: (state, args, context) => invokeRotatePasture(state, args, context),
+      invoke: (state, args, context) =>
+        invokeRotatePasture(state, args, context),
     },
   },
   {
@@ -1034,7 +1043,8 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Read the 21-day rest, fence and water-freeze gates for a paddock before rotating a herd onto it.',
-      invoke: (state, args, context) => invokeCheckRotation(state, args, context),
+      invoke: (state, args, context) =>
+        invokeCheckRotation(state, args, context),
     },
   },
   {
@@ -1045,7 +1055,7 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       action: 'establish_paddock',
       phase: 'M/A/E',
       description:
-        'Establish a validated paddock on the farm\'s own acres with capped forage (<=4,000 kg/ha). A new paddock starts rested (21 days) so rotation can enter it; move a herd in with rotate_pasture.',
+        "Establish a validated paddock on the farm's own acres with capped forage (<=4,000 kg/ha). A new paddock starts rested (21 days) so rotation can enter it; move a herd in with rotate_pasture.",
       invoke: (state, args) => {
         const input = asRecord(args);
         const paddocks = state.paddocks ?? [];
@@ -1112,7 +1122,8 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Graze the paddock the herd currently stands in for 1-7 days; gates on fence, water and rest, depletes forage and reports overgrazing.',
-      invoke: (state, args, context) => invokeGrazePaddock(state, args, context),
+      invoke: (state, args, context) =>
+        invokeGrazePaddock(state, args, context),
     },
   },
   {

@@ -350,10 +350,7 @@ export function restPaddockGrowth(
       ceilingKgHa: Math.max(1, forageCeilingKgHa),
       ...(input.drought === undefined ? {} : { drought: input.drought }),
     }) * input.days;
-  const forageKgHa = Math.min(
-    forageCeilingKgHa,
-    paddock.forageKgHa + growth,
-  );
+  const forageKgHa = Math.min(forageCeilingKgHa, paddock.forageKgHa + growth);
   return {
     paddock: {
       ...paddock,

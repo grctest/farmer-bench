@@ -22,6 +22,8 @@ Leases fix terms, rent schedules, notices, and crop-share settlement.
 
 Scheduling a crop-share delivery reserves the selected lot quantity through [[src/farmbench/engine/market-sale-paths.ts#cropShareReservedQuantity]]; sale, haul and post-harvest paths cannot consume those reserved bushels first. [[src/farmbench/engine/lease-engine.ts#settleDueCropShare]] releases the reservation as it settles, and reports a shortfall if storage loss leaves fewer bushels available instead of retaining a permanently stale due item.
 
+Every lease creator passes one identity gate: [[src/farmbench/engine/lease-engine.ts#leaseIdentityConflict]] rejects a duplicate lease id (which would otherwise brick the next invariant sweep) and a second active lease on the same parcel or pasture field, and [[src/farmbench/engine/lease-engine.ts#nextLeaseSequenceId]] derives default ids from the highest persisted numeric suffix instead of array length. Termination notices are term-scoped: the day-185 renewal consumes and clears the notice entries it acted on, and `terminate_lease` clears them too, so a stale notice cannot end a later term. [[src/farmbench/engine/lease-engine.ts#expireRentRenegotiationsForState]] closes renegotiation requests past their published deadline on the Night sweep, and the decision path refuses an expired request as well. A shortfall on one rent installment no longer suppresses the other: the uncovered-obligation marker in [[src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation]] carries the installment day for lease rent.
+
 ## Water rights
 
 Water rights cap annual volume, well flow, and irrigation energy cost.
