@@ -207,7 +207,7 @@ export function extractionLabour(input: {
 /** Prices apiary extraction from an employed worker or the loaded owner rate. */
 export function apiaryExtractionLabour(input: {
   readonly honeyKg: number;
-  readonly workers?: readonly WorkerState[];
+  readonly workers?: readonly WorkerState[] | undefined;
   readonly requiredHours?: number;
 }): {
   readonly workerHours: number;

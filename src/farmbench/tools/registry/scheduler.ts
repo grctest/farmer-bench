@@ -47,8 +47,8 @@ import {
   sortPausedOrdersForResume,
 } from '../../engine/scheduler/carry-over.ts';
 import { observedConditionsForOrder } from '../../engine/scheduler/index.ts';
-import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import {
+  allocateWorkOrderId,
   activateWorkOrder,
   advanceWorkOrder,
   cancelWorkOrder,
@@ -57,6 +57,7 @@ import {
   pauseWorkOrder,
   reserveWorkOrder,
   resumeWorkOrder,
+  type WorkOrderState,
   workOrderCoverageView,
 } from '../../engine/scheduler/work-orders.ts';
 import {
@@ -811,7 +812,11 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           { acres: prior.acres, widthM: field.widthM, lengthM: field.lengthM },
           { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
         );
-        const verifyId = `WO-${String(state.workOrders.length + 1).padStart(3, '0')}-V`;
+        const verifyAllocation = allocateWorkOrderId(
+          state.workOrders,
+          state.workOrderIdSequence,
+        );
+        const verifyId = `${verifyAllocation.id}-V`;
         const hoursNeeded =
           Math.ceil(prior.acres / Math.max(0.01, plan.areaRateAcH)) + 1;
         let verify = createWorkOrder({
@@ -835,10 +840,14 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               state.clock.ticks,
             ),
           );
-          next = state;
+          next = {
+            ...state,
+            workOrderIdSequence: verifyAllocation.sequence,
+          };
         } else {
           const staged: FarmState = {
             ...state,
+            workOrderIdSequence: verifyAllocation.sequence,
             workOrders: [...state.workOrders, verify],
           };
           const activated = activateOperationWorkOrder(
@@ -943,7 +952,11 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                   cropGdd,
                 );
               }
-              followUpOrderId = `WO-${String(next.workOrders.length + 1).padStart(3, '0')}-R`;
+              const replantAllocation = allocateWorkOrderId(
+                next.workOrders,
+                next.workOrderIdSequence,
+              );
+              followUpOrderId = `${replantAllocation.id}-R`;
               const replant = createWorkOrder({
                 id: followUpOrderId,
                 operation: 'plant',
@@ -962,6 +975,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               });
               next = {
                 ...next,
+                workOrderIdSequence: replantAllocation.sequence,
                 workOrders: [...next.workOrders, replant],
               };
             }

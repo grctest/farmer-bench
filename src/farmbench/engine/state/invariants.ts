@@ -43,6 +43,7 @@ import {
   boundAttachmentIds,
   boundMachineIds,
   boundOperatorIds,
+  highestWorkOrderSequence,
   WORK_ORDER_OPERATIONS,
   WORK_ORDER_STATUSES,
 } from '../scheduler/work-orders.ts';
@@ -1298,6 +1299,13 @@ function assertUniqueIds(state: FarmState): void {
     state.workOrders.map((order) => order.id),
     'work order',
   );
+  if (
+    state.workOrderIdSequence !== undefined &&
+    (!Number.isSafeInteger(state.workOrderIdSequence) ||
+      state.workOrderIdSequence < highestWorkOrderSequence(state.workOrders))
+  ) {
+    throw new TypeError('work-order ID sequence is invalid or behind live IDs');
+  }
   assertUnique(
     state.fields.map((field) => field.id),
     'field',

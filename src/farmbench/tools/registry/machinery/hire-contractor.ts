@@ -30,7 +30,10 @@ import {
   COUNTERPARTY,
   getCounterpartyReputation,
 } from '../../../engine/reputation.ts';
-import type { WorkOrderEffectData } from '../../../engine/scheduler/work-orders.ts';
+import {
+  allocateWorkOrderId,
+  type WorkOrderEffectData,
+} from '../../../engine/scheduler/work-orders.ts';
 import {
   isTrafficable,
   soilTrafficabilityReason,
@@ -1095,7 +1098,11 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
       // Crew-days substitute for owned kit: a contractor job must not wear
       // or fuel an owned machine, and the locked rate already prices fuel.
       const chargedLedger = ledger;
-      const orderId = `WO-${String(next.workOrders.length + 1).padStart(3, '0')}-C`;
+      const workOrderAllocation = allocateWorkOrderId(
+        next.workOrders,
+        next.workOrderIdSequence,
+      );
+      const orderId = `${workOrderAllocation.id}-C`;
       const contractorOrder = {
         id: orderId,
         operation: operation as never,
@@ -1129,6 +1136,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         state: adjustReputation(
           {
             ...next,
+            workOrderIdSequence: workOrderAllocation.sequence,
             finance: {
               ...next.finance,
               cashCents: accountBalanceCents(chargedLedger, 'cash'),

@@ -207,7 +207,7 @@ export function statusNoticesNight(
       ],
     };
   }
-  if (extendedSystems?.waste !== undefined) {
+  if (next.extendedSystems?.waste !== undefined) {
     next = {
       ...next,
       notices: [
@@ -223,7 +223,7 @@ export function statusNoticesNight(
       ],
     };
   }
-  if (extendedSystems?.ancillary !== undefined) {
+  if (next.extendedSystems?.ancillary !== undefined) {
     next = {
       ...next,
       notices: [
@@ -239,7 +239,7 @@ export function statusNoticesNight(
       ],
     };
   }
-  if (extendedSystems?.infoNetwork !== undefined) {
+  if (next.extendedSystems?.infoNetwork !== undefined) {
     next = {
       ...next,
       notices: [
@@ -255,7 +255,7 @@ export function statusNoticesNight(
       ],
     };
   }
-  if (extendedSystems?.coop !== undefined) {
+  if (next.extendedSystems?.coop !== undefined) {
     next = {
       ...next,
       notices: [
@@ -271,7 +271,7 @@ export function statusNoticesNight(
       ],
     };
   }
-  if (extendedSystems?.specialtyContracts !== undefined) {
+  if (next.extendedSystems?.specialtyContracts !== undefined) {
     next = {
       ...next,
       notices: [
@@ -287,7 +287,7 @@ export function statusNoticesNight(
       ],
     };
   }
-  if (extendedSystems?.compliance !== undefined) {
+  if (next.extendedSystems?.compliance !== undefined) {
     next = {
       ...next,
       notices: [
@@ -303,7 +303,7 @@ export function statusNoticesNight(
       ],
     };
   }
-  if (extendedSystems?.fsa !== undefined) {
+  if (next.extendedSystems?.fsa !== undefined) {
     next = {
       ...next,
       notices: [
@@ -319,7 +319,7 @@ export function statusNoticesNight(
       ],
     };
   }
-  if (extendedSystems?.tax !== undefined) {
+  if (next.extendedSystems?.tax !== undefined) {
     next = {
       ...next,
       notices: [

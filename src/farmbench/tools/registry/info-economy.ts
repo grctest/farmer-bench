@@ -694,7 +694,12 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             includeProvisional: true,
           });
           if (profile === undefined) return undefined;
-          const pressure = components[profile.kind];
+          const pressure =
+            profile.kind === 'weed'
+              ? components.weeds
+              : profile.kind === 'insect'
+                ? components.insects
+                : components.disease;
           const crop = context?.catalog?.crops.crops.find(
             (candidate) => candidate.id === stand.cropId,
           );

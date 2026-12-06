@@ -2,6 +2,7 @@
 
 import { absoluteRunDay } from '../../core/calendar.ts';
 import { FarmBenchError } from '../../core/errors.ts';
+import { createId, nextSequenceNumber } from '../../core/ids.ts';
 import type { FertilizerProductId } from '../fertilizer.ts';
 import type { OperationPlan } from '../physics.ts';
 import {
@@ -24,6 +25,45 @@ import type {
 } from '../state/foundation-seams.ts';
 import type { TransplantBatchState } from '../transplants.ts';
 import type { ResumeConditions } from './carry-over.ts';
+
+/** Highest work-order sequence retained by the live order list or its state counter. */
+export function highestWorkOrderSequence(
+  workOrders: readonly { readonly id: string }[],
+): number {
+  const canonicalHighWater = nextSequenceNumber('workOrder', workOrders) - 1;
+  return workOrders.reduce((highest, order) => {
+    const match = /^WO-(\d+)(?:-[A-Z]+)?$/.exec(order.id);
+    if (match?.[1] === undefined) return highest;
+    const sequence = Number(match[1]);
+    return Number.isSafeInteger(sequence)
+      ? Math.max(highest, sequence)
+      : highest;
+  }, canonicalHighWater);
+}
+
+/** Allocates the next persistent work-order ID sequence, including removed proposals. */
+export function allocateWorkOrderId(
+  workOrders: readonly { readonly id: string }[],
+  previousSequence?: number,
+): { readonly id: string; readonly sequence: number } {
+  if (
+    previousSequence !== undefined &&
+    (!Number.isSafeInteger(previousSequence) || previousSequence < 0)
+  ) {
+    throw new RangeError(
+      'work-order ID sequence must be a non-negative safe integer',
+    );
+  }
+  const highWater = Math.max(
+    highestWorkOrderSequence(workOrders),
+    previousSequence ?? 0,
+  );
+  if (highWater >= Number.MAX_SAFE_INTEGER) {
+    throw new RangeError('work-order ID sequence is exhausted');
+  }
+  const sequence = highWater + 1;
+  return { id: createId('workOrder', sequence), sequence };
+}
 
 // @lat: [[scheduler#Work scheduling#Work orders]]
 /** Shared work order operations constant used across work orders calculations. */

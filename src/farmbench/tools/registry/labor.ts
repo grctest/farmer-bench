@@ -572,6 +572,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           seasonPhase,
           reliabilityScore,
         );
+        const urgencyPremiumCents = Math.max(
+          0,
+          HIRING_COST_CENTS - HIRE_MARKET_BASE_COST_CENTS,
+        );
         // T11 comp flag: covered hands (default) bill the deductible on
         // injury; uncovered hands bill the full claim schedule.
         const compRaw =

@@ -39,6 +39,7 @@ import {
   DEFAULT_CAPACITY_RESOURCES,
 } from '../engine/scheduler/capacity.ts';
 import {
+  allocateWorkOrderId,
   createWorkOrder,
   FOUNDATION_EFFECT_WHITELISTS,
   queueWorkOrder,
@@ -1090,8 +1091,12 @@ export function createOperationWorkOrder(
       },
     };
   }
+  const workOrderAllocation = allocateWorkOrderId(
+    state.workOrders,
+    state.workOrderIdSequence,
+  );
   const order = createWorkOrder({
-    id: `WO-${String(state.workOrders.length + 1).padStart(3, '0')}`,
+    id: workOrderAllocation.id,
     operation:
       operation as import('../engine/scheduler/work-orders.ts').WorkOrderOperation,
     fieldId,
@@ -1161,7 +1166,11 @@ export function createOperationWorkOrder(
     ]),
   ];
   return {
-    state: { ...withAudit, workOrders: [...withAudit.workOrders, withSeams] },
+    state: {
+      ...withAudit,
+      workOrderIdSequence: workOrderAllocation.sequence,
+      workOrders: [...withAudit.workOrders, withSeams],
+    },
     code: 'OK',
     data: {
       ...withSeams,

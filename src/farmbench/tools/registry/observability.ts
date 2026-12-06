@@ -437,13 +437,6 @@ function weedRiskView(
       enablingTool: 'get_crop_guide',
     });
   }
-  if (pendingZone !== undefined) {
-    return {
-      state,
-      code: 'SOIL_TEST_PENDING',
-      data: { zoneId, ...pendingZone },
-    };
-  }
   return {
     seedbank,
     stage: weedStageFromSeedbank(seedbank),
@@ -1329,6 +1322,13 @@ const getZoneDetail: OrderedToolDefinition = {
             nextCursor: page.nextCursor,
             sensor: sensorScopeNote(sensors, field.id, zoneId).note,
           },
+        };
+      }
+      if (pendingZone !== undefined) {
+        return {
+          state,
+          code: 'SOIL_TEST_PENDING',
+          data: { zoneId, ...pendingZone },
         };
       }
       return {

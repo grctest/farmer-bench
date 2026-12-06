@@ -2437,20 +2437,17 @@ export interface Observation {
     readonly taskIds: readonly string[];
   };
   /** Owner capacity and hours, always derived from state; seam extras when present. */
-  readonly owner?: {
-    readonly status: string;
-    readonly unavailable: boolean;
-    readonly recoveryDaysRemaining: number;
-    readonly laborFactor: number;
+  readonly owner?: ReturnType<typeof ownerStatusPayload> & {
+    readonly status?: string;
+    readonly unavailable?: boolean;
+    readonly recoveryDaysRemaining?: number;
+    readonly laborFactor?: number;
     readonly coverageHint?: string;
-    readonly blockedCapabilities: readonly string[];
-    readonly alternatives: readonly string[];
+    readonly blockedCapabilities?: readonly string[];
+    readonly alternatives?: readonly string[];
     readonly condition?: string;
     readonly capacityMultiplier?: number;
     readonly expectedRecoveryDay?: number;
-    readonly fatigue?: number;
-    readonly stress?: number;
-    readonly sleepDebt?: number;
     readonly ownerHoursUsed?: number;
     readonly ownerHoursBudget?: number;
     readonly directReports?: number;
@@ -3495,9 +3492,7 @@ export function buildObservation(
       });
       const hours = ownerHoursForState(state);
       return {
-        fatigue: ownerStatus.fatigue,
-        stress: ownerStatus.stress,
-        sleepDebt: ownerStatus.sleepDebt,
+        ...ownerStatus,
         ownerHoursUsed: hours.ownerHoursUsed,
         ownerHoursBudget: hours.ownerHoursBudget,
         directReports: orgChart(state)[0]?.directReports.length ?? 0,

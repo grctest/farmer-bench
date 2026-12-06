@@ -86,7 +86,7 @@ export function priceForecastSubjects(
 ): readonly string[] {
   if (market === undefined) return Object.keys(DEFAULT_PRICE_PROFILES);
   return Object.keys(market.pricesCents).filter(
-    (crop) => market.pricesCents[crop] > 0,
+    (crop) => (market.pricesCents[crop] ?? 0) > 0,
   );
 }
 

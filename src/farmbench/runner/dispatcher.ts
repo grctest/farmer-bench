@@ -15,7 +15,6 @@ import {
   type HarnessFault,
   harnessFaultFrom,
 } from '../core/errors.ts';
-import { uniqueNoticeId } from '../core/ids.ts';
 import { activeDomains, hasDomain } from '../engine/active-domains.ts';
 import {
   advancePhase,

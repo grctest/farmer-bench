@@ -65,7 +65,6 @@ export type {
   DeltaEffect,
   DetectionStateView,
   DifficultyTier,
-  DisabilityCoverInput,
   DryerBatchPlan,
   DryerState,
   DryingEstimate,
@@ -973,6 +972,5 @@ export {
   guardianDogBiteProbability,
   guardianDogDisposition,
   guardianDogLiabilityCents,
-  guardianHandlingInjuryProbability,
   postGuardianDogLiability,
 } from '../engine/wellbeing-system.ts';

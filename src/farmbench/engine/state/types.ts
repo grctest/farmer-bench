@@ -404,6 +404,8 @@ export interface FarmCore {
   readonly notices: readonly NoticeState[];
   readonly scheduled: readonly ScheduledItemState[];
   readonly workOrders: readonly WorkOrderState[];
+  /** Last allocated work-order ID sequence, retained when a rejected proposal is removed. */
+  readonly workOrderIdSequence?: number;
 }
 
 /** Optional extended farm-management systems.

@@ -218,7 +218,7 @@ export function complianceFiledDay(
           markedYearIndex === yearIndex &&
           Number.isSafeInteger(day) &&
           day >= 1 &&
-          day <= 365 &&
+          day <= 365
         ) {
           recordAcreageDay(day);
         }
@@ -226,11 +226,7 @@ export function complianceFiledDay(
       }
       if (parts.length === 3 && parts[1] === filingId && yearIndex === 0) {
         const day = Number(parts[2]);
-        if (
-          Number.isSafeInteger(day) &&
-          day >= 1 &&
-          day <= 365 &&
-        ) {
+        if (Number.isSafeInteger(day) && day >= 1 && day <= 365) {
           recordAcreageDay(day);
         }
       }

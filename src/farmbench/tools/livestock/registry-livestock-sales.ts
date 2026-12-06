@@ -1209,6 +1209,7 @@ export function sellLivestockProduct(
     0,
   );
   const headAlreadyRemoved = alreadyRemovedHead > 0 || weanedPremiumCents > 0;
+  const weanedProduct = weanedPremiumCents > 0;
   const productSpecies = speciesForLivestockProduct(productId);
   const isMatchingCullProduct =
     productSpecies !== null &&

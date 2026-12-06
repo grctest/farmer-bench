@@ -22,8 +22,9 @@ import {
   VAGUE_HOURS_MULTIPLIER,
 } from '../task-assignments.ts';
 import { overheadReserveHours } from '../upkeep.ts';
-import type { OwnerWellbeingState } from '../wellbeing-system.ts';
 import {
+  type OwnerWellbeingState,
+  SUSTAINABLE_DAILY_HOURS,
   slipRate,
 } from '../wellbeing-system.ts';
 import {

@@ -519,15 +519,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (
           basisDecision?.ok === true &&
-          marketCrop(basisDecision.signal.subjectId ?? 'corn') !==
-            marketCrop(cropId)
+          marketCropId(basisDecision.signal.subjectId ?? 'corn') !==
+            marketCropId(cropId)
         ) {
           return {
             state,
             code: 'VALIDATION_ERROR',
             data: {
-              crop: marketCrop(cropId),
-              signalSubjectId: marketCrop(
+              crop: marketCropId(cropId),
+              signalSubjectId: marketCropId(
                 basisDecision.signal.subjectId ?? 'corn',
               ),
               signalRef,

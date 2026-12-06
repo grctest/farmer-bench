@@ -1306,11 +1306,10 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
         'Return program applications and funds plus a derived readout: FSA eligibility, filed acreage, payment, dated deadlines and enabling tools, and the calibrated CRP contract term and payment month.',
       invoke: (state) => {
         const applications = state.programsState?.applications ?? [];
-          const yearIndex = state.clock.yearIndex;
-          const fsaYearIndex = fsaProgramYearIndexFor(
-            state.clock.yearIndex,
-            state.clock.day,
-          );
+        const fsaYearIndex = fsaProgramYearIndexFor(
+          state.clock.yearIndex,
+          state.clock.day,
+        );
         const electionCrops = Array.from(
           new Set(
             applications

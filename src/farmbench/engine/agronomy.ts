@@ -91,7 +91,10 @@ import {
   type SolarGddInput,
 } from './phenology.ts';
 import { frostBufferC, protectedYieldFactor } from './protected-cultivation.ts';
-import type { WorkOrderState } from './scheduler/work-orders.ts';
+import {
+  highestWorkOrderSequence,
+  type WorkOrderState,
+} from './scheduler/work-orders.ts';
 import {
   advanceWeedSeedbank,
   applyErosionSoilDebit,
@@ -1240,7 +1243,6 @@ export function createAgronomySystem(
       const repairOrders: WorkOrderState[] = [];
       const notices: NoticeState[] = [];
       const burstRepairs: BurstRepairRecord[] = [];
-      let nextWorkOrderNumber = state.workOrders.length + 1;
       const pondFieldIds = new Set(
         (state.extendedSystems?.aquaculture?.ponds ?? []).map(
           (pond) => pond.fieldId,
@@ -1293,7 +1295,6 @@ export function createAgronomySystem(
           soilAfterRunoff,
           runoffDepthMm,
           pondDepthMm,
-          nextWorkOrderNumber: nextWorkOrderNumberAfter,
         } = settleFieldWeatherAndSoil({
           state,
           field,
@@ -1305,9 +1306,7 @@ export function createAgronomySystem(
           notices,
           repairOrders,
           burstRepairs,
-          nextWorkOrderNumber,
         });
-        nextWorkOrderNumber = nextWorkOrderNumberAfter;
         // Weather/Night exposure caller for perennial blocks: a block has no
         // annual cropStand, so the annual frost-kill gate never sees it. Stamp
         // provisional hardiness injury from this field's settled cold; the
@@ -2186,7 +2185,16 @@ export function createAgronomySystem(
           : { climate }),
         ...(repairOrders.length === 0
           ? {}
-          : { workOrders: [...state.workOrders, ...repairOrders] }),
+          : {
+              workOrderIdSequence: Math.max(
+                state.workOrderIdSequence ?? 0,
+                highestWorkOrderSequence([
+                  ...state.workOrders,
+                  ...repairOrders,
+                ]),
+              ),
+              workOrders: [...state.workOrders, ...repairOrders],
+            }),
         ...(notices.length === 0
           ? {}
           : { notices: [...state.notices, ...notices] }),

@@ -1355,6 +1355,14 @@ export type SeedInventoryConsumptionResult =
     }
   | {
       readonly state: FarmState;
+      readonly code: 'ALREADY_CONSUMED';
+      readonly data: {
+        readonly workOrderId: string;
+        readonly productId: string;
+      };
+    }
+  | {
+      readonly state: FarmState;
       readonly code: 'VALIDATION_ERROR' | 'INSUFFICIENT_INVENTORY';
       readonly data: unknown;
     };

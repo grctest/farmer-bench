@@ -640,14 +640,16 @@ export function createLaborSystem(
       // persisted completion ledger rather than a phantom per-phase default so
       // pay follows chores actually performed.
       const dutyHoursByOperator = new Map<string, number>();
-      for (const worker of delegationNight.labour?.workers ?? []) {
-        const hours = dutyHoursForWorkerOnDay(
-          delegationNight,
-          worker.id,
-          clock.yearIndex,
-          clock.day,
-        );
-        if (hours > 0) dutyHoursByOperator.set(worker.id, hours);
+      if (isNight) {
+        for (const worker of delegationNight.labour?.workers ?? []) {
+          const hours = dutyHoursForWorkerOnDay(
+            delegationNight,
+            worker.id,
+            clock.yearIndex,
+            clock.day,
+          );
+          if (hours > 0) dutyHoursByOperator.set(worker.id, hours);
+        }
       }
       let wagesPayable = state.labour.wagesPayableCents;
       let quits = 0;
@@ -720,9 +722,8 @@ export function createLaborSystem(
             morale: Math.min(100, (worker.morale ?? STARTING_MORALE) + 5),
           };
         }
-        // Work-order hours apply on interactive ticks; duty completions count
-        // on any tick (including Night). No phantom hour is minted for an idle
-        // hand with neither orders nor duties.
+        // Work-order hours apply on interactive ticks. Duty completion records
+        // are day-scoped, so account for their hours once at Night.
         const orderHours = isNight
           ? 0
           : (orderHoursByOperator.get(worker.id) ?? 0);

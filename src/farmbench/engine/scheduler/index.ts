@@ -18,7 +18,6 @@ import { infrastructureBlocksField } from '../infrastructure-assets.ts';
 import { infrastructureFieldGate } from '../infrastructure-service.ts';
 import { consumeSeedInventoryForPlantOrder } from '../input-market.ts';
 import {
-  HOURS_PER_ORDER_PHASE_TICK,
   recordOperatorHoursWorked,
   workerAvailable,
   workerWithinDailyShiftCap,
@@ -78,7 +77,10 @@ import {
 import type { TickSystem } from '../tick.ts';
 import { tillagePolicyFor } from '../tillage-policy.ts';
 import { dailyWeather } from '../weather.ts';
-import { slipRate, workOrderSlipRate } from '../wellbeing-system.ts';
+import {
+  slipRate,
+  workOrderSlipRate,
+} from '../wellbeing-system.ts';
 import { workWindowForDay, workWindowGateForOrder } from '../work-windows.ts';
 import {
   delegatedJobCostCents,
@@ -871,7 +873,7 @@ export function runScheduler(
       effects.push({
         type: 'emit',
         code: 'WORK_ORDER_PAUSED',
-        message: `${order.id} paused: ${reason}`,
+        message: `${order.id} paused: operator no longer qualified`,
       });
       continue;
     }
@@ -2130,6 +2132,8 @@ export function createSchedulerSystem(
       ) {
         const notices = [...working.notices];
         let idleWhilePausedHours = 0;
+        const ownerUnavailable =
+          (working.extendedSystems?.wellbeing?.fatigue ?? 0) >= 90;
         const previousWorkOrders = working.workOrders;
         const workOrders = previousWorkOrders.map((order) => {
           let carried = order;
@@ -2151,7 +2155,11 @@ export function createSchedulerSystem(
               message: `${carried.id} auto-cancelled after ${pausedDays(carried, completedClock.day, completedClock.yearIndex)} paused days`,
             });
           }
-          if (ownerPaused && carried.status === 'paused_operator') {
+          const ownerPaused =
+            carried.operatorId === 'W-owner' &&
+            carried.status === 'paused_operator' &&
+            carried.pausedReason === 'operator_exhausted';
+          if (ownerPaused) {
             carried = ownerUnavailable
               ? {
                   ...carried,

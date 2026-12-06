@@ -31,6 +31,7 @@ import { uniform } from '../core/rng.ts';
 import { forageWeatherFactor, pollinationFactor } from './bees.ts';
 import { planOperation } from './physics.ts';
 import {
+  allocateWorkOrderId,
   createWorkOrder,
   type WorkOrderState,
 } from './scheduler/work-orders.ts';
@@ -118,7 +119,7 @@ export function settleFieldWeatherAndSoil(input: {
   readonly notices: NoticeState[];
   readonly repairOrders: WorkOrderState[];
   readonly burstRepairs: BurstRepairRecord[];
-  readonly nextWorkOrderNumber: number;
+  readonly nextWorkOrderNumber?: number;
 }) {
   const {
     state,
@@ -132,7 +133,6 @@ export function settleFieldWeatherAndSoil(input: {
     repairOrders,
     burstRepairs,
   } = input;
-  let { nextWorkOrderNumber } = input;
   const microclimate = fieldWeatherProfileForField(field);
   const localWeather = weatherForField({
     seed,
@@ -216,9 +216,26 @@ export function settleFieldWeatherAndSoil(input: {
             baseEfficiency: 0.8,
           },
         );
+        const legacySequence =
+          input.nextWorkOrderNumber === undefined
+            ? 0
+            : input.nextWorkOrderNumber - 1;
+        if (
+          input.nextWorkOrderNumber !== undefined &&
+          (!Number.isSafeInteger(input.nextWorkOrderNumber) ||
+            input.nextWorkOrderNumber < 1)
+        ) {
+          throw new RangeError(
+            'next work-order number must be a positive safe integer',
+          );
+        }
+        const repairId = allocateWorkOrderId(
+          [...state.workOrders, ...repairOrders],
+          Math.max(state.workOrderIdSequence ?? 0, legacySequence),
+        );
         repairOrders.push(
           createWorkOrder({
-            id: `WO-${String(nextWorkOrderNumber++).padStart(3, '0')}`,
+            id: repairId.id,
             operation: 'construct',
             fieldId: field.id,
             acres: field.acres,
@@ -388,6 +405,5 @@ export function settleFieldWeatherAndSoil(input: {
     runoffDepthMm,
     tileDrainageMm,
     pondDepthMm,
-    nextWorkOrderNumber,
   };
 }

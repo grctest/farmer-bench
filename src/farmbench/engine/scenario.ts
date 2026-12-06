@@ -798,7 +798,6 @@ export function buildStartingState(
         fatigue: 0,
         sleepDebt: 0,
         stress: 0,
-        health: 100,
         consecutiveWorkDays: 0,
         workedHoursToday: 0,
       },

@@ -4,12 +4,11 @@
  * and upkeep deferral have a consequence).
  * Owner: engine/finance/. Sync: runs third/fourth in the Night order.
  */
-import { applyEffects } from '../effects.ts';
 import { applyStructureConditionWrite } from '../machinery.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
-// @lat: [[finance-night#Night finance internals#Structures wear]]
+// @lat: [[finance-night#Night finance internals#Lifecycle and structure wear]]
 export const MANURE_FACILITY_MONTHLY_WEAR_PCT = 0.5;
 
 /** Applies monthly structures wear from weather and use. */
