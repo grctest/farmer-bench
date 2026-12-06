@@ -189,9 +189,8 @@ describe('LW-02 care tasks enforce skill and specialty', () => {
 });
 
 describe('LW-03 night work is charged to the hired hand', () => {
-  test('assign_task records worker exposure and leaves the owner seam alone', () => {
+  test('assign_task records worker exposure', () => {
     const state = stockperson(base(), 'W-N', 1);
-    const ownerBefore = state.extendedSystems?.ownerExposure;
     const result = invoke('assign_task', state, {
       kind: 'night_check',
       workerId: 'W-N',
@@ -204,7 +203,6 @@ describe('LW-03 night work is charged to the hired hand', () => {
     const hand = workerOf(result.state, 'W-N');
     expect(hand.nightWorkExposure).toBe(1);
     expect(hand.nightWorkRecoveryDays).toBe(1);
-    expect(result.state.extendedSystems?.ownerExposure).toEqual(ownerBefore);
     const afterNight = tick(result.state, 'night');
     expect(workerOf(afterNight, 'W-N').nightWorkRecoveryDays).toBe(0);
   });

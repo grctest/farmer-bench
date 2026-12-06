@@ -423,66 +423,6 @@ describe('scheduler activation and status gates', () => {
     expect(withWps.code).toBe('OK');
   });
 
-  test('an injured owner cannot be booked, dispatched, or resumed', () => {
-    const state = buildStartingState(catalog);
-    const field = state.fields[0];
-    const machine = state.machinery.machines[0];
-    if (field === undefined || machine === undefined) {
-      throw new Error('missing starting field or machine');
-    }
-    const plan = planOperation(
-      { acres: 10, widthM: 100, lengthM: 100 },
-      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
-    );
-    const injured = {
-      ...state,
-      workOrders: [
-        createWorkOrder({
-          id: 'WO-INJ',
-          operation: 'till',
-          fieldId: field.id,
-          acres: 10,
-          plan,
-          createdTick: 0,
-        }),
-      ],
-      extendedSystems: {
-        ...state.extendedSystems,
-        ownerInjury: {
-          unavailable: true,
-          sinceDay: 3,
-          sinceYearIndex: 0,
-          waitingDays: 1,
-          disabilityEnrolled: false,
-          waitingPeriodDays: 7,
-          sickPayCentsPerDay: 15000,
-        },
-      },
-    };
-    const blocked = activateOperationWorkOrder(
-      injured,
-      {
-        id: 'WO-INJ',
-        machineId: machine.machineId,
-        operatorId: 'W-owner',
-      },
-      { crew: 2, machines: 2, trucks: 1 },
-    );
-    expect(blocked.code).toBe('OPERATOR_EXHAUSTED');
-    expect(blocked.data).toMatchObject({
-      operatorId: 'W-owner',
-      reason: 'owner_unavailable',
-    });
-    // Auto-dispatch and resume treat an injured owner as unqualified too.
-    expect(operatorQualifiedForOperation(injured, 'W-owner', 'till')).toBe(
-      false,
-    );
-    expect(operatorQualifiedForOperation(state, 'W-owner', 'till')).toBe(true);
-    expect(operatorQualifiedForOperation(state, 'W-missing', 'till')).toBe(
-      false,
-    );
-  });
-
   test('planting activation enforces the SKU-licence block', () => {
     const state = buildStartingState(catalog);
     const field = state.fields[0];

@@ -4,9 +4,8 @@ import { expectTypeOf } from 'expect-type';
 import type { SimClock } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
-  householdDrawNight,
   structuresWearNight,
-} from '../../../src/farmbench/engine/finance/household-night.ts';
+} from '../../../src/farmbench/engine/finance/structure-wear-night.ts';
 import { insuranceSettlementNight } from '../../../src/farmbench/engine/finance/insurance-night.ts';
 import type { FinanceNightContext } from '../../../src/farmbench/engine/finance/night-context.ts';
 import { payrollPenaltyNight } from '../../../src/farmbench/engine/finance/payroll-night.ts';
@@ -40,18 +39,6 @@ describe('finance night subsystems', () => {
     expect(untouched).toBe(run.state);
   });
 
-  test('household draw deducts the nightly share of the monthly draw', async () => {
-    const run = await createRun({ seed: 'finance-household' });
-    const state = {
-      ...run.state,
-      finance: { ...run.state.finance, householdDrawCentsPerMonth: 300_000 },
-    };
-    const expected = Math.round(state.finance.householdDrawCentsPerMonth / 30);
-    expect(expected).toBeGreaterThan(0);
-    const after = householdDrawNight(state, nightCtx(state, 12));
-    expect(state.finance.cashCents - after.finance.cashCents).toBe(expected);
-  });
-
   test('payroll and off-day settlement are strict no-ops without dues', async () => {
     const run = await createRun({ seed: 'finance-quiet' });
     expect(run.state.labour?.wagesPayableCents ?? 0).toBe(0);
@@ -66,7 +53,6 @@ describe('finance night subsystems', () => {
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(createRun).not.toBeAny();
-expectTypeOf(householdDrawNight).not.toBeAny();
 expectTypeOf(insuranceSettlementNight).not.toBeAny();
 expectTypeOf(payrollPenaltyNight).not.toBeAny();
 expectTypeOf(structuresWearNight).not.toBeAny();

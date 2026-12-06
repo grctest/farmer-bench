@@ -142,24 +142,6 @@ export function withObservationRounds(
   };
 }
 
-/** Recovery escapes advertised only when the current session can call them. */
-export function blockedAlternatives(
-  callable: ReadonlySet<string>,
-  crewHired: number,
-): readonly string[] {
-  const candidates =
-    crewHired === 0
-      ? ['get_owner_status', 'rest_until_fit', 'end_day']
-      : [
-          'get_owner_status',
-          'rest_until_fit',
-          'assign_task',
-          'delegate_work_order',
-          'end_day',
-        ];
-  return candidates.filter((name) => callable.has(name));
-}
-
 /** Every handler result code currently in the tool surface (generated inventory). */
 export const TOOL_RESULT_CODES = [
   'ACREAGE_REPORT_MISSING',
@@ -432,7 +414,6 @@ export const TOOL_RESULT_CODES = [
   'ZONE_PHI_BLOCKED',
   'STOCK_OUT',
   'STRUCTURE_AT_FULL_CONDITION',
-  'SUCCESSION_PLANNED',
   'SUPPLIER_HOLD_RELEASED',
   'TANK_CAPACITY',
   'TANK_FULL',
@@ -548,7 +529,6 @@ export const TOOL_RESULT_CODES = [
   'OUT_OF_SEASON',
   'OUTSIDE_FILING_WINDOW',
   'OUTSIDE_HARVEST_WINDOW',
-  'OWNER_CAPABILITY_BLOCKED',
   'OPERATOR_NOT_QUALIFIED',
   'OPERATOR_COMMITTED',
   'OVERDOSE_RISK',

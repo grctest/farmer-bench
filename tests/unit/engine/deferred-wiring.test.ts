@@ -140,37 +140,9 @@ describe('deferred wiring', () => {
     expect(session.run.state.taskAssignments?.[0]?.assignedBy).toBe('foreman');
   });
 
-  test('an injured owner is blocked from gated tools and hiring costs a premium', async () => {
-    const run = await createRun({ seed: 'deferred-owner-gate' });
+  test('hiring costs a premium', async () => {
+    const run = await createRun({ seed: 'deferred-hiring-premium' });
     const session = createSession(run);
-    session.run = {
-      ...session.run,
-      state: {
-        ...session.run.state,
-        extendedSystems: {
-          ...session.run.state.extendedSystems,
-          ownerInjury: {
-            unavailable: true,
-            sinceDay: 1,
-            sinceYearIndex: 0,
-            waitingDays: 0,
-            disabilityEnrolled: false,
-            waitingPeriodDays: 7,
-            sickPayCentsPerDay: 15000,
-            blockedCapabilities: ['bin_entry'],
-            severity: 1,
-            kind: 'respiratory',
-            recoveryDaysRemaining: 3,
-          },
-        },
-      },
-    };
-    const gated = await invokeTool(session, 'bin_entry', {
-      oxygenPct: 21,
-      harnessUsed: true,
-      standbyObserver: true,
-    });
-    expect(gated.code).toBe('OWNER_CAPABILITY_BLOCKED');
     const hiring = await invokeTool(session, 'hire_worker', {
       role: 'field',
       skill: 1,

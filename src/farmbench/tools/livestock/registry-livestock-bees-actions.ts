@@ -42,7 +42,6 @@ import {
 } from '../../engine/operational-rule-helpers.ts';
 import { stageForGdd } from '../../engine/phenology.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import { isOwnerUnavailable } from '../../engine/wellbeing-system.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   numberArg,
@@ -71,10 +70,6 @@ export function beeChoreBlocked(
   if (beeChoreWorkerAvailable(state, chore)) return undefined;
   const employedWorkers =
     state.labour?.workers.filter((worker) => worker.employed) ?? [];
-  const ownerUnavailable = isOwnerUnavailable(
-    state.extendedSystems?.ownerInjury,
-    state.extendedSystems?.ownerLifecycle,
-  );
   return {
     state,
     code: 'WORKER_UNAVAILABLE',
@@ -82,12 +77,11 @@ export function beeChoreBlocked(
       colonyId,
       chore,
       hours: BEE_CHORE_HOURS[chore],
-      enablingTool: ownerUnavailable ? 'rest_until_fit' : 'rest_worker',
+      enablingTool: 'rest_worker',
       ...(employedWorkers.length === 0
         ? {}
         : { workerIds: employedWorkers.map((worker) => worker.id) }),
       recoveryTools: [
-        ...(ownerUnavailable ? ['rest_until_fit'] : []),
         ...(employedWorkers.length > 0 ? ['rest_worker'] : []),
       ],
     },

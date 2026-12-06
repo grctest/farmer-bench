@@ -36,7 +36,7 @@ These are trace starting points, not conclusions. Verify definitions and every c
 - Welfare and care: `src/farmbench/engine/livestock-welfare.ts#herdWelfare`, `#WELFARE_MINIMUM_STANDARD`, `#WELFARE_PREMIUM_FLOOR`; `src/farmbench/engine/care.ts#careStatus`, `#daysSinceFed`, `#daysSinceWater`, `#daysSinceVet`.
 - Predation coupling: `src/farmbench/engine/predation.ts#assignGuardian`, `#assignedGuardianReduction`, `#predationRisk`, `#predationRiskView`, `#advancePredationNight`, `#uncollectedCarcassCount`, `#chooseDisposalMethod`, `#PREDATOR_CONTROLS`, `#MAX_GUARDIAN_HERDS`, `#predationAlerts`; public tool `manage_predation` in `src/farmbench/tools/registry/predation.ts`.
 - Mortality: `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`.
-- Owner fatigue/injury: `src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing`, `#slipRate`, `#workOrderSlipRate`, `#ownerInjuryProbability`, `#guardianDogBiteProbability`, `#postGuardianDogLiability` (bite-liability posting), `#isOwnerUnavailable`, `#OWNER_SICK_PAY_CENTS_PER_DAY`, `#OWNER_DISABILITY_WAITING_PERIOD_DAYS`.
+- Owner workload and dog-bite liability: `src/farmbench/engine/wellbeing-system.ts#advanceOwnerWellbeing`, `#slipRate`, `#workOrderSlipRate`, `#guardianDogBiteProbability`, `#postGuardianDogLiability` (bite-liability posting).
 - Sale gate with no output: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES` (including the `DEADSTOCK_NOT_SALEABLE` code).
 - Settlement: `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
 

@@ -52,11 +52,6 @@ import {
 } from '../../../src/farmbench/engine/elevator.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
-  householdDrawShortfallCents,
-  householdHealthAfterInjury,
-  ownerOffFarmIncomeCents,
-} from '../../../src/farmbench/engine/household-system.ts';
-import {
   INPUT_STOCK_CAPS,
   supplierConstrainedQuantity,
   supplierQuotedUnitPriceCents,
@@ -282,8 +277,8 @@ describe('calibrated failure, resale and contractor behaviour', () => {
   });
 });
 
-// @lat: [[unit-engine#Engine unit tests#labour, household and owner integration]]
-describe('labour, household and owner integration', () => {
+// @lat: [[unit-engine#Engine unit tests#labour and owner work integration]]
+describe('labour and owner work integration', () => {
   test('overtime refusal removes premium pay and injury removes availability', () => {
     const worker = {
       id: 'W-1',
@@ -317,6 +312,15 @@ describe('labour, household and owner integration', () => {
         8,
       ),
     ).toBe(false);
+    expect(
+      workerAvailable(
+        {
+          ...worker,
+          illness: { daysRemaining: 2 },
+        },
+        8,
+      ),
+    ).toBe(false);
     expect(workerAvailable({ ...worker, fatigue: 95 }, 8)).toBe(false);
   });
 
@@ -333,20 +337,10 @@ describe('labour, household and owner integration', () => {
     expect(missed.continuesNextTerm).toBe(true);
   });
 
-  test('an owner injury halts field work and off-farm wages together', () => {
-    expect(ownerOffFarmIncomeCents(600, true)).toBe(600);
-    expect(ownerOffFarmIncomeCents(600, false)).toBe(0);
-    expect(householdHealthAfterInjury(100)).toBe(75);
-    expect(
-      householdDrawShortfallCents({
-        drawCentsPerDay: 10,
-        offFarmIncomeCentsPerMonth: 0,
-      }),
-    ).toBe(10);
+  test('owner work is operational labor without lifecycle state', () => {
     const owner = ownerWorkOutcome(12);
     expect(owner.costCents).toBe(OWNER_LABOR_COST_CENTS_PER_HOUR * 12);
-    expect(owner.retired).toBe(false);
-    expect(owner.deceased).toBe(false);
+    expect(owner.hoursWorked).toBe(12);
   });
 });
 
@@ -1018,8 +1012,6 @@ expectTypeOf(forwardDefaultOutcome).not.toBeAny();
 expectTypeOf(fsaEligibility).not.toBeAny();
 expectTypeOf(fsaReceivableValuation).not.toBeAny();
 expectTypeOf(gpsOverlapReductionPct).not.toBeAny();
-expectTypeOf(householdDrawShortfallCents).not.toBeAny();
-expectTypeOf(householdHealthAfterInjury).not.toBeAny();
 expectTypeOf(identityPreservedSettlementCents).not.toBeAny();
 expectTypeOf(insuranceAppealDecision).not.toBeAny();
 expectTypeOf(insurancePremium).not.toBeAny();

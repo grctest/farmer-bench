@@ -313,7 +313,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             fieldId,
             reason,
             enablingTool:
-              reason === 'saturated' ? 'set_drainage_outlet' : 'rest_until_fit',
+              reason === 'saturated' ? 'set_drainage_outlet' : 'end_day',
           },
         };
       }

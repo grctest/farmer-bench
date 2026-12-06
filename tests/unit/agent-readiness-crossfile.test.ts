@@ -18,7 +18,6 @@ import {
   checkLenderCovenants,
   LENDER_FILED_DOC_PREFIX,
 } from '../../src/farmbench/engine/lender.ts';
-import { LETTER_TEMPLATES } from '../../src/farmbench/engine/letters.ts';
 import { defaultCounterpartyReputation } from '../../src/farmbench/engine/reputation.ts';
 import { assertStateInvariants } from '../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
@@ -102,12 +101,6 @@ describe('forage capability and status', () => {
         ),
       ).toBe(true);
     }
-  });
-
-  test('letters lab-report latency follows the forage turnaround constant', () => {
-    expect(LETTER_TEMPLATES.lab_report.dueDays).toBe(
-      FORAGE_TEST_TURNAROUND_DAYS,
-    );
   });
 
   test('manage_forage status exposes bands, turnaround and cure advice', async () => {

@@ -186,7 +186,6 @@ import { imageryAlerts } from './imagery.ts';
 import { RMA_INSURANCE_DEADLINES } from './insurance-engine.ts';
 import { intercropAlerts } from './intercropping.ts';
 import { landEnterpriseAlerts } from './land-enterprises.ts';
-import { lettersAlerts } from './letters.ts';
 import { defaultCullPriceCentsPerHead } from './livestock-breeding.ts';
 import { cullClassForHerd } from './livestock-cohorts.ts';
 import {
@@ -3110,6 +3109,7 @@ export function buildObservationContext(
         queuedHauls,
         blockedHauls,
         ...(worker.injury === undefined ? {} : { injury: worker.injury }),
+        ...(worker.illness === undefined ? {} : { illness: worker.illness }),
         qualifiedOperations: WORK_ORDER_OPERATIONS.filter((operation) =>
           operatorQualifiedForOperation(state, worker.id, operation),
         ),
@@ -3406,7 +3406,6 @@ export function buildObservationTail(
     ...imageryAlerts(state),
     ...advancedReproductionAlerts(state),
     ...landEnterpriseAlerts(state),
-    ...lettersAlerts(state),
     ...sprayerHygieneAlerts(state),
     ...standingDutyAlerts(state),
     ...forageAlerts(state),

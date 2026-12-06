@@ -8,10 +8,6 @@ import {
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { imageryDaysToExpiry } from '../../src/farmbench/engine/imagery.ts';
 import { infoDate } from '../../src/farmbench/engine/info-state.ts';
-import {
-  letterExpiry,
-  letterFresh,
-} from '../../src/farmbench/engine/letters.ts';
 import { buildObservation } from '../../src/farmbench/engine/observe.ts';
 import {
   installedAutomationLoadKw,
@@ -107,41 +103,6 @@ describe('cross-file helper readouts', () => {
         ),
       ),
     );
-  });
-
-  test('manage_mail list reports expiry and freshness', async () => {
-    const run = await createRun({ seed: 'wiring-mail' });
-    const session = createSession(run);
-    const received = await invokeTool(session, 'manage_mail', {
-      action: 'receive',
-      count: 3,
-    });
-    expect(received.code).toBe('OK');
-    const listed = await invokeTool(session, 'manage_mail', { action: 'list' });
-    expect(listed.code).toBe('OK');
-    const rows = (
-      listed.data as {
-        readonly letters: readonly {
-          readonly id: string;
-          readonly expiresAt: {
-            readonly yearIndex: number;
-            readonly day: number;
-          };
-          readonly fresh: boolean;
-        }[];
-      }
-    ).letters;
-    const letters = session.run.state.extendedSystems?.letters?.letters ?? [];
-    expect(rows.length).toBe(letters.length);
-    const today = infoDate(
-      session.run.state.clock.yearIndex,
-      session.run.state.clock.day,
-    );
-    for (const letter of letters) {
-      const row = rows.find((candidate) => candidate.id === letter.id);
-      expect(row?.expiresAt).toEqual(letterExpiry(letter));
-      expect(row?.fresh).toBe(letterFresh(letter, today));
-    }
   });
 
   test('observation exposes installed automation load and serviceable trucks', () => {

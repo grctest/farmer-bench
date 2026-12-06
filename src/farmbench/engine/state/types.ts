@@ -215,12 +215,8 @@ export type {
   WellCapacityState,
 } from './water-state.ts';
 
-/** Extended farm-management systems integrated after the core simulation (household, waste, cooperatives, compliance, labour, information economy and related optional subsystems). */
+/** Optional farm-management systems integrated after the core simulation. */
 export interface ExtendedSystemsState {
-  readonly household?: {
-    readonly drawCentsPerMonth: number;
-    readonly healthPct: number;
-  };
   readonly wellbeing?: OwnerWellbeingState & {
     /** Owner hours accumulated today before the Night advance. */
     readonly workedHoursToday?: number;
@@ -464,7 +460,7 @@ export interface ExtendedFarmSystems {
   readonly memory?: MemoryState;
   /** Season harvest records (for insurance indemnity and ARC/PLC verification). */
   readonly harvestLog?: readonly HarvestLogEntry[];
-  /** Optional extended farm-management systems (household, waste, cooperatives, compliance, labour, information economy and related subsystems). Absent when those systems are not in use. */
+  /** Optional farm-management systems, absent when those systems are not in use. */
   readonly extendedSystems?: ExtendedSystemsState;
   readonly evidence?: EvidenceState;
   /** First-class neighbours and community organisations. Relationships are not assets. */

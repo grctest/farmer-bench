@@ -324,7 +324,6 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               state.extendedSystems?.resumeTelemetry ?? createResumeTelemetry(),
             ownerStatus: ownerStatusPayload({
               wellbeing: state.extendedSystems?.wellbeing,
-              ownerInjury: state.extendedSystems?.ownerInjury,
             }),
           },
         };

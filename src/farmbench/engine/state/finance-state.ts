@@ -10,7 +10,6 @@ export interface FinanceState {
   cashCents: number;
   debtCents: number;
   operatingLineCents: number;
-  householdDrawCentsPerMonth: number;
   termLoans?: TermLoanState[];
   taxPrepaidCents?: number;
   taxLastFiled?: {

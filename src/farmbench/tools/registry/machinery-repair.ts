@@ -18,7 +18,6 @@ import {
   repairQuoteCents,
   repairValueGainCents,
 } from '../../engine/machinery.ts';
-import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -129,6 +128,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           if (
             !found.employed ||
             found.injury !== undefined ||
+            found.illness !== undefined ||
             found.fatigue >= 90
           ) {
             return { state, code: 'OPERATOR_EXHAUSTED', data: { workerId } };
@@ -170,6 +170,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             if (
               !hand.employed ||
               hand.injury !== undefined ||
+              hand.illness !== undefined ||
               hand.fatigue >= 90
             ) {
               return {
@@ -187,14 +188,10 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             }
             worker = hand;
           } else {
-            // Owner-only farms have no worker record: the owner's persisted
-            // wellbeing carries the fatigue/injury gate. The owner stays
-            // exempt from hired-hand skill floors, as in work-order dispatch.
+            // Owner-only farms have no worker record: persisted fatigue gates
+            // owner labour, while the owner stays exempt from skill floors.
             const wellbeing = state.extendedSystems?.wellbeing;
-            if (
-              state.extendedSystems?.ownerInjury !== undefined ||
-              (wellbeing?.fatigue ?? 0) >= 90
-            ) {
+            if ((wellbeing?.fatigue ?? 0) >= 90) {
               return {
                 state,
                 code: 'OPERATOR_EXHAUSTED',
@@ -322,27 +319,16 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
         };
         const machines = [...state.machinery.machines];
         machines[index] = repaired;
-        let exposureState = state;
+        let workloadState = state;
         if (vendor === 'yard' && worker === undefined) {
-          // An owner-only farm has no worker seam to debit; record the four
-          // hazardous hours as owner exposure and worked time instead of
-          // letting the yard discount bypass all crew accounting.
-          exposureState = resolveOwnerExposure(
-            exposureState,
-            {
-              id: `owner-yard-repair-${machineId}-${state.clock.yearIndex}-${state.clock.day}`,
-              kind: 'heavy_machinery',
-              guarded: true,
-              sourceId: `repair_machine:${machineId}`,
-            },
-            state.clock,
-          );
-          const wellbeing = exposureState.extendedSystems?.wellbeing;
+          // An owner-only farm has no worker seam to debit; keep the repair
+          // hours visible in operator workload accounting.
+          const wellbeing = workloadState.extendedSystems?.wellbeing;
           if (wellbeing !== undefined) {
-            exposureState = {
-              ...exposureState,
+            workloadState = {
+              ...workloadState,
               extendedSystems: {
-                ...exposureState.extendedSystems,
+                ...workloadState.extendedSystems,
                 wellbeing: {
                   ...wellbeing,
                   workedHoursToday:
@@ -357,7 +343,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
-        const posted = applyEffects(exposureState, [
+        const posted = applyEffects(workloadState, [
           {
             type: 'post',
             memo: `Equipment repair ${machineId} (${vendor})`,

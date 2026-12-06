@@ -1375,20 +1375,6 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     owner: 'machinery',
   },
   {
-    constantId: 'owner-lifecycle-outcomes',
-    source: 'user_supplied_succession_framework',
-    citation: 'Plan 29 §F retirement/illness active states and death ends-run',
-    tolerancePct: 10,
-    retrievedAtIso: null,
-    url: null,
-    confidence: 'low',
-    unit: 'percent; days; labor factor',
-    edition: 'Central Iowa calibrated build, 2024/2025 & 2025/2026',
-    applicableRange: 'farm owner lifecycle; no inheritance',
-    testId: 'owner-lifecycle-outcomes',
-    owner: 'household',
-  },
-  {
     constantId: 'parcel-transfer-mechanics',
     source: 'user_supplied_land_transaction_framework',
     citation:
@@ -1558,7 +1544,6 @@ export const REQUIRED_SOURCE_CONSTANT_IDS: readonly string[] = [
   'calibrated-apiary-rules',
   'calibrated-disease-withdrawal',
   'calibrated-machinery-values',
-  'owner-lifecycle-outcomes',
   'parcel-transfer-mechanics',
   'enterprise-scope-all',
   'corn-gdd-base-c',

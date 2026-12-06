@@ -31,7 +31,6 @@ import {
   resolveOverheadReserveHours,
 } from './scheduler/capacity.ts';
 import type { FarmState } from './state/types.ts';
-import { isOwnerUnavailable } from './wellbeing-system.ts';
 
 export { vaccineEfficacy } from './vaccine-efficacy.ts';
 
@@ -237,17 +236,6 @@ export function herdWorkCompletionGate(
   const dueOrdinal = session.scheduledYearIndex * 365 + session.scheduledDay;
   const nowOrdinal = clock.yearIndex * 365 + clock.day;
   if (dueOrdinal > nowOrdinal) return 'NOT_YET_DUE';
-  // Unavailability binds mustered work: an injured owner with no employed
-  // crew leaves the session queued instead of completing hands-free.
-  const employed = (state.labour?.workers ?? []).filter(
-    (worker) => worker.employed,
-  ).length;
-  if (
-    isOwnerUnavailable(state.extendedSystems?.ownerInjury) &&
-    employed === 0
-  ) {
-    return 'NO_OPERATOR';
-  }
   if (herdWorkPhaseHours(state, clock) < HERD_WORK_KINDS[session.kind].hours) {
     return 'CAPACITY_EXCEEDED';
   }

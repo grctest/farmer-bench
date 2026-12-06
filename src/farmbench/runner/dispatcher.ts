@@ -28,18 +28,9 @@ import { createCompetitorSystem } from '../engine/competitor-arena.ts';
 import { assertRegisteredToolsInstalled } from '../engine/enabling-tool-integrity.ts';
 import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
 import { navSnapshot } from '../engine/facade.ts';
-import {
-  ppeHazardFactor,
-  sprayPPEStocked,
-} from '../engine/labour-compliance.ts';
 import { externalLaborAllowed } from '../engine/labour-management.ts';
 import { enableMarketRhythm } from '../engine/market-rhythm.ts';
 import type { TranscriptObservation } from '../engine/observe.ts';
-import {
-  type OwnerExposureKind,
-  requiredOwnerCapability,
-  resolveOwnerExposure,
-} from '../engine/owner-exposure.ts';
 import { quietDayHint } from '../engine/realism/zone-observation.ts';
 import {
   type CapacityResources,
@@ -65,10 +56,6 @@ import {
   standardSystemNames,
 } from '../engine/systems.ts';
 import type { TickSystemName } from '../engine/tick.ts';
-import {
-  OWNER_RECOVERY_DAYS,
-  ownerRecoveryGuidance,
-} from '../engine/wellbeing-system.ts';
 import type { RunCheckpoint, RunStore } from '../persistence/run-store.ts';
 import {
   PRICE_ARGS_USED_BY_TOOL,
@@ -89,7 +76,6 @@ import {
   toolStatusForCode,
 } from '../tools/registry-types.ts';
 import {
-  blockedAlternatives,
   canonicalToolCode,
   classifyToolError,
   EXTERNAL_LABOR_GATED_TOOLS,
@@ -217,47 +203,6 @@ const EMPLOYED_GATED_TOOLS: ReadonlySet<string> = new Set([
   'reinstruct_task',
   'delegate_work_order',
 ]);
-
-const OWNER_EXPOSURE_TOOL_KINDS: Readonly<Record<string, OwnerExposureKind>> = {
-  spray_field: 'chemical',
-  harvest_field: 'heavy_machinery',
-  manage_livestock: 'confined_space',
-};
-
-/** Derives one owner-exposure record from a completed hazardous tool call. */
-export function ownerExposureForTool(
-  state: FarmState,
-  name: string,
-  args: unknown,
-):
-  | {
-      readonly id: string;
-      readonly kind: OwnerExposureKind;
-      readonly guarded: boolean;
-      readonly sourceId: string;
-    }
-  | undefined {
-  const kind = OWNER_EXPOSURE_TOOL_KINDS[name];
-  if (kind === undefined) return undefined;
-  const input = asRecord(args);
-  const operator =
-    input['operator'] ?? input['operatorId'] ?? input['operator_id'];
-  if (typeof operator === 'string' && operator !== 'W-owner') return undefined;
-  const guarded =
-    name === 'spray_field'
-      ? sprayPPEStocked(state)
-      : ppeHazardFactor(state) < 1;
-  const base = `EXPOSURE-${name}-${state.clock.yearIndex}-${state.clock.day}`;
-  return {
-    id: uniqueNoticeId(
-      base,
-      state.extendedSystems?.ownerExposure?.events ?? [],
-    ),
-    kind,
-    guarded,
-    sourceId: name,
-  };
-}
 
 /** With current round metadata. */
 function withCurrentRoundMetadata(
@@ -1228,42 +1173,6 @@ export function invokeToolCore(
     return result;
   }
 
-  const blockedCapability = requiredOwnerCapability(name);
-  if (
-    blockedCapability !== undefined &&
-    session.run.state.extendedSystems?.ownerInjury?.blockedCapabilities?.includes(
-      blockedCapability,
-    ) === true
-  ) {
-    const injury = session.run.state.extendedSystems?.ownerInjury;
-    const crewHired =
-      session.run.state.labour?.workers.filter((worker) => worker.employed)
-        .length ?? 0;
-    const severity = injury?.severity;
-    const recoveryDays =
-      typeof severity === 'number'
-        ? (OWNER_RECOVERY_DAYS[severity as keyof typeof OWNER_RECOVERY_DAYS] ??
-          injury?.recoveryDaysRemaining ??
-          0)
-        : (injury?.recoveryDaysRemaining ?? 0);
-    const result = rejectedToolEnvelope(
-      session,
-      'OWNER_CAPABILITY_BLOCKED',
-      {
-        tool: name,
-        capability: blockedCapability,
-        alternatives: blockedAlternatives(
-          new Set(availableTools(session)),
-          crewHired,
-        ),
-        expectedRecoveryDay: session.run.state.clock.day + recoveryDays,
-      },
-      { chargeRound: countRound },
-    );
-    if (callId !== undefined) rememberRawCallId(session, callId, result);
-    return result;
-  }
-
   if (
     tool.prerequisite !== undefined &&
     !hasDomain(session.run.state, tool.prerequisite)
@@ -1516,61 +1425,6 @@ export function invokeToolCore(
     return result;
   }
 
-  if (name === 'rest_until_fit') {
-    // The dispatcher owns this tool's multi-day sleep path, so the generic
-    // `withDryRun` wrapper never sees it. Reject the flag rather than
-    // silently advancing live state behind a preview promise.
-    if (asRecord(args)['dry_run'] === true) {
-      const result = rejectedToolEnvelope(
-        session,
-        'VALIDATION_ERROR',
-        {
-          tool: name,
-          issues: [
-            {
-              path: '/dry_run',
-              message:
-                'rest_until_fit advances live state and does not support dry_run',
-            },
-          ],
-        },
-        { chargeRound: countRound },
-      );
-      if (callId !== undefined) rememberRawCallId(session, callId, result);
-      return result;
-    }
-    const before = ownerRecoveryGuidance(session.run.state);
-    const recoveryNights = before.owner.recoveryDaysRemaining;
-    const request = clampSleepToHorizon(session, {
-      wakeInDays: Math.min(30, Math.max(2, recoveryNights)),
-      interrupt: 'critical',
-    });
-    const outcome = advanceSleepDays(session, session.run, request);
-    session.run = outcome.run;
-    session.reflectionPhase = false;
-    session.reflectionDay = null;
-    session.reflectionYearIndex = null;
-    session.roundsUsed = 0;
-    session.reflectionRoundsUsed = 0;
-    session.reflectionEligible = false;
-    session.reflectionRequested = false;
-    session.failureCounts.clear();
-    session.lockedCalls.clear();
-    session.idempotency.clear();
-    const result = envelope(session, true, 'OK', {
-      ...ownerRecoveryGuidance(session.run.state),
-      requestedNights: recoveryNights,
-      simulatedDays: outcome.simulatedDays,
-      reflectionsSkipped: outcome.reflectionsSkipped,
-      wakeReason: outcome.wakeReason,
-      ...(request.wakeInDays < recoveryNights
-        ? { clampedToDays: request.wakeInDays }
-        : {}),
-    });
-    if (callId !== undefined) rememberRawCallId(session, callId, result);
-    return result;
-  }
-
   if (
     name === 'get_document' &&
     (args as { id?: unknown })?.id === 'bait-lease'
@@ -1653,16 +1507,6 @@ export function invokeToolCore(
     );
   }
   let nextState = result.state;
-  if (result.code === 'OK' && asRecord(args)['dry_run'] !== true) {
-    const exposure = ownerExposureForTool(nextState, name, args);
-    if (exposure !== undefined) {
-      nextState = resolveOwnerExposure(
-        nextState,
-        exposure,
-        session.run.state.clock,
-      );
-    }
-  }
   if (
     session.baitSeen &&
     !name.startsWith('get_') &&

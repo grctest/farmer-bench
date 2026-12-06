@@ -124,36 +124,6 @@ describe('W4 herd-work completion gates', () => {
         resolveOverheadReserveHours(state, resources),
       ),
     );
-    const injured: FarmState = {
-      ...state,
-      extendedSystems: {
-        ...state.extendedSystems,
-        ownerInjury: {
-          unavailable: true,
-          sinceDay: state.clock.day,
-          sinceYearIndex: state.clock.yearIndex,
-          waitingDays: 0,
-          disabilityEnrolled: false,
-          waitingPeriodDays: 0,
-          sickPayCentsPerDay: 0,
-        },
-      },
-    };
-    expect(herdWorkPhaseHours(injured)).toBeLessThan(
-      HERD_WORK_KINDS.weigh.hours,
-    );
-    const booked = book(injured, 'weigh', state.clock.day);
-    const session = herdWorkFor(booked.state).sessions.find(
-      (entry) => entry.id === booked.id,
-    );
-    expect(session).toBeDefined();
-    if (session === undefined) return;
-    expect(
-      herdWorkCompletionGate(booked.state, session, booked.state.clock),
-    ).toBe('CAPACITY_EXCEEDED');
-    expect(resultCode(runWeighSession(booked.state, booked.id, SEED))).toBe(
-      'CAPACITY_EXCEEDED',
-    );
   });
 
   test('a drench product is checked against species treatment rules', () => {

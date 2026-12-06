@@ -694,7 +694,11 @@ export function delegateWorkOrder(
   if (order.operatorId === workerId) {
     return { ok: true, state };
   }
-  if (worker.fatigue >= 90 || worker.injury !== undefined) {
+  if (
+    worker.fatigue >= 90 ||
+    worker.injury !== undefined ||
+    worker.illness !== undefined
+  ) {
     return { ok: false, code: 'OPERATOR_EXHAUSTED' };
   }
   if (managerId !== ORG_OWNER_ID && !foremanCanAssignOrder(order.operation)) {

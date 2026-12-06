@@ -9,6 +9,7 @@ import {
   fatigueGainForHours,
   NIGHT_FATIGUE_RECOVERY_POINTS,
   type WorkerState,
+  workerAvailable,
 } from '../../../src/farmbench/engine/labor.ts';
 import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { onboardingRampDays } from '../../../src/farmbench/engine/labour-ramp.ts';
@@ -92,14 +93,14 @@ function withWorker(
   };
 }
 
-function night(state: FarmState): FarmState {
+function night(state: FarmState, seed = SEED): FarmState {
   const atNight: FarmState = {
     ...state,
     clock: { ...state.clock, phase: 'night' },
   };
   return createLaborSystem().run(atNight, {
     completedClock: atNight.clock,
-    seed: SEED,
+    seed,
   });
 }
 
@@ -347,6 +348,35 @@ describe('FW-07 injury clears during approved leave', () => {
     expect(first.labour?.workers[0]?.injury?.daysRemaining).toBe(1);
     const second = night(first);
     expect(second.labour?.workers[0]?.injury).toBeUndefined();
+  });
+
+  describe('FW-illness temporary worker absences', () => {
+    // @lat: [[unit-engine#Engine unit tests#worker illness and reassignment#Seeded absence removes a worker from scheduling]]
+    test('illness is seed-addressed and temporarily removes a worker from scheduling', () => {
+      const healthy = hire(base(), 'W-F1', { skill: 1 });
+      const sick = night(healthy, '271');
+      const worker = sick.labour?.workers.find((candidate) => candidate.id === 'W-F1');
+
+      expect(worker?.illness?.daysRemaining).toBeGreaterThanOrEqual(2);
+      expect(worker?.illness?.daysRemaining).toBeLessThanOrEqual(4);
+      expect(workerAvailable(worker!, 8)).toBe(false);
+      expect(sick.notices.some((notice) => notice.code === 'WORKER_ILLNESS')).toBe(
+        true,
+      );
+    });
+
+    // @lat: [[unit-engine#Engine unit tests#worker illness and reassignment#Night recovery restores worker availability]]
+    test('the absence clears at Night and restores worker availability', () => {
+      const sick = withWorker(hire(base(), 'W-F1', { skill: 1 }), 'W-F1', {
+        illness: { daysRemaining: 1 },
+      });
+      expect(workerAvailable(sick.labour!.workers[0]!, 8)).toBe(false);
+
+      const recovered = night(sick);
+
+      expect(recovered.labour?.workers[0]?.illness).toBeUndefined();
+      expect(workerAvailable(recovered.labour!.workers[0]!, 8)).toBe(true);
+    });
   });
 
   test('without leave the ordinary night pass also ticks the injury', () => {

@@ -758,6 +758,7 @@ function assignBinObserver(
     worker.id === ORG_OWNER_ID ||
     !worker.employed ||
     worker.injury !== undefined ||
+    worker.illness !== undefined ||
     worker.resignedDay !== undefined ||
     (worker.timeOffDays ?? 0) > 0 ||
     worker.fatigue >= 90

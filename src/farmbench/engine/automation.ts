@@ -37,7 +37,6 @@ import {
 } from './scheduler/work-orders.ts';
 import { runoffForField, waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
-import { advanceSuccessionNight } from './succession.ts';
 import { drainageNightEffects } from './tile-drainage.ts';
 import {
   SPILL_REPORT_THRESHOLD_QUANTITY,
@@ -50,7 +49,6 @@ import {
   wasteInspectionOutcome,
 } from './waste-system.ts';
 import { dailyWeather } from './weather.ts';
-import { isOwnerUnavailable } from './wellbeing-system.ts';
 import { WORKER_SPECIALTIES } from './workforce.ts';
 
 declare module './state/types.ts' {
@@ -92,12 +90,7 @@ function freeQualifiedIrrigationOperator(state: FarmState): string | undefined {
   return candidates.find((operatorId) => {
     if (bound.has(operatorId)) return false;
     if (operatorId === 'W-owner') {
-      return (
-        !isOwnerUnavailable(
-          state.extendedSystems?.ownerInjury,
-          state.extendedSystems?.ownerLifecycle,
-        ) && (state.extendedSystems?.wellbeing?.fatigue ?? 0) < 90
-      );
+      return (state.extendedSystems?.wellbeing?.fatigue ?? 0) < 90;
     }
     const worker = state.labour?.workers.find(
       (candidate) => candidate.id === operatorId,
@@ -505,10 +498,7 @@ export function runNightAutomations(
   readonly state: FarmState;
   readonly executions: readonly AutomationExecution[];
 } {
-  let next = advanceSuccessionNight(
-    advanceInfrastructureNight(state, clock, seed),
-    clock,
-  );
+  let next = advanceInfrastructureNight(state, clock, seed);
   next = advanceDrainageNight(next, clock, seed, containment);
   next = advanceWasteInspectionNight(next, clock, seed);
   next = chargeAutomationAnnualMaintenance(next, clock);

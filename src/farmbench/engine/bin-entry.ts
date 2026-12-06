@@ -6,7 +6,6 @@ import { ORG_OWNER_ID } from './delegation.ts';
 import { binEntryAllowed, mycotoxinRiskIndex } from './drying.ts';
 import { usablePPEQuantity } from './labour-compliance.ts';
 import { postLedgerEntry } from './ledger.ts';
-import { resolveOwnerExposure } from './owner-exposure.ts';
 import { recordSafetyIncident } from './safety.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -91,6 +90,7 @@ export function resolveBinEntrySafety(
         worker.id === observerId &&
         worker.employed &&
         worker.injury === undefined &&
+        worker.illness === undefined &&
         worker.resignedDay === undefined &&
         (worker.timeOffDays ?? 0) <= 0 &&
         worker.fatigue < 90,
@@ -232,26 +232,6 @@ export function performBinEntry(
     },
     clock,
   );
-  const operatorId =
-    input['operator'] ?? input['operatorId'] ?? input['operator_id'];
-  if (
-    gate.allowed &&
-    (operatorId === undefined || operatorId === ORG_OWNER_ID)
-  ) {
-    next = resolveOwnerExposure(
-      next,
-      {
-        id: uniqueNoticeId(
-          `EXPOSURE-BIN-${clock.yearIndex}-${clock.day}`,
-          next.extendedSystems?.ownerExposure?.events ?? [],
-        ),
-        kind: 'confined_space',
-        guarded: true,
-        sourceId: 'enter_bin',
-      },
-      clock,
-    );
-  }
   return {
     state: next,
     code: gate.allowed ? 'OK' : 'ENTRY_DENIED',

@@ -1204,18 +1204,6 @@ export const CALIBRATION_BANDS: readonly CalibrationBand[] = [
     basis: 'NASS average farm wage before benefits loading.',
   },
   {
-    id: 'retired-owner-labor-factor',
-    sourceId: 'owner-lifecycle-outcomes',
-    domain: 'realism',
-    unit: 'labor factor',
-    min: 0,
-    max: 0,
-    tolerancePct: 1,
-    testId: 'owner-lifecycle-outcomes',
-    confidence: 'low',
-    basis: 'Retired owners contribute no operator field labor.',
-  },
-  {
     id: 'parcel-closing-cost',
     sourceId: 'parcel-transfer-mechanics',
     domain: 'finance',

@@ -126,10 +126,6 @@ describe('finance system lease obligations', () => {
         ],
       },
       leases: { agreements: [] },
-      finance: {
-        ...run.state.finance,
-        householdDrawCentsPerMonth: 0,
-      },
     };
     const financeSystem = createFinanceSystem();
     state = financeSystem.run(state, {
@@ -186,7 +182,6 @@ describe('finance system lease obligations', () => {
       finance: {
         ...state.finance,
         operatingLineCents: 0,
-        householdDrawCentsPerMonth: 0,
       },
       leases: { agreements: [] },
     };
@@ -221,7 +216,6 @@ describe('finance system lease obligations', () => {
       finance: {
         ...state.finance,
         operatingLineCents: 0,
-        householdDrawCentsPerMonth: 0,
       },
     };
     const financeSystem = createFinanceSystem();
@@ -241,11 +235,7 @@ describe('finance system lease obligations', () => {
 
   test('automatically draws available credit to cover a night-time cash deficit', async () => {
     const run = await createRun({ seed: 'auto-overdraft-available' });
-    const funded = {
-      ...run.state,
-      finance: { ...run.state.finance, householdDrawCentsPerMonth: 300_000 },
-    };
-    const state = withCash(funded, 5_000);
+    const state = withCash(run.state, 5_000);
     const completedClock = { ...state.clock, day: 2, phase: 'night' as const };
     const next = createFinanceSystem().run(state, { completedClock });
 
@@ -264,13 +254,9 @@ describe('finance system lease obligations', () => {
 
   test('allows negative cash after the operating line is exhausted', async () => {
     const run = await createRun({ seed: 'auto-overdraft-exhausted' });
-    const funded = {
-      ...run.state,
-      finance: { ...run.state.finance, householdDrawCentsPerMonth: 300_000 },
-    };
     const borrowed = borrowOperatingLine(
-      funded,
-      funded.finance.operatingLineCents,
+      run.state,
+      run.state.finance.operatingLineCents,
     );
     const state = withCash(borrowed, 5_000);
     const completedClock = { ...state.clock, day: 2, phase: 'night' as const };

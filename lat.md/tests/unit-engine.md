@@ -874,9 +874,9 @@ Verifies calibrated failure, resale and contractor behaviour: wear, breakdowns, 
 
 Covers [[tests/unit/engine/extended-systems-acceptance.test.ts]] with 3 tests.
 
-## labour, household and owner integration
+## labour and owner work integration
 
-Verifies labour, household and owner integration: overtime refusal removes premium pay and injury removes availability; lease binding survives notice but blocks automatic continuation.
+Verifies labour and owner work integration: overtime refusal removes premium pay and worker injury removes availability; lease binding survives notice but blocks automatic continuation.
 
 Covers [[tests/unit/engine/extended-systems-acceptance.test.ts]] with 3 tests.
 
@@ -972,9 +972,9 @@ Covers [[tests/unit/engine/finance-credit-chunk24.test.ts]] with 2 tests.
 
 ## finance night subsystems
 
-Verifies finance night subsystems: structures wear only on day 30; household draw deducts the nightly share of the monthly draw.
+Verifies finance night subsystems: structures wear only on day 30; payroll penalties and insurance settlement are no-ops when nothing is due.
 
-Covers [[tests/unit/engine/finance-night-subsystems.test.ts]] with 3 tests.
+Covers [[tests/unit/engine/finance-night-subsystems.test.ts]] with 2 tests.
 
 ## emergency micro-loan tool and Night accrual
 
@@ -1154,17 +1154,11 @@ Verifies upkeep ledger and overhead reserve: the overhead reserve is deducted be
 
 Covers [[tests/unit/engine/household-upkeep-calibration.test.ts]] with 3 tests.
 
-## household and family model
-
-Verifies household and family model: the household draw forces a personal-cost floor without free money; the nightly household seam posts the draw and gates obligations.
-
-Covers [[tests/unit/engine/household-upkeep-calibration.test.ts]] with 3 tests.
-
 ## machine calibration and parts
 
 Verifies machine calibration and parts: calibration routines are interval gated and paid in worker hours.
 
-Covers [[tests/unit/engine/household-upkeep-calibration.test.ts]] with 1 test.
+Covers [[tests/unit/engine/household-upkeep-calibration.test.ts]] with 2 tests.
 
 ## rotation: overgraze degrades, rest recovers
 
@@ -2048,12 +2042,6 @@ Species lifecycle values, Wood's lactation curve and dry-off, component pricing 
 
 Covers [[tests/unit/engine/calibrated-livestock.test.ts]] with 6 tests.
 
-## owner lifecycle outcomes (Plan 29 batch 6)
-
-Verifies the Plan 29 batch 6 owner lifecycle: retirement removes operator labor without ending the run, illness reduces labor 50-100% for 14-90 day episodes, and death ends the run without inheritance.
-
-Covers [[tests/unit/engine/owner-lifecycle.test.ts]] with 3 tests.
-
 ## enterprise scope handling (Plan 29 batch 7)
 
 Verifies whole-enterprise `scope: "all"` parsing for zones and herds, with unknown zones failing closed.
@@ -2174,15 +2162,9 @@ Verifies operational rule helpers: helpers.
 
 Covers [[tests/unit/engine/operational-rule-helpers.test.ts]] with 1 test.
 
-## sick-cover calibration
-
-Verifies sick-cover calibration: published sick-pay amount and waiting period; the waiting night boundary: night 6 accrues, night 7 pays exactly 15000c.
-
-Covers [[tests/unit/engine/owner-distress-calibration.test.ts]] with 3 tests.
-
 ## owner-distress signal set
 
-Verifies owner-distress signal set: each finance signal contributes its published weight in isolation; payroll overdue, the posted late penalty and owner unavailability.
+Verifies workforce-distress signals: each finance signal contributes its published weight in isolation; payroll overdue, the posted late penalty and worker injury notices are included.
 
 Covers [[tests/unit/engine/owner-distress-calibration.test.ts]] with 4 tests.
 
@@ -2888,14 +2870,6 @@ Verifies VRA persist + per-zone rates: realism persist writes zones keyed to pre
 
 Covers [[tests/unit/engine/zone-persistence.test.ts]] with 4 tests.
 
-## owner work capacity and injury exposure
-
-Verifies owner work capacity: hazardous exposure raises the nightly injury hazard and names its cause.
-
-Daily exposure is bounded and consumed, capacity falls to zero while immobile then recovers, a recovered owner is releaseable at Night, and vague night instructions are recorded as unguarded exposure.
-
-Covers [[tests/unit/engine/owner-work-capacity.test.ts]] with 5 tests.
-
 ## crop care expansion
 
 Verifies crop care expansion: tillage policy defaults to legacy conventional and changes residue on till.
@@ -3048,12 +3022,6 @@ Verifies paid enrollment and obligations, cropping restriction for easements, on
 
 Covers [[tests/unit/engine/land-enterprises.test.ts]] with 8 tests.
 
-## Physical letters and light triage
-
-Verifies closed templates, seeded bounded arrivals, postal-day gating, flag/open/route triage, alert feed-through, invariant rejection and tool reachability.
-
-Covers [[tests/unit/engine/letters.test.ts]] with 8 tests.
-
 ## Sprayer hygiene and changeover
 
 Verifies closed product classes, neutral absent state, changeover gating with override, priced cleanout, rinsate detection, storage expiry, deterministic capped contamination, alerts, invariant rejection and tool reachability.
@@ -3138,11 +3106,21 @@ Verifies neutral absent state, priced session booking, seeded weigh updates, dre
 
 Covers [[tests/unit/engine/herd-work.test.ts]] with 5 tests.
 
-## owner illness lifecycle
+## worker illness and reassignment
 
-Verifies that owner illness is opt-in, reduces labor, blocks owner bookings, resolves deterministically at Night, and is ticked by the labor system. Uncaused Night draws no longer open an episode; the tests seed an explicit illness instead.
+Seeded short worker absences remove unavailable hands from assignments and allow queued work to move to qualified coworkers.
 
-Covers [[tests/unit/engine/owner-lifecycle.test.ts]] with 5 tests.
+### Seeded absence removes a worker from scheduling
+
+A seeded Night illness creates a bounded temporary absence, marks the hand unavailable, and publishes a worker-illness notice.
+
+### Night recovery restores worker availability
+
+The Night pass removes an expired illness and makes the worker available again.
+
+### Queued work can be reassigned to a healthy hand
+
+An ill operator cannot take queued work, while another qualified worker can be assigned without losing the order.
 
 ## wave I certification and program fixes
 
@@ -3182,6 +3160,6 @@ Covers [[tests/unit/manure-fixes-settlement.test.ts]] and [[tests/unit/manure-fi
 
 ## finaleng audit-fix acceptance
 
-Verifies the engine audit fixes: pest-profile lot economics, field DON composition, NAV facility buckets, owner availability, combine/forage lot stamps, neutral grade discounts, failed-stand replant and all fourteen persona lenses.
+Verifies the engine audit fixes: pest-profile lot economics, field DON composition, NAV facility buckets, worker availability, combine/forage lot stamps, neutral grade discounts, failed-stand replant and all fourteen persona lenses.
 
-Covers [[tests/unit/engine/finaleng-pest-economics.test.ts]], [[tests/unit/engine/finaleng-don-risk.test.ts]], [[tests/unit/engine/finaleng-nav-buckets.test.ts]], [[tests/unit/engine/finaleng-owner-availability.test.ts]], [[tests/unit/engine/finaleng-lot-stamps.test.ts]], [[tests/unit/engine/finaleng-grade-discounts.test.ts]], [[tests/unit/engine/finaleng-failed-stand-replant.test.ts]] and [[tests/unit/engine/finaleng-lens-count.test.ts]].
+Covers [[tests/unit/engine/finaleng-pest-economics.test.ts]], [[tests/unit/engine/finaleng-don-risk.test.ts]], [[tests/unit/engine/finaleng-nav-buckets.test.ts]], [[tests/unit/engine/finaleng-lot-stamps.test.ts]], [[tests/unit/engine/finaleng-grade-discounts.test.ts]], [[tests/unit/engine/finaleng-failed-stand-replant.test.ts]] and [[tests/unit/engine/finaleng-lens-count.test.ts]].

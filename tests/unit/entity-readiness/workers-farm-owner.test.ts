@@ -12,33 +12,18 @@ import {
   ownerLaborCostCents,
   ownerWorkOutcome,
 } from '../../../src/farmbench/engine/labor.ts';
-import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
-import {
-  appendOwnerExposure,
-  ownerExposureHazard,
-} from '../../../src/farmbench/engine/owner-exposure.ts';
-import {
-  advanceOwnerIllnessNight,
-  createOwnerLifecycle,
-  isRunOverByOwnerDeath,
-  recordOwnerDeath,
-  recordOwnerIllness,
-} from '../../../src/farmbench/engine/owner-lifecycle.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   ownerHoursAfterBinding,
   ownerHoursForState,
 } from '../../../src/farmbench/engine/scheduler/capacity.ts';
 import { operatorQualifiedForOperation } from '../../../src/farmbench/engine/scheduler/index.ts';
-import { isOwnerUnavailable } from '../../../src/farmbench/engine/wellbeing-system.ts';
 import {
   createSession,
   invokeTool,
-  ownerExposureForTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
 import { laborToolEntries } from '../../../src/farmbench/tools/registry/labor.ts';
-import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -183,129 +168,6 @@ describe('FO-03 owner work outcome and zero-cost authority', () => {
     );
   });
 
-  test('retired and deceased owners yield zero hours and cannot bind work', () => {
-    for (const status of ['retired', 'deceased'] as const) {
-      const lifecycle = {
-        ...createOwnerLifecycle(),
-        status,
-        landlordMode: status === 'retired',
-      };
-      const outcome = ownerWorkOutcome(8, lifecycle);
-      expect(outcome.hoursWorked).toBe(0);
-      expect(outcome.costCents).toBe(0);
-      expect(outcome.retired).toBe(status === 'retired');
-      expect(outcome.deceased).toBe(status === 'deceased');
-      const base = buildStartingState(catalog);
-      const state = {
-        ...base,
-        extendedSystems: { ...base.extendedSystems, ownerLifecycle: lifecycle },
-      };
-      expect(operatorQualifiedForOperation(state, ORG_OWNER_ID, 'till')).toBe(
-        false,
-      );
-      expect(
-        state.ledger.postings.filter((posting) =>
-          posting.memo.toLowerCase().includes('owner labour'),
-        ),
-      ).toHaveLength(0);
-    }
-  });
-});
-
-describe('FO-04 reachable owner lifecycle seam', () => {
-  test('the canonical opening seeds an active lifecycle', () => {
-    const base = buildStartingState(catalog);
-    expect(base.extendedSystems?.ownerLifecycle?.status).toBe('active');
-  });
-
-  test('illness blocks the owner and decrements at Night to recovery', () => {
-    const ill = recordOwnerIllness({
-      severityPct: 50,
-      days: 14,
-      current: createOwnerLifecycle(),
-    });
-    expect(ill.status).toBe('ill');
-    expect(isOwnerUnavailable(undefined, ill)).toBe(true);
-    const base = buildStartingState(catalog);
-    const night = {
-      ...base,
-      clock: { ...base.clock, phase: 'night' as const },
-      extendedSystems: { ...base.extendedSystems, ownerLifecycle: ill },
-    };
-    const next = advanceOwnerIllnessNight(night, night.clock, 'fo04-illness');
-    expect(next.extendedSystems?.ownerLifecycle?.illnessDaysRemaining).toBe(13);
-    const recovered = advanceOwnerIllnessNight(
-      {
-        ...night,
-        extendedSystems: {
-          ...night.extendedSystems,
-          ownerLifecycle: { ...ill, illnessDaysRemaining: 1 },
-        },
-      },
-      night.clock,
-      'fo04-recovery',
-    );
-    expect(recovered.extendedSystems?.ownerLifecycle?.status).toBe('active');
-    expect(
-      isOwnerUnavailable(undefined, recovered.extendedSystems?.ownerLifecycle),
-    ).toBe(false);
-  });
-
-  test('death ends the run and an absent seam stays inert', () => {
-    const deceased = recordOwnerDeath({
-      day: 10,
-      yearIndex: 0,
-      current: createOwnerLifecycle(),
-    });
-    expect(deceased.status).toBe('deceased');
-    expect(isRunOverByOwnerDeath(deceased)).toBe(true);
-    expect(isRunOverByOwnerDeath(createOwnerLifecycle())).toBe(false);
-    const base = buildStartingState(catalog);
-    const extendedSystems = base.extendedSystems ?? {};
-    const { ownerLifecycle: _seam, ...withoutLifecycle } = extendedSystems;
-    void _seam;
-    const noSeam = { ...base, extendedSystems: withoutLifecycle };
-    expect(advanceOwnerIllnessNight(noSeam, noSeam.clock, 'fo04-none')).toBe(
-      noSeam,
-    );
-  });
-
-  test('an explicit lifecycle action retires inside year one and records death through the tool', async () => {
-    const tool = findTool('settle_owner_lifecycle');
-    expect(tool).toBeDefined();
-    const run = await createRun({ seed: 'fo04-lifecycle-tool' });
-    const session = createSession(run);
-    const unconfirmed = await invokeTool(session, 'settle_owner_lifecycle', {
-      successor: 'W-manager',
-    });
-    expect(unconfirmed.code).toBe('VALIDATION_ERROR');
-    const retired = await invokeTool(session, 'settle_owner_lifecycle', {
-      action: 'retire',
-      successor: 'W-manager',
-      confirm: true,
-    });
-    expect(retired.code).toBe('OK');
-    expect(session.run.state.extendedSystems?.ownerLifecycle?.status).toBe(
-      'retired',
-    );
-    expect(retired.data).toMatchObject({ runOver: false });
-    expect(
-      operatorQualifiedForOperation(session.run.state, ORG_OWNER_ID, 'till'),
-    ).toBe(false);
-    const deceased = await invokeTool(session, 'settle_owner_lifecycle', {
-      action: 'report_death',
-      successor: 'W-manager',
-      confirm: true,
-    });
-    expect(deceased.code).toBe('OK');
-    expect(session.run.state.extendedSystems?.ownerLifecycle?.status).toBe(
-      'deceased',
-    );
-    expect(deceased.data).toMatchObject({ runOver: true });
-    expect(
-      isRunOverByOwnerDeath(session.run.state.extendedSystems?.ownerLifecycle),
-    ).toBe(true);
-  });
 });
 
 describe('FO-05 owner view in default observation', () => {
@@ -319,127 +181,8 @@ describe('FO-05 owner view in default observation', () => {
     expect(owner?.directReports).toBe(0);
   });
 
-  test('a rolled injury exposes blocked capabilities and alternatives', () => {
-    const base = buildStartingState(catalog);
-    const wellbeing = base.extendedSystems?.wellbeing;
-    if (wellbeing === undefined) throw new TypeError('missing wellbeing seam');
-    const injured = {
-      ...base,
-      extendedSystems: {
-        ...base.extendedSystems,
-        wellbeing: { ...wellbeing, fatigue: 30 },
-        ownerInjury: {
-          unavailable: true,
-          sinceDay: 1,
-          sinceYearIndex: 0,
-          waitingDays: 0,
-          disabilityEnrolled: false,
-          waitingPeriodDays: 7,
-          sickPayCentsPerDay: 15_000,
-          severity: 2 as const,
-          kind: 'strain' as const,
-          cause: 'spray_field',
-          recoveryDaysRemaining: 4,
-          blockedCapabilities: ['chemical_handling' as const],
-        },
-      },
-    };
-    const owner = buildObservation(injured).owner;
-    expect(owner?.condition).toBe('unavailable');
-    expect(owner?.blockedCapabilities).toContain('chemical_handling');
-    expect(owner?.recoveryDaysRemaining).toBe(4);
-    expect(owner?.alternatives.length).toBeGreaterThan(0);
-  });
 });
-
-describe('FO-06 named owner injury roll', () => {
-  test('worked hours plus unguarded exposure can roll an owner injury', () => {
-    const base = buildStartingState(catalog);
-    let exposed = appendOwnerExposure(
-      base,
-      {
-        id: 'EX-FO06-A',
-        kind: 'chemical',
-        guarded: false,
-        sourceId: 'spray_field',
-      },
-      base.clock,
-    );
-    exposed = appendOwnerExposure(
-      exposed,
-      {
-        id: 'EX-FO06-B',
-        kind: 'chemical',
-        guarded: false,
-        sourceId: 'spray_field',
-      },
-      base.clock,
-    );
-    const wellbeing = exposed.extendedSystems?.wellbeing;
-    if (wellbeing === undefined) throw new TypeError('missing wellbeing seam');
-    const worked = {
-      ...exposed,
-      clock: { ...exposed.clock, phase: 'night' as const, day: 10 },
-      extendedSystems: {
-        ...exposed.extendedSystems,
-        wellbeing: { ...wellbeing, workedHoursToday: 6, fatigue: 20 },
-      },
-    };
-    let rolled = false;
-    for (let index = 0; index < 200 && !rolled; index += 1) {
-      const next = createLaborSystem().run(worked, {
-        completedClock: worked.clock,
-        seed: `fo06-roll-${index}`,
-      });
-      const injury = next.extendedSystems?.ownerInjury;
-      if (injury?.unavailable === true) {
-        expect(injury.cause).toBe('spray_field');
-        expect(injury.severity).toBeGreaterThanOrEqual(1);
-        expect(injury.recoveryDaysRemaining).toBeGreaterThan(0);
-        rolled = true;
-      }
-    }
-    expect(rolled).toBe(true);
-  });
-
-  test('a rested owner with no exposure produces no injury event', () => {
-    const base = buildStartingState(catalog);
-    const night = {
-      ...base,
-      clock: { ...base.clock, phase: 'night' as const },
-    };
-    const next = createLaborSystem().run(night, {
-      completedClock: night.clock,
-      seed: 'fo06-rest',
-    });
-    expect(next.extendedSystems?.ownerInjury).toBeUndefined();
-    expect(next.notices.some((notice) => notice.code === 'OWNER_INJURY')).toBe(
-      false,
-    );
-  });
-});
-
-describe('FO-07 per-call owner exposure ids', () => {
-  test('two unguarded calls in one day produce two exposure events', () => {
-    const base = buildStartingState(catalog);
-    const first = ownerExposureForTool(base, 'spray_field', {
-      operator: ORG_OWNER_ID,
-    });
-    if (first === undefined) throw new TypeError('missing first exposure');
-    const withFirst = appendOwnerExposure(base, first, base.clock);
-    const second = ownerExposureForTool(withFirst, 'spray_field', {
-      operator: ORG_OWNER_ID,
-    });
-    if (second === undefined) throw new TypeError('missing second exposure');
-    expect(second.id).not.toBe(first.id);
-    const withBoth = appendOwnerExposure(withFirst, second, base.clock);
-    expect(withBoth.extendedSystems?.ownerExposure?.events).toHaveLength(2);
-    expect(
-      ownerExposureHazard(withBoth.extendedSystems?.ownerExposure?.events ?? [])
-        .severityBoost,
-    ).toBe(2);
-  });
-
+describe('runner call replay', () => {
   test('a retried callId does not invoke the tool twice', async () => {
     const session = createSession(await createRun({ seed: 'fo07-retry' }));
     await invokeTool(

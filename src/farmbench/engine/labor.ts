@@ -65,6 +65,10 @@ export interface WorkerInjuryState {
   readonly daysRemaining: number;
 }
 
+export interface WorkerIllnessState {
+  readonly daysRemaining: number;
+}
+
 /** Structured worker training state exchanged between labor callers. */
 export interface WorkerTrainingState {
   readonly daysCompleted: number;
@@ -90,6 +94,8 @@ export interface WorkerState {
   readonly morale?: number;
   /** Active injury that removes the worker from the schedule. Provisional. */
   readonly injury?: WorkerInjuryState;
+  /** Seeded temporary illness absence that removes the worker from work. */
+  readonly illness?: WorkerIllnessState;
   /** Accumulated training (a certification can be earned, not just hired). */
   readonly training?: WorkerTrainingState;
   /** Set when the worker resigns; wages accrued before this remain payable. */
@@ -458,6 +464,7 @@ export function workerAvailable(worker: WorkerState, hours: number): boolean {
   return (
     worker.employed &&
     worker.injury === undefined &&
+    worker.illness === undefined &&
     worker.fatigue < 90 &&
     hours <= worker.shiftHours * 1.5
   );
@@ -593,11 +600,9 @@ export function resetOperatorDailyHoursNight(
 export interface OwnerWorkOutcome {
   readonly hoursWorked: number;
   readonly costCents: number;
-  readonly retired: boolean;
-  readonly deceased: boolean;
 }
 
-/** Accounts owner labour separately from wages; injury or death handling stays outside. */
+/** Accounts owner labour separately from wages. */
 export function ownerLaborCostCents(hoursWorked: number): number {
   if (!Number.isFinite(hoursWorked) || hoursWorked < 0) {
     throw new RangeError('owner hours must be finite and non-negative');
@@ -605,23 +610,14 @@ export function ownerLaborCostCents(hoursWorked: number): number {
   return 0;
 }
 
-/**
- * Records unpriced owner work. Retirement removes operator hours and death
- * ends the run; active and ill owners keep working at the lifecycle factor.
- */
-export function ownerWorkOutcome(
-  hoursWorked: number,
-  lifecycle?: import('./owner-lifecycle.ts').OwnerLifecycleState,
-): OwnerWorkOutcome {
+/** Records unpriced operator work without personal life-simulation adjustments. */
+export function ownerWorkOutcome(hoursWorked: number): OwnerWorkOutcome {
   if (!Number.isFinite(hoursWorked) || hoursWorked < 0) {
     throw new RangeError('owner hours must be finite and non-negative');
   }
-  const status = lifecycle?.status ?? 'active';
   return {
-    hoursWorked: status === 'active' || status === 'ill' ? hoursWorked : 0,
+    hoursWorked,
     costCents: 0,
-    retired: status === 'retired',
-    deceased: status === 'deceased',
   };
 }
 

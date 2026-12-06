@@ -59,7 +59,6 @@ function emptyState(): FarmState {
       cashCents: 1_000_000,
       debtCents: 0,
       operatingLineCents: 0,
-      householdDrawCentsPerMonth: 0,
     },
     land: { parcels: [] },
     machinery: { machines: [] },

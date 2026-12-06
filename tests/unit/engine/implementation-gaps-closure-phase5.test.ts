@@ -214,7 +214,6 @@ describe('implementation gaps: wiring, chains and stewardship', () => {
     const next = createFinanceSystem().run(
       {
         ...run.state,
-        finance: { ...run.state.finance, householdDrawCentsPerMonth: 0 },
       },
       { completedClock: { ...run.state.clock, day: 30, phase: 'night' } },
     );

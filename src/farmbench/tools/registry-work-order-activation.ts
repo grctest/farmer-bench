@@ -84,7 +84,6 @@ import {
 } from '../engine/task-assignments.ts';
 import { ROLL_WINDOW_DAYS } from '../engine/timing-curves.ts';
 import {
-  isOwnerUnavailable,
   ownerWellbeingScore,
 } from '../engine/wellbeing-system.ts';
 import {
@@ -279,29 +278,12 @@ export function activateOperationWorkOrder(
     return { state, code: 'NO_OPERATOR', data: { operatorId } };
   }
   if (operatorId === 'W-owner') {
-    if (
-      isOwnerUnavailable(
-        state.extendedSystems?.ownerInjury,
-        state.extendedSystems?.ownerLifecycle,
-      )
-    ) {
-      return {
-        state,
-        code: 'OPERATOR_EXHAUSTED',
-        data: {
-          operatorId,
-          reason: 'owner_unavailable',
-          sinceDay: state.extendedSystems?.ownerInjury?.sinceDay ?? null,
-        },
-      };
-    }
     const wellbeing = state.extendedSystems?.wellbeing;
     if (wellbeing !== undefined) {
       const score = ownerWellbeingScore({
         fatigue: wellbeing.fatigue,
         sleepDebt: wellbeing.sleepDebt ?? 0,
         stress: wellbeing.stress,
-        health: wellbeing.health ?? 100,
         consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
       });
       if (wellbeing.fatigue >= 90 || score < 30) {
@@ -347,13 +329,16 @@ export function activateOperationWorkOrder(
       // An injured hand cannot be booked — mirrors the assign_task injury
       // refusal and the workerAvailable dispatch filter, so booking cannot
       // put an injured worker on field work behind dispatch's back.
-      if (worker.injury !== undefined) {
+      if (worker.injury !== undefined || worker.illness !== undefined) {
         return {
           state,
           code: 'OPERATOR_EXHAUSTED',
           data: {
             operatorId,
-            reason: 'worker_injured',
+            reason:
+              worker.illness === undefined
+                ? 'worker_injured'
+                : 'worker_ill',
             enablingTool: 'rest_worker',
           },
         };

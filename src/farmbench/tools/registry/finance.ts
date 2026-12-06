@@ -112,7 +112,6 @@ import {
   REFINANCE_RATE_STEP_UP_BPS,
   resolveCollateralValueCents,
 } from '../../engine/lender.ts';
-import { ownerAvailableFromState } from '../../engine/owner-health.ts';
 import {
   acreageReportDayFor,
   acreageReportKey,
@@ -2395,21 +2394,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           0,
           numberArg(input, 'wageCentsPerHour', 0),
         );
-        const ownerAvailable = ownerAvailableFromState(state);
         const offerId =
           typeof input['offerId'] === 'string' ? input['offerId'] : null;
         const wageOnly =
           offerId === null && offFarmHours > 0 && wageCentsPerHour > 0;
-        if (wageOnly && !ownerAvailable) {
-          return {
-            state,
-            code: 'OWNER_CAPABILITY_BLOCKED',
-            data: {
-              reason:
-                'an ill or injured owner cannot perform off-farm wage work',
-            },
-          };
-        }
         // Custom-work offer-posting table: when offers are posted on the
         // seam, only a listed offerId settles; otherwise NO_OFFER. Wage-only
         // work needs no neighbour job and settles directly.
@@ -2549,14 +2537,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { completionKey: customCompletionKey },
           };
         }
-        const ownerHoursAvailable = ownerAvailable
-          ? OWNER_ANCILLARY_HOURS_AVAILABLE
-          : 0;
+        const ownerHoursAvailable = OWNER_ANCILLARY_HOURS_AVAILABLE;
         const ownerHours = numberArg(input, 'ownerHours', units + offFarmHours);
         if (
           (input['ownerHours'] !== undefined ||
-            offFarmHours > 0 ||
-            !ownerAvailable) &&
+            offFarmHours > 0) &&
           ownerHourConflict(ownerHours, ownerHoursAvailable)
         ) {
           return {
@@ -2565,11 +2550,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { ownerHours, ownerHoursAvailable },
           };
         }
-        const wageCents = offFarmWageCents(
-          offFarmHours,
-          wageCentsPerHour,
-          ownerAvailable,
-        );
+        const wageCents = offFarmWageCents(offFarmHours, wageCentsPerHour);
         const grossCents = ancillaryIncomeCents(
           units,
           rateCents,

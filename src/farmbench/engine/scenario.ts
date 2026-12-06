@@ -18,7 +18,6 @@ import { createLedgerState, postLedgerEntry } from './ledger.ts';
 import { applyStructureConditionWrite } from './machinery.ts';
 import { fuelCapacityFor } from './machinery-system.ts';
 import { createMarketState, marketCrop } from './markets.ts';
-import { createOwnerLifecycle } from './owner-lifecycle.ts';
 import { COUNTERPARTY, createReputationState } from './reputation.ts';
 import { createSoil, type SoilState } from './soil.ts';
 import { initialStoneLoadForTexture } from './soil-grading.ts';
@@ -83,7 +82,6 @@ const OPENING_DIESEL_LOT: OpeningDieselLot = {
 
 const STARTING_CASH_CENTS = 10_000_000;
 const OPERATING_LINE_CENTS = 5_000_000;
-const HOUSEHOLD_DRAW_CENTS_PER_MONTH = 0;
 /**
  * Contracted-share of the catalog list rent charged on the opening lease.
  * Purpose: makes the previously implicit 0.12 multiplier a published,
@@ -769,7 +767,6 @@ export function buildStartingState(
       cashCents: STARTING_CASH_CENTS,
       debtCents: 0,
       operatingLineCents: OPERATING_LINE_CENTS,
-      householdDrawCentsPerMonth: HOUSEHOLD_DRAW_CENTS_PER_MONTH,
       termLoans: [],
       negativeCashDays: 0,
       insolventDays: 0,
@@ -805,7 +802,6 @@ export function buildStartingState(
         consecutiveWorkDays: 0,
         workedHoursToday: 0,
       },
-      ownerLifecycle: createOwnerLifecycle(),
     },
     neighbours,
     reputation: createReputationState([

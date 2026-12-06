@@ -15,7 +15,7 @@ Focus especially on:
 - `lat.md/crops.md` — Forage enterprise; Crop development; Yield and harvest; Crop quality and rotation memory.
 - `lat.md/crop-operations.md` — Quality grading; Hauling and storage; Operation handlers.
 - `lat.md/livestock-systems.md` and `lat.md/livestock.md` — ration consumption, reserves, and the optional small home herd.
-- `lat.md/information-programs.md` — Physical letters and light triage as the shared latency model to compare against; current forage tests resolve their own delayed result, so verify rather than assume letter routing.
+- `lat.md/livestock-systems.md#Forage test turnaround` — the forage test's shared timing authority; verify its own delayed result without assuming a mail-routing path.
 - `lat.md/weather.md` and `lat.md/environmental-systems.md` — rain, drying, work windows, and storage exposure.
 - `lat.md/scheduler.md` and `lat.md/simulation.md` — forage work orders, completion, and Night progression.
 - `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/finance.md`, and `lat.md/scoring.md` — `sell_forage`, product pricing, storage costs, and inventory NAV.

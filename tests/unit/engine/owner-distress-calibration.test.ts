@@ -1,15 +1,10 @@
-/** Sick-cover and owner-distress calibration: amounts, wait and the signal set. */
+/** Workforce distress calibration: financial and worker event signal weights. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
-import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import {
-  OWNER_DISABILITY_WAITING_PERIOD_DAYS,
-  OWNER_SICK_PAY_CENTS_PER_DAY,
-} from '../../../src/farmbench/engine/wellbeing-system.ts';
 
 const catalog = await loadCatalogBundle();
 const labor = createLaborSystem();
@@ -53,95 +48,8 @@ function dayDistress(state: FarmState): number {
   });
 }
 
-/** Injured-owner seam fixture. */
-function injuredOwner() {
-  return {
-    unavailable: true,
-    sinceDay: 3,
-    sinceYearIndex: 0,
-    waitingDays: 7,
-    disabilityEnrolled: true,
-    waitingPeriodDays: OWNER_DISABILITY_WAITING_PERIOD_DAYS,
-    sickPayCentsPerDay: OWNER_SICK_PAY_CENTS_PER_DAY,
-  };
-}
-
-// @lat: [[unit-engine#Engine unit tests#sick-cover calibration]]
-describe('sick-cover calibration', () => {
-  test('published sick-pay amount and waiting period', () => {
-    expect(OWNER_SICK_PAY_CENTS_PER_DAY).toBe(15000);
-    expect(OWNER_DISABILITY_WAITING_PERIOD_DAYS).toBe(7);
-  });
-
-  test('the waiting night boundary: night 6 accrues, night 7 pays exactly 15000c', () => {
-    // The counter increments first, then the cover is tested: entering
-    // with 5 waits out the night unpaid (counter 6 < 7); entering with 6
-    // meets the period that same night (counter 7).
-    const base = calmNight();
-    const waiting = {
-      ...base,
-      clock: { ...base.clock, day: 10 },
-      extendedSystems: {
-        ...base.extendedSystems,
-        ownerInjury: { ...injuredOwner(), waitingDays: 5 },
-      },
-    };
-    const cashBefore = waiting.finance.cashCents;
-    const eve = labor.run(waiting, {
-      completedClock: waiting.clock,
-      seed: 'sickpay-eve',
-    });
-    expect(eve.extendedSystems?.ownerInjury?.waitingDays).toBe(6);
-    expect(eve.finance.cashCents).toBe(cashBefore);
-    expect(eve.notices.some((notice) => notice.code === 'OWNER_SICK_PAY')).toBe(
-      false,
-    );
-    const due = {
-      ...base,
-      clock: { ...base.clock, day: 11 },
-      extendedSystems: {
-        ...base.extendedSystems,
-        ownerInjury: { ...injuredOwner(), waitingDays: 6 },
-      },
-    };
-    const cashDue = due.finance.cashCents;
-    const paid = labor.run(due, {
-      completedClock: due.clock,
-      seed: 'sickpay-due',
-    });
-    expect(paid.extendedSystems?.ownerInjury?.waitingDays).toBe(7);
-    expect(paid.finance.cashCents - cashDue).toBe(15000);
-    expect(
-      paid.notices.some((notice) => notice.code === 'OWNER_SICK_PAY'),
-    ).toBe(true);
-    assertLedgerBalanced(paid.ledger);
-  });
-
-  test('no cover, no payout — but the wait still accrues', () => {
-    const base = calmNight();
-    const uncovered = {
-      ...base,
-      extendedSystems: {
-        ...base.extendedSystems,
-        ownerInjury: {
-          ...injuredOwner(),
-          disabilityEnrolled: false,
-          waitingDays: 30,
-        },
-      },
-    };
-    const cashBefore = uncovered.finance.cashCents;
-    const next = labor.run(uncovered, {
-      completedClock: uncovered.clock,
-      seed: 'sickpay-uncovered',
-    });
-    expect(next.finance.cashCents).toBe(cashBefore);
-    expect(next.extendedSystems?.ownerInjury?.waitingDays).toBe(31);
-  });
-});
-
 // @lat: [[unit-engine#Engine unit tests#owner-distress signal set]]
-describe('owner-distress signal set', () => {
+describe('workforce distress signal set', () => {
   test('each finance signal contributes its published weight in isolation', () => {
     expect(nightDistress(calmNight())).toBe(0);
     expect(
@@ -192,7 +100,7 @@ describe('owner-distress signal set', () => {
     ).toBe(10);
   });
 
-  test('payroll overdue, the posted late penalty and owner unavailability', () => {
+  test('payroll overdue and the posted late penalty', () => {
     const base = calmNight();
     // Overdue payroll reads on the day tick: the settling night zeroes the
     // aging counters before the owner advance, so night reads stay 0.
@@ -217,15 +125,6 @@ describe('owner-distress signal set', () => {
         },
       }),
     ).toBe(10);
-    expect(
-      nightDistress({
-        ...base,
-        extendedSystems: {
-          ...base.extendedSystems,
-          ownerInjury: injuredOwner(),
-        },
-      }),
-    ).toBe(20);
   });
 
   test('same-day injury/quit/comp-claim notices, and only same-day ones', () => {
@@ -291,7 +190,6 @@ describe('owner-distress signal set', () => {
         payrollOverdueDays: 2,
         payrollPenaltyAssessedCents: 500,
       },
-      extendedSystems: { ...base.extendedSystems, ownerInjury: injuredOwner() },
       notices: [
         ...base.notices,
         {
@@ -304,15 +202,12 @@ describe('owner-distress signal set', () => {
         },
       ],
     };
-    // 50+10+20+20+10+30+10+20+20 = 190 before the clamp.
+    // The financial, payroll, and worker-injury signals exceed the clamp.
     expect(nightDistress(everything)).toBe(100);
   });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
-expectTypeOf(OWNER_DISABILITY_WAITING_PERIOD_DAYS).not.toBeAny();
-expectTypeOf(OWNER_SICK_PAY_CENTS_PER_DAY).not.toBeAny();
-expectTypeOf(assertLedgerBalanced).not.toBeAny();
 expectTypeOf(buildStartingState).not.toBeAny();
 expectTypeOf(createLaborSystem).not.toBeAny();
 expectTypeOf(loadCatalogBundle).not.toBeAny();

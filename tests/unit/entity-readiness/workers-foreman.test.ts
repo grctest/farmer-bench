@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  delegateWorkOrder,
   FATIGUE_RECOVERY_PER_NIGHT,
   failedReviewWithholdingCents,
   settleWorkerPay,
@@ -610,6 +611,30 @@ describe('FW-06 supervision requires a rested manager', () => {
     expect(
       sixth.state.workerSeams?.some((seam) => seam.workerId === 'W-H6'),
     ).toBe(false);
+  });
+});
+
+describe('ill workers can be replaced on queued work', () => {
+  // @lat: [[unit-engine#Engine unit tests#worker illness and reassignment#Queued work can be reassigned to a healthy hand]]
+  test('illness blocks an assignment but another qualified hand can take it', () => {
+    let state = hire(base(), 'W-F1');
+    state = hire(state, 'W-H', 'operator');
+    state = withWorker(state, 'W-F1', {
+      illness: { daysRemaining: 3 },
+    });
+    state = { ...state, workOrders: [workOrder()] };
+
+    const unavailable = delegateWorkOrder(state, 'WO-SPRAY', 'W-F1');
+    expect(unavailable).toMatchObject({
+      ok: false,
+      code: 'OPERATOR_EXHAUSTED',
+    });
+
+    const reassigned = delegateWorkOrder(state, 'WO-SPRAY', 'W-H');
+    expect(reassigned.ok).toBe(true);
+    if (reassigned.ok) {
+      expect(reassigned.state.workOrders[0]?.operatorId).toBe('W-H');
+    }
   });
 });
 

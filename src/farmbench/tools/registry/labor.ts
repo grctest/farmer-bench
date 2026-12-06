@@ -42,7 +42,6 @@ import {
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import { removeHeadAndValue } from '../../engine/livestock-value.ts';
-import { resolveOwnerExposure } from '../../engine/owner-exposure.ts';
 import {
   completeSafetyInspection,
   SAFETY_INSPECTION_COST_CENTS,
@@ -74,10 +73,6 @@ import {
 import { recordChoreUpkeep, type UpkeepCategory } from '../../engine/upkeep.ts';
 import { recordWateringRound } from '../../engine/water-operations.ts';
 import { dailyWeather } from '../../engine/weather.ts';
-import {
-  isOwnerUnavailable,
-  ownerRecoveryGuidance,
-} from '../../engine/wellbeing-system.ts';
 import { workerPerformanceReport } from '../../engine/worker-performance.ts';
 import {
   crewHoursAfterReserve,
@@ -573,17 +568,10 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         // (planting/harvest/calving); anything else prices off peak so
         // existing calls keep the $50 base exactly.
         const surgeMultiplier = hireSurgeMultiplier(seasonPhase);
-        // Short-notice cover while the owner is out costs a premium. This is
-        // the priced workaround that makes an owner injury survivable but
-        // expensive; it is zero for the normal path.
-        const urgencyPremiumCents = isOwnerUnavailable(
-          state.extendedSystems?.ownerInjury,
-          state.extendedSystems?.ownerLifecycle,
-        )
-          ? URGENCY_HIRE_PREMIUM_CENTS
-          : 0;
-        const HIRING_COST_CENTS =
-          hiringCostCents(seasonPhase, reliabilityScore) + urgencyPremiumCents;
+        const HIRING_COST_CENTS = hiringCostCents(
+          seasonPhase,
+          reliabilityScore,
+        );
         // T11 comp flag: covered hands (default) bill the deductible on
         // injury; uncovered hands bill the full claim schedule.
         const compRaw =
@@ -799,7 +787,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
       available: (state) =>
         state.labour?.workers.some((worker) => worker.employed) ?? false,
       description:
-        'Send an exhausted hired hand off duty until fatigue recovers: books timeOffDays on the worker and the normal Night cascade sheds fatigue (12 per rested night), with no cash movement. Use this for hired operators; rest_until_fit is owner-only. Reassign paused work with delegate_work_order.',
+        'Send an exhausted hired hand off duty until fatigue recovers: books timeOffDays on the worker and the normal Night cascade sheds fatigue (12 per rested night), with no cash movement. Reassign paused work with delegate_work_order.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const workerId =
@@ -834,52 +822,6 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             timeOffDays: restNights,
             fatigue: worker.fatigue,
             enablingTool: 'delegate_work_order',
-          },
-        };
-      },
-    },
-  },
-  {
-    order: 47.1,
-    tool: {
-      name: 'rest_until_fit',
-      domain: 'labor',
-      action: 'rest_until_fit',
-      phase: 'M/A/E',
-      available: (state) =>
-        isOwnerUnavailable(
-          state.extendedSystems?.ownerInjury,
-          state.extendedSystems?.ownerLifecycle,
-        ),
-      description:
-        'Recover from an owner injury without hiring anyone: rests through the published recovery nights using the normal night cascade while owner-operated work orders stay paused, and wakes when the owner is fit again (or when a critical alert or the run horizon intervenes). Available only while the owner is unavailable. For hired hands use rest_worker.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const workerId =
-          stringArg(input, 'workerId') || stringArg(input, 'worker_id');
-        if (
-          workerId.length > 0 &&
-          state.labour?.workers.some(
-            (worker) => worker.id === workerId && worker.employed,
-          ) === true
-        ) {
-          return {
-            state,
-            code: 'TOOL_NOT_AVAILABLE',
-            data: {
-              workerId,
-              reason: 'rest_until_fit is owner-only',
-              enablingTool: 'rest_worker',
-            },
-          };
-        }
-        const guidance = ownerRecoveryGuidance(state);
-        return {
-          state,
-          code: 'OK',
-          data: {
-            ...guidance,
-            message: `Resting until owner recovery (${guidance.owner.recoveryDaysRemaining} nights remaining)`,
           },
         };
       },
@@ -1180,13 +1122,16 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        if (worker.injury !== undefined) {
+        if (worker.injury !== undefined || worker.illness !== undefined) {
           return {
             state,
             code: 'OPERATOR_EXHAUSTED',
             data: {
               workerId,
-              reason: 'worker is injured',
+              reason:
+                worker.illness === undefined
+                  ? 'worker is injured'
+                  : 'worker is ill',
               enablingTool: 'rest_worker',
             },
           };
@@ -1374,23 +1319,6 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
         const nightChore = kind === 'night_check' || kind === 'lambing_watch';
         const workerBearsNight = nightChore && worker.id !== 'W-owner';
         if (nightChore) {
-          const guarded =
-            plan.instructionQuality === 'specific' &&
-            (contactArg.length > 0 || worker.skill >= 0.8);
-          // A hired hand's night work is a worker-side exposure. The owner's
-          // capability-blocking seam is only charged when the owner works.
-          if (!workerBearsNight) {
-            next = resolveOwnerExposure(
-              next,
-              {
-                id: `EXPOSURE-NIGHT-${taskId}`,
-                kind: 'night_work',
-                guarded,
-                sourceId: taskId,
-              },
-              state.clock,
-            );
-          }
           if (plan.attendance !== 'no_show') {
             next = upsertWorkerSeam(next, {
               workerId: worker.id,

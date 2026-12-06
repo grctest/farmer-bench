@@ -229,7 +229,7 @@ describe('CT-03 - trafficability gates the hire and Night settlement', () => {
     });
     expect(result.code).toBe('FIELD_NOT_TRAFFICABLE');
     expect(dataOf(result)['reason']).toBe('frozen');
-    expect(dataOf(result)['enablingTool']).toBe('rest_until_fit');
+    expect(dataOf(result)['enablingTool']).toBe('end_day');
     expect(result.state).toBe(frozen);
     expect(accountBalanceCents(result.state.ledger, 'contractor_expense')).toBe(
       accountBalanceCents(frozen.ledger, 'contractor_expense'),

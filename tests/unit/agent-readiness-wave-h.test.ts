@@ -245,40 +245,7 @@ describe('dry-run boundary', () => {
   });
 });
 
-describe('owner-injury and day-end transparency', () => {
-  test('an injured solo owner gets owner-only alternatives', async () => {
-    const run = await createRun({ seed: 'wave-h-owner' });
-    const session = createSession(run);
-    (session.run as { state: FarmState }).state = {
-      ...session.run.state,
-      extendedSystems: {
-        ...session.run.state.extendedSystems,
-        ownerInjury: {
-          unavailable: true,
-          sinceDay: session.run.state.clock.day,
-          sinceYearIndex: session.run.state.clock.yearIndex,
-          waitingDays: 0,
-          disabilityEnrolled: false,
-          waitingPeriodDays: 0,
-          sickPayCentsPerDay: 0,
-          severity: 2,
-          recoveryDaysRemaining: 21,
-          blockedCapabilities: ['heavy_machinery'],
-        },
-      },
-    };
-    const result = await invokeTool(session, 'harvest_field', {
-      fieldId: 'F-001',
-    });
-    expect(result.code).toBe('OWNER_CAPABILITY_BLOCKED');
-    expect(result.data).toMatchObject({
-      alternatives: ['get_owner_status', 'rest_until_fit', 'end_day'],
-    });
-    expect(
-      (result.data as { expectedRecoveryDay: number }).expectedRecoveryDay,
-    ).toBeGreaterThan(0);
-  });
-
+describe('day-end transparency', () => {
   test('end_day outside reflection reports the skipped-day preview', async () => {
     const run = await createRun({ seed: 'wave-h-endday' });
     const session = createSession(run);

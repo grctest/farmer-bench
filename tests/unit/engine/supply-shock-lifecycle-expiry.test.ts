@@ -389,10 +389,6 @@ describe('automatic lifecycle expiry and settlement', () => {
     const state: FarmState = {
       ...short.state,
       clock: { ...short.state.clock, day: 20, phase: 'night' },
-      finance: {
-        ...short.state.finance,
-        householdDrawCentsPerMonth: 0,
-      },
       leases: { agreements: [] },
       market: {
         ...(short.state.market ?? { pricesCents: {} }),
@@ -478,10 +474,6 @@ describe('automatic lifecycle expiry and settlement', () => {
     });
     const state: FarmState = {
       ...run.state,
-      finance: {
-        ...run.state.finance,
-        householdDrawCentsPerMonth: 0,
-      },
       leases: { agreements: [] },
       ecosystemMarkets: {
         records: [

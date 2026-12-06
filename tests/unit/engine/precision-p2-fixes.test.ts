@@ -3,11 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { describeManagementZoneSeam } from '../../../src/farmbench/engine/crop-zones.ts';
 import { adviceQualityMultiplier } from '../../../src/farmbench/engine/info-network.ts';
-import {
-  LETTER_TEMPLATES,
-  type LetterRecord,
-  routeLetter,
-} from '../../../src/farmbench/engine/letters.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { scoutingTruth } from '../../../src/farmbench/engine/scouting.ts';
@@ -206,46 +201,6 @@ describe('P2 precision agronomy wiring', () => {
       { zoneId: 'missing', rateKgHa: 30 },
     ]);
     expect(bad).toEqual({ ok: false, code: 'VALIDATION_ERROR' });
-  });
-
-  test('routing a letter dispatches its required action when a dispatcher is supplied', () => {
-    const state = base();
-    const template = LETTER_TEMPLATES['union_notice'];
-    const letter: LetterRecord = {
-      id: 'LETTER-TEST',
-      templateId: 'union_notice',
-      arrivalYearIndex: state.clock.yearIndex,
-      arrivalDay: state.clock.day,
-      dueDay: state.clock.day + template.dueDays,
-      expiresYearIndex: state.clock.yearIndex,
-      expiresDay: state.clock.day + template.dueDays,
-      subject: template.subject,
-      body: template.body,
-      requiredAction: template.requiredAction,
-      reliability: template.reliability,
-      opened: true,
-      flagged: true,
-    };
-    const withLetter: FarmState = {
-      ...state,
-      extendedSystems: {
-        ...state.extendedSystems,
-        letters: { letters: [letter] },
-      },
-    };
-    const seen: { tool: string | null } = { tool: null };
-    const routed = routeLetter(
-      withLetter,
-      letter.id,
-      template.requiredAction,
-      (request) => {
-        seen.tool = request.toolName;
-        return withLetter;
-      },
-    );
-    expect(routed.ok).toBe(true);
-    expect(seen.tool).toBe(template.requiredAction);
-    if (routed.ok) expect(routed.data.letter.dispatched).toBe(true);
   });
 
   test('moisture scouting honours climate and advice quality folds bias/conflict', () => {

@@ -48,7 +48,6 @@ import {
 } from '../scheduler/work-orders.ts';
 import { assertSoilState } from '../soil.ts';
 import { assertSoilTestRecord } from '../soil-test.ts';
-import { assertSuccessionState } from '../succession.ts';
 import { assertAdvancedSystemsState } from './invariants-advanced-systems.ts';
 import {
   assertCareLedgers,
@@ -77,12 +76,10 @@ import {
   assertImageryState,
   assertIncidentState,
   assertLandEnterpriseState,
-  assertLettersState,
   assertLeverageState,
   assertManureStorageState,
   assertMarketRhythmState,
   assertOperationsLogState,
-  assertOwnerWorkState,
   assertPowerAvailabilityParity,
   assertScheduledItems,
   assertSecurityState,
@@ -130,7 +127,6 @@ export function assertStateInvariants(state: FarmState): void {
   assertLand(state);
   assertLeaseRentObligations(state);
   assertConditions(state);
-  assertOwnerWorkState(state);
   assertCropAnimalCareState(state);
   assertPowerAvailabilityParity(state);
   assertDrainageState(state);
@@ -143,7 +139,6 @@ export function assertStateInvariants(state: FarmState): void {
   assertImageryState(state);
   assertLandEnterpriseState(state);
   assertIncidentState(state);
-  assertLettersState(state);
   assertSprayerHygieneState(state);
   assertStandingDutiesState(state);
   assertSecurityState(state);
@@ -202,7 +197,6 @@ export function assertStateInvariants(state: FarmState): void {
   assertFoundationSeams(state);
   assertAdvancedSystemsState(state);
   assertInfrastructureState(state);
-  assertSuccessionState(state);
   assertBinEntryState(state);
   assertCoopState(state);
 }
@@ -225,10 +219,6 @@ export function assertSummaryInvariants(state: FarmState): void {
     {
       label: 'finance.operatingLineCents',
       value: state.finance.operatingLineCents,
-    },
-    {
-      label: 'finance.householdDrawCentsPerMonth',
-      value: state.finance.householdDrawCentsPerMonth,
     },
   ];
   const invalid = counters.filter(
@@ -1435,10 +1425,6 @@ function assertNonNegative(state: FarmState): void {
     {
       label: 'finance.operatingLineCents',
       value: state.finance.operatingLineCents,
-    },
-    {
-      label: 'finance.householdDrawCentsPerMonth',
-      value: state.finance.householdDrawCentsPerMonth,
     },
     {
       label: 'finance.negativeCashDays',

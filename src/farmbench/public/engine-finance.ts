@@ -82,16 +82,6 @@ export {
 } from '../engine/finance.ts';
 export { createFinanceSystem } from '../engine/finance-system.ts';
 export { fsaPaymentCents } from '../engine/fsa.ts';
-export type { DisabilityCoverInput } from '../engine/household-system.ts';
-export {
-  disabilityCoverPays,
-  familyObligationOwnerHours,
-  householdDrawCentsPerDay,
-  householdDrawShortfallCents,
-  householdHealthAfterIllness,
-  householdHealthAfterInjury,
-  ownerOffFarmIncomeCents,
-} from '../engine/household-system.ts';
 export {
   insurancePremium,
   latePlantingGuaranteeFactor,

@@ -1,7 +1,7 @@
 /** Settles recurring farm financial obligations and updates balances during simulation.
  *
  * Purpose: composition root for the Night finance subsystems in ./finance/ —
- * lifecycle openers, household, insurance, payroll, tax audit, obligations,
+ * lifecycle openers, insurance, payroll, tax audit, obligations,
  * transfers, compliance, and lending run in the exact historical order below.
  * Owner: engine/finance/ (subsystems) + this composer. Sync: subsystem order
  * here is ledger-posting order and therefore hash order; do not reorder without
@@ -15,9 +15,8 @@ import {
   statusNoticesNight,
 } from './finance/compliance-night.ts';
 import {
-  householdDrawNight,
   structuresWearNight,
-} from './finance/household-night.ts';
+} from './finance/structure-wear-night.ts';
 import {
   insuranceBillingNight,
   insuranceSettlementNight,
@@ -130,7 +129,7 @@ export interface FinanceSystemOptions {
 // @lat: [[design-decisions#Design decisions#Hash order]]
 // @lat: [[finance#Finance and capital#Night settlement]]
 /**
- * Night finance composer — household, lending, insurance, leases, tax and
+ * Night finance composer — structure wear, lending, insurance, leases, tax and
  * upkeep subsystems in fixed historical order.
  *
  * Purpose: the only place Night-close obligations are sequenced into ledger
@@ -172,7 +171,6 @@ export function createFinanceSystem(
       let next = communityComplaintsNight(state, ctx);
       next = financialLifecyclesNight(next, ctx);
       next = structuresWearNight(next, ctx);
-      next = householdDrawNight(next, ctx);
       next = insuranceBillingNight(next, ctx);
       next = payrollPenaltyNight(next, ctx);
       next = insuranceSettlementNight(next, ctx);

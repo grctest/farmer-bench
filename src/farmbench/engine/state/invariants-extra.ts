@@ -52,7 +52,6 @@ import {
   PPE_PROFILES,
 } from '../labour-compliance.ts';
 import { isLandEnterpriseId } from '../land-enterprises.ts';
-import { isLetterTemplateId, MAX_LETTERS } from '../letters.ts';
 import {
   MAX_COMPOST_WINDROWS,
   MAX_MANURE_FACILITIES,
@@ -60,10 +59,6 @@ import {
 } from '../manure-storage.ts';
 import { isAdviceTopic, MAX_PENDING_ADVICE } from '../market-advice.ts';
 import { MAX_OPERATIONS_LOG_ENTRIES } from '../operations-log.ts';
-import {
-  MAX_OWNER_EXPOSURE_EVENTS_PER_DAY,
-  OWNER_EXPOSURE_KINDS,
-} from '../owner-exposure.ts';
 import {
   isPerennialCropId,
   isTrainingSystem,
@@ -102,7 +97,6 @@ import {
   cleanAuditCreditCents,
   MAX_VERIFICATION_OUTCOMES,
 } from '../verification.ts';
-import { OWNER_CAPABILITIES } from '../wellbeing-system.ts';
 import {
   isWildlifeControlId,
   MAX_WILDLIFE_CONTROLS_PER_FIELD,
@@ -707,61 +701,6 @@ export function assertDelegationState(state: FarmState): void {
       !state.workOrders.some((order) => order.id === task.workOrderId)
     ) {
       throw new TypeError(`task ${task.id} references an unknown work order`);
-    }
-  }
-}
-
-/** Validates owner injury and daily exposure seams. */
-export function assertOwnerWorkState(state: FarmState): void {
-  const injury = state.extendedSystems?.ownerInjury;
-  if (injury !== undefined) {
-    if (typeof injury.unavailable !== 'boolean') {
-      throw new TypeError('ownerInjury.unavailable must be a boolean');
-    }
-    if (
-      !Number.isSafeInteger(injury.waitingDays) ||
-      injury.waitingDays < 0 ||
-      !Number.isSafeInteger(injury.sinceDay) ||
-      !Number.isSafeInteger(injury.sinceYearIndex)
-    ) {
-      throw new TypeError('ownerInjury counters are invalid');
-    }
-    if (injury.severity !== undefined && ![1, 2, 3].includes(injury.severity)) {
-      throw new TypeError('ownerInjury.severity must be 1, 2 or 3');
-    }
-    if (
-      injury.recoveryDaysRemaining !== undefined &&
-      (!Number.isSafeInteger(injury.recoveryDaysRemaining) ||
-        injury.recoveryDaysRemaining < 0)
-    ) {
-      throw new TypeError(
-        'ownerInjury.recoveryDaysRemaining must be non-negative',
-      );
-    }
-    if ((injury.kind === undefined) !== (injury.severity === undefined)) {
-      throw new TypeError('ownerInjury kind and severity must appear together');
-    }
-    if (
-      injury.blockedCapabilities?.some(
-        (capability) => !OWNER_CAPABILITIES.includes(capability),
-      ) === true
-    ) {
-      throw new TypeError('ownerInjury has an unknown blocked capability');
-    }
-  }
-  const events = state.extendedSystems?.ownerExposure?.events;
-  if (events === undefined) return;
-  if (events.length > MAX_OWNER_EXPOSURE_EVENTS_PER_DAY) {
-    throw new TypeError('ownerExposure exceeds its daily cap');
-  }
-  for (const event of events) {
-    if (
-      !OWNER_EXPOSURE_KINDS.includes(event.kind) ||
-      typeof event.guarded !== 'boolean' ||
-      event.id.length === 0 ||
-      event.sourceId.length === 0
-    ) {
-      throw new TypeError(`owner exposure ${event.id} is invalid`);
     }
   }
 }
@@ -1659,36 +1598,6 @@ export function assertSprayerHygieneState(state: FarmState): void {
     )
   ) {
     throw new TypeError('contamination factor is out of bounds');
-  }
-}
-
-/** Validates bounded physical mail records and triage state. */
-export function assertLettersState(state: FarmState): void {
-  const letters = state.extendedSystems?.letters?.letters;
-  if (letters === undefined) return;
-  if (letters.length > MAX_LETTERS) {
-    throw new TypeError('letters collection exceeds its cap');
-  }
-  const ids = new Set(letters.map((letter) => letter.id));
-  if (ids.size !== letters.length) {
-    throw new TypeError('letter ids must be unique');
-  }
-  if (
-    letters.some(
-      (letter) =>
-        !isLetterTemplateId(letter.templateId) ||
-        letter.id.length === 0 ||
-        letter.arrivalDay < 1 ||
-        letter.arrivalDay > 365 ||
-        letter.dueDay < letter.arrivalDay ||
-        letter.dueDay > 365 ||
-        letter.subject.length === 0 ||
-        typeof letter.opened !== 'boolean' ||
-        typeof letter.flagged !== 'boolean' ||
-        (letter.routedTo !== undefined && letter.routedTo.length === 0),
-    )
-  ) {
-    throw new TypeError('letter record is invalid');
   }
 }
 

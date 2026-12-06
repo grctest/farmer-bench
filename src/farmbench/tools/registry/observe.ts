@@ -23,7 +23,6 @@ import {
 import { crpPaymentDay } from '../../engine/finance/transfers-night.ts';
 import { buildFinancialReport } from '../../engine/financial-report.ts';
 import { fsaPaymentReadout } from '../../engine/fsa.ts';
-import { householdDrawCentsPerDay } from '../../engine/household-system.ts';
 import { seededBriefingRumours } from '../../engine/info-network.ts';
 import { weatherSensorMultiplier } from '../../engine/info-sensors.ts';
 import type { InfoEconomyExtension } from '../../engine/info-state.ts';
@@ -58,7 +57,6 @@ import {
   soybeanNitrogenGuidance,
 } from '../../engine/nutrient-recommendations.ts';
 import { buildObservation } from '../../engine/observe.ts';
-import { ownerLifecycleOf } from '../../engine/owner-lifecycle.ts';
 import {
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
   FSA_PAYMENT_DAY,
@@ -1511,14 +1509,12 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_wellbeing',
       phase: '*',
       description:
-        'Return owner wellbeing status: fatigue, stress, sleep debt, health band and availability.',
+        'Return operator workload status: fatigue, stress, sleep debt and recommended rest.',
       invoke: (state) => ({
         state,
         code: 'OK',
         data: ownerStatusPayload({
           wellbeing: state.extendedSystems?.wellbeing,
-          ownerInjury: state.extendedSystems?.ownerInjury,
-          ownerLifecycle: state.extendedSystems?.ownerLifecycle,
         }),
       }),
     },
@@ -1706,32 +1702,14 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_owner',
       phase: '*',
-      description: 'Return owner status.',
-      invoke: (state) => {
-        const lifecycle = ownerLifecycleOf(state);
-        return {
-          state,
-          code: 'OK' as const,
-          data: {
-            ...ownerStatusPayload({
-              wellbeing: state.extendedSystems?.wellbeing,
-              ownerInjury: state.extendedSystems?.ownerInjury,
-              ownerLifecycle: lifecycle,
-            }),
-            ...(lifecycle.status === 'active' || lifecycle.status === 'ill'
-              ? {}
-              : {
-                  ownerOutcome: {
-                    status: lifecycle.status,
-                    landlordMode: lifecycle.landlordMode,
-                    retiredSinceDay: lifecycle.retiredSinceDay ?? null,
-                    deathDay: lifecycle.deathDay ?? null,
-                    deathYearIndex: lifecycle.deathYearIndex ?? null,
-                  },
-                }),
-          },
-        };
-      },
+      description: 'Return current operator workload status.',
+      invoke: (state) => ({
+        state,
+        code: 'OK' as const,
+        data: ownerStatusPayload({
+          wellbeing: state.extendedSystems?.wellbeing,
+        }),
+      }),
     },
   },
   {
@@ -1787,25 +1765,6 @@ export const observeToolEntries: readonly OrderedToolDefinition[] = [
           },
         };
       },
-    },
-  },
-  {
-    order: 75,
-    tool: {
-      name: 'get_household_status',
-      domain: 'observe',
-      action: 'get_household',
-      phase: '*',
-      description: 'Return household status.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          drawCentsPerDay: householdDrawCentsPerDay(
-            state.finance.householdDrawCentsPerMonth,
-          ),
-        },
-      }),
     },
   },
   {

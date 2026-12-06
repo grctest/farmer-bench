@@ -1,7 +1,4 @@
 /** Defines agent tools for non-field operations and recurring farm services. */
-import { errorMessage } from '../../core/errors.ts';
-import { uniqueNoticeId } from '../../core/ids.ts';
-
 import {
   AUTOMATION_ASSET_PROFILES,
   AUTOMATION_SERVICE_DUE_CONDITION_PCT,
@@ -27,12 +24,6 @@ import {
 } from '../../engine/events.ts';
 import { theftDeterrenceFactor } from '../../engine/farm-security.ts';
 import {
-  isRunOverByOwnerDeath,
-  ownerLifecycleOf,
-  recordOwnerDeath,
-  retireOwner,
-} from '../../engine/owner-lifecycle.ts';
-import {
   GENERATOR_LOW_RESERVE_NIGHTS,
   lowGeneratorReserveAlert,
   powerAvailable,
@@ -51,7 +42,6 @@ import {
   ROOT_STORE_BUILD_OWNER_HOURS,
   rootStoreBuildQuoteCents,
 } from '../../engine/storage-logistics.ts';
-import { planSuccession } from '../../engine/succession.ts';
 import {
   chargeWasteDuty,
   WASTE_COLLECTION_INTERVAL_DAYS,
@@ -638,165 +628,6 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           code: result.code,
           data: result.data,
         };
-      },
-    },
-  },
-  {
-    order: 59.9,
-    tool: {
-      name: 'plan_succession',
-      domain: 'operations',
-      action: 'plan_succession',
-      phase: 'M/A/E',
-      description:
-        'Record a succession/key-person plan. Estate liquidity costs cash now; a family or manager successor improves lender continuity standing. The plan does not transfer land or end the run.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const successor = stringArgAny(input, 'successor', 'successorId');
-        if (successor.length === 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { field: 'successor' },
-          };
-        }
-        const kind = stringArgAny(input, 'kind', 'eventKind') || 'retirement';
-        if (!['retirement', 'illness', 'death'].includes(kind)) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { kind, allowed: ['retirement', 'illness', 'death'] },
-          };
-        }
-        const estateCostCents = Math.round(
-          numberArg(input, 'estateCostCents', 250_000),
-        );
-        if (
-          !Number.isSafeInteger(estateCostCents) ||
-          estateCostCents < 0 ||
-          state.finance.cashCents < estateCostCents
-        ) {
-          return {
-            state,
-            code: 'INSUFFICIENT_CASH',
-            data: { estateCostCents, cashCents: state.finance.cashCents },
-          };
-        }
-        try {
-          const next = planSuccession(state, {
-            successorId: successor,
-            planKind: kind as 'retirement' | 'illness' | 'death',
-            estateCostCents,
-          });
-          return {
-            state: next,
-            code: 'OK',
-            data: { kind, successor, estateCostCents, configured: true },
-          };
-        } catch (error) {
-          return {
-            state,
-            code: 'PRECONDITION_FAILED',
-            data: { message: errorMessage(error) },
-          };
-        }
-      },
-    },
-  },
-  {
-    order: 59.95,
-    tool: {
-      name: 'settle_owner_lifecycle',
-      domain: 'operations',
-      action: 'settle_owner_lifecycle',
-      phase: 'M/A/E',
-      description:
-        'Explicitly settle the owner lifecycle within the run: retire into landlord/manager mode, or report a death that ends the run. Both need confirm and a named successor; unlike plan_succession, this books no estate charge.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const successor = stringArgAny(input, 'successor', 'successorId');
-        const action =
-          stringArgAny(input, 'action', 'kind', 'event') || 'retire';
-        if (input['confirm'] !== true || successor.length === 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { required: ['confirm: true', 'successor'], successor },
-          };
-        }
-        if (action !== 'retire' && action !== 'report_death') {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { action, allowed: ['retire', 'report_death'] },
-          };
-        }
-        const current = ownerLifecycleOf(state);
-        if (current.status === 'deceased') {
-          return {
-            state,
-            code: 'PRECONDITION_FAILED',
-            data: { reason: 'owner lifecycle is already terminal' },
-          };
-        }
-        if (action === 'retire' && current.status === 'retired') {
-          return {
-            state,
-            code: 'PRECONDITION_FAILED',
-            data: { reason: 'owner is already retired' },
-          };
-        }
-        try {
-          const lifecycle =
-            action === 'retire'
-              ? retireOwner({ day: state.clock.day, current })
-              : recordOwnerDeath({
-                  day: state.clock.day,
-                  yearIndex: state.clock.yearIndex,
-                  current,
-                });
-          const code = action === 'retire' ? 'OWNER_RETIRED' : 'OWNER_DECEASED';
-          const noticeId = uniqueNoticeId(
-            `NOTICE-${code}-${state.clock.yearIndex}-${state.clock.day}`,
-            state.notices,
-          );
-          return {
-            state: {
-              ...state,
-              extendedSystems: {
-                ...state.extendedSystems,
-                ownerLifecycle: lifecycle,
-              },
-              notices: [
-                ...state.notices,
-                {
-                  id: noticeId,
-                  day: state.clock.day,
-                  yearIndex: state.clock.yearIndex,
-                  phase: state.clock.phase,
-                  code,
-                  message:
-                    action === 'retire'
-                      ? `Owner retired to landlord/manager mode; ${successor} is the named successor`
-                      : `Owner death recorded; ${successor} is the named successor and the run ends`,
-                },
-              ],
-            },
-            code: 'OK',
-            data: {
-              action,
-              successor,
-              status: lifecycle.status,
-              runOver: isRunOverByOwnerDeath(lifecycle),
-            },
-          };
-        } catch (error) {
-          return {
-            state,
-            code: 'PRECONDITION_FAILED',
-            data: { message: errorMessage(error) },
-          };
-        }
       },
     },
   },

@@ -1,0 +1,2 @@
+v6:da5062125d54708a9c70780a855254b51e4ea2d8
+{"path":"src/farmbench/engine/finance/structure-wear-night.ts","symbols":[{"name":"MANURE_FACILITY_MONTHLY_WEAR_PCT","kind":"const","startLine":13,"endLine":13,"signature":"const MANURE_FACILITY_MONTHLY_WEAR_PCT = 0.5;"},{"name":"structuresWearNight","kind":"function","startLine":16,"endLine":54,"signature":"function structuresWearNight("}],"timings":{"readMs":0.3081999999999425,"hashMs":0.017299999999977445,"cacheReadMs":0.17970000000013897,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.4476999999997133}}

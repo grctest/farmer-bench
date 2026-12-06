@@ -263,13 +263,6 @@ describe('EO-04 hired-hand exhaustion recovery', () => {
     expect(night.labour?.workers[0]?.fatigue).toBeLessThan(90);
   });
 
-  test('rest_until_fit rejects a hired hand and names rest_worker', () => {
-    const state = withWorker({ fatigue: 95 });
-    const rejected = invoke('rest_until_fit', state, { workerId: 'W-1' });
-    expect(rejected.code).toBe('TOOL_NOT_AVAILABLE');
-    expect(rejected.data).toMatchObject({ enablingTool: 'rest_worker' });
-  });
-
   test('exhaustion rejections point hired hands at rest_worker', () => {
     const state = withWorker({ fatigue: 95 });
     const assigned = invoke('assign_task', state, {

@@ -1,11 +1,6 @@
 /** Wave 4 records/verification regressions: auto-log, priced findings, no backdating, dispatch. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
-import { letterActionDispatcher } from '../../src/farmbench/engine/commands.ts';
-import {
-  type LetterRecord,
-  routeLetter,
-} from '../../src/farmbench/engine/letters.ts';
 import {
   autoLoggedEntries,
   loggedActionsFor,
@@ -250,43 +245,4 @@ describe('wave 4 filing and dispatch integrity', () => {
     ).toBe(true);
   });
 
-  test('letter routing dispatches a real state mutation', () => {
-    const state = baseState();
-    const letter: LetterRecord = {
-      id: 'L-TEST-001',
-      templateId: 'records_request',
-      arrivalYearIndex: state.clock.yearIndex,
-      arrivalDay: state.clock.day,
-      dueDay: state.clock.day + 6,
-      subject: 'Request for operation records',
-      body: 'Please file the requested records.',
-      requiredAction: 'file_log_entry',
-      reliability: 'high',
-      expiresYearIndex: state.clock.yearIndex,
-      expiresDay: state.clock.day + 6,
-      opened: true,
-      flagged: false,
-    };
-    const withLetter: FarmState = {
-      ...state,
-      extendedSystems: {
-        ...state.extendedSystems,
-        letters: { letters: [letter] },
-      },
-    };
-    const routed = routeLetter(
-      withLetter,
-      letter.id,
-      'file_log_entry',
-      letterActionDispatcher(withLetter),
-    );
-    expect(routed.ok).toBe(true);
-    if (!routed.ok) return;
-    expect(routed.data.letter.dispatched).toBe(true);
-    expect(
-      routed.state.extendedSystems?.operationsLog?.some(
-        (entry) => entry.action === 'letter_filed',
-      ),
-    ).toBe(true);
-  });
 });

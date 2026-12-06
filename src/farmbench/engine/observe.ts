@@ -778,10 +778,7 @@ import type { EventState, FarmState, HerdState } from './state/types.ts';
 import type { StandardSystemOptions } from './systems.ts';
 import { standardSystemNames } from './systems.ts';
 import type { TickSystemName } from './tick.ts';
-import {
-  ownerRecoveryGuidance,
-  ownerStatusPayload,
-} from './wellbeing-system.ts';
+import { ownerStatusPayload } from './wellbeing-system.ts';
 import type { PerformanceTier } from './worker-performance.ts';
 
 /** Structured field observation exchanged between observe callers. */
@@ -2757,34 +2754,11 @@ function carryoverObservation(
       };
     })
     .sort((left, right) => compareCodeUnits(left.id, right.id));
-  const lifecycle = state.extendedSystems?.ownerLifecycle;
-  if (orders.length === 0 && lifecycle === undefined) return undefined;
-  const now = absoluteRunDay(yearIndex, day);
+  if (orders.length === 0) return undefined;
   return {
     yearIndex,
     day,
     orders,
-    ...(lifecycle === undefined
-      ? {}
-      : (() => {
-          const sinceYearIndex = lifecycle.deathYearIndex ?? yearIndex;
-          const sinceDay =
-            lifecycle.deathDay ?? lifecycle.retiredSinceDay ?? day;
-          return {
-            lifecycleAges: [
-              {
-                kind: 'owner',
-                status: lifecycle.status,
-                sinceYearIndex,
-                sinceDay,
-                ageDays: Math.max(
-                  0,
-                  now - absoluteRunDay(sinceYearIndex, sinceDay),
-                ),
-              },
-            ],
-          };
-        })()),
   };
 }
 
@@ -2962,9 +2936,6 @@ export function buildObservation(
   options: ObservationOptions = {},
 ): Observation {
   const { clock } = state;
-  const readinessBlocked =
-    state.extendedSystems?.ownerInjury?.blockedCapabilities ?? [];
-  const readinessAlternatives = ownerRecoveryGuidance(state).alternatives;
   const context = buildObservationContext(state, options);
   const tail = buildObservationTail(state, options, context);
   const v6 = v6ObservationViews(state, options.seed);
@@ -3503,23 +3474,9 @@ export function buildObservation(
         return {
           ...worker,
           ...(source === undefined ? {} : crewPayRampProjection(source, state)),
-          ...(readinessBlocked.length === 0
-            ? {}
-            : {
-                blockedCapabilities: [...readinessBlocked],
-                alternatives: [...readinessAlternatives],
-              }),
         };
       }),
-      herdCare: herdCareWithDueDay(state, herdCare).map((row) => ({
-        ...row,
-        ...(readinessBlocked.length === 0
-          ? {}
-          : {
-              blockedCapabilities: [...readinessBlocked],
-              alternatives: [...readinessAlternatives],
-            }),
-      })),
+      herdCare: herdCareWithDueDay(state, herdCare),
     },
     foremanAllowlist,
     foremanBlockedOperations,
@@ -3533,35 +3490,11 @@ export function buildObservation(
           },
         }),
     owner: (() => {
-      const injury = state.extendedSystems?.ownerInjury;
-      const lifecycle = state.extendedSystems?.ownerLifecycle;
-      const blocked = injury?.blockedCapabilities ?? [];
-      const status = lifecycle?.status ?? 'active';
-      const unavailable = injury?.unavailable === true || status === 'ill';
-      const laborFactor =
-        unavailable || status === 'retired' || status === 'deceased' ? 0 : 1;
-      const coverage = 1 - laborFactor;
-      const guidance = ownerRecoveryGuidance(state);
       const ownerStatus = ownerStatusPayload({
         wellbeing: state.extendedSystems?.wellbeing,
-        ownerInjury: injury,
       });
       const hours = ownerHoursForState(state);
       return {
-        status,
-        unavailable,
-        recoveryDaysRemaining: injury?.recoveryDaysRemaining ?? 0,
-        laborFactor,
-        ...(coverage > 0
-          ? {
-              coverageHint: `owner labor reduced; cover ${Math.round(coverage * 100)}% with hired hands`,
-            }
-          : {}),
-        blockedCapabilities: [...blocked],
-        alternatives: blocked.length > 0 ? [...guidance.alternatives] : [],
-        condition: guidance.owner.condition,
-        capacityMultiplier: guidance.owner.capacityMultiplier,
-        expectedRecoveryDay: guidance.expectedRecoveryDay,
         fatigue: ownerStatus.fatigue,
         stress: ownerStatus.stress,
         sleepDebt: ownerStatus.sleepDebt,

@@ -161,7 +161,7 @@ export function crewStrategyHint(state: FarmState): string {
     state.labour?.workers.filter((worker) => worker.employed).length ?? 0;
   if (!externalLaborAllowed(state)) {
     return employed === 0
-      ? 'crew: external labor disabled by run config; use owner hours and rest_until_fit'
+      ? 'crew: external labor disabled by run config; use owner hours and end_day to recover'
       : `crew: ${employed} hired; external labor disabled by run config`;
   }
   return employed === 0

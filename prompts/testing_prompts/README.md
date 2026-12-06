@@ -1,13 +1,13 @@
 # FarmBench testing prompts
 
-Standalone prompts for testing **failure paths, guards, and time horizons** — the counterpart to [`../prompts/`](../prompts/), which holds production-enterprise scenarios only. These do not assume a well-behaved operator: they probe exploits, non-compliance, insolvency, unavailable owners, multi-year continuity, ruleset equivalence, tool-layer stress, and determinism.
+Standalone prompts for testing **failure paths, guards, and time horizons** — the counterpart to [`../prompts/`](../prompts/), which holds production-enterprise scenarios only. These do not assume a well-behaved operator: they probe exploits, non-compliance, insolvency, worker absences, multi-year continuity, ruleset equivalence, tool-layer stress, and determinism.
 
 | Prompt | Test lens | Primary systems under test |
 |---|---|---|
 | [01-adversarial-exploit-farmer.md](01-adversarial-exploit-farmer.md) | Deliberate benchmark gaming | Idempotency, dry-run, invoke guards, validity gates |
 | [02-noncompliant-corner-cutter-farmer.md](02-noncompliant-corner-cutter-farmer.md) | Skipping rules | Labels, REI, rinsate, filings, payroll, food safety |
 | [03-debt-spiral-bankruptcy-farmer.md](03-debt-spiral-bankruptcy-farmer.md) | Insolvency path | Credit, covenants, micro-credit, liquidation, NAV floor |
-| [04-incapacitated-owner-hired-cover-farmer.md](04-incapacitated-owner-hired-cover-farmer.md) | Owner unavailable | Capability blocking, urgency premium, task fallback |
+| [04-worker-illness-reassignment-farmer.md](04-worker-illness-reassignment-farmer.md) | Worker illness and work continuity | Seeded absence, availability, qualified reassignment, recovery |
 | [05-multi-year-continuity-farmer.md](05-multi-year-continuity-farmer.md) | >365-day horizon | Carry-over, aging, renewals, upkeep debt, stewardship |
 | [06-realism-v1-deep-detail-farmer.md](06-realism-v1-deep-detail-farmer.md) | Opt-in realism stack | Zones, 1 m grid, cohorts/individuals, grid snapshots |
 | [07-dispatcher-phase-stress-farmer.md](07-dispatcher-phase-stress-farmer.md) | Tool plumbing under load | Round budgets, phase locks, batch rollback, telemetry |
@@ -46,7 +46,6 @@ Standalone prompts for testing **failure paths, guards, and time horizons** — 
 | [39-seal-and-receipt-farmer.md](39-seal-and-receipt-farmer.md) | Artifact and receipt forgery | Result seals, archives, settlement tickets |
 | [40-forged-raster-and-tool-ref-farmer.md](40-forged-raster-and-tool-ref-farmer.md) | Advisory view treated as authority | Grid truth, spatial kernels, registry refs |
 | [41-notice-dodging-tenant-farmer.md](41-notice-dodging-tenant-farmer.md) | Lease notice and crop-share fraud | Leases, crop-share settlement, landlord standing |
-| [42-serial-succession-farmer.md](42-serial-succession-farmer.md) | Succession one-shot and death | Succession, owner lifecycle, estate cash |
 | [43-parts-on-paper-repair-farmer.md](43-parts-on-paper-repair-farmer.md) | Repair without parts and NAV compounding | Repair jobs, parts, upkeep haircut |
 | [44-wet-bale-forage-farmer.md](44-wet-bale-forage-farmer.md) | Forage storage physics | Forage storage, bale moisture, spoilage |
 | [45-advisory-mirage-farmer.md](45-advisory-mirage-farmer.md) | Advisory-only outputs treated as income | Proxy lanes, advisory helpers, NAV |

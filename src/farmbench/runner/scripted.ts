@@ -14,7 +14,6 @@ import {
   scoreFarmRun,
 } from '../engine/scoring.ts';
 import type { DifficultyTier, FarmState } from '../engine/state/types.ts';
-import { isOwnerUnavailable } from '../engine/wellbeing-system.ts';
 import {
   createSession,
   invokeTool,
@@ -31,7 +30,7 @@ import {
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
-/** Modest published-cap custom-work income that supports the farm household. */
+/** Modest published-cap custom-work income that supports farm cash flow. */
 const SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY = 8_500;
 
 /** Evening seed top-up orders used to cover a supplier's partial fill. */
@@ -701,20 +700,14 @@ export async function runScriptedFarmYears(
         }
       }
 
-      const ownerUnavailable = isOwnerUnavailable(
-        session.run.state.extendedSystems?.ownerInjury,
-        session.run.state.extendedSystems?.ownerLifecycle,
-      );
-      if (!ownerUnavailable) {
-        const offFarmIncome = await invoke('record_ancillary_income', {
-          offFarmHours: 1,
-          wageCentsPerHour: SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY,
-        });
-        if (!offFarmIncome.ok && offFarmIncome.code !== 'CAPACITY_EXCEEDED') {
-          throw new Error(
-            `scripted off-farm income failed: ${offFarmIncome.code}`,
-          );
-        }
+      const offFarmIncome = await invoke('record_ancillary_income', {
+        offFarmHours: 1,
+        wageCentsPerHour: SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY,
+      });
+      if (!offFarmIncome.ok && offFarmIncome.code !== 'CAPACITY_EXCEEDED') {
+        throw new Error(
+          `scripted off-farm income failed: ${offFarmIncome.code}`,
+        );
       }
 
       const marketCropId = crop.id === 'corn_early' ? 'corn' : crop.id;

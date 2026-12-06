@@ -33,7 +33,6 @@ export function createReflectionTracker(
 }
 
 const ROUTINE_POSTING_PREFIXES = [
-  'Nightly household draw',
   'Upkeep reserve',
   'Lease rent ',
   'Insurance premium ',

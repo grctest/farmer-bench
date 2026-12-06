@@ -101,55 +101,6 @@ describe('extended-systems remaining systems', () => {
     expect(calm.extendedSystems?.wellbeing?.distress ?? 0).toBe(0);
   });
 
-  test('an unavailable owner waits out the injury and draws sick pay when covered', () => {
-    const labor = createLaborSystem();
-    const base = buildStartingState(catalog);
-    const injured = {
-      ...base,
-      clock: { ...base.clock, phase: 'night' as const, day: 10 },
-      extendedSystems: {
-        ...base.extendedSystems,
-        ownerInjury: {
-          unavailable: true,
-          sinceDay: 3,
-          sinceYearIndex: 0,
-          waitingDays: 7,
-          disabilityEnrolled: true,
-          waitingPeriodDays: 7,
-          sickPayCentsPerDay: 15000,
-        },
-      },
-    };
-    const cashBefore = injured.finance.cashCents;
-    const next = labor.run(injured, {
-      completedClock: injured.clock,
-      seed: 'injury-night',
-    });
-    expect(next.extendedSystems?.ownerInjury?.unavailable).toBe(true);
-    expect(next.extendedSystems?.ownerInjury?.waitingDays).toBe(8);
-    expect(next.finance.cashCents - cashBefore).toBe(15000);
-    expect(
-      next.notices.some((notice) => notice.code === 'OWNER_SICK_PAY'),
-    ).toBe(true);
-    // Without cover there is no payout, but the wait still accrues.
-    const uncovered = {
-      ...injured,
-      extendedSystems: {
-        ...injured.extendedSystems,
-        ownerInjury: {
-          ...injured.extendedSystems.ownerInjury,
-          disabilityEnrolled: false,
-        },
-      },
-    };
-    const cashUncovered = uncovered.finance.cashCents;
-    const nextUncovered = labor.run(uncovered, {
-      completedClock: uncovered.clock,
-      seed: 'injury-night',
-    });
-    expect(nextUncovered.finance.cashCents).toBe(cashUncovered);
-    expect(nextUncovered.extendedSystems?.ownerInjury?.waitingDays).toBe(8);
-  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

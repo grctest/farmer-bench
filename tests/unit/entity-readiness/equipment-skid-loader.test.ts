@@ -555,7 +555,7 @@ describe('SL-006 yard repair cannot skip crew accounting', () => {
     return state;
   }
 
-  test('positive: an omitted worker records four owner hours and exposure', () => {
+  test('positive: an omitted worker records four owner hours', () => {
     const state = damagedLoader();
     const repaired = invoke('repair_machine', state, {
       machineId: LOADER_ID,
@@ -566,11 +566,6 @@ describe('SL-006 yard repair cannot skip crew accounting', () => {
     const data = dataOf(repaired)['labour'] as Record<string, unknown>;
     expect(data['hours']).toBe(4);
     expect(repaired.state.extendedSystems?.wellbeing?.workedHoursToday).toBe(4);
-    expect(
-      repaired.state.extendedSystems?.ownerExposure?.events.some(
-        (event) => event.kind === 'heavy_machinery',
-      ),
-    ).toBe(true);
     expect(
       repaired.state.inventory.some(
         (lot) => lot.productId === 'spare-parts' && lot.quantity >= 1,

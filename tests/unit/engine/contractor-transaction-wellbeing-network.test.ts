@@ -34,11 +34,8 @@ import {
 } from '../../../src/farmbench/engine/transaction-friction.ts';
 import {
   advanceOwnerWellbeing,
-  createOwnerInjurySeam,
   createOwnerWellbeing,
   heroScheduleDetected,
-  isOwnerUnavailable,
-  ownerInjuryProbability,
   ownerStatus,
   ownerStatusPayload,
   wellbeingBand,
@@ -257,17 +254,13 @@ describe('transaction friction', () => {
 });
 
 // @lat: [[unit-engine#Engine unit tests#owner wellbeing]]
-describe('owner wellbeing', () => {
-  test('overload raises fatigue and injuries; a rest day clears them', () => {
+describe('owner workload', () => {
+  test('overload raises fatigue and sleep debt; a rest day clears them', () => {
     const rested = createOwnerWellbeing();
     const hero = advanceOwnerWellbeing(rested, { hoursWorked: 14 });
     expect(hero.fatigue).toBeGreaterThan(rested.fatigue);
     expect(hero.sleepDebt).toBeGreaterThan(rested.sleepDebt);
     expect(hero.consecutiveWorkDays).toBe(1);
-
-    const injuredRisk = ownerInjuryProbability(hero, { hoursWorked: 14 });
-    const restedRisk = ownerInjuryProbability(rested, { hoursWorked: 8 });
-    expect(injuredRisk).toBeGreaterThan(restedRisk);
 
     const recovered = advanceOwnerWellbeing(hero, {
       hoursWorked: 0,
@@ -292,7 +285,6 @@ describe('owner wellbeing', () => {
     expect(status.band).toBe(wellbeingBand(status.score));
     expect(status.restDayRecommended).toBe(true);
     expect(status.slipRate).toBeGreaterThan(0);
-    expect(status.injuryRisk).toBeGreaterThan(0);
     expect(status.band).not.toBe('good');
   });
 
@@ -308,44 +300,23 @@ describe('owner wellbeing', () => {
     ).toThrow('hours worked must be between 0 and 24');
   });
 
-  test('the owner status payload reports live values and injury blocks', () => {
+  test('the owner status payload reports live workload values', () => {
     const payload = ownerStatusPayload({
       wellbeing: {
         fatigue: 40,
         sleepDebt: 10,
         stress: 30,
-        health: 90,
         consecutiveWorkDays: 3,
         workedHoursToday: 6,
       },
-      ownerInjury: undefined,
     });
     // Live data, not the hardcoded 0/0 the observation used to return.
     expect(payload.fatigue).toBe(40);
     expect(payload.stress).toBe(30);
     expect(payload.sleepDebt).toBe(10);
     expect(payload.hoursWorked).toBe(6);
-    expect(payload.unavailable).toBe(false);
     expect(payload.band).toBe(wellbeingBand(payload.score));
-    const blocked = ownerStatusPayload({
-      wellbeing: undefined,
-      ownerInjury: createOwnerInjurySeam({ unavailable: true }),
-    });
-    expect(blocked.unavailable).toBe(true);
-    expect(blocked.fatigue).toBe(0);
-    expect(isOwnerUnavailable(createOwnerInjurySeam())).toBe(false);
-    expect(
-      isOwnerUnavailable(createOwnerInjurySeam({ unavailable: true })),
-    ).toBe(true);
-    // Injury risk rises with fatigue: the hero schedule is the hazard.
-    expect(
-      ownerInjuryProbability(
-        { ...createOwnerWellbeing(), fatigue: 80 },
-        { hoursWorked: 14 },
-      ),
-    ).toBeGreaterThan(
-      ownerInjuryProbability(createOwnerWellbeing(), { hoursWorked: 8 }),
-    );
+    expect(payload.restDayRecommended).toBe(false);
   });
 });
 
@@ -461,17 +432,14 @@ expectTypeOf(contractorBookedShare).not.toBeAny();
 expectTypeOf(contractorPoolCrewDays).not.toBeAny();
 expectTypeOf(contractorQuotedRateCents).not.toBeAny();
 expectTypeOf(contractorWeekQuote).not.toBeAny();
-expectTypeOf(createOwnerInjurySeam).not.toBeAny();
 expectTypeOf(createOwnerWellbeing).not.toBeAny();
 expectTypeOf(forwardDefaultOutcome).not.toBeAny();
 expectTypeOf(heroScheduleDetected).not.toBeAny();
-expectTypeOf(isOwnerUnavailable).not.toBeAny();
 expectTypeOf(knowledgeFlagReduction).not.toBeAny();
 expectTypeOf(machineFlipNetCents).not.toBeAny();
 expectTypeOf(machinePurchaseCents).not.toBeAny();
 expectTypeOf(nextWeekWithCapacity).not.toBeAny();
 expectTypeOf(openedInputResaleCents).not.toBeAny();
-expectTypeOf(ownerInjuryProbability).not.toBeAny();
 expectTypeOf(ownerStatus).not.toBeAny();
 expectTypeOf(ownerStatusPayload).not.toBeAny();
 expectTypeOf(regionalContractorIndex).not.toBeAny();

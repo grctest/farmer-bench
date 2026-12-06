@@ -28,7 +28,6 @@ describe('canonical starting farm', () => {
     expect(run.state.finance.cashCents).toBe(10_000_000);
     expect(run.state.finance.debtCents).toBe(0);
     expect(run.state.finance.operatingLineCents).toBe(5_000_000);
-    expect(run.state.finance.householdDrawCentsPerMonth).toBe(0);
     expect(run.state.land.parcels).toHaveLength(1);
     expect(run.state.land.parcels[0]?.parcelId).toBe('home_place_40');
     expect(run.state.land.parcels[0]?.acres).toBe(40);

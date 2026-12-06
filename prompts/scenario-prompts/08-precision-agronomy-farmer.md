@@ -9,7 +9,7 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 Focus especially on:
 
 - `lat.md/precision-agronomy.md` — Scouting; Soil testing; Variable rate; Strip trials; Pest pressure; Beneficial insects; Vertebrate pests; Seeded pressure.
-- `lat.md/information-programs.md` — Advice and rumours; Sensors and subscriptions; Information dating; Physical letters and light triage; Professional consultations.
+- `lat.md/information-programs.md` — Advice and rumours; Sensors and subscriptions; Information dating; Professional consultations.
 - `lat.md/crops.md` — Soil; Crop development; Soil amendments and biologicals; Precision imagery and decision support; `lat.md/weather.md` — Forecasts; Field weather; Work windows.
 - `lat.md/spatial-realism.md` — Field zones; `lat.md/spatial-internals.md` — Cell kernels; Coverage masks; `lat.md/land-water.md` — Farm utilities; Water operations.
 - `lat.md/compliance-trade.md` — Application label checks; `lat.md/tool-catalog.md` — Info, compliance, and systems; Crop and animal expansion; `lat.md/tool-plumbing.md` — System tool groups; `lat.md/tool-domains.md` — Schema fallbacks; Argument normalization.
@@ -42,7 +42,7 @@ For each stage record the public tool/action and exact schema, registration and 
 Across the loop, include discovery, enabling tools, scheduler/Night effects, observation, sale gates, ledger/NAV, invariants, and repeatability where relevant.
 
 1. **Orientation** — `get_field_status`, `get_zone_detail`, `get_climate`, `get_advice`, `get_value_of_information`, and `get_observation`; can the agent see field/zone truth, information freshness, sensor coverage, trial confidence, and the next enabling tool without hidden-state leakage?
-2. **Invest in information** — `buy_sensor`, `get_sensors`/`list_sensors`, `subscribe`, `get_subscriptions`, `manage_consultation` `request`/`status`, and `manage_mail` `receive`/`list`/`open`/`flag`/`route`; verify catalog ids, field assignment, cash/owner hours, expiry, latency, noise reduction, duplicate aliases, and dated freshness.
+2. **Invest in information** — `buy_sensor`, `get_sensors`/`list_sensors`, `subscribe`, `get_subscriptions`, and `manage_consultation` `request`/`status`; verify catalog ids, field assignment, cash/owner hours, expiry, latency, noise reduction, duplicate aliases, and dated freshness.
 3. **Ground truth** — `scout_field`, `scout_field_visit`, and `soil_test`; trace sampling conditions, turnaround, nitrate credit, composite/grid modes, management-zone creation, `buildManagementZones`, `variableRatePrescription`, and `variable_rate_apply` without presenting engine helpers as public tools.
 4. **Imagery and prescriptions** — `order_imagery`, `get_imagery_status`, `apply_imagery_prescription`, `set_variable_irrigation`, `schedule_irrigation`, and `schedule_fertigation`; verify a fresh reading changes real per-zone rates, management zones work under the selected ruleset, `NO_MANAGEMENT_ZONES` names `soil_test` with `samplingMode:precision_grid`, and irrigation/fertilizer work orders still require activation.
 5. **Targeted intervention** — `release_beneficials`, `scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`, pest thresholds/resistance, label checks, and normal crop work orders; prove paid controls change live damage/yield and that rejected treatments preserve a retry path.

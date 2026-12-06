@@ -172,24 +172,3 @@ describe('event-linked disaster aid', () => {
   });
 });
 
-describe('deeper succession', () => {
-  test('ownership transfer is gated: plans file but no transfer executes', async () => {
-    const session = await morningState('succession-transfer');
-    const planned = await invokeTool(session, 'plan_succession', {
-      kind: 'retirement',
-      successor: 'family-manager',
-      estateCostCents: 50_000,
-    });
-    expect(planned.code).toBe('OK');
-    const transferred = await invokeTool(session, 'transfer_farm_ownership', {
-      successorId: 'family-manager',
-      kind: 'retirement',
-      estateCostCents: 50_000,
-    });
-    expect(transferred.code).toBe('UNKNOWN_TOOL');
-    expect(session.run.state.succession).toBeUndefined();
-    expect(session.run.state.extendedSystems?.successionPlan?.successorId).toBe(
-      'family-manager',
-    );
-  });
-});

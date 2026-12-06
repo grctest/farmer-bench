@@ -13,7 +13,6 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { beeChoreWorkerAvailable } from '../../../src/farmbench/engine/labor-system.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
-import { createOwnerInjurySeam } from '../../../src/farmbench/engine/wellbeing-system.ts';
 import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
 import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock-bees.ts';
 import { sellLivestockProduct } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
@@ -402,7 +401,7 @@ describe('solo keeper apiary chore labor', () => {
     expect(beeChoreWorkerAvailable(state, 'feed')).toBe(true);
   });
 
-  test('an unavailable solo owner cannot harvest honey', () => {
+  test('owner harvest remains available without life-simulation state', () => {
     const established = manageBees(
       baseState(),
       { action: 'establish' },
@@ -412,35 +411,23 @@ describe('solo keeper apiary chore labor', () => {
     const state: FarmState = {
       ...base,
       clock: { ...base.clock, phase: 'evening' },
-      extendedSystems: {
-        ...base.extendedSystems,
-        ownerInjury: createOwnerInjurySeam({ unavailable: true }),
-      },
       apiary: base.apiary.map((entry) => ({
         ...entry,
         colony: { ...entry.colony, honeyKg: 12 },
       })),
     };
-    const blocked = manageBees(
+    const harvested = manageBees(
       state,
       { action: 'harvest' },
       { catalog },
     );
-    expect(blocked.code).toBe('WORKER_UNAVAILABLE');
-    expect(blocked.state).toBe(state);
-    expect(blocked.data).toMatchObject({
-      enablingTool: 'rest_until_fit',
-    });
+    expect(harvested.code).toBe('OK');
   });
 
   test('unavailable employed hands receive a worker-rest recovery hint', () => {
     const base = baseState();
     const state: FarmState = {
       ...base,
-      extendedSystems: {
-        ...base.extendedSystems,
-        ownerInjury: createOwnerInjurySeam({ unavailable: true }),
-      },
       labour: {
         workers: [
           {
@@ -464,9 +451,9 @@ describe('solo keeper apiary chore labor', () => {
     );
     expect(blocked.code).toBe('WORKER_UNAVAILABLE');
     expect(blocked.data).toMatchObject({
-      enablingTool: 'rest_until_fit',
+      enablingTool: 'rest_worker',
       workerIds: ['W-001'],
-      recoveryTools: ['rest_until_fit', 'rest_worker'],
+      recoveryTools: ['rest_worker'],
     });
   });
 });

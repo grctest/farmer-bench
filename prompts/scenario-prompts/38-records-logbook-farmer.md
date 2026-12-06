@@ -13,7 +13,7 @@ Label every material claim **source-verified**, **committed-artifact**, **runtim
 Focus especially on:
 
 - `lat.md/compliance-trade.md` — Records and logbooks, Compliance filings, Chain audit and verification, Certifications, Employment compliance and PPE.
-- `lat.md/information-programs.md` — Programs, Information dating, Physical letters and light triage.
+- `lat.md/information-programs.md` — Programs and Information dating.
 - `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Obligations, tax, and bankruptcy, Night settlement, Transfers and compliance.
 - `lat.md/scoring.md` — NAV and outcomes, Rankability and validity gates, Failure attribution.
 - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — records, compliance, programs, mail, verification, and dispatcher contracts.
@@ -44,7 +44,7 @@ For each stage record the public tool/action and exact schema, registration and 
 3. **Gap closure** — compare completed recordable work orders with filed entries; distinguish manual filing, `verify_field` backfill through `withAutoRecordedWorkOrders`, and any ordinary scheduler completion path. Do not assume `recordCompletedWorkOrder` or `executeCommand` has a live caller.
 4. **Filings** — `file_report`, `get_nmp_status`, `get_mmp_status`, and `get_upcoming_obligations`; verify requirement discovery, current-clock filing, lateness penalties, annual revisions, MMP deadline sweeps, and once-only Night charges.
 5. **Verification** — `verify_field`, `record_chain_audit`, `get_chain_audit`, and `get_records_status`; verify checks consume persisted work/log evidence, missing-record rework is priced, duties validate against the published registry, and clean-audit credit affects a real result.
-6. **Mail and documents** — `manage_mail action=receive|list|open|flag|route`, `close_program_documents`, and program status tools; verify arrival/expiry, required-action matching, dispatched engine effects, document closure, and rejection recovery.
+6. **Documents and programs** — `close_program_documents` and program status tools; verify required-document closure, deadlines, persisted filing evidence, and rejection recovery.
 7. **Profit** — reconcile avoided penalties, audit credits, rework, filing fees, cash, liabilities, and NAV across a complete-record season and a deliberate-gap season; separate recordkeeping support from persona economics.
 
 ## 4. Verify reality against intent in the codebase
@@ -59,7 +59,7 @@ Specifically verify:
 - `src/farmbench/tools/registry/compliance.ts#complianceToolEntries`, `src/farmbench/engine/compliance-system.ts#evaluateComplianceFiling`, `src/farmbench/engine/compliance.ts#sweepComplianceFilings`, `src/farmbench/engine/compliance.ts#auditComplianceFilings`, and `src/farmbench/engine/compliance.ts#sweepMmpDeadlines` — filing authority, deadline arithmetic, penalty caps, and duplicate-year behavior.
 - `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`, `src/farmbench/engine/verification.ts#evaluateVerificationCheck`, `src/farmbench/engine/verification.ts#recordVerificationOutcome`, and `src/farmbench/engine/verification.ts#verificationFieldsFor` — evidence inputs, missing-record findings, rework pricing, retention, and audit-readiness truth.
 - `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`, `src/farmbench/engine/chain-audit.ts#recordChainAudit`, `src/farmbench/engine/lifecycle-chains.ts#allDuties`, and `src/farmbench/engine/lifecycle-chains.ts#chainTimeCostMinutes` — chain/duty validation, evidence status, time costs, and live callers.
-- `src/farmbench/tools/registry/letters.ts#lettersToolEntries`, `src/farmbench/engine/letters.ts#routeLetter`, `src/farmbench/tools/registry/programs.ts#programsToolEntries`, and `src/farmbench/engine/observe.ts#buildObservation` — mail routing to real engine effects, program closure, deadlines, alerts, and enabling tools.
+- `src/farmbench/tools/registry/programs.ts#programsToolEntries` and `src/farmbench/engine/observe.ts#buildObservation` — program closure, deadlines, alerts, and enabling tools.
 - `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/verification.ts#cleanAuditCreditCents`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, and `src/farmbench/engine/state/invariants-extra.ts#assertOperationsLogState` — once-only money, audit-credit effect, unique IDs, bounded records, and persistence across ticks.
 
 ## 5. Scope guardrails
@@ -75,6 +75,6 @@ Write results to `prompt_results/agent-readiness-v6/records-logbook-farmer/`, ne
 ## Current implementation notes (post-remediation)
 
 New/relevant symbols: `src/farmbench/engine/operations-log.ts#recordCompletedWorkOrder`, `src/farmbench/engine/operations-log.ts#withAutoRecordedWorkOrders`, `src/farmbench/engine/commands.ts#executeCommand`.
-Changed files: `src/farmbench/engine/observe.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/registry/letters.ts`.
+Changed files: `src/farmbench/engine/observe.ts`, `src/farmbench/runner/dispatcher.ts`, and `src/farmbench/tools/input-schema-fallbacks.ts`.
 Resolved since audit: M-38-3 is reclassified as intentional design, not a defect; do not re-report it as open.
 Still open (Medium): M-38-1 - `allDueRecords` matches by action/targetId only, so one log entry can clear several work orders.

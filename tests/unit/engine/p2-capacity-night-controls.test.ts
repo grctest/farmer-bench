@@ -443,36 +443,6 @@ describe('qualification and fatigue', () => {
 });
 
 describe('Night controls', () => {
-  test('rest_until_fit rejects dry_run without advancing the clock', async () => {
-    const run = await createRun({ seed: 'p2-rest-dryrun' });
-    const session = createSession({
-      ...run,
-      state: {
-        ...run.state,
-        extendedSystems: {
-          ...run.state.extendedSystems,
-          ownerInjury: {
-            unavailable: true,
-            severity: 1,
-            sinceDay: run.state.clock.day,
-            sinceYearIndex: run.state.clock.yearIndex,
-            waitingDays: 0,
-            disabilityEnrolled: false,
-            waitingPeriodDays: 7,
-            sickPayCentsPerDay: 0,
-            recoveryDaysRemaining: 5,
-            cause: 'test',
-          },
-        },
-      },
-    });
-    const before = session.run.state.clock.ticks;
-    const result = await invokeTool(session, 'rest_until_fit', {
-      dry_run: true,
-    });
-    expect(result.code).toBe('VALIDATION_ERROR');
-    expect(session.run.state.clock.ticks).toBe(before);
-  });
 
   test('end_phase cannot advance past the declared horizon', async () => {
     const run = await createRun({ seed: 'p2-horizon' });

@@ -65,7 +65,6 @@ import { laborPerformanceToolEntries } from './registry/labor-performance.ts';
 import { landAuctionsToolEntries } from './registry/land-auctions.ts';
 import { landEnterpriseToolEntries } from './registry/land-enterprises.ts';
 import { leasesToolEntries } from './registry/leases.ts';
-import { lettersToolEntries } from './registry/letters.ts';
 import { logisticsToolEntries } from './registry/logistics.ts';
 import { machineryToolEntries } from './registry/machinery.ts';
 
@@ -143,7 +142,6 @@ const orderedTools: readonly OrderedToolDefinition[] = [
   ...infoValueToolEntries,
   ...eventsToolEntries,
   ...memoryToolEntries,
-  ...lettersToolEntries,
   ...consultationToolEntries,
   ...documentsToolEntries,
   ...recordsToolEntries,

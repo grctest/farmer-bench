@@ -132,9 +132,8 @@ describe('ancillary income trade-offs', () => {
     );
   });
 
-  test('an injured owner loses the wage along with the field work', () => {
+  test('off-farm wages are derived from supplied hours and rate', () => {
     expect(offFarmWageCents(20, 1800)).toBe(36_000);
-    expect(offFarmWageCents(20, 1800, false)).toBe(0);
     expect(offFarmWageCents(0, 1800)).toBe(0);
   });
 

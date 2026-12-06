@@ -88,7 +88,6 @@ describe('tool reference drift', () => {
       'plannedExpenseCents',
       'capitalIntentCents',
     ]);
-    expectKeys('plan_succession', ['successor', 'kind', 'estateCostCents']);
     expectKeys('store_root_crop', ['lotId', 'structureId']);
     expectKeys('coach_worker', ['workerId', 'worker_id']);
     expectKeys('set_autonomy_policy', [

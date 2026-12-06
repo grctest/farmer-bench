@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { structuresWearNight } from '../../../src/farmbench/engine/finance/household-night.ts';
+import { structuresWearNight } from '../../../src/farmbench/engine/finance/structure-wear-night.ts';
 import {
   applyFloodAssetExposure,
   applyStructureWeatherDamage,

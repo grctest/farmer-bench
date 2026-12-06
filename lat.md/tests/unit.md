@@ -108,12 +108,6 @@ Verifies that status publishes regime-adjusted weather, settlement uses a full a
 
 Covers [[tests/unit/energy-fixes-weather.test.ts]] with 3 tests.
 
-## Worker entity-readiness fix regressions
-
-Verifies the deduped Critical/High worker fixes across the owner, hiring, delegation, fatigue, specialty and community domains using source-verified acceptance scenarios.
-
-Covers [[tests/unit/workerfixes-owner.test.ts]], [[tests/unit/workerfixes-hire-delegation.test.ts]], [[tests/unit/workerfixes-fatigue-specialty.test.ts]] and [[tests/unit/workerfixes-community.test.ts]] with 35 tests.
-
 ## Final finance schema, aliases and deadlines
 
 Verifies provider schema parity, registered enabling tools, collateral aliases, the signup gate, named finance deadlines and the derived program readout.

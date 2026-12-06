@@ -1,7 +1,7 @@
-/** Night household subsystem: structures wear and the household draw.
+/** Night structure wear subsystem.
  *
  * Purpose: the monthly provisional structures decrement (so repair_structure
- * and upkeep deferral have a consequence) plus the nightly household cash draw.
+ * and upkeep deferral have a consequence).
  * Owner: engine/finance/. Sync: runs third/fourth in the Night order.
  */
 import { applyEffects } from '../effects.ts';
@@ -9,7 +9,7 @@ import { applyStructureConditionWrite } from '../machinery.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
-// @lat: [[finance-night#Night finance internals#Lifecycle and household]]
+// @lat: [[finance-night#Night finance internals#Structures wear]]
 export const MANURE_FACILITY_MONTHLY_WEAR_PCT = 0.5;
 
 /** Applies monthly structures wear from weather and use. */
@@ -53,37 +53,3 @@ export function structuresWearNight(
   };
 }
 
-/** Posts the nightly household cash draw. */
-export function householdDrawNight(
-  state: FarmState,
-  ctx: FinanceNightContext,
-): FarmState {
-  const householdCents = Math.round(
-    state.finance.householdDrawCentsPerMonth / 30,
-  );
-  if (householdCents <= 0) {
-    return state;
-  }
-  return applyEffects(
-    state,
-    [
-      {
-        type: 'post',
-        memo: 'Nightly household draw',
-        entries: [
-          {
-            accountId: 'utilities',
-            direction: 'debit',
-            amountCents: householdCents,
-          },
-          {
-            accountId: 'cash',
-            direction: 'credit',
-            amountCents: householdCents,
-          },
-        ],
-      },
-    ],
-    ctx.clock,
-  );
-}

@@ -4,8 +4,7 @@
  * Every source here consumes owner or worker hours, machine hours or risk, and
  * is bounded by both a published per-phase cap and a season ceiling, so
  * ancillary income can buffer a bad crop year but can never dominate the
- * benchmark. Late custom work damages standing and carries a liability claim;
- * an injured or ill owner stops the off-farm wage along with field work.
+ * benchmark. Late custom work damages standing and carries a liability claim.
  * The helpers here are shared by `record_ancillary_income` and re-exported for
  * API consumers.
  */
@@ -94,15 +93,13 @@ export function ownerHourConflict(
   return offFarmHours > ownerHoursAvailable;
 }
 
-/** Returns the wage paid for off-farm hours; an injured owner earns nothing. */
+/** Returns the wage paid for off-farm hours. */
 export function offFarmWageCents(
   offFarmHours: number,
   wageCentsPerHour: number,
-  ownerAvailable = true,
 ): number {
   requireNonNegative(offFarmHours, 'off-farm hours');
   requireNonNegative(wageCentsPerHour, 'wage');
-  if (!ownerAvailable) return 0;
   return Math.round(offFarmHours * wageCentsPerHour);
 }
 

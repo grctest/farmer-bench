@@ -199,7 +199,6 @@ import {
   forecastWeatherWithConfidence,
   weatherForRunDay,
 } from './weather.ts';
-import { ownerRecoveryGuidance } from './wellbeing-system.ts';
 import {
   birdDamagePctForExposure,
   wildlifeDamageRemainingForSpecies,
@@ -1692,25 +1691,6 @@ export function environmentalReadinessAlerts(
 export function enterpriseAlerts(state: FarmState): AlertObservation[] {
   const alerts: AlertObservation[] = [];
   const clock = state.clock;
-  const ownerInjury = state.extendedSystems?.ownerInjury;
-  const ownerStatus = state.extendedSystems?.ownerLifecycle?.status;
-  if (
-    ownerInjury?.unavailable === true ||
-    ownerStatus === 'ill' ||
-    ownerStatus === 'retired' ||
-    ownerStatus === 'deceased'
-  ) {
-    const guidance = ownerRecoveryGuidance(state);
-    alerts.push({
-      id: 'owner:recovery',
-      kind: 'event',
-      severity: 'medium',
-      message: `Owner labour unavailable; recovery guidance: ${guidance.alternatives.join(', ')}`,
-      ...(guidance.alternatives[0] === undefined
-        ? {}
-        : { requires: guidance.alternatives[0] }),
-    });
-  }
   for (const capability of domainCapabilityMap(state)) {
     if (!capability.enabled || capability.present) continue;
     alerts.push({
@@ -3277,7 +3257,7 @@ const NOTICE_TOOL_BY_CODE: Readonly<Record<string, string>> = {
   CONTRACTOR_BOOKING_SETTLED: 'get_contractor_market',
   CONTRACTOR_TILLAGE_CONFLICT: 'set_tillage_system',
   TILLAGE_SYSTEM_CONFLICT: 'set_tillage_system',
-  FIELD_NOT_TRAFFICABLE: 'rest_until_fit',
+  FIELD_NOT_TRAFFICABLE: 'end_day',
   AUTOMATION_EXECUTED: 'get_action_capacity',
   AUTOMATION_SERVICE_DUE: 'service_automation',
   AUTOMATION_ASSET_WORN_OUT: 'buy_automation',

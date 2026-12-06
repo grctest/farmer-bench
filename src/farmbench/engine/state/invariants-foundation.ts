@@ -421,6 +421,7 @@ export function assertLabourWorkers(
         readonly hourlyWageCents: number;
         readonly fatigue: number;
         readonly payAccruedCents: number;
+        readonly illness?: { readonly daysRemaining: number };
       }[]
     | undefined,
 ): void {
@@ -445,7 +446,11 @@ export function assertLabourWorkers(
       !(
         Number.isSafeInteger(worker.payAccruedCents) &&
         worker.payAccruedCents >= 0
-      )
+      ) ||
+      (worker.illness !== undefined &&
+        (!Number.isSafeInteger(worker.illness.daysRemaining) ||
+          worker.illness.daysRemaining < 1 ||
+          worker.illness.daysRemaining > 4))
     ) {
       throw new TypeError(`labour worker ${worker.id} is invalid`);
     }

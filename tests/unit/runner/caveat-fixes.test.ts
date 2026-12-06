@@ -12,7 +12,6 @@ import {
   infrastructureBlocksField,
 } from '../../../src/farmbench/engine/infrastructure-assets.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { advanceSuccessionNight } from '../../../src/farmbench/engine/succession.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
 import {
   createSession,
@@ -178,35 +177,6 @@ describe('bin entry consequences', () => {
       next.notices.some((notice) => notice.code === 'BIN_DUST_FIRE_LOSS'),
     ).toBe(true);
     expect(next.extendedSystems?.binEntries?.length).toBe(1);
-  });
-});
-
-describe('succession auto trigger', () => {
-  test('a prolonged owner injury files an illness plan', async () => {
-    const state = await fresh('succession-auto');
-    const injured: FarmState = {
-      ...state,
-      extendedSystems: {
-        ...state.extendedSystems,
-        ownerInjury: {
-          unavailable: true,
-          sinceDay: 1,
-          sinceYearIndex: 0,
-          waitingDays: 30,
-          disabilityEnrolled: false,
-          waitingPeriodDays: 30,
-          sickPayCentsPerDay: 0,
-        },
-      },
-    };
-    const next = advanceSuccessionNight(injured, {
-      ...injured.clock,
-      phase: 'night',
-    });
-    expect(next.extendedSystems?.successionPlan?.planKind).toBe('illness');
-    expect(
-      next.notices.some((notice) => notice.code === 'SUCCESSION_PLANNED'),
-    ).toBe(true);
   });
 });
 

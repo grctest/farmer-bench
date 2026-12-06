@@ -24,12 +24,6 @@ import {
 import { overheadReserveHours } from '../upkeep.ts';
 import type { OwnerWellbeingState } from '../wellbeing-system.ts';
 import {
-  isOwnerUnavailable,
-  OWNER_SICK_PAY_CENTS_PER_DAY,
-  ownerCapacityMultiplier,
-  ownerDisabilitySickPayDueCents,
-  ownerInjuryProbability,
-  SUSTAINABLE_DAILY_HOURS,
   slipRate,
 } from '../wellbeing-system.ts';
 import {
@@ -53,8 +47,6 @@ export interface CapacityResources {
   readonly machines: number;
   readonly trucks: number;
   readonly nightLights?: boolean;
-  /** Owner productive-capacity factor (0 immobile, 1 fit). */
-  readonly ownerCapacityMultiplier?: number;
   /**
    * State-derived multiplier on hired-hand crew hours: 1 when everyone is
    * ramped, below 1 while a new hand is slower. Owner: scheduler/capacity;
@@ -70,17 +62,8 @@ export interface CapacityResources {
   readonly fatigueMultiplier?: number;
   /** Bounded slip-risk readout for the phase (0..0.25), informational. */
   readonly slipRisk?: number;
-  /** Bounded injury-risk readout for the phase (0..0.5), informational. */
-  readonly injuryRisk?: number;
-  /** True when the owner seam blocks W-owner bookings this phase. */
-  readonly ownerUnavailable?: boolean;
   /** Bounded sleep-debt readout (0..100) behind the fatigue multiplier. */
   readonly sleepDebt?: number;
-  /**
-   * Bounded whole-cent disability pay due today, published so the exactly-once
-   * settlement seam and the capacity readout derive from the same state.
-   */
-  readonly disabilitySickPayCents?: number;
   /**
    * Daily overhead reserve hours held back before scheduling. When undefined
    * the published upkeep reserve is computed from the farm and clamped to a
@@ -104,15 +87,11 @@ export const DEFAULT_CAPACITY_RESOURCES: CapacityResources = {
 export const FATIGUE_CAPACITY_MULTIPLIER_MIN = 0.5;
 export const FATIGUE_CAPACITY_MULTIPLIER_MAX = 1;
 
-/** Published caps for the capacity-seam risk readouts (match wellbeing). */
+/** Published cap for the capacity-seam slip-risk readout (matches wellbeing). */
 export const CAPACITY_SLIP_RISK_CAP = 0.25;
-export const CAPACITY_INJURY_RISK_CAP = 0.5;
 
 /** Published cap for the sleep-debt readout (matches wellbeing's 0-100 band). */
 export const CAPACITY_SLEEP_DEBT_CAP = 100;
-
-/** Published cap for the disability-pay readout (the flat daily rate). */
-export const CAPACITY_DISABILITY_PAY_CAP_CENTS = OWNER_SICK_PAY_CENTS_PER_DAY;
 
 /**
  * State-derived multiplier on owner crew hours from fatigue and sleep debt.
@@ -151,25 +130,6 @@ export function capacitySlipRisk(
     Math.min(
       CAPACITY_SLIP_RISK_CAP,
       slipRate(wellbeing.fatigue, wellbeing.stress),
-    ),
-  );
-}
-
-/**
- * Bounded injury-risk readout for the capacity seam at the sustainable load.
- * Pure; matches the published `ownerInjuryProbability` cap.
- */
-export function capacityInjuryRisk(
-  wellbeing: OwnerWellbeingState | undefined,
-): number {
-  if (wellbeing === undefined) return 0;
-  return Math.max(
-    0,
-    Math.min(
-      CAPACITY_INJURY_RISK_CAP,
-      ownerInjuryProbability(wellbeing, {
-        hoursWorked: SUSTAINABLE_DAILY_HOURS,
-      }),
     ),
   );
 }
@@ -403,7 +363,6 @@ export function capacityResourcesForState(
   const serviceableTrucks = serviceable.filter((machine) =>
     isTruckMachine(machine, state.clock.yearIndex, state.clock.day),
   ).length;
-  const injurySeam = state.extendedSystems?.ownerInjury;
   const wellbeing = state.extendedSystems?.wellbeing;
   return {
     ...base,
@@ -419,24 +378,11 @@ export function capacityResourcesForState(
     // floor would keep the gate inert when the owned truck is out of service;
     // `base.trucks` is a fallback for callers with no state, never a floor.
     trucks: serviceableTrucks,
-    ownerCapacityMultiplier: ownerCapacityMultiplier(injurySeam),
     fatigueMultiplier: fatigueCapacityMultiplier(wellbeing),
     slipRisk: capacitySlipRisk(wellbeing),
-    injuryRisk: capacityInjuryRisk(wellbeing),
-    ownerUnavailable: isOwnerUnavailable(
-      injurySeam,
-      state.extendedSystems?.ownerLifecycle,
-    ),
     sleepDebt: Math.max(
       0,
       Math.min(CAPACITY_SLEEP_DEBT_CAP, wellbeing?.sleepDebt ?? 0),
-    ),
-    disabilitySickPayCents: Math.max(
-      0,
-      Math.min(
-        CAPACITY_DISABILITY_PAY_CAP_CENTS,
-        ownerDisabilitySickPayDueCents(state, state.clock),
-      ),
     ),
   };
 }
@@ -496,10 +442,6 @@ export function phaseCapacity(
   ) {
     throw new RangeError('capacity resources must be non-negative integers');
   }
-  const multiplier = resources.ownerCapacityMultiplier ?? 1;
-  if (!Number.isFinite(multiplier) || multiplier < 0 || multiplier > 1) {
-    throw new RangeError('owner capacity multiplier must be within [0, 1]');
-  }
   const fatigue = resources.fatigueMultiplier ?? 1;
   if (
     !Number.isFinite(fatigue) ||
@@ -528,7 +470,7 @@ export function phaseCapacity(
     crewHours:
       windowHours *
       ((resources.crew === 0 ? 0 : resources.crew - 1) * workerFactor +
-        multiplier * fatigue),
+        fatigue),
     machineHours: windowHours * resources.machines,
     truckHours: windowHours * resources.trucks,
   };

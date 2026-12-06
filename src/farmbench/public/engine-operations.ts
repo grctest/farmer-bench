@@ -264,7 +264,6 @@ export {
   advanceOwnerWellbeing,
   createOwnerWellbeing,
   heroScheduleDetected,
-  ownerInjuryProbability,
   ownerStatus,
   ownerWellbeingScore,
   REST_DAY_AFTER_DAYS,

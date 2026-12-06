@@ -45,37 +45,6 @@ describe('W3 runner regressions', () => {
     expect(mutation.code).toBe('OK');
   });
 
-  test('NEW-1: a convalescent owner is offered only callable escapes', async () => {
-    const run = await createRun({ seed: 'w3-convalescent' });
-    const session = createSession(run);
-    (session.run as { state: FarmState }).state = {
-      ...run.state,
-      extendedSystems: {
-        ...run.state.extendedSystems,
-        ownerInjury: {
-          unavailable: false,
-          sinceDay: run.state.clock.day,
-          sinceYearIndex: run.state.clock.yearIndex,
-          waitingDays: 0,
-          disabilityEnrolled: false,
-          waitingPeriodDays: 0,
-          sickPayCentsPerDay: 0,
-          severity: 2,
-          kind: 'crush',
-          recoveryDaysRemaining: 3,
-          blockedCapabilities: ['heavy_machinery'],
-        },
-      },
-    };
-    const blocked = await invokeTool(session, 'harvest_field', {
-      field_id: 'F-001',
-    });
-    expect(blocked.code).toBe('OWNER_CAPABILITY_BLOCKED');
-    expect(blocked.data).toMatchObject({
-      alternatives: ['get_owner_status', 'end_day'],
-    });
-  });
-
   test('NEW-3: get_observation carries rounds from telemetry', async () => {
     const run = await createRun({ seed: 'w3-observation-rounds' });
     const session = createSession(run);

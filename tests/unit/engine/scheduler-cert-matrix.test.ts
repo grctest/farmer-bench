@@ -296,38 +296,11 @@ describe('role/cert matching matrix: booking', () => {
     );
   });
 
-  test('the owner is cert-exempt but injury and exhaustion still block', () => {
+  test('the owner is cert-exempt but fatigue still blocks', () => {
     const state = crewed(buildStartingState(catalog), []);
     expect(
       book(state, proposed(state, 'WO-OWNER-SPRAY', 'spray'), 'W-owner').code,
     ).toBe('OK');
-    const injured = {
-      ...state,
-      extendedSystems: {
-        ...state.extendedSystems,
-        ownerInjury: {
-          unavailable: true,
-          sinceDay: 3,
-          sinceYearIndex: 0,
-          waitingDays: 1,
-          disabilityEnrolled: false,
-          waitingPeriodDays: 7,
-          sickPayCentsPerDay: 15000,
-        },
-      },
-    };
-    for (const operation of ['till', 'spray', 'haul'] as const) {
-      const blocked = book(
-        injured,
-        proposed(state, `WO-OWNER-INJ-${operation}`, operation),
-        'W-owner',
-      );
-      expect(blocked.code).toBe('OPERATOR_EXHAUSTED');
-      expect(blocked.data).toMatchObject({
-        operatorId: 'W-owner',
-        reason: 'owner_unavailable',
-      });
-    }
     const exhausted = {
       ...state,
       extendedSystems: {
@@ -474,65 +447,6 @@ describe('role/cert matching matrix: auto-dispatch and resume', () => {
         queueWorkOrder(proposed(state, 'WO-HAUL-CDL-GO', 'haul'), 'matrix'),
       ),
     ).toMatchObject({ status: 'active', operatorId: 'W-1' });
-  });
-
-  test('an injured owner is skipped by dispatch and resume', () => {
-    const state = buildStartingState(catalog);
-    const injured = {
-      ...state,
-      extendedSystems: {
-        ...state.extendedSystems,
-        ownerInjury: {
-          unavailable: true,
-          sinceDay: 3,
-          sinceYearIndex: 0,
-          waitingDays: 1,
-          disabilityEnrolled: false,
-          waitingPeriodDays: 7,
-          sickPayCentsPerDay: 15000,
-        },
-      },
-    };
-    expect(operatorQualifiedForOperation(injured, 'W-owner', 'till')).toBe(
-      false,
-    );
-    expect(operatorQualifiedForOperation(state, 'W-owner', 'till')).toBe(true);
-    // No hired hands: the injured owner is the only candidate, so the
-    // queued order waits and a paused order stays paused.
-    const queued = dispatchTo(
-      injured,
-      queueWorkOrder(proposed(state, 'WO-OWNER-Q', 'till'), 'matrix'),
-    );
-    expect(queued.status).toBe('queued');
-    const field = state.fields[0];
-    const machine = state.machinery.machines[0];
-    if (field === undefined || machine === undefined) {
-      throw new Error('missing fixtures');
-    }
-    const paused = pauseWorkOrder(
-      activateWorkOrder(
-        reserveWorkOrder(
-          proposed(state, 'WO-OWNER-P', 'till'),
-          machine.machineId,
-          'W-owner',
-        ),
-        0,
-      ),
-      'weather',
-      'wet',
-      state.clock.day,
-      state.clock.yearIndex,
-    );
-    const resumed = runScheduler(
-      { ...injured, workOrders: [paused] },
-      2,
-      state.clock,
-      { crew: 2, machines: 2, trucks: 1 },
-    );
-    expect(
-      resumed.state.workOrders.find((entry) => entry.id === 'WO-OWNER-P')
-        ?.status,
-    ).toBe('paused_weather');
   });
 
   test('the qualifier mirrors booking for spray, skill, injury-adjacent and CDL rows', () => {

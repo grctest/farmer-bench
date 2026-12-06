@@ -130,9 +130,6 @@ describe('deduped fatigue cycle (FW-02 field, FW-07, FW-09)', () => {
       result.state.workerSeams?.find((seam) => seam.workerId === 'W-N')
         ?.nightExposureCount,
     ).toBe(1);
-    expect(
-      result.state.extendedSystems?.ownerInjury?.blockedCapabilities ?? [],
-    ).not.toContain('night_work');
   });
 });
 

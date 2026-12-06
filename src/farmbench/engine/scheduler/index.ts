@@ -19,7 +19,6 @@ import { infrastructureFieldGate } from '../infrastructure-service.ts';
 import { consumeSeedInventoryForPlantOrder } from '../input-market.ts';
 import {
   HOURS_PER_ORDER_PHASE_TICK,
-  ownerWorkOutcome,
   recordOperatorHoursWorked,
   workerAvailable,
   workerWithinDailyShiftCap,
@@ -79,12 +78,7 @@ import {
 import type { TickSystem } from '../tick.ts';
 import { tillagePolicyFor } from '../tillage-policy.ts';
 import { dailyWeather } from '../weather.ts';
-import {
-  isOwnerUnavailable,
-  ownerCapacityMultiplier,
-  slipRate,
-  workOrderSlipRate,
-} from '../wellbeing-system.ts';
+import { slipRate, workOrderSlipRate } from '../wellbeing-system.ts';
 import { workWindowForDay, workWindowGateForOrder } from '../work-windows.ts';
 import {
   delegatedJobCostCents,
@@ -220,7 +214,6 @@ export function slipForOperator(
         fatigue: wellbeing.fatigue,
         sleepDebt: wellbeing.sleepDebt ?? 0,
         stress: wellbeing.stress,
-        health: wellbeing.health ?? 100,
         consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
       },
       hours,
@@ -286,18 +279,8 @@ export function operatorQualifiedForOperation(
   operation: WorkOrderState['operation'],
   order?: WorkOrderState,
 ): boolean {
-  // An injured or exhausted owner cannot be booked, dispatched or resumed.
+  // The owner remains subject to fatigue and road-distance gates.
   if (operatorId === 'W-owner') {
-    const lifecycle = state.extendedSystems?.ownerLifecycle;
-    if (isOwnerUnavailable(state.extendedSystems?.ownerInjury, lifecycle)) {
-      return false;
-    }
-    if (lifecycle !== undefined) {
-      const outcome = ownerWorkOutcome(HOURS_PER_ORDER_PHASE_TICK, lifecycle);
-      if (outcome.hoursWorked <= 0 || outcome.retired || outcome.deceased) {
-        return false;
-      }
-    }
     if ((state.extendedSystems?.wellbeing?.fatigue ?? 0) >= 90) return false;
     if (operation === 'haul' || operation === 'transport_machine') {
       const dest =
@@ -876,19 +859,10 @@ export function runScheduler(
         order,
       )
     ) {
-      const ownerInjured =
-        boundOperator === 'W-owner' &&
-        isOwnerUnavailable(
-          state.extendedSystems?.ownerInjury,
-          state.extendedSystems?.ownerLifecycle,
-        );
-      const reason = ownerInjured
-        ? 'paused_owner_injury'
-        : 'operator no longer qualified';
       const pausedOrder = pauseWorkOrder(
         order,
         'operator',
-        reason,
+        'operator no longer qualified',
         completedClock.day,
         completedClock.yearIndex,
       );
@@ -896,7 +870,7 @@ export function runScheduler(
       paused.push(order.id);
       effects.push({
         type: 'emit',
-        code: ownerInjured ? 'PAUSED_OWNER_INJURY' : 'WORK_ORDER_PAUSED',
+        code: 'WORK_ORDER_PAUSED',
         message: `${order.id} paused: ${reason}`,
       });
       continue;
@@ -1044,18 +1018,13 @@ export function runScheduler(
     // Slip coupling: fatigue/sleep/stress shave productive hours off the
     // nameplate rate, so hero schedules slow down instead of running free.
     const slip = slipForOperator(state, order.operatorId, hours);
-    const ownerFactor =
-      order.operatorId === 'W-owner'
-        ? ownerCapacityMultiplier(state.extendedSystems?.ownerInjury)
-        : 1;
     const productiveHours =
       hours *
       machineWorkRateFactor(machine.condition) *
       (conditionScalingAttachment === undefined
         ? 1
         : machineWorkRateFactor(conditionScalingAttachment.condition)) *
-      (1 - slip) *
-      ownerFactor;
+      (1 - slip);
     // Route the mask-cap fallback note into the live effect stream: the
     // documented `WORK_ORDER_MASK_RUN_CAP` fallback is otherwise invisible
     // because only tests passed the `onNote` sink.
@@ -2161,24 +2130,16 @@ export function createSchedulerSystem(
       ) {
         const notices = [...working.notices];
         let idleWhilePausedHours = 0;
-        const ownerUnavailable = isOwnerUnavailable(
-          state.extendedSystems?.ownerInjury,
-          state.extendedSystems?.ownerLifecycle,
-        );
         const previousWorkOrders = working.workOrders;
         const workOrders = previousWorkOrders.map((order) => {
           let carried = order;
-          const ownerPaused =
-            carried.status === 'paused_operator' &&
-            carried.pausedReason === 'paused_owner_injury';
           // The pause TTL applies to every paused status and uses absolute
           // run days, so a pause that spans the year boundary still expires.
           if (
             isPaused(carried) &&
             carried.pausedDay !== null &&
             pausedDays(carried, completedClock.day, completedClock.yearIndex) >=
-              AUTO_CANCEL_PAUSED_DAYS &&
-            !(ownerPaused && ownerUnavailable)
+              AUTO_CANCEL_PAUSED_DAYS
           ) {
             carried = cancelWorkOrder(carried, 'stale_paused_order');
             notices.push({

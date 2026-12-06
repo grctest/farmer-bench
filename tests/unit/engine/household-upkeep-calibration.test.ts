@@ -1,4 +1,4 @@
-/** Household, upkeep and calibration: upkeep ledger, overhead reserve, family model, machine calibration and parts. */
+/** Upkeep and calibration: overhead reserve, machine calibration and parts. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
@@ -16,17 +16,6 @@ import {
   unevenEmergencePenaltyPct,
   winterisationDue,
 } from '../../../src/farmbench/engine/calibration.ts';
-import {
-  disabilityCoverPays,
-  familyObligationOwnerHours,
-  gateObligationHours,
-  householdDrawCentsPerDay,
-  householdDrawShortfallCents,
-  householdHealthAfterIllness,
-  householdHealthAfterInjury,
-  ownerOffFarmIncomeCents,
-} from '../../../src/farmbench/engine/household-system.ts';
-import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   assetDebtHaircutPct,
@@ -144,126 +133,6 @@ describe('upkeep ledger and overhead reserve', () => {
   });
 });
 
-// @lat: [[unit-engine#Engine unit tests#household and family model]]
-describe('household and family model', () => {
-  test('the household draw forces a personal-cost floor without free money', () => {
-    expect(householdDrawCentsPerDay(300)).toBe(10);
-    expect(householdHealthAfterInjury(100)).toBe(75);
-    expect(householdHealthAfterIllness(100, 25)).toBe(75);
-    expect(
-      householdDrawShortfallCents({
-        drawCentsPerDay: 10,
-        offFarmIncomeCentsPerMonth: 600,
-        daysInMonth: 30,
-      }),
-    ).toBe(0);
-    expect(
-      householdDrawShortfallCents({
-        drawCentsPerDay: 10,
-        offFarmIncomeCentsPerMonth: 0,
-      }),
-    ).toBe(10);
-
-    expect(ownerOffFarmIncomeCents(600, true)).toBe(600);
-    expect(ownerOffFarmIncomeCents(600, false)).toBe(0);
-    expect(
-      disabilityCoverPays({
-        enrolled: true,
-        waitingDays: 10,
-        currentDay: 5,
-        waitingPeriodDays: 5,
-      }),
-    ).toBe(false);
-    expect(
-      disabilityCoverPays({
-        enrolled: true,
-        waitingDays: 10,
-        currentDay: 10,
-        waitingPeriodDays: 5,
-      }),
-    ).toBe(true);
-    expect(
-      familyObligationOwnerHours(
-        [
-          { ownerHours: 2, day: 10 },
-          { ownerHours: 3, day: 20 },
-        ],
-        5,
-        30,
-      ),
-    ).toBe(5);
-  });
-
-  test('the nightly household seam posts the draw and gates obligations', async () => {
-    const catalog = await loadCatalogBundle();
-    const labor = createLaborSystem();
-    const base = buildStartingState(catalog);
-    const seeded = {
-      ...base,
-      clock: { ...base.clock, phase: 'night' as const, day: 3 },
-      extendedSystems: {
-        ...base.extendedSystems,
-        household: { drawCentsPerMonth: 90000, healthPct: 100 },
-      },
-    };
-    const cashBefore = seeded.finance.cashCents;
-    const next = labor.run(seeded, {
-      completedClock: seeded.clock,
-      seed: 'household-night',
-    });
-    const seam = next.extendedSystems?.householdSeam;
-    expect(seam?.drawCents).toBe(3000);
-    expect(seam?.ownerAvailable).toBe(true);
-    expect(seam?.obligationHours).toBe(0);
-    expect(cashBefore - next.finance.cashCents).toBe(3000);
-    expect(
-      next.notices.some((notice) => notice.code === 'HOUSEHOLD_LABOUR'),
-    ).toBe(true);
-    // Obligations gate against the available day crew (owner + 1 hand).
-    expect(gateObligationHours(100, 1)).toBe(16);
-    expect(gateObligationHours(5, 1)).toBe(5);
-  });
-
-  test('owner unavailability zeroes off-farm income on the seam', async () => {
-    const catalog = await loadCatalogBundle();
-    const labor = createLaborSystem();
-    const base = buildStartingState(catalog);
-    const seeded = {
-      ...base,
-      clock: { ...base.clock, phase: 'night' as const, day: 3 },
-      extendedSystems: {
-        ...base.extendedSystems,
-        household: { drawCentsPerMonth: 90000, healthPct: 100 },
-        householdSeam: {
-          drawCents: 3000,
-          coverCents: 0,
-          obligationHours: 0,
-          offFarmIncomeCents: 60000,
-          ownerAvailable: true,
-          day: 2,
-          yearIndex: 0,
-          obligations: [],
-        },
-        ownerInjury: {
-          unavailable: true,
-          sinceDay: 3,
-          sinceYearIndex: 0,
-          waitingDays: 1,
-          disabilityEnrolled: false,
-          waitingPeriodDays: 7,
-          sickPayCentsPerDay: 15000,
-        },
-      },
-    };
-    const next = labor.run(seeded, {
-      completedClock: seeded.clock,
-      seed: 'household-injury',
-    });
-    expect(next.extendedSystems?.householdSeam?.ownerAvailable).toBe(false);
-    expect(next.extendedSystems?.householdSeam?.offFarmIncomeCents).toBe(0);
-  });
-});
-
 // @lat: [[unit-engine#Engine unit tests#machine calibration and parts]]
 describe('machine calibration and parts', () => {
   test('calibration routines are interval gated and paid in worker hours', () => {
@@ -358,20 +227,12 @@ expectTypeOf(createLaborSystem).not.toBeAny();
 expectTypeOf(deferUpkeepItem).not.toBeAny();
 expectTypeOf(deferralTradeoff).not.toBeAny();
 expectTypeOf(deferredDebtPoints).not.toBeAny();
-expectTypeOf(disabilityCoverPays).not.toBeAny();
 expectTypeOf(dueWindowOpen).not.toBeAny();
-expectTypeOf(familyObligationOwnerHours).not.toBeAny();
 expectTypeOf(fieldHoursAvailable).not.toBeAny();
-expectTypeOf(gateObligationHours).not.toBeAny();
 expectTypeOf(gpsOverlapReductionPct).not.toBeAny();
-expectTypeOf(householdDrawCentsPerDay).not.toBeAny();
-expectTypeOf(householdDrawShortfallCents).not.toBeAny();
-expectTypeOf(householdHealthAfterIllness).not.toBeAny();
-expectTypeOf(householdHealthAfterInjury).not.toBeAny();
 expectTypeOf(loadCatalogBundle).not.toBeAny();
 expectTypeOf(neglectUpliftPct).not.toBeAny();
 expectTypeOf(overheadReserveHours).not.toBeAny();
-expectTypeOf(ownerOffFarmIncomeCents).not.toBeAny();
 expectTypeOf(partsLeadDays).not.toBeAny();
 expectTypeOf(reserveAccountingOk).not.toBeAny();
 expectTypeOf(seedRateErrorPct).not.toBeAny();

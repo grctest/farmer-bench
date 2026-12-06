@@ -7,7 +7,7 @@ These prompts audit cross-domain interaction: domain activation versus the stati
 | [01-domain-activation-tick-set-farmer.md](01-domain-activation-tick-set-farmer.md) | Adding an enterprise changes domains but never the tick-system set. |
 | [02-shared-scheduler-arbiter-farmer.md](02-shared-scheduler-arbiter-farmer.md) | Multi-enterprise work orders are prioritized without starvation. |
 | [03-capacity-rebind-farmer.md](03-capacity-rebind-farmer.md) | Buying machines or hiring crew actually rebinds dispatch slots. |
-| [04-owner-hour-conflict-farmer.md](04-owner-hour-conflict-farmer.md) | Off-farm work competes with on-farm chores instead of stacking free hours. |
+| [04-owner-hours-income-farmer.md](04-owner-hours-income-farmer.md) | Owner-hour limits bound off-farm and custom-work income. |
 | [05-ancillary-dominance-guard-farmer.md](05-ancillary-dominance-guard-farmer.md) | Ancillary income cannot dominate a season, yet capped calls still post real cash. |
 | [06-shared-resource-contention-farmer.md](06-shared-resource-contention-farmer.md) | Two enterprises cannot double-allocate shared crew days or capacity. |
 | [07-seam-ordering-farmer.md](07-seam-ordering-farmer.md) | Same-tick producers run before consumers in the canonical order. |

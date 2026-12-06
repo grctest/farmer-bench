@@ -547,7 +547,6 @@
     "failSeasonAttempt",
     "failWorkOrder",
     "failedLotPriceCents",
-    "familyObligationOwnerHours",
     "fieldHoursAvailable",
     "filingDeadlineMet",
     "filingPenaltyCents",
@@ -619,10 +618,6 @@
     "hireSurgeMultiplier",
     "hireWorker",
     "hiringCostCents",
-    "householdDrawCentsPerDay",
-    "householdDrawShortfallCents",
-    "householdHealthAfterIllness",
-    "householdHealthAfterInjury",
     "humanBaselineRecordsPath",
     "humanBaselineReportPath",
     "hundredweightsToKilograms",
@@ -764,9 +759,7 @@
     "overheadReserveHoursForState",
     "overlapWithDaylight",
     "ownerHourConflict",
-    "ownerInjuryProbability",
     "ownerLaborCostCents",
-    "ownerOffFarmIncomeCents",
     "ownerStatus",
     "ownerWellbeingScore",
     "ownerWorkOutcome",
@@ -1097,5 +1090,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "1c442b7ecc20478edf48876b2740374957b6a4027b688956b8bdda7ac161bd28"
+  "fingerprint": "caf04d87f0b967c5353b31d09f9e259c34ef8bd8b803e3c40851e7d36460c639"
 }

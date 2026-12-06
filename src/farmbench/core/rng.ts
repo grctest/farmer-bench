@@ -71,7 +71,6 @@ export const RNG_STREAMS = [
   'husbandry.routine',
   'wildlife',
   'imagery',
-  'mail.arrival',
   'spray.hygiene',
   'labour.cert',
   'forage',
@@ -84,7 +83,6 @@ export const RNG_STREAMS = [
   'manure.compost',
   'weather.ops',
   'markets.report',
-  'owner.illness',
 ] as const;
 
 /** Union of canonical RNG stream names used to address isolated random draws. */

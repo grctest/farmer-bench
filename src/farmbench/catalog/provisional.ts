@@ -808,15 +808,6 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     'Machinery, labor and transport values are plan-supplied.',
   ),
   provisional(
-    'owner-lifecycle-outcomes',
-    'retirement/illness active, death ends run, illness 50-100% for 14-90d',
-    'household',
-    'owner-lifecycle-unverified',
-    10,
-    'percent; days',
-    'Owner lifecycle outcomes follow the supplied succession simplification.',
-  ),
-  provisional(
     'parcel-transfer-mechanics',
     'closing 2%, 50/50 share, flex trigger bonus, grazing ac/AUM, drainage 5-25c/ac',
     'land',

@@ -7,7 +7,7 @@ subsystem order is hash order, so do not reorder without a golden review.
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | [night-context.ts](./night-context.ts)         | Night scratch (clock, seed, knobs, payment-failure candidate, force-majeure flag). Never farm state. |
 | [lifecycle-night.ts](./lifecycle-night.ts)     | Community complaints, financial lifecycles, disposal compounding openers.                            |
-| [household-night.ts](./household-night.ts)     | Monthly structures wear + nightly household draw.                                                    |
+| [structure-wear-night.ts](./structure-wear-night.ts) | Monthly wear for structures and manure-storage facilities.                                      |
 | [insurance-night.ts](./insurance-night.ts)     | Premium billing and day-365 indemnity/fraud settlement.                                              |
 | [payroll-night.ts](./payroll-night.ts)         | Incremental overdue-payroll late penalties.                                                          |
 | [tax-audit-night.ts](./tax-audit-night.ts)     | Force-majeure flag + seeded-free annual tax audit.                                                   |

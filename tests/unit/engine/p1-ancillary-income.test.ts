@@ -1,4 +1,4 @@
-/** P1 ancillary integrity: wage-only work, ill-owner gate and season ceiling. */
+/** P1 ancillary integrity: wage-only work and season ceiling. */
 import { describe, expect, test } from 'bun:test';
 import { SEASON_ANCILLARY_CAP_CENTS } from '../../../src/farmbench/engine/ancillary-income.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -35,23 +35,6 @@ describe('P1 ancillary income', () => {
     }
     const first = await invokeTool(session, 'record_ancillary_income', args);
     expect((first.data as Record<string, unknown>)['recordedCents']).toBe(0);
-  });
-
-  test('an ill owner cannot book off-farm wages', async () => {
-    const session = await sessionWith({
-      ownerLifecycle: {
-        status: 'ill',
-        landlordMode: false,
-        illnessSeverityPct: 60,
-        illnessDaysRemaining: 30,
-      },
-    });
-    const result = await invokeTool(session, 'record_ancillary_income', {
-      offFarmHours: 8,
-      wageCentsPerHour: 5_000,
-      ownerHours: 8,
-    });
-    expect(result.code).toBe('OWNER_CAPABILITY_BLOCKED');
   });
 
   test('the season ceiling truncates a large wage payment', async () => {

@@ -10,11 +10,6 @@ import {
   STALE_ADVICE_DAYS,
   unionRepLabourBlock,
 } from '../../../src/farmbench/engine/consultation.ts';
-import {
-  LETTER_REQUIRED_ACTION_ARGS,
-  LETTER_TEMPLATES,
-  type LetterRecord,
-} from '../../../src/farmbench/engine/letters.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -24,8 +19,6 @@ import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry
 
 const SEED = 'contractors-union-representative';
 const BRIEF = 'Grievance on piece-rate pay for twelve workers';
-const LETTER_BRIEF =
-  'Union notice requires representation at the grievance meeting';
 
 async function base(): Promise<FarmState> {
   return buildStartingState(await loadCatalogBundle());
@@ -95,35 +88,6 @@ function resolvedAdvice(
           suggestion,
         })),
       },
-    },
-  };
-}
-
-function noticeLetter(opened: boolean, state: FarmState): LetterRecord {
-  const template = LETTER_TEMPLATES.union_notice;
-  return {
-    id: 'LETTER-UNION-TEST',
-    templateId: 'union_notice',
-    arrivalYearIndex: state.clock.yearIndex,
-    arrivalDay: state.clock.day,
-    dueDay: state.clock.day + template.dueDays,
-    expiresYearIndex: state.clock.yearIndex,
-    expiresDay: state.clock.day + template.dueDays,
-    subject: template.subject,
-    body: template.body,
-    requiredAction: template.requiredAction,
-    reliability: template.reliability,
-    opened,
-    flagged: false,
-  };
-}
-
-function withLetter(state: FarmState, letter: LetterRecord): FarmState {
-  return {
-    ...state,
-    extendedSystems: {
-      ...state.extendedSystems,
-      letters: { letters: [letter] },
     },
   };
 }
@@ -267,72 +231,7 @@ describe('contractors/union-representative entity-readiness fixes', () => {
     );
   });
 
-  test('M-2 positive: a funded union_notice route dispatches once', async () => {
-    const state = await base();
-    const letter = noticeLetter(true, state);
-    const routed = invoke('manage_mail', withLetter(state, letter), {
-      action: 'route',
-      letterId: letter.id,
-      toolName: letter.requiredAction,
-    });
-    expect(routed.code).toBe('OK');
-    expect(dataOf(routed)['dispatched']).toBe(true);
-    expect(dataOf(routed)['matchesRequired']).toBe(true);
-    expect(consultationsFor(routed.state)).toHaveLength(1);
-    expect(routed.state.ledger.postings).toHaveLength(
-      state.ledger.postings.length + 1,
-    );
-  });
-
-  test('M-2 negative: a failed debit is not reported as dispatched', async () => {
-    const funded = await base();
-    const letter = noticeLetter(true, funded);
-    const broke: FarmState = {
-      ...withLetter(funded, letter),
-      finance: { ...funded.finance, cashCents: 0 },
-    };
-    const postings = broke.ledger.postings.length;
-    const routed = invoke('manage_mail', broke, {
-      action: 'route',
-      letterId: letter.id,
-      toolName: letter.requiredAction,
-    });
-    expect(routed.code).toBe('DISPATCH_FAILED');
-    expect(dataOf(routed)['dispatchCode']).toBe('INSUFFICIENT_FUNDS');
-    expect(dataOf(routed)['dispatched']).toBeUndefined();
-    expect(consultationsFor(routed.state)).toHaveLength(0);
-    expect(routed.state.ledger.postings).toHaveLength(postings);
-    expect(
-      routed.state.extendedSystems?.letters?.letters[0]?.dispatched,
-    ).toBeUndefined();
-    expect(
-      routed.state.extendedSystems?.letters?.letters[0]?.routedTo,
-    ).toBeUndefined();
-  });
-
-  test('M-3 positive: routing then direct request with the same key bills once', async () => {
-    const state = await base();
-    const letter = noticeLetter(true, state);
-    const routed = invoke('manage_mail', withLetter(state, letter), {
-      action: 'route',
-      letterId: letter.id,
-      toolName: letter.requiredAction,
-    });
-    expect(routed.code).toBe('OK');
-    const postings = routed.state.ledger.postings.length;
-    const direct = invoke('manage_consultation', routed.state, {
-      action: 'request',
-      specialistId: 'union_rep',
-      topic: 'labour',
-      brief: LETTER_BRIEF,
-      requestKey: letter.id,
-    });
-    expect(direct.code).toBe('DUPLICATE_CONSULT');
-    expect(consultationsFor(direct.state)).toHaveLength(1);
-    expect(direct.state.ledger.postings).toHaveLength(postings);
-  });
-
-  test('M-3 negative: distinct briefs still create two balanced charges', async () => {
+  test('distinct briefs still create two balanced charges', async () => {
     const state = await base();
     const first = book(state, BRIEF);
     const second = book(
@@ -386,58 +285,6 @@ describe('contractors/union-representative entity-readiness fixes', () => {
     expect(consultationAlerts(state)).toHaveLength(0);
     expect(consultationAdviceFresh(state, 'missing', state.clock)).toBe(false);
     expect(() => assertStateInvariants(state)).not.toThrow();
-  });
-
-  test('M-5 positive: open exposes a registered required action and its args', async () => {
-    const state = await base();
-    const letter = noticeLetter(true, state);
-    const opened = invoke('manage_mail', withLetter(state, letter), {
-      action: 'open',
-      letterId: letter.id,
-    });
-    expect(opened.code).toBe('OK');
-    const action = String(dataOf(opened)['requiredAction']);
-    expect(findTool(action)).toBeDefined();
-    expect(dataOf(opened)['prerequisiteChain']).toBe(
-      'receive -> open -> route',
-    );
-    expect(
-      (
-        dataOf(opened)['requiredActionArgs'] as
-          | Record<string, unknown>
-          | undefined
-      )?.['specialistId'],
-    ).toBe('union_rep');
-    expect(LETTER_REQUIRED_ACTION_ARGS['union_notice']).toMatchObject({
-      specialistId: 'union_rep',
-      topic: 'labour',
-    });
-  });
-
-  test('M-5 negative: unopened or misrouted letters are not dispatched', async () => {
-    const state = await base();
-    const unopened = invoke(
-      'manage_mail',
-      withLetter(state, noticeLetter(false, state)),
-      {
-        action: 'route',
-        letterId: 'LETTER-UNION-TEST',
-        toolName: LETTER_TEMPLATES.union_notice.requiredAction,
-      },
-    );
-    expect(unopened.code).toBe('PREREQUISITE');
-    const opened = invoke(
-      'manage_mail',
-      withLetter(state, noticeLetter(true, state)),
-      {
-        action: 'route',
-        letterId: 'LETTER-UNION-TEST',
-        toolName: 'not_a_registered_tool',
-      },
-    );
-    expect(opened.code).toBe('OK');
-    expect(dataOf(opened)['dispatched']).toBe(false);
-    expect(consultationsFor(opened.state)).toHaveLength(0);
   });
 
   test('L-2 positive: arrivalDay follows the returned record id', async () => {

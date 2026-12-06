@@ -230,6 +230,7 @@ export const calibrateToolEntry: OrderedToolDefinition = {
         if (
           !found.employed ||
           found.injury !== undefined ||
+          found.illness !== undefined ||
           found.fatigue >= 90
         ) {
           return {
@@ -450,7 +451,12 @@ export const cleanImplementToolEntry: OrderedToolDefinition = {
         if (found === undefined) {
           return { state, code: 'NO_OPERATOR', data: { workerId: workerIdRaw } };
         }
-        if (!found.employed || found.injury !== undefined || found.fatigue >= 90) {
+        if (
+          !found.employed ||
+          found.injury !== undefined ||
+          found.illness !== undefined ||
+          found.fatigue >= 90
+        ) {
           return { state, code: 'OPERATOR_EXHAUSTED', data: { workerId: workerIdRaw } };
         }
         const updated = updateWorkerDay(found, {

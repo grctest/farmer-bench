@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
-import { structuresWearNight } from '../../../src/farmbench/engine/finance/household-night.ts';
+import { structuresWearNight } from '../../../src/farmbench/engine/finance/structure-wear-night.ts';
 import {
   DIESEL_PRICE_CENTS_PER_L,
   FUEL_BULK_DISCOUNT_TIERS,

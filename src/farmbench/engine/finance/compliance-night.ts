@@ -207,23 +207,6 @@ export function statusNoticesNight(
       ],
     };
   }
-  const extendedSystems = next.extendedSystems;
-  if (extendedSystems?.household !== undefined) {
-    next = {
-      ...next,
-      notices: [
-        ...next.notices,
-        {
-          id: `NOTICE-HOUSEHOLD-${clock.yearIndex}-${clock.day}`,
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: 'HOUSEHOLD_STATUS',
-          message: 'Household status updated',
-        },
-      ],
-    };
-  }
   if (extendedSystems?.waste !== undefined) {
     next = {
       ...next,

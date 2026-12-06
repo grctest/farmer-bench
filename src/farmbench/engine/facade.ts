@@ -13,7 +13,6 @@ import {
 } from './competitor-arena.ts';
 import { armDisasterCampaign } from './events.ts';
 import { createFieldZones } from './field-zones.ts';
-import { isRunOverByOwnerDeath, ownerLifecycleOf } from './owner-lifecycle.ts';
 import {
   applyRunConfigToState,
   publishWeatherSeed,
@@ -338,10 +337,7 @@ export function endPhase(
     assertStateInvariants(run.state);
     assertDomainCapabilities(run.state);
   }
-  if (
-    isBankrupt(run.state) ||
-    isRunOverByOwnerDeath(ownerLifecycleOf(run.state))
-  ) {
+  if (isBankrupt(run.state)) {
     return run;
   }
   const advanced = detachCatalogReferences(
