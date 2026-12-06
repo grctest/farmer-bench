@@ -32,7 +32,11 @@ import {
   advanceHerdForTick,
   type LivestockHerdTickContext,
 } from './livestock-tick.ts';
-import { removeHeadAndValue } from './livestock-value.ts';
+import { postLedgerEntry } from './ledger.ts';
+import {
+  livestockWriteOffEntries,
+  removeHeadAndValue,
+} from './livestock-value.ts';
 import { herdWelfare } from './livestock-welfare.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
 import type { HerdState } from './state/types.ts';
@@ -249,7 +253,8 @@ export function updateLivestock(
   // Animals still eat the physical ration, but only the usable share counts
   // toward production and condition.
   const feedConsumedKg = Math.min(group.feedReserveKg, feedNeeded);
-  const waterConsumedL = Math.min(group.waterReserveL, waterNeeded);
+  // Frozen or otherwise undrinkable water remains in the physical reserve.
+  const waterConsumedL = Math.min(usableWaterReserveL, waterNeeded);
   const feedSufficiency =
     update.feedSufficiency ??
     (feedNeeded === 0
@@ -532,12 +537,22 @@ export function createLivestockSystem(
         pastureFeedKgByHerd: new Map(),
         updateLivestock,
       };
+      let livestockBookValueWrittenDownCents = 0;
       const livestock = state.livestock.map((herd) => {
         const advanced = advanceHerdForTick(herd, tickContext);
         const headLost = Math.max(0, herd.head - advanced.head);
-        if (headLost === 0) return advanced;
-        const written = herdValueAfterMortality(herd, headLost);
-        return { ...advanced, valueCents: written.valueCents };
+        const settled =
+          headLost === 0
+            ? advanced
+            : {
+                ...advanced,
+                valueCents: herdValueAfterMortality(herd, headLost).valueCents,
+              };
+        livestockBookValueWrittenDownCents += Math.max(
+          0,
+          (herd.valueCents ?? 0) - (settled.valueCents ?? 0),
+        );
+        return settled;
       });
       if (night && livestockDetail !== 'herd') {
         livestock.forEach((herd, index) => {
@@ -619,6 +634,17 @@ export function createLivestockSystem(
       fields = tickContext.fields;
       inventory = tickContext.inventory;
       ledger = tickContext.ledger;
+      const livestockWriteOffs = livestockWriteOffEntries(
+        livestockBookValueWrittenDownCents,
+      );
+      if (livestockWriteOffs.length > 0) {
+        ledger = postLedgerEntry(
+          ledger,
+          context.completedClock,
+          'Livestock mortality book-value write-down',
+          livestockWriteOffs,
+        );
+      }
       detailGenetics = tickContext.detailGenetics;
       let scheduled = state.scheduled;
       let pickupMisses = 0;

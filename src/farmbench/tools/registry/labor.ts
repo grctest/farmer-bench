@@ -41,7 +41,10 @@ import {
 } from '../../engine/labour-ramp.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
-import { removeHeadAndValue } from '../../engine/livestock-value.ts';
+import {
+  livestockWriteOffEntries,
+  removeHeadAndValue,
+} from '../../engine/livestock-value.ts';
 import {
   completeSafetyInspection,
   SAFETY_INSPECTION_COST_CENTS,
@@ -1701,6 +1704,20 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
                 herd.id === target.id ? updatedHerd : herd,
               ),
             };
+            const writeOffEntries = livestockWriteOffEntries(
+              removal?.valueRemovedCents ?? 0,
+            );
+            if (writeOffEntries.length > 0) {
+              next = {
+                ...next,
+                ledger: postLedgerEntry(
+                  next.ledger,
+                  next.clock,
+                  `Night calving livestock write-off: ${target.id}`,
+                  writeOffEntries,
+                ),
+              };
+            }
           }
         }
         if (emergency === 'cooler_failure' && outcome.productLostUnits > 0) {

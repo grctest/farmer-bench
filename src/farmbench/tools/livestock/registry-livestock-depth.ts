@@ -52,6 +52,7 @@ import {
   lotFoodSafetyBlock,
 } from '../../engine/livestock-sale-gate.ts';
 import {
+  livestockSaleBookValueEntries,
   processedLotProvenance,
   removeHeadAndValue,
 } from '../../engine/livestock-value.ts';
@@ -454,6 +455,7 @@ export function manageLivestockDepth(
           direction: 'credit',
           amountCents: result.netCents,
         },
+        ...livestockSaleBookValueEntries(removal.valueRemovedCents),
       ],
     );
     return {
@@ -805,6 +807,7 @@ export function manageLivestockDepth(
           direction: 'credit',
           amountCents,
         },
+        ...livestockSaleBookValueEntries(removal.valueRemovedCents),
       ],
     );
     const item = {

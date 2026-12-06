@@ -91,6 +91,7 @@ import {
 } from '../../engine/livestock-sale-gate.ts';
 import {
   headAlreadyRemovedFromLot,
+  livestockSaleBookValueEntries,
   removeHeadAndValue,
   weanedPremiumCentsFromLot,
   weanedHerdNavCents,
@@ -1308,12 +1309,14 @@ export function sellLivestockProduct(
       })
     : null;
   let livestock = state.livestock;
+  let livestockBookValueCents = 0;
   if (pickupItem !== null && headRemoved > 0 && herdIndex >= 0) {
     const herd = state.livestock[herdIndex];
     if (herd !== undefined) {
       const removal = removeHeadAndValue(herd, headRemoved, {
         status: 'sold',
       });
+        livestockBookValueCents = removal.valueRemovedCents;
       livestock =
         removal.herd.head <= 0
           ? state.livestock.filter((_, index) => index !== herdIndex)
@@ -1364,6 +1367,7 @@ export function sellLivestockProduct(
       amountCents: bookValueCents - revenueCents,
     });
   }
+  entries.push(...livestockSaleBookValueEntries(livestockBookValueCents));
   const ledger = postLedgerEntry(
     state.ledger,
     state.clock,

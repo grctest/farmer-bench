@@ -18,6 +18,8 @@ import {
 } from '../../engine/care.ts';
 import { findNeighbour } from '../../engine/community.ts';
 import {
+  livestockSaleBookValueEntries,
+  livestockWriteOffEntries,
   processedLotProvenance,
   removeHeadAndValue,
 } from '../../engine/livestock-value.ts';
@@ -40,7 +42,11 @@ import {
 import { validateRegisteredToolReference } from '../../engine/enabling-tool-integrity.ts';
 import { vaccineEfficacy } from '../../engine/herd-work.ts';
 import { workerAvailable } from '../../engine/labor.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  type LedgerEntry,
+  postLedgerEntry,
+} from '../../engine/ledger.ts';
 import {
   DEFAULT_CULL_WEIGHT_KG,
   defaultCullPriceCentsPerHead,
@@ -246,13 +252,23 @@ function removeHead(
   };
 }
 
-/** Record sale. */
-function recordSale(state: FarmState, amountCents: number, memo: string) {
-  if (amountCents <= 0) return state;
-  const ledger = postLedgerEntry(state.ledger, state.clock, memo, [
-    { accountId: 'cash', direction: 'debit', amountCents },
-    { accountId: 'livestock_sales', direction: 'credit', amountCents },
-  ]);
+/** Record sale and derecognize the removed animals' book value. */
+function recordSale(
+  state: FarmState,
+  amountCents: number,
+  memo: string,
+  livestockBookValueCents = 0,
+) {
+  const entries: LedgerEntry[] = [];
+  if (amountCents > 0) {
+    entries.push(
+      { accountId: 'cash', direction: 'debit', amountCents },
+      { accountId: 'livestock_sales', direction: 'credit', amountCents },
+    );
+  }
+  entries.push(...livestockSaleBookValueEntries(livestockBookValueCents));
+  if (entries.length === 0) return state;
+  const ledger = postLedgerEntry(state.ledger, state.clock, memo, entries);
   return {
     ...state,
     ledger,
@@ -260,6 +276,20 @@ function recordSale(state: FarmState, amountCents: number, memo: string) {
       ...state.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
+  };
+}
+
+/** Record the book value of animals removed without sale proceeds. */
+function recordLivestockWriteOff(
+  state: FarmState,
+  valueRemovedCents: number,
+  memo: string,
+): FarmState {
+  const entries = livestockWriteOffEntries(valueRemovedCents);
+  if (entries.length === 0) return state;
+  return {
+    ...state,
+    ledger: postLedgerEntry(state.ledger, state.clock, memo, entries),
   };
 }
 
@@ -1049,6 +1079,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           genetics === undefined ? preSaleState : { ...preSaleState, genetics },
           payoutCents,
           `Cull ${herdId} x${headCount}`,
+          removed.herdValueCents,
         );
         const cullAssessment = cullClassForHerd(herd);
         return {
@@ -1371,22 +1402,40 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             : { animalIds: removed.animalIds.slice(0, 500) }),
         });
         const lotId = `PROC-${herdId}-${state.clock.yearIndex}-${state.clock.day}-${state.ledger.postings.length + 1}`;
+        const processingGainCents =
+          settledValueCents - removed.herdValueCents;
+        const processingEntries: LedgerEntry[] = [
+          {
+            accountId: 'inventory',
+            direction: 'debit',
+            amountCents: settledValueCents,
+          },
+        ];
+        if (removed.herdValueCents > 0) {
+          processingEntries.push({
+            accountId: 'livestock',
+            direction: 'credit',
+            amountCents: removed.herdValueCents,
+          });
+        }
+        if (processingGainCents > 0) {
+          processingEntries.push({
+            accountId: 'livestock_sales',
+            direction: 'credit',
+            amountCents: processingGainCents,
+          });
+        } else if (processingGainCents < 0) {
+          processingEntries.push({
+            accountId: 'livestock_sales',
+            direction: 'debit',
+            amountCents: -processingGainCents,
+          });
+        }
         const ledger = postLedgerEntry(
           moved.ledger,
           state.clock,
           `Process ${headCount} ${herd.speciesId} to ${productId}`,
-          [
-            {
-              accountId: 'inventory',
-              direction: 'debit',
-              amountCents: settledValueCents,
-            },
-            {
-              accountId: 'livestock',
-              direction: 'credit',
-              amountCents: settledValueCents,
-            },
-          ],
+          processingEntries,
         );
         return {
           state: {
@@ -1600,8 +1649,13 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           'veterinary',
         );
         const removed = removeHead(paid, herdId, headCount);
+        const writtenOff = recordLivestockWriteOff(
+          removed.state,
+          removed.herdValueCents,
+          `Euthanize livestock book value: ${herdId}`,
+        );
         const next = recordCareTask(
-          recordHerdMovementInState(removed.state, herdId, {
+          recordHerdMovementInState(writtenOff, herdId, {
             kind: 'death',
             head: headCount,
             note: `euthanasia: ${reason}`,
@@ -1720,14 +1774,23 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           'professional_fees',
         );
         const removed = removeHead(paid, herdId, headCount);
-        let next: FarmState = recordHerdMovementInState(removed.state, herdId, {
-          kind: 'transfer',
-          head: headCount,
-          note: 'rehomed',
-          ...(rehomeScope.animalIds === undefined
-            ? {}
-            : { animalIds: rehomeScope.animalIds }),
-        });
+        const writtenOff = recordLivestockWriteOff(
+          removed.state,
+          removed.herdValueCents,
+          `Rehome livestock book value: ${herdId}`,
+        );
+        let next: FarmState = recordHerdMovementInState(
+          writtenOff,
+          herdId,
+          {
+            kind: 'transfer',
+            head: headCount,
+            note: 'rehomed',
+            ...(rehomeScope.animalIds === undefined
+              ? {}
+              : { animalIds: rehomeScope.animalIds }),
+          },
+        );
         next = recipient
           ? {
               ...next,

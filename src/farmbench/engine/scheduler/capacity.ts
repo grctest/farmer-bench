@@ -647,7 +647,7 @@ export function schedulableCrewSlots(
   return Math.max(1, effectiveCrew - 1);
 }
 
-/** Env/option key that opts scheduling into reserving chore hours from crew capacity. */
+/** Legacy environment fallback for runs without a chore-reserve run config. */
 export const CHORE_RESERVE_OPT_IN_KEY = 'FARMBENCH_CHORE_RESERVE';
 
 /** Chore hours stamped for the state's current day, derived from persisted worker seams. */

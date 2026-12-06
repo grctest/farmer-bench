@@ -309,7 +309,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
       action: 'build_structure',
       phase: 'M/A/E',
       description:
-        'Build a replacement barn, machine shed or hopper grain bin from the published structure table. Debits cash once, consumes bounded owner hours, and appends a full-condition asset with an explicit resale basis; duplicates are refused.',
+        'Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once, charges any required bounded owner hours, and appends a full-condition asset with an explicit resale basis; duplicates are refused.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,

@@ -191,18 +191,20 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       action: 'capacity',
       phase: '*',
       description:
-        'Return the current phase capacity snapshot with the overhead reserve held back, queue depth and schedulable crew.',
+        'Return current phase capacity after overhead, standing-duty, milking and enabled one-off chore reserves, with queue depth and schedulable crew.',
       invoke: (state, _args, context) => {
         let resources = capacityResourcesForState(
           state,
           context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
           context?.catalog?.equipment,
         );
-        if (process.env[CHORE_RESERVE_OPT_IN_KEY] === '1') {
+        const choreReserveEnabled =
+          state.runConfig?.choreReserveEnabled ??
+          process.env[CHORE_RESERVE_OPT_IN_KEY] === '1';
+        const choreHours = choreReserveHours(state);
+        if (choreReserveEnabled && choreHours > 0) {
           resources =
-            choreReserveHours(state) > 0
-              ? capacityWithChoreReserve(resources, state)
-              : resources;
+            capacityWithChoreReserve(resources, state);
         }
         const capacity = phaseCapacity(state.clock, resources);
         const reserve = resolveOverheadReserveHours(state, resources);
@@ -270,9 +272,8 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             ),
             milkingHoursReserved: parlorHoursForState(state),
             dutyHoursReserved: dutyHoursReservedForState(state),
-            choreHoursReserved: [
-              ...choreHoursByOperatorForState(state).values(),
-            ].reduce((total, hours) => total + hours, 0),
+            choreHoursReserved: choreReserveEnabled ? choreHours : 0,
+            choreReservationEnabled: choreReserveEnabled,
             choreHoursByOperator: Object.fromEntries(
               choreHoursByOperatorForState(state),
             ),

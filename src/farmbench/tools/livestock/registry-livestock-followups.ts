@@ -54,7 +54,10 @@ import {
 } from '../../engine/livestock-reportable.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import { postEvasionFine } from '../../engine/livestock-sale-gate.ts';
-import { removeHeadAndValue } from '../../engine/livestock-value.ts';
+import {
+  livestockWriteOffEntries,
+  removeHeadAndValue,
+} from '../../engine/livestock-value.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -544,7 +547,7 @@ function depopulateFollowup(
   } else {
     livestock[index] = removal.herd;
   }
-  const ledger =
+  let ledger =
     plan.indemnityCents > 0
       ? postLedgerEntry(
           state.ledger,
@@ -564,6 +567,15 @@ function depopulateFollowup(
           ],
         )
       : state.ledger;
+  const writeOffEntries = livestockWriteOffEntries(removal.valueRemovedCents);
+  if (writeOffEntries.length > 0) {
+    ledger = postLedgerEntry(
+      ledger,
+      state.clock,
+      `Depopulation livestock write-off: ${herd.id}`,
+      writeOffEntries,
+    );
+  }
   return {
     state: {
       ...state,
@@ -1068,7 +1080,7 @@ function orphanDecisionFollowup(
       data: { requiredCents: budget.totalCents },
     };
   }
-  const ledger =
+  let ledger =
     budget.totalCents > 0
       ? postLedgerEntry(
           state.ledger,
@@ -1098,6 +1110,17 @@ function orphanDecisionFollowup(
           status: budget.option === 'cull' ? 'culled' : 'dead',
         })
       : null;
+  const writeOffEntries = livestockWriteOffEntries(
+    removal?.valueRemovedCents ?? 0,
+  );
+  if (writeOffEntries.length > 0) {
+    ledger = postLedgerEntry(
+      ledger,
+      state.clock,
+      `Orphan livestock write-off: ${herd.id}`,
+      writeOffEntries,
+    );
+  }
   const remainingHerd = removal?.herd ?? herd;
   livestock[index] =
     removal === null

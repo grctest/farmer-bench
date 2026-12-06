@@ -88,6 +88,28 @@ export function penSeirPrevalencePct(
 
 /** Hard ceiling on the per-head SCC rolled up to the collected-lot gate. */
 const PER_HEAD_SCC_CAP = 2_000;
+// SEIR exposure draws use indices 0..996; keep mortality selection separate.
+const MORTALITY_SELECTION_DRAW_INDEX = 997;
+
+function mortalityHealthRisk(animal: AnimalState): number {
+  switch (animal.healthStatus) {
+    case 'infected':
+      return 3;
+    case 'exposed':
+      return 2;
+    case 'treated':
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+function mortalityConditionScore(animal: AnimalState): number {
+  return typeof animal.bodyConditionScore === 'number' &&
+    Number.isFinite(animal.bodyConditionScore)
+    ? animal.bodyConditionScore
+    : 3;
+}
 
 /**
  * Herd dairy authority from the per-cow table. The worst lactating cow's SCC
@@ -374,18 +396,58 @@ export function advanceHerdDetail(
         speciesId: herd.speciesId,
       }),
     ];
-    // Mortality: mark the first N actives (id order, deterministic) dead.
-    let remainingDeaths = Math.max(0, Math.floor(input.deaths));
+    // Attribute aggregate losses to the most vulnerable active animals first.
+    const remainingDeaths = Math.max(0, Math.floor(input.deaths));
     const deadIds: string[] = [];
     if (remainingDeaths > 0) {
+      const candidates = [...animals]
+        .sort((firstAnimal, secondAnimal) =>
+          compareCodeUnits(firstAnimal.id, secondAnimal.id),
+        )
+        .map((animal, headIdx) => ({
+          animal,
+          tieBreak: headDraw(
+            input.seed,
+            'herd.individual',
+            input.yearIndex,
+            input.day,
+            input.phase,
+            herd.id,
+            headIdx,
+            MORTALITY_SELECTION_DRAW_INDEX,
+          ),
+        }))
+        .filter(
+          ({ animal }) =>
+            (animal.status === 'active' || animal.status === undefined) &&
+            animal.healthStatus !== 'dead',
+        )
+        .sort((first, second) => {
+          const riskDifference =
+            mortalityHealthRisk(second.animal) -
+            mortalityHealthRisk(first.animal);
+          if (riskDifference !== 0) return riskDifference;
+          const injuryDifference =
+            Number(second.animal.injuryId !== undefined) -
+            Number(first.animal.injuryId !== undefined);
+          if (injuryDifference !== 0) return injuryDifference;
+          const conditionDifference =
+            mortalityConditionScore(first.animal) -
+            mortalityConditionScore(second.animal);
+          if (conditionDifference !== 0) return conditionDifference;
+          return (
+            first.tieBreak - second.tieBreak ||
+            compareCodeUnits(first.animal.id, second.animal.id)
+          );
+        });
+      const selectedDeadIds = new Set(
+        candidates
+          .slice(0, remainingDeaths)
+          .map(({ animal }) => animal.id),
+      );
+      deadIds.push(...[...selectedDeadIds].sort(compareCodeUnits));
       animals = animals.map((animal) => {
-        if (
-          remainingDeaths > 0 &&
-          (animal.status === 'active' || animal.status === undefined) &&
-          animal.healthStatus !== 'dead'
-        ) {
-          remainingDeaths -= 1;
-          deadIds.push(animal.id);
+        if (selectedDeadIds.has(animal.id)) {
           return {
             ...animal,
             healthStatus: 'dead' as const,

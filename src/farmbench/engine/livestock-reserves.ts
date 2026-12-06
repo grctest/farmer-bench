@@ -483,7 +483,7 @@ export interface CohortNutritionFlags {
   readonly waterShortfall: boolean;
 }
 
-/** Herd need entry for the deterministic sequential-fill allocator. */
+/** Herd need entry for the deterministic pro-rata allocator. */
 export interface HeadNeed {
   readonly id: string;
   readonly feedNeed: number;
@@ -503,29 +503,14 @@ function assertNeed(need: number): void {
   }
 }
 
-function fillOne(
-  need: number,
-  remaining: number,
-): { share: number; left: number } {
-  assertNeed(need);
-  if (need <= 0) return { share: 1, left: remaining };
-  const take = Math.min(need, remaining);
-  return {
-    share: Math.min(1, take / need),
-    left: Math.max(0, remaining - take),
-  };
-}
-
 /**
- * Deterministic sequential fill (id order) per resource: each head takes
- * min(need, remaining) until the usable reserve is exhausted. No RNG is
- * consumed, so no other stream's draws change. Timing guarantee: usable <
- * totalNeed ⟺ at least one head has share < 1 (the tail), and usable >=
- * totalNeed ⟺ every head has share 1 — so the cohort `feedShortfall` /
- * `waterShortfall` booleans fire on exactly the same tick as the legacy
- * herd-level `share < 1` tier for the same shortfall.
+ * Deterministically shares each usable reserve in proportion to per-head need.
+ * A shortage therefore affects all heads according to the same coverage
+ * fraction instead of prioritizing animals by id. No RNG is consumed, and the
+ * legacy shortfall booleans still turn on exactly when usable supply is below
+ * total need.
  */
-export function allocateSequentialShares(
+export function allocateProportionalShares(
   needs: readonly HeadNeed[],
   usableFeed: number,
   usableWater: number,
@@ -535,16 +520,32 @@ export function allocateSequentialShares(
   const sorted = [...needs].sort((firstNeed, secondNeed) =>
     compareCodeUnits(firstNeed.id, secondNeed.id),
   );
-  let feedLeft = usableFeed;
-  let waterLeft = usableWater;
-  return sorted.map((entry) => {
-    const feed = fillOne(entry.feedNeed, feedLeft);
-    feedLeft = feed.left;
-    const water = fillOne(entry.waterNeed, waterLeft);
-    waterLeft = water.left;
-    return { id: entry.id, feedShare: feed.share, waterShare: water.share };
-  });
+  let totalFeedNeed = 0;
+  let totalWaterNeed = 0;
+  for (const entry of sorted) {
+    assertNeed(entry.feedNeed);
+    assertNeed(entry.waterNeed);
+    totalFeedNeed += entry.feedNeed;
+    totalWaterNeed += entry.waterNeed;
+  }
+  if (!Number.isFinite(totalFeedNeed) || !Number.isFinite(totalWaterNeed)) {
+    throw new RangeError('total feed and water needs must be finite');
+  }
+  const feedShare =
+    totalFeedNeed > 0 ? Math.min(1, usableFeed / totalFeedNeed) : 1;
+  const waterShare =
+    totalWaterNeed > 0 ? Math.min(1, usableWater / totalWaterNeed) : 1;
+  return sorted.map((entry) => ({
+    id: entry.id,
+    feedShare: entry.feedNeed > 0 ? feedShare : 1,
+    waterShare: entry.waterNeed > 0 ? waterShare : 1,
+  }));
 }
+
+/**
+ * @deprecated Use allocateProportionalShares; retained for compatibility.
+ */
+export const allocateSequentialShares = allocateProportionalShares;
 
 /** Tiers every head's shares without changing their timing. */
 export function tierHeadsNutrition(
@@ -675,7 +676,7 @@ export function rollupCohortsHungerThirst(
   readonly byCohort: Readonly<Record<string, CohortNutritionFlags>>;
 } {
   const heads = tierHeadsNutrition(
-    allocateSequentialShares(needs, usableFeed, usableWater),
+    allocateProportionalShares(needs, usableFeed, usableWater),
   );
   const cohortOf = new Map(
     needs.map((need) => [need.id, need.cohortId ?? 'C1']),

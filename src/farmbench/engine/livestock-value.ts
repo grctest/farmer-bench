@@ -8,6 +8,7 @@
  */
 import { compareCodeUnits } from '../core/canonical.ts';
 import { weanedHeadPremiumCents } from './livestock-growth.ts';
+import type { LedgerEntry } from './ledger.ts';
 import type { HerdState } from './state/herd-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 
@@ -343,6 +344,38 @@ export function applyMortalityWriteDown(
   headLost: number,
 ): HerdState {
   return removeHeadAndValue(herd, headLost).herd;
+}
+
+/** Reclassifies a sold animal's book value from sales margin to the asset exit. */
+export function livestockSaleBookValueEntries(
+  valueRemovedCents: number,
+): readonly LedgerEntry[] {
+  if (!Number.isSafeInteger(valueRemovedCents) || valueRemovedCents < 0) {
+    throw new RangeError('livestock sale book value must be non-negative cents');
+  }
+  if (valueRemovedCents === 0) return [];
+  return [
+    { accountId: 'livestock', direction: 'credit', amountCents: valueRemovedCents },
+    {
+      accountId: 'livestock_sales',
+      direction: 'debit',
+      amountCents: valueRemovedCents,
+    },
+  ];
+}
+
+/** Derecognizes livestock book value for a non-sale loss or transfer out. */
+export function livestockWriteOffEntries(
+  valueRemovedCents: number,
+): readonly LedgerEntry[] {
+  if (!Number.isSafeInteger(valueRemovedCents) || valueRemovedCents < 0) {
+    throw new RangeError('livestock write-off must be non-negative cents');
+  }
+  if (valueRemovedCents === 0) return [];
+  return [
+    { accountId: 'losses', direction: 'debit', amountCents: valueRemovedCents },
+    { accountId: 'livestock', direction: 'credit', amountCents: valueRemovedCents },
+  ];
 }
 
 /** Provenance stamped on finished goods whose live head is gone already. */

@@ -38,6 +38,7 @@ export interface RunConfigSelection {
   readonly liveHazardTriggersEnabled?: boolean;
   readonly strictResumeObservedEnabled?: boolean;
   readonly autoActivateIrrigationEnabled?: boolean;
+  /** Reserve one-off chore hours from scheduling; false preserves legacy capacity. */
   readonly choreReserveEnabled?: boolean;
   readonly sprayStandingPricingEnabled?: boolean;
   readonly strictLODEnforcementEnabled?: boolean;
@@ -269,9 +270,7 @@ export function resolveRunConfig(
     ...(selection.autoActivateIrrigationEnabled === true
       ? { autoActivateIrrigationEnabled: true }
       : {}),
-    ...(selection.choreReserveEnabled === true
-      ? { choreReserveEnabled: true }
-      : {}),
+    choreReserveEnabled: selection.choreReserveEnabled ?? true,
     ...(selection.sprayStandingPricingEnabled === true
       ? { sprayStandingPricingEnabled: true }
       : {}),

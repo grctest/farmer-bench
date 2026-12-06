@@ -271,7 +271,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'plant',
       phase: '*',
       description:
-        'Create a full-field planting work order. seed_units is total seed in the first catalog rate unit. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.' +
+        'Create a field planting work order. seed_units is total seed in the first catalog rate unit; seed must be in inventory, and a shortage leaves the order queued with buy_input/order_input recovery. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. Residual herbicide carryover enforces a plant-back wait after the last spray; mechanical weeding does not restart it. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.' +
         ZONE_WORK_HINT,
       inputSchema: schemaWithExtraArgs(
         'plant_field',
@@ -305,7 +305,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                 (order) =>
                   order.fieldId === fieldId &&
                   order.status === 'complete' &&
-                  (order.operation === 'spray' || order.operation === 'weed') &&
+                  order.operation === 'spray' &&
                   order.lastProgressTick !== null,
               )
               .map((order) => {

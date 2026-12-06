@@ -41,7 +41,11 @@ import {
   type WorkerState,
   workerAvailable,
 } from '../../engine/labor.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  type LedgerEntry,
+  postLedgerEntry,
+} from '../../engine/ledger.ts';
 import { defaultCullPriceCentsPerHead } from '../../engine/livestock-breeding.ts';
 import {
   checkAnimalSaleAllowed,
@@ -75,7 +79,11 @@ import {
   resolveMaterialVectorExposure,
   transferMaterialVectorExposure,
 } from '../../engine/livestock-movements.ts';
-import { removeHeadAndValue } from '../../engine/livestock-value.ts';
+import {
+  livestockSaleBookValueEntries,
+  livestockWriteOffEntries,
+  removeHeadAndValue,
+} from '../../engine/livestock-value.ts';
 import {
   applyCopperPoisoning,
   assessCopperPoisoning,
@@ -2783,26 +2791,6 @@ function sellLivestock(
   const saleState = transport.violation
     ? recordWelfareViolation(state, herd.id)
     : state;
-  const ledger =
-    netRevenueCents === 0
-      ? saleState.ledger
-      : postLedgerEntry(
-          saleState.ledger,
-          saleState.clock,
-          `Sell ${head} ${herd.speciesId}`,
-          [
-            {
-              accountId: 'cash',
-              direction: 'debit',
-              amountCents: netRevenueCents,
-            },
-            {
-              accountId: 'livestock_sales',
-              direction: 'credit',
-              amountCents: netRevenueCents,
-            },
-          ],
-        );
   const livestock = [...saleState.livestock];
   const saleRemoval = removeHeadAndValue(herd, head, {
     status: 'sold',
@@ -2831,6 +2819,34 @@ function sellLivestock(
   const valueRemoved =
     saleRemoval.valueRemovedCents +
     (mortalityRemoval?.valueRemovedCents ?? 0);
+  const ledgerEntries: LedgerEntry[] = [];
+  if (netRevenueCents > 0) {
+    ledgerEntries.push(
+      {
+        accountId: 'cash',
+        direction: 'debit',
+        amountCents: netRevenueCents,
+      },
+      {
+        accountId: 'livestock_sales',
+        direction: 'credit',
+        amountCents: netRevenueCents,
+      },
+    );
+  }
+  ledgerEntries.push(
+    ...livestockSaleBookValueEntries(saleRemoval.valueRemovedCents),
+    ...livestockWriteOffEntries(mortalityRemoval?.valueRemovedCents ?? 0),
+  );
+  const ledger =
+    ledgerEntries.length === 0
+      ? saleState.ledger
+      : postLedgerEntry(
+          saleState.ledger,
+          saleState.clock,
+          `Sell ${head} ${herd.speciesId}`,
+          ledgerEntries,
+        );
   livestock[index] = mortalityRemoval
     ? appendHerdMovement(mortalityRemoval.herd, {
           kind: 'death',

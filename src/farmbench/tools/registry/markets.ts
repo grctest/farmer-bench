@@ -58,7 +58,10 @@ import {
 } from '../../engine/livestock-processing.ts';
 import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
 import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
-import { removeHeadAndValue } from '../../engine/livestock-value.ts';
+import {
+  livestockSaleBookValueEntries,
+  removeHeadAndValue,
+} from '../../engine/livestock-value.ts';
 import {
   herdWelfare,
   welfarePremiumMultiplier,
@@ -1735,6 +1738,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               direction: 'credit',
               amountCents: settledPayoutCents,
             },
+            ...livestockSaleBookValueEntries(removal.valueRemovedCents),
           ],
         );
         const processorStandingBefore = processorStanding.score;
