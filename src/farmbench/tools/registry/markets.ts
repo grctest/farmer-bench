@@ -70,6 +70,8 @@ import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
   gradeMultiplier,
+  hasOpenBuyerContract,
+  lotQualityPricingInputs,
   settledLotPriceCents,
 } from '../../engine/market-sale-paths.ts';
 import {
@@ -731,6 +733,10 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           valueCents: lot.valueCents,
           valueCentsPerUnit: lot.valueCents / Math.max(1, lot.quantity),
           grade: effectiveGradeForLot(lot),
+          ...lotQualityPricingInputs(
+            lot,
+            hasOpenBuyerContract(state.market?.contracts, lot.productId),
+          ),
           marketPriceCentsPerUnit: Math.max(
             1,
             Math.round(
@@ -740,6 +746,22 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             ),
           ),
         });
+        if (settled.refusal !== undefined) {
+          return {
+            state,
+            code: settled.refusal.code,
+            data: {
+                product,
+                lotId: lot.id,
+                reason: settled.refusal.reason,
+                payableCents: 0,
+                settlementCents: 0,
+                ...(settled.disposal === undefined
+                  ? {}
+                  : { disposal: settled.disposal }),
+            },
+          };
+        }
         const callerForageCrop = stringArgAny(input, 'cropId', 'crop');
         const provenanceCrop = lot.storageQuality?.cropId;
         const cropId = marketCropId(

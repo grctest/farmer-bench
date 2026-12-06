@@ -34,6 +34,8 @@ Persisted payloads are parsed and validated before use, never trusted by shape.
 
 `PersistedDataError` carries `INVALID_PERSISTED_DATA`, `STATE_HASH_MISMATCH` or `ROW_HASH_MISMATCH`. `parsePersistedState` checks the load-bearing shape — clock `ticks`/`yearIndex`/`day`, a phase restricted to morning/afternoon/evening/night, `finance.cashCents`, `ledger.postings`, `land.parcels`, `machinery.machines` and the other arrays — without duplicating the whole engine schema; tamper detection is the stored `state_hash`. `parsePersistedScore` requires safe-integer totals and enforces `profitCents === terminal.total - opening.total`; `parsePersistedOutcome` fails closed on any string outside the published outcome enum.
 
+Snapshot readers also apply [[src/farmbench/engine/state/invariants.ts#assertStateInvariants]], including [[src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState]], which rejects non-boolean run-configuration feature flags before they can alter engine behavior.
+
 [[src/farmbench/persistence/persisted-json.ts#parsePersistedToolCalls]] rejects any non-string entry, keeping transcript evidence safe to render, and `parsePersistedState` treats `memory`, `extendedSystems` and `coop` as optional so older snapshots still load. The guards deliberately check only load-bearing fields: a full engine schema would duplicate `FarmState` and drift from it. `decodeJsonArtifact` takes a human-readable label so the error names the exact artifact that failed.
 
 ## Archives and bundles

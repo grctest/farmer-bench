@@ -1,4 +1,5 @@
 /** Defines agent tools for field operations and crop work-order management. */
+import { absoluteRunDay } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import { uniform } from '../../core/rng.ts';
 import { acresToHectares } from '../../core/units.ts';
@@ -49,9 +50,11 @@ import { infoDate } from '../../engine/info-state.ts';
 import { scoutingSubscriptionMultiplier } from '../../engine/info-subscriptions.ts';
 import {
   OWNER_OPERATOR_BANDS,
+  recordOperatorHoursWorked,
   updateWorkerDay,
   type WorkerState,
   workerAvailable,
+  workerWithinDailyShiftCap,
 } from '../../engine/labor.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { effectiveWaterHeated } from '../../engine/livestock-husbandry.ts';
@@ -1012,7 +1015,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'soil_test',
       phase: '*',
       description:
-        'Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Sampling reliability is derived from field history, water and weather; supplied samplingConditions are ignored and echoed. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time.',
+        'Submit a routine soil test (pH, P/K, nitrate-N, ammonium-N, and organic matter). sampling_mode may be standard or precision_grid (2.5-acre cells); each composite costs $15 and returns seeded results after 1-3 business days. Sampling reliability is derived from field history, water and weather; supplied samplingConditions are ignored and echoed. Optional zoneId scopes the read to one zone (validated, echoed; fee + lab delay unchanged). An optional workerId binds the sampling to an employed hand, charging their hours and fatigue instead of free owner time, within that worker\'s daily shift-hour cap.',
       inputSchema: schemaWithExtraArgs('soil_test', 'field_work', {
         samplingConditions: {
           type: 'object',
@@ -1153,6 +1156,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             : (state.labour?.workers ?? []).find(
                 (candidate) => candidate.id === boundWorkerId,
               );
+        const workerWithinDailyCap =
+          worker === undefined ||
+          workerWithinDailyShiftCap(state, worker, workerHours);
         if (boundWorkerId !== '' && worker === undefined) {
           return {
             state,
@@ -1162,7 +1168,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (
           worker !== undefined &&
-          (!worker.employed || !workerAvailable(worker, workerHours))
+          (!worker.employed ||
+            !workerAvailable(worker, workerHours) ||
+            !workerWithinDailyCap)
         ) {
           return {
             state,
@@ -1170,7 +1178,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               workerId: worker.id,
               fatigue: worker.fatigue,
-              enablingTool: 'set_worker_schedule',
+              reason: workerWithinDailyCap
+                ? 'worker is not employed or rested'
+                : 'worker daily shift-hour limit would be exceeded',
+              enablingTool: workerWithinDailyCap
+                ? 'set_worker_schedule'
+                : 'hire_worker',
             },
           };
         }
@@ -1182,6 +1195,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                 overtimeAllowed: workerHours > worker.shiftHours,
                 overtimeMultiplier: OWNER_OPERATOR_BANDS.overtimeMultiplier,
               });
+        const workerHoursState =
+          sampledWorker === undefined
+            ? state
+            : recordOperatorHoursWorked(
+                state,
+                sampledWorker.id,
+                workerHours,
+                absoluteRunDay(state.clock.yearIndex, state.clock.day),
+              );
         if (state.finance.cashCents < test.costCents) {
           return {
             state,
@@ -1231,7 +1253,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             : Math.round(nitrateCredit.creditedKgHa * 1000) / 1000;
         return {
           state: {
-            ...state,
+            ...workerHoursState,
             finance: {
               ...state.finance,
               cashCents: state.finance.cashCents - test.costCents,

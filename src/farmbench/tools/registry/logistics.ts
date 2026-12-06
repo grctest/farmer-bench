@@ -72,8 +72,10 @@ import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   cropShareReservedQuantity,
+  hasOpenBuyerContract,
   haulReservedQuantity,
   gradeDiscountFromPriceCents,
+  lotQualityPricingInputs,
   MALTING_FEED_DISCOUNT_CENTS_PER_BU,
   MALTING_PREMIUM_CENTS_PER_BU,
   settledLotPriceCents,
@@ -1737,7 +1739,29 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
           marketPriceCentsPerUnit: marketPriceCents,
           counterpartyScore: buyerScore,
           deliveryMissPenaltyCents: deliveryMissCents,
+          ...lotQualityPricingInputs(
+            lot,
+            hasOpenBuyerContract(
+              state.market?.contracts,
+              lot.productId,
+            ),
+          ),
         });
+        if (settledPricing.refusal !== undefined) {
+          return {
+            state,
+            code: settledPricing.refusal.code,
+            data: {
+              lotId: lot.id,
+              reason: settledPricing.refusal.reason,
+              payableCents: 0,
+              settlementCents: 0,
+              ...(settledPricing.disposal === undefined
+                ? {}
+                : { disposal: settledPricing.disposal }),
+            },
+          };
+        }
         const flooredPriceCentsPerUnit = settledPricing.priceCentsPerUnit;
         let price = applyReputationTermsToSettlement(
           flooredPriceCentsPerUnit,

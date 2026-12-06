@@ -15,8 +15,12 @@ import {
   FLOWER_COOLER_OPERATING_MEMO_PREFIX,
   postLedgerEntry,
 } from './ledger.ts';
-import { bushelOnlyLotBlock } from './market-sale-paths.ts';
-import { settledLotPriceCents } from './market-sale-paths.ts';
+import {
+  bushelOnlyLotBlock,
+  hasOpenBuyerContract,
+  lotQualityPricingInputs,
+  settledLotPriceCents,
+} from './market-sale-paths.ts';
 import { marketPriceForLot } from './markets.ts';
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
@@ -350,8 +354,10 @@ export function settleFloristDemand(
       valueCents: bookValueCents,
       grade: effectiveSaleGrade(lot),
       marketPriceCentsPerUnit: unitPriceCents,
-      cropId: headroom.cropId,
-      lotId: lot.id,
+      ...lotQualityPricingInputs(
+        lot,
+        hasOpenBuyerContract(state.market?.contracts, lot.productId),
+      ),
     });
     if (pricing.refusal !== undefined) continue;
     remaining -= take;

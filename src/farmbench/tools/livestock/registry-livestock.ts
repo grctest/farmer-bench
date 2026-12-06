@@ -1,6 +1,7 @@
 /** Implements the livestock action handlers exposed through the agent tool registry. */
 
 import { uniqueNoticeId } from '../../core/ids.ts';
+import { absoluteRunDay } from '../../core/calendar.ts';
 import {
   CULL_PRODUCT_BY_SPECIES,
   woolGradeForHerd,
@@ -37,16 +38,21 @@ import {
   herdIncidentCleanupCostCents,
 } from '../../engine/species-husbandry.ts';
 import {
+  recordOperatorHoursWorked,
   updateWorkerDay,
   type WorkerState,
   workerAvailable,
+  workerWithinDailyShiftCap,
 } from '../../engine/labor.ts';
 import {
   accountBalanceCents,
   type LedgerEntry,
   postLedgerEntry,
 } from '../../engine/ledger.ts';
-import { defaultCullPriceCentsPerHead } from '../../engine/livestock-breeding.ts';
+import {
+  DEFAULT_CULL_WEIGHT_KG,
+  defaultCullPriceCentsPerHead,
+} from '../../engine/livestock-breeding.ts';
 import {
   checkAnimalSaleAllowed,
   cullClassForHerd,
@@ -1226,6 +1232,7 @@ function collectLivestock(
   let milkingWeather: MachineWeatherContext | undefined;
   let parlorCalibrationOverdue = false;
   let boundMilker: string | null = null;
+  let workerSeamsAfterMilking = state.workerSeams;
   let milkedCowIds: readonly string[] | undefined;
   if (herd.speciesId === 'dairy_cow' && productId === 'milk') {
     const requested = input['animalIds'];
@@ -1329,6 +1336,7 @@ function collectLivestock(
         return (
           worker !== undefined &&
           workerAvailable(worker, milkingHours) &&
+          workerWithinDailyShiftCap(state, worker, milkingHours) &&
           operatorQualifiedForOperation(state, id, 'milking')
         );
       });
@@ -1354,6 +1362,9 @@ function collectLivestock(
             const chosen = workers.find(
               (worker) => worker.id === requestedWorkerId,
             );
+            const dailyCapExceeded =
+              chosen !== undefined &&
+              !workerWithinDailyShiftCap(state, chosen, milkingHours);
             return queuedMilkingRejection(
               state,
               herd,
@@ -1363,10 +1374,15 @@ function collectLivestock(
                 herdId,
                 workerId: requestedWorkerId,
                 hours: milkingHours,
+                reason: dailyCapExceeded
+                  ? 'worker daily shift-hour limit would be exceeded'
+                  : 'worker is fatigued, ill, or otherwise unavailable',
                 enablingTool:
-                  chosen !== undefined && chosen.fatigue >= 90
-                    ? 'rest_worker'
-                    : 'hire_worker',
+                  dailyCapExceeded
+                    ? 'hire_worker'
+                    : chosen !== undefined && chosen.fatigue >= 90
+                      ? 'rest_worker'
+                      : 'hire_worker',
               },
             );
           }
@@ -1387,6 +1403,9 @@ function collectLivestock(
             machineId: parlor.machineId,
             hours: milkingHours,
             ...(noMilker ? {} : { qualifiedWorkerIds: specialtyIds }),
+            reason: noMilker
+              ? 'no milker has the required specialty'
+              : 'no qualified milker is available within the daily shift-hour limit or other availability gates',
             enablingTool: noMilker
               ? 'manage_workforce action=specialty'
               : 'hire_worker',
@@ -1758,6 +1777,12 @@ function collectLivestock(
         overtimeAllowed: false,
         overtimeMultiplier: 1,
       });
+      workerSeamsAfterMilking = recordOperatorHoursWorked(
+        state,
+        milker.id,
+        milkingHours,
+        absoluteRunDay(state.clock.yearIndex, state.clock.day),
+      ).workerSeams;
       workersAfterMilking = (state.labour?.workers ?? []).map((worker) =>
         worker.id === milker.id ? worked : worker,
       );
@@ -1908,6 +1933,9 @@ function collectLivestock(
       ...(workersAfterMilking === undefined || state.labour === undefined
         ? {}
         : { labour: { ...state.labour, workers: workersAfterMilking } }),
+      ...(workerSeamsAfterMilking === undefined
+        ? {}
+        : { workerSeams: workerSeamsAfterMilking }),
       inventory: [
         ...state.inventory,
         {
@@ -2445,6 +2473,57 @@ function catalogSpentHenPriceCents(
     : undefined;
 }
 
+function liveSaleListedPriceCentsPerHead(
+  herd: LivestockHerd,
+  animalIds?: readonly string[],
+): number {
+  const priceInput = {
+    speciesId: herd.speciesId,
+    ...(herd.avgWeightKg === undefined
+      ? {}
+      : { avgWeightKg: herd.avgWeightKg }),
+    ...(herd.conditionScore === undefined
+      ? {}
+      : { conditionScore: herd.conditionScore }),
+  };
+  if (animalIds === undefined || animalIds.length === 0) {
+    return defaultCullPriceCentsPerHead(priceInput);
+  }
+
+  const individuals = new Map(
+    (herd.individuals ?? []).map((animal) => [animal.id, animal]),
+  );
+  const fallbackWeightKg =
+    typeof herd.avgWeightKg === 'number' &&
+    Number.isFinite(herd.avgWeightKg) &&
+    herd.avgWeightKg > 0
+      ? herd.avgWeightKg
+      : DEFAULT_CULL_WEIGHT_KG[herd.speciesId];
+  let totalWeightKg = 0;
+  for (const id of animalIds) {
+    const weightKg = individuals.get(id)?.weightKg;
+    if (
+      typeof weightKg === 'number' &&
+      Number.isFinite(weightKg) &&
+      weightKg > 0
+    ) {
+      totalWeightKg += weightKg;
+    } else if (
+      typeof fallbackWeightKg === 'number' &&
+      Number.isFinite(fallbackWeightKg) &&
+      fallbackWeightKg > 0
+    ) {
+      totalWeightKg += fallbackWeightKg;
+    } else {
+      return defaultCullPriceCentsPerHead(priceInput);
+    }
+  }
+  return defaultCullPriceCentsPerHead({
+    ...priceInput,
+    avgWeightKg: totalWeightKg / animalIds.length,
+  });
+}
+
 /**
  * Read-only cull quote: class, lateness and price are derived from herd state.
  * Kept separate from the mutation so an agent can quote before committing.
@@ -2453,21 +2532,14 @@ export function cullQuoteForHerd(
   _state: FarmState,
   herd: LivestockHerd,
   context?: ToolInvocationContext,
+  animalIds?: readonly string[],
 ): {
   readonly cullClass: string;
   readonly monthsLate: number;
   readonly reason: string;
   readonly priceCentsPerHead: number;
 } {
-  const listed = defaultCullPriceCentsPerHead({
-    speciesId: herd.speciesId,
-    ...(herd.avgWeightKg === undefined
-      ? {}
-      : { avgWeightKg: herd.avgWeightKg }),
-    ...(herd.conditionScore === undefined
-      ? {}
-      : { conditionScore: herd.conditionScore }),
-  });
+  const listed = liveSaleListedPriceCentsPerHead(herd, animalIds);
   const assessment = cullClassForHerd(herd);
   const curve = cullPriceCurve({
     cullClass: assessment.cullClass,
@@ -2588,6 +2660,10 @@ function sellLivestock(
 ): ToolInvocationResult {
   let state = initialState;
   const head = numberArg(input, 'head', 0);
+  const animalIdsArg = input['animalIds'];
+  const rawIds = Array.isArray(animalIdsArg)
+    ? animalIdsArg.filter((value): value is string => typeof value === 'string')
+    : undefined;
   // Settlement always uses the engine cull value: caller price marks would
   // let the agent set its own sale revenue, so they are accepted for
   // compatibility but never used (no counterparty/contract path exists).
@@ -2602,20 +2678,15 @@ function sellLivestock(
       ? ['priceCentsPerKg']
       : []),
   ];
-  const listedPriceCentsPerHead = defaultCullPriceCentsPerHead({
-    speciesId: herd.speciesId,
-    ...(herd.avgWeightKg === undefined
-      ? {}
-      : { avgWeightKg: herd.avgWeightKg }),
-    ...(herd.conditionScore === undefined
-      ? {}
-      : { conditionScore: herd.conditionScore }),
-  });
+  const listedPriceCentsPerHead = liveSaleListedPriceCentsPerHead(
+    herd,
+    rawIds,
+  );
   const priceDefaulted = true;
   // Cull class and lateness are state-derived. A caller may only self-report a
   // MORE discounted class/later date (never an upgrade to prime), so it cannot
   // mint value by asserting a premium class on a cull-ready animal.
-  const quoted = cullQuoteForHerd(state, herd, context);
+  const quoted = cullQuoteForHerd(state, herd, context, rawIds);
   const callerClass = stringArg(input, 'cullClass');
   const callerMonthsLate = numberArg(input, 'monthsLate', 0);
   const rejectedCullArgs: string[] = [];
@@ -2683,10 +2754,6 @@ function sellLivestock(
   );
   // One authoritative live-head gate: sale prerequisites, lot food-safety
   // hold and apiary trade hold. No cash or inventory moves before it clears.
-  const animalIdsArg = input['animalIds'];
-  const rawIds = Array.isArray(animalIdsArg)
-    ? animalIdsArg.filter((v): v is string => typeof v === 'string')
-    : undefined;
   if (rawIds !== undefined && rawIds.length !== head) {
     return {
       state,

@@ -1,4 +1,5 @@
 /** Agent tools for husbandry duties and animal life-and-death decisions. */
+import { absoluteRunDay } from '../../core/calendar.ts';
 import { uniform } from '../../core/rng.ts';
 import {
   CULL_PRODUCT_BY_SPECIES,
@@ -41,7 +42,11 @@ import {
 } from '../../engine/dairy-operations.ts';
 import { validateRegisteredToolReference } from '../../engine/enabling-tool-integrity.ts';
 import { vaccineEfficacy } from '../../engine/herd-work.ts';
-import { workerAvailable } from '../../engine/labor.ts';
+import {
+  recordOperatorHoursWorked,
+  workerAvailable,
+  workerWithinDailyShiftCap,
+} from '../../engine/labor.ts';
 import {
   accountBalanceCents,
   type LedgerEntry,
@@ -158,6 +163,7 @@ function seasonalMonth(day: number): number {
 function bindChoreCrew(
   state: FarmState,
   hours: number,
+  operatorId: string,
 ): {
   readonly available: boolean;
   readonly wageCents: number;
@@ -168,7 +174,12 @@ function bindChoreCrew(
   const crew = capacityResourcesForState(state).crew;
   const choreHours = Math.max(0, hours);
   const hand = (state.labour?.workers ?? []).find(
-    (worker) => worker.employed && workerAvailable(worker, choreHours),
+    (worker) =>
+      operatorId !== 'W-owner' &&
+      (operatorId === '' || worker.id === operatorId) &&
+      worker.employed &&
+      workerAvailable(worker, choreHours) &&
+      workerWithinDailyShiftCap(state, worker, choreHours),
   );
   if (hand !== undefined) {
     return {
@@ -427,11 +438,13 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           if (
             operatorWorker === undefined ||
             !workerAvailable(operatorWorker, spec.hours) ||
+            !workerWithinDailyShiftCap(state, operatorWorker, spec.hours) ||
             operatorWorker.skill < FIELD_WORK_MIN_SKILL ||
             operatorWorker.skill < requiredSkill
           ) {
             operatorBlocker = {
-              reason: 'operator is not an available, qualified livestock hand',
+              reason:
+                'operator is not an available, qualified hand with enough daily shift hours',
               enablingTool: 'hire_worker',
             };
           } else if (
@@ -514,7 +527,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         const chore =
           spec.wageAccount === undefined
             ? null
-            : bindChoreCrew(state, spec.hours);
+            : bindChoreCrew(state, spec.hours, operatorId);
         const totalCostCents = spec.costCents + (chore?.wageCents ?? 0);
         if (state.finance.cashCents < totalCostCents) {
           return {
@@ -783,6 +796,18 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             issuedDay: next.clock.day,
             vagueFlag: scoreWorkInstruction(rawInstruction).quality === 'vague',
           });
+        }
+        const workedWorkerId =
+          chore !== null && chore.boundWorkerId !== 'owner'
+            ? chore.boundWorkerId
+            : operatorWorker?.id;
+        if (workedWorkerId !== undefined) {
+          next = recordOperatorHoursWorked(
+            next,
+            workedWorkerId,
+            chore?.choreHours ?? spec.hours,
+            absoluteRunDay(next.clock.yearIndex, next.clock.day),
+          );
         }
         return {
           state: next,

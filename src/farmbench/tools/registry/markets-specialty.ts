@@ -27,6 +27,7 @@ import {
   MALTING_FEED_DISCOUNT_CENTS_PER_BU,
   MALTING_PREMIUM_CENTS_PER_BU,
   MAX_IP_PREMIUM_CENTS_PER_BU,
+  lotQualityPricingInputs,
   settledLotPriceCents,
   UNIT_MISMATCH_CODE,
 } from '../../engine/market-sale-paths.ts';
@@ -1300,24 +1301,26 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           basePriceCentsPerUnit: marketPriceCents,
           grade,
           marketPriceCentsPerUnit: marketPriceCents,
-          cropId: lot.productId,
-          lotId: lot.id,
-          // Lot-carried dock truth flows into the settlement choke point so
-          // DON, germination, bruise and severe-moisture dock at this outlet
-          // exactly as at every other settledLotPriceCents outlet.
-          ...(typeof lot.donRiskPct === 'number'
-            ? { donRiskPct: lot.donRiskPct }
-            : {}),
-          ...(typeof lot.germinationPct === 'number'
-            ? { germinationPct: lot.germinationPct }
-            : {}),
-          ...(typeof lot.bruisePct === 'number'
-            ? { bruisePct: lot.bruisePct }
-            : {}),
-          ...(typeof lot.moisturePct === 'number'
-            ? { moisturePct: lot.moisturePct }
-            : {}),
+          ...lotQualityPricingInputs(lot, contract !== undefined),
         });
+        if (settledPricing.refusal !== undefined) {
+          return {
+            state,
+            code: settledPricing.refusal.code,
+            data: {
+              lotId,
+              reason: settledPricing.refusal.reason,
+              settlementCents: 0,
+              payableCents: 0,
+              ...(settledPricing.refusal.enablingTool === undefined
+                ? {}
+                : { enablingTool: settledPricing.refusal.enablingTool }),
+              ...(settledPricing.disposal === undefined
+                ? {}
+                : { disposal: settledPricing.disposal }),
+            },
+          };
+        }
         const price = settledPricing.priceCentsPerUnit;
         const ignoredArgs: string[] = [
           ...(callerPrice > 0 ? ['priceCentsPerUnit'] : []),

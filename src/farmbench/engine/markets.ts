@@ -10,8 +10,11 @@ import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
   cropShareReservedQuantity,
+  hasOpenBuyerContract,
   haulReservedQuantity,
+  lotQualityPricingInputs,
   settledLotPriceCents,
+  type SettledLotPrice,
 } from './market-sale-paths.ts';
 import { COUNTERPARTY, getReputationScore } from './reputation.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
@@ -746,6 +749,9 @@ export interface SpotLotQuote {
   readonly grade: string;
   readonly buyerId: string;
   readonly source: 'lot-value' | 'market-grade';
+  readonly refusal?: SettledLotPrice['refusal'];
+  readonly refusalReason?: SettledLotPrice['refusalReason'];
+  readonly disposal?: SettledLotPrice['disposal'];
 }
 
 /**
@@ -774,20 +780,9 @@ export function spotQuoteForLot(
     throw new ToolInputError(`${bushelBlock.code}: ${bushelBlock.reason}`);
   }
   const crop = marketCrop(lot.productId);
-  const basePriceCents = marketPrice(state.market ?? createMarketState(), crop);
+  const market = state.market ?? createMarketState();
+  const basePriceCents = marketPrice(market, crop);
   const grade = effectiveGradeForLot(lot);
-  if (!(basePriceCents > 0)) {
-    return {
-      lotId,
-      crop,
-      priceCentsPerUnit: 0,
-      marketPriceCentsPerUnit: 0,
-      gradeAdjustedMarketPriceCents: 0,
-      grade,
-      buyerId,
-      source: 'market-grade',
-    };
-  }
   const counterpartyScore = getReputationScore(state, buyerId);
   const marketPriceCentsPerUnit = basePriceCents;
   const extra = lot as {
@@ -810,10 +805,31 @@ export function spotQuoteForLot(
     ...(typeof extra.qualityIndex === 'number'
       ? { qualityIndex: extra.qualityIndex }
       : {}),
+    ...lotQualityPricingInputs(
+      lot,
+      hasOpenBuyerContract(market.contracts, lot.productId),
+    ),
     grade,
     marketPriceCentsPerUnit,
     counterpartyScore,
   });
+  if (!(basePriceCents > 0)) {
+    return {
+      lotId,
+      crop,
+      priceCentsPerUnit: 0,
+      marketPriceCentsPerUnit: 0,
+      gradeAdjustedMarketPriceCents: 0,
+      grade,
+      buyerId,
+      source: 'market-grade',
+      ...(pricing.refusal === undefined ? {} : { refusal: pricing.refusal }),
+      ...(pricing.refusalReason === undefined
+        ? {}
+        : { refusalReason: pricing.refusalReason }),
+      ...(pricing.disposal === undefined ? {} : { disposal: pricing.disposal }),
+    };
+  }
   return {
     lotId,
     crop,
@@ -823,6 +839,11 @@ export function spotQuoteForLot(
     grade: pricing.grade,
     buyerId,
     source: pricing.source,
+    ...(pricing.refusal === undefined ? {} : { refusal: pricing.refusal }),
+    ...(pricing.refusalReason === undefined
+      ? {}
+      : { refusalReason: pricing.refusalReason }),
+    ...(pricing.disposal === undefined ? {} : { disposal: pricing.disposal }),
   };
 }
 
@@ -892,6 +913,11 @@ export function sellSpotLot(
     COUNTERPARTY.elevator,
     allowOrnamental,
   );
+  if (authoritativeQuote.refusal !== undefined) {
+    throw new ToolInputError(
+      `${authoritativeQuote.refusal.code}: ${authoritativeQuote.refusal.reason}`,
+    );
+  }
   if (!(authoritativeQuote.priceCentsPerUnit > 0)) {
     throw new ToolInputError(
       `UNPRICED_CROP: ${crop} has no authoritative quote; caller price cannot settle a sale`,

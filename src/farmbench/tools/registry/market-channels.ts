@@ -64,6 +64,8 @@ import {
 } from '../../engine/perennial-blocks.ts';
 import {
   bushelOnlyLotBlock,
+  hasOpenBuyerContract,
+  lotQualityPricingInputs,
   settledLotPriceCents,
   UNIT_MISMATCH_CODE,
 } from '../../engine/market-sale-paths.ts';
@@ -1075,18 +1077,44 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           channelPremiumPct(channel.price_premium_pct),
           standing,
         );
-        const settledPrice = settledLotPriceCents({
+        const settledPricing = settledLotPriceCents({
           quantity: lot.quantity,
           valueCents: lot.valueCents,
           ...(finishedPrice === undefined
             ? { grade: directEffectiveGrade }
             : {}),
+          ...lotQualityPricingInputs(
+            lot,
+            hasOpenBuyerContract(
+              state.market?.contracts,
+              lot.productId,
+            ),
+          ),
           marketPriceCentsPerUnit: channelPrice,
           ...(priorSales?.counterpartyStanding?.[channelId] === undefined
             ? {}
             : { counterpartyScore: standing }),
           deliveryMissPenaltyCents: buyerStanding.deliveryMissPenaltyCents,
-        }).priceCentsPerUnit;
+        });
+        if (settledPricing.refusal !== undefined) {
+          return {
+            state: preAuditState,
+            code: settledPricing.refusal.code,
+            data: {
+              channel: channelId,
+              crop,
+              lotId: lot.id,
+              reason: settledPricing.refusal.reason,
+              payableCents: 0,
+              settlementCents: 0,
+              ...(settledPricing.disposal === undefined
+                ? {}
+                : { disposal: settledPricing.disposal }),
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+            },
+          };
+        }
+        const settledPrice = settledPricing.priceCentsPerUnit;
         const price = Math.round(
           settledPrice * (1 + certificationOutcome.premiumPct / 100),
         );

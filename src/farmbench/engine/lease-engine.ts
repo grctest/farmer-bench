@@ -16,6 +16,8 @@ import {
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   cropShareReservedQuantity,
+  hasOpenBuyerContract,
+  lotQualityPricingInputs,
   settledLotPriceCents,
 } from './market-sale-paths.ts';
 import {
@@ -158,6 +160,10 @@ export function cropShareLotPriceCents(
       ? { valueCents: lot.valueCents }
       : {}),
     ...(typeof lot.grade === 'string' ? { grade: lot.grade } : {}),
+    ...lotQualityPricingInputs(
+      lot,
+      hasOpenBuyerContract(market.contracts, lot.productId),
+    ),
     marketPriceCentsPerUnit: quoteCents,
   });
   return { priceCentsPerUnit: pricing.priceCentsPerUnit, crop };

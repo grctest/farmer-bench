@@ -275,6 +275,12 @@ export function postFlowerCutLabour(
     overtimeAllowed: true,
     overtimeMultiplier: OWNER_OPERATOR_BANDS.overtimeMultiplier,
   });
+  const workedState = recordOperatorHoursWorked(
+    state,
+    worker.id,
+    hours,
+    absoluteRunDay(state.clock.yearIndex, state.clock.day),
+  );
   const payCents = updated.payAccruedCents - worker.payAccruedCents;
   const ledger =
     payCents > 0
@@ -302,7 +308,7 @@ export function postFlowerCutLabour(
   };
   return {
     state: {
-      ...state,
+      ...workedState,
       ledger,
       labour: {
         ...(state.labour ?? { workers: [], wagesPayableCents: 0 }),
@@ -535,8 +541,16 @@ export function withinOperatorDailyShiftCap(
   absoluteDay: number,
 ): boolean {
   if (!Number.isFinite(requestedHours) || requestedHours < 0) return false;
+  const seam = state.workerSeams?.find(
+    (entry) => entry.workerId === worker.id,
+  );
+  const choreHours =
+    seam?.choreHoursTodayDay === absoluteDay ? (seam.choreHoursToday ?? 0) : 0;
+  if (!Number.isFinite(choreHours) || choreHours < 0) return false;
   return (
-    operatorHoursWorkedOnDay(state, worker.id, absoluteDay) + requestedHours <=
+    operatorHoursWorkedOnDay(state, worker.id, absoluteDay) +
+      choreHours +
+      requestedHours <=
     worker.shiftHours * 1.5
   );
 }

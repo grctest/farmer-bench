@@ -387,6 +387,22 @@ function assertRunConfig(config: RunConfigState | undefined): void {
   if (config === undefined) return;
   const spatial = config.spatial;
   const livestock = config.livestock;
+  const featureFlags: readonly unknown[] = [
+    config.enableReservedRasterKernels,
+    config.enablePowerAvailabilityBucket,
+    config.polygonCoverageMaskingEnabled,
+    config.coverageGeometryFromFieldEnabled,
+    config.liveHazardTriggersEnabled,
+    config.strictResumeObservedEnabled,
+    config.autoActivateIrrigationEnabled,
+    config.choreReserveEnabled,
+    config.sprayStandingPricingEnabled,
+    config.strictLODEnforcementEnabled,
+    config.shardParityCheckEnabled,
+    config.microclimateGridCouplingEnabled,
+    config.variableRegimeEnabled,
+    config.enableVariableRegime,
+  ];
   const spatialOk =
     spatial === undefined ||
     ((spatial.cellM === 1 || spatial.cellM === 5 || spatial.cellM === 10) &&
@@ -403,6 +419,7 @@ function assertRunConfig(config: RunConfigState | undefined): void {
       !OBSERVABILITY_LEVELS.has(config.observability)) ||
     (config.perturbationProfile !== undefined &&
       !PERTURBATION_PROFILES.has(config.perturbationProfile)) ||
+    !featureFlags.every(optionalBoolean) ||
     !boundedStringArray(config.profileIds, 32) ||
     !optionalUnitInterval(config.shockFrequencyMultiplier) ||
     !optionalPercent(config.forecastSkillPct) ||
@@ -1178,6 +1195,11 @@ function unitInterval(value: number): boolean {
 /** Optional finite. */
 function optionalFinite(value: number | undefined): boolean {
   return value === undefined || Number.isFinite(value);
+}
+
+/** Optional boolean. */
+function optionalBoolean(value: unknown): boolean {
+  return value === undefined || typeof value === 'boolean';
 }
 
 /** Optional unit interval. */

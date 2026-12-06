@@ -120,13 +120,22 @@ export function contractSaleRefusal(input: {
   readonly cropId: string;
   readonly lotId?: string;
 }): SaleRefusal | null {
-  const hasSignedBuyer = (input.contracts ?? []).some(
-    (contract) =>
-      contract.cropId === input.cropId && contract.status === 'open',
+  const hasSignedBuyer = hasOpenBuyerContract(
+    input.contracts,
+    input.cropId,
   );
   return contractSaleMode(input.cropId, hasSignedBuyer) === 'no_contract'
     ? noContractRefusal(input.cropId, input.lotId)
     : null;
+}
+
+export function hasOpenBuyerContract(
+  contracts: ReadonlyArray<{ readonly cropId: string; readonly status: string }> | undefined,
+  cropId: string,
+): boolean {
+  return (contracts ?? []).some(
+    (contract) => contract.cropId === cropId && contract.status === 'open',
+  );
 }
 
 export function unsellableCropRefusal(
@@ -148,6 +157,74 @@ function saleRefusalFor(decision: CropQualityRefusal): SaleRefusal {
     reason: decision.reason,
     ...(decision.cropId.length > 0 ? { crop: decision.cropId } : {}),
     ...(decision.lotId === undefined ? {} : { lotId: decision.lotId }),
+  };
+}
+
+type LotQualityPricingEvidence = {
+  readonly id: string;
+  readonly productId: string;
+  readonly grade?: string | null;
+  readonly moisturePct?: number | null;
+  readonly donRiskPct?: number | null;
+  readonly germinationPct?: number | null;
+  readonly bruisePct?: number | null;
+  readonly splitsPct?: number | null;
+  readonly foreignMaterialPct?: number | null;
+  readonly proteinPct?: number | null;
+  readonly harvestReport?: {
+    readonly proteinPct?: number | null;
+  } | null;
+  readonly heatDamageApplied?: unknown;
+  readonly refusalReason?: string | null;
+};
+
+/** Resolves persisted lot quality into the shared settlement input. */
+export function lotQualityPricingInputs(
+  lot: LotQualityPricingEvidence,
+  hasStateSignedBuyer: boolean,
+): Pick<
+  SettledLotPricingInput,
+  | 'cropId'
+  | 'lotId'
+  | 'hasStateSignedBuyer'
+  | 'donRiskPct'
+  | 'germinationPct'
+  | 'bruisePct'
+  | 'moisturePct'
+  | 'splitsPct'
+  | 'foreignMaterialPct'
+  | 'proteinPct'
+  | 'overheated'
+  | 'refusalReason'
+> {
+  const proteinPct = lot.proteinPct ?? lot.harvestReport?.proteinPct;
+  return {
+    cropId: lot.productId,
+    lotId: lot.id,
+    hasStateSignedBuyer,
+    ...(typeof lot.donRiskPct === 'number'
+      ? { donRiskPct: lot.donRiskPct }
+      : {}),
+    ...(typeof lot.germinationPct === 'number'
+      ? { germinationPct: lot.germinationPct }
+      : {}),
+    ...(typeof lot.bruisePct === 'number'
+      ? { bruisePct: lot.bruisePct }
+      : {}),
+    ...(typeof lot.moisturePct === 'number'
+      ? { moisturePct: lot.moisturePct }
+      : {}),
+    ...(typeof lot.splitsPct === 'number'
+      ? { splitsPct: lot.splitsPct }
+      : {}),
+    ...(typeof lot.foreignMaterialPct === 'number'
+      ? { foreignMaterialPct: lot.foreignMaterialPct }
+      : {}),
+    ...(typeof proteinPct === 'number' ? { proteinPct } : {}),
+    ...(lot.heatDamageApplied === undefined ? {} : { overheated: true }),
+    ...(typeof lot.refusalReason === 'string' && lot.refusalReason.length > 0
+      ? { refusalReason: lot.refusalReason }
+      : {}),
   };
 }
 

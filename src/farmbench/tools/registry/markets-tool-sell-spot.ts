@@ -48,6 +48,8 @@ import {
 import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
+  hasOpenBuyerContract,
+  lotQualityPricingInputs,
   settledLotPriceCents,
 } from '../../engine/market-sale-paths.ts';
 import { counterpartySalePriceCents } from '../../engine/market-system.ts';
@@ -631,12 +633,37 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                     .qualityIndex,
                 }
               : {}),
+            ...(lot === undefined
+              ? {}
+              : lotQualityPricingInputs(
+                  lot,
+                  hasOpenBuyerContract(
+                    state.market?.contracts,
+                    lot.productId,
+                  ),
+                )),
             basePriceCentsPerUnit: unitPrice,
             grade: spotGrade,
             marketPriceCentsPerUnit: unitPrice,
             counterpartyScore: destStanding.score,
             deliveryMissPenaltyCents: destStanding.deliveryMissPenaltyCents,
           });
+          if (settledPricing.refusal !== undefined) {
+            return {
+              state: preAuditState,
+              code: settledPricing.refusal.code,
+              data: {
+                crop,
+                ...(lot === undefined ? {} : { lotId: lot.id }),
+                reason: settledPricing.refusal.reason,
+                payableCents: 0,
+                settlementCents: 0,
+                ...(settledPricing.disposal === undefined
+                  ? {}
+                  : { disposal: settledPricing.disposal }),
+              },
+            };
+          }
           const baseEffectivePrice = Math.max(
             1,
             Math.round(

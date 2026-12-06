@@ -12,7 +12,11 @@
  */
 import { absoluteRunDay } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { fatigueGainForHours, type WorkerState } from './labor.ts';
+import {
+  fatigueGainForHours,
+  type WorkerState,
+  workerWithinDailyShiftCap,
+} from './labor.ts';
 import {
   FIELD_WORK_MIN_SKILL,
   onboardingHoursFactorForWorker,
@@ -928,6 +932,19 @@ export function planChore(input: {
   effectiveHours *= rampFactor;
   if (attendance === 'late') effectiveHours *= 1 - LATE_ARRIVAL_HOURS_LOSS;
   effectiveHours = Math.round(effectiveHours * 1000) / 1000;
+  if (!workerWithinDailyShiftCap(input.state, input.worker, effectiveHours)) {
+    return {
+      ok: false,
+      code: 'OPERATOR_EXHAUSTED',
+      data: {
+        workerId: input.worker.id,
+        reason:
+          'daily shift-hour limit would be exceeded; reduce hours or assign another worker',
+        requestedHours: effectiveHours,
+        maximumDailyHours: input.worker.shiftHours * 1.5,
+      },
+    };
+  }
   const overtimeHours = Math.max(0, effectiveHours - input.worker.shiftHours);
   const basePayCents = Math.round(
     (effectiveHours - overtimeHours) * input.worker.hourlyWageCents +
