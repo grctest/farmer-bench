@@ -1,9 +1,0 @@
-# 63.3 Operation (outlets/block)
-| tool/schema | registration | handler | mutation | Night caller | state | observation | ledger/NAV | file:symbol | evidence | gate |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `manage_water_ops action=outlet|block|unblock` mode free/controlled | water M/A/E order105.1, registry action=`manage_water` (metadata) vs handler actions outlet/block/unblock/status… | water-operations.ts(registry):248-309 → `setDrainageOutlet/setDrainageBlocked`+`setOutletBlocked` | outletControl+outletSetDay; outletBlocked | agronomy flux + Night drainage | `field.drainage.outlet*` | status outlets list; drainage status retentionPct | free (no cost) | `water-operations.ts#setDrainageOutlet:637`, `#controlledDrainageRetention:703`, `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay:185` | source-verified | Pass* |
-
-Live effect (source-verified): controlled retention = min(.6,.35+age/100 capped30d) (water-operations.ts:715); outletControlFactor=1−retention (tile-drainage.ts:8-18); effective coeff ×blowout(.15)×blocked(.25)×control×assetService×condition (:190-202) → tileDrainageForSoilWater in agronomy-field-weather.ts:291-311 → updateSoilWithFlux (sole soil writer). Block tool: setDrainageBlocked validates seam then registry applies pure setOutletBlocked (registry:288-298) — single writer. Untiled field → NOT_FOUND+enablingTool install_tile (:644-654) — actionable.
-Registry metadata drift (Low): tool.action='manage_water' while schema enum actions are frost/trough/heater/pivot/outlet/block/unblock/status/winterise (registry water-operations.ts:32-54,89). Provider sees action manage_water in schema descriptor (registry.ts exportToolSchemas uses tool.action) but must send action=outlet etc. in args — confusing, not blocking (handlers read args.action).
-*Pass for effect; metadata drift Low.
-Verdict: **Pass** (with Low drift).

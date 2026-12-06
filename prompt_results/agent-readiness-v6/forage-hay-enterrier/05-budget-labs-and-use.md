@@ -1,1 +1,0 @@
-Misplaced duplicate written during the 23-forage-hay-enterprise-farmer audit. The authoritative copy is prompt_results/agent-readiness-v6/forage-hay-enterprise-farmer/05-budget-labs-and-use.md — ignore this file.

@@ -1,8 +1,0 @@
-# 62.7 Profit
-| tool/schema | registration | handler | mutation | Night caller | state | observation | ledger/NAV | file:symbol | evidence | gate |
-|---|---|---|---|---|---|---|---|---|---|---|
-| scout/install tools above; harvest/sale standard | as 02/04 | tick factor → harvest | quality→yield; cash↓fees/costs | agronomy tick | lots via harvest | status decisions | cash down; NAV via cash+standing+soil quality | `wildlife.ts#wildlifeTreatmentDecision:340`, `scoring.ts#scoreFarmRun` | source-verified math only | Not verifiable |
-
-Source arithmetic: settled daily damage ≤0.18 factor; per-species daily share = pressure×damagePerAnimalDay (deer .045 max). Decision preventableLoss claims pressure×100000c×min(1,damage×120d)×efficacy — e.g. deer_fence at pressure 0.5: 39,000c/ac claimed preventable vs cost 5,200c/ac, while settled single-tick loss avoided ≤ pressure×.045×.78 of quality ≈3.5% that tick. Cumulative season effect could be larger (quality history), but decision figures are not tied to settlement cap/days actually remaining — agent cannot trust published netBenefit.
-Repeat cycles: repellent 30d persistence/habituation .009/d (efficacy .38→~.11 by day30), re-install allowed after expiry (pruned), scout cap 12 fresh/30d window forces ≤~daily scouting then RECORD_CAP_EXCEEDED until records age out (recordWildlifeObservation filters >30d before cap check :754-761 — actually filters first, so cap only binds >12 within 30d).
-No persona lens found in runner grep for wildlife; no committed counterfactual. Runtime not probed ⇒ economic verdict **Not verifiable**; technical Partial.

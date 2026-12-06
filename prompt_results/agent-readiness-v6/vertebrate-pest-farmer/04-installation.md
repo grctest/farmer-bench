@@ -1,9 +1,0 @@
-# 62.4 Installation
-| tool/schema | registration | handler | mutation | Night caller | state | observation | ledger/NAV | file:symbol | evidence | gate |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `install_wildlife_control` fieldId/field_id, controlId/control_id, advisoryOnly | field_work M/A/E 91.2 wildlife.ts:105, schemaWithExtraArgs+advisoryOnly boolean | wildlife.ts:118-145 → `installWildlifeControl` | appends control, creates seam if absent, prunes expired | efficacy via agronomy tick | `wildlife.controls[]` ≤4 active | result: cost, targets, decision fields, catalogue | crop_protection/cash postLedgerEntry, cash=balance | `wildlife.ts#installWildlifeControl:631`, `registry.ts` REQUIRED? (handler validates id) | source-verified | Partial |
-
-Verified: unknown control→UNKNOWN_PRODUCT pre-charge; duplicate active→DUPLICATE_CONTROL; cap counts efficacy>0 controls after filtering expired (:645-653), expired pruned from stored list (:698); unique WC id via uniquePrefixedId over all fields (:676); cost=max(1,round(acres×cost/acre)), cash gate before ledger (:654-660).
-Payback gate: default `requireEconomicPayback = advisoryOnly!==true` (wildlife.ts:130). Decision uses fresh observation targets only (:661-668); no/stale observation → target pressure 0 → BELOW_ECONOMIC_THRESHOLD. Consequence of M-62-1: agent *must* scout (activating damage) before default install, or pass advisoryOnly=true (research bypass, still disclosed in result `economicPaybackAdvisoryOnly`).
-Status-side inconsistency (N62-4b): installed-control rows in get_wildlife_status compute decision with bare max pressure & observations=undefined (wildlife.ts:210-216) — non-target pressure can claim payback there, unlike install path.
-Verdict: **Partial** — posting/caps/ids sound; gate forces scout-first trap.

@@ -1,8 +1,0 @@
-# 61.7 Profit
-| tool/schema | registration | handler | mutation | Night caller | state | observation | ledger/NAV | file:symbol | evidence | gate |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `release_beneficials`, harvest/sale tools | as 03 | release + agronomy tick + harvest completion | cropQuality→yield; cash↓cost | agronomy tick | qualityHistory, inventory lots via harvest | scout pestQuality | cash down at release; NAV: no beneficial asset bucket (scoring grep: none) | `beneficials.ts#releaseBeneficials:157`, `scoring.ts#scoreFarmRun` | source-verified (math), runtime not probed | Not verifiable |
-
-Source arithmetic (not a run): lady_beetle $18/acre, efficacy .35 → loss×0.65 for ≤30d. Vs soybean_aphid maxYieldLossPct .20 (pests.ts:374): at full pressure saving ≈0.20×0.35=7.0% of crop value → break-even crop value ≈1800/0.07≈25,714c/acre ($257/ac), before considering that pressure<max, persistence<season, and repeat releases. Parasitic wasp: 2600/(.25×.40)=26,000c/acre break-even at full rootworm pressure. Timely vs mistimed: mistimed (outside susceptible stage or after expiry) pays full cost for factor applied only via settledProfile branch — and M-61-1 branch can still credit <1, overstating mistimed benefit in quality (not cash).
-No persona lens in runner (grep beneficial in src/farmbench/runner: no files) → no committed counterfactual. Sale gates consume lot grade from quality (standard crop sale path) — no beneficial-specific gate bypass found.
-Verdict: **Not verifiable** economically; technically the cash→quality→harvest chain is live. Separate: Technical Partial / Economic Not demonstrated.
