@@ -860,6 +860,14 @@ export function sellSpotLot(
   postingMemo = `Spot sale: ${crop}`,
   settlementAccount: 'cash' | 'receivables' = 'cash',
   allowOrnamental = false,
+  /**
+   * True only when `priceCentsPerUnit` was derived by the engine from
+   * persisted state (a locked contract price, a settlement ticket) rather
+   * than accepted from an agent. It lifts the 2x-spot anti-mint cap so a
+   * locked forward is not truncated to double a collapsed spot; every
+   * caller-supplied price keeps the cap.
+   */
+  priceIsStateDerived = false,
 ): {
   state: FarmState;
   revenueCents: number;
@@ -928,7 +936,7 @@ export function sellSpotLot(
   // settles it at the engine's sample-grade quote.
   const settlementPriceCents =
     effectiveGradeForLot(lot) === 'sample' ||
-    priceCentsPerUnit > maxSettlementPriceCents
+    (!priceIsStateDerived && priceCentsPerUnit > maxSettlementPriceCents)
       ? authoritativeQuote.priceCentsPerUnit
       : priceCentsPerUnit;
   const grossRevenueCents = Math.round(paidQuantity * settlementPriceCents);

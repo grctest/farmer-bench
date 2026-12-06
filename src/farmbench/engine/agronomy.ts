@@ -1952,13 +1952,11 @@ export function createAgronomySystem(
             : waterStressStageFor(wsCrop, field.cropStand?.stage);
         const telemetry: CropStandTelemetry = {
           ...(crustLossFraction > 0
-            ? {
-                crustLossPct: crustLossFraction * 100,
-                ...(emergedPlants === undefined
-                  ? {}
-                  : { emergedPlantsPerAcre: emergedPlants }),
-              }
+            ? { crustLossPct: crustLossFraction * 100 }
             : {}),
+          ...(emergedPlants === undefined
+            ? {}
+            : { emergedPlantsPerAcre: emergedPlants }),
           ...(field.cropStand?.targetPlantsPerAcre === undefined &&
           replantTarget !== undefined
             ? { targetPlantsPerAcre: replantTarget }

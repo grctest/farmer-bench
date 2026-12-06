@@ -9,6 +9,7 @@ export {
 } from './calibrated-livestock.ts';
 
 import {
+  advancePaddocksNight,
   droughtForageFactor,
   isPastureGrowingSeason,
   winterRationForHousing,
@@ -422,6 +423,19 @@ export function createLivestockSystem(
       let beddingShort = false;
       let inventory = state.inventory;
       let fields = state.fields;
+      let paddocks = state.paddocks;
+      if (night && paddocks !== undefined) {
+        paddocks = advancePaddocksNight(paddocks, {
+          cropYearDay: context.completedClock.day,
+          rainMm: runWx.precipMm,
+          drought,
+          occupiedPaddockIds: new Set(
+            state.livestock
+              .map((herd) => herd.paddockId)
+              .filter((id): id is string => id !== undefined),
+          ),
+        });
+      }
       if (night) {
         const stage =
           context.completedClock.day < 150
@@ -736,6 +750,7 @@ export function createLivestockSystem(
         livestock,
         fields,
         scheduled,
+        ...(paddocks === undefined ? {} : { paddocks }),
         ...(genetics === state.genetics ? {} : { genetics }),
       };
       return pickupMisses === 0

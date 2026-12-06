@@ -14,6 +14,7 @@
 import {
   CONFINED_OUTBREAK_MORTALITY_PER_DAY,
   FOX_RAID_TAKE_SHARE,
+  PASTURE_FORAGE_CEILING_KG_HA,
   RANGE_HEALTH_BONUS,
 } from './housing-grazing.ts';
 import { failedInfrastructureKinds } from './infrastructure-assets.ts';
@@ -70,6 +71,8 @@ export function herdHousingSeams(
 export const HOUSING_FULL = 'HOUSING_FULL';
 /** Shared fence down constant used across housing calculations. */
 export const FENCE_DOWN = 'FENCE_DOWN';
+/** Paid repair cost for a broken paddock fence. */
+export const FENCE_REPAIR_COST_CENTS = 1_500;
 
 /** Provenance attached to every provisional §G band. */
 export const HOUSING_PROVENANCE = {
@@ -105,6 +108,10 @@ export interface PaddockState {
   readonly acres: number;
   /** Standing forage kg/ha. */
   readonly forageKgHa: number;
+  /** Degradable forage ceiling kg/ha; overgrazing lowers it, rest restores it. */
+  readonly forageCeilingKgHa?: number;
+  /** Undamaged reference ceiling kg/ha for recovery. */
+  readonly forageCeilingMaxKgHa?: number;
   /** Days since last grazed. */
   readonly restDays: number;
   /** Post-grazing residual sward height (cm). */
@@ -115,6 +122,8 @@ export interface PaddockState {
   readonly waterId?: string;
   /** False means the fence is broken: moves in fail with FENCE_DOWN. */
   readonly fenceOk?: boolean;
+  /** True when a paid trough heater keeps water drinkable in hard freezes. */
+  readonly waterHeated?: boolean;
 }
 
 /** One published housing-economics row (provisional estimate, M13-10). */
@@ -357,6 +366,31 @@ export function validatePaddockState(paddock: PaddockState): void {
   if (!Number.isFinite(paddock.forageKgHa) || paddock.forageKgHa < 0) {
     throw new TypeError(`paddock ${paddock.id} forage must be non-negative`);
   }
+  if (paddock.forageKgHa > PASTURE_FORAGE_CEILING_KG_HA) {
+    throw new TypeError(
+      `paddock ${paddock.id} forage exceeds the ${PASTURE_FORAGE_CEILING_KG_HA} kg/ha ceiling`,
+    );
+  }
+  for (const key of ['forageCeilingKgHa', 'forageCeilingMaxKgHa'] as const) {
+    const value = paddock[key];
+    if (
+      value !== undefined &&
+      (!Number.isFinite(value) ||
+        value < 0 ||
+        value > PASTURE_FORAGE_CEILING_KG_HA)
+    ) {
+      throw new TypeError(`paddock ${paddock.id} ${key} is invalid`);
+    }
+  }
+  if (
+    paddock.forageCeilingKgHa !== undefined &&
+    paddock.forageCeilingMaxKgHa !== undefined &&
+    paddock.forageCeilingKgHa > paddock.forageCeilingMaxKgHa
+  ) {
+    throw new TypeError(
+      `paddock ${paddock.id} ceiling exceeds its reference maximum`,
+    );
+  }
   if (!Number.isSafeInteger(paddock.restDays) || paddock.restDays < 0) {
     throw new TypeError(
       `paddock ${paddock.id} restDays must be a safe integer`,
@@ -388,6 +422,12 @@ export function validatePaddockState(paddock: PaddockState): void {
   if (paddock.fenceOk !== undefined && typeof paddock.fenceOk !== 'boolean') {
     throw new TypeError(`paddock ${paddock.id} fenceOk is invalid`);
   }
+  if (
+    paddock.waterHeated !== undefined &&
+    typeof paddock.waterHeated !== 'boolean'
+  ) {
+    throw new TypeError(`paddock ${paddock.id} waterHeated is invalid`);
+  }
 }
 
 export type EstablishPaddockResult =
@@ -409,6 +449,14 @@ export function establishPaddockResult(
       ok: false,
       code: 'VALIDATION_ERROR',
       reason: error instanceof Error ? error.message : 'invalid paddock',
+    };
+  }
+  const farmAcres = state.fields.reduce((total, field) => total + field.acres, 0);
+  if (farmAcres > 0 && paddock.acres > farmAcres) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      reason: `paddock acres exceed the farm's ${farmAcres} field acres`,
     };
   }
   const paddocks = state.paddocks ?? [];
@@ -597,7 +645,10 @@ export const restPaddock = extendPaddockRest;
 export function assertHousingInvariants(state: {
   readonly housings?: readonly HousingState[];
   readonly paddocks?: readonly PaddockState[];
-  readonly livestock: readonly (HousedHerd & { readonly id: string })[];
+  readonly livestock: readonly (HousedHerd & {
+    readonly id: string;
+    readonly paddockId?: string;
+  })[];
 }): void {
   const housings = state.housings ?? [];
   const paddocks = state.paddocks ?? [];
@@ -634,6 +685,19 @@ export function assertHousingInvariants(state: {
       if (!housingIds.has(herd.housingId)) {
         throw new TypeError(
           `herd ${herd.id} references unknown housing ${herd.housingId}`,
+        );
+      }
+    }
+    if (herd.paddockId !== undefined) {
+      if (
+        typeof herd.paddockId !== 'string' ||
+        herd.paddockId.trim().length === 0
+      ) {
+        throw new TypeError(`herd ${herd.id} paddockId is invalid`);
+      }
+      if (!paddockIds.has(herd.paddockId)) {
+        throw new TypeError(
+          `herd ${herd.id} references unknown paddock ${herd.paddockId}`,
         );
       }
     }

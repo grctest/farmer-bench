@@ -1399,10 +1399,15 @@ function seedInventoryForPlantOrder(
   readonly availableQuantity: number;
 } {
   const lots = seedLotsForPlantOrder(state, request);
+  const consumedIds =
+    state.extendedSystems?.inputMarketSeedConsumption?.workOrderIds ?? [];
+  const consumed = consumedIds.includes(request.workOrderId);
   return {
     lots,
     productId: seedProductIdForCrop(request.cropId),
-    availableQuantity: lots.reduce((total, lot) => total + lot.quantity, 0),
+    availableQuantity: consumed
+      ? 0
+      : lots.reduce((total, lot) => total + lot.quantity, 0),
   };
 }
 
@@ -1457,7 +1462,7 @@ export function requireSeedInventoryForPlantOrder(
         productId: supply.productId,
         requiredQuantity: request.seedUnits,
         availableQuantity: supply.availableQuantity,
-        enablingTool: REFUGE_ENABLING_TOOL,
+        enablingTool: 'order_input',
       },
     };
   }
@@ -1570,7 +1575,9 @@ export function inputMarketObservation(
     if (order.operation !== 'plant' || order.status !== 'active') continue;
     const effect =
       order.effectData?.kind === 'plant_crop' ? order.effectData : undefined;
-    if (effect === undefined) continue;
+    // Seed is charged when the order is dispatched; an order whose seed
+    // already settled has no inventory need to alert about.
+    if (effect === undefined || effect.seedSettled === true) continue;
     const gated = requireSeedInventoryForPlantOrder(state, {
       workOrderId: order.id,
       cropId: effect.cropId,

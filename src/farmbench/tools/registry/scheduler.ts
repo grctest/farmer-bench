@@ -46,7 +46,10 @@ import {
   setResumeConditions,
   sortPausedOrdersForResume,
 } from '../../engine/scheduler/carry-over.ts';
-import { observedConditionsForOrder } from '../../engine/scheduler/index.ts';
+import {
+  observedConditionsForOrder,
+  operatorQualifiedForOperation,
+} from '../../engine/scheduler/index.ts';
 import {
   allocateWorkOrderId,
   activateWorkOrder,
@@ -1339,6 +1342,29 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'NO_OPERATOR',
             data: { workOrderId },
+          };
+        }
+        // A resume rebinds the operator, so it must clear the same
+        // availability and qualification gate as a fresh activation: an ill,
+        // injured, exhausted or unqualified hand cannot be re-bound here.
+        if (
+          !operatorQualifiedForOperation(
+            state,
+            operatorId,
+            order.operation,
+            order,
+          )
+        ) {
+          return {
+            state,
+            code: 'OPERATOR_EXHAUSTED',
+            data: {
+              workOrderId,
+              operatorId,
+              reason:
+                'operator is unavailable (ill, injured, exhausted) or not qualified for this operation',
+              enablingTask: 'reassign the order to another qualified worker',
+            },
           };
         }
         const decision = autoResumeDecision(

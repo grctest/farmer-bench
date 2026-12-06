@@ -12,7 +12,11 @@ import {
 } from './automation-profiles.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { installGenerator, powerAvailable } from './power-system.ts';
+import {
+  applyPowerAvailabilityBucket,
+  installGenerator,
+  powerAvailable,
+} from './power-system.ts';
 import type { FarmState } from './state/types.ts';
 
 export {
@@ -528,21 +532,42 @@ export function sellAutomationAsset(
   const { automationAssets: _soldAssets, ...withoutAssets } = {
     ...state.extendedSystems,
   };
+  // Selling the automatic-transfer generator also removes the capacity,
+  // fuel reserve and transfer switch it installed; otherwise the farm keeps
+  // free backup power after cashing the asset out.
+  const clearedPower =
+    asset.kind === 'generator_auto_transfer' &&
+    state.extendedSystems?.power !== undefined
+      ? {
+          ...state.extendedSystems.power,
+          generatorKw: 0,
+          generatorFuelL: 0,
+          autoTransfer: false,
+        }
+      : undefined;
+  const nextExtended =
+    remaining.length > 0
+      ? {
+          ...withoutAssets,
+          ...(clearedPower === undefined ? {} : { power: clearedPower }),
+          automationAssets: { assets: remaining },
+        }
+      : {
+          ...withoutAssets,
+          ...(clearedPower === undefined ? {} : { power: clearedPower }),
+        };
   return {
     ok: true,
     costCents: proceedsCents,
-    state: {
+    state: applyPowerAvailabilityBucket({
       ...state,
       ledger,
       finance: {
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
-      extendedSystems:
-        remaining.length > 0
-          ? { ...withoutAssets, automationAssets: { assets: remaining } }
-          : withoutAssets,
-    },
+      extendedSystems: nextExtended,
+    }),
   };
 }
 

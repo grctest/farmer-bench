@@ -442,6 +442,7 @@ function herdStatus(
         housing: {
           mode: herd.housing ?? 'confined',
           housingId: herd.housingId ?? null,
+          paddockId: herd.paddockId ?? null,
           kind: housingStruct?.kind ?? null,
           occupancyHead:
             herd.housingId === undefined

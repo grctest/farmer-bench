@@ -1,4 +1,5 @@
 /** Applies repair, prescription and spray-drift consequences from field work. */
+import { seedRateSeedsPerAcre } from '../catalog/seed-populations.ts';
 import { uniform } from '../core/rng.ts';
 import {
   CROP_PROTECTION_LABELS,
@@ -52,6 +53,9 @@ export function plantingSeedbedFactor(input: {
   readonly cropId: string;
   readonly acres: number;
   readonly effectData: PlantEffect;
+  /** Catalog seed-rate unit and blend component for population conversion. */
+  readonly seedRateUnit?: string;
+  readonly seedRateComponent?: string;
   /** Seedbed saturation 0..1; unknown soil defaults to a neutral 0.5. */
   readonly saturation?: number;
   /** Same-year cultivated seedbed from `applyFieldOperationCompletion`. */
@@ -69,8 +73,24 @@ export function plantingSeedbedFactor(input: {
     input.effectData.targetPopulationPerAcre !== undefined &&
     input.acres > 0
   ) {
+    const rawSeedsPerAcre = Math.max(
+      0,
+      input.effectData.seedUnits / input.acres,
+    );
+    // The target is plants/acre, so a mass or volume seed rate (lb/ac, bu/ac)
+    // must first convert through seeds-per-pound and bushel weight.
+    const populationPerAcre =
+      input.seedRateUnit === undefined
+        ? rawSeedsPerAcre
+        : (seedRateSeedsPerAcre(input.cropId, {
+            quantity: rawSeedsPerAcre,
+            unit: input.seedRateUnit,
+            ...(input.seedRateComponent === undefined
+              ? {}
+              : { component: input.seedRateComponent }),
+          }) ?? rawSeedsPerAcre);
     factor *= populationYieldFactor({
-      populationPerAcre: Math.max(0, input.effectData.seedUnits / input.acres),
+      populationPerAcre,
       optimalPopulationPerAcre: input.effectData.targetPopulationPerAcre,
     });
   }

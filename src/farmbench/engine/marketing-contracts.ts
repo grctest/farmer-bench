@@ -1216,6 +1216,11 @@ export function settleDueForwardContracts(
         paidQuantity,
         `Forward contract delivery: ${contract.id}`,
         contract.type === 'deferred_pay' ? 'receivables' : 'cash',
+        false,
+        // The price is the persisted contract price adjusted by buyer
+        // standing and grade, never an agent-supplied mark, so a locked
+        // forward must not be truncated to 2x a collapsed spot quote.
+        true,
       );
       next = sale.state;
       deliveredQuantity += sale.paidQuantity;

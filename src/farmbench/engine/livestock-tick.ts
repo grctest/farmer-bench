@@ -78,6 +78,7 @@ import {
   neighbourIntroductionMultiplier,
 } from './livestock-disease.ts';
 import { dairyPeakYieldKgForHerd } from './livestock-genetics.ts';
+import { weightAtAgeKg } from './livestock-growth.ts';
 import {
   clinicalRecoveryComplete,
   cohortGrowthPotentialKg,
@@ -542,8 +543,13 @@ function finalizeHerdTick(input: {
     pastureFeedKgPerHead * feedHeadCount;
   const ratio = growthRatio;
   const cap = CAP_WEIGHT_KG[herd.speciesId];
+  // An unweighed herd starts from its age-structured curve weight rather than
+  // a flat batch constant, so young stock is not valued at mature weight.
   const startingWeightKg =
-    herd.avgWeightKg ?? START_WEIGHT_KG[herd.speciesId] ?? 0;
+    herd.avgWeightKg ??
+    (herd.daysSinceBirth === undefined
+      ? (START_WEIGHT_KG[herd.speciesId] ?? 0)
+      : weightAtAgeKg(herd.speciesId, herd.daysSinceBirth));
   const feedGainKg =
     ratio === undefined || feedHeadCount <= 0
       ? 0
@@ -1256,6 +1262,24 @@ export function advanceHerdForTick(
       night && ranging && (herd.healthPct ?? 100) < 100
         ? RANGE_HEALTH_BONUS
         : 0;
+    // Density uses the same grazeable set the intake pass can actually eat:
+    // assigned acres with standing forage. When every assigned acre is eaten
+    // bare, fall back to the assigned total so the herd is still read as
+    // overstocked rather than escaping the penalty by exhausting the grass.
+    const assignedPastureAcres = fields.reduce(
+      (total, field) => total + Math.max(0, field.pastureAcres ?? 0),
+      0,
+    );
+    const grazeablePastureAcres = fields.reduce(
+      (total, field) =>
+        total +
+        ((field.pastureAcres ?? 0) > 0 && (field.forageKgHa ?? 0) > 0
+          ? (field.pastureAcres ?? 0)
+          : 0),
+      0,
+    );
+    const pastureAcres =
+      grazeablePastureAcres > 0 ? grazeablePastureAcres : assignedPastureAcres;
     const { pastureFeedKgPerHead, fields: grazedFields } = pastureIntake({
       fields,
       speciesId: herd.speciesId,
@@ -1264,10 +1288,6 @@ export function advanceHerdForTick(
     });
     fields = grazedFields;
     tick.pastureFeedKgByHerd.set(herd.id, pastureFeedKgPerHead);
-    const pastureAcres = fields.reduce(
-      (total, field) => total + (field.pastureAcres ?? 0),
-      0,
-    );
     // Per-head animal units by species (poultry refined from the legacy
     // per-100-bird flock unit to a per-bird share; ruminants unchanged).
     const grazingDensity =

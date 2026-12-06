@@ -2659,11 +2659,16 @@ function sellLivestock(
   context?: ToolInvocationContext,
 ): ToolInvocationResult {
   let state = initialState;
-  const head = numberArg(input, 'head', 0);
   const animalIdsArg = input['animalIds'];
   const rawIds = Array.isArray(animalIdsArg)
     ? animalIdsArg.filter((value): value is string => typeof value === 'string')
     : undefined;
+  // Naming specific animals is itself a head selection: a caller that lists
+  // ids does not also have to restate the count.
+  const head =
+    input['head'] === undefined && rawIds !== undefined
+      ? rawIds.length
+      : numberArg(input, 'head', 0);
   // Settlement always uses the engine cull value: caller price marks would
   // let the agent set its own sale revenue, so they are accepted for
   // compatibility but never used (no counterparty/contract path exists).

@@ -70,10 +70,18 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
         const coveredHands = employed.filter((worker) =>
           isCovered(worker.id),
         ).length;
-        // Night settlement zeroes payAccruedCents; the premium must be priced
-        // from the pay actually settled (or still accrued for same-day calls).
+        // Night settlement zeroes payAccruedCents; the premium is priced from
+        // the pay behind this bill. Current accrual wins over a stale earlier
+        // settlement, and only when nothing is accrued (already-settled
+        // wages) does the last settled amount stand in.
+        const accruedTotalCents = employed.reduce(
+          (total, worker) => total + Math.max(0, worker.payAccruedCents),
+          0,
+        );
         const settledPayCents = (worker: (typeof employed)[number]): number =>
-          Math.max(0, worker.lastSettledPayCents ?? worker.payAccruedCents);
+          accruedTotalCents > 0
+            ? Math.max(0, worker.payAccruedCents)
+            : Math.max(0, worker.lastSettledPayCents ?? worker.payAccruedCents);
         const coveredPayCents = employed
           .filter((worker) => isCovered(worker.id))
           .reduce((total, worker) => total + settledPayCents(worker), 0);
@@ -136,11 +144,32 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
           );
         }
         const remaining = wagesPayable - amountCents;
+        // The Night pass turns any still-accrued wages into a fresh payable,
+        // so a same-day payment must also draw down each worker's accrual or
+        // the same wages become payable twice. Payments are fungible: clearing
+        // min(paid, accrued) in total is exact even when part of the payment
+        // covers an older bill.
+        let toClearCents = Math.min(amountCents, accruedTotalCents);
+        const workers = (state.labour?.workers ?? []).map((worker) => {
+          if (
+            !worker.employed ||
+            toClearCents <= 0 ||
+            !(worker.payAccruedCents > 0)
+          ) {
+            return worker;
+          }
+          const cleared = Math.min(worker.payAccruedCents, toClearCents);
+          toClearCents -= cleared;
+          return {
+            ...worker,
+            payAccruedCents: worker.payAccruedCents - cleared,
+          };
+        });
         return {
           state: {
             ...state,
             labour: {
-              workers: state.labour?.workers ?? [],
+              workers,
               wagesPayableCents: remaining,
               ...(remaining > 0 && state.labour?.payrollDueDay !== undefined
                 ? { payrollDueDay: state.labour.payrollDueDay }

@@ -26,6 +26,7 @@ import {
   apiarySaleBlocked,
   honeyResidueViolationActive,
   lotConsumptionBlock,
+  lotWithdrawalProbe,
   matchingWithdrawalActive,
   residueTestAcrossLots,
   residueTestRequired,
@@ -948,16 +949,30 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           (candidate) =>
             candidate.productId === product && candidate.quantity > 0,
         );
+        const aggregateWithdrawal = matchingWithdrawalActive(
+          state.livestock,
+          product,
+          state.clock.ticks,
+        );
         const residueOutcome = residueTestAcrossLots({
           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
           productId: product,
           clock: state.clock,
-          withdrawalActive: matchingWithdrawalActive(
-            state.livestock,
-            product,
-            state.clock.ticks,
-          ),
+          withdrawalActive: aggregateWithdrawal,
           lots: residueLots,
+          // A raw lot with complete lineage is judged by its own source herd;
+          // only an untraceable lot falls back to the species-wide probe.
+          withdrawalActiveForLot: (lot) => {
+            const probe = lotWithdrawalProbe(
+              state.livestock,
+              lot,
+              state.clock.ticks,
+              state.inventory,
+            );
+            return probe.lineageComplete
+              ? probe.withdrawalActive
+              : aggregateWithdrawal;
+          },
         });
         const residueState = withPersistedResidueResults(state, residueOutcome);
         // sellLivestockProduct reads `product` only; normalize the aliases

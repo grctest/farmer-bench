@@ -202,7 +202,11 @@ export function seedPoundsPerBushel(cropId: string): number | null {
 /** Converts one catalog seed rate to a seeds-per-acre count when metadata exists. */
 export function seedRateSeedsPerAcre(
   cropId: string,
-  rate: CropDefinition['planting']['seed_rates'][number],
+  rate: {
+    readonly quantity: number;
+    readonly unit: string;
+    readonly component?: string;
+  },
 ): number | null {
   if (rate.unit === 'seeds/ac') return rate.quantity;
   const metadata = seedCountMetadataFor(cropId, rate.component);
@@ -210,6 +214,7 @@ export function seedRateSeedsPerAcre(
   if (rate.unit === 'lb/ac') {
     return rate.quantity * metadata.seedsPerPound;
   }
+  if (rate.unit !== 'bu/ac') return null;
   const poundsPerBushel = seedPoundsPerBushel(cropId);
   if (poundsPerBushel === null) return null;
   return rate.quantity * poundsPerBushel * metadata.seedsPerPound;

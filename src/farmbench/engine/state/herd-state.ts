@@ -212,6 +212,20 @@ export interface HerdState {
   /** Phase 2 §G housing assignment: id of a `housings` entry. Absent means unassigned (legacy-identical). */
   housingId?: string;
   /**
+   * Paddock the herd is currently grazing, written by `move_herd`/`rotate_pasture`.
+   * Purpose: a herd can only graze the paddock it actually stands on, so one
+   * herd cannot strip every paddock in a day and a vacated paddock is the one
+   * that rests. Owner: housing tools; Sync: must reference `state.paddocks`.
+   */
+  paddockId?: string;
+  /**
+   * Last day this herd grazed a paddock. Purpose: one grazing bout per herd
+   * per day, so a herd cannot strip several paddocks in one phase.
+   * Owner: housing tools; Sync: written by graze_paddock/rotate_pasture.
+   */
+  lastGrazeYearIndex?: number;
+  lastGrazeDay?: number;
+  /**
    * Persisted working-animal classification set on guardian-dog purchase.
    * Purpose: lets the predation seam distinguish a bought working dog from an
    * ordinary herd without re-deriving identity from the catalog description.

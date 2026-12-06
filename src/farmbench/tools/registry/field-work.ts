@@ -44,6 +44,7 @@ import {
 import { sprayControlRecently } from '../../engine/crop-zones.ts';
 import { isEventActive } from '../../engine/events.ts';
 import { winterRationForHousing } from '../../engine/grazing.ts';
+import { PASTURE_FORAGE_CEILING_KG_HA } from '../../engine/housing-grazing.ts';
 import { validatePastureAssignment } from '../../engine/housing.ts';
 import { scoutingSensorMultiplier } from '../../engine/info-sensors.ts';
 import { infoDate } from '../../engine/info-state.ts';
@@ -1482,7 +1483,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'pasture',
       phase: 'M/A/E',
       description:
-        'Assign acres to pasture (action=assign), read standing forage (status), or cut hay/silage (action=cut, forage=hay|silage). Pasture is grazed by ruminant herds in the livestock tick.',
+        'Assign acres to pasture (action=assign; acres=0 releases the land for crops), read standing forage (status), or cut hay/silage (action=cut, forage=hay|silage). Pasture is grazed by ruminant herds in the livestock tick.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -1511,7 +1512,22 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (action === 'assign') {
           const acres = numberArg(input, 'acres', field.acres);
-          if (!Number.isFinite(acres) || acres <= 0) {
+          // Zero acres releases the pasture so the land can carry a crop.
+          if (acres === 0) {
+            return {
+              state: {
+                ...state,
+                fields: state.fields.map((candidate) =>
+                  candidate.id === fieldId
+                    ? { ...candidate, pastureAcres: 0, forageKgHa: 0 }
+                    : candidate,
+                ),
+              },
+              code: 'OK',
+              data: { fieldId, pastureAcres: 0, forageKgHa: 0 },
+            };
+          }
+          if (!Number.isFinite(acres) || acres < 0) {
             return {
               state,
               code: 'VALIDATION_ERROR',
@@ -1541,7 +1557,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                   ? {
                       ...candidate,
                       pastureAcres: acres,
-                      forageKgHa: candidate.forageKgHa ?? 1_500,
+                      forageKgHa: Math.min(
+                        PASTURE_FORAGE_CEILING_KG_HA,
+                        candidate.forageKgHa ?? 1_500,
+                      ),
                     }
                   : candidate,
               ),
@@ -1550,7 +1569,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               fieldId,
               pastureAcres: acres,
-              forageKgHa: field.forageKgHa ?? 1_500,
+              forageKgHa: Math.min(
+                PASTURE_FORAGE_CEILING_KG_HA,
+                field.forageKgHa ?? 1_500,
+              ),
             },
           };
         }

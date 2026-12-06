@@ -137,32 +137,27 @@ export function pastureIntake(input: {
   const { speciesId, headAfterFox, dailyFeedKgPerHead } = input;
   let pastureFeedKgPerHead = 0;
   if (['beef_cow_calf', 'feedlot', 'sheep', 'dairy_cow'].includes(speciesId)) {
-    const pastureIndex = fields.findIndex(
-      (field) => (field.pastureAcres ?? 0) > 0 && (field.forageKgHa ?? 0) > 0,
-    );
-    const pastureField = fields[pastureIndex];
-    if (pastureField !== undefined) {
-      const pastureAreaHa = acresToHectares(pastureField.pastureAcres ?? 0);
-      const availableKg =
-        (pastureField.forageKgHa ?? 0) *
-        pastureAreaHa *
-        0.25;
-      const wantedKg = (headAfterFox * dailyFeedKgPerHead * 0.6) / 4;
-      const takenKg = Math.min(availableKg, wantedKg);
-      pastureFeedKgPerHead = takenKg / Math.max(1, headAfterFox);
-      fields = fields.map((field, fieldIndex) =>
-        fieldIndex === pastureIndex
-          ? {
-              ...field,
-              forageKgHa: Math.max(
-                0,
-                (field.forageKgHa ?? 0) -
-                  takenKg / pastureAreaHa,
-              ),
-            }
-          : field,
-      );
-    }
+    let remainingKg = (headAfterFox * dailyFeedKgPerHead * 0.6) / 4;
+    let takenTotalKg = 0;
+    fields = fields.map((field) => {
+      if (
+        remainingKg <= 1e-9 ||
+        (field.pastureAcres ?? 0) <= 0 ||
+        (field.forageKgHa ?? 0) <= 0
+      ) {
+        return field;
+      }
+      const pastureAreaHa = acresToHectares(field.pastureAcres ?? 0);
+      const availableKg = (field.forageKgHa ?? 0) * pastureAreaHa * 0.25;
+      const takenKg = Math.min(availableKg, remainingKg);
+      remainingKg -= takenKg;
+      takenTotalKg += takenKg;
+      return {
+        ...field,
+        forageKgHa: Math.max(0, (field.forageKgHa ?? 0) - takenKg / pastureAreaHa),
+      };
+    });
+    pastureFeedKgPerHead = takenTotalKg / Math.max(1, headAfterFox);
   }
   return { pastureFeedKgPerHead, fields };
 }

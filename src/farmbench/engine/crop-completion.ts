@@ -993,6 +993,10 @@ function applyPlantCompletion(
     cropId: crop.id,
     acres: order.acres,
     effectData,
+    seedRateUnit: seedRate.unit,
+    ...(seedRate.component === undefined
+      ? {}
+      : { seedRateComponent: seedRate.component }),
     saturation: field.soil.saturation,
     ...(field.seedbedPrepared === true ? { seedbedPrepared: true } : {}),
     ...(field.seedbedQuality === undefined

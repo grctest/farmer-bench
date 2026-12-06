@@ -1,11 +1,8 @@
 /** Models housing capacity, pasture growth, stocking density, and forage chains. */
 import type { FarmState } from './state/types.ts';
-// NOTE (audit 2026-11-09): believed-unused dead code, kept intentionally.
-// pastureGrowthKgHa, grazingDaysAvailable, stockingDensityAuHa,
-// overstockingConditionPenalty, overstockingMortalityUplift, hayYieldKg, and
-// silageQualityScore have no tick/tool callers: no parcel carries pasture
-// acres, so grazing, stocking enforcement, and hay/silage chains are unmodeled.
-// Only dailyBeddingKg is wired (coop bedding draws in the livestock tick).
+
+/** Published standing-forage ceiling for a grazed paddock or pasture acre. */
+export const PASTURE_FORAGE_CEILING_KG_HA = 4_000;
 
 /** Structured pasture state exchanged between housing grazing callers. */
 export interface PastureState {

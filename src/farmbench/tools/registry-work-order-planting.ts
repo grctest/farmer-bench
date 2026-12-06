@@ -614,6 +614,20 @@ export function createPlantingWorkOrder(
       },
     };
   }
+  // Pasture and a crop cannot share the same acres: the pasture assignment
+  // already feeds herds and can be cut for hay, so planting over it would
+  // double-use the land. Release the pasture first (manage_pasture assign 0).
+  if ((field.pastureAcres ?? 0) > 0) {
+    return {
+      state,
+      code: 'FIELD_OCCUPIED',
+      data: {
+        fieldId,
+        pastureAcres: field.pastureAcres,
+        enablingTool: 'manage_pasture',
+      },
+    };
+  }
   // Energy-site refusal lives in createOperationWorkOrder below, which is the
   // single choke for all field work orders; no per-tool duplicate is needed.
   const cropId = stringArgAny(input, 'cropId', 'crop_id', 'crop');
@@ -928,6 +942,34 @@ export function createPlantingWorkOrder(
         reason: 'target population must be finite and positive',
       },
     };
+  }
+  if (typeof targetPopulationValue === 'number') {
+    const targetPopulation = targetPopulationValue;
+    const band = seedPopulationBandFor(
+      crop.id as Parameters<typeof seedPopulationBandFor>[0],
+    );
+    if (band !== undefined) {
+      const midpoint = (band.minSeedsPerAcre + band.maxSeedsPerAcre) / 2;
+      if (
+        targetPopulation < midpoint * 0.1 ||
+        targetPopulation > midpoint * 10
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'targetPopulationPerAcre',
+            reason:
+              'target population is implausibly far from the crop population band',
+            band: {
+              minSeedsPerAcre: band.minSeedsPerAcre,
+              maxSeedsPerAcre: band.maxSeedsPerAcre,
+              basis: band.basis,
+            },
+          },
+        };
+      }
+    }
   }
   const targetUnits = seedRate.quantity * field.acres;
   const targetSeedsPerAcre = seedRateSeedsPerAcre(crop.id, seedRate);

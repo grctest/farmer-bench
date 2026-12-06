@@ -1041,21 +1041,45 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'cannot fire the owner' },
           };
         }
+        const fired = (state.labour?.workers ?? [])[index];
+        // Accrued wages survive termination as a final paycheck: dropping
+        // them would let firing before Night dodge the pay the hand earned.
+        const finalPayCents = Math.max(0, fired?.payAccruedCents ?? 0);
         const workers = (state.labour?.workers ?? []).map(
           (worker, workerIndex) =>
-            workerIndex === index ? { ...worker, employed: false } : worker,
+            workerIndex === index
+              ? {
+                  ...worker,
+                  employed: false,
+                  ...(finalPayCents > 0
+                    ? {
+                        payAccruedCents: 0,
+                        lastSettledPayCents: finalPayCents,
+                      }
+                    : {}),
+                }
+              : worker,
         );
+        const wagesPayableCents =
+          (state.labour?.wagesPayableCents ?? 0) + finalPayCents;
         return {
           state: {
             ...state,
             labour: {
               ...state.labour,
               workers,
-              wagesPayableCents: state.labour?.wagesPayableCents ?? 0,
+              wagesPayableCents,
+              ...(finalPayCents > 0 &&
+              state.labour?.payrollDueDay === undefined
+                ? {
+                    payrollDueDay: state.clock.day,
+                    payrollDueYearIndex: state.clock.yearIndex,
+                  }
+                : {}),
             },
           },
           code: 'OK',
-          data: { workerId, employed: false },
+          data: { workerId, employed: false, finalPayCents },
         };
       },
     },

@@ -23,6 +23,7 @@ import {
   CONFINED_OUTBREAK_MORTALITY_PER_DAY,
   dailyBeddingKg,
   FOX_RAID_TAKE_SHARE,
+  PASTURE_FORAGE_CEILING_KG_HA,
   RANGE_HEALTH_BONUS,
 } from './housing-grazing.ts';
 import { layerFeedIndex, silageNeedAdjustment } from './livestock-ration.ts';
@@ -86,6 +87,27 @@ export const RESIDUAL_AFTER_GRAZE_CM = 10;
 export const OVERGRAZE_CEILING_FACTOR = 0.9;
 /** Ceiling recovery per rest day beyond the required rest (fraction). */
 export const CEILING_RECOVERY_PER_REST_DAY = 0.02;
+
+/**
+ * Recovers a degraded forage ceiling toward its undamaged maximum once the
+ * required rest has passed. Recovery is a fraction of the remaining deficit,
+ * so a heavily degraded (even zero) ceiling still climbs instead of being
+ * stuck at a multiplicative zero.
+ */
+export function recoverForageCeilingKgHa(input: {
+  readonly ceilingKgHa: number;
+  readonly ceilingMaxKgHa: number;
+  readonly extraRestDays: number;
+}): number {
+  if (input.extraRestDays <= 0) return input.ceilingKgHa;
+  const max = Math.max(input.ceilingKgHa, input.ceilingMaxKgHa);
+  const deficit = max - input.ceilingKgHa;
+  if (deficit <= 0) return max;
+  const recovered =
+    input.ceilingKgHa +
+    deficit * CEILING_RECOVERY_PER_REST_DAY * input.extraRestDays;
+  return Math.round(Math.min(max, recovered) * 1000) / 1000;
+}
 /** Parasite added per grazing day (0..1 scale). */
 export const PARASITE_GAIN_PER_GRAZE_DAY = 0.05;
 /** Parasite decay per rest day (multiplicative). */
@@ -256,12 +278,14 @@ export function grazePaddock(
       ? (intakeKg / standingKg) * paddock.forageKgHa
       : paddock.forageKgHa;
   const forageKgHa = Math.max(0, paddock.forageKgHa - eatenKgHa);
-  // Residual falls with[size of take; a full take drives it to stubble.
+  // Residual falls with the size of the take; a full take drives it to stubble.
   const residualCm = Math.max(
     2,
     paddock.residualCm - (standingKg > 0 ? (intakeKg / standingKg) * 10 : 10),
   );
-  const overgrazed = residualCm < RESIDUAL_MIN_CM;
+  // Only an actual take can overgraze: a well-rested paddock with no standing
+  // forage left must not lose more ceiling every time it is inspected.
+  const overgrazed = intakeKg > 0 && residualCm < RESIDUAL_MIN_CM;
   const forageCeilingKgHa = overgrazed
     ? paddock.forageCeilingKgHa * OVERGRAZE_CEILING_FACTOR
     : paddock.forageCeilingKgHa;
@@ -309,29 +333,27 @@ export function restPaddockGrowth(
   if (!Number.isSafeInteger(input.days) || input.days <= 0) {
     throw new RangeError('rest days must be a positive integer');
   }
+  const restDays = paddock.restDays + input.days;
+  const extraRest = Math.max(0, restDays - PADDOCK_REST_DAYS_REQUIRED);
+  const recovered =
+    extraRest > 0 && paddock.forageCeilingKgHa < paddock.forageCeilingMaxKgHa;
+  const forageCeilingKgHa = recoverForageCeilingKgHa({
+    ceilingKgHa: paddock.forageCeilingKgHa,
+    ceilingMaxKgHa: paddock.forageCeilingMaxKgHa,
+    extraRestDays: extraRest,
+  });
   const growth =
     paddockGrowthKgHa({
       cropYearDay: input.cropYearDay,
       rainMm: input.rainMm ?? 12,
       nitrogenKgHa: input.nitrogenKgHa ?? 40,
-      ceilingKgHa: paddock.forageCeilingKgHa,
+      ceilingKgHa: Math.max(1, forageCeilingKgHa),
       ...(input.drought === undefined ? {} : { drought: input.drought }),
     }) * input.days;
   const forageKgHa = Math.min(
-    paddock.forageCeilingKgHa,
+    forageCeilingKgHa,
     paddock.forageKgHa + growth,
   );
-  const restDays = paddock.restDays + input.days;
-  const extraRest = Math.max(0, restDays - PADDOCK_REST_DAYS_REQUIRED);
-  const recovered =
-    extraRest > 0 && paddock.forageCeilingKgHa < paddock.forageCeilingMaxKgHa;
-  const forageCeilingKgHa = recovered
-    ? Math.min(
-        paddock.forageCeilingMaxKgHa,
-        paddock.forageCeilingKgHa *
-          (1 + CEILING_RECOVERY_PER_REST_DAY * extraRest),
-      )
-    : paddock.forageCeilingKgHa;
   return {
     paddock: {
       ...paddock,
@@ -350,6 +372,75 @@ export function restPaddockGrowth(
 
 /** Backward-compatible alias; prefer the intent-named growth/rest helper. */
 export const restPaddock = restPaddockGrowth;
+
+/**
+ * Nightly rest clock and regrowth for persisted paddocks. Every paddock gains
+ * one rest day whether or not pasture is growing; standing forage regrows
+ * toward the ceiling only in season, and a degraded ceiling recovers after the
+ * required rest. Works on the housing-shaped record without importing it.
+ */
+export function advancePaddocksNight<
+  T extends {
+    readonly id: string;
+    readonly forageKgHa: number;
+    readonly restDays: number;
+    readonly forageCeilingKgHa?: number;
+    readonly forageCeilingMaxKgHa?: number;
+  },
+>(
+  paddocks: readonly T[],
+  input: {
+    readonly cropYearDay: number;
+    readonly rainMm: number;
+    readonly nitrogenKgHa?: number;
+    readonly drought?: boolean;
+    /** Paddocks a herd currently stands in; their rest clock stays at zero. */
+    readonly occupiedPaddockIds?: ReadonlySet<string>;
+  },
+): T[] {
+  return paddocks.map((paddock) => {
+    if (input.occupiedPaddockIds?.has(paddock.id) === true) {
+      return { ...paddock, restDays: 0 } as T;
+    }
+    const ceilingMax = Math.max(
+      PASTURE_FORAGE_CEILING_KG_HA,
+      paddock.forageCeilingMaxKgHa ?? 0,
+      paddock.forageKgHa,
+    );
+    // A paddock without a persisted ceiling is at full site potential; an
+    // explicit degraded ceiling is honoured.
+    const ceiling = Math.min(
+      ceilingMax,
+      paddock.forageCeilingKgHa ?? ceilingMax,
+    );
+    const restDays = paddock.restDays + 1;
+    const extraRest = Math.max(0, restDays - PADDOCK_REST_DAYS_REQUIRED);
+    const recoveredCeiling = recoverForageCeilingKgHa({
+      ceilingKgHa: ceiling,
+      ceilingMaxKgHa: ceilingMax,
+      extraRestDays: extraRest,
+    });
+    const growth = isPastureGrowingSeason(input.cropYearDay)
+      ? paddockGrowthKgHa({
+          cropYearDay: input.cropYearDay,
+          rainMm: input.rainMm,
+          nitrogenKgHa: input.nitrogenKgHa ?? 40,
+          ceilingKgHa: Math.max(1, recoveredCeiling),
+          ...(input.drought === undefined ? {} : { drought: input.drought }),
+        })
+      : 0;
+    return {
+      ...paddock,
+      restDays,
+      forageKgHa:
+        Math.round(
+          Math.min(recoveredCeiling, paddock.forageKgHa + growth) * 1000,
+        ) / 1000,
+      forageCeilingKgHa: Math.round(recoveredCeiling * 1000) / 1000,
+      forageCeilingMaxKgHa: ceilingMax,
+    } as T;
+  });
+}
 
 /* ---------------- Rotation move checks ---------------- */
 

@@ -1341,10 +1341,8 @@ function feedSafetyFollowup(
       };
     }
     if (
-      ((lot.weanedPremiumCents ?? 0) > 0 ||
-        (replacement.weanedPremiumCents ?? 0) > 0) &&
-      (replacement.productId !== lot.productId ||
-        replacement.unit !== lot.unit)
+      replacement.productId !== lot.productId ||
+      replacement.unit !== lot.unit
     ) {
       return {
         state,
@@ -1352,7 +1350,23 @@ function feedSafetyFollowup(
         data: {
           inventoryLotId: lot.id,
           replacementLotId: replacement.id,
-          reason: 'weaned-stock premium can only merge with matching lots',
+          reason:
+            'replacement must match the lot product and unit before quantities merge',
+        },
+      };
+    }
+    if (
+      (isLotQuarantined(lot) || feedSafetyAssay(lot) === 'contaminated') &&
+      !isLotQuarantined(replacement)
+    ) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          inventoryLotId: lot.id,
+          replacementLotId: replacement.id,
+          reason:
+            'a held or contaminated lot cannot be merged into a clean replacement; dispose it or hold the replacement first',
         },
       };
     }

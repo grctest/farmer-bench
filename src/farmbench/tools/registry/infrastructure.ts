@@ -31,6 +31,7 @@ import {
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   GENERATOR_REGISTRATION_FUEL_L,
+  applyPowerAvailabilityBucket,
   GENERATOR_REGISTRATION_KW,
   installGenerator,
 } from '../../engine/power-system.ts';
@@ -754,7 +755,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           ],
         );
         return {
-          state: {
+          state: applyPowerAvailabilityBucket({
             ...state,
             ledger,
             finance: {
@@ -768,7 +769,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                 generatorFuelL: power.generatorFuelL + litres,
               },
             },
-          },
+          }),
           code: 'OK',
           data: {
             litres,

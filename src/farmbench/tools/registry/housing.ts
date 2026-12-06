@@ -11,6 +11,7 @@ import { nextSequenceAfter } from '../../core/ids.ts';
 import {
   checkRotation,
   grazePaddock,
+  PADDOCK_REST_DAYS_REQUIRED,
   paddockWaterShare,
   restPaddock as restGrazingPaddock,
 } from '../../engine/grazing.ts';
@@ -19,6 +20,7 @@ import {
   creditGrazedIntake,
   establishPaddockResult,
   FENCE_DOWN,
+  FENCE_REPAIR_COST_CENTS,
   getHousingGuide,
   HOUSING_FULL,
   type PaddockState as HousingPaddockState,
@@ -30,7 +32,10 @@ import {
   validateHousingState,
   validatePastureAssignment,
 } from '../../engine/housing.ts';
-import { auPerHeadForSpecies } from '../../engine/housing-grazing.ts';
+import {
+  auPerHeadForSpecies,
+  PASTURE_FORAGE_CEILING_KG_HA,
+} from '../../engine/housing-grazing.ts';
 import {
   barnCapacityLossHead,
   FAILED_BARN_CAPACITY_LOSS_HEAD,
@@ -40,6 +45,7 @@ import {
 } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { dailyForageAllowanceKgPerHead } from '../../engine/livestock-nutrition.ts';
+import { weatherForStateRead } from '../../engine/weather.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -51,10 +57,38 @@ import {
   type ToolInvocationResult,
 } from '../registry-types.ts';
 
-type WaterPaddock = HousingPaddockState & { readonly waterHeated?: boolean };
-
 function waterHeatedOf(paddock: HousingPaddockState): boolean {
-  return (paddock as WaterPaddock).waterHeated === true;
+  return paddock.waterHeated === true;
+}
+
+/**
+ * Seeded minimum temperature for the paddock water-freeze gate. The weather is
+ * state-derived; a caller-supplied `tMinC` is only echoed as ignored.
+ */
+function paddockTMinC(
+  state: FarmState,
+  context?: ToolInvocationContext,
+): number {
+  const seed = typeof context?.seed === 'string' ? context.seed : state.configId;
+  return (
+    weatherForStateRead({
+      seed,
+      climate: state.climate,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    })?.tMinC ?? 10
+  );
+}
+
+/** True when the herd already had its one grazing bout today. */
+function grazedTodayToday(
+  herd: { readonly lastGrazeYearIndex?: number; readonly lastGrazeDay?: number },
+  state: FarmState,
+): boolean {
+  return (
+    herd.lastGrazeYearIndex === state.clock.yearIndex &&
+    herd.lastGrazeDay === state.clock.day
+  );
 }
 
 function grazingPaddockFor(paddock: HousingPaddockState) {
@@ -62,8 +96,10 @@ function grazingPaddockFor(paddock: HousingPaddockState) {
     id: paddock.id,
     acres: paddock.acres,
     forageKgHa: paddock.forageKgHa,
-    forageCeilingKgHa: Math.max(1, paddock.forageKgHa),
-    forageCeilingMaxKgHa: Math.max(1, paddock.forageKgHa),
+    forageCeilingKgHa:
+      paddock.forageCeilingKgHa ?? Math.max(1, paddock.forageKgHa),
+    forageCeilingMaxKgHa:
+      paddock.forageCeilingMaxKgHa ?? Math.max(1, paddock.forageKgHa),
     restDays: paddock.restDays,
     residualCm: paddock.residualCm ?? 12,
     parasiteLoad: paddock.parasiteLoad ?? 0,
@@ -75,8 +111,8 @@ function grazingPaddockFor(paddock: HousingPaddockState) {
 /**
  * Rests a housing-shaped paddock through grazing's richer restPaddock (7
  * rest days on the move clock): exponential parasite decay, regrowth toward
- * the ceiling, and ceiling recovery past the required rest. Housing state
- * carries no ceiling, so the ceiling anchors at current forage (a rest
+ * the ceiling, and ceiling recovery past the required rest. A paddock without
+ * persisted ceiling fields anchors its ceiling at current forage (a rest
  * preserves standing cover rather than growing beyond it); the crop-year day
  * comes from the move clock and defaults to mid-season when out of range.
  */
@@ -93,13 +129,15 @@ function restHousingPaddock(
       id: paddock.id,
       acres: paddock.acres,
       forageKgHa: paddock.forageKgHa,
-      forageCeilingKgHa: Math.max(1, paddock.forageKgHa),
-      forageCeilingMaxKgHa: Math.max(1, paddock.forageKgHa),
+      forageCeilingKgHa:
+        paddock.forageCeilingKgHa ?? Math.max(1, paddock.forageKgHa),
+      forageCeilingMaxKgHa:
+        paddock.forageCeilingMaxKgHa ?? Math.max(1, paddock.forageKgHa),
       restDays: paddock.restDays,
       residualCm: paddock.residualCm ?? 12,
       parasiteLoad: paddock.parasiteLoad ?? 0,
       fenceOk: paddock.fenceOk ?? true,
-      waterHeated: false,
+      waterHeated: waterHeatedOf(paddock),
     },
     { days: 7, cropYearDay },
   ).paddock;
@@ -107,6 +145,8 @@ function restHousingPaddock(
     ...paddock,
     restDays: rested.restDays,
     forageKgHa: Math.round(rested.forageKgHa * 1000) / 1000,
+    forageCeilingKgHa: Math.round(rested.forageCeilingKgHa * 1000) / 1000,
+    forageCeilingMaxKgHa: Math.round(rested.forageCeilingMaxKgHa * 1000) / 1000,
     residualCm: Math.round(rested.residualCm * 1000) / 1000,
     parasiteLoad: Math.round(rested.parasiteLoad * 1000) / 1000,
   };
@@ -381,6 +421,7 @@ function invokeMoveHerd(state: FarmState, args: unknown): ToolInvocationResult {
           housingId: housing.id,
           housing: seams.housing,
           shelterKind: seams.shelterKind,
+          ...(paddockId.length > 0 ? { paddockId } : {}),
         }
       : herd,
   );
@@ -393,6 +434,7 @@ function invokeMoveHerd(state: FarmState, args: unknown): ToolInvocationResult {
       head: found.herd.head,
       housing: seams.housing,
       shelterKind: seams.shelterKind,
+      ...(paddockId.length > 0 ? { paddockId } : {}),
     },
   };
 }
@@ -423,13 +465,45 @@ function invokeFenceCheck(
     };
   }
   if (isFenceDown(paddock) && repair) {
+    if (state.finance.cashCents < FENCE_REPAIR_COST_CENTS) {
+      return {
+        state,
+        code: 'INSUFFICIENT_FUNDS',
+        data: { paddockId, requiredCents: FENCE_REPAIR_COST_CENTS },
+      };
+    }
+    const ledger = postLedgerEntry(
+      state.ledger,
+      state.clock,
+      `Paddock fence repair: ${paddockId}`,
+      [
+        {
+          accountId: 'repairs',
+          direction: 'debit',
+          amountCents: FENCE_REPAIR_COST_CENTS,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: FENCE_REPAIR_COST_CENTS,
+        },
+      ],
+    );
     const paddocks = (state.paddocks ?? []).map((paddock, paddockIndex) =>
       paddockIndex === index ? { ...paddock, fenceOk: true } : paddock,
     );
     return {
-      state: { ...state, paddocks },
+      state: {
+        ...state,
+        paddocks,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      },
       code: 'OK',
-      data: { paddockId, fenceOk: true, repaired: true },
+      data: { paddockId, fenceOk: true, repaired: true, costCents: FENCE_REPAIR_COST_CENTS },
     };
   }
   return {
@@ -447,6 +521,7 @@ function invokeFenceCheck(
 function invokeRotatePasture(
   state: FarmState,
   args: unknown,
+  context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
   const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -456,12 +531,47 @@ function invokeRotatePasture(
     'to_paddock',
     'paddockId',
   );
-  const fromPaddockId = stringArgAny(input, 'fromPaddockId', 'from_paddock');
+  const requestedFromPaddockId = stringArgAny(
+    input,
+    'fromPaddockId',
+    'from_paddock',
+  );
   const housingId = stringArgAny(input, 'housingId', 'housing_id');
   const found = findHerd(state, herdId);
   if (found === null) {
     return { state, code: 'UNKNOWN_ID', data: { herdId } };
   }
+  // The herd's recorded location is authoritative: a caller cannot rest a
+  // paddock the herd was never on by naming it as `fromPaddockId`.
+  if (
+    found.herd.paddockId !== undefined &&
+    requestedFromPaddockId.length > 0 &&
+    requestedFromPaddockId !== found.herd.paddockId
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        herdId,
+        fromPaddockId: requestedFromPaddockId,
+        currentPaddockId: found.herd.paddockId,
+        reason: 'fromPaddockId does not match the herd location',
+      },
+    };
+  }
+  if (grazedTodayToday(found.herd, state)) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        herdId,
+        reason: 'herd already grazed today; one grazing bout per herd per day',
+        enablingTool: 'end_phase',
+      },
+    };
+  }
+  const fromPaddockId =
+    found.herd.paddockId ?? requestedFromPaddockId;
   const paddocks = state.paddocks ?? [];
   const toIndex = paddocks.findIndex((paddock) => paddock.id === toPaddockId);
   if (toIndex < 0 || toPaddockId.length === 0) {
@@ -489,16 +599,22 @@ function invokeRotatePasture(
     next = moved.state;
   }
   const grazingDestination = grazingPaddockFor(destination);
-  const tMinC =
+  const tMinC = paddockTMinC(state, context);
+  const ignoredTMinC =
     typeof input['tMinC'] === 'number' && Number.isFinite(input['tMinC'])
-      ? input['tMinC']
-      : 10;
+      ? ['tMinC']
+      : [];
   const rotation = checkRotation(grazingDestination, { tMinC });
   if (!rotation.ok) {
     return {
       state,
       code: rotation.code,
-      data: { herdId, paddockId: toPaddockId, message: rotation.message },
+      data: {
+        herdId,
+        paddockId: toPaddockId,
+        message: rotation.message,
+        ...(ignoredTMinC.length === 0 ? {} : { ignoredArgs: ignoredTMinC }),
+      },
     };
   }
   const auPerHead = auPerHeadForSpecies(found.herd.speciesId);
@@ -518,6 +634,10 @@ function invokeRotatePasture(
     ...destination,
     restDays: graze.paddock.restDays,
     forageKgHa: Math.round(graze.paddock.forageKgHa * 1000) / 1000,
+    forageCeilingKgHa:
+      Math.round(graze.paddock.forageCeilingKgHa * 1000) / 1000,
+    forageCeilingMaxKgHa:
+      Math.round(graze.paddock.forageCeilingMaxKgHa * 1000) / 1000,
     residualCm: Math.round(graze.paddock.residualCm * 1000) / 1000,
     parasiteLoad: Math.round(graze.paddock.parasiteLoad * 1000) / 1000,
   };
@@ -535,8 +655,22 @@ function invokeRotatePasture(
         ? restHousingPaddock(paddock, state.clock.day)
         : paddock,
     );
+  const relocatedLivestock = credited.livestock.map((herd, index) =>
+    index === found.index
+      ? {
+          ...herd,
+          paddockId: toPaddockId,
+          lastGrazeYearIndex: state.clock.yearIndex,
+          lastGrazeDay: state.clock.day,
+        }
+      : herd,
+  );
   return {
-    state: { ...credited, paddocks: nextPaddocks },
+    state: {
+      ...credited,
+      paddocks: nextPaddocks,
+      livestock: relocatedLivestock,
+    },
     code: 'OK',
     data: {
       herdId,
@@ -552,6 +686,7 @@ function invokeRotatePasture(
         tMinC,
         waterHeated: waterHeatedOf(destination),
       }),
+      ...(ignoredTMinC.length === 0 ? {} : { ignoredArgs: ignoredTMinC }),
     },
   };
 }
@@ -559,6 +694,7 @@ function invokeRotatePasture(
 function invokeCheckRotation(
   state: FarmState,
   args: unknown,
+  context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
   const paddockId = stringArgAny(input, 'paddockId', 'paddock_id');
@@ -568,7 +704,11 @@ function invokeCheckRotation(
   if (paddock === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { paddockId } };
   }
-  const tMinC = numberArg(input, 'tMinC', 10);
+  const tMinC = paddockTMinC(state, context);
+  const ignoredTMinC =
+    typeof input['tMinC'] === 'number' && Number.isFinite(input['tMinC'])
+      ? ['tMinC']
+      : [];
   const rotation = checkRotation(grazingPaddockFor(paddock), { tMinC });
   return rotation.ok
     ? {
@@ -583,19 +723,26 @@ function invokeCheckRotation(
             tMinC,
             waterHeated: waterHeatedOf(paddock),
           }),
+          tMinC,
+          ...(ignoredTMinC.length === 0 ? {} : { ignoredArgs: ignoredTMinC }),
         },
       }
     : {
         state,
-        code:
-          rotation.code === 'FENCE_DOWN' ? 'FENCE_DOWN' : 'VALIDATION_ERROR',
-        data: { paddockId, reason: rotation.code, message: rotation.message },
+        code: rotation.code,
+        data: {
+          paddockId,
+          reason: rotation.code,
+          message: rotation.message,
+          ...(ignoredTMinC.length === 0 ? {} : { ignoredArgs: ignoredTMinC }),
+        },
       };
 }
 
 function invokeGrazePaddock(
   state: FarmState,
   args: unknown,
+  context?: ToolInvocationContext,
 ): ToolInvocationResult {
   const input = asRecord(args);
   const paddockId = stringArgAny(input, 'paddockId', 'paddock_id');
@@ -608,16 +755,56 @@ function invokeGrazePaddock(
   if (paddock === undefined || found === null) {
     return { state, code: 'UNKNOWN_ID', data: { paddockId, herdId } };
   }
-  const tMinC = numberArg(input, 'tMinC', 10);
+  if (grazedTodayToday(found.herd, state)) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        paddockId,
+        herdId,
+        reason: 'herd already grazed today; one grazing bout per herd per day',
+        enablingTool: 'end_phase',
+      },
+    };
+  }
+  // A herd grazes only the paddock it stands on; move it there first with
+  // rotate_pasture or move_herd so one herd cannot strip every paddock.
+  if (found.herd.paddockId !== paddockId) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        paddockId,
+        herdId,
+        currentPaddockId: found.herd.paddockId ?? null,
+        reason: 'herd is not in this paddock',
+        enablingTool: 'rotate_pasture',
+      },
+    };
+  }
+  const tMinC = paddockTMinC(state, context);
+  const ignoredTMinC =
+    typeof input['tMinC'] === 'number' && Number.isFinite(input['tMinC'])
+      ? ['tMinC']
+      : [];
   const rotation = checkRotation(grazingPaddockFor(paddock), { tMinC });
   if (!rotation.ok) {
     return {
       state,
-      code: rotation.code === 'FENCE_DOWN' ? 'FENCE_DOWN' : 'VALIDATION_ERROR',
-      data: { paddockId, reason: rotation.code, message: rotation.message },
+      code: rotation.code,
+      data: {
+        paddockId,
+        reason: rotation.code,
+        message: rotation.message,
+        ...(ignoredTMinC.length === 0 ? {} : { ignoredArgs: ignoredTMinC }),
+      },
     };
   }
-  const days = numberArg(input, 'days', 1);
+  const requestedDays = numberArg(input, 'days', 1);
+  const days = Math.max(
+    1,
+    Math.min(7, Number.isSafeInteger(requestedDays) ? requestedDays : 1),
+  );
   const auPerHead = auPerHeadForSpecies(found.herd.speciesId);
   const graze = grazePaddock(
     grazingPaddockFor(paddock),
@@ -631,16 +818,32 @@ function invokeGrazePaddock(
     { tMinC, waterHeated: waterHeatedOf(paddock) },
   );
   const credited = creditGrazedIntake(state, herdId, graze.intakeKg);
-  const paddocks = [...(credited.paddocks ?? [])];
+  const stamped: FarmState = {
+    ...credited,
+    livestock: credited.livestock.map((herd, index) =>
+      index === found.index
+        ? {
+            ...herd,
+            lastGrazeYearIndex: state.clock.yearIndex,
+            lastGrazeDay: state.clock.day,
+          }
+        : herd,
+    ),
+  };
+  const paddocks = [...(stamped.paddocks ?? [])];
   paddocks[paddockIndex] = {
     ...paddock,
     restDays: graze.paddock.restDays,
     forageKgHa: Math.round(graze.paddock.forageKgHa * 1000) / 1000,
+    forageCeilingKgHa:
+      Math.round(graze.paddock.forageCeilingKgHa * 1000) / 1000,
+    forageCeilingMaxKgHa:
+      Math.round(graze.paddock.forageCeilingMaxKgHa * 1000) / 1000,
     residualCm: Math.round(graze.paddock.residualCm * 1000) / 1000,
     parasiteLoad: Math.round(graze.paddock.parasiteLoad * 1000) / 1000,
   };
   return {
-    state: { ...credited, paddocks },
+    state: { ...stamped, paddocks },
     code: 'OK',
     data: {
       paddockId,
@@ -648,6 +851,10 @@ function invokeGrazePaddock(
       intakeKg: graze.intakeKg,
       demandKg: graze.demandKg,
       overgrazed: graze.overgrazed,
+      requestedDays,
+      days,
+      tMinC,
+      ...(ignoredTMinC.length === 0 ? {} : { ignoredArgs: ignoredTMinC }),
     },
   };
 }
@@ -664,6 +871,14 @@ function invokeHeatPaddockWater(
   );
   if (index < 0 || paddockId.length === 0) {
     return { state, code: 'UNKNOWN_ID', data: { paddockId } };
+  }
+  const paddock = (state.paddocks ?? [])[index];
+  if (paddock !== undefined && waterHeatedOf(paddock)) {
+    return {
+      state,
+      code: 'OK',
+      data: { paddockId, costCents: 0, waterHeated: true, alreadyHeated: true },
+    };
   }
   const costCents = 2_500;
   if (state.finance.cashCents < costCents) {
@@ -682,10 +897,8 @@ function invokeHeatPaddockWater(
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
     ],
   );
-  const paddocks = (state.paddocks ?? []).map((paddock, candidateIndex) =>
-    candidateIndex === index
-      ? ({ ...paddock, waterHeated: true } as HousingPaddockState)
-      : paddock,
+  const paddocks = (state.paddocks ?? []).map((candidate, candidateIndex) =>
+    candidateIndex === index ? { ...candidate, waterHeated: true } : candidate,
   );
   return {
     state: {
@@ -732,7 +945,10 @@ function invokeAssignPasture(
   if (field === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { fieldId } };
   }
-  const forageKgHa = field.forageKgHa ?? (acres > 0 ? 1_200 : 0);
+  const forageKgHa = Math.min(
+    PASTURE_FORAGE_CEILING_KG_HA,
+    field.forageKgHa ?? (acres > 0 ? 1_200 : 0),
+  );
   const fields = state.fields.map((candidate) =>
     candidate.id === fieldId
       ? { ...candidate, pastureAcres: acres, forageKgHa }
@@ -806,7 +1022,7 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and rests the vacated paddock.',
-      invoke: (state, args) => invokeRotatePasture(state, args),
+      invoke: (state, args, context) => invokeRotatePasture(state, args, context),
     },
   },
   {
@@ -818,7 +1034,7 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Read the 21-day rest, fence and water-freeze gates for a paddock before rotating a herd onto it.',
-      invoke: (state, args) => invokeCheckRotation(state, args),
+      invoke: (state, args, context) => invokeCheckRotation(state, args, context),
     },
   },
   {
@@ -829,7 +1045,7 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       action: 'establish_paddock',
       phase: 'M/A/E',
       description:
-        'Establish a validated paddock (positive acres and forage, non-negative rest) so rotation and grazing tools resolve from a fresh run.',
+        'Establish a validated paddock on the farm\'s own acres with capped forage (<=4,000 kg/ha). A new paddock starts rested (21 days) so rotation can enter it; move a herd in with rotate_pasture.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const paddocks = state.paddocks ?? [];
@@ -842,12 +1058,18 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
           stringArgAny(input, 'paddockId', 'id') ||
           `PADDOCK-${state.clock.yearIndex}-${sequence}`;
         const acres = numberArg(input, 'acres', 0);
-        const forageKgHa = numberArg(input, 'forageKgHa', 1_200);
+        const requestedForageKgHa = numberArg(input, 'forageKgHa', 1_200);
+        const forageKgHa = Math.max(
+          0,
+          Math.min(PASTURE_FORAGE_CEILING_KG_HA, requestedForageKgHa),
+        );
         const established = establishPaddockResult(state, {
           id,
           acres,
           forageKgHa,
-          restDays: 0,
+          forageCeilingKgHa: forageKgHa,
+          forageCeilingMaxKgHa: PASTURE_FORAGE_CEILING_KG_HA,
+          restDays: PADDOCK_REST_DAYS_REQUIRED,
           ...(numberArg(input, 'residualCm', -1) >= 0
             ? { residualCm: numberArg(input, 'residualCm', 0) }
             : {}),
@@ -871,7 +1093,12 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
           code: 'OK',
-          data: { paddockId: id },
+          data: {
+            paddockId: id,
+            requestedForageKgHa,
+            forageKgHa,
+            restDays: PADDOCK_REST_DAYS_REQUIRED,
+          },
         };
       },
     },
@@ -884,8 +1111,8 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       action: 'graze_paddock',
       phase: 'M/A/E',
       description:
-        'Graze a paddock with one herd for one or more days; gates on fence, water and rest, depletes forage and reports overgrazing.',
-      invoke: (state, args) => invokeGrazePaddock(state, args),
+        'Graze the paddock the herd currently stands in for 1-7 days; gates on fence, water and rest, depletes forage and reports overgrazing.',
+      invoke: (state, args, context) => invokeGrazePaddock(state, args, context),
     },
   },
   {

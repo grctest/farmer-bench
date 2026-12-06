@@ -148,6 +148,7 @@ import {
   PLANTING_SLOPES,
   REPLANT_TRIGGERS,
   replantFeasibleForDay,
+  replantTargetForCrop,
   replantTriggered,
 } from '../../engine/timing-curves.ts';
 import { varietiesForCrop } from '../../engine/varieties.ts';
@@ -637,6 +638,11 @@ const getFieldStatus: OrderedToolDefinition = {
           soilLostKgHa: field.cropStand?.soilLostKgHa ?? 0,
           crustLossPct: field.cropStand?.crustLossPct ?? 0,
           emergedPlantsPerAcre: field.cropStand?.emergedPlantsPerAcre ?? null,
+          targetPlantsPerAcre:
+            field.cropStand?.targetPlantsPerAcre ??
+            (field.cropStand === undefined
+              ? null
+              : (replantTargetForCrop(field.cropStand.cropId) ?? null)),
           replantRecommended: field.cropStand?.replantRecommended ?? false,
           leafWetnessHours: field.cropStand?.leafWetnessHours ?? null,
           infectionPressure: field.cropStand?.infectionPressure ?? null,
@@ -2720,6 +2726,7 @@ const getReplantAdvice: OrderedToolDefinition = {
         stand === undefined
           ? false
           : replantFeasibleForDay(state.clock.day, stand.gddTarget);
+      const persistedTarget = stand?.targetPlantsPerAcre;
       return {
         state,
         code: 'OK',
@@ -2728,9 +2735,15 @@ const getReplantAdvice: OrderedToolDefinition = {
           cropId: supported ? cropId : null,
           plantingDay: Number.isFinite(plantingDay) ? plantingDay : null,
           emergedPlantsPerAcre: plants ?? null,
-          targetPlantsPerAcre: supported
-            ? REPLANT_TRIGGERS[cropId].targetPlantsPerAcre
-            : null,
+          targetPlantsPerAcre:
+            persistedTarget ??
+            (supported ? REPLANT_TRIGGERS[cropId].targetPlantsPerAcre : null),
+          targetSource:
+            persistedTarget !== undefined
+              ? 'planted'
+              : supported
+                ? 'trigger_table'
+                : null,
           crustLossPct:
             stand?.crustLossPct ?? Math.round(crustLoss * 1000) / 10,
           replantRecommended:

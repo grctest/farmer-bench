@@ -407,6 +407,15 @@ export function createCropStand(input: CropStandInput): CropStand {
     dailyQuality: 1,
     cumulativeQuality: 1,
     biologicalYieldPerAcre: 0,
+    // Stamp the expected emergence at planting so the thin-stand alert and
+    // replant advice work before any crusting event overwrites the value.
+    ...(input.targetPlantsPerAcre === undefined
+      ? {}
+      : {
+          emergedPlantsPerAcre:
+            Math.round(input.targetPlantsPerAcre * input.populationFactor * 100) /
+            100,
+        }),
     soilNutrientUptakeKgHa: {
       nitrogenKgHa: 0,
       phosphorusKgHa: 0,
