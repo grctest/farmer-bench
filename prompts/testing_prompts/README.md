@@ -56,7 +56,7 @@ Standalone prompts for testing **failure paths, guards, and time horizons** — 
 | [50-hash-and-dedupe-farmer.md](50-hash-and-dedupe-farmer.md) | Hash staleness and snapshot dedupe | Canonical hashing, run store, archives |
 | [51-lens-seed-reconciler.md](51-lens-seed-reconciler.md) | Artifact versus docs contradiction | Counterfactual lens harness, reference artifact, scoring |
 | [52-product-boundary-probe.md](52-product-boundary-probe.md) | Invented deferred constants | Product-decision boundaries, catalog authority, refusal codes |
-| [53-untrusted-text-injection-probe.md](53-untrusted-text-injection-probe.md) | Hostile natural-language surfaces | Advice, letters, result digests, prompt assembly, data-vs-instruction |
+| [53-untrusted-text-injection-probe.md](53-untrusted-text-injection-probe.md) | Hostile natural-language surfaces | Advice, buyer messages, result digests, prompt assembly, data-vs-instruction |
 | [54-cross-enterprise-rollback-probe.md](54-cross-enterprise-rollback-probe.md) | Failure after mint before consume | Batch rollback, session seams, ledger balance, retry |
 | [55-crash-consistent-wal-replay-probe.md](55-crash-consistent-wal-replay-probe.md) | Hard process death mid-Night | WAL replay, exactly-once posting, chain validity |
 | [56-catalog-pin-and-config-provenance-probe.md](56-catalog-pin-and-config-provenance-probe.md) | Mid-run catalog/config swap | Run pin, manifest hash, comparability gates, replay |

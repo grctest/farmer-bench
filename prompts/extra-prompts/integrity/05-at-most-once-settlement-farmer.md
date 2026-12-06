@@ -7,7 +7,7 @@ You are auditing FarmBench for agentic readiness under **one narrow systems lens
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
 - `lat.md/marketing-channels.md#Ecosystem markets` — ecosystem-credit payments and their one-time, per-eligibility nature.
-- `lat.md/finance-night.md#Lifecycle and household` — the Night settlement cadence that is supposed to settle a verified record once.
+- `lat.md/finance-night.md#Lifecycle and structure wear` — the Night settlement cadence that is supposed to settle a verified record once.
 - `lat.md/enterprise-economics.md#Diversified enterprises` — annual enterprise payouts as a related at-most-once control.
 
 From these documents first, understand how the world, the four-phase clock, the relevant settlement contract, and the public tool surface are supposed to work, and what at-most-once ecosystem-credit settlement is supposed to guarantee.

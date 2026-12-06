@@ -16,7 +16,7 @@ Focus especially on:
 - `lat.md/nutrient-herd-detail.md` — **Body condition and hazards** and **Reserves and mortality**.
 - `lat.md/livestock.md` — **Herds** and **Detail levels**.
 - `lat.md/compliance-trade.md` — **Food safety** and **Chain audit and verification**.
-- `lat.md/finance.md` — **Ledger** and **Night settlement**; `lat.md/finance-night.md` — **Lifecycle and household**.
+- `lat.md/finance.md` — **Ledger** and **Night settlement**; `lat.md/finance-night.md` — **Lifecycle and structure wear**.
 - `lat.md/scoring.md` — **NAV and outcomes** and **Single-authority valuation adjustments**.
 - `lat.md/tool-catalog.md` — **Observation and memory** and **Field and animals**; `lat.md/tool-plumbing.md` — **Livestock tools** and **Livestock action tables**.
 - `lat.md/remediation-state.md` — **Agent-readiness v4 remediation sweep**; `lat.md/agent-readiness.md` and `lat.md/code-quality-improvements.md` only as current-map leads to re-check in source.

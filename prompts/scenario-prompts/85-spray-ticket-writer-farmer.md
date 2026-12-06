@@ -18,7 +18,7 @@ Focus especially on:
 - `lat.md/community-welfare.md` — Community standing, Owner work capacity.
 - `lat.md/scheduler.md` — Work orders, Scheduling loop, Carry-over and resume, Capacity, Crew capacity caveat.
 - `lat.md/machinery-labor.md` — Labor, Worker skill, authority, and standing rosters.
-- `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Lifecycle and household, Transfers and compliance.
+- `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Lifecycle and structure wear, Transfers and compliance.
 - `lat.md/scoring.md`, `lat.md/invariants.md` — NAV and outcomes, Invariant hub, Foundation and extra.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` — Registry groups, Work-order tools, Schema fallbacks, Argument normalization, Work-order variants.
 - `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — Current implementation leads, never substitutes for source.

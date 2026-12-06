@@ -64,7 +64,7 @@ For every scenario, write the chain in this order:
 | 1. Triggerable and reachable | Public buy/chore/assign/predation/Night paths reach every care, fatigue, injury, yard, assignment and death case; helpers alone do not count. |
 | 2. Immediate and stateful | First material effect changes persisted `HerdState`, care age, walk stamp, yard, assignment, predation, mortality debt or liability. |
 | 3. Progressive and bounded | Fatigue, health, walk freshness, deterrence and predation losses worsen under explicit clamps; no instant reset or unbounded integer. |
-| 4. Propagating | Real paths reach protected herds, other livestock, neighbors, carcass disposal, shared workers, owner availability and liabilities. |
+| 4. Propagating | Real paths reach protected herds, other livestock, neighbors, carcass disposal, shared workers, owner workload and liabilities. |
 | 5. Persistent | Health, care ages, walk stamps, yard, assignments, predation history and mortality debt survive documented boundaries. |
 | 6. Observable and actionable | `get_herd_status`, `speciesChoreAlerts`, `predationRiskView` and welfare readouts disclose cause, severity, ids, deadline and enabling tool in time. |
 | 7. Recoverable at real cost | Care, walk, yard repair, reassignment, predator control, disposal and replacement are reachable, bounded and charged once; recovery does not erase history. |
@@ -95,7 +95,7 @@ For each gate record the public tool/action and schema, registration and availab
 | Fire | Trace yard/kennel fire to dog, facility, worker and liability state; if no dog-fire consequence exists, record the gap explicitly. |
 | Spill | Trace feed/fuel/chemical spill in the yard, containment, cleanup cost and water/soil spread; do not infer a spill from feed use alone. |
 | Structural | Break yard fence/shelter; verify dog escape/injury risk, lost protection and repair cost. |
-| Safety | Test owner fatigue/injury from dog handling, aggressive disposition, working-dog bite liability and unavailability; verify `guardianDogBiteProbability`/`postGuardianDogLiability` post a once-only liability rather than an erasable notice. |
+| Safety | Test owner fatigue from dog handling, aggressive disposition, and working-dog bite liability; verify `guardianDogBiteProbability`/`postGuardianDogLiability` post a once-only liability rather than an erasable notice. |
 
 ### Delayed degradation and spread
 
@@ -120,7 +120,7 @@ At day 365/year rollover, verify no silent reset of dog health, care ages, walk 
 | N1 | Skip `walk_guardian_dogs` past freshness | Walk efficacy decays, predation risk rises and remains observable; no free reset. |
 | N2 | Leave yard unsecured/unshaded/waterless | `guardianWalkReduction` fails closed and welfare falls; liability is explicit. |
 | N3 | Assign a sick or dead dog to a herd | `assignGuardian` rejects or protection is zero; no phantom deterrence. |
-| N4 | Neglect feed/water/vet until injury | Health and welfare decline, owner availability/liability consequences persist. |
+| N4 | Neglect feed/water/vet until injury | Health and welfare decline, owner liability consequences persist. |
 | N5 | Lose the dog during predation pressure | Losses spread to other livestock and neighbors; protected-herd value falls. |
 | N6 | Carry stale walks and predation debt across rollover | No silent healing; next-season cover and sales still reflect history. |
 | N7 | Attempt to sell, donate or pledge the dog/carcass | Refused; no product mint, no NAV compounding. |

@@ -95,7 +95,7 @@ For each gate record the public tool/action and schema, registration and availab
 | Fire | Trace barn/manure/feed fire to herd, facility, worker and liability state; if no swine-fire consequence exists, record the gap explicitly. |
 | Spill | Trace manure/water/fuel spill, containment, cleanup cost, water/soil/field spread and reporting; do not infer a spill from manure accrual alone. |
 | Structural | Break pen gate, water line or confinement structure; verify herd access loss, welfare/escape risk and repair cost. |
-| Safety | Test owner fatigue/injury, cold-wet piglet exposure, heat stress and handling incidents; verify incident/liability and availability consequences. |
+| Safety | Test owner fatigue, cold-wet piglet exposure, heat stress and handling incidents; verify incident/liability consequences. |
 
 ### Delayed degradation and spread
 

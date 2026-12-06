@@ -16,7 +16,7 @@ Focus especially on:
 - `lat.md/livestock.md` — Herds, Detail levels.
 - `lat.md/nutrient-herd-detail.md` — Body condition and hazards, Reserves and mortality, Cohort and animal limits.
 - `lat.md/community-welfare.md` — Animal care, Owner work capacity.
-- `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Lifecycle and household.
+- `lat.md/finance.md`, `lat.md/finance-night.md` — Ledger, Night settlement, Lifecycle and structure wear.
 - `lat.md/scoring.md`, `lat.md/invariants.md` — NAV and outcomes, Single-authority valuation adjustments, Invariant hub, Livestock and community.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` — Registry groups, Schema fallbacks, Argument normalization, Livestock tools, Livestock action tables, Livestock sales and processing.
 - `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` — Current implementation leads, never substitutes for source.

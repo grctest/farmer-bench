@@ -45,7 +45,7 @@ Classify a stage as **fully functional** only when all applicable gates pass:
 For each stage record the public tool/action and exact schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol, and evidence class. A helper, constant, state field, or notice without a live caller is not an implemented loop.
 
 1. **Orientation** — trace `get_herd_status`, `get_welfare_report`, and `get_observation`: are procedure history, species eligibility, due follow-ups, operator qualifications, and next actions discoverable?
-2. **Skill gating** — trace state-derived operator skill, stockperson specialty, livestock-safety certification, owner capability, and under-skilled rejection recovery.
+2. **Skill gating** — trace state-derived operator skill, stockperson specialty, livestock-safety certification, and under-skilled rejection recovery.
 3. **Execution** — trace `manage_livestock` actions `dehorn`, `castrate`, `tag_id`, `hoof_trim`, and `dental`: exact action names, species gates, per-head cost, seeded complication, and bounded records.
 4. **Downstream reads** — verify procedure records and scores actually feed welfare, health, sale gates, or observations; distinguish live consumers from published helpers.
 5. **Vet interplay** — trace `call_vet`, `pregnancy_check`, `assist_birth`, and `treat` alongside routine work, including ledger-derived cash and shared withdrawal state.

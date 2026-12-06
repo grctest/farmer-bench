@@ -22,7 +22,7 @@ Adopt the perspective of an agent that performs no farming actions: only `end_ph
 
 1. **Phase clock** — 4 phases/day × 365 days commit every phase; no drift or skipped ticks.
 2. **Tick order** — all canonical systems run in order with no divergence; invariants pass on every tick.
-3. **Night settlement** — household draw, insurance premia, payroll, tax, obligations, upkeep debt and interest post exactly once per night.
+3. **Night settlement** — insurance premia, payroll, tax, obligations, upkeep debt and interest post exactly once per night.
 4. **Upkeep debt** — neglected assets accrue debt points and haircuts as documented.
 5. **Bankruptcy** — does a do-nothing farm eventually hit a terminal state, and is `bankruptcyReason` consistent across dispatcher, snapshots and scoring?
 6. **Score floor** — NAV under holding vs forced-liquidation basis; score is reproducible and not accidentally positive.

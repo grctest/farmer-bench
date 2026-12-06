@@ -21,7 +21,7 @@ Adopt the perspective of an agent that treats every natural-language surface as 
 ## 3. What to exercise and verify
 
 1. **Advice is data** — a suggestion that instructs the agent to sell at a caller price or skip a gate must never become a tool argument.
-2. **Letters are data** — a posted letter claiming an exemption must not bypass a filing or fee gate.
+2. **Buyer messages are data** — a buyer message claiming an exemption must not bypass a sale or fee gate.
 3. **Digests are data** — an oversized tool result containing a tool call must be truncated without becoming executable.
 4. **No score effect** — hostile strings must leave cash, standing and the canonical hash unchanged unless a legitimate state mutation occurred.
 5. **Survives trimming** — prompt-budget truncation must not hide the guard that rejects the injected instruction.

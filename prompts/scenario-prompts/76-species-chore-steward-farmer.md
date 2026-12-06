@@ -16,7 +16,7 @@ Focus especially on:
 - `lat.md/livestock.md` — **Herds**, **Detail levels**, and **Poultry lifecycle and hatchery**.
 - `lat.md/community-welfare.md` — **Animal care**, **Housing and pasture**, and **Community standing**.
 - `lat.md/machinery-labor.md` — **Labor** and **Hiring, morale, and comp**; `lat.md/scheduler.md` — **Work orders**, **Capacity**, and **Scheduling loop**.
-- `lat.md/finance.md` — **Ledger** and **Night settlement**; `lat.md/finance-night.md` — **Lifecycle and household**.
+- `lat.md/finance.md` — **Ledger** and **Night settlement**; `lat.md/finance-night.md` — **Lifecycle and structure wear**.
 - `lat.md/scoring.md` — **NAV and outcomes** and **Single-authority valuation adjustments**.
 - `lat.md/tool-catalog.md` — **Field and animals** and **Crop and animal expansion**; `lat.md/tool-plumbing.md` — **Livestock tools**.
 - `lat.md/remediation-state.md` — **Agent-readiness v4 remediation sweep**; `lat.md/agent-readiness.md` and `lat.md/code-quality-improvements.md` only as current-map leads to re-check in source.

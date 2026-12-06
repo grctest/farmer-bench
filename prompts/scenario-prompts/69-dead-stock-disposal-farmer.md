@@ -15,7 +15,7 @@ Focus especially on:
 - `lat.md/livestock-systems.md` — Welfare and husbandry; Predation and barn hygiene; Disease and health.
 - `lat.md/environmental-systems.md` — Waste handling.
 - `lat.md/livestock.md` — Herds.
-- `lat.md/finance-night.md` — Lifecycle and household.
+- `lat.md/finance-night.md` — Lifecycle and structure wear.
 - `lat.md/compliance-trade.md` — Food safety.
 - `lat.md/community-welfare.md` — Community standing and Animal care.
 - `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, and `lat.md/tool-plumbing.md` — current predation, animal-care, operations, and finance owners.

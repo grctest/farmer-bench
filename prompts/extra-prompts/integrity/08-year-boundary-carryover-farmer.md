@@ -7,7 +7,7 @@ You are auditing FarmBench for agentic readiness under **one narrow systems lens
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
 - `lat.md/scheduler.md#Carry-over and resume` — how paused orders, TTL, overdue bumps and machine holds survive the crop-year boundary and resume.
-- `lat.md/finance-night.md#Lifecycle and household` — how calendar-keyed lifecycle and amortized records age at Night across years.
+- `lat.md/finance-night.md#Lifecycle and structure wear` — how calendar-keyed lifecycle and amortized records age at Night across years.
 - `lat.md/core-primitives.md#Calendar` — how absolute run day keys aging versus a resetting crop-year day.
 
 From these documents first, understand how the world, the four-phase clock, the relevant simulation contract, and the public tool surface are supposed to work, and what cross-year carryover is supposed to guarantee.

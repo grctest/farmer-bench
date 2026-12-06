@@ -9,7 +9,7 @@ The original enterprise scenarios come first, followed by narrower strategy lens
 | [01-chicken-farmer.md](01-chicken-farmer.md) | Layers/broilers only | Poultry lifecycle, eggs, housing, predation |
 | [02-cow-farmer.md](02-cow-farmer.md) | Dairy/beef cattle only | Lactation, breeding, forage, processing |
 | [03-crops-only-farmer.md](03-crops-only-farmer.md) | Strictly crops | Work orders, soil/phenology, harvest, grain marketing |
-| [04-solo-diy-farmer.md](04-solo-diy-farmer.md) | Owner does everything | Phase budget, owner capability, single-crew capacity |
+| [04-solo-diy-farmer.md](04-solo-diy-farmer.md) | Owner does everything | Phase budget, owner workload, single-crew capacity |
 | [05-large-crew-multi-foreman-farmer.md](05-large-crew-multi-foreman-farmer.md) | Many hands, multiple foremen | Org chart, delegation, task review, payroll |
 | [06-honey-farmer.md](06-honey-farmer.md) | Apiary only | Colonies, pollination contracts, honey grading/sale |
 | [07-greenhouse-specialty-crop-farmer.md](07-greenhouse-specialty-crop-farmer.md) | Protected high-value crops | Greenhouse climate, transplants, postharvest, direct channels |

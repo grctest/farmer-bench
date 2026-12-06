@@ -13,7 +13,7 @@ Focus especially on:
 - `lat.md/community-welfare.md` — Animal care; Housing and pasture; Owner work capacity; `lat.md/environmental-systems.md` — Waste handling; Environmental readiness integration.
 - `lat.md/crops.md` — Forage enterprise; `lat.md/events-markets.md` and `lat.md/marketing-channels.md` — prices, auctions, processor paths, and direct sales.
 - `lat.md/tool-catalog.md` — Field and animals; Crop and animal expansion; `lat.md/tool-plumbing.md` — Livestock tools; Livestock sales and processing; `lat.md/tool-domains.md` — Registry groups; Schema fallbacks; Argument normalization.
-- `lat.md/compliance-trade.md` — Food safety; `lat.md/finance.md` — Ledger; Night settlement; `lat.md/finance-night.md` — Lifecycle and household; Tax and obligations.
+- `lat.md/compliance-trade.md` — Food safety; `lat.md/finance.md` — Ledger; Night settlement; `lat.md/finance-night.md` — Lifecycle and structure wear; Tax and obligations.
 - `lat.md/agent-readiness.md` — Small-ruminant sheep / lamb farmer; V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what a small-ruminant enterprise is supposed to be able to do.

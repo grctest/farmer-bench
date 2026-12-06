@@ -1,2 +1,2 @@
-v6:54bcc45e90ec5a6febe0f955a0ea075eb4ec91b9
-{"path":"src/farmbench/engine/finance/payroll-night.ts","symbols":[{"name":"payrollPenaltyNight","kind":"function","startLine":19,"endLine":160,"signature":"function payrollPenaltyNight("}],"timings":{"readMs":1.4963010000001304,"hashMs":0.08893900000020949,"cacheReadMs":1.923913999999968,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8232279999992898}}
+v6:5e02f8f654189b4790f302f72978e4c44199b5a6
+{"path":"src/farmbench/engine/finance/payroll-night.ts","symbols":[{"name":"payrollPenaltyNight","kind":"function","startLine":19,"endLine":179,"signature":"function payrollPenaltyNight("}],"timings":{"readMs":0.24139999999988504,"hashMs":0.019099999999980355,"cacheReadMs":0.27289999999993597,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9185999999999694}}

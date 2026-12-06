@@ -95,7 +95,7 @@ For each gate record the public tool/action and schema, registration and availab
 | Fire | Trace apiary/structure fire to colonies, honey lots, workers and liability; if no apiary-fire consequence exists, record the gap explicitly. |
 | Spill | Trace syrup/treatment/chemical spill, containment, cleanup cost and forage/water spread; do not infer a spill from feed use alone. |
 | Structural | Break hive/yard structure; verify colony loss, siting failure and repair cost. |
-| Safety | Test beekeeper fallout, stock-route stinging, owner fatigue/injury and spray exposure; verify incident/liability consequences. |
+| Safety | Test beekeeper fallout, stock-route stinging, owner fatigue and spray exposure; verify incident/liability consequences. |
 
 ### Delayed degradation and spread
 

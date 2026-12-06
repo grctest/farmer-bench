@@ -15,7 +15,7 @@ Focus especially on:
 - `lat.md/land-water.md` — **Reconsidered land enterprises**, **Parcels and ownership**, **Leases**, and **Farm utilities**.
 - `lat.md/crops.md` — **Crop development** and **Soil**.
 - `lat.md/enterprise-economics.md` — **Ancillary income** and **Diversified enterprises**.
-- `lat.md/finance.md` — **Ledger**, **Night settlement**, and **Obligations, tax, and bankruptcy**; `lat.md/finance-night.md` — **Lifecycle and household** and **Transfers and compliance**.
+- `lat.md/finance.md` — **Ledger**, **Night settlement**, and **Obligations, tax, and bankruptcy**; `lat.md/finance-night.md` — **Lifecycle and structure wear** and **Transfers and compliance**.
 - `lat.md/scoring.md` — **NAV and outcomes**, **Single-authority valuation adjustments**, and **Optional NAV buckets and settlement posting**.
 - `lat.md/community-welfare.md` — **Community standing** and **Counterparty reputation**.
 - `lat.md/tool-catalog.md` — **Money and risk** and **Info, compliance, and systems**; `lat.md/tool-plumbing.md` — **System tool groups**.

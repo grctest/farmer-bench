@@ -69,7 +69,7 @@ Specifically verify:
 
 ## 5. Scope guardrails
 
-Keep scope focused on agentic farming operations and system functionality — the farmer's home life and post-death succession planning are out of scope. Do not deeply audit any one enterprise's physics; the focus is whether pivots are reachable, additive, and non-destructive. Household/retirement/succession tools remain out of scope.
+Keep scope focused on agentic farming operations and system functionality — the farmer's home life and post-death succession planning are out of scope. Do not deeply audit any one enterprise's physics; the focus is whether pivots are reachable, additive, and non-destructive.
 
 ## 6. Deliverables
 

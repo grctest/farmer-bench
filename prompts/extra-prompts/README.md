@@ -18,4 +18,4 @@ Results go to `prompt_results/agent-extra-readiness/<category>/<scenario>/`, kep
 
 ## What is deliberately not here
 
-Adversarial caller-input abuse, determinism under perturbation and owner incapacity are already covered by [`testing_prompts/`](../testing_prompts/) (prompts 01, 04, 12, 13 and 15). These families complement rather than repeat those probes.
+Adversarial caller-input abuse and determinism under perturbation are already covered by [`testing_prompts/`](../testing_prompts/) (prompts 01, 04, 12, 13 and 15). These families complement rather than repeat those probes.

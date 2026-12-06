@@ -97,7 +97,7 @@ For each gate record the public tool/action and schema, registration and availab
 | Fire | Trace fire/heat events to flock, pasture, wool store and worker state; if no sheep- or wool-fire consequence exists, record the gap explicitly. |
 | Spill | Trace mineral/fuel/chemical spill onto pasture or water, containment, cleanup cost and spread; do not infer a spill from feed burn alone. |
 | Structural | Break fence/gate/water point; verify flock access loss, predation exposure and repair cost. |
-| Safety | Test owner fatigue/injury, working-dog handling, predatory encounter and lameless handling; verify incident/liability and availability consequences. |
+| Safety | Test owner fatigue, working-dog handling, predatory encounter and lameless handling; verify incident/liability consequences. |
 
 ### Delayed degradation and spread
 

@@ -10,7 +10,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 - `lat.md/weather.md#Daily weather` — daily maximum temperature driving heat stress.
 - `lat.md/weather.md#Work windows` — smoke, lightning and outdoor work restrictions.
 - `lat.md/compliance-trade.md#Employment compliance and PPE` — PPE and certification requirements.
-- `lat.md/community-welfare.md#Owner work capacity` — owner injury and capability consequences.
+- `lat.md/community-welfare.md#Owner work capacity` — owner hours and fatigue consequences.
 - `lat.md/tool-catalog.md#Machinery and labor` — the exposed safety tools.
 
 From these documents first, understand how the world, the four-phase/365-day phase clock, work orders, and the public tool surface are supposed to work, and what this narrow lens is supposed to be able to do.
@@ -27,7 +27,7 @@ Walk every stage and check whether every action on offer is genuinely **exposed*
 2. **Heat response** — does a live daily maximum above 32 °C raise `heatInjuryFactor` and feed `safetyIncidentRate`?.
 3. **Strain and mitigation** — does repetitive work beyond six hours add strain hazard, PPE clamp the rate, and certified operators halve it?.
 4. **Assignment gate** — does `evaluateWorkSafety` refuse uncertified assignments and does `recordSafetyIncident` book a real loss?.
-5. **Outcome** — does a fixed-seed hot week show an incident, cash and owner-capability delta, and are forged certification or PPE flags rejected?.
+5. **Outcome** — does a fixed-seed hot week show an incident, cash and owner-workload delta, and are forged certification or PPE flags rejected?.
 
 ## 4. Verify reality against intent in the codebase
 

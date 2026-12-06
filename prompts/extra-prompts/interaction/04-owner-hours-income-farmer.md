@@ -22,11 +22,11 @@ For each step record the exact schema, registry/availability predicate, handler,
 
 ## 4. Source anchors
 
-Verify `src/farmbench/engine/ancillary-income.ts#ownerHourConflict`, `#offFarmWageCents`, and `#cappedAncillaryIncomeCents`, plus the live `record_ancillary_income` handler in `src/farmbench/tools/registry/finance.ts`. Do not assume owner illness, injury, disability, or lifecycle state changes wage eligibility.
+Verify `src/farmbench/engine/ancillary-income.ts#ownerHourConflict`, `#offFarmWageCents`, and `#cappedAncillaryIncomeCents`, plus the live `record_ancillary_income` handler in `src/farmbench/tools/registry/finance.ts`. Wage eligibility is governed only by owner hours and the 12-hour conflict check; worker injury and illness remain staffing constraints for hired labor.
 
 ## 5. Scope guardrails
 
-Owner hours and fatigue are operational constraints. Owner household costs, personal health, retirement, succession, and death are out of scope. Worker injury and illness remain staffing constraints for hired labor, not owner-life mechanics.
+Owner hours and fatigue are operational constraints; worker injury and illness remain staffing constraints for hired labor.
 
 ## 6. Deliverable
 

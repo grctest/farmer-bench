@@ -12,7 +12,7 @@ Focus especially on:
 - `lat.md/marketing-channels.md` — Specialty contracts; Direct channels; Forward contracts and collections; Elevator and freight.
 - `lat.md/enterprise-economics.md` — Chains and sale paths; `lat.md/events-markets.md` — Markets and prices; Contracts and futures; Market report rhythm.
 - `lat.md/compliance-trade.md` — Food safety; Chain audit and verification; Records and logbooks; Specialty contracts and identity preservation; Application label checks.
-- `lat.md/livestock-systems.md` — Movement, processing, and reportables; `lat.md/finance.md` — Ledger; Night settlement; `lat.md/finance-night.md` — Lifecycle and household; Tax and obligations.
+- `lat.md/livestock-systems.md` — Movement, processing, and reportables; `lat.md/finance.md` — Ledger; Night settlement; `lat.md/finance-night.md` — Lifecycle and structure wear; Tax and obligations.
 - `lat.md/tool-catalog.md` — Crop and animal expansion; Markets and logistics; Info, compliance, and systems; `lat.md/tool-plumbing.md` — Livestock sales and processing; System tool groups; `lat.md/tool-domains.md` — Registry groups; Schema fallbacks; Argument normalization.
 - `lat.md/agent-readiness.md` — V4 scenario sweep (current implemented state); `lat.md/remediation-state.md` — Agent-readiness v4 remediation sweep; `lat.md/code-quality-improvements.md` — Error handling and trust boundaries; Gates and verification. Use earlier audits only as leads after current-source analysis.
 

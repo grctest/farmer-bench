@@ -81,7 +81,7 @@ For each gate record the public tool/action and schema, registration and availab
 | Defer engine service/calibration | Hours and overdue stamp persist | `applyMachineWear`, `breakdownHazard`, calibration drift | Paused orders, shared crew/machine pool, delayed planting or harvest | Hours, odometer and service debt are not rewound by rollover |
 | Miss planting/harvest window | Order becomes overdue then cancelled | Coverage void, stand failure, yield/`finalPlantingCoverage` penalty | Following crop choice, insurance, field history, buyer supply | `fieldHistory` and void coverage persist into the next crop year |
 | Miss waste pickup/spill/deadstock response | Due day passes | `noticeFineCents`, violation, inspection lottery | Water/soil, neighbours, reputation, disposal liability | Uncovered liability and violation survive rollover without re-fine |
-| Overwork owner | Fatigue and sleep debt rise | `heroScheduleDetected`, slips, injury and unavailability | Assigned work, delegation review, whole-farm capacity | Incident and disability status persist beyond the year line |
+| Overwork owner | Fatigue and sleep debt rise | `heroScheduleDetected`, slip risk, and reduced capacity | Assigned work, delegation review, whole-farm capacity | Fatigue and consecutive-work-day state persist beyond the year line |
 
 Worst case: omit every chore and service, then attempt to sell, donate and roll forward; each consequence must remain observable, valued and settled, never silently healed.
 

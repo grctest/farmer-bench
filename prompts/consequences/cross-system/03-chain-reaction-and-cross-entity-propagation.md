@@ -80,7 +80,7 @@ For each gate record the public tool/action and schema, registration and availab
 | Broken machine mid-order | Wear, condition, grounded state | `breakdownHazard`, repair downtime, parts cost | Queued orders, crew slot, missed planting/harvest window | Hours, debt and soil consequence carry forward |
 | Irrigation right lapses or pipe bursts | Right expiry, `burstActive`, field water | Water stress, trafficability, yield factor | Field stand, following crop, lender collateral view | Liability and soil water legacy persist |
 | Drift onto sensitive neighbour | Complaint record, standing delta | `recordDriftComplaint`, `DriftComplaintChain`, `driftComplaintRisk`, fine, `communityTermsMultiplier` | Neighbour terms, direct/elevator standing and buyer price persist | Standing and payable survive rollover |
-| Owner injury or overload | Fatigue, unavailable status | Slips, injury pay, lost work | Delegation review, scheduler capacity, whole-farm delay | Disability status and incident persist |
+| Owner overload | Fatigue and sleep debt | Slips, reduced work capacity | Delegation review, scheduler capacity, whole-farm delay | Workload state and consecutive work days persist |
 
 Worst case: start the originating failure, refuse every recovery action, then sell, donate and roll forward; the loss must snowball through every listed hop and remain visible and unsettled until paid.
 
