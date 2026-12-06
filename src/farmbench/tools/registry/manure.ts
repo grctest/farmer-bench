@@ -694,7 +694,7 @@ function applyManure(
   }
   const fields = [...flagged.fields];
   fields[fieldIndex] = {
-    ...field,
+    ...(flagged.fields[fieldIndex] ?? field),
     // Manure builds organic matter slowly (provisional rate, capped at 8%).
     soil: withOrganicMatter(
       applyNutrients(field.soil, scaled.soilApplication),

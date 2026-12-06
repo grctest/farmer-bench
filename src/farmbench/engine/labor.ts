@@ -8,7 +8,6 @@ import {
   type FlowerCropId,
 } from './flower-contract.ts';
 import { flowerCutPPEStocked } from './labour-compliance.ts';
-import { postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
 export const FLOWER_CUT_SPECIALTY = {
@@ -282,21 +281,6 @@ export function postFlowerCutLabour(
     absoluteRunDay(state.clock.yearIndex, state.clock.day),
   );
   const payCents = updated.payAccruedCents - worker.payAccruedCents;
-  const ledger =
-    payCents > 0
-      ? postLedgerEntry(state.ledger, state.clock, `Flower cut ${key}`, [
-          {
-            accountId: 'labor',
-            direction: 'debit' as const,
-            amountCents: payCents,
-          },
-          {
-            accountId: 'accounts_payable',
-            direction: 'credit' as const,
-            amountCents: payCents,
-          },
-        ])
-      : state.ledger;
   const posting: FlowerCutLabourPosting = {
     key,
     cropId: input.cropId,
@@ -309,7 +293,6 @@ export function postFlowerCutLabour(
   return {
     state: {
       ...workedState,
-      ledger,
       labour: {
         ...(state.labour ?? { workers: [], wagesPayableCents: 0 }),
         workers: state.labour?.workers.map((candidate) =>
@@ -471,6 +454,9 @@ export function workerAvailable(worker: WorkerState, hours: number): boolean {
     worker.employed &&
     worker.injury === undefined &&
     worker.illness === undefined &&
+    // Approved time off means unavailable: the rest_worker booking must not
+    // be silently overridden by dispatch or duty assignment.
+    (worker.timeOffDays ?? 0) <= 0 &&
     worker.fatigue < 90 &&
     hours <= worker.shiftHours * 1.5
   );

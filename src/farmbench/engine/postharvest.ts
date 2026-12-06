@@ -449,6 +449,23 @@ export function processHarvestLot(
   if (!Number.isFinite(lot.quantity) || lot.quantity <= 0) {
     return { ok: false, code: 'INVALID_QUANTITY' };
   }
+  // A lot that has already been through a line (graded or processed) cannot
+  // be run again: a second pass would mint a fresh graded id, reset the dated
+  // shelf life and compound the value premium on the same physical produce.
+  const alreadyWorked = lot as {
+    readonly gradedAtYearIndex?: number;
+    readonly gradedShelfLifeDays?: number;
+    readonly sourceLotId?: string;
+    readonly processedFromLotId?: string;
+  };
+  if (
+    alreadyWorked.gradedAtYearIndex !== undefined ||
+    alreadyWorked.gradedShelfLifeDays !== undefined ||
+    alreadyWorked.sourceLotId !== undefined ||
+    alreadyWorked.processedFromLotId !== undefined
+  ) {
+    return { ok: false, code: 'ALREADY_GRADED', data: { lotId } };
+  }
   const reservedCropShareQuantity = cropShareReservedQuantity(state, lotId);
   if (reservedCropShareQuantity > 0) {
     return {

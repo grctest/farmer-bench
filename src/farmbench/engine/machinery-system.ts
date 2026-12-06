@@ -1,7 +1,7 @@
 /** Applies recurring machinery wear, maintenance, and operating costs during ticks. */
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import {
   balerCalibrationLossPct,
   type CalibrationKind,
@@ -22,6 +22,7 @@ import {
 } from './dairy-operations.ts';
 import { applyEffects } from './effects.ts';
 import { truckLoadsForBushels } from './elevator.ts';
+import { postFuelTankLeakCostOnce } from './fuel-pricing.ts';
 import { hasCombineLossApplied } from './harvest.ts';
 import {
   SHED_SQ_FT_PER_IMPLEMENT,
@@ -668,12 +669,14 @@ export function createMachinerySystem(
       next = applyCombineLoss(next, clock);
       next = applyFuelColdNotice(next, clock, seed);
       next = applyFuelReserveNotices(next, clock, lowReserve);
+      // Odometer tracks each tick's field progress, so it must run on every
+      // phase, not only Night (daytime work is the bulk of the distance).
+      next = applyMachineOdometer(next, clock);
       if (next.clock.phase === 'night') {
         next = runScheduledMaintenance(next);
       }
-      // T8 lay-up + odometer (night pass always on).
+      // T8 lay-up (night pass always on).
       if (clock.phase === 'night') {
-        next = applyMachineOdometer(next, clock);
         next = applyMachineLayUp(next, clock);
         next = applyMachineColdExposure(next, clock, seed);
         next = repossessExpiredLeases(next, clock);
@@ -1634,9 +1637,11 @@ function rollMachineFireIgnition(
 ): Set<string> {
   const burned = new Set<string>();
   if (clock.phase !== 'night') return burned;
+  // The roll runs once per Night, so the annual rate is converted over the
+  // 365 nightly opportunities, not the 1,460 phase ticks.
   const tickProbability =
     1 -
-    (1 - MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY) ** (1 / TICKS_PER_CROP_YEAR);
+    (1 - MACHINE_NIGHT_FIRE_ANNUAL_PROBABILITY) ** (1 / DAYS_PER_CROP_YEAR);
   if (tickProbability <= 0) return burned;
   for (const machine of state.machinery.machines) {
     if (machine.outOfService === true || machine.laidUp === true) continue;
@@ -2115,11 +2120,12 @@ function settleMachineSpills(state: FarmState, clock: SimClock): FarmState {
 
 /**
  * Night yard-tank weep: the persisted `fuel_tank` structure condition draws
- * down the yard diesel lot through `applyFuelTankLeakReserve`. Purpose: the
- * structure-to-litres mutation hook, applied here so the lot-side shape
- * (quantity/value only) stays compatible with the fuel/scenario wave. Owner:
- * machinery system. Sync: NAV follows through the reduced lot quantity; no
- * ledger posting — this is physical loss, not a paid service.
+ * down the yard diesel lot through `applyFuelTankLeakReserve`, and the day's
+ * containment/cleanup is priced once through `postFuelTankLeakCostOnce`.
+ * Purpose: the structure-to-litres mutation hook, applied here so the lot-side
+ * shape (quantity/value only) stays compatible with the fuel/scenario wave.
+ * Owner: machinery system. Sync: NAV follows through the reduced lot quantity;
+ * the once-keyed helper owns the balanced repairs/fuel/cash posting.
  */
 function applyYardTankLeak(state: FarmState, clock: SimClock): FarmState {
   const tank = state.structures.find(
@@ -2145,8 +2151,28 @@ function applyYardTankLeak(state: FarmState, clock: SimClock): FarmState {
         ? Math.max(0, Math.round((lot.valueCents * nextQty) / lot.quantity))
         : lot.valueCents,
   };
+  const priced = postFuelTankLeakCostOnce(
+    state.ledger,
+    clock,
+    tank.id,
+    tank.condition,
+  );
+  const pricedCents =
+    priced.settlement.containmentCents + priced.settlement.cleanupCents;
   return addNoticeOnce(
-    { ...state, inventory },
+    {
+      ...state,
+      inventory,
+      ...(priced.posted
+        ? {
+            ledger: priced.ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(priced.ledger, 'cash'),
+            },
+          }
+        : {}),
+    },
     {
       id: `NOTICE-FUEL-TANK-LEAK-${clock.yearIndex}-${clock.day}`,
       day: clock.day,
@@ -2155,7 +2181,8 @@ function applyYardTankLeak(state: FarmState, clock: SimClock): FarmState {
       code: 'FUEL_TANK_LEAK',
       message:
         `Yard fuel tank wept ${lot.quantity - nextQty} L overnight at condition ` +
-        `${tank.condition}; repair the tank to stop the loss`,
+        `${tank.condition}; repair the tank to stop the loss` +
+        (priced.posted ? ` (${pricedCents}c containment/cleanup posted)` : ''),
     },
   );
 }

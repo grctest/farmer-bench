@@ -387,6 +387,57 @@ export function bulkTankObservation(
 /** Published capacity of one bulk milk tank, in litres. */
 export const BULK_TANK_CAPACITY_L = 2000;
 
+/** Provisional density of raw milk, kilograms per litre. */
+export const MILK_KG_PER_L = 1.03;
+
+/**
+ * Converts milk product units (pounds) to bulk-tank litres. Purpose: inventory
+ * and herd buckets are pounds while a tank is sized in litres, so every
+ * capacity comparison must cross the same conversion. Owner: dairy operations.
+ */
+export function milkUnitsToLitres(unitsLb: number): number {
+  if (!Number.isFinite(unitsLb) || unitsLb <= 0) return 0;
+  return unitsLb / MILK_LB_PER_KG / MILK_KG_PER_L;
+}
+
+/** Converts bulk-tank litres to milk product units (pounds). */
+export function milkLitresToUnits(litres: number): number {
+  if (!Number.isFinite(litres) || litres <= 0) return 0;
+  return litres * MILK_KG_PER_L * MILK_LB_PER_KG;
+}
+
+/**
+ * Milk currently occupying the bulk tank: unsold milk inventory plus the units
+ * still held on dairy herds. Deriving it from live state (instead of a
+ * monotonic fill counter) means a sale frees tank space automatically.
+ */
+export function bulkTankOccupancyLitres(input: {
+  readonly lots: readonly {
+    readonly productId: string;
+    readonly quantity: number;
+  }[];
+  readonly herds: readonly {
+    readonly speciesId: string;
+    readonly productUnits?: number;
+  }[];
+}): number {
+  let unitsLb = 0;
+  for (const lot of input.lots) {
+    if (lot.productId === 'milk' && Number.isFinite(lot.quantity)) {
+      unitsLb += Math.max(0, lot.quantity);
+    }
+  }
+  for (const herd of input.herds) {
+    if (
+      herd.speciesId === 'dairy_cow' &&
+      typeof herd.productUnits === 'number'
+    ) {
+      unitsLb += Math.max(0, herd.productUnits);
+    }
+  }
+  return Math.round(milkUnitsToLitres(unitsLb) * 100) / 100;
+}
+
 /**
  * Removal-capacity multiplier while the tank thermostat calibration has
  * lapsed. Purpose: a lapsed setting drifts cooling capacity so a warm night

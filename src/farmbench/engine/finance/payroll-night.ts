@@ -156,5 +156,24 @@ export function payrollPenaltyNight(
       };
     }
   }
+  // A payment can shrink or clear the bill after a penalty was assessed.
+  // Clamp the high-water mark to the current cumulative quote so the next
+  // overdue increase still posts instead of being silently absorbed.
+  const finalWages = next.labour?.wagesPayableCents ?? 0;
+  const finalOverdueDays = next.labour?.payrollOverdueDays ?? 0;
+  const assessed = next.labour?.payrollPenaltyAssessedCents ?? 0;
+  const currentCumulative =
+    finalWages > 0 && finalOverdueDays > 0
+      ? payrollPenaltyCents(finalWages, finalOverdueDays)
+      : 0;
+  if (assessed > currentCumulative && next.labour !== undefined) {
+    next = {
+      ...next,
+      labour: {
+        ...next.labour,
+        payrollPenaltyAssessedCents: currentCumulative,
+      },
+    };
+  }
   return next;
 }

@@ -513,9 +513,8 @@ export function createHarvestWorkOrder(
   const frostOverrideRaw = input['frostOverride'] ?? input['frost_override'];
   const frostOverride =
     typeof frostOverrideRaw === 'boolean' ? frostOverrideRaw : undefined;
-  const frostForecastRaw = input['forecastMinC'] ?? input['forecast_min_c'];
-  let frostForecastMinC: number | undefined =
-    typeof frostForecastRaw === 'number' ? frostForecastRaw : undefined;
+  // Seeded weather is authoritative; a caller forecast cannot clear frost risk.
+  let frostForecastMinC: number | undefined;
   if (
     frostForecastMinC === undefined &&
     typeof context?.seed === 'string' &&
@@ -847,15 +846,13 @@ function createZonedHarvestWorkOrder(
   const frostOverrideRaw = input['frostOverride'] ?? input['frost_override'];
   const frostOverride =
     typeof frostOverrideRaw === 'boolean' ? frostOverrideRaw : undefined;
-  const frostForecastRaw = input['forecastMinC'] ?? input['forecast_min_c'];
-  const requestedForecastMinC =
-    typeof frostForecastRaw === 'number' ? frostForecastRaw : undefined;
+  // Seeded weather is authoritative; a caller forecast cannot clear frost risk.
   let frostQualityRisk = 0;
   let frostRiskCropId: string | undefined;
   let frostRiskForecastMinC: number | undefined;
   const frostWarnings = new Set<string>();
   for (const selectedCropId of cropIds) {
-    let forecastMinC = requestedForecastMinC;
+    let forecastMinC: number | undefined;
     if (
       forecastMinC === undefined &&
       typeof context?.seed === 'string' &&

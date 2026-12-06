@@ -1140,6 +1140,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             `Direct sale ${channel.name}: ${crop}`,
             'cash',
             true,
+            finishedPrice === undefined ? undefined : settledPrice,
           );
           working = sale.state;
           if (labourCents > 0) {

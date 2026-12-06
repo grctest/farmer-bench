@@ -868,6 +868,12 @@ export function sellSpotLot(
    * caller-supplied price keeps the cap.
    */
   priceIsStateDerived = false,
+  /**
+   * Engine-owned reference price for a lot with no exchange quote (a finished
+   * good). When supplied, it replaces the spot quote for the refusal and
+   * anti-mint checks; the caller still owns `priceCentsPerUnit`.
+   */
+  authoritativePriceCentsPerUnit?: number,
 ): {
   state: FarmState;
   revenueCents: number;
@@ -915,29 +921,31 @@ export function sellSpotLot(
       `sale quantity exceeds unreserved inventory for ${crop} lot ${lotId}`,
     );
   }
-  const authoritativeQuote = spotQuoteForLot(
-    farm,
-    lotId,
-    COUNTERPARTY.elevator,
-    allowOrnamental,
-  );
-  if (authoritativeQuote.refusal !== undefined) {
+  const authoritativeQuote =
+    authoritativePriceCentsPerUnit === undefined
+      ? spotQuoteForLot(farm, lotId, COUNTERPARTY.elevator, allowOrnamental)
+      : null;
+  if (authoritativeQuote?.refusal !== undefined) {
     throw new ToolInputError(
       `${authoritativeQuote.refusal.code}: ${authoritativeQuote.refusal.reason}`,
     );
   }
-  if (!(authoritativeQuote.priceCentsPerUnit > 0)) {
+  const authoritativePriceCents =
+    authoritativePriceCentsPerUnit ??
+    authoritativeQuote?.priceCentsPerUnit ??
+    0;
+  if (!(authoritativePriceCents > 0)) {
     throw new ToolInputError(
       `UNPRICED_CROP: ${crop} has no authoritative quote; caller price cannot settle a sale`,
     );
   }
-  const maxSettlementPriceCents = authoritativeQuote.priceCentsPerUnit * 2;
+  const maxSettlementPriceCents = authoritativePriceCents * 2;
   // A mycotoxin-suspect lot cannot be upgraded by a caller price: every outlet
   // settles it at the engine's sample-grade quote.
   const settlementPriceCents =
     effectiveGradeForLot(lot) === 'sample' ||
     (!priceIsStateDerived && priceCentsPerUnit > maxSettlementPriceCents)
-      ? authoritativeQuote.priceCentsPerUnit
+      ? authoritativePriceCents
       : priceCentsPerUnit;
   const grossRevenueCents = Math.round(paidQuantity * settlementPriceCents);
   if (!Number.isSafeInteger(grossRevenueCents) || grossRevenueCents <= 0) {

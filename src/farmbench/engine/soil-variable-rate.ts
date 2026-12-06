@@ -231,7 +231,10 @@ export function variableRatePrescription(input: {
       zoneId: zone.id,
       acres: zone.acres,
       rateKgHa,
-      totalKg: Math.round(rateKgHa * zone.acres * 2.47105 * 1000) / 1000,
+      // rateKgHa is kg per hectare; acres / 2.47105 converts acres to
+      // hectares before multiplying.
+      totalKg:
+        Math.round(((rateKgHa * zone.acres) / 2.47105) * 1000) / 1000,
     };
   });
   const totalKg = zones.reduce((sum, zone) => sum + zone.totalKg, 0);
@@ -243,7 +246,7 @@ export function variableRatePrescription(input: {
     uniformRateKgHa:
       totalAcres <= 0
         ? 0
-        : Math.round((totalKg / (totalAcres * 2.47105)) * 1000) / 1000,
+        : Math.round(((totalKg * 2.47105) / totalAcres) * 1000) / 1000,
   };
 }
 /** Controller/calibration faults that make a prescription miss its target. */

@@ -16,6 +16,7 @@ import {
   type BreedingSpecies,
   breedingReady,
   defaultSireBirthWeightKg,
+  herdBreedingSpecies,
 } from '../../engine/livestock-breeding.ts';
 import {
   ANIMAL_IDS_PER_OP_CAP,
@@ -1502,9 +1503,11 @@ function parturitionLivestock(
       },
     };
   }
+  const litterSpecies =
+    herd.breeding?.species ?? herdBreedingSpecies(herd.speciesId) ?? 'cow';
   const litter = Math.max(
     1,
-    Math.round(REPRODUCTION_CURVES[herd.speciesId]?.litterSize ?? 1),
+    Math.round(REPRODUCTION_CURVES[litterSpecies]?.litterSize ?? 1),
   );
   const calvingGenetics = writeHerdCalvingGenetics(state, herd, litter, {
     seed: context?.seed ?? 'farmbench',

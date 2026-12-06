@@ -1811,10 +1811,17 @@ export function buyLivestock(
   const catalogPurchaseAge = (animal as { purchase_age_days?: unknown })
     .purchase_age_days;
   const catalogAdult = (animal as { adult?: unknown }).adult === true;
+  // A bought pullet starts at point of lay so the lay-decline and spent-hen
+  // cull are reachable by elapsed time. Broilers are the opposite: they are
+  // bought as day-old stock and must grow through the published 63-day
+  // grow-out, so `daysToMarket` must never be their purchase age (but the
+  // age clock must start at zero so it actually advances).
   const curveMaturityDays =
-    speciesId === 'layer' || speciesId === 'broiler'
+    speciesId === 'layer'
       ? SPECIES_GROWTH_CURVES[speciesId]?.daysToMarket
-      : undefined;
+      : speciesId === 'broiler'
+        ? 0
+        : undefined;
   // Feeder cattle are placed only after weaning; the purchase weight and the
   // published wean-age floor derive the starting age, never a caller flag.
   const feedlotPurchaseAgeDays =

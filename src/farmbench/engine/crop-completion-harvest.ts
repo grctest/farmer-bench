@@ -26,6 +26,7 @@ import {
   harvestDelayDays,
   harvestTestWeightLbPerBu,
   hasOpenContractForCrop,
+  latestCompletedPlantOrder,
   PLOW_REQUIRED_AFTER_CROPS,
   potatoBlightProtectantWindow,
   residueKgHaForHarvest,
@@ -73,6 +74,7 @@ import {
 } from './field-history.ts';
 import { isFlowerCropId } from './flower-contract.ts';
 import {} from './flower-quality.ts';
+import { worstGrade } from './grade-discounts.ts';
 import {
   applyHarvestDowntime,
   clampHarvestLossPct,
@@ -386,11 +388,15 @@ export function applyHarvestCompletion(
     const limed = withOrganicMatter(field.soil, 0.03);
     fields[fieldIndex] = {
       ...cleared,
+      // The credit is split half nitrate / half ammonium, so the total N pool
+      // still equals nitrate + ammonium (the soil invariant).
       soil: {
         ...limed,
         nitrogenKgHa: field.soil.nitrogenKgHa + creditKgHa,
         nitrateNitrogenKgHa:
           (field.soil.nitrateNitrogenKgHa ?? 0) + creditKgHa * 0.5,
+        ammoniumNitrogenKgHa:
+          (field.soil.ammoniumNitrogenKgHa ?? 0) + creditKgHa * 0.5,
       },
       compaction: (field.compaction ?? 0) * 0.7,
     };
@@ -617,6 +623,8 @@ export function applyHarvestCompletion(
       ? (crop.nitrogen_credit_lb_ac ?? legumeNCreditForCrop(crop.id))
       : 0;
   const legumeCreditKgHa = legumeCreditLbAc * 1.12085;
+  // applyNutrients books added N as nitrate; re-split the legume credit half
+  // nitrate / half ammonium so nitrogen still equals nitrate + ammonium.
   const creditedSoil =
     legumeCreditKgHa > 0
       ? {
@@ -625,6 +633,9 @@ export function applyHarvestCompletion(
           }),
           nitrateNitrogenKgHa:
             (nutrientSettlement.soil.nitrateNitrogenKgHa ?? 0) +
+            legumeCreditKgHa * 0.5,
+          ammoniumNitrogenKgHa:
+            (nutrientSettlement.soil.ammoniumNitrogenKgHa ?? 0) +
             legumeCreditKgHa * 0.5,
         }
       : nutrientSettlement.soil;
@@ -1279,13 +1290,7 @@ export function applyHarvestCompletion(
   // Planted variety and field programme stamped on the lot at harvest: the
   // settle path derives passedSpec solely from persisted gates plus this
   // lot-carried truth, ignoring caller grade/programme/passedSpec.
-  const plantOrderForHarvest = state.workOrders.find(
-    (past) =>
-      past.fieldId === field.id &&
-      past.operation === 'plant' &&
-      past.status === 'complete' &&
-      past.effectData?.kind === 'plant_crop',
-  );
+  const plantOrderForHarvest = latestCompletedPlantOrder(state, field.id);
   const plantedVarietyId =
     plantOrderForHarvest?.effectData?.kind === 'plant_crop'
       ? (plantOrderForHarvest.effectData.varietyId ?? null)
@@ -1331,21 +1336,23 @@ export function applyHarvestCompletion(
     testWeight: realizedTestWeight,
     grade: phiViolated
       ? 'sample'
-      : (crackedDowngrade ??
-        maltingGrade ??
-        combinedGrade ??
-        sproutGrade ??
-        quality.grade ??
-        (harvestMoisturePct === null
-          ? null
-          : harvestGradeForCrop({
-              cropId: crop.id,
-              moisturePct: harvestMoisturePct,
-              testWeightLbPerBu: testWeightBand.testWeightLbPerBu,
-              gradeCeilingPct: grainMoistureBandsForCrop(crop.id)
-                .gradeCeilingPct,
-              minTestWeightLbPerBu: testWeightBand.minTestWeightLbPerBu,
-            }))),
+      : worstGrade([
+          crackedDowngrade,
+          maltingGrade,
+          combinedGrade,
+          sproutGrade,
+          quality.grade,
+          harvestMoisturePct === null
+            ? null
+            : harvestGradeForCrop({
+                cropId: crop.id,
+                moisturePct: harvestMoisturePct,
+                testWeightLbPerBu: testWeightBand.testWeightLbPerBu,
+                gradeCeilingPct: grainMoistureBandsForCrop(crop.id)
+                  .gradeCeilingPct,
+                minTestWeightLbPerBu: testWeightBand.minTestWeightLbPerBu,
+              }),
+        ]),
     valueCentsPerUnit: Math.max(
       0,
       Math.round(crop.base_price.amount_cents * settledValueFactor) -

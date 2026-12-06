@@ -337,16 +337,35 @@ export function seedLotExitGate(seedLot: SeedLotState | undefined): {
   };
 }
 
+/**
+ * Latest completed planting order for a field. Work orders are appended, so a
+ * plain `find` would return the oldest planting ever completed and stamp a
+ * replanted stand with stale seed/variety identity.
+ */
+export function latestCompletedPlantOrder(
+  state: FarmState,
+  fieldId: string,
+): WorkOrderState | undefined {
+  for (let index = state.workOrders.length - 1; index >= 0; index -= 1) {
+    const order = state.workOrders[index];
+    if (
+      order !== undefined &&
+      order.fieldId === fieldId &&
+      order.operation === 'plant' &&
+      order.status === 'complete' &&
+      order.effectData?.kind === 'plant_crop'
+    ) {
+      return order;
+    }
+  }
+  return undefined;
+}
+
 export function resolvedSeedLotForHarvest(
   state: FarmState,
   fieldId: string,
 ): SeedLotState | undefined {
-  const plantOrder = state.workOrders.find(
-    (order) =>
-      order.fieldId === fieldId &&
-      order.effectData?.kind === 'plant_crop' &&
-      order.effectData.seedLotId !== undefined,
-  );
+  const plantOrder = latestCompletedPlantOrder(state, fieldId);
   const plantEffect = plantOrder?.effectData;
   if (
     plantEffect?.kind !== 'plant_crop' ||
@@ -1208,9 +1227,10 @@ function applyPlantCompletion(
       soilClass: field.soilClass,
       ceilingMult: Math.round(soilClassMultiplier * 10_000) / 10_000,
     },
-    ...(establishmentBonus > 0
-      ? { establishmentBonusPct: establishmentBonus }
-      : {}),
+    // The establishment legs are folded into this stand's yield potential;
+    // the field-level bonus is consumed here so a later crop cannot claim the
+    // same roll/transplant leg again.
+    establishmentBonusPct: 0,
     weedSeedbank,
     ...(field.phosphorusStratification === undefined
       ? { phosphorusStratification: 0.2 }
@@ -1219,8 +1239,13 @@ function applyPlantCompletion(
   };
   let completed: FarmState = { ...state, fields };
   // A treated seed lot carries a paid seed-applied biological into the stand;
-  // consume that state-derived flag at planting without charging twice.
-  const plantedSeedLot = resolvedSeedLotForHarvest(state, field.id);
+  // consume that state-derived flag at planting without charging twice. The
+  // current order owns the seed lot: a replant must not read an older one.
+  const plantedSeedLot =
+    effectData.seedLotId === undefined
+      ? undefined
+      : state.inventory.find((lot) => lot.id === effectData.seedLotId)
+          ?.seedLot;
   if (plantedSeedLot?.seedTreatment !== undefined) {
     completed = recordPrepaidAmendment(
       completed,

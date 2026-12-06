@@ -16,10 +16,10 @@ import { saleGateForHerd } from './livestock-cohorts.ts';
 import { feedSafetyAssay, isLotQuarantined } from './livestock-depth.ts';
 import { herdQuarantined } from './livestock-disease.ts';
 import {
-  ageFromWeightDays,
   SPECIES_GROWTH_CURVES,
   weanedSaleProductId,
   weanedHeadPremiumCents,
+  weightAtAgeKg,
 } from './livestock-growth.ts';
 import {
   CLINICAL_SICK_CODE,
@@ -643,9 +643,10 @@ export function livestockSaleGate(
     input.allowImmatureLiveSale !== true
   ) {
     const marketWeightKg = COHORT_MARKET_WEIGHT_KG['broiler'] ?? 0;
-    const weightKg = herd.avgWeightKg ?? marketWeightKg;
-    const ageDays =
-      herd.daysSinceBirth ?? ageFromWeightDays('broiler', weightKg) ?? 0;
+    // Unweighed young stock must not default to market weight: age is the
+    // persisted truth and the growth curve supplies the weight at that age.
+    const ageDays = herd.daysSinceBirth ?? 0;
+    const weightKg = herd.avgWeightKg ?? weightAtAgeKg('broiler', ageDays);
     const daysRemaining = Math.max(0, BROILER_MIN_MARKET_DAYS - ageDays);
     const weightKgRemaining = Math.max(
       0,

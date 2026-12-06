@@ -26,6 +26,7 @@ import {
   mastitisSccUplift,
   milkAndBlock,
 } from './dairy-operations.ts';
+import { herdBreedingSpecies } from './livestock-breeding.ts';
 import {
   type ExpectedProgenyDifferences,
   epdAdjustedBirthWeightKg,
@@ -1321,9 +1322,9 @@ export function calveAnimals(
   const litterPerDam = Math.max(
     1,
     Math.round(
-      REPRODUCTION_CURVES[opts.speciesId]?.litterSize ??
-        REPRODUCTION_CURVES['cow']?.litterSize ??
-        1,
+      REPRODUCTION_CURVES[
+        herdBreedingSpecies(opts.speciesId) ?? 'cow'
+      ]?.litterSize ?? 1,
     ),
   );
   const newborns: AnimalState[] = [];

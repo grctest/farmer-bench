@@ -476,6 +476,12 @@ export interface TaskAssignmentState {
   readonly instructionAuditId?: string;
   /** Lifecycle state; one-day legacy tickets leave it absent. */
   readonly status?: 'accepted' | 'done' | 'verified' | 'failed' | 'refused';
+  /**
+   * Whether the assigned hand actually attended. Purpose: a no-show ticket
+   * must not provide night/spray cover; absent on legacy tickets which are
+   * treated as attended.
+   */
+  readonly attendance?: 'present' | 'late' | 'no_show';
   readonly assignedBy?: 'owner' | 'foreman' | 'external';
   readonly managerId?: string;
   readonly requiredHours?: number;

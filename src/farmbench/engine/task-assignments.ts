@@ -244,7 +244,11 @@ export function hasTaskCover(
 ): boolean {
   return (state.taskAssignments ?? []).some(
     (task) =>
-      task.kind === kind && task.yearIndex === yearIndex && task.day === day,
+      task.kind === kind &&
+      task.yearIndex === yearIndex &&
+      task.day === day &&
+      // A worker who never showed cannot cover the night or a spray pass.
+      task.attendance !== 'no_show',
   );
 }
 

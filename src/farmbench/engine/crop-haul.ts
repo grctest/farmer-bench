@@ -328,6 +328,16 @@ type HauledGrainLot = InventoryLotState & {
   originStructureId?: string;
   buyerId?: string;
   dryingFeePaidCents?: number;
+  // Harvest quality/identity seams read at elevator settlement.
+  varietyId?: string | null;
+  bruisePct?: number | null;
+  birdDamagePct?: number | null;
+  germinationPct?: number | null;
+  sproutDamagePct?: number;
+  grainPathCleanoutMet?: boolean;
+  grainPathCleanoutHoursLogged?: number;
+  combineLossApplied?: boolean;
+  foragePriceFactor?: number;
 };
 
 /** Published axle count used to turn a truck load into a per-axle weight. */
@@ -576,6 +586,49 @@ export function applyHaulWorkOrder(
     ...(lot.moisturePct === undefined ? {} : { moisturePct: lot.moisturePct }),
     ...(lot.testWeight === undefined ? {} : { testWeight: lot.testWeight }),
     ...(lot.grade === undefined ? {} : { grade: lot.grade }),
+    // The received lot is the same physical grain: carry every quality and
+    // identity fact the settlement gates read (DON/Fusarium, germination,
+    // bruise/bird damage, storage grade, variety, cleanout) instead of
+    // resetting the elevator lot to a clean commodity.
+    ...(lot.storageQuality === undefined
+      ? {}
+      : { storageQuality: lot.storageQuality }),
+    ...(lot.donRiskPct === undefined ? {} : { donRiskPct: lot.donRiskPct }),
+    ...(lot.fusariumRejected === undefined
+      ? {}
+      : { fusariumRejected: lot.fusariumRejected }),
+    ...(source.germinationPct === undefined
+      ? {}
+      : { germinationPct: source.germinationPct }),
+    ...(source.bruisePct === undefined ? {} : { bruisePct: source.bruisePct }),
+    ...(source.birdDamagePct === undefined
+      ? {}
+      : { birdDamagePct: source.birdDamagePct }),
+    ...(source.sproutDamagePct === undefined
+      ? {}
+      : { sproutDamagePct: source.sproutDamagePct }),
+    ...(source.varietyId === undefined ? {} : { varietyId: source.varietyId }),
+    ...(lot.qualityGrade === undefined
+      ? {}
+      : { qualityGrade: lot.qualityGrade }),
+    ...(source.grainPathCleanoutMet === undefined
+      ? {}
+      : { grainPathCleanoutMet: source.grainPathCleanoutMet }),
+    ...(source.grainPathCleanoutHoursLogged === undefined
+      ? {}
+      : {
+          grainPathCleanoutHoursLogged:
+            source.grainPathCleanoutHoursLogged,
+        }),
+    ...(lot.specialtyIdentity === undefined
+      ? {}
+      : { specialtyIdentity: lot.specialtyIdentity }),
+    ...(source.combineLossApplied === undefined
+      ? {}
+      : { combineLossApplied: source.combineLossApplied }),
+    ...(source.foragePriceFactor === undefined
+      ? {}
+      : { foragePriceFactor: source.foragePriceFactor }),
     // Provenance carried through the haul so settlement can price cracked
     // grain, bin mixing, wet holding and drying credits paid on the farm.
     ...(lot.harvestReport === undefined
@@ -597,6 +650,16 @@ export function applyHaulWorkOrder(
         }),
     buyerId: effectData.dest,
   };
+  // The delivery booking that reserved this window is fulfilled by the haul;
+  // leaving it scheduled would make the Night pass charge it as a missed
+  // window (cash penalty plus standing hit) even though the grain arrived.
+  const deliveryBookingIndex = state.scheduled.findIndex(
+    (item) =>
+      item.kind === 'delivery' &&
+      (item.rankedBuyerId === effectData.dest ||
+        item.productId === effectData.dest) &&
+      Math.abs((item.quantity ?? 0) - hauledBushels) <= 1e-6,
+  );
   const settled = {
     ...state,
     ledger,
@@ -611,6 +674,13 @@ export function applyHaulWorkOrder(
       ...inventory.filter((candidate) => candidate.quantity > 1e-9),
       receivedLot,
     ],
+    ...(deliveryBookingIndex < 0
+      ? {}
+      : {
+          scheduled: state.scheduled.filter(
+            (_item, index) => index !== deliveryBookingIndex,
+          ),
+        }),
     ...(quantityNotice === undefined
       ? {}
       : { notices: [...state.notices, quantityNotice] }),

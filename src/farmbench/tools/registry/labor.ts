@@ -1271,6 +1271,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
           id: taskId,
           kind,
           workerId: worker.id,
+          attendance: plan.attendance,
           ...(plan.attendance === 'no_show'
             ? {}
             : {
@@ -1756,7 +1757,7 @@ export const laborToolEntries: readonly OrderedToolDefinition[] = [
               ...(herd.milkProteinPct === undefined
                 ? {}
                 : { proteinPct: herd.milkProteinPct }),
-              ...(herd.scc === undefined ? {} : { scc: herd.scc / 1000 }),
+              ...(herd.scc === undefined ? {} : { scc: herd.scc }),
             });
             if (lossCents <= 0) continue;
             ledger = postLedgerEntry(

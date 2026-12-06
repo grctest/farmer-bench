@@ -15,12 +15,14 @@ import {
   recordHerdDiagnostic,
 } from '../../engine/care.ts';
 import {
+  bulkTankOccupancyLitres,
   bulkTankServiceable,
   deriveMilkComponents,
   milkAndBlock,
   milkCollectValueCents,
   milkComponentPricing,
   milkGrade,
+  milkUnitsToLitres,
 } from '../../engine/dairy-operations.ts';
 import { manureHandlingEconomics } from '../../engine/grazing.ts';
 import {
@@ -1541,22 +1543,28 @@ function collectLivestock(
           machineDelivered(candidate, state.clock.yearIndex, state.clock.day),
       );
     if (tank !== undefined && tank.milkCapacityL !== undefined) {
-      const used = Math.max(0, tank.milkUsedL ?? herd.bulkTankUsedL ?? 0);
-      if (used + stockUnits > tank.milkCapacityL) {
+      // Occupancy is derived from unsold milk (inventory plus herd buckets)
+      // in litres, so a sale frees space and the comparison is not pounds
+      // against litres.
+      const usedL = bulkTankOccupancyLitres({
+        lots: state.inventory,
+        herds: state.livestock,
+      });
+      if (usedL > tank.milkCapacityL) {
         return {
           state,
           code: 'TANK_FULL',
           data: {
             herdId,
             machineId: tank.machineId,
-            usedL: used,
+            usedL,
             capacityL: tank.milkCapacityL,
-            requiredL: stockUnits,
+            requiredL: Math.round(milkUnitsToLitres(stockUnits) * 100) / 100,
             enablingTool: 'sell_product product=milk',
           },
         };
       }
-      bulkTankMachine = { ...tank, milkUsedL: used + stockUnits };
+      bulkTankMachine = { ...tank, milkUsedL: usedL };
     }
   }
   const unitsPerPriceUnit =

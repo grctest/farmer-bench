@@ -81,3 +81,25 @@ export const DEFAULT_GRADE_DISCOUNT = 0.05;
  */
 export const CANONICAL_GRADE_DISCOUNTS: Readonly<Record<string, number>> =
   GRADE_DISCOUNTS;
+
+/**
+ * Worst (most discounted) grade among the candidates. Purpose: when several
+ * quality sources each name a grade, the lot must settle on the lowest one,
+ * not the first non-null source. Ties keep the earliest candidate so the
+ * choice stays deterministic.
+ */
+export function worstGrade(
+  grades: readonly (string | null | undefined)[],
+): string | null {
+  let worst: string | null = null;
+  let worstDiscount = -1;
+  for (const grade of grades) {
+    if (typeof grade !== 'string' || grade.length === 0) continue;
+    const discount = GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT;
+    if (discount > worstDiscount) {
+      worst = grade;
+      worstDiscount = discount;
+    }
+  }
+  return worst;
+}

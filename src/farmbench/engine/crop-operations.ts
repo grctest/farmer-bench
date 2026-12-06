@@ -536,7 +536,10 @@ export function applyFertilizerWorkOrder(
           ...soil,
           ph: Math.max(
             4.5,
-            soil.ph - acidificationPhDelta(effectData.rateLbPerAcre),
+            soil.ph -
+              acidificationPhDelta(
+                effectData.rateLbPerAcre * (order.acres / field.acres),
+              ),
           ),
         }
       : soil;
@@ -691,13 +694,19 @@ export function applyLimeWorkOrder(
   // lime incorporation order. Surface-applied lime without an
   // incorporation pass sits on top: it earns only ~30% of the pH correction
   // now and waits pending; the tillage incorporation pass takes full credit.
+  // The consumed tonnage is `tonsPerAcre * order.acres`, so the pH response
+  // must be scaled to the treated share of the field, not applied at the full
+  // per-acre rate across every acre.
+  const treatedShare = order.acres / field.acres;
   const pendingIncorporation = effectData.incorporationPlanned === false;
-  const soil = applyLime(
-    field.soil,
-    pendingIncorporation
-      ? Math.max(0.05, effectData.tonsPerAcre * 0.3)
-      : effectData.tonsPerAcre,
-  );
+  const appliedRate = effectData.tonsPerAcre * treatedShare;
+  const soil =
+    appliedRate <= 0
+      ? field.soil
+      : applyLime(
+          field.soil,
+          pendingIncorporation ? appliedRate * 0.3 : appliedRate,
+        );
   const ledger =
     valueTaken === 0
       ? state.ledger
@@ -2108,17 +2117,6 @@ export function applyFieldOperationCompletion(
       ...(crustActive && !repeatedTick
         ? {
             cropStand: crustStandPatch as unknown as CropStand,
-            establishmentBonusPct: Math.max(
-              0,
-              Math.min(
-                0.05,
-                Math.round(
-                  ((field.establishmentBonusPct ?? 0) +
-                    (earnsBonus ? 0.025 : 0)) *
-                    10_000,
-                ) / 10_000,
-              ),
-            ),
           }
         : {}),
     };
@@ -2165,10 +2163,18 @@ export function applyFieldOperationCompletion(
   // bale_straw: convert field residue into straw-bedding inventory.
   const residueKgHa = field.residueKgHa ?? 0;
   if (residueKgHa < MIN_BALE_RESIDUE_KG_HA) return state;
-  const baledKg = Math.floor(residueKgHa * field.acres * 2.47105 * 0.85);
+  // residueKgHa is kg per hectare; acres / ACRES_PER_HECTARE gives the field's
+  // hectares, so the product is total kg. 85% is recovered as straw and the
+  // remaining 15% stays on the field as residue.
+  const baledKg = Math.floor(
+    (residueKgHa * field.acres) / 2.47105 * 0.85,
+  );
   if (baledKg <= 0) return state;
   const valueCents = baledKg * STRAW_BEDDING_CENTS_PER_KG;
-  fields[fieldIndex] = { ...field, residueKgHa: 0 };
+  fields[fieldIndex] = {
+    ...field,
+    residueKgHa: Math.round(residueKgHa * 0.15 * 100) / 100,
+  };
   return {
     ...state,
     fields,

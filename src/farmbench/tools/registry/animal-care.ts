@@ -775,6 +775,24 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               ),
             };
           }
+          // The paid pickup removes the carcasses from the yard, so the
+          // deadstock sale gate clears with the disposal record instead of
+          // locking every wholesale outlet for the rest of the run.
+          next = {
+            ...next,
+            livestock: next.livestock.map((candidate) =>
+              candidate.id === herdId && candidate.individuals !== undefined
+                ? {
+                    ...candidate,
+                    individuals: candidate.individuals.filter(
+                      (animal) =>
+                        animal.status !== 'dead' &&
+                        animal.healthStatus !== 'dead',
+                    ),
+                  }
+                : candidate,
+            ),
+          };
         }
         // Instruction audit trail (10 B10.1): an explicit wording is scored
         // and linked to the husbandry task so vague stock orders are

@@ -1169,6 +1169,19 @@ export function depositFuturesMargin(
       },
     ],
   );
+  // A deposit only cures the call when the resulting equity actually reaches
+  // the standing-aware maintenance floor; a token deposit must not restart
+  // the liquidation clock.
+  const mark =
+    position.markCents ??
+    futuresMarkPriceCents(market, position, clock.yearIndex, clock.day);
+  const direction = position.side === 'long' ? 1 : -1;
+  const unrealized = Math.round(
+    (mark - position.entryPriceCents) * position.quantityBu * direction,
+  );
+  const equityAfter = position.marginCents + amountCents + unrealized;
+  const floorAfter = futuresMaintenanceFloorCents(state, position, mark);
+  const cured = equityAfter >= floorAfter;
   const positions = (market.positions ?? []).map(
     (candidate, candidateIndex) => {
       if (candidateIndex !== index) return candidate;
@@ -1177,7 +1190,10 @@ export function depositFuturesMargin(
         marginCallYearIndex: _callYear,
         ...cleared
       } = candidate;
-      return { ...cleared, marginCents: candidate.marginCents + amountCents };
+      return {
+        ...(cured ? cleared : candidate),
+        marginCents: candidate.marginCents + amountCents,
+      };
     },
   );
   return {

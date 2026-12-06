@@ -16,6 +16,7 @@ import {
   deriveMilkComponents,
   MILK_SCC_THRESHOLDS,
 } from './dairy-operations.ts';
+import { herdBreedingSpecies } from './livestock-breeding.ts';
 import {
   advanceAnimalsGrowth,
   advanceAnimalsSeir,
@@ -467,8 +468,10 @@ export function advanceHerdDetail(
             dam.sex === undefined ||
             dam.sex === 'unknown'),
       );
+      const litterSpecies =
+        herd.breeding?.species ?? herdBreedingSpecies(herd.speciesId) ?? 'cow';
       const litter =
-        REPRODUCTION_CURVES[herd.speciesId]?.litterSize ??
+        REPRODUCTION_CURVES[litterSpecies]?.litterSize ??
         REPRODUCTION_CURVES['cow']?.litterSize ??
         1;
       const neededDams = Math.min(

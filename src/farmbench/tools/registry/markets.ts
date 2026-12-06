@@ -222,6 +222,12 @@ function sellFinishedGoodLot(
     0,
     quantity,
     memo,
+    'cash',
+    false,
+    // The register price is the engine-owned reference for a finished good
+    // that has no exchange quote.
+    true,
+    priceCentsPerKg,
   );
   const settledState = recordBuyerSale(
     sale.state,
@@ -1761,7 +1767,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           unit: 'head',
         };
         const ledger = postLedgerEntry(
-          state.ledger,
+          // Base on the gate's state: an unreported-movement evasion fine is
+          // posted there, and dropping it would lose the consequence.
+          gate.state.ledger,
           state.clock,
           `Processor delivery: ${species} x${headCount}`,
           [
@@ -1793,15 +1801,21 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             ...standingState,
             livestock,
             ledger,
+            // Keep the cash mirror in step with the ledger after both the
+            // gate's fine and this delivery's receivable posting.
+            finance: {
+              ...standingState.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
             scheduled: [...state.scheduled, item],
             extendedSystems: {
-              ...state.extendedSystems,
+              ...gate.state.extendedSystems,
               processorDeliveryUsage: {
-                ...(state.extendedSystems?.processorDeliveryUsage ?? {}),
+                ...(gate.state.extendedSystems?.processorDeliveryUsage ?? {}),
                 [usageKey]: usedToday + headCount,
               },
               processorSlotLedger: withProcessorSlotBooking(
-                state,
+                gate.state,
                 slotProcessorId,
                 state.clock.yearIndex,
                 state.clock.day,
@@ -1855,6 +1869,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             transportScore: transportOutcome.transport.transportScore,
             effectiveHead: transportOutcome.effectiveHead,
             transportPayoutMultiplier: transportOutcome.payoutMultiplier,
+            ...(gate.evasionFinePosted
+              ? { evasionFineCents: gate.evasionFineCents }
+              : {}),
             ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };

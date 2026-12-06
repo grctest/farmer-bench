@@ -727,6 +727,19 @@ export function priceHtaContract(
       data: { contractId, status: contract.status },
     };
   }
+  if (contract.htaPriced === true) {
+    // The lock is one-shot: re-pricing would let the agent hold a free
+    // option and lock again on the best spot day.
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        contractId,
+        reason: 'HTA contract is already priced',
+        alreadyPriced: true,
+      },
+    };
+  }
   const spot =
     marketPrice(market, marketCrop(contract.cropId)) ??
     contract.priceCentsPerUnit;
@@ -1205,23 +1218,33 @@ export function settleDueForwardContracts(
         reputationBasePrice,
         lot.grade ?? 'US No. 1',
       );
-      const sale = sellSpotLot(
-        next,
-        lot.id,
-        contract.cropId,
-        quantity,
-        priceCentsPerUnit,
-        postingClock,
-        dryingFeeCentsForLot,
-        paidQuantity,
-        `Forward contract delivery: ${contract.id}`,
-        contract.type === 'deferred_pay' ? 'receivables' : 'cash',
-        false,
-        // The price is the persisted contract price adjusted by buyer
-        // standing and grade, never an agent-supplied mark, so a locked
-        // forward must not be truncated to 2x a collapsed spot quote.
-        true,
-      );
+      const sale = (() => {
+        try {
+          return sellSpotLot(
+            next,
+            lot.id,
+            contract.cropId,
+            quantity,
+            priceCentsPerUnit,
+            postingClock,
+            dryingFeeCentsForLot,
+            paidQuantity,
+            `Forward contract delivery: ${contract.id}`,
+            contract.type === 'deferred_pay' ? 'receivables' : 'cash',
+            false,
+            // The price is the persisted contract price adjusted by buyer
+            // standing and grade, never an agent-supplied mark, so a locked
+            // forward must not be truncated to 2x a collapsed spot quote.
+            true,
+          );
+        } catch {
+          // A lot the buyer cannot accept (ornamental unit, quality refusal,
+          // reservation) counts toward the contract shortfall instead of
+          // aborting the whole tick. The contract settlement below still runs.
+          return null;
+        }
+      })();
+      if (sale === null) continue;
       next = sale.state;
       deliveredQuantity += sale.paidQuantity;
       grossDeliveredQuantity += quantity;

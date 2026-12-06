@@ -29,6 +29,7 @@ import {
   mastitisRiskFromBedding,
   mastitisRiskFromMissedMilking,
   mastitisSccUplift,
+  milkLitresToUnits,
   rebreedingStatus,
   tankDumpNotice,
 } from './dairy-operations.ts';
@@ -585,7 +586,13 @@ function finalizeHerdTick(input: {
     ...updated,
     ...(tankCapacityL === undefined
       ? {}
-      : { productUnits: Math.min(heldUnits, tankCapacityL) }),
+      : {
+          // Tank capacity is litres; held units are pounds.
+          productUnits: Math.min(
+            heldUnits,
+            Math.round(milkLitresToUnits(tankCapacityL) * 100) / 100,
+          ),
+        }),
     healthPct: adjustedHealthPct(updated.healthPct, {
       speciesId: herd.speciesId,
       thermal: thermalHealthPenalty,
@@ -629,7 +636,7 @@ function finalizeHerdTick(input: {
       ...(herd.milkProteinPct === undefined
         ? {}
         : { proteinPct: herd.milkProteinPct }),
-      ...(herd.scc === undefined ? {} : { scc: herd.scc / 1000 }),
+      ...(herd.scc === undefined ? {} : { scc: herd.scc }),
       ...(herd.antibioticScreenPositive === undefined
         ? {}
         : { antibioticScreenPositive: herd.antibioticScreenPositive }),
@@ -1832,7 +1839,8 @@ export function advanceHerdForTick(
           })
         : appendHerdMovement(withBirth, {
             kind: 'birth',
-            head: gestation.head ?? 1,
+            // A birth row records the litter that arrived, not the herd total.
+            head: Math.max(1, birthGain),
             yearIndex: context.completedClock.yearIndex,
             day: context.completedClock.day,
             premisesId: withBirth.premisesId ?? `PREM-${herd.id}`,

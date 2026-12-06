@@ -188,7 +188,15 @@ export const laborPayrollToolEntries: readonly OrderedToolDefinition[] = [
                     payrollPenaltyAssessedCents:
                       state.labour.payrollPenaltyAssessedCents,
                   }),
-              ...(remaining === 0 ? { payrollOverdueDays: 0 } : {}),
+              ...(remaining === 0
+                ? {
+                    payrollOverdueDays: 0,
+                    // The bill is settled: the assessed late-penalty
+                    // high-water mark must reset or a later late bill is
+                    // silently exempt until it exceeds the old total.
+                    payrollPenaltyAssessedCents: 0,
+                  }
+                : {}),
             },
             ledger,
             finance: {

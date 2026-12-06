@@ -1395,11 +1395,14 @@ export const specialtyMarketToolEntries: readonly OrderedToolDefinition[] = [
           programmeId ?? undefined,
           shortfallUnits,
         );
+        // `ipSettlementCents` already adds the IP premium when the spec passed
+        // and applies the published failed-lot discount when it did not, so it
+        // is the payable figure on a gated sale. `max(amount, ipSettlement)`
+        // always picked the full commodity amount and erased that discount.
+        const ipBaseCents = usesPersistedGates ? ipSettlementCents : amount;
         const ipPayableCents = Math.max(
           0,
-          Math.max(amount, ipSettlementCents) -
-            oversupplyDiscountCents -
-            shortfallPenaltyCents,
+          ipBaseCents - oversupplyDiscountCents - shortfallPenaltyCents,
         );
         // Malting-barley contract wiring: the published 9-12.5% protein band,
         // moisture and germination decide premium vs feed fallback; a claim

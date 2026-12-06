@@ -314,7 +314,18 @@ export function advanceHerdGestation(
     const expectedLitter =
       REPRODUCTION_CURVES[herd.breeding.species]?.litterSize ?? 1;
     const accumulator = herd.litterAccumulator ?? 0;
-    const running = loss ? accumulator : accumulator + expectedLitter;
+    if (loss) {
+      // A lost pregnancy is not a calving: reopen the dam but mint no
+      // newborn, reset no age/lactation, and bank no colostrum.
+      return {
+        breeding: {
+          status: 'open',
+          daysBred: 0,
+          species: herd.breeding.species,
+        },
+      };
+    }
+    const running = accumulator + expectedLitter;
     const litter = Math.floor(running);
     const remainder = Math.round((running - litter) * 1000) / 1000;
     return {
@@ -322,13 +333,13 @@ export function advanceHerdGestation(
       head: herd.head + litter,
       daysSinceBirth: 0,
       litterAccumulator: remainder,
-      ...(herd.speciesId === 'swine' && !loss
+      ...(herd.speciesId === 'swine'
         ? {
             lastFarrowingYearIndex: context.yearIndex,
             lastFarrowingDay: context.day,
           }
         : {}),
-      ...(herd.speciesId === 'dairy_cow' && !loss ? { lactationDay: 0 } : {}),
+      ...(herd.speciesId === 'dairy_cow' ? { lactationDay: 0 } : {}),
     };
   }
   return { breeding: { ...herd.breeding, daysBred: advanced.female.daysBred } };

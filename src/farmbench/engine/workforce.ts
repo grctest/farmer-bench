@@ -163,6 +163,8 @@ export interface SprayStandingDutyRecord {
   readonly intervalDays: number;
   readonly lastDoneYearIndex: number;
   readonly lastDoneDay: number;
+  /** Completed rounds; rotates the assignee list deterministically. */
+  readonly roundCount?: number;
 }
 
 /** Optional spray-specific standing-duty seam. */
@@ -557,7 +559,8 @@ export function advanceSprayStandingDuties(
   const duties = roster.duties.map((duty, index) => {
     const last = duty.lastDoneYearIndex * 365 + duty.lastDoneDay;
     if (now - last < duty.intervalDays) return duty;
-    const workerId = duty.assignees[index % duty.assignees.length];
+    const round = Math.max(0, Math.floor(duty.roundCount ?? 0));
+    const workerId = duty.assignees[round % duty.assignees.length];
     if (workerId === undefined) return duty;
     const status = rollTaskAttendance({
       seed,
@@ -626,6 +629,7 @@ export function advanceSprayStandingDuties(
       ...duty,
       lastDoneYearIndex: state.clock.yearIndex,
       lastDoneDay: state.clock.day,
+      roundCount: round + 1,
     };
   });
   return {
