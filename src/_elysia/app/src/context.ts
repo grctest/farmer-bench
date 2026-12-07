@@ -1,0 +1,27 @@
+import type {
+  FarmBenchSettings,
+  LoadedCatalogBundle,
+  StructuredLogger,
+} from './benchmark.ts';
+import type { JobRunner } from './jobs/runner.ts';
+
+export interface ServerMetrics {
+  sseClients: number;
+  sessions: number;
+}
+
+export interface ServerContext {
+  readonly settings: FarmBenchSettings;
+  readonly dataDir: string;
+  readonly catalog: LoadedCatalogBundle;
+  readonly jobs: JobRunner;
+  readonly logger: StructuredLogger;
+  readonly startedAt: number;
+  readonly version: string;
+  readonly host: string;
+  readonly port: number;
+  readonly dev: boolean;
+  readonly apiOnly: boolean;
+  readonly webDistDir: string;
+  readonly metrics: ServerMetrics;
+}

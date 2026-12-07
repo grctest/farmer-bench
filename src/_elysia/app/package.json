@@ -1,0 +1,23 @@
+{
+  "name": "farmbench-server",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run --watch src/index.ts --dev",
+    "start": "bun src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@elysia/jwt": "^1.4.2",
+    "@elysia/static": "^1.4.12",
+    "@sinclair/typebox": "^0.34.52",
+    "elysia": "latest",
+    "jose": "^6.3.0"
+  },
+  "devDependencies": {
+    "bun-types": "latest",
+    "typescript": "^6.0.3"
+  }
+}

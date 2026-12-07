@@ -1,0 +1,158 @@
+import { constants } from 'node:fs';
+import { access, mkdir } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import type { Elysia } from 'elysia';
+import { SignJWT } from 'jose';
+import {
+  createLogger,
+  loadCatalogBundle,
+  loadSettings,
+  VERSION,
+} from './benchmark.ts';
+import { createServerApp } from './app.ts';
+import type { ServerContext } from './context.ts';
+import { JobRunner } from './jobs/runner.ts';
+import { repositoryRoot } from './paths.ts';
+import { parseServeArgs, SERVE_HELP } from './serve-args.ts';
+
+export { parseServeArgs, SERVE_HELP };
+export type { ServeOptions } from './serve-args.ts';
+
+export interface RunningServer {
+  readonly url: string;
+  readonly app: Elysia;
+  stop(): Promise<void>;
+}
+
+export async function signOperatorToken(
+  secret: string,
+  ttlSeconds = 12 * 60 * 60,
+): Promise<string> {
+  const key = new TextEncoder().encode(secret);
+  return new SignJWT({ scope: 'operator' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject('operator')
+    .setIssuedAt()
+    .setExpirationTime(Math.floor(Date.now() / 1000) + ttlSeconds)
+    .sign(key);
+}
+
+function originFor(host: string, port: number): string {
+  const formatted =
+    host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `http://${formatted}:${port}`;
+}
+
+function openBrowser(url: string): void {
+  const command =
+    process.platform === 'darwin'
+      ? ['open', url]
+      : process.platform === 'win32'
+        ? ['cmd', '/c', 'start', '', url]
+        : ['xdg-open', url];
+  try {
+    const proc = Bun.spawn(command, {
+      stdout: 'ignore',
+      stderr: 'ignore',
+      stdin: 'ignore',
+    });
+    void proc.exited;
+  } catch {
+    // opening a browser is best effort
+  }
+}
+
+export async function runServeCommand(
+  args: readonly string[],
+  environment: Record<string, string | undefined> = process.env,
+): Promise<RunningServer | undefined> {
+  const options = parseServeArgs(args);
+  if (options.help) {
+    process.stdout.write(SERVE_HELP);
+    return undefined;
+  }
+  const loopbackHosts = new Set(['127.0.0.1', 'localhost', '::1']);
+  if (!loopbackHosts.has(options.host) && options.token === undefined) {
+    throw new Error(
+      'Binding a non-loopback interface requires --token.',
+    );
+  }
+  const env: Record<string, string | undefined> = { ...environment };
+  if (options.dataDir !== undefined) {
+    env['FARMBENCH_DATA_DIR'] = resolve(options.dataDir);
+  }
+  const settings = loadSettings(env);
+  await mkdir(settings.dataDir, { recursive: true });
+  await access(settings.dataDir, constants.W_OK);
+
+  const webDistDir = join(repositoryRoot, 'src/_astro/dist');
+  if (!options.apiOnly) {
+    try {
+      await access(join(webDistDir, 'index.html'));
+    } catch {
+      throw new Error(
+        `Web build missing at ${webDistDir}/index.html. Run the Astro build or pass --api-only.`,
+      );
+    }
+  }
+
+  const catalog = await loadCatalogBundle();
+  const logger = createLogger({
+    level: settings.logLevel,
+    ...(settings.openRouterApiKey === undefined
+      ? {}
+      : { secrets: [settings.openRouterApiKey] }),
+  });
+  const jobs = new JobRunner({
+    dataDir: settings.dataDir,
+    maxConcurrent: 2,
+    maxQueued: 8,
+  });
+  const context: ServerContext = {
+    settings,
+    dataDir: settings.dataDir,
+    catalog,
+    jobs,
+    logger,
+    startedAt: Date.now(),
+    version: VERSION,
+    host: options.host,
+    port: options.port,
+    dev: options.dev,
+    apiOnly: options.apiOnly,
+    webDistDir,
+    metrics: { sseClients: 0, sessions: 0 },
+  };
+  const app = await createServerApp(
+    context,
+    options.token === undefined ? {} : { tokenSecret: options.token },
+  );
+  app.listen({ port: options.port, hostname: options.host });
+
+  const baseUrl = originFor(options.host, options.port);
+  const url =
+    options.token === undefined
+      ? `${baseUrl}/`
+      : `${baseUrl}/#token=${await signOperatorToken(options.token)}`;
+  process.stdout.write(`FarmBench dashboard listening at ${baseUrl}\n`);
+  if (options.token !== undefined) {
+    process.stdout.write(`Open with token: ${url}\n`);
+  }
+  if (!options.noOpen && !options.apiOnly) openBrowser(url);
+
+  let stopping = false;
+  const stop = async (): Promise<void> => {
+    if (stopping) return;
+    stopping = true;
+    jobs.shutdown();
+    await app.stop();
+  };
+  const onSignal = () => {
+    if (stopping) process.exit(1);
+    void stop().then(() => process.exit(0));
+  };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
+
+  return { url: baseUrl, app, stop };
+}
