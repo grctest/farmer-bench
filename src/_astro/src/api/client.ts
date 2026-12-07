@@ -1,0 +1,221 @@
+import type {
+  BatchCall,
+  CatalogView,
+  ConfigView,
+  CreateSessionRequest,
+  FrameDiffView,
+  HealthView,
+  JobRequest,
+  JobView,
+  LeaderboardView,
+  LogLine,
+  ReplayPage,
+  ReplayStateView,
+  RunDetail,
+  RunReportView,
+  RunsPage,
+  SeasonDetail,
+  SeasonListItem,
+  SeasonProgressEventView,
+  SeasonReportView,
+  SessionView,
+  TimelineView,
+  TranscriptView,
+  TurnSubmission,
+  VerifyRunView,
+} from './types.ts';
+
+const TOKEN_KEY = 'farmbench:operator-token';
+
+export class ApiClientError extends Error {
+  readonly code: string;
+  readonly status: number;
+  readonly requestId: string;
+  readonly details?: Record<string, unknown>;
+
+  constructor(input: {
+    code: string;
+    status: number;
+    requestId: string;
+    message: string;
+    details?: Record<string, unknown>;
+  }) {
+    super(input.message);
+    this.name = 'ApiClientError';
+    this.code = input.code;
+    this.status = input.status;
+    this.requestId = input.requestId;
+    this.details = input.details;
+  }
+}
+
+function readToken(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const hash = window.location.hash.replace(/^#/, '');
+  if (hash.length > 0) {
+    const params = new URLSearchParams(hash);
+    const token = params.get('token');
+    if (token !== null && token.length > 0) {
+      window.sessionStorage.setItem(TOKEN_KEY, token);
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      return token;
+    }
+  }
+  return window.sessionStorage.getItem(TOKEN_KEY) ?? undefined;
+}
+
+function clearToken(): void {
+  if (typeof window !== 'undefined') window.sessionStorage.removeItem(TOKEN_KEY);
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined) headers.set('Content-Type', 'application/json');
+  const token = readToken();
+  if (token !== undefined) headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(`/api${path}`, { ...init, headers });
+  let envelope: unknown;
+  try {
+    envelope = await response.json();
+  } catch {
+    throw new ApiClientError({
+      code: 'INTERNAL',
+      status: response.status,
+      requestId: 'unknown',
+      message: `Server returned a non-JSON response (${response.status})`,
+    });
+  }
+  if (
+    typeof envelope === 'object' &&
+    envelope !== null &&
+    (envelope as { kind?: unknown }).kind === 'api_error'
+  ) {
+    const error = envelope as {
+      code?: string;
+      message?: string;
+      requestId?: string;
+      details?: Record<string, unknown>;
+    };
+    if (response.status === 401) clearToken();
+    throw new ApiClientError({
+      code: error.code ?? 'INTERNAL',
+      status: response.status,
+      requestId: error.requestId ?? 'unknown',
+      message: error.message ?? 'Request failed',
+      ...(error.details === undefined ? {} : { details: error.details }),
+    });
+  }
+  if (!response.ok) {
+    throw new ApiClientError({
+      code: 'INTERNAL',
+      status: response.status,
+      requestId: 'unknown',
+      message: `Request failed with status ${response.status}`,
+    });
+  }
+  return (envelope as { data: T }).data;
+}
+
+function jsonBody(value: unknown): string {
+  return JSON.stringify(value);
+}
+
+export const api = {
+  getHealth: () => request<HealthView>('/health'),
+  getConfig: () => request<ConfigView>('/config'),
+  getCatalog: () => request<CatalogView>('/catalog'),
+
+  listRuns: (filter: {
+    outcome?: string;
+    provider?: string;
+    seasonId?: string;
+    limit?: number;
+    offset?: number;
+  } = {}) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(filter)) {
+      if (value !== undefined) query.set(key, String(value));
+    }
+    return request<RunsPage>(`/runs?${query.toString()}`);
+  },
+  getRun: (runRef: string) =>
+    request<RunDetail>(`/runs/${encodeURIComponent(runRef)}`),
+  getReplay: (
+    runRef: string,
+    query: { offset?: number; limit?: number; diffFrom?: number; diffTo?: number },
+  ) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined) params.set(key, String(value));
+    }
+    return request<ReplayPage>(`/runs/${encodeURIComponent(runRef)}/replay?${params.toString()}`);
+  },
+  getReplayDiff: (runRef: string, from: number, to: number) =>
+    request<{ diff: FrameDiffView }>(
+      `/runs/${encodeURIComponent(runRef)}/replay?diffFrom=${from}&diffTo=${to}`,
+    ),
+  getReplayState: (runRef: string, tick: number) =>
+    request<ReplayStateView>(
+      `/runs/${encodeURIComponent(runRef)}/replay/state?tick=${tick}`,
+    ),
+  getTimeline: (runRef: string) =>
+    request<TimelineView>(`/runs/${encodeURIComponent(runRef)}/timeline`),
+  getReport: (runRef: string) =>
+    request<RunReportView>(`/runs/${encodeURIComponent(runRef)}/report`),
+  getTranscript: (runRef: string, query: { offset?: number; limit?: number } = {}) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined) params.set(key, String(value));
+    }
+    return request<TranscriptView>(`/runs/${encodeURIComponent(runRef)}/transcript?${params.toString()}`);
+  },
+  verifyRun: (runRef: string) =>
+    request<VerifyRunView>(`/runs/${encodeURIComponent(runRef)}/verify`, {
+      method: 'POST',
+    }),
+
+  listSeasons: () => request<{ items: SeasonListItem[] }>('/seasons'),
+  getSeason: (seasonId: string) =>
+    request<SeasonDetail>(`/seasons/${encodeURIComponent(seasonId)}`),
+  getSeasonLeaderboard: (seasonId: string) =>
+    request<LeaderboardView>(`/seasons/${encodeURIComponent(seasonId)}/leaderboard`),
+  getSeasonReport: (seasonId: string) =>
+    request<SeasonReportView>(`/seasons/${encodeURIComponent(seasonId)}/report`),
+  getSeasonProgress: (seasonId: string, offset = 0) =>
+    request<{ events: SeasonProgressEventView[] }>(
+      `/seasons/${encodeURIComponent(seasonId)}/progress?offset=${offset}`,
+    ),
+
+  listJobs: (status?: string) =>
+    request<{ jobs: JobView[] }>(
+      `/jobs${status === undefined ? '' : `?status=${encodeURIComponent(status)}`}`,
+    ),
+  getJob: (jobId: string) =>
+    request<{ job: JobView; logs: LogLine[] }>(`/jobs/${encodeURIComponent(jobId)}`),
+  startJob: (body: JobRequest) =>
+    request<{ job: JobView }>('/jobs', { method: 'POST', body: jsonBody(body) }),
+  cancelJob: (jobId: string) =>
+    request<{ job: JobView }>(`/jobs/${encodeURIComponent(jobId)}`, {
+      method: 'DELETE',
+    }),
+
+  createSession: (body: CreateSessionRequest) =>
+    request<{ session: SessionView }>('/sessions', {
+      method: 'POST',
+      body: jsonBody(body),
+    }),
+  getSession: (sessionId: string) =>
+    request<{ session: SessionView }>(`/sessions/${encodeURIComponent(sessionId)}`),
+  submitTurn: (sessionId: string, body: TurnSubmission) =>
+    request<unknown>(`/sessions/${encodeURIComponent(sessionId)}/turn`, {
+      method: 'POST',
+      body: jsonBody(body),
+    }),
+  previewCalls: (sessionId: string, calls: BatchCall[]) =>
+    request<unknown>(`/sessions/${encodeURIComponent(sessionId)}/preview`, {
+      method: 'POST',
+      body: jsonBody({ calls }),
+    }),
+};
+
+export type Api = typeof api;

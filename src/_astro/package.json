@@ -12,6 +12,7 @@
     "astro": "astro"
   },
   "dependencies": {
+    "@astrojs/react": "^7.1.9",
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/inter": "^5.3.1",
     "@nanostores/async": "^0.1.1",
@@ -19,6 +20,8 @@
     "@nanostores/query": "^0.3.4",
     "@shadcn/react": "^0.3.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "astro": "^7.4.14",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",

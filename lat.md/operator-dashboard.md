@@ -1,0 +1,67 @@
+# Operator dashboard
+
+The operator dashboard is a local Elysia API plus an Astro web client. The server reads benchmark artifacts through the public API; the browser talks only to `/api`.
+
+The two projects sit outside `src/farmbench`: the server in `src/_elysia/app` and the web client in `src/_astro`. Neither changes simulation, scoring, catalogs, or golden artifacts. The server treats [[src/farmbench/index.ts]] as its only benchmark entry point.
+
+## Server composition
+
+[[src/_elysia/app/src/app.ts#createServerApp]] builds one Elysia instance from a [[src/_elysia/app/src/context.ts]]: security hooks, config routes, run routes, season routes, job routes, an error mapper, and optional static serving.
+
+`farmbench serve` is parsed by [[src/_elysia/app/src/serve-args.ts#parseServeArgs]] and executed by [[src/_elysia/app/src/serve.ts#runServeCommand]]. It loads settings, verifies the data directory, loads the catalog bundle, builds the job runner, starts the listener on `127.0.0.1:4310` by default, and stops jobs and the server on `SIGINT`/`SIGTERM`. `--api-only`, `--dev`, `--token`, `--host`, `--port`, `--data-dir`, and `--no-open` are supported.
+
+[[src/_elysia/app/src/plugins/security.ts#securityPlugin]] checks the `Host` header, rejects cross-site mutations through `Origin` and `Sec-Fetch-Site`, adds the CSP and related headers, and verifies a signed bearer JWT when `--token` is configured. `GET /api/health` and static assets remain reachable without a token.
+
+## Protocol and errors
+
+[[src/_elysia/app/src/protocol.ts]] is the single source of HTTP and SSE payload shapes. Every JSON envelope carries `kind` and `schemaVersion: 1`; errors carry a `requestId` and one code from a closed union.
+
+Runtime request validation uses TypeBox schemas from the same file, including the closed job-request union and the twelve-call turn submission. [[src/_elysia/app/src/errors.ts]] maps each error code to an HTTP status, defines [[src/_elysia/app/src/errors.ts#ApiError]], and converts unknown throws into safe envelopes without stack traces. [[src/_elysia/app/src/request.ts]] enforces the JSON content type, the 1 MB body limit, single JSON parsing, and bounded query values. Request ids are attached by [[src/_elysia/app/src/ids.ts#ensureRequestId]].
+
+## Path safety and redaction
+
+[[src/_elysia/app/src/run-ref.ts#encodeRunRef]] and [[src/_elysia/app/src/run-ref.ts#decodeRunRef]] carry run identities as base64url JSON. Segments reject separators, dot segments, control characters, empty values, and overlong values; [[src/_elysia/app/src/run-ref.ts#assertContained]] rejects paths outside a root.
+
+[[src/_elysia/app/src/paths.ts#resolveRunDirectory]] canonicalizes an identity through `runDirectoryPath` and re-checks containment. `listRunIdentities` and `listSeasonIds` enumerate the data directory without accepting client paths.
+
+[[src/_elysia/app/src/redact.ts#configView]] exposes provider *configured* booleans but never key values. Manifest, score, season-attempt, leaderboard, and provenance projections drop seeds, archive paths, and unlisted provenance fields.
+
+## Read-only evidence routes
+
+[[src/_elysia/app/src/routes/config.ts#createConfigRoutes]] serves `/api/health`, `/api/config`, and `/api/catalog`. The catalog view reports tool and domain counts from the registry plus catalog counts and the bundle content hash.
+
+[[src/_elysia/app/src/routes/runs.ts#createRunRoutes]] serves the runs list with filters and pagination, run detail, replay frames and single-frame state, frame diffs, timeline, report, transcript, and a read-only verification action. Run stores are opened through `inspectRun` with `readonly: true`; replay pages come from snapshot metadata, and the state view adds the engine observation plus bounded ledger and event evidence. Verification reuses `verifyRunManifest` and `verifyRunArchiveManifest`.
+
+[[src/_elysia/app/src/routes/seasons.ts#createSeasonRoutes]] serves season lists and details from sealed manifests, a projected leaderboard, a projected report, the progress journal, and a progress SSE stream with stable line-index event ids. Manifest reads disable archive verification and allow unsealed legacy bundles for read-only browsing.
+
+## Jobs and live events
+
+[[src/_elysia/app/src/jobs/kinds.ts#buildJobCommand]] maps the closed request union to an argv array for the FarmBench CLI. No shell, glob, or client path is involved; the data directory is added as an explicit flag and environment value.
+
+[[src/_elysia/app/src/jobs/registry.ts#JobRegistry]] owns bounded job records, a 500-event ring, a 5000-line/2 MB log ring, status transitions, cancellation requests, and subscriber fan-out. [[src/_elysia/app/src/jobs/runner.ts#JobRunner]] enforces the concurrency and queue caps, spawns children with `Bun.spawn`, inherits only an allowlisted environment, pumps stdout/stderr, parses optional progress lines, and escalates cancellation from `SIGTERM` to `SIGKILL`.
+
+[[src/_elysia/app/src/routes/jobs.ts#createJobRoutes]] exposes start, list, detail with logs, cancel, and an SSE stream that replays missed events by `Last-Event-ID`. [[src/_elysia/app/src/sse.ts#SseStream]] implements event framing, heartbeats, a replay ring, and slow-client closure.
+
+## Web client
+
+Astro owns file routing under [[src/_astro/src/pages]], and each page mounts one React island. [[src/_astro/src/layouts/AppShell.astro]] provides the header, navigation, and event-rail shell. Dynamic identities travel in query parameters parsed by [[src/_astro/src/lib/route-query.ts]].
+
+[[src/_astro/src/api/client.ts]] wraps fetch, unwraps the envelope, maps errors to `ApiClientError`, and attaches an operator token from the URL fragment via sessionStorage. [[src/_astro/src/api/queries.ts]] holds nanoquery fetch stores keyed by filter atoms. [[src/_astro/src/hooks/use-store.ts]] binds nanostores to React through `useSyncExternalStore`, and [[src/_astro/src/hooks/use-event-stream.ts]] wraps `EventSource` for named SSE events.
+
+Implemented screens:
+
+- [[src/_astro/src/islands/OverviewScreen.tsx]]: configuration, catalog, recent runs, and seasons.
+- [[src/_astro/src/islands/RunsScreen.tsx]] and [[src/_astro/src/islands/RunDetail.tsx]]: filtered run list plus summary, replay, diff, timeline, report, and transcript tabs.
+- [[src/_astro/src/islands/SeasonsScreen.tsx]]: season list, attempt summary, leaderboard, and live progress.
+- [[src/_astro/src/islands/JobsScreen.tsx]]: job creation, status list, streamed logs, progress, and cancellation.
+- [[src/_astro/src/islands/SettingsScreen.tsx]]: read-only server configuration and persisted display preferences.
+- [[src/_astro/src/islands/CompareScreen.tsx]]: two-run side-by-side evidence labels without a combined rank.
+- [[src/_astro/src/islands/PlayScreen.tsx]]: session shell; session creation stays disabled until session routes exist.
+
+[[src/_astro/src/state/session-state.ts]] is a pure reducer for session SSE events, and [[src/_astro/src/state/ui-state.ts]] persists theme, density, event-rail, and seed-visibility preferences.
+
+## Verification
+
+Server sources typecheck under [[src/_elysia/app/tsconfig.json]], and web sources typecheck under the Astro strict config when checked with `tsc`.
+
+Server unit tests cover protocol validation, run-reference safety, redaction, and serve-argument parsing. Web unit tests cover query-param routing and the session reducer. The web build and `astro check` require the Astro dependencies already declared in [[src/_astro/package.json]].

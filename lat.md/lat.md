@@ -19,6 +19,7 @@ Source modules carry `// @lat:` comments that link a concrete section — for ex
 - [[providers]] — adapter contract, session loop, fidelity.
 - [[validity]] — publication gates V1–V13, nightly harness, calibration, exploits, performance profiles, independent verifiers, portable seal verification, authority evidence, and default/strict profiles.
 - [[cli-and-operations]] — commands, settings, replay, reports, human play.
+- [[operator-dashboard]] — local Elysia API, Astro dashboard, jobs, read-only evidence views.
 - [[testing]] — unit/integration/property/golden suites and gates.
 - [[tests]] — enforced per-suite test specifications with code backlinks.
 - [[core-primitives]] — IDs, money, units, calendar, numerics, errors.

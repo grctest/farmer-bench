@@ -1,0 +1,121 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+  subtitle?: string;
+}
+
+const { title = 'FarmBench', subtitle } = Astro.props;
+const nav = [
+  { href: '/', label: 'Overview' },
+  { href: '/runs', label: 'Runs' },
+  { href: '/seasons', label: 'Seasons' },
+  { href: '/play', label: 'Play' },
+  { href: '/jobs', label: 'Jobs' },
+  { href: '/compare', label: 'Compare' },
+  { href: '/settings', label: 'Settings' },
+];
+const current = Astro.url.pathname;
+const isActive = (href: string) =>
+  href === '/' ? current === '/' : current.startsWith(href);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="generator" content={Astro.generator} />
+    <title>{title} · FarmBench</title>
+  </head>
+  <body class="min-h-screen bg-background text-foreground antialiased">
+    <div class="flex min-h-screen flex-col">
+      <header
+        class="sticky top-0 z-20 border-b bg-background/95 backdrop-blur"
+      >
+        <div class="flex flex-wrap items-center gap-3 px-4 py-3">
+          <a href="/" class="text-sm font-semibold tracking-tight">
+            FarmBench
+          </a>
+          <span class="text-xs text-muted-foreground">local operator</span>
+          <h1 class="ml-2 text-sm font-medium">{title}</h1>
+          {
+            subtitle && (
+              <span class="text-xs text-muted-foreground">{subtitle}</span>
+            )
+          }
+          <div
+            class="ml-auto flex items-center gap-2 text-xs text-muted-foreground"
+          >
+            <span class="rounded border px-2 py-0.5">no key in browser</span>
+            <span class="rounded bg-muted px-2 py-0.5">local</span>
+          </div>
+        </div>
+      </header>
+
+      <nav
+        class="flex gap-1 overflow-x-auto border-b px-2 py-2 md:hidden"
+        aria-label="Primary"
+      >
+        {
+          nav.map((item) => (
+            <a
+              href={item.href}
+              aria-current={isActive(item.href) ? 'page' : undefined}
+              class:list={[
+                'whitespace-nowrap rounded px-2 py-1 text-xs',
+                isActive(item.href)
+                  ? 'bg-foreground text-background'
+                  : 'text-muted-foreground hover:bg-muted',
+              ]}
+            >
+              {item.label}
+            </a>
+          ))
+        }
+      </nav>
+
+      <div class="flex flex-1">
+        <nav
+          class="hidden w-48 shrink-0 border-r p-3 md:block"
+          aria-label="Primary"
+        >
+          <ul class="space-y-1">
+            {
+              nav.map((item) => (
+                <li>
+                  <a
+                    href={item.href}
+                    aria-current={isActive(item.href) ? 'page' : undefined}
+                    class:list={[
+                      'block rounded px-2 py-1.5 text-sm',
+                      isActive(item.href)
+                        ? 'bg-muted font-medium'
+                        : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                    ]}
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))
+            }
+          </ul>
+          <div class="mt-6 rounded border p-3 text-xs text-muted-foreground">
+            <div class="font-medium text-foreground">Event rail</div>
+            <p class="mt-1">
+              Alerts, deadlines, and pending turns appear here when a session
+              is live.
+            </p>
+          </div>
+        </nav>
+
+        <main class="min-w-0 flex-1 p-4 md:p-6">
+          <slot />
+        </main>
+      </div>
+    </div>
+  </body>
+</html>

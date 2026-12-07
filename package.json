@@ -14,7 +14,7 @@
     "farmbench": "bun src/farmbench/cli.ts",
     "check": "bun run lint && bun run arch && bun run cycles && bun run file-size && bun run function-size && bun run types && bun run orphans && bun run unused-exports && bun run floating-promises && bun run catalog && bun run realities:check && bun run checklist:check && bun run security && bun run methodology:check && bun run api:check && bun run api:barrels && bun run check-budgets && bun run release-check && bun run reference:check && bun run test",
     "file-size": "bun run scripts/check-file-length.ts",
-    "lint": "biome check src tests scripts",
+    "lint": "biome check src/farmbench tests scripts",
     "types": "tsc --noEmit",
     "arch": "bun run scripts/check-architecture.ts",
     "orphans": "bun run scripts/check-orphan-modules.ts",
@@ -50,7 +50,18 @@
     "api:manifest": "bun run scripts/generate-api-manifest.ts",
     "api:check": "bun run scripts/generate-api-manifest.ts --check",
     "api:barrels": "bun run scripts/check-api-barrels.ts",
-    "function-size": "bun run scripts/check-function-length.ts"
+    "function-size": "bun run scripts/check-function-length.ts",
+    "dev": "bun run scripts/dev.ts",
+    "serve": "bun run --cwd src/_elysia/app start",
+    "web:dev": "bun run --cwd src/_astro dev",
+    "web:build": "bun run --cwd src/_astro build",
+    "web:preview": "bun run --cwd src/_astro preview",
+    "web:types": "bun run --cwd src/_astro astro check",
+    "web:lint": "biome check src/_astro",
+    "web:check": "bun run web:types && bun run web:lint && bun run web:build",
+    "serve:types": "bun run --cwd src/_elysia/app typecheck",
+    "serve:test": "bun run --cwd src/_elysia/app test",
+    "serve:lint": "biome check src/_elysia"
   },
   "dependencies": {
     "@elysia/jwt": "^1.4.2",
