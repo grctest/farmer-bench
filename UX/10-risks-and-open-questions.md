@@ -14,7 +14,7 @@ Likelihood and impact are high, medium, or low.
 | R4 | Human results leak into the AI board | Low | Critical | Board filters by provider and autonomy; tests; hybrid exclusion | Any human record appears in an AI leaderboard test |
 | R5 | Engine behavior changes accidentally | Low | Critical | No engine changes; golden and reference checks; parity tests | Any golden hash changes |
 | R6 | Server becomes a second benchmark implementation | Medium | High | Server validates and delegates; no scoring logic in server; reuse existing helpers | Duplicate scoring or rules code appears |
-| R7 | Astro and web tooling add maintenance burden | Medium | Medium | Astro's documented integrations, shadcn copy-in components, TanStack Query, pure logic tests | Build or dependency churn exceeds a day per month |
+| R7 | Astro and web tooling add maintenance burden | Medium | Medium | Astro's documented integrations, shadcn copy-in components, nanostores, pure logic tests | Build or dependency churn exceeds a day per month |
 | R8 | UI performance degrades with large farms | Medium | Medium | Projections, memoization, pagination, virtualization | A turn takes over 100 ms to render |
 | R9 | Security hole via localhost or browser | Low | Critical | Host/Origin checks, token option, path containment, no shell, CSP | Any negative security test fails |
 | R10 | Copilot approval is confusing or bypassed | Medium | High | Explicit proposal diff, server-enforced approval, tests | A call dispatches without an approval event |
@@ -148,6 +148,7 @@ Recommendation: field rectangles plus zone overlays. Do not render the full 1 m 
 - The existing result-card schema can either accept an optional autonomy field or be wrapped by a human index file without changing sealed AI records.
 - The existing archive verification accepts the extra provider-turn rows because they live in SQLite.
 - Astro with React islands is acceptable as the web runtime; no Astro adapter for Bun is required because the output is static.
+- The two projects may keep different lockfiles (`package-lock.json` for Astro, `bun.lock` for Elysia); both are audited by the security gate.
 
 ## 5. Kill criteria
 
@@ -165,7 +166,7 @@ Reconsider the approach if any of these happen:
 | Date | Decision | Status | ADR |
 |---|---|---|---|
 | 2026-12-07 | Local operator dashboard, not hosted multi-user | Proposed | TBD |
-| 2026-12-07 | Server stays in the `cli` layer | Proposed | TBD |
+| 2026-12-07 | Server lives in the separate `src/_elysia/app` project and imports the benchmark public API | Proposed | TBD |
 | 2026-12-07 | SSE plus POST for live transport | Proposed | TBD |
 | 2026-12-07 | Human and AI boards are separate | Proposed | TBD |
 | 2026-12-07 | Human mode uses a `HumanProvider` over the existing loop | Proposed | TBD |

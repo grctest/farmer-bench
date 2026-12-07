@@ -139,23 +139,24 @@ Additions:
 
 | Script | Command | When |
 |---|---|---|
-| `web:types` | `astro check --root web` | Add to `check` |
-| `web:lint` | `biome check web` | Add to `check` |
-| `web:build` | `astro build --root web` | Add to `check` |
-| `serve:test` | included in `bun test` | Always |
-| `web:test` | `bun test web` if pure tests exist | Add when tests exist |
+| `web:types` | `bun run --cwd src/_astro astro check` | Add to `check` |
+| `web:lint` | `biome check src/_astro` | Add to `check` |
+| `web:build` | `bun run --cwd src/_astro build` | Add to `check` |
+| `serve:types` | `bun run --cwd src/_elysia/app typecheck` | Add to `check` |
+| `serve:test` | Elysia server tests | Always |
+| `web:test` | `bun test src/_astro` if pure tests exist | Add when tests exist |
 
-The root `tsconfig.json` includes only `src`, `tests`, and `scripts`. The web app uses its own config. The `types` script remains for the root; `web:types` covers the web app.
+The root `tsconfig.json` includes `src`, `tests`, and `scripts`; add `src/_astro` and `src/_elysia` to its `exclude`. Each project owns its tsconfig. The `types` script remains for the root; `web:types` covers Astro and `serve:types` covers Elysia.
 
-`lint` currently runs `biome check src tests scripts`. Extend it to `biome check src tests scripts web` or add `web:lint`. Prefer a single `lint` command to avoid drift.
+`lint` currently runs `biome check src tests scripts`, which would now include `src/_astro` and `src/_elysia`. Exclude both from the root command and add separate `web:lint` and `serve:lint` commands, so each project's own config and ignore rules apply.
 
-The file-size gate counts every tracked text file. Keep each plan and source file under 1500 lines. `web/dist` is gitignored and not counted.
+The file-size gate counts every tracked text file. Keep each plan and source file under 1500 lines. `src/_astro/dist`, `node_modules`, and the generated shadcn primitives directory are gitignored or excluded as appropriate.
 
-The unused-export gate reads the root tsconfig. Web files are outside it, so web exports are not flagged. Server exports are inside and must have consumers or a baseline entry.
+The unused-export gate reads the root tsconfig. Astro and Elysia files are outside it, so their exports are not flagged. Benchmark exports remain inside and must have consumers or a baseline entry.
 
-The orphan-module gate covers only `engine`, `tools`, `runner`, `providers`, `season`. New server modules under `cli` are not checked, but they should still have callers.
+The orphan-module gate covers only `engine`, `tools`, `runner`, `providers`, `season`. Modules under `src/_elysia/app` are not checked, but they should still have callers.
 
-The architecture gate scans `src/**/*.ts`, `tests/**/*.ts`, and `scripts/**/*.ts`. Server modules under `cli` are checked against the `cli` layer rules. Importing `season`, `providers`, `runner`, `engine`, `persistence`, or `catalog` from `cli` is allowed. `web/**` is not scanned.
+The architecture gate scans `src/**/*.ts`, `tests/**/*.ts`, and `scripts/**/*.ts`. Exclude `src/_astro/**` and `src/_elysia/**`. Elysia accesses the benchmark through the public surface (`src/farmbench/index.ts`); it must not import private benchmark internals.
 
 The API manifest and barrels check only the public `src/farmbench/index.ts` surface. Do not export server internals from the public API. If a shared protocol type is needed by external consumers, export it deliberately and update the manifest.
 
@@ -233,7 +234,7 @@ When the feature is implemented:
 - Update `README.md` with `farmbench serve` and the dashboard.
 - Update `CONTRIBUTING.md` with web build and test commands.
 - Add ADRs for:
-  - server in the CLI layer;
+  - server in the separate `src/_elysia/app` project importing the benchmark public API;
   - SSE over WebSockets;
   - human and AI boards separation;
   - autonomy labels and hybrid exclusion.

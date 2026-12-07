@@ -15,16 +15,16 @@ The plan deliberately does not change the engine, scoring rules, catalog, or sim
 
 | Area | Decision | Rationale |
 |---|---|---|
-| Server location | `src/farmbench/cli/server/**` | Stays in the existing `cli` layer (rank 5); no change to `core/layer-table.ts` or its fingerprint |
-| Web location | `web/**` | Outside the architecture gate; separate tsconfig with DOM and JSX |
+| Server location | `src/_elysia/app/**` | Separate Elysia project; imports the benchmark through its public surface and stays outside the root architecture gate |
+| Web location | `src/_astro/**` | Separate Astro project; outside the architecture gate; own tsconfig and package lock |
 | HTTP framework | Elysia.js | Bun-native, TypeBox-native (already a dependency), maintained routing/validation/SSE plugins |
 | Web build | Astro.js | Compiles static pages and data, owns file-based page routing, emits static output served by Elysia |
-| Static serving | `@elysia/static` `staticPlugin` | Serves Astro's `web/dist` from Elysia; no Astro adapter for Bun is needed because the output is static |
+| Static serving | `@elysia/static` `staticPlugin` | Serves Astro's `src/_astro/dist` from Elysia; no Astro adapter for Bun is needed because the output is static |
 | Interactive UI | React islands inside Astro | shadcn/ui is React-based, so interactive regions hydrate as islands while pages stay static |
-| UI components | shadcn/ui on Radix primitives | Accessible, copy-in components we own; no bespoke dialog/menu/combobox implementations |
+| UI components | shadcn/ui `base-rhea` on Base UI primitives | Accessible, copy-in components we own; no bespoke dialog/menu/combobox implementations |
 | Styling | Tailwind CSS v4 | Required by shadcn/ui; tokens stay in one CSS entry |
 | Charts | shadcn charts (Recharts) | Trustworthy chart primitive instead of hand-drawn SVG |
-| Server state | TanStack Query | Caching, retries, and invalidation instead of a homegrown fetch cache |
+| Server state | `@nanostores/query` | Caching, retries, and invalidation on the nanostores stack already in the template |
 | Dev command | One `bun run dev` | Starts the Elysia API and the Astro dev server together via `concurrently`; no second terminal |
 | Live transport | Server-Sent Events for server-to-client, POST for client-to-server | Simpler than WebSockets, reconnects with `Last-Event-ID`, enough for a local dashboard |
 | Long AI runs | Child processes spawned with an argv array | Keeps the server responsive and isolates crashes |
@@ -42,26 +42,26 @@ Use the latest release of each package and pin the resolved versions in `bun.loc
 
 | Package | Role |
 |---|---|
-| `elysia` | HTTP server, routing, schema validation, SSE |
-| `@elysia/static` | `staticPlugin` serving Astro's built dashboard assets |
-| `astro` | Static page compilation and file-based page routing |
-| `@astrojs/react` | React island integration required by shadcn/ui |
+| `elysia`, `bun-types` | HTTP server, routing, schema validation, SSE (already installed in `src/_elysia/app`) |
+| `@elysia/static` | `staticPlugin` serving Astro's built dashboard assets (already at the root; also declare it in `src/_elysia/app`) |
+| `@elysia/jwt` | Signed bearer JWTs for operator and session authentication (already at the root; also declare it in `src/_elysia/app`) |
+| `astro` | Static page compilation and file-based page routing (7.x installed) |
+| `@astrojs/react` | React island integration required by the shadcn `.tsx` primitives (to add) |
 | `@astrojs/check` | Type and template checking for `astro check` |
-| `shadcn` (CLI) | Generates copy-in UI components |
-| `tailwindcss` / `@tailwindcss/vite` | Styling |
-| `@tanstack/react-query` | Server-state cache |
-| `react` / `react-dom` | Island runtime |
+| `shadcn`, `@shadcn/react`, `@base-ui/react` | shadcn `base-rhea` CLI and Base UI primitives |
+| `tailwindcss`, `@tailwindcss/vite`, `tw-animate-css`, `@fontsource-variable/inter` | Styling, animation, and the Inter font |
+| `cmdk`, `lucide-react`, `class-variance-authority`, `cn` | Command palette, icons, and shadcn utilities |
+| `nanostores`, `@nanostores/query`, `@nanostores/persistent`, `@nanostores/async` | State, server-state cache, persistence, async atoms |
 | `recharts` | Charts used by shadcn chart components |
-| `lucide-react` | Icons used by shadcn |
-| `class-variance-authority`, `clsx`, `tailwind-merge` | shadcn utility dependencies |
-| `react-hook-form` | Form state for schema-driven and shadcn forms |
-| `zod` | Runtime validation for static client schemas |
+| `shiki` | Code and log highlighting |
+| `date-fns`, `react-day-picker`, `embla-carousel-react`, `react-resizable-panels`, `input-otp` | Date, calendar, carousel, panels, and OTP primitives used by shadcn components |
+| `react`, `react-dom` | Island runtime |
 | `concurrently` | Runs the Elysia API and Astro dev server under one `bun run dev` |
 
 Rules:
 
 - New dependencies must pass `bun run security` (lockfile audit) before merging.
-- `web/**` is outside the architecture gate, but it still passes `web:check`, which runs `astro check`, `biome check web`, and `astro build`.
+- `src/_astro/**` and `src/_elysia/**` are outside the architecture gate, but each still passes its own checks: `astro check`, `biome check src/_astro`, `astro build`, and the Elysia typecheck/tests.
 - The server keeps `protocol.ts` framework-free; Elysia schemas reference it rather than redefining payload types.
 - Astro owns page routing and static compilation. No second bespoke router, form library, chart library, or component primitives are added alongside these.
 - No Astro adapter for Bun is added. Astro emits static output and Elysia serves it with `@elysia/static`.
@@ -117,8 +117,8 @@ The plan builds on these existing seams. Line references are to the current tree
 
 The plan is done when all of the following are true:
 
-- `bun run dev` starts the Elysia API and the Astro dev server together from one command; `farmbench serve` serves the built dashboard in production.
-- `farmbench serve` starts on `127.0.0.1`, serves the Astro dashboard through `@elysia/static`, and cleanly shuts down.
+- `bun run dev` starts the Elysia API and the Astro dev server together from one command; `bun run serve` (or the `farmbench serve` alias) serves the built dashboard in production.
+- The server starts on `127.0.0.1`, serves the Astro dashboard through `@elysia/static`, and cleanly shuts down.
 - The dashboard lists runs and seasons from the data directory and renders replay frames, diffs, timelines, reports, and leaderboards read-only.
 - An AI run or season can be started, watched live, and canceled from the dashboard.
 - A human run can be started, played through schema-driven tool forms, paused, resumed after a server restart, and scored into the separate human board.

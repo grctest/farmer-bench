@@ -4,18 +4,19 @@ This document specifies the Astro dashboard: page routing, React islands, screen
 
 ## 1. Stack
 
-- Astro (latest) with static output for page compilation and file-based routing.
-- React islands through `@astrojs/react` for interactive regions; pages are `.astro` files.
-- TypeScript with Astro's strict config.
-- shadcn/ui on Radix primitives for components; no bespoke dialog, menu, table, or combobox implementations.
-- Tailwind CSS v4 for styling, configured as shadcn expects.
+- Astro 7.x with static output for page compilation and file-based routing.
+- React islands through `@astrojs/react` for interactive regions; pages are `.astro` files. The initialized template does not include the React integration yet.
+- TypeScript with `astro/tsconfigs/strict` and the `@/*` alias.
+- shadcn/ui `base-rhea` style on Base UI primitives (`@base-ui/react`) with `@shadcn/react`; no bespoke dialog, menu, table, or combobox implementations.
+- Tailwind CSS v4 through `@tailwindcss/vite`, with tokens in `src/_astro/src/styles/global.css` and the Inter variable font.
 - shadcn charts (Recharts) for charts; the field map stays a small purpose-built SVG.
-- TanStack Query for server state; typed `fetch` underneath; live state via `EventSource`.
+- `nanostores` for state: `@nanostores/query` for server state, `@nanostores/persistent` for display preferences, `@nanostores/async` for async atoms. Live state via `EventSource`.
+- shadcn `Command` (cmdk) for the command palette, and Shiki for code/log display.
 - No additional hand-written router, component library, chart library, or CSS framework beyond these.
 
 ## 2. Build and tooling
 
-`web/astro.config.mjs`:
+`src/_astro/astro.config.mjs` already registers the Tailwind Vite plugin. Add the React integration and the `/api` proxy:
 
 ```js
 import { defineConfig } from 'astro/config';
@@ -32,26 +33,28 @@ export default defineConfig({
 });
 ```
 
-Scripts in `package.json`:
+`src/_astro/package.json` already defines `dev`, `build`, `preview`, and `astro`. Root orchestration scripts:
 
 ```json
 {
-  "dev": "concurrently -k \"bun src/farmbench/cli.ts serve --dev\" \"bun run web:dev\"",
-  "serve": "bun src/farmbench/cli.ts serve",
-  "web:dev": "astro dev --root web",
-  "web:build": "astro build --root web",
-  "web:preview": "astro preview --root web",
-  "web:types": "astro check --root web",
-  "web:lint": "biome check web",
+  "dev": "concurrently -k \"bun run --cwd src/_elysia/app dev\" \"bun run --cwd src/_astro dev\"",
+  "serve": "bun run --cwd src/_elysia/app start",
+  "web:dev": "bun run --cwd src/_astro dev",
+  "web:build": "bun run --cwd src/_astro build",
+  "web:preview": "bun run --cwd src/_astro preview",
+  "web:types": "bun run --cwd src/_astro astro check",
+  "web:lint": "biome check src/_astro",
   "web:check": "bun run web:types && bun run web:lint && bun run web:build"
 }
 ```
 
-`astro build` emits static HTML, hydrated islands, and hashed assets to `web/dist`. There is no hand-written `web/index.html` and no custom bundler script; Astro owns the build. `web/dist/` is added to `.gitignore`. In production Elysia serves it with `staticPlugin` from `@elysia/static`; in development `concurrently` runs Elysia and the Astro dev server under one `bun run dev`.
+The Elysia app currently defines only `dev`; add `start`, `typecheck`, and `test` scripts there so the root commands above resolve.
+
+`astro build` emits static HTML, hydrated islands, and hashed assets to `src/_astro/dist`. Astro generates the HTML; there is no hand-written page shell and no custom bundler script. `src/_astro/dist/` is added to `.gitignore`. In production Elysia serves it with `staticPlugin` from `@elysia/static`; in development `concurrently` runs Elysia and the Astro dev server under one `bun run dev`.
 
 ## 3. Routing
 
-Astro owns page routing through `web/src/pages`:
+Astro owns page routing through `src/_astro/src/pages`:
 
 ```text
 /                 index.astro      overview
@@ -73,7 +76,7 @@ interface JobsQuery { job?: string }
 interface CompareQuery { left?: string; right?: string }
 ```
 
-`web/src/lib/route-query.ts` parses and serializes these queries with pure functions. Unknown or malformed values fall back to the list view with a toast. Links are ordinary URLs and are shareable within the local machine.
+`src/_astro/src/lib/route-query.ts` parses and serializes these queries with pure functions. Unknown or malformed values fall back to the list view with a toast. Links are ordinary URLs and are shareable within the local machine.
 
 ## 4. App shell
 
@@ -252,7 +255,7 @@ Command palette (`Ctrl/Cmd+K`):
 Common:
 
 - Layout: `AppShell.astro`, `Header.astro`, `SideNav.astro`, `EventRail.astro`, `EmptyState`, `ErrorState`, `Loading`.
-- shadcn primitives (generated, not hand-written): `Button`, `Badge`, `Card`, `Tabs`, `Table`, `Pagination`, `Dialog`, `Sheet`, `Sonner` (toast), `Command`, `Select`, `Input`, `Switch`, `Tooltip`, `Popover`, `Separator`, `ScrollArea`, `Skeleton`, `Alert`, `Progress`, `Chart`.
+- shadcn primitives (already generated in `src/_astro/src/components/ui`, not hand-written): `Button`, `Badge`, `Card`, `Tabs`, `Table`, `Pagination`, `Dialog`, `Sheet`, `Toast`, `Command`, `Select`, `Input`, `Switch`, `Tooltip`, `Popover`, `Separator`, `ScrollArea`, `Skeleton`, `Alert`, `Progress`, `Chart`.
 - Domain formatting: `Money`, `Percent`, `Quantity`, `SimDate`, `PhaseChip`, `OutcomeBadge`, `AutonomyBadge`.
 
 Forms:
@@ -288,11 +291,11 @@ Charts:
 
 Three layers:
 
-1. **Server state** (`api/`): TanStack Query hooks over typed fetch functions. `queries.ts` owns keys, caching, retries, and invalidation. Cache invalidation is explicit after mutations and job completion.
-2. **Live session state** (`state/session-state.ts`): a reducer fed by `turn_requested`, `proposal_ready`, `turn_resolved`, `state_changed`, `phase_advanced`, `day_advanced`, `mode_changed`, `session_completed`, `session_failed`. The reducer is pure and unit-tested.
-3. **UI state** (`state/ui-state.ts`): selection, staged batch, dialog, theme, event rail visibility. The route and dynamic ids come from Astro's URL plus `route-query.ts`. Persisted display preferences use localStorage with a versioned key.
+1. **Server state** (`api/`): `@nanostores/query` stores over typed fetch functions. `queries.ts` owns keys, caching, retries, and invalidation. Cache invalidation is explicit after mutations and job completion.
+2. **Live session state** (`state/session-state.ts`): a reducer fed by `turn_requested`, `proposal_ready`, `turn_resolved`, `state_changed`, `phase_advanced`, `day_advanced`, `mode_changed`, `session_completed`, `session_failed`, stored in a `nanostores` atom. The reducer is pure and unit-tested.
+3. **UI state** (`state/ui-state.ts`): selection, staged batch, dialog, theme, event rail visibility. The route and dynamic ids come from Astro's URL plus `route-query.ts`. Display preferences use `@nanostores/persistent` with a versioned key.
 
-No global state library. Context providers: `QueryClientProvider`, `SessionProvider`, `UiProvider`, `ToastProvider`.
+No additional global state library. `nanostores` is the single state layer, consumed by islands with its React bindings.
 
 ## 8. API client
 
@@ -320,6 +323,8 @@ interface ApiClient {
 Error handling: every method throws `ApiClientError` with `code`, `message`, `details`, and `requestId`. The UI shows a toast for transient errors and an inline error for form submissions.
 
 Retries: GET requests retry twice on network errors with jitter. Mutations never retry automatically.
+
+Auth: when the server is started with `--token`, the signed JWT from the startup URL fragment is stored in sessionStorage and attached as `Authorization: Bearer`. A `401` clears it and shows a reconnect message. The raw secret is never stored in the browser.
 
 ## 9. SSE hook
 
@@ -415,7 +420,7 @@ The server derives this view from the farm state's fields and spatial records. I
 
 ## 12. Styling
 
-`web/src/styles/globals.css` is the Tailwind v4 entry and holds the shadcn CSS variables:
+`src/_astro/src/styles/global.css` is the Tailwind v4 entry and holds the shadcn CSS variables:
 
 - Color tokens: background, foreground, card, popover, primary, secondary, muted, accent, destructive, border, input, ring, plus chart and sidebar tokens.
 - Radius, spacing, and typography come from Tailwind utilities; numbers and logs use `tabular-nums` and a monospace stack.

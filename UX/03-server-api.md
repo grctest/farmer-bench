@@ -77,7 +77,7 @@ Mutation requests must satisfy:
 - `Origin` is absent (curl) or exactly matches the server origin.
 - `Host` is `127.0.0.1:<port>`, `localhost:<port>`, or `[::1]:<port>` unless `--host` explicitly allows another interface.
 - `Content-Type` is `application/json`.
-- If `--token` is configured, `Authorization: Bearer <token>` is required for every `/api` request.
+- If `--token` is configured, `Authorization: Bearer <jwt>` is required for every `/api` request. `@elysia/jwt` verifies the signed token; invalid or expired tokens return `401`.
 
 No CORS headers are sent. Cross-origin browser requests fail by construction.
 

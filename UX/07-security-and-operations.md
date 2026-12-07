@@ -6,9 +6,9 @@ The dashboard is local-first, but "local" is not a security boundary. A browser 
 
 | Threat | Example | Impact | Control |
 |---|---|---|---|
-| DNS rebinding | A website resolves its own domain to 127.0.0.1 and posts to the dashboard | State mutation, data exfiltration | Host and Origin checks; no CORS; token option |
+| DNS rebinding | A website resolves its own domain to 127.0.0.1 and posts to the dashboard | State mutation, data exfiltration | Host and Origin checks; no CORS; JWT token option |
 | CSRF | A page submits a form to the local server | Start jobs, change sessions | Require JSON content type and same-origin `Origin` for mutations |
-| Local snooping | Another user on the machine reads the port | Read run data and seeds | Loopback bind by default; optional token; OS file permissions |
+| Local snooping | Another user on the machine reads the port | Read run data and seeds | Loopback bind by default; optional JWT auth; OS file permissions |
 | Path traversal | `runId=../../.ssh` in a URL | Read or write outside the data directory | Identity-based paths via `runDirectoryPath` plus containment check |
 | Command injection | A model name containing `; rm -rf` is passed to a shell | Arbitrary execution | argv arrays, no shell, closed job kinds, validated fields |
 | Secret leakage | API key in a response, log, or export | Provider account compromise | Never serialize keys; redact logs; public projections |
@@ -35,8 +35,10 @@ Defaults:
 Rules:
 
 - Binding to a non-loopback address prints a warning and requires an explicit token or `--allow-remote` plus a token. The server refuses to bind `0.0.0.0` without a token.
-- When a token is configured, every `/api` request except `/api/health` requires `Authorization: Bearer <token>`. Static assets may remain public because they contain no data.
-- The token is never written to logs. When the browser is opened automatically, the startup message prints a URL with the token in the fragment; the fragment is not sent to the server by the browser.
+- When a token is configured, every `/api` request except `/api/health` requires `Authorization: Bearer <jwt>`. Static assets may remain public because they contain no data.
+- `@elysia/jwt` (backed by `jose`) signs and verifies the token. The server signs a short-lived access JWT with the operator-supplied `--token` secret; claims include `sub`, `scope` (`operator` or `session`), `sid` when session-scoped, `iat`, and `exp`. No hand-rolled HMAC or base64 parsing.
+- The raw `--token` secret is never written to logs or sent to the browser. When the browser is opened automatically, the startup message prints a URL with the signed JWT in the fragment; the fragment is not sent to the server by the browser. The client stores it in sessionStorage, not localStorage.
+- Invalid, expired, or wrongly scoped JWTs return `401` with `WWW-Authenticate: Bearer`.
 - `GET /api/health` is unauthenticated but returns no farm data.
 
 Host validation:
@@ -69,7 +71,7 @@ Every endpoint:
 
 1. Checks method and path against the route table.
 2. Checks Host and, for mutations, Origin.
-3. Checks auth token if configured.
+3. Verifies the bearer JWT with `@elysia/jwt` if auth is configured.
 4. Checks `Content-Type` for bodies.
 5. Enforces a 1 MB body limit while streaming; aborts early.
 6. Parses JSON once.
@@ -187,7 +189,7 @@ Startup order:
 2. Load settings (may throw with a clear message).
 3. Resolve the data directory and verify it exists or can be created with the right permissions.
 4. Load the catalog bundle (or lazily on first request; startup is preferred to fail early).
-5. Verify `web/dist/index.html` unless `--api-only`.
+5. Verify `src/_astro/dist/index.html` unless `--api-only`.
 6. Bind the port. If in use, exit with `port in use: <port>`.
 7. Print the local URL.
 8. Recover resumable sessions.

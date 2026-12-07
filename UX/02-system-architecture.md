@@ -12,19 +12,22 @@ core < catalog < engine < {tools, runner} < {providers, season} < {cli, public}
 
 Rules that shape this plan:
 
-- The server must live in the `cli` layer, which is already the operator surface and may import everything below it.
-- Do not add a new top-level layer. `core/layer-table.ts` has a pinned fingerprint checked by `assertArchitectureTableParity`; adding a layer would require changing the table, evidence, and tests for no product benefit.
-- `web/**` is outside `src/farmbench` and therefore outside the architecture gate. It still has to obey the TypeScript, Biome, and file-size gates once added to the scripts.
-- Persistence and validity are cross-cutting leaf consumers. The server may read them; they must not import the server.
+- The Elysia server lives in its own project at `src/_elysia/app`, outside `src/farmbench`. It accesses the benchmark through the public surface (`src/farmbench/index.ts` and the exported CLI/library functions) and must not reach into private modules.
+- The Astro client lives in its own project at `src/_astro` and has no direct dependency on benchmark source. It talks to Elysia over HTTP and SSE.
+- Do not add a new top-level layer. `core/layer-table.ts` has a pinned fingerprint checked by `assertArchitectureTableParity`; the separate projects do not change the table.
+- `src/_astro/**` and `src/_elysia/**` are outside `src/farmbench` and therefore outside the architecture gate. Exclude both from the root gate, tsconfig, and lint scope; each project owns its own tsconfig and checks.
+- Persistence and validity are cross-cutting leaf consumers. Elysia may read them through the public API; they must not import Elysia.
 - No benchmark logic belongs in the server. It validates, delegates, streams, and presents.
+- Compartmentalization: component, HTML, and UI state logic stay in `src/_astro`; API, benchmark access, jobs, and sessions stay in `src/_elysia/app`; benchmark rules stay in `src/farmbench`.
 
 ## 2. High-level shape
 
 ```text
 Browser (Astro pages + React islands + shadcn/ui)
-  |  fetch / SSE (TanStack Query for server state)
+  |  fetch / SSE (@nanostores/query for server state)
   v
-Elysia app on Bun  (src/farmbench/cli/server)
+Elysia app on Bun  (src/_elysia/app/src)
+  |-- imports -------------> src/farmbench public API (engine, runner, season, persistence)
   |-- read-only views ----> persistence -> run store / manifests / archives
   |-- config/catalog -----> settings, catalog loader
   |-- AI jobs ------------> child process: farmbench run / season
@@ -46,7 +49,7 @@ The browser never touches the filesystem or the engine. The server is the only p
 ### 3.1 Server modules
 
 ```text
-src/farmbench/cli/server/
+src/_elysia/app/src/
   serve.ts              # runServeCommand: parse flags, load settings, start/stop server
   app.ts                # createServerApp(): Elysia instance, route plugins, lifecycle
   protocol.ts           # shared request/response/event types and validators (no node imports)
@@ -56,8 +59,8 @@ src/farmbench/cli/server/
   redact.ts             # settings/run/result views that never expose secrets or raw seeds publicly
   sse.ts                # SSE writer, heartbeats, per-client queues, Last-Event-ID replay
   plugins/
-    security.ts         # derive hooks: Host/Origin/token checks and security headers
-    static.ts           # @elysia/static staticPlugin for web/dist with indexHTML fallback
+    security.ts         # derive hooks: Host/Origin checks, @elysia/jwt verification, security headers
+    static.ts           # @elysia/static staticPlugin for src/_astro/dist with indexHTML fallback
   routes/
     config.ts           # GET /api/config, GET /api/catalog
     runs.ts             # list/detail/replay/timeline/report endpoints
@@ -85,12 +88,14 @@ Every file stays under the 1500-line file cap and the 800-line function cap. Lar
 ### 3.2 Web modules
 
 ```text
-web/
-  astro.config.mjs        # React and Tailwind integrations, /api proxy, static output
-  components.json         # shadcn/ui configuration (Tailwind v4, Radix)
-  tsconfig.json
+src/_astro/
+  astro.config.mjs        # Tailwind Vite plugin, /api proxy, static output
+  components.json         # shadcn configuration: style base-rhea, Base UI, Tailwind v4
+  package.json            # Astro 7.x, shadcn, nanostores, Recharts, Shiki
+  package-lock.json
+  public/                 # unprocessed static assets
   src/
-    pages/                # Astro file-based routing
+    pages/                # Astro file-based routing (index.astro exists)
       index.astro         # overview
       runs.astro          # runs list; detail via ?run=<runRef>&tab=
       seasons.astro       # season list; detail via ?season=<id>&tab=
@@ -101,7 +106,7 @@ web/
     layouts/
       AppShell.astro      # header, nav, event rail
     components/
-      ui/                 # shadcn-generated primitives
+      ui/                 # shadcn-generated primitives (already scaffolded)
       layout/
       forms/
       farm/
@@ -116,40 +121,46 @@ web/
       JobsScreen.tsx
       CompareScreen.tsx
       SettingsScreen.tsx
+    hooks/                # existing template hooks (use-mobile, use-highlighted-code)
     api/
       client.ts
-      queries.ts          # TanStack Query hooks
+      queries.ts          # @nanostores/query stores
       types.ts            # type-only import of the server protocol
       sse.ts
     state/
       session-state.ts    # pure reducer for live events
-      ui-state.ts
+      ui-state.ts         # @nanostores/persistent for display preferences
     lib/
-      utils.ts            # shadcn cn() helper
+      utils.ts            # existing cn() helper
       route-query.ts      # parse and serialize dynamic ids in query params
     styles/
-      globals.css         # Tailwind entry plus design tokens
+      global.css          # existing Tailwind entry, shadcn tokens, Inter font
 ```
+
+The initialized Astro project already provides the shadcn `base-rhea` primitives in
+`src/components/ui`, the Tailwind entry at `src/styles/global.css`, the `@/*`
+alias, and the nanostores state packages. Add `@astrojs/react` so the `.tsx`
+primitives can hydrate as islands; the template does not include it yet.
 
 Astro's file-based pages own routing. The data directory is not known at build
 time, so dynamic identities (`runRef`, season id, session id, job id) travel in
 query parameters and are parsed by `route-query.ts`; the page shell stays static
 while a React island renders the detail. Interactive regions are React islands
 hydrated with `client:load` or `client:visible`, and the rest of the page is
-static HTML. `astro build` emits `web/dist`, which Elysia serves with
+static HTML. `astro build` emits `src/_astro/dist`, which Elysia serves with
 `staticPlugin` from `@elysia/static`; `indexHTML: true` covers unknown non-API
 paths.
 
 ### 3.3 Shared types
 
-`src/farmbench/cli/server/protocol.ts` is the single source of truth for HTTP and SSE payloads. It must:
+`src/_elysia/app/src/protocol.ts` is the single source of truth for HTTP and SSE payloads. It must:
 
 - contain only pure TypeScript and TypeBox schemas, with no `node:` or `bun:` imports;
-- be importable by both the server and the web app as a type-only or runtime dependency;
+- be importable by both the server and the Astro app as a type-only dependency;
 - carry `schemaVersion: 1` on every envelope;
 - use discriminated unions for events and errors.
 
-The web tsconfig includes this one file explicitly. Bundling it is safe because it has no server dependencies.
+The Astro tsconfig maps a path alias to this one file and imports it with `import type`. No server runtime code is bundled into the client.
 
 ## 4. Process model
 
@@ -265,33 +276,38 @@ The rule is: anything that affects the score is durable before it is acknowledge
 
 ## 8. Dependency choices
 
-Runtime dependencies:
+The initialized projects already provide most of this. Reconcile rather than re-add:
 
-- `astro` for static page compilation and routing.
-- `@astrojs/react`, `react`, and `react-dom` for interactive islands.
-- `shadcn/ui` components on Radix primitives, with Tailwind CSS for styling.
-- `@tanstack/react-query` for server state; shadcn charts (Recharts) for charts.
-- `@elysia/static` for serving the built dashboard from Elysia.
-- Server uses existing `@sinclair/typebox` and `ajv` for protocol validation.
+Astro (`src/_astro/package.json`):
+
+- `astro` 7.x, `tailwindcss` / `@tailwindcss/vite`, `tw-animate-css`.
+- `shadcn` CLI plus `@shadcn/react`, `@base-ui/react`, `cmdk`, `lucide-react`, `class-variance-authority`, `cn`.
+- `nanostores`, `@nanostores/query`, `@nanostores/persistent`, `@nanostores/async` for state and server-state caching.
+- `recharts` for shadcn charts, `shiki` for code display, `date-fns`, `react-day-picker`, `embla-carousel-react`, `react-resizable-panels`, `input-otp`.
+- Add `@astrojs/react` (plus `@types/react` and `@types/react-dom`) so the `.tsx` primitives hydrate as islands.
+
+Elysia (`src/_elysia/app/package.json`):
+
+- `elysia` (latest) and `bun-types`.
+- Declare `@elysia/static` for `staticPlugin` and `@elysia/jwt` for signed bearer tokens in this project too. The root `package.json` already has both, but the Elysia app has its own `bun.lock` and should not rely on root resolution.
+- Benchmark code comes from `src/farmbench` through the public API; existing `@sinclair/typebox` and `ajv` are used for protocol validation.
 - No websocket library; Bun's SSE via `ReadableStream` is enough.
 
-Dev dependencies:
+Root tooling:
 
-- `@types/react` and `@types/react-dom`.
-- `@astrojs/check` for `astro check`.
 - `concurrently` so one `bun run dev` starts Elysia and the Astro dev server.
-- Optional `happy-dom` and `@testing-library/react` only if component tests are added in a later milestone.
+- Optional `happy-dom` and `@testing-library/react` only if island component tests are added later.
 
-`bun install` updates `bun.lock`. The security gate audits the lockfile, so new packages must pass `bun run security`.
+`src/_elysia/app` uses `bun install` and `bun.lock`; `src/_astro` currently uses npm and `package-lock.json`. The security gate must audit both lockfiles, and new packages must pass it before merging.
 
 ## 9. Build and serve
 
-- Web build: `astro build` in `web/` emits static HTML, islands, and hashed assets to `web/dist`.
-- `web/dist/` is gitignored. Astro generates the HTML; there is no hand-written `index.html`.
-- `farmbench serve` registers `staticPlugin({ assets: 'web/dist', prefix: '/', indexHTML: true })` from `@elysia/static`, with a no-cache policy for HTML.
+- Web build: `astro build` in `src/_astro/` emits static HTML, islands, and hashed assets to `src/_astro/dist`.
+- `src/_astro/dist/` is gitignored. Astro generates the HTML; there is no hand-written `index.html`.
+- The Elysia entry registers `staticPlugin({ assets: 'src/_astro/dist', prefix: '/', indexHTML: true })` from `@elysia/static`, with a no-cache policy for HTML. `farmbench serve` remains a thin alias that launches this app; `bun run serve` in the root or Elysia project is authoritative.
 - In development, one `bun run dev` runs `concurrently` over the Elysia server and `astro dev`; Astro proxies `/api` to Elysia. No second terminal.
 - No Astro adapter for Bun is configured: Astro stays static and Elysia serves the output.
-- The server refuses to start with a clear message if `web/dist/index.html` is missing, unless `--api-only` is passed.
+- The server refuses to start with a clear message if `src/_astro/dist/index.html` is missing, unless `--api-only` is passed.
 
 ## 10. Error model
 

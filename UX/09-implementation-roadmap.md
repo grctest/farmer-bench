@@ -19,28 +19,29 @@ Total: roughly 59-87 engineer-days for one engineer, or about 8-12 weeks. Parall
 
 ## 2. M0: Server skeleton
 
-Goal: `farmbench serve` starts, serves a placeholder page, and exposes health and config.
+Goal: the Elysia app starts, serves the Astro build, and exposes health and config.
 
 Tasks:
 
-- M0-01: Add `serve` to `HELP` and the router in `src/farmbench/cli.ts`. New module `src/farmbench/cli/server/serve.ts`.
-- M0-02: Add `src/farmbench/cli/server/protocol.ts` with envelopes, error codes, and health/config types.
-- M0-03: Add `server.ts` with `Bun.serve`, route table, request ids, and graceful shutdown.
+- M0-01: Build the server entry in `src/_elysia/app/src/index.ts` around `createServerApp()`. Keep `farmbench serve` as a thin alias if it is retained.
+- M0-02: Add `src/_elysia/app/src/protocol.ts` with envelopes, error codes, and health/config types.
+- M0-03: Add the Elysia route table, request ids, and graceful shutdown.
 - M0-04: Add `request.ts` with body limits, content type checks, and JSON parsing.
-- M0-05: Add `static.ts` using `staticPlugin` from `@elysia/static` over `web/dist` with `indexHTML: true`, plus a placeholder Astro page.
+- M0-05: Add `static.ts` using `staticPlugin` from `@elysia/static` over `src/_astro/dist` with `indexHTML: true`; declare `@elysia/static` in the Elysia app (the root already has it).
 - M0-06: Add `--port`, `--host`, `--data-dir`, `--token`, `--no-open`, `--api-only`, `--dev` parsing. Reuse the existing flag spec style from `cli/args.ts`.
-- M0-07: Add `GET /api/health` and `GET /api/config` with redaction.
-- M0-08: Add `web/tsconfig.json`, `web/astro.config.mjs`, `web/src/pages`, and the `web:*` scripts; wire `bun run dev` through `concurrently`.
-- M0-09: Add `serve` help text and update the CLI help test.
-- M0-10: Add unit tests for protocol, request parsing, and config redaction.
+- M0-07: Add `GET /api/health` and `GET /api/config` with redaction, plus `@elysia/jwt` signing and verification for the optional `--token` auth.
+- M0-08: Complete the Astro setup: add `@astrojs/react`, the `/api` proxy, `AppShell.astro`, and the first pages. Wire `bun run dev` through `concurrently` over both projects.
+- M0-09: Add `serve` help text and update the CLI help test if the alias remains.
+- M0-10: Add unit tests for protocol, request parsing, and config redaction in the Elysia project.
 
 Acceptance:
 
-- `bun run farmbench serve --api-only` starts and responds on `127.0.0.1:4310`.
+- `bun run dev` starts both the Elysia API and the Astro dev server from one command.
+- `bun run --cwd src/_elysia/app dev` starts the API and responds on `127.0.0.1:4310`.
 - `GET /api/health` returns version and uptime.
 - `GET /api/config` never contains an API key.
 - `SIGINT` shuts down cleanly.
-- `bun run types`, `bun run lint`, and `bun run arch` pass.
+- Root `bun run types`, `bun run lint`, and `bun run arch` pass, plus `web:check` and `serve:types`.
 
 ## 3. M1: Read-only evidence API
 
@@ -77,7 +78,7 @@ Goal: a usable dashboard for inspection.
 Tasks:
 
 - M2-01: Astro pages, `AppShell.astro`, `route-query.ts`, shadcn setup, theme tokens, and common components.
-- M2-02: API client, TanStack Query hooks, and SSE hook.
+- M2-02: API client, `@nanostores/query` stores, and SSE hook.
 - M2-03: Overview screen with config, catalog, recent runs, recent seasons.
 - M2-04: Runs list with filters and pagination.
 - M2-05: Run detail summary, replay, timeline, report, and transcript tabs.
