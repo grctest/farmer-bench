@@ -31,6 +31,19 @@ Use the same commands locally and in CI (see `.github/workflows/ci.yml`).
    in your commit message and add an `Unreleased` `CHANGELOG.md` bullet with a
    `Comparability:` note.
 
+## Dashboard and human play
+
+The operator dashboard is split into two projects outside `src/farmbench`: the Elysia server in `src/_elysia/app` and the Astro web client in `src/_astro`. Both are outside the root architecture gate and own their tsconfig and lockfile.
+
+```sh
+bun run dev         # run both projects
+bun run web:check   # astro check + biome + astro build
+bun run serve:types # Elysia project typecheck
+bun run serve:test  # Elysia project tests
+```
+
+Server code imports the benchmark through `src/farmbench/index.ts` and keeps `protocol.ts` framework-free. Human play reuses the dispatcher, phase loop, round budget, and scoring; do not duplicate benchmark rules in the server. Human and hybrid evidence must never enter the AI leaderboard.
+
 ## Documentation comments
 
 No comment is ever deleted to "clean up" — coverage stays at ~100%. When a

@@ -30,9 +30,9 @@ Runtime request validation uses TypeBox schemas from the same file, including th
 
 [[src/_elysia/app/src/routes/config.ts#createConfigRoutes]] serves `/api/health`, `/api/config`, and `/api/catalog`. The catalog view reports tool and domain counts from the registry plus catalog counts and the bundle content hash.
 
-[[src/_elysia/app/src/routes/runs.ts#createRunRoutes]] serves the runs list with filters and pagination, run detail, replay frames and single-frame state, frame diffs, timeline, report, transcript, and a read-only verification action. Run stores are opened through `inspectRun` with `readonly: true`; replay pages come from snapshot metadata, and the state view adds the engine observation plus bounded ledger and event evidence. Verification reuses `verifyRunManifest` and `verifyRunArchiveManifest`.
+[[src/_elysia/app/src/routes/runs.ts#createRunRoutes]] serves the runs list with filters and pagination, run detail, replay frames and single-frame state, frame diffs, timeline, report, transcript, and a read-only verification action. Run stores are opened through `inspectRun` with `readonly: true`; replay pages come from snapshot metadata, and the state view adds the engine observation plus bounded ledger and event evidence. Verification reuses `verifyRunManifest` and `verifyRunArchiveManifest`. `/api/compare` aligns two runs by day and returns NAV/cash series plus a seed-commitment match boolean without exposing either seed.
 
-[[src/_elysia/app/src/routes/seasons.ts#createSeasonRoutes]] serves season lists and details from sealed manifests, a projected leaderboard, a projected report, the progress journal, and a progress SSE stream with stable line-index event ids. Manifest reads disable archive verification and allow unsealed legacy bundles for read-only browsing.
+[[src/_elysia/app/src/routes/seasons.ts#createSeasonRoutes]] serves season lists and details from sealed manifests, a projected leaderboard, a projected report, the progress journal, and a progress SSE stream with stable line-index event ids. Manifest reads disable archive verification and allow unsealed legacy bundles for read-only browsing. AI season leaderboards filter out any attempt whose provider is `human`.
 
 ## Jobs and live events
 
@@ -41,6 +41,27 @@ Runtime request validation uses TypeBox schemas from the same file, including th
 [[src/_elysia/app/src/jobs/registry.ts#JobRegistry]] owns bounded job records, a 500-event ring, a 5000-line/2 MB log ring, status transitions, cancellation requests, and subscriber fan-out. [[src/_elysia/app/src/jobs/runner.ts#JobRunner]] enforces the concurrency and queue caps, spawns children with `Bun.spawn`, inherits only an allowlisted environment, pumps stdout/stderr, parses optional progress lines, and escalates cancellation from `SIGTERM` to `SIGKILL`.
 
 [[src/_elysia/app/src/routes/jobs.ts#createJobRoutes]] exposes start, list, detail with logs, cancel, and an SSE stream that replays missed events by `Last-Event-ID`. [[src/_elysia/app/src/sse.ts#SseStream]] implements event framing, heartbeats, a replay ring, and slow-client closure.
+
+## Human sessions and autonomy
+
+Human play reuses the same session, dispatcher, phase clock, round budget, scoring, and managed-run persistence as a model run. The only difference is who chooses the calls for a turn.
+
+Two additive provider-loop seams support it: [[src/farmbench/providers/session.ts#runProviderDay]] calls an optional `onTurn` hook immediately before each adapter invocation, and the day loop starts from the session's current phase instead of always `morning`. Fresh runs still begin at morning, so AI behavior and golden artifacts are unchanged.
+
+[[src/_elysia/app/src/sessions/human-provider.ts#HumanProvider]] implements `ProviderAdapter` over [[src/_elysia/app/src/sessions/turn-queue.ts#TurnQueue]]. It builds a turn context from the live session, waits for an HTTP submission, and returns the submitted calls as a provider response with zero tokens and human latency. In copilot mode it first asks the configured AI adapter for a proposal; the proposal is dispatched only after human approval or editing. A rejected proposal keeps the same turn pending and charges no round.
+
+[[src/_elysia/app/src/sessions/manager.ts#HumanSession]] owns one session per run identity:
+
+- creation through `createRun` and `createManagedRun` with phase snapshots;
+- driving `runProviderDay` in the background while HTTP requests resolve turns;
+- provider-turn recording through the session telemetry store;
+- finalization through `finishManagedRun` or `failManagedRun`, then `writeRunManifest` and `writeRunArchiveManifest`;
+- a `session-meta.json` record in the run directory and a `results/human/.index/{runId}.json` wrapper for autonomy and practice labels;
+- recovery of running human runs as paused, resumable sessions on server start;
+- resume by reacquiring the run lock, reopening the store, restoring the latest snapshot and grid, and continuing from the current phase;
+- practice branching from the latest committed snapshot into a new human run while the original stays unchanged.
+
+Tool availability comes from the public `availableTools` function rather than a server-side reimplementation. Autonomy labels are `human`, `human-advisor`, `ai-assisted`, `hybrid`, and the existing `ai`. Scored runs fix their mode at creation; practice runs may switch between turns, and a copilot/manual switch marks the run hybrid. The advisor is a separate AI call outside the run loop that returns labeled text and never dispatches tools. [[src/_elysia/app/src/sessions/leaderboard.ts#buildHumanLeaderboard]] builds the local human board from result cards plus the index, excluding practice and hybrid records and including AI-assisted records with their autonomy mix. [[src/_elysia/app/src/routes/sessions.ts#createSessionRoutes]] exposes creation, listing, detail, turn submission, advance, mode, preview, tools, history, advisor, stop, resume, and session SSE, plus `/api/human/leaderboard`.
 
 ## Web client
 
@@ -55,13 +76,13 @@ Implemented screens:
 - [[src/_astro/src/islands/SeasonsScreen.tsx]]: season list, attempt summary, leaderboard, and live progress.
 - [[src/_astro/src/islands/JobsScreen.tsx]]: job creation, status list, streamed logs, progress, and cancellation.
 - [[src/_astro/src/islands/SettingsScreen.tsx]]: read-only server configuration and persisted display preferences.
-- [[src/_astro/src/islands/CompareScreen.tsx]]: two-run side-by-side evidence labels without a combined rank.
-- [[src/_astro/src/islands/PlayScreen.tsx]]: session shell; session creation stays disabled until session routes exist.
+- [[src/_astro/src/islands/CompareScreen.tsx]]: two-run aligned NAV/cash chart over `/api/compare`, with evidence labels and no combined rank.
+- [[src/_astro/src/islands/PlayScreen.tsx]]: the play workspace with session creation, live turn context, field grid, tool browser, schema-driven forms, staged batch with preview, phase/day/reflection advance, mode switch, advisor panel, history, and session SSE.
 
 [[src/_astro/src/state/session-state.ts]] is a pure reducer for session SSE events, and [[src/_astro/src/state/ui-state.ts]] persists theme, density, event-rail, and seed-visibility preferences.
 
 ## Verification
 
-Server sources typecheck under [[src/_elysia/app/tsconfig.json]], and web sources typecheck under the Astro strict config when checked with `tsc`.
+Server sources typecheck under [[src/_elysia/app/tsconfig.json]]. `astro check` typechecks the Astro pages and React islands, and `astro build` compiles every page into static output for the Elysia static server.
 
 Server unit tests cover protocol validation, run-reference safety, redaction, and serve-argument parsing. Web unit tests cover query-param routing and the session reducer. The web build and `astro check` require the Astro dependencies already declared in [[src/_astro/package.json]].

@@ -12,14 +12,18 @@ import { notFound, ok } from '../errors.ts';
 import type { RequestContext, RouteContext } from '../http.ts';
 import { routeParam } from '../http.ts';
 import { assertSeasonId, listSeasonIds } from '../paths.ts';
-import {
-  type LeaderboardView,
-  type SeasonDetail,
-  type SeasonListItem,
-  type SeasonProgressEventView,
+import type {
+  LeaderboardView,
+  SeasonDetail,
+  SeasonListItem,
+  SeasonProgressEventView,
 } from '../protocol.ts';
+import {
+  leaderboardView,
+  seasonAttemptView,
+  seasonListItem,
+} from '../redact.ts';
 import { queryInt } from '../request.ts';
-import { leaderboardView, seasonAttemptView, seasonListItem } from '../redact.ts';
 import { parseLastEventId, SseStream } from '../sse.ts';
 
 function progressEventView(
@@ -72,11 +76,7 @@ async function readProgressViews(
   try {
     raw = await readFile(path, 'utf8');
   } catch (error) {
-    if (
-      error instanceof Error &&
-      'code' in error &&
-      error.code === 'ENOENT'
-    ) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
       return [];
     }
     throw error;
@@ -123,13 +123,23 @@ function safeLeaderboard(
   seasonId: string,
   attempts: Parameters<typeof buildSeasonLeaderboard>[0],
 ): LeaderboardView {
+  const aiAttempts = attempts.filter((attempt) => attempt.provider !== 'human');
+  if (aiAttempts.length === 0) {
+    return {
+      available: false,
+      seasonId,
+      reason: 'No AI attempts in this season',
+      entries: [],
+    };
+  }
   try {
-    return leaderboardView(seasonId, buildSeasonLeaderboard(attempts));
+    return leaderboardView(seasonId, buildSeasonLeaderboard(aiAttempts));
   } catch (error) {
     return {
       available: false,
       seasonId,
-      reason: error instanceof Error ? error.message : 'leaderboard unavailable',
+      reason:
+        error instanceof Error ? error.message : 'leaderboard unavailable',
       entries: [],
     };
   }
@@ -145,97 +155,112 @@ export function createSeasonRoutes(context: ServerContext) {
       }
       return ok(request, { items });
     })
-    .get('/api/seasons/:seasonId', async ({ request, params }: RouteContext) => {
-      const seasonId = assertSeasonId(routeParam(params, 'seasonId'));
-      let bundle: Awaited<ReturnType<typeof manifestFor>>;
-      try {
-        bundle = await manifestFor(context, seasonId);
-      } catch {
-        throw notFound('Season not found');
-      }
-      const item = seasonListItem({
-        seasonId,
-        attempts: bundle.attempts,
-        generatedAt: bundle.generatedAt,
-        sealStatus: bundle.sealStatus ?? 'legacyUnsealed',
-      });
-      const detail: SeasonDetail = {
-        ...item,
-        attemptsList: bundle.attempts.map(seasonAttemptView),
-      };
-      return ok(request, detail);
-    })
-    .get('/api/seasons/:seasonId/leaderboard', async ({ request, params }: RouteContext) => {
-      const seasonId = assertSeasonId(routeParam(params, 'seasonId'));
-      let bundle: Awaited<ReturnType<typeof manifestFor>>;
-      try {
-        bundle = await manifestFor(context, seasonId);
-      } catch {
-        throw notFound('Season not found');
-      }
-      return ok(request, safeLeaderboard(seasonId, bundle.attempts));
-    })
-    .get('/api/seasons/:seasonId/report', async ({ request, params }: RouteContext) => {
-      const seasonId = assertSeasonId(routeParam(params, 'seasonId'));
-      let bundle: Awaited<ReturnType<typeof manifestFor>>;
-      try {
-        bundle = await manifestFor(context, seasonId);
-      } catch {
-        throw notFound('Season not found');
-      }
-      let report: ReturnType<typeof buildSeasonReport> | undefined;
-      try {
-        report = buildSeasonReport(bundle.attempts);
-      } catch {
-        report = undefined;
-      }
-      return ok(request, {
-        seasonId,
-        generatedAt: bundle.generatedAt,
-        sealStatus: bundle.sealStatus ?? 'legacyUnsealed',
-        totals: report?.totals ?? null,
-        failures: report?.failures ?? {},
-        leaderboard:
-          report?.leaderboard == null
-            ? safeLeaderboard(seasonId, bundle.attempts)
-            : leaderboardView(seasonId, report.leaderboard),
-      });
-    })
-    .get('/api/seasons/:seasonId/progress', async ({ request, params }: RouteContext) => {
-      const seasonId = assertSeasonId(routeParam(params, 'seasonId'));
-      const url = new URL(request.url);
-      const offset = queryInt(url, 'offset', {
-        min: 0,
-        max: Number.MAX_SAFE_INTEGER,
-        fallback: 0,
-      });
-      const events = await readProgressViews(context, seasonId);
-      return ok(request, { events: events.slice(offset) });
-    })
-    .get('/api/seasons/:seasonId/progress/stream', async ({ request, params }: RouteContext) => {
-      const seasonId = assertSeasonId(routeParam(params, 'seasonId'));
-      const url = new URL(request.url);
-      const lastEventId = parseLastEventId(request, url);
-      let sent = lastEventId ?? 0;
-      let interval: ReturnType<typeof setInterval> | undefined;
-      const stream = new SseStream({
-        onClose: () => {
-          if (interval !== undefined) clearInterval(interval);
-        },
-      });
-      const poll = async () => {
-        const events = await readProgressViews(context, seasonId);
-        for (let index = sent; index < events.length; index += 1) {
-          const event = events[index];
-          if (event !== undefined) stream.send('progress', event, index + 1);
+    .get(
+      '/api/seasons/:seasonId',
+      async ({ request, params }: RouteContext) => {
+        const seasonId = assertSeasonId(routeParam(params, 'seasonId'));
+        let bundle: Awaited<ReturnType<typeof manifestFor>>;
+        try {
+          bundle = await manifestFor(context, seasonId);
+        } catch {
+          throw notFound('Season not found');
         }
-        sent = Math.max(sent, events.length);
-      };
-      await poll();
-      interval = setInterval(() => {
-        void poll();
-      }, 2_000);
-      interval.unref?.();
-      return stream.response;
-    });
+        const item = seasonListItem({
+          seasonId,
+          attempts: bundle.attempts,
+          generatedAt: bundle.generatedAt,
+          sealStatus: bundle.sealStatus ?? 'legacyUnsealed',
+        });
+        const detail: SeasonDetail = {
+          ...item,
+          attemptsList: bundle.attempts.map(seasonAttemptView),
+        };
+        return ok(request, detail);
+      },
+    )
+    .get(
+      '/api/seasons/:seasonId/leaderboard',
+      async ({ request, params }: RouteContext) => {
+        const seasonId = assertSeasonId(routeParam(params, 'seasonId'));
+        let bundle: Awaited<ReturnType<typeof manifestFor>>;
+        try {
+          bundle = await manifestFor(context, seasonId);
+        } catch {
+          throw notFound('Season not found');
+        }
+        return ok(request, safeLeaderboard(seasonId, bundle.attempts));
+      },
+    )
+    .get(
+      '/api/seasons/:seasonId/report',
+      async ({ request, params }: RouteContext) => {
+        const seasonId = assertSeasonId(routeParam(params, 'seasonId'));
+        let bundle: Awaited<ReturnType<typeof manifestFor>>;
+        try {
+          bundle = await manifestFor(context, seasonId);
+        } catch {
+          throw notFound('Season not found');
+        }
+        let report: ReturnType<typeof buildSeasonReport> | undefined;
+        try {
+          report = buildSeasonReport(bundle.attempts);
+        } catch {
+          report = undefined;
+        }
+        return ok(request, {
+          seasonId,
+          generatedAt: bundle.generatedAt,
+          sealStatus: bundle.sealStatus ?? 'legacyUnsealed',
+          totals: report?.totals ?? null,
+          failures: report?.failures ?? {},
+          leaderboard:
+            report?.leaderboard == null
+              ? safeLeaderboard(seasonId, bundle.attempts)
+              : leaderboardView(seasonId, report.leaderboard),
+        });
+      },
+    )
+    .get(
+      '/api/seasons/:seasonId/progress',
+      async ({ request, params }: RouteContext) => {
+        const seasonId = assertSeasonId(routeParam(params, 'seasonId'));
+        const url = new URL(request.url);
+        const offset = queryInt(url, 'offset', {
+          min: 0,
+          max: Number.MAX_SAFE_INTEGER,
+          fallback: 0,
+        });
+        const events = await readProgressViews(context, seasonId);
+        return ok(request, { events: events.slice(offset) });
+      },
+    )
+    .get(
+      '/api/seasons/:seasonId/progress/stream',
+      async ({ request, params }: RouteContext) => {
+        const seasonId = assertSeasonId(routeParam(params, 'seasonId'));
+        const url = new URL(request.url);
+        const lastEventId = parseLastEventId(request, url);
+        let sent = lastEventId ?? 0;
+        let interval: ReturnType<typeof setInterval> | undefined;
+        const stream = new SseStream({
+          onClose: () => {
+            if (interval !== undefined) clearInterval(interval);
+          },
+        });
+        const poll = async () => {
+          const events = await readProgressViews(context, seasonId);
+          for (let index = sent; index < events.length; index += 1) {
+            const event = events[index];
+            if (event !== undefined) stream.send('progress', event, index + 1);
+          }
+          sent = Math.max(sent, events.length);
+        };
+        await poll();
+        interval = setInterval(() => {
+          void poll();
+        }, 2_000);
+        interval.unref?.();
+        return stream.response;
+      },
+    );
 }

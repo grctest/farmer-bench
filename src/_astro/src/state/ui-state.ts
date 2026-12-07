@@ -13,7 +13,8 @@ function booleanCodec(initial: boolean) {
 function enumCodec<T extends string>(initial: T, allowed: readonly T[]) {
   return {
     encode: (value: T) => value,
-    decode: (value: string) => (allowed.includes(value as T) ? (value as T) : initial),
+    decode: (value: string) =>
+      allowed.includes(value as T) ? (value as T) : initial,
   };
 }
 

@@ -1,0 +1,16 @@
+# Option position — Stages 1–3: identity/terms, opening/eligibility, pricing math
+
+Overall for this group: **Partially functional**. Premium math is bounded and state-driven, but opening accepts a caller-chosen expiry that changes it.
+
+## Evidence matrix
+
+| Stage | Public tool / schema | Registration & availability | Handler | Engine mutation | Night caller | Persisted state & invariants | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 Identity/terms | `open_option` (phase `*`, extra `floorPriceCentsPerUnit`); `get_options` (phase `*`, read-only) | `advanced-systems.ts:186,699`; contract must exist in catalog (`713-720`) | registry closures | none | n/a | volatility default 20 with catalog floor (`options.ts:91-115`); strike validated against contract min/max (`options.ts:49-58,537-550`) | `get_options` reports intrinsic, mark, catalog premium (`advanced-systems.ts:196-248`) | n/a | `options.ts:137-162`, `advanced-systems.ts:186-251,699-...` | source-verified |
+| 2 Opening/eligibility | `open_option` | phase `*`; cash check after premium/margin (`advanced-systems.ts:781-791`) | `openOptionPosition` | validates positive integer quantity, valid dates, expiry not before open (`options.ts:202-234`); stores `floorPriceCentsPerUnit` (`257-259`) | n/a | `INSUFFICIENT_FUNDS`, `UNKNOWN_CONTRACT`, `VALIDATION_ERROR` | premium/margin not separately itemized | long: marketing debit / cash credit; short: cash debit / marketing credit (`advanced-systems.ts:792-840`) | `options.ts:202-261` | source-verified |
+| 3 Pricing/settlement | `get_options`; Night auto-settlement | `financial-lifecycle.ts:77-130` | `optionPremiumCentsPerUnit`, `settleOptionPosition` | premium = intrinsic + sqrt-time value, floored by catalog %, × standing factor (`options.ts:87-115,137-162`) | `advanceFinancialLifecycles` | mark persisted nightly (`market-system.ts:1864`) | mark/intrinsic published | settlement cash + margin release posted (`financial-lifecycle.ts:93-130`) | `options.ts:381-498`, `financial-lifecycle.ts:77-130` | source-verified |
+
+## Trace
+1. **Terms:** the underlying price is the engine market close (`advanced-systems.ts:730-734`), the strike is range-checked, volatility defaults to 20, and standing comes from persisted processor reputation (`advanced-systems.ts:749`). The `floorPriceCentsPerUnit` argument is accepted and stored but never read by mark or settlement (OP-F3).
+2. **Opening:** quantity must be a positive safe integer, so a fractional quantity returns `VALIDATION_ERROR` from the handler's catch (`options.ts:553-557`, `advanced-systems.ts:774-779`) rather than a harness fault. Expiry is only checked for validity and ordering against the open day, **not** against the contract's own expiry (`options.ts:206-234`).
+3. **Pricing:** `daysRemaining` is computed from the caller-supplied `expiresYearIndex`/`expiresDay` (`advanced-systems.ts:735-745`). Time value grows with `sqrt(remaining/total)`, so a caller can inflate the premium by choosing a later expiry than the contract allows. For a short position the premium is credited to cash at open (`advanced-systems.ts:813-840`) and an expired short posts no reversal (`options.ts:431-443,486-490`), so the inflated premium is retained. See OP-F1.

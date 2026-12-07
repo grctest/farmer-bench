@@ -52,16 +52,26 @@ export function queryString(
 export function queryInt(
   url: URL,
   name: string,
-  options: { readonly min: number; readonly max: number; readonly fallback: number },
+  options: {
+    readonly min: number;
+    readonly max: number;
+    readonly fallback: number;
+  },
 ): number {
   const raw = url.searchParams.get(name);
   if (raw === null || raw.length === 0) return options.fallback;
   if (!/^-?[0-9]+$/.test(raw)) {
-    throw new ApiError('BAD_REQUEST', `Query parameter ${name} must be an integer`);
+    throw new ApiError(
+      'BAD_REQUEST',
+      `Query parameter ${name} must be an integer`,
+    );
   }
   const value = Number(raw);
   if (!Number.isSafeInteger(value)) {
-    throw new ApiError('BAD_REQUEST', `Query parameter ${name} must be an integer`);
+    throw new ApiError(
+      'BAD_REQUEST',
+      `Query parameter ${name} must be an integer`,
+    );
   }
   return Math.min(options.max, Math.max(options.min, value));
 }

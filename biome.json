@@ -40,7 +40,11 @@
   },
   "overrides": [
     {
-      "includes": ["scripts/**", "src/farmbench/cli.ts", "src/farmbench/cli/**"],
+      "includes": [
+        "scripts/**",
+        "src/farmbench/cli.ts",
+        "src/farmbench/cli/**"
+      ],
       "linter": {
         "rules": {
           "suspicious": {
@@ -53,7 +57,12 @@
   "files": {
     "includes": [
       "**",
-      "!src/farmbench/tools/input-schema-fallbacks.json"
+      "!src/farmbench/tools/input-schema-fallbacks.json",
+      "!src/_astro/.agents/**",
+      "!src/_astro/src/components/ui/**",
+      "!src/_astro/**/*.astro",
+      "!src/_astro/public/**",
+      "!src/_astro/src/styles/global.css"
     ]
   }
 }

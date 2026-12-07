@@ -103,7 +103,12 @@ export const selectedJobId = atom<string | undefined>(undefined);
 
 export const $jobDetail = createFetcherStore<{
   job: JobView;
-  logs: { seq: number; stream: 'stdout' | 'stderr'; line: string; at: string }[];
+  logs: {
+    seq: number;
+    stream: 'stdout' | 'stderr';
+    line: string;
+    at: string;
+  }[];
 }>(['job', selectedJobId], {
   fetcher: (_key, jobId) => api.getJob(String(jobId)),
 });

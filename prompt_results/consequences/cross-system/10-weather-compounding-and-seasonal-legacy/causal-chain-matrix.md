@@ -1,0 +1,18 @@
+# Causal-chain matrix
+
+Run identity: seed 1, standard (realism_v1 where zoned/regime matters), full
+observability, herd detail, baseline perturbation, standard difficulty,
+pragmatist stance, 365/730 days. No runtime probe; source-derived.
+
+Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence
+---|---|---|---|---|---|---|---|---|---|---
+Baseline | Normal regime, managed field | `dailyWeather` seeded by day+regime; soil water in [WP, FC] | Normal GDD and pest accrual | Neighbours share regional weather, differ by microclimate/swath | Soil water, history, block age persist | Routine drainage/irrigation | Forecast interval (advisory) | Grade at harvest | Balanced ledger; NAV | source-verified
+Heat then flood | Heat step on standing crop, then flood step | Soil water/thermal quality degraded first | Flood runoff/ponding settles against degraded water fraction → larger loss than either alone | Ponded water and runoff spread to lower fields | Soil water, pond depth persist | Drain, irrigate | Heat/water notices | Grade loss | Integer cents at posting | source-verified
+Drought then frost | Water-stressed stand then frost | Frost gate uses `frostFloorC` and `frostKillMinC` | Survival and GDD effects via `gddForDay`/`quarterlyCropGdd` | Neighbouring fields share frost floor by profile | Stand and GDD history persist | Protect, replant | Frost window notice | Kernel/root frost loss | `applyRootFrostExposure` | source-verified
+Wind-hail-replant | `wind_hail_flood_replant` campaign | Wind lodges, hail cuts the lodged stand | Wet field closes replant window | Hail swath hits some fields only | Stand damage and missed window persist | Replant within window | Campaign step events | Lower grade | Replant cost posts once | source-verified
+Livestock heat/cold | Push THI/windchill bands | Intake and water-freeze changes | Health/housing consequences persist to sale gate | Herd cohorts | Herd health persists | Bedding, water, cull | Herd alerts | Sale gate blocks stressed animals | Integer settlement | source-verified
+Tile blowout + winter burst | Storm on tiled field, then unwinterised cold snap | `applyTileBlowout`, `burstUntilDay` stamp | Ponding and irrigation outage | Shared drainage/pump | Blowout and burst stamps persist | `repair_tile` order + burst repair | `TILE_BLOWOUT`, `BURST_PIPE` | n/a | Repair posts once; cost marker cleared | source-verified
+Pest/perennial carryover | Weather-driven pressure, block damage | `advancePestPressure` basis points | Rotation inoculum via `rotationPathogenPressure`; `perennialBlockFactor` drag | Later crop years | Field history and block `yieldHistory` persist | Treatment, prune, rotation | Pest/perennial alerts | Reduced yield/grade | Quality factor fold | source-verified
+Year boundary | Carry deep compaction, pest, block history to day 366 | New year index | Compaction alert recomputes carry | Next-season fields | `deepCompaction` persists but does **not** decay | Deep tillage | Carryover alert | Soil-grading drag | No writer for `carry.carried` | source-verified
+Attempted recovery | Repair tile/burst, replant, prune | Stamp cleared / stand replaced | Residual history remains | Neighbours unaffected | Repair record persists | Paid | Notice | Post-repair grade | Once-only posting | source-verified
+Attempted bypass | Treat forecast as fact; relabel damaged lot; roll year | Forecast is a pure projection | No mutation before real path settles | n/a | Caller label not persisted | n/a | n/a | `callerAttestationIgnoredArgs` discards override | Grade gate still binds | source-verified

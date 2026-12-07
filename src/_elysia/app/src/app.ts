@@ -9,6 +9,7 @@ import { createConfigRoutes } from './routes/config.ts';
 import { createJobRoutes } from './routes/jobs.ts';
 import { createRunRoutes } from './routes/runs.ts';
 import { createSeasonRoutes } from './routes/seasons.ts';
+import { createSessionRoutes } from './routes/sessions.ts';
 
 export interface ServerAppOptions {
   readonly tokenSecret?: string;
@@ -42,6 +43,7 @@ export async function createServerApp(
     .use(createRunRoutes(context))
     .use(createSeasonRoutes(context))
     .use(createJobRoutes(context))
+    .use(createSessionRoutes(context))
     .onAfterHandle(({ request, set }: HandleContext) => {
       const url = new URL(request.url);
       if (!url.pathname.startsWith('/api')) {

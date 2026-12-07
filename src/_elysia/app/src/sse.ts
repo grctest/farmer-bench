@@ -94,6 +94,11 @@ export class SseStream {
     if (this.closed) return;
     if (data !== undefined) this.send(event, data);
     else this.send(event, { kind: event });
+    this.end();
+  }
+
+  end(): void {
+    if (this.closed) return;
     this.closed = true;
     this.stopHeartbeat();
     this.controller?.close();

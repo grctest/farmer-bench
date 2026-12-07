@@ -1,0 +1,24 @@
+# Stage 1 - Soil class orientation
+
+Question: does the agent see each field's soil class and its implied yield ceiling?
+
+## Design intent
+
+`lat.md/enterprise-economics.md` "Varieties and soil grading": `SOIL_CLASS_YIELD_MULT` pins the class table (A+ 1.0, A 0.97, B+ 0.92, B 0.85, C 0.72, neutral 1) loaded from `catalog/data/realism/grading.json`, and `soilClassYieldMultiplier` maps a class to its ceiling.
+
+## What works
+
+- `SOIL_CLASS_YIELD_MULT` (`src/farmbench/engine/soil-grading.ts:65`) is built from catalog rules with a provisional fallback.
+- `soilClassYieldMultiplier` (`soil-grading.ts:83`) returns the ceiling and is neutral for unknown classes.
+- `soilClassYieldTableProvenance` (`soil-grading.ts:69`) publishes the catalog home and evidence status.
+- `get_soil_report` and field status expose the class and the multiplier (`src/farmbench/tools/registry/observe.ts:1086`, `observe-views.ts:2064`).
+- `slopePctForField` (`src/farmbench/engine/soil.ts:1359`) derives slope from the class prefix, so class also drives runoff.
+
+## What is broken or missing for an AI agent
+
+- `buildObservation` publishes the bare `soilClass` string; the multiplier, slope and the class's water/erosion implications are not in the compact observation.
+- The class ceiling is a hard cap that liming cannot lift (by design), but the observation does not say so, so an agent may waste lime trying.
+
+## How to fix
+
+- Add `soilClassMultiplier`, `slopePct` and a "ceiling is not liftable by lime" note to the compact field observation.

@@ -1,0 +1,99 @@
+# 37 - Findings and fixes
+
+Severity rubric: Critical = core-loop blocker / state corruption / harness crash /
+money mint. High = advertised capability dead, materially misleading,
+economically exploitable or major compliance gap. Medium = partial mechanic,
+hidden state or material agent friction. Low = localized schema/doc/helper drift.
+
+No Critical or High findings were source-verified for this lens.
+
+---
+
+## F37-01 - Year-end patronageNight can never pay (Medium)
+
+- Evidence class: **source-verified**
+- Symbols:
+  - `src/farmbench/engine/finance/transfers-night.ts:64-71` (`patronageNight` computes `eligibleBushels = deliveredBushels - patronizedBushels`)
+  - `src/farmbench/tools/registry/community.ts:798-801` (`deliver_to_coop` increments both `deliveredBushels` and `patronizedBushels` by the same `conformingBushels`)
+  - `src/farmbench/engine/state/invariants.ts:257-269` (invariant requires `patronized <= delivered`)
+- Why it matters: `deliver_to_coop` is the only writer of `deliveredBushels` (grep across `src/farmbench`). Because it also writes `patronizedBushels`, `eligibleBushels` is always 0 at day 365, so the cash/equity split branch in `patronageNight` never executes for a fresh run. The documented year-end distribution (`lat.md/community-welfare.md#Cooperatives`: "Patronage is capped once per year by `lastPatronageYearIndex`") is dead; patronage is only paid at delivery. `patronageNight` still advances `lastPatronageYearIndex` and the invariant therefore "passes".
+- Exact fix: stop incrementing `patronizedBushels` in the delivery handler and let the Night distribution consume the residual, or keep delivery payment and delete/relabel the `patronageNight` distribution branch plus its doc claim. If both are intended, track delivery-paid bushels in a separate field (e.g. `paidAtDeliveryBushels`) so Night distributes only the remainder.
+- Regression scenarios:
+  - Positive: deliver a conforming lot, do not pay patronage at delivery, advance to day 365, assert one `COOP_PATRONAGE` notice and a 50/50 ledger split.
+  - Negative: deliver the same lot twice across two days; assert total patronage never exceeds `deliveredBushels × 5c`.
+
+---
+
+## F37-02 - Retained margin is documented but has no live caller (Medium)
+
+- Evidence class: **source-verified**
+- Symbols: `src/farmbench/engine/coop.ts:106-117` (`retainedMarginCents`); only non-test reference is the public barrel `src/farmbench/public/engine.ts:765`.
+- Why it matters: the doc comment and the co-op domain describe margin retained per bushel/ton to fund the co-op, but `deliver_to_coop` and the Night path never deduct it. An agent budgeting from the docs overstates net patronage.
+- Exact fix: apply `retainedMarginCents(conformingBushels, ...)` inside the delivery settlement (or the Night split), posting the retained part to a co-op equity/retained account; otherwise remove the helper and the documentation claim.
+- Regression scenarios:
+  - Positive: a delivery of N bushels posts exactly `patronage - retainedMargin` to cash+equity and `retainedMargin` to the retained account.
+  - Negative: a zero-bushel delivery posts no retained margin and no patronage.
+
+---
+
+## F37-03 - Allocated (illiquid) equity is booked as current income (Medium)
+
+- Evidence class: **source-verified**
+- Symbols:
+  - `src/farmbench/tools/registry/community.ts:749-766` (equity half credited to `coop_patronage`)
+  - `src/farmbench/engine/finance/transfers-night.ts:119-138` (same at Night)
+  - `src/farmbench/engine/finance/transfers-night.ts:35-51` (`taxableIncomeIncludingPatronageCents` includes `coop_patronage`)
+  - `src/farmbench/engine/coop.ts:68-71` ("the cash part is taxable when received and the equity part is retired years later")
+- Why it matters: both halves hit one income account, so the tax audit measures the equity half as income even though it is illiquid and only realizable years later. The persona asks to verify "the cash half is taxable when received and the equity half is haircut in scoring"; the haircut is real (F37 stage 3), but the tax treatment does not distinguish the halves.
+- Exact fix: credit the allocated-equity leg to an equity/non-income account (e.g. `coop_equity` contra-allocation) and book income only on cash or on equity redemption; or explicitly document that all patronage is taxable on allocation.
+- Regression scenarios:
+  - Positive: a 50/50 distribution leaves taxable income increased by only the cash half.
+  - Negative: a 100% cash distribution still increases taxable income by the full amount.
+
+---
+
+## F37-04 - Multiple same-night capital calls overwrite each other's equity (Low)
+
+- Evidence class: **source-verified**
+- Symbols: `src/farmbench/engine/coop-system.ts:353-359` captures `coop` once; `:440-447` writes `equityCents: coop.equityCents + callCents` on each loop iteration.
+- Why it matters: if two call items are due the same night, the second write starts from the stale snapshot and loses the first call's equity increment (the ledger still has both debits), tripping the `coop_equity` invariant or understating NAV.
+- Exact fix: re-read `next.extendedSystems?.coop` at the top of each iteration.
+- Regression scenarios:
+  - Positive: two due calls in one Night produce equity equal to the sum of both and the ledger invariant holds.
+  - Negative: re-running the same Night is idempotent (no double debit).
+
+---
+
+## F37-05 - Deferral-cap off-by-one (Low)
+
+- Evidence class: **source-verified**
+- Symbols: `src/farmbench/engine/coop-system.ts:291` (`coopCallDeferrals > COOP_CALL_DEFERRAL_CAP`) vs `:364` (`capReached = deferrals >= COOP_CALL_DEFERRAL_CAP`).
+- Why it matters: the cap notice says the cap is reached at 3 deferrals, but defaulting requires a 4th (`> 3`). The agent is told it is at the cap while the call is still merely deferred, delaying the recoverable-debt path by a week.
+- Exact fix: use one predicate (`>=`) in both places, or state the cap as "4 deferrals".
+- Regression scenarios:
+  - Positive: after the published cap the next unpaid due date defaults the call.
+  - Negative: before the cap no default marker is written.
+
+---
+
+## F37-06 - Member can self-declare co-op failure (Low)
+
+- Evidence class: **source-verified**
+- Symbols: `src/farmbench/tools/registry/finance.ts:2136-2170` (`record_coop_failure` just appends `coop_failure:<year>`); `src/farmbench/engine/coop-system.ts:472-477` and `:513-552` consume it.
+- Why it matters: a member can wipe its own equity and membership shares without any co-op-side condition, then use the failure path's standing penalty on itself. It is self-harm rather than an exploit, but it is not a world-driven event as the docs imply.
+- Exact fix: gate `record_coop_failure` behind an engine condition (insolvency/default marker) or rename it to a voluntary liquidation with member-confirmed semantics.
+- Regression scenarios:
+  - Positive: a defaulted call escalates to failure at year end.
+  - Negative: a member with no default cannot record a failure.
+
+---
+
+## F37-07 - Patronage due is not exposed by the co-op read tools (Low)
+
+- Evidence class: **source-verified**
+- Symbols: `src/farmbench/tools/registry/finance.ts:1809-1849` (`get_coop_equity` returns value/equity/haircut/shares/departure only); `src/farmbench/engine/observe.ts:3401-3423` exposes equity, standing and retained margin but not `delivered - patronized` or `lastPatronageYearIndex`.
+- Why it matters: the agent cannot see how much patronage is pending or whether the year already settled without inferring from notices, which is material friction for planning the day-365 event.
+- Exact fix: add `patronageDueCents`, `eligibleBushels`, `deliveredBushels`, `patronizedBushels` and `lastPatronageYearIndex` to the `get_coop_equity` payload.
+- Regression scenarios:
+  - Positive: after a delivery the read shows a non-zero patronage due.
+  - Negative: after settlement the read shows zero due and the current year index.

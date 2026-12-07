@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { $runs, runsFilter, type RunsFilter } from '@/api/queries';
+import { $runs, type RunsFilter, runsFilter } from '@/api/queries';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -46,6 +46,12 @@ export function RunsScreen() {
       />
     );
   }
+
+  const openRun = (runRef: string) => {
+    const next = { run: runRef, tab: 'summary' as const };
+    setQuery(next);
+    setLocalQuery(next);
+  };
 
   const update = (patch: Partial<RunsFilter>) => {
     runsFilter.set({ ...filter, ...patch, offset: patch.offset ?? 0 });
@@ -95,6 +101,7 @@ export function RunsScreen() {
 
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full text-sm">
+          <caption className="sr-only">Persisted runs</caption>
           <thead className="bg-muted/40 text-left text-xs uppercase text-muted-foreground">
             <tr>
               <th className="px-3 py-2">Run</th>
@@ -112,13 +119,20 @@ export function RunsScreen() {
               <tr
                 key={run.runRef}
                 className="cursor-pointer border-t hover:bg-muted/40"
-                onClick={() => {
-                  const next = { run: run.runRef, tab: 'summary' as const };
-                  setQuery(next);
-                  setLocalQuery(next);
-                }}
+                onClick={() => openRun(run.runRef)}
               >
-                <td className="px-3 py-2 font-mono text-xs">{run.runId}</td>
+                <td className="px-3 py-2 font-mono text-xs">
+                  <button
+                    type="button"
+                    className="underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openRun(run.runRef);
+                    }}
+                  >
+                    {run.runId}
+                  </button>
+                </td>
                 <td className="px-3 py-2">
                   {run.provider}/{run.modelKey}
                 </td>

@@ -31,6 +31,20 @@ FarmBench reads configuration from environment variables through its validated s
 
 Settings validate the data directory, seed mode, logging level, provider configuration, and run concurrency. Structured logging redacts configured provider credentials. The persistence layer provides managed run directories and exclusive writer locks; the current no-op `run` CLI command does not create a scored run archive.
 
+## Operator dashboard
+
+The local dashboard serves the persisted evidence and the human-play loop over HTTP and SSE.
+
+```sh
+bun run dev        # Elysia API + Astro dev server
+bun run serve      # Elysia API serving the built Astro dashboard
+bun run web:check  # astro check, biome, and astro build
+bun run serve:types
+bun run serve:test
+```
+
+The server binds `127.0.0.1:4310` by default. Binding a non-loopback interface requires `--token`, and provider keys are never sent to the browser. Human, AI-assisted, advisor-assisted, and hybrid results carry separate labels and stay off the AI leaderboard.
+
 ## Development
 
 ```sh

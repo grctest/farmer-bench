@@ -32,6 +32,12 @@ const isActive = (href: string) =>
     <title>{title} · FarmBench</title>
   </head>
   <body class="min-h-screen bg-background text-foreground antialiased">
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow"
+    >
+      Skip to content
+    </a>
     <div class="flex min-h-screen flex-col">
       <header
         class="sticky top-0 z-20 border-b bg-background/95 backdrop-blur"
@@ -112,7 +118,7 @@ const isActive = (href: string) =>
           </div>
         </nav>
 
-        <main class="min-w-0 flex-1 p-4 md:p-6">
+        <main id="main" class="min-w-0 flex-1 p-4 md:p-6">
           <slot />
         </main>
       </div>

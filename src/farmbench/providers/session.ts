@@ -201,6 +201,18 @@ export interface ProviderDayOptions {
    * when even this floor cannot hold the critical alert/deadline payload.
    */
   readonly minPromptChars?: number;
+  /**
+   * Called immediately before each adapter invocation with the live session,
+   * round, phase, and provider tools. AI behavior is unchanged when absent.
+   */
+  readonly onTurn?: (context: {
+    readonly session: ToolSession;
+    readonly round: number;
+    readonly phase: Phase;
+    readonly tools: readonly ProviderTool[];
+  }) => void;
+  /** Phase to start the day loop from; defaults to the session's current phase. */
+  readonly startPhase?: Phase;
   /** Reuse a context discovery result across days/attempts. */
   readonly contextWindow?: {
     readonly maxChars: number;
@@ -228,6 +240,12 @@ export interface ProviderAttemptEvent {
 export type ProviderAttemptObserver = (event: ProviderAttemptEvent) => void;
 
 const DAY_PHASES = ['morning', 'afternoon', 'evening', 'night'] as const;
+
+/** Phases left in the day from `phase` onward; unknown phases start a full day. */
+function remainingPhases(phase: Phase): readonly Phase[] {
+  const index = DAY_PHASES.indexOf(phase);
+  return index < 0 ? DAY_PHASES : DAY_PHASES.slice(index);
+}
 
 /** Reads interruption state without narrowing the mutable signal property. */
 function isAborted(signal: AbortSignal | undefined): boolean {
@@ -527,7 +545,9 @@ export async function runProviderDay(
     };
   };
 
-  for (const expected of DAY_PHASES) {
+  for (const expected of remainingPhases(
+    options.startPhase ?? session.run.state.clock.phase,
+  )) {
     if (session.run.state.clock.day !== startDay) break;
     if (session.run.state.clock.phase !== expected) break;
     if (availableTools(session).length === 0) {
@@ -699,6 +719,12 @@ export async function runProviderDay(
             // Timeout ownership: this session wrapper is the scored-inference
             // deadline; the adapter wrapper covers direct (non-session) calls.
             // Consolidation is deferred pending operator sign-off.
+            options.onTurn?.({
+              session,
+              round,
+              phase: expected,
+              tools,
+            });
             const response = await withProviderTimeout(
               adapter.invoke({
                 model: options.model,

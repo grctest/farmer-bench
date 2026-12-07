@@ -53,7 +53,10 @@ export function parseRunQuery(search: string): RunQuery {
   const params = new URLSearchParams(search);
   const run = cleanId(params.get('run'));
   const tab = pick(params.get('tab'), RUN_TABS);
-  return { ...(run === undefined ? {} : { run }), ...(tab === undefined ? {} : { tab }) };
+  return {
+    ...(run === undefined ? {} : { run }),
+    ...(tab === undefined ? {} : { tab }),
+  };
 }
 
 export function serializeRunQuery(query: RunQuery): string {

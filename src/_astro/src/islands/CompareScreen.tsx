@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { api } from '@/api/client';
-import type { RunDetail } from '@/api/types.ts';
+import type { CompareView } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,17 +20,14 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { money } from '@/lib/format';
-import {
-  parseCompareQuery,
-  serializeCompareQuery,
-} from '@/lib/route-query';
+import { parseCompareQuery, serializeCompareQuery } from '@/lib/route-query';
 
 export function CompareScreen() {
   const [left, setLeft] = useState('');
   const [right, setRight] = useState('');
-  const [leftRun, setLeftRun] = useState<RunDetail | undefined>(undefined);
-  const [rightRun, setRightRun] = useState<RunDetail | undefined>(undefined);
+  const [view, setView] = useState<CompareView | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const query = parseCompareQuery(window.location.search);
@@ -32,25 +37,27 @@ export function CompareScreen() {
 
   const compare = () => {
     setError(undefined);
+    setLoading(true);
     window.history.pushState(
       null,
       '',
       `/compare?${serializeCompareQuery({ left, right })}`,
     );
-    void Promise.all([api.getRun(left), api.getRun(right)])
-      .then(([leftDetail, rightDetail]) => {
-        setLeftRun(leftDetail);
-        setRightRun(rightDetail);
-      })
-      .catch(setError);
+    api
+      .compareRuns(left, right)
+      .then(setView)
+      .catch(setError)
+      .finally(() => setLoading(false));
   };
+
+  const last = view?.series.at(-1);
 
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Compare</h1>
         <p className="text-sm text-muted-foreground">
-          Two runs side by side. No combined rank is computed.
+          Two runs aligned by simulation day. No combined rank is computed.
         </p>
       </div>
 
@@ -62,74 +69,163 @@ export function CompareScreen() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-end gap-2">
-          <label className="text-sm">
+          <div className="text-sm">
             <span className="mb-1 block text-muted-foreground">Left</span>
             <Input
+              aria-label="Left"
               className="w-72 font-mono text-xs"
               value={left}
               onChange={(event) => setLeft(event.target.value)}
             />
-          </label>
-          <label className="text-sm">
+          </div>
+          <div className="text-sm">
             <span className="mb-1 block text-muted-foreground">Right</span>
             <Input
+              aria-label="Right"
               className="w-72 font-mono text-xs"
               value={right}
               onChange={(event) => setRight(event.target.value)}
             />
-          </label>
+          </div>
           <Button
             onClick={compare}
-            disabled={left.trim() === '' || right.trim() === ''}
+            disabled={loading || left.trim() === '' || right.trim() === ''}
           >
-            Compare
+            {loading ? 'Comparing…' : 'Compare'}
           </Button>
           {error === undefined ? null : (
-            <p className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-destructive">
               {error instanceof Error ? error.message : String(error)}
             </p>
           )}
         </CardContent>
       </Card>
 
-      {leftRun === undefined || rightRun === undefined ? null : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {[
-            { label: 'Left', run: leftRun },
-            { label: 'Right', run: rightRun },
-          ].map(({ label, run }) => {
-            const human = run.item.provider === 'human';
-            return (
-              <Card key={label}>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    {label}
-                    <Badge variant={human ? 'secondary' : 'outline'}>
-                      {human ? 'human evidence' : 'AI evidence'}
-                    </Badge>
-                  </CardTitle>
-                  <CardDescription className="font-mono text-xs">
-                    {run.item.runId}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2 text-sm">
-                  <Row label="Provider" value={run.item.provider} />
-                  <Row label="Model" value={run.item.modelKey} />
-                  <Row label="Season" value={run.item.seasonId ?? '—'} />
-                  <Row label="Outcome" value={run.item.outcome ?? 'running'} />
-                  <Row
-                    label="Terminal NAV"
-                    value={money(run.score?.terminal['total'])}
-                  />
-                  <Row label="Profit" value={money(run.score?.profitCents)} />
-                  <Row label="Snapshots" value={String(run.snapshotCount)} />
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+      {view === undefined ? null : (
+        <>
+          <div className="grid gap-4 md:grid-cols-2">
+            <SideCard
+              label="Left"
+              header={view.left}
+              point={last}
+              side="left"
+            />
+            <SideCard
+              label="Right"
+              header={view.right}
+              point={last}
+              side="right"
+            />
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>NAV by day</CardTitle>
+              <CardDescription>
+                {view.sameSeed === null
+                  ? 'Seed commitment unknown'
+                  : view.sameSeed
+                    ? 'Seed commitment matches'
+                    : 'Different seeds; comparison is descriptive only'}
+                {view.left.truncated || view.right.truncated
+                  ? ' · frame series truncated'
+                  : ''}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              <LineChart
+                width={760}
+                height={300}
+                data={view.series}
+                margin={{ top: 8, right: 16, bottom: 8, left: 8 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="day" tickLine={false} />
+                <YAxis
+                  tickFormatter={(value: number) => money(value)}
+                  width={90}
+                />
+                <Tooltip
+                  formatter={(value) => money(Number(value))}
+                  labelFormatter={(day) => `Day ${String(day)}`}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="leftNavCents"
+                  name="Left NAV"
+                  dot={false}
+                  stroke="currentColor"
+                  strokeWidth={2}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="rightNavCents"
+                  name="Right NAV"
+                  dot={false}
+                  stroke="#16a34a"
+                  strokeWidth={2}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="leftCashCents"
+                  name="Left cash"
+                  dot={false}
+                  stroke="currentColor"
+                  strokeDasharray="4 4"
+                />
+                <Line
+                  type="monotone"
+                  dataKey="rightCashCents"
+                  name="Right cash"
+                  dot={false}
+                  stroke="#16a34a"
+                  strokeDasharray="4 4"
+                />
+              </LineChart>
+            </CardContent>
+          </Card>
+        </>
       )}
     </div>
+  );
+}
+
+function SideCard({
+  label,
+  header,
+  point,
+  side,
+}: {
+  label: string;
+  header: CompareView['left'];
+  point: CompareView['series'][number] | undefined;
+  side: 'left' | 'right';
+}) {
+  const nav = side === 'left' ? point?.leftNavCents : point?.rightNavCents;
+  const cash = side === 'left' ? point?.leftCashCents : point?.rightCashCents;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          {label}
+          <Badge
+            variant={header.autonomy === 'human' ? 'secondary' : 'outline'}
+          >
+            {header.autonomy === 'human' ? 'human evidence' : 'AI evidence'}
+          </Badge>
+        </CardTitle>
+        <CardDescription className="font-mono text-xs">
+          {header.runId}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <Row label="Provider" value={header.provider} />
+        <Row label="Model" value={header.modelKey} />
+        <Row label="Latest day" value={String(point?.day ?? '—')} />
+        <Row label="Latest NAV" value={money(nav)} />
+        <Row label="Latest cash" value={money(cash)} />
+      </CardContent>
+    </Card>
   );
 }
 

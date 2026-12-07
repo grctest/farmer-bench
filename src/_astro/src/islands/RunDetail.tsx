@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, ApiClientError } from '@/api/client';
+import { ApiClientError, api } from '@/api/client';
 import {
   $replay,
   $runDetail,
@@ -33,13 +33,13 @@ function ErrorText({ error }: { error: unknown }) {
   if (error === undefined) return null;
   if (error instanceof ApiClientError) {
     return (
-      <p className="text-sm text-destructive">
+      <p role="alert" className="text-sm text-destructive">
         {error.message} ({error.code}, {error.requestId})
       </p>
     );
   }
   return (
-    <p className="text-sm text-destructive">
+    <p role="alert" className="text-sm text-destructive">
       {error instanceof Error ? error.message : String(error)}
     </p>
   );
@@ -177,10 +177,7 @@ function SummaryPanel({
             variant="outline"
             onClick={() => {
               setVerifyError(undefined);
-              void api
-                .verifyRun(runRef)
-                .then(setVerify)
-                .catch(setVerifyError);
+              void api.verifyRun(runRef).then(setVerify).catch(setVerifyError);
             }}
           >
             Verify (read-only)
@@ -233,7 +230,9 @@ function SummaryPanel({
                     .sort(([left], [right]) => left.localeCompare(right))
                     .map(([key, value]) => (
                       <div key={key} className="contents">
-                        <dt className="text-muted-foreground">{titleCase(key)}</dt>
+                        <dt className="text-muted-foreground">
+                          {titleCase(key)}
+                        </dt>
                         <dd className="text-right tabular-nums">
                           {money(value)}
                         </dd>
@@ -267,7 +266,11 @@ function SummaryPanel({
               label="Perturbation"
               value={detail.manifest.perturbationProfile ?? '—'}
             />
-            <Row label="Catalog hash" value={detail.manifest.catalogHash} mono />
+            <Row
+              label="Catalog hash"
+              value={detail.manifest.catalogHash}
+              mono
+            />
             <Row label="State hash" value={detail.manifest.stateHash} mono />
           </CardContent>
         </Card>
@@ -396,9 +399,7 @@ function ReplayPanel({ runRef }: { runRef: string }) {
               <Badge variant="outline">cash {money(state.cashCents)}</Badge>
               <Badge variant="outline">debt {money(state.debtCents)}</Badge>
               <Badge variant="outline">NAV {money(state.navCents)}</Badge>
-              <Badge variant="outline">
-                {state.ledger.length} ledger rows
-              </Badge>
+              <Badge variant="outline">{state.ledger.length} ledger rows</Badge>
               <Badge variant="outline">{state.events.length} events</Badge>
             </div>
             <details>
@@ -466,9 +467,7 @@ function TimelinePanel({ runRef }: { runRef: string }) {
     <Card>
       <CardHeader>
         <CardTitle>Timeline</CardTitle>
-        <CardDescription>
-          Chronological day logs and events.
-        </CardDescription>
+        <CardDescription>Chronological day logs and events.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <select

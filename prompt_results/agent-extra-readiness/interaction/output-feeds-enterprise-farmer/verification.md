@@ -1,0 +1,51 @@
+# Verification
+
+## What was verified
+
+- Tool registration and handlers for `build_processing_line`,
+  `process_value_added_batch`, `get_value_added_status`,
+  `dispose_expired_finished_good` (tools/registry/value-added-processing.ts),
+  `process_harvest_lot` (tools/registry/crop-animal-expansion.ts) and the
+  diversified tools (tools/registry/diversification.ts).
+- Source consumption through `consumeInventoryQuantity`, including unknown-lot,
+  non-positive and over-draw rejection (engine/storage-logistics.ts:864-909).
+- Mint-once guards: `processedFromLotId`/`sourceLotId` and the alias gate
+  (engine/value-added-processing.ts:644-653, 837-856;
+  engine/postharvest.ts:455-468).
+- Zero-quantity removal and active-batch pruning (storage-logistics.ts:881-884;
+  value-added-processing.ts:524-534).
+- Night callers for processing and post-harvest ageing
+  (engine/labor-system.ts:500-501).
+- Sale gates: `finishedGoodSaleGate`, `gradedLotSaleGate`, `byproductSaleGate`
+  wired into market tools (engine/market-system.ts:1414, 1476;
+  tools/registry/market-channels.ts:787, 810).
+
+## What was not verified
+
+- No dispatcher probe, no `bun test`, no model provider and no lat CLI. The
+  fixed-seed run was not executed, so dispatcher success is unproven.
+- Economic calibration (prices and yields) was not assessed against markets.
+
+## Queries run
+
+- grep `processValueAddedBatch|processHarvestLot|applyDigestate|convertFieldToEnergy|consumeInventoryQuantity`
+  over `src/farmbench`.
+- grep `advanceProcessingNight|advancePostharvestNight` over `src/farmbench`.
+- grep `finishedGoodSaleGate|gradedLotSaleGate|byproductSaleGate` over
+  `src/farmbench`.
+- File reads of the processing, post-harvest, diversified and storage modules
+  and the value-added tool registry.
+
+## Evidence summary
+
+- `processValueAddedBatch` -> engine/value-added-processing.ts:619
+- `processHarvestLot` -> engine/postharvest.ts:433
+- `applyDigestate` -> engine/diversified-enterprises.ts:1219
+- `convertFieldToEnergy` -> engine/diversified-enterprises.ts:571
+- `consumeInventoryQuantity` -> engine/storage-logistics.ts:864
+- Night ageing -> engine/labor-system.ts:500-501
+
+## Fixed setup
+
+Seed 42, current ruleset, opening scenario "standard diversified farm",
+horizon 365 days. Runtime: **not re-probed**.

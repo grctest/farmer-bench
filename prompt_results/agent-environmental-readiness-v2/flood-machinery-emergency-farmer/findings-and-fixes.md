@@ -1,0 +1,97 @@
+# Flood-machinery emergency farmer — findings and fixes
+
+Fixed setup: seed 42, current ruleset, "standard diversified farm", 365 days, runtime not re-probed.
+
+## F1 — [High] Flood asset damage is one-shot per event and protection lasts one night
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/engine/infrastructure-assets.ts:1636-1682,1726-1728,1772-1774`;
+  `src/farmbench/engine/events.ts:1197-1218`.
+- **Why:** `applyFloodAssetExposure` returns an asset unchanged when `lastFloodDamageEventId === eventId`, and
+  clears `floodSafe`/`floodProtected` in the same call. A flood lasts 12 ticks (3 days), but each exposed asset is
+  charged at most once and a sandbag protects only the first night. A 15% condition budget is the whole
+  consequence of a multi-day flood.
+- **Exact fix:** key damage per event-night (e.g. `eventId:day`) with a per-event cumulative budget, and keep
+  protection for the event duration (`floodProtectedThroughDay` is already stamped but not honoured).
+- **Positive regression:** an unprotected asset loses condition on each flood night up to the budget; a
+  protected one loses nothing for all nights of the event.
+- **Negative regression:** a non-flood event does not clear protection or charge damage.
+
+## F2 — [High] Cold stores are only marked by an unrelated power-outage action
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/engine/emergency-response.ts:270-278`; opening structures
+  `src/farmbench/engine/scenario.ts:119-151`.
+- **Why:** `coldStore: true` is written only when a `power_outage` incident's `check_cold_chain` action is performed.
+  No opening structure carries it and no build/acquire tool stamps it. Flood cold-store damage
+  (`infrastructure-assets.ts:1713-1745`) is therefore unreachable in a normal flood year.
+- **Exact fix:** stamp `coldStore` on cold-store structures at scenario/build time (and expose it), rather than
+  deriving it from a different incident's response.
+- **Positive regression:** an opening cold store is damaged by a flood and protected by sandbags.
+- **Negative regression:** a plain barn is unaffected by the cold-store factor.
+
+## F3 — [Medium] Flood playbook actions protect the entire farm, not the at-risk assets
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/engine/emergency-response.ts:250-269`.
+- **Why:** `move_machinery` sets `floodSafe` on every machine and `sandbag` sets `floodProtected` on every
+  structure, for 3,500c and 2,500c. This makes the targeted `protect_flood_assets` tool (by assetId) redundant
+  and makes mitigation far cheaper than the damage it avoids.
+- **Exact fix:** accept a target list (or the flooded field's assets) and stamp only those, mirroring
+  `protectAssetsFromFlood`.
+- **Positive regression:** moving one machine protects only that machine.
+- **Negative regression:** the untargeted call is refused with a validation error.
+
+## F4 — [Medium] `major_flood` has no live trigger and is declared-only metadata
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/engine/calibrated-weather.ts:332-341,412-426`.
+- **Why:** unlike derecho/heat dome, `major_flood` carries no `liveTrigger`, so `extremeTriggerBasis` reports
+  `unmodelled`. The actual flood comes from the separate catalog event (`events.json:49-57`). An agent reading
+  the extreme outlook cannot connect the two.
+- **Exact fix:** either add a live trigger keyed to heavy precipitation/soil saturation, or document the catalog
+  event as the live realisation of `major_flood`.
+- **Positive regression:** the outlook explains how a flood actually fires.
+- **Negative regression:** other extremes keep their basis.
+
+## F5 — [Medium] Protected cold stores are still damaged by half of the exposure
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/engine/infrastructure-assets.ts:1713-1745`.
+- **Why:** `COLD_STORE_FLOOD_PROTECTION_FACTOR = 0.5` means a sandbagged cold store takes `exposure * 0.5`, and
+  the same code sets `stormDamagePct` and a flood stamp. "Protection" is partial and is consumed that night.
+- **Exact fix:** if sandbags are meant to protect, apply a full exemption for protected cold stores; otherwise
+  label the result as partial mitigation in the tool description.
+- **Positive regression:** a protected cold store loses no condition.
+- **Negative regression:** an unprotected one still loses the full cold-store exposure.
+
+## F6 — [Medium] Cold-store risk is not observable
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/engine/observe.ts:2265-2273,2351-2354`.
+- **Why:** structures expose `floodProtected` but not `coldStore`, and `get_incident_status` lists incidents but
+  not which assets are cold stores. The agent cannot decide what to sandbag.
+- **Exact fix:** add `coldStore` to the structure observation and an at-risk asset list to the incident status.
+- **Positive regression:** the agent can identify a cold store before a flood.
+- **Negative regression:** no extra field for non-cold structures.
+
+## F7 — [Low] Neglected incidents stop costing after four postings
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/engine/emergency-response.ts:162,595-609`.
+- **Why:** `MAX_UNMITIGATED_LOSSES = 4` caps postings, and each loss is reduced by up to 75% of the containment
+  fraction. A fully ignored flood therefore has a bounded loss rather than an escalating one.
+- **Exact fix:** if neglect should compound, remove the cap or raise `lossPerDay` per escalation; otherwise
+  document the cap.
+- **Positive regression:** an ignored incident costs more than a contained one over a long event.
+- **Negative regression:** a contained incident still pays nothing.
+
+## F8 — [Low] High-severity flood magnitude is compressed by the 15% damage clamp
+
+- **Evidence class:** source-verified.
+- **File/symbol:** `src/farmbench/engine/infrastructure-assets.ts:1652-1657`;
+  `src/farmbench/engine/events-breadth.ts:26`.
+- **Why:** severity is `0.65..1.25` but damage is `min(15, severity*15)`, so any severity at or above 1 yields the same 15%.
+- **Exact fix:** widen the band or scale from a lower base so magnitude remains distinguishable.
+- **Positive regression:** a high-magnitude flood damages more than a low one.
+- **Negative regression:** the 15% maximum still holds.

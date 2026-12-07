@@ -1,0 +1,20 @@
+# Gate 9 — Settled and durable (peach orchard)
+
+## Trace tuple
+
+| Element | Current source | Evidence | Verdict |
+|---|---|---|---|
+| Establishment posting | equipment debit / cash credit once (`perennial-blocks.ts:388-400`) | source-verified | Pass |
+| Care posting | labor debit / cash credit once (`536-543`) | source-verified | Pass |
+| Sale posting | cash debit / crop_sales credit once + lot consumption (`1074-1096`) | source-verified | Pass |
+| Disposal posting | losses debit / cash credit (`1162-1176`) | source-verified | Pass |
+| Removal posting | cash debit / equipment credit salvage (`1236-1248`) | source-verified | Pass |
+| Duplicate harvest | `ALREADY_HARVESTED` / `DUPLICATE_LOT` (`873-886`) | source-verified | Pass |
+| Duplicate sale | retry `NO_SUCH_LOT` (`1040-1046,1092-1096`) | source-verified | Pass |
+| Removal retry | `NO_PERENNIAL_BLOCK` (`1200-1201`) | source-verified | Pass |
+| Replay | Pure state transforms; no wall-clock or hidden state | source-verified | Pass (source) |
+| Removal residual basis | equipment credited only salvage; `cost - salvage` never posted to loss (`1236-1248`) | source-verified | Gap |
+
+## Gate verdict
+**Partial.** Cash/inventory/NAV post once and replay cleanly; removal leaves a residual
+equipment balance. NAV reads structures, so this is an accounting completeness gap, not a mint.

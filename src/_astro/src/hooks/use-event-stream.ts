@@ -1,8 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  type ConnectionStatus,
-  subscribeEvents,
-} from '../api/sse.ts';
+import { type ConnectionStatus, subscribeEvents } from '../api/sse.ts';
 
 export interface UseEventStreamOptions {
   readonly url: string | undefined;

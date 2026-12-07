@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import type { FarmBenchSettings, FarmScoreBreakdown } from '../src/benchmark.ts';
+import type {
+  FarmBenchSettings,
+  FarmScoreBreakdown,
+} from '../src/benchmark.ts';
 import { configView, navBreakdownView, scoreView } from '../src/redact.ts';
 
 const settings: FarmBenchSettings = {

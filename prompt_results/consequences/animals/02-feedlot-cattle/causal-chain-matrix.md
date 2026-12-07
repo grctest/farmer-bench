@@ -1,0 +1,14 @@
+# Causal-chain matrix — feedlot cattle
+
+Columns fixed: `Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence`.
+
+| Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Baseline | Buy `feedlot` 0–60, balanced TMR, water, pen current | In take meets need, pen factor 1 | Gain toward market weight | none | health/weight/pen on herd | feed task + manure handling | ration/bunk status | prime/choice by weight | feed ledger (livestock-tick.ts:687) | source-verified |
+| Neglected | Incomplete ration, abrupt phase switch | intake < need, switch penalty (livestock-ration.ts:460) | gain loss, condition drift (livestock-reserves.ts:138) | pen-wide health loss | condition offset persisted | correct ration | ration gap alert | lower carcass grade (livestock-processing.ts:316-329) | bounded mortality | source-verified |
+| Delayed | Frozen trough + hot spell, no mitigation | waterAvailability < 1 (livestock-tick-helpers:212) | thermal + water health loss | pen-mates share trough | water/thermal fields | thaw, service cooler | WATER_AVAILABILITY_LOW | welfare discount | no free reset | source-verified |
+| Severe/repeated | Overdense pen, skip manure | overstock penalty + mortality uplift (livestock-tick.ts:1312) | pen condition decay (livestock-husbandry.ts:1884) | density disease multiplier (livestock-tick.ts:1216) | pen fields | thin pen, remove manure | pen band alert | processor welfare floor (livestock-processing.ts:964) | cap cannot be raised | source-verified |
+| Cross-entity | One BRD case untreated | disease severity, quarantine | prevalence grows (livestock-cohorts.ts:537) | pen SEIR + neighbour multiplier | `disease` persisted | treat + withdrawal | HERD_PREVALENCE, HERD_INFECTION | QUARANTINE_BLOCK / refused load | withdrawal clock | source-verified |
+| Year-boundary | Carry disease/withdrawal/pen state | next-year reads same fields | no silent healing | replacement inherits stamps (livestock-movements.ts:729) | absolute-tick clocks | continue treatment | next-year alerts | still refused if active | NAV discounted | source-verified |
+| Recovery | Fix ration, water, treat, clean pen | health/condition recover | residual history kept | none | records persist | bounded paid cost | alerts clear | grade recovers partially | ledgers balanced | source-verified |
+| Bypass | Caller grade/health label, alternate buyer, donation | ignored labels/gate | none | stamps migrate | persisted | none | gate code | same gate at every outlet | no premium minted | source-verified |

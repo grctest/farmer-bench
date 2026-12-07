@@ -315,6 +315,42 @@ export interface LeaderboardView {
   readonly entries: readonly LeaderboardEntryView[];
 }
 
+export interface CompareRunHeader {
+  readonly runRef: string;
+  readonly runId: string;
+  readonly provider: string;
+  readonly modelKey: string;
+  readonly autonomy: 'ai' | 'human';
+  readonly truncated: boolean;
+}
+
+export interface CompareSeriesPoint {
+  readonly day: number;
+  readonly leftNavCents?: number;
+  readonly rightNavCents?: number;
+  readonly leftCashCents?: number;
+  readonly rightCashCents?: number;
+}
+
+export interface CompareView {
+  readonly left: CompareRunHeader;
+  readonly right: CompareRunHeader;
+  readonly sameSeed: boolean | null;
+  readonly series: readonly CompareSeriesPoint[];
+}
+
+export interface HumanLeaderboardEntryView extends LeaderboardEntryView {
+  readonly autonomyMix: Record<string, number>;
+  readonly advisorCount: number;
+  readonly practiceCount: number;
+}
+
+export interface HumanLeaderboardView {
+  readonly seasonId: string;
+  readonly entries: readonly HumanLeaderboardEntryView[];
+  readonly practiceRuns: number;
+}
+
 export interface SeasonReportView {
   readonly seasonId: string;
   readonly generatedAt: string;
@@ -487,6 +523,7 @@ export const CreateSessionRequestSchema = Type.Object(
     observability: Type.Optional(ObservabilitySchema),
     stance: Type.Optional(Type.String({ maxLength: 64 })),
     practice: Type.Optional(Type.Boolean()),
+    days: Type.Optional(Type.Integer({ minimum: 1, maximum: 3650 })),
     maxRoundsPerPhase: Type.Optional(
       Type.Integer({ minimum: 1, maximum: 1000 }),
     ),
@@ -497,6 +534,32 @@ export const CreateSessionRequestSchema = Type.Object(
 );
 
 export type CreateSessionRequest = Static<typeof CreateSessionRequestSchema>;
+
+export const AdvanceRequestSchema = Type.Object(
+  {
+    to: Type.Union([
+      Type.Literal('phase'),
+      Type.Literal('day'),
+      Type.Literal('reflection'),
+    ]),
+  },
+  { additionalProperties: false },
+);
+
+export const ModeRequestSchema = Type.Object(
+  { mode: AutonomyModeSchema },
+  { additionalProperties: false },
+);
+
+export const PreviewRequestSchema = Type.Object(
+  { calls: Type.Array(BatchCallSchema, { maxItems: 12 }) },
+  { additionalProperties: false },
+);
+
+export const AdvisorRequestSchema = Type.Object(
+  { question: Type.Optional(Type.String({ maxLength: 2000 })) },
+  { additionalProperties: false },
+);
 
 export interface SessionView {
   readonly sessionId: string;
@@ -524,6 +587,101 @@ export interface SessionView {
   readonly resumable: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
+}
+
+export interface ToolView {
+  readonly name: string;
+  readonly domain: string;
+  readonly action: string;
+  readonly description: string;
+  readonly phase: string;
+  readonly readOnly: boolean;
+  readonly acceptsDryRun: boolean;
+  readonly available: boolean;
+  readonly prerequisite?: string;
+  readonly inputSchema: Record<string, unknown>;
+}
+
+export interface TurnView {
+  readonly turnId: string;
+  readonly sessionId: string;
+  readonly day: number;
+  readonly yearIndex: number;
+  readonly phase: Phase;
+  readonly round: number;
+  readonly roundsLeft: number;
+  readonly toolCount: number;
+  readonly createdAt: string;
+  readonly expiresAt?: string;
+}
+
+export interface ProposalView {
+  readonly text: string;
+  readonly calls: readonly BatchCall[];
+  readonly rationale?: string;
+}
+
+export interface FinanceView {
+  readonly cashCents: number;
+  readonly debtCents: number;
+  readonly operatingLineCents: number;
+  readonly navCents?: number;
+}
+
+export interface TurnContext {
+  readonly turnId: string;
+  readonly session: SessionView;
+  readonly observation: unknown;
+  readonly alerts: readonly unknown[];
+  readonly deadlines: readonly unknown[];
+  readonly fields: readonly unknown[];
+  readonly herds: readonly unknown[];
+  readonly workOrders: readonly unknown[];
+  readonly finance: FinanceView;
+  readonly tools: readonly ToolView[];
+  readonly roundBudget: {
+    readonly used: number;
+    readonly left: number;
+    readonly max: number;
+  };
+  readonly pendingProposal?: ProposalView;
+}
+
+export interface ToolEnvelopeSummary {
+  readonly ok: boolean;
+  readonly name?: string;
+  readonly code?: string;
+  readonly message?: string;
+}
+
+export interface TurnResultView {
+  readonly turnId: string;
+  readonly ok: boolean;
+  readonly code: string;
+  readonly roundsUsed: number;
+  readonly roundsLeft: number;
+  readonly results: readonly ToolEnvelopeSummary[];
+}
+
+export interface PreviewResult {
+  readonly name: string;
+  readonly ok: boolean;
+  readonly code: string;
+  readonly stateChanged: boolean;
+  readonly changedSections: readonly string[];
+  readonly message?: string;
+}
+
+export interface AdvisorView {
+  readonly question?: string;
+  readonly text: string;
+  readonly bullets: readonly string[];
+  readonly label: 'Advisor opinion. Not executed.';
+}
+
+export interface SessionDetail {
+  readonly session: SessionView;
+  readonly context?: TurnContext;
 }
 
 export type JobEvent =
@@ -564,6 +722,18 @@ export type SessionEvent =
       readonly kind: 'turn_resolved';
       readonly sessionId: string;
       readonly turnId: string;
+    }
+  | {
+      readonly kind: 'proposal_ready';
+      readonly sessionId: string;
+      readonly turnId: string;
+      readonly proposal: ProposalView;
+    }
+  | {
+      readonly kind: 'mode_changed';
+      readonly sessionId: string;
+      readonly mode: AutonomyMode;
+      readonly effectiveAt: 'next_turn' | 'now';
     }
   | {
       readonly kind: 'state_changed';

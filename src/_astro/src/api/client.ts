@@ -1,6 +1,9 @@
 import type {
+  AdvisorView,
+  AutonomyMode,
   BatchCall,
   CatalogView,
+  CompareView,
   ConfigView,
   CreateSessionRequest,
   FrameDiffView,
@@ -9,6 +12,7 @@ import type {
   JobView,
   LeaderboardView,
   LogLine,
+  PreviewResult,
   ReplayPage,
   ReplayStateView,
   RunDetail,
@@ -18,10 +22,14 @@ import type {
   SeasonListItem,
   SeasonProgressEventView,
   SeasonReportView,
+  SessionDetail,
   SessionView,
   TimelineView,
+  ToolView,
   TranscriptView,
+  TurnResultView,
   TurnSubmission,
+  TurnView,
   VerifyRunView,
 } from './types.ts';
 
@@ -57,7 +65,11 @@ function readToken(): string | undefined {
     const token = params.get('token');
     if (token !== null && token.length > 0) {
       window.sessionStorage.setItem(TOKEN_KEY, token);
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search,
+      );
       return token;
     }
   }
@@ -65,7 +77,8 @@ function readToken(): string | undefined {
 }
 
 function clearToken(): void {
-  if (typeof window !== 'undefined') window.sessionStorage.removeItem(TOKEN_KEY);
+  if (typeof window !== 'undefined')
+    window.sessionStorage.removeItem(TOKEN_KEY);
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -125,13 +138,15 @@ export const api = {
   getConfig: () => request<ConfigView>('/config'),
   getCatalog: () => request<CatalogView>('/catalog'),
 
-  listRuns: (filter: {
-    outcome?: string;
-    provider?: string;
-    seasonId?: string;
-    limit?: number;
-    offset?: number;
-  } = {}) => {
+  listRuns: (
+    filter: {
+      outcome?: string;
+      provider?: string;
+      seasonId?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
+  ) => {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(filter)) {
       if (value !== undefined) query.set(key, String(value));
@@ -142,13 +157,20 @@ export const api = {
     request<RunDetail>(`/runs/${encodeURIComponent(runRef)}`),
   getReplay: (
     runRef: string,
-    query: { offset?: number; limit?: number; diffFrom?: number; diffTo?: number },
+    query: {
+      offset?: number;
+      limit?: number;
+      diffFrom?: number;
+      diffTo?: number;
+    },
   ) => {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) params.set(key, String(value));
     }
-    return request<ReplayPage>(`/runs/${encodeURIComponent(runRef)}/replay?${params.toString()}`);
+    return request<ReplayPage>(
+      `/runs/${encodeURIComponent(runRef)}/replay?${params.toString()}`,
+    );
   },
   getReplayDiff: (runRef: string, from: number, to: number) =>
     request<{ diff: FrameDiffView }>(
@@ -162,25 +184,39 @@ export const api = {
     request<TimelineView>(`/runs/${encodeURIComponent(runRef)}/timeline`),
   getReport: (runRef: string) =>
     request<RunReportView>(`/runs/${encodeURIComponent(runRef)}/report`),
-  getTranscript: (runRef: string, query: { offset?: number; limit?: number } = {}) => {
+  getTranscript: (
+    runRef: string,
+    query: { offset?: number; limit?: number } = {},
+  ) => {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) params.set(key, String(value));
     }
-    return request<TranscriptView>(`/runs/${encodeURIComponent(runRef)}/transcript?${params.toString()}`);
+    return request<TranscriptView>(
+      `/runs/${encodeURIComponent(runRef)}/transcript?${params.toString()}`,
+    );
   },
   verifyRun: (runRef: string) =>
     request<VerifyRunView>(`/runs/${encodeURIComponent(runRef)}/verify`, {
       method: 'POST',
     }),
 
+  compareRuns: (left: string, right: string) =>
+    request<CompareView>(
+      `/compare?left=${encodeURIComponent(left)}&right=${encodeURIComponent(right)}`,
+    ),
+
   listSeasons: () => request<{ items: SeasonListItem[] }>('/seasons'),
   getSeason: (seasonId: string) =>
     request<SeasonDetail>(`/seasons/${encodeURIComponent(seasonId)}`),
   getSeasonLeaderboard: (seasonId: string) =>
-    request<LeaderboardView>(`/seasons/${encodeURIComponent(seasonId)}/leaderboard`),
+    request<LeaderboardView>(
+      `/seasons/${encodeURIComponent(seasonId)}/leaderboard`,
+    ),
   getSeasonReport: (seasonId: string) =>
-    request<SeasonReportView>(`/seasons/${encodeURIComponent(seasonId)}/report`),
+    request<SeasonReportView>(
+      `/seasons/${encodeURIComponent(seasonId)}/report`,
+    ),
   getSeasonProgress: (seasonId: string, offset = 0) =>
     request<{ events: SeasonProgressEventView[] }>(
       `/seasons/${encodeURIComponent(seasonId)}/progress?offset=${offset}`,
@@ -191,9 +227,14 @@ export const api = {
       `/jobs${status === undefined ? '' : `?status=${encodeURIComponent(status)}`}`,
     ),
   getJob: (jobId: string) =>
-    request<{ job: JobView; logs: LogLine[] }>(`/jobs/${encodeURIComponent(jobId)}`),
+    request<{ job: JobView; logs: LogLine[] }>(
+      `/jobs/${encodeURIComponent(jobId)}`,
+    ),
   startJob: (body: JobRequest) =>
-    request<{ job: JobView }>('/jobs', { method: 'POST', body: jsonBody(body) }),
+    request<{ job: JobView }>('/jobs', {
+      method: 'POST',
+      body: jsonBody(body),
+    }),
   cancelJob: (jobId: string) =>
     request<{ job: JobView }>(`/jobs/${encodeURIComponent(jobId)}`, {
       method: 'DELETE',
@@ -204,18 +245,79 @@ export const api = {
       method: 'POST',
       body: jsonBody(body),
     }),
+  listSessions: (status?: string) =>
+    request<{ sessions: SessionView[] }>(
+      `/sessions${status === undefined ? '' : `?status=${encodeURIComponent(status)}`}`,
+    ),
   getSession: (sessionId: string) =>
-    request<{ session: SessionView }>(`/sessions/${encodeURIComponent(sessionId)}`),
+    request<SessionDetail>(`/sessions/${encodeURIComponent(sessionId)}`),
+  stopSession: (sessionId: string) =>
+    request<{ session: SessionView }>(
+      `/sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' },
+    ),
+  branchSession: (sessionId: string) =>
+    request<{ session: SessionView }>(
+      `/sessions/${encodeURIComponent(sessionId)}/branch`,
+      { method: 'POST' },
+    ),
+  resumeSession: (sessionId: string) =>
+    request<{ session: SessionView }>(
+      `/sessions/${encodeURIComponent(sessionId)}/resume`,
+      { method: 'POST' },
+    ),
   submitTurn: (sessionId: string, body: TurnSubmission) =>
-    request<unknown>(`/sessions/${encodeURIComponent(sessionId)}/turn`, {
-      method: 'POST',
-      body: jsonBody(body),
-    }),
+    request<{ turn: TurnView; result: TurnResultView }>(
+      `/sessions/${encodeURIComponent(sessionId)}/turn`,
+      { method: 'POST', body: jsonBody(body) },
+    ),
+  advanceSession: (sessionId: string, to: 'phase' | 'day' | 'reflection') =>
+    request<{ turn: TurnView; result: TurnResultView }>(
+      `/sessions/${encodeURIComponent(sessionId)}/advance`,
+      { method: 'POST', body: jsonBody({ to }) },
+    ),
+  setSessionMode: (sessionId: string, mode: AutonomyMode) =>
+    request<{ session: SessionView }>(
+      `/sessions/${encodeURIComponent(sessionId)}/mode`,
+      { method: 'POST', body: jsonBody({ mode }) },
+    ),
+  listSessionTools: (
+    sessionId: string,
+    filter: { domain?: string; phase?: string; available?: boolean } = {},
+  ) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filter)) {
+      if (value !== undefined) params.set(key, String(value));
+    }
+    return request<{ tools: ToolView[] }>(
+      `/sessions/${encodeURIComponent(sessionId)}/tools?${params.toString()}`,
+    );
+  },
+  getSessionHistory: (
+    sessionId: string,
+    query: { offset?: number; limit?: number } = {},
+  ) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined) params.set(key, String(value));
+    }
+    return request<{ turns: TurnView[] }>(
+      `/sessions/${encodeURIComponent(sessionId)}/history?${params.toString()}`,
+    );
+  },
+  askAdvisor: (sessionId: string, question?: string) =>
+    request<{ advice: AdvisorView }>(
+      `/sessions/${encodeURIComponent(sessionId)}/advisor`,
+      {
+        method: 'POST',
+        body: jsonBody(question === undefined ? {} : { question }),
+      },
+    ),
   previewCalls: (sessionId: string, calls: BatchCall[]) =>
-    request<unknown>(`/sessions/${encodeURIComponent(sessionId)}/preview`, {
-      method: 'POST',
-      body: jsonBody({ calls }),
-    }),
+    request<{ results: PreviewResult[] }>(
+      `/sessions/${encodeURIComponent(sessionId)}/preview`,
+      { method: 'POST', body: jsonBody({ calls }) },
+    ),
 };
 
 export type Api = typeof api;

@@ -4,7 +4,11 @@ import type { ServerContext } from '../context.ts';
 import { badRequest, notFound, ok } from '../errors.ts';
 import type { HandleContext, RequestContext, RouteContext } from '../http.ts';
 import { routeParam } from '../http.ts';
-import { type JobRequest, JobRequestSchema, type JobStatus } from '../protocol.ts';
+import {
+  type JobRequest,
+  JobRequestSchema,
+  type JobStatus,
+} from '../protocol.ts';
 import { queryString, readJsonBody } from '../request.ts';
 import { parseLastEventId, SseStream } from '../sse.ts';
 
@@ -29,9 +33,9 @@ export function createJobRoutes(context: ServerContext) {
       const body = await readJsonBody(request);
       if (!Value.Check(JobRequestSchema, body)) {
         throw badRequest('Invalid job request', {
-          fields: [...Value.Errors(JobRequestSchema, body)].slice(0, 10).map(
-            (error) => ({ path: error.path, message: error.message }),
-          ),
+          fields: [...Value.Errors(JobRequestSchema, body)]
+            .slice(0, 10)
+            .map((error) => ({ path: error.path, message: error.message })),
         });
       }
       const job = context.jobs.start(body as JobRequest);
@@ -40,7 +44,9 @@ export function createJobRoutes(context: ServerContext) {
     })
     .get('/api/jobs', ({ request }: RequestContext) => {
       const url = new URL(request.url);
-      const status = statusFilter(queryString(url, 'status', { maxLength: 32 }));
+      const status = statusFilter(
+        queryString(url, 'status', { maxLength: 32 }),
+      );
       return ok(request, { jobs: context.jobs.jobs.list(status) });
     })
     .get('/api/jobs/:jobId', ({ request, params }: RouteContext) => {
@@ -54,7 +60,9 @@ export function createJobRoutes(context: ServerContext) {
     .delete('/api/jobs/:jobId', ({ request, params }: RouteContext) => {
       const record = context.jobs.jobs.get(routeParam(params, 'jobId'));
       if (record === undefined) throw notFound('Job not found');
-      return ok(request, { job: context.jobs.cancel(routeParam(params, 'jobId')) });
+      return ok(request, {
+        job: context.jobs.cancel(routeParam(params, 'jobId')),
+      });
     })
     .get('/api/jobs/:jobId/events', ({ request, params }: RouteContext) => {
       const record = context.jobs.jobs.get(routeParam(params, 'jobId'));
@@ -68,7 +76,10 @@ export function createJobRoutes(context: ServerContext) {
         if (released) return;
         released = true;
         unsubscribe?.();
-        context.metrics.sseClients = Math.max(0, context.metrics.sseClients - 1);
+        context.metrics.sseClients = Math.max(
+          0,
+          context.metrics.sseClients - 1,
+        );
       };
       const stream = new SseStream({ onClose: release });
       for (const entry of context.jobs.jobs.replayAfter(
@@ -84,9 +95,12 @@ export function createJobRoutes(context: ServerContext) {
       ) {
         stream.close();
       } else {
-        unsubscribe = context.jobs.jobs.subscribe(routeParam(params, 'jobId'), (entry) => {
-          stream.send(entry.event.kind, entry.event, entry.id);
-        });
+        unsubscribe = context.jobs.jobs.subscribe(
+          routeParam(params, 'jobId'),
+          (entry) => {
+            stream.send(entry.event.kind, entry.event, entry.id);
+          },
+        );
       }
       return stream.response;
     });

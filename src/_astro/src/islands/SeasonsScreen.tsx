@@ -1,14 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/api/client';
-import {
-  $seasonDetail,
-  $seasons,
-  selectedSeasonId,
-} from '@/api/queries';
-import type {
-  LeaderboardView,
-  SeasonProgressEventView,
-} from '@/api/types.ts';
+import { $seasonDetail, $seasons, selectedSeasonId } from '@/api/queries';
+import type { LeaderboardView, SeasonProgressEventView } from '@/api/types.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -48,7 +41,11 @@ export function SeasonsScreen() {
   }, [query.season]);
 
   const go = (next: SeasonQuery) => {
-    window.history.pushState(null, '', `/seasons?${serializeSeasonQuery(next)}`);
+    window.history.pushState(
+      null,
+      '',
+      `/seasons?${serializeSeasonQuery(next)}`,
+    );
     setLocalQuery(next);
   };
 
@@ -95,14 +92,14 @@ export function SeasonsScreen() {
           detail.error === undefined ? (
             <p className="text-sm text-muted-foreground">Loading season…</p>
           ) : (
-            <p className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-destructive">
               {detail.error instanceof Error
                 ? detail.error.message
                 : String(detail.error)}
             </p>
           )
         ) : tab === 'summary' ? (
-          <SeasonSummary seasonId={seasonId} />
+          <SeasonSummary />
         ) : tab === 'leaderboard' ? (
           <SeasonLeaderboard seasonId={seasonId} />
         ) : (
@@ -121,7 +118,7 @@ export function SeasonsScreen() {
         </p>
       </div>
       {seasons.error !== undefined ? (
-        <p className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-destructive">
           {seasons.error instanceof Error
             ? seasons.error.message
             : String(seasons.error)}
@@ -159,7 +156,7 @@ export function SeasonsScreen() {
   );
 }
 
-function SeasonSummary({ seasonId }: { seasonId: string }) {
+function SeasonSummary() {
   const detail = useStore($seasonDetail);
   if (detail.data === undefined) return null;
   return (
@@ -231,7 +228,7 @@ function SeasonLeaderboard({ seasonId }: { seasonId: string }) {
         {board.loading ? (
           <p className="text-sm text-muted-foreground">Loading board…</p>
         ) : board.error !== undefined ? (
-          <p className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-destructive">
             {board.error instanceof Error
               ? board.error.message
               : String(board.error)}
@@ -255,7 +252,10 @@ function SeasonLeaderboard({ seasonId }: { seasonId: string }) {
             </thead>
             <tbody>
               {board.data.entries.map((entry) => (
-                <tr key={`${entry.provider}/${entry.modelKey}`} className="border-t">
+                <tr
+                  key={`${entry.provider}/${entry.modelKey}`}
+                  className="border-t"
+                >
                   <td className="py-2 tabular-nums">{entry.rank}</td>
                   <td>
                     {entry.provider}/{entry.modelKey}

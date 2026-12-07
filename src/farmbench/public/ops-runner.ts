@@ -57,6 +57,7 @@ export type {
   ToolSession,
 } from '../runner/dispatcher.ts';
 export {
+  availableTools,
   createSession,
   invokeBatch,
   invokeTool,

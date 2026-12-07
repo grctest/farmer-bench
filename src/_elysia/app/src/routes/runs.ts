@@ -13,44 +13,50 @@ import {
 } from '../benchmark.ts';
 import type { ServerContext } from '../context.ts';
 import { badRequest, isMissingFile, notFound, ok } from '../errors.ts';
+import type { RequestContext, RouteContext } from '../http.ts';
+import { routeParam } from '../http.ts';
 import {
   assertRealPathContained,
   decodeRunRef,
+  encodeRunRef,
   listRunIdentities,
   pathExists,
   readJsonFile,
   resolveRunDirectory,
 } from '../paths.ts';
-import {
-  type FrameDiffSection,
-  type FrameDiffView,
-  type ReplayFrameView,
-  type ReplayPage,
-  type ReplayStateView,
-  type RunDetail,
-  type RunListItem,
-  type RunReportView,
-  type TimelineEntryView,
-  type TimelineView,
-  type TranscriptEntryView,
-  type TranscriptView,
+import type {
+  CompareRunHeader,
+  CompareSeriesPoint,
+  CompareView,
+  FrameDiffSection,
+  FrameDiffView,
+  ReplayFrameView,
+  ReplayPage,
+  ReplayStateView,
+  RunDetail,
+  RunListItem,
+  RunReportView,
+  TimelineEntryView,
+  TimelineView,
+  TranscriptEntryView,
+  TranscriptView,
 } from '../protocol.ts';
-import type { RequestContext, RouteContext } from '../http.ts';
-import { routeParam } from '../http.ts';
-import { queryInt, queryString } from '../request.ts';
 import {
   manifestView,
   provenanceView,
   runListItem,
   scoreView,
 } from '../redact.ts';
+import { queryInt, queryString } from '../request.ts';
 
 const MAX_RUNS_PAGE = 200;
 const MAX_REPLAY_PAGE = 500;
 const MAX_TRANSCRIPT_PAGE = 200;
 const MAX_EVIDENCE_ROWS = 200;
 
-async function resultRecords(dataDir: string): Promise<Map<string, RunResultRecord>> {
+async function resultRecords(
+  dataDir: string,
+): Promise<Map<string, RunResultRecord>> {
   try {
     const records = await loadRunResultRecords(dataDir);
     return new Map(records.map((record) => [record.runId, record]));
@@ -123,7 +129,8 @@ function atOrBeforeTick(rows: readonly unknown[], tick: number): unknown[] {
 function summarizePayload(payload: string): string {
   try {
     const parsed: unknown = JSON.parse(payload);
-    if (typeof parsed !== 'object' || parsed === null) return payload.slice(0, 200);
+    if (typeof parsed !== 'object' || parsed === null)
+      return payload.slice(0, 200);
     const record = parsed as Record<string, unknown>;
     for (const key of ['kind', 'summary', 'message', 'phase']) {
       const value = record[key];
@@ -146,14 +153,22 @@ function diffStates(from: FarmState, to: FarmState): FrameDiffSection[] {
       to: FarmState,
     ) => string;
   }[] = [
-    { section: 'clock', select: (state) => state.clock, summary: () => 'changed' },
+    {
+      section: 'clock',
+      select: (state) => state.clock,
+      summary: () => 'changed',
+    },
     {
       section: 'finance',
       select: (state) => state.finance,
       summary: (_before, _after, left, right) =>
         `cash ${left.finance.cashCents} -> ${right.finance.cashCents}; debt ${left.finance.debtCents} -> ${right.finance.debtCents}`,
     },
-    { section: 'fields', select: (state) => state.fields, summary: arraySummary },
+    {
+      section: 'fields',
+      select: (state) => state.fields,
+      summary: arraySummary,
+    },
     {
       section: 'livestock',
       select: (state) => state.livestock,
@@ -174,7 +189,11 @@ function diffStates(from: FarmState, to: FarmState): FrameDiffSection[] {
       select: (state) => state.obligations,
       summary: arraySummary,
     },
-    { section: 'events', select: (state) => state.events, summary: arraySummary },
+    {
+      section: 'events',
+      select: (state) => state.events,
+      summary: arraySummary,
+    },
   ];
   return sections.map(({ section, select, summary }) => {
     const before = select(from);
@@ -193,6 +212,58 @@ function arraySummary(before: unknown, after: unknown): string {
     return `${before.length} -> ${after.length}`;
   }
   return 'changed';
+}
+
+const MAX_COMPARE_FRAMES = 500;
+
+interface ComparePoint {
+  readonly day: number;
+  readonly navCents: number;
+  readonly cashCents: number;
+}
+
+async function loadCompareSide(
+  context: ServerContext,
+  runRef: string,
+): Promise<{
+  header: CompareRunHeader;
+  byDay: Map<number, ComparePoint>;
+  seed?: string;
+}> {
+  const { identity, store } = await openRun(context, runRef);
+  try {
+    const snapshots = store.listSnapshots(identity.runId);
+    const limit = Math.min(snapshots.length, MAX_COMPARE_FRAMES);
+    const byDay = new Map<number, ComparePoint>();
+    for (let offset = 0; offset < limit; offset += 100) {
+      const frames = store.readSnapshotStates(identity.runId, {
+        offset,
+        limit: Math.min(100, limit - offset),
+      });
+      for (const frame of frames) {
+        byDay.set(frame.clock.day, {
+          day: frame.clock.day,
+          navCents: terminalNavCents(frame.state, 'completed'),
+          cashCents: frame.state.finance.cashCents,
+        });
+      }
+    }
+    const run = store.readRun(identity.runId);
+    return {
+      header: {
+        runRef: encodeRunRef(identity),
+        runId: identity.runId,
+        provider: identity.provider,
+        modelKey: identity.modelKey,
+        autonomy: identity.provider === 'human' ? 'human' : 'ai',
+        truncated: snapshots.length > limit,
+      },
+      byDay,
+      ...(run === null ? {} : { seed: run.meta.seed }),
+    };
+  } finally {
+    store.close();
+  }
 }
 
 export function createRunRoutes(context: ServerContext) {
@@ -219,7 +290,8 @@ export function createRunRoutes(context: ServerContext) {
       )) {
         if (provider !== undefined && identity.provider !== provider) continue;
         const record = records.get(identity.runId);
-        if (outcome !== undefined && record?.score.outcome !== outcome) continue;
+        if (outcome !== undefined && record?.score.outcome !== outcome)
+          continue;
         if (seasonId !== undefined && record?.seasonId !== seasonId) continue;
         const manifest = await readManifest(directory);
         items.push({
@@ -228,7 +300,9 @@ export function createRunRoutes(context: ServerContext) {
             ...(record === undefined ? {} : { record }),
             hasManifest: manifest !== undefined,
             hasArchive: await pathExists(join(directory, 'archive.json')),
-            ...(manifest === undefined ? {} : { createdAt: manifest.createdAt }),
+            ...(manifest === undefined
+              ? {}
+              : { createdAt: manifest.createdAt }),
           }),
           createdAt: manifest?.createdAt ?? '',
         });
@@ -267,9 +341,7 @@ export function createRunRoutes(context: ServerContext) {
           ...(manifest === undefined ? {} : { createdAt: manifest.createdAt }),
         });
         const withStatus: RunListItem =
-          meta === null
-            ? item
-            : { ...item, status: meta.meta.status };
+          meta === null ? item : { ...item, status: meta.meta.status };
         let gridStatus: RunDetail['gridStatus'];
         try {
           const grid = store.readLatestGridSnapshots(identity.runId);
@@ -306,255 +378,333 @@ export function createRunRoutes(context: ServerContext) {
         store.close();
       }
     })
-    .get('/api/runs/:runRef/replay', async ({ request, params }: RouteContext) => {
-      const url = new URL(request.url);
-      const offset = queryInt(url, 'offset', {
-        min: 0,
-        max: Number.MAX_SAFE_INTEGER,
-        fallback: 0,
-      });
-      const limit = queryInt(url, 'limit', {
-        min: 1,
-        max: MAX_REPLAY_PAGE,
-        fallback: 100,
-      });
-      const diffFromRaw = url.searchParams.get('diffFrom');
-      const diffToRaw = url.searchParams.get('diffTo');
-      const { identity, store } = await openRun(context, routeParam(params, 'runRef'));
-      try {
-        if (diffFromRaw !== null && diffToRaw !== null) {
-          const all = store.listSnapshots(identity.runId);
-          const fromIndex = Number(diffFromRaw);
-          const toIndex = Number(diffToRaw);
-          if (
-            !Number.isSafeInteger(fromIndex) ||
-            !Number.isSafeInteger(toIndex) ||
-            fromIndex < 0 ||
-            toIndex < 0 ||
-            fromIndex >= all.length ||
-            toIndex >= all.length
-          ) {
-            throw badRequest('diffFrom and diffTo must be valid frame indices');
-          }
-          const from = store.readSnapshotStates(identity.runId, {
-            offset: fromIndex,
-            limit: 1,
-          })[0];
-          const to = store.readSnapshotStates(identity.runId, {
-            offset: toIndex,
-            limit: 1,
-          })[0];
-          if (from === undefined || to === undefined) {
-            throw notFound('Replay frame not found');
-          }
-          const diff: FrameDiffView = {
-            fromTick: from.tick,
-            toTick: to.tick,
-            fromHash: from.stateHash,
-            toHash: to.stateHash,
-            sections: diffStates(from.state, to.state),
-          };
-          return ok(request, { diff });
-        }
-        const total = store.listSnapshots(identity.runId).length;
-        const page = store.listSnapshots(identity.runId, { offset, limit });
-        const frames: ReplayFrameView[] = page.map((entry, index) => ({
-          index: offset + index,
-          tick: entry.tick,
-          day: entry.clock.day,
-          phase: entry.clock.phase,
-          stateHash: entry.stateHash,
-        }));
-        const replay: ReplayPage = {
-          frames,
-          total,
-          hasMore: offset + frames.length < total,
-        };
-        return ok(request, replay);
-      } finally {
-        store.close();
-      }
-    })
-    .get('/api/runs/:runRef/replay/state', async ({ request, params }: RouteContext) => {
-      const url = new URL(request.url);
-      const tick = queryInt(url, 'tick', {
-        min: 0,
-        max: Number.MAX_SAFE_INTEGER,
-        fallback: 0,
-      });
-      const { identity, store } = await openRun(context, routeParam(params, 'runRef'));
-      try {
-        const snapshots = store.listSnapshots(identity.runId);
-        const index = snapshots.findIndex((entry) => entry.tick === tick);
-        if (index < 0) throw notFound('Replay frame not found');
-        const frame = store.readSnapshotStates(identity.runId, {
-          offset: index,
-          limit: 1,
-        })[0];
-        if (frame === undefined) throw notFound('Replay frame not found');
-        const observation = buildObservation(frame.state);
-        const view: ReplayStateView = {
-          tick: frame.tick,
-          day: frame.clock.day,
-          phase: frame.clock.phase,
-          stateHash: frame.stateHash,
-          cashCents: frame.state.finance.cashCents,
-          debtCents: frame.state.finance.debtCents,
-          navCents: terminalNavCents(frame.state, 'completed'),
-          observation,
-          ledger: atOrBeforeTick(ledgerEvidence(store, identity.runId), tick),
-          events: atOrBeforeTick(
-            (store.listEventEvidenceWithSeq?.(identity.runId) ?? []).map(
-              (row) => row.event,
-            ),
-            tick,
-          ),
-        };
-        return ok(request, view);
-      } finally {
-        store.close();
-      }
-    })
-    .get('/api/runs/:runRef/timeline', async ({ request, params }: RouteContext) => {
-      const { identity, store } = await openRun(context, routeParam(params, 'runRef'));
-      try {
-        const entries: TimelineEntryView[] = [];
-        for (const log of store.listDayLogs(identity.runId)) {
-          entries.push({
-            seq: log.seq,
-            kind: 'day_log',
-            tick: log.tick,
-            day: log.day,
-            phase: log.phase,
-            summary: summarizePayload(log.payload),
-          });
-        }
-        for (const row of store.listEventEvidenceWithSeq?.(identity.runId) ??
-          []) {
-          const event = row.event as unknown as Record<string, unknown>;
-          const tick = event['tick'];
-          entries.push({
-            seq: row.seq,
-            kind: 'event',
-            tick: typeof tick === 'number' ? tick : 0,
-            summary: String(event['kind'] ?? event['type'] ?? 'event'),
-          });
-        }
-        entries.sort((left, right) =>
-          left.tick === right.tick
-            ? left.seq - right.seq
-            : left.tick - right.tick,
-        );
-        const timeline: TimelineView = {
-          entries: entries.slice(0, 1_000),
-          diagnostics: [],
-        };
-        return ok(request, timeline);
-      } finally {
-        store.close();
-      }
-    })
-    .get('/api/runs/:runRef/report', async ({ request, params }: RouteContext) => {
-      const { identity, directory, store } = await openRun(
-        context,
-        routeParam(params, 'runRef'),
-      );
-      try {
-        const manifest = await readManifest(directory);
-        const record = (await resultRecords(context.dataDir)).get(
-          identity.runId,
-        );
-        const storedScore = store.readRunScore(identity.runId);
-        const provenance =
-          record === undefined ? undefined : provenanceView(record);
-        const report: RunReportView = {
-          item: runListItem({
-            identity,
-            ...(record === undefined ? {} : { record }),
-            hasManifest: manifest !== undefined,
-            hasArchive: await pathExists(join(directory, 'archive.json')),
-            ...(manifest === undefined
-              ? {}
-              : { createdAt: manifest.createdAt }),
-          }),
-          ...(manifest === undefined ? {} : { manifest }),
-          ...(storedScore !== null
-            ? { score: scoreView(storedScore) }
-            : record === undefined
-              ? {}
-              : { score: scoreView(record.score) }),
-          ...(provenance === undefined ? {} : { provenance }),
-        };
-        return ok(request, report);
-      } finally {
-        store.close();
-      }
-    })
-    .get('/api/runs/:runRef/transcript', async ({ request, params }: RouteContext) => {
-      const url = new URL(request.url);
-      const offset = queryInt(url, 'offset', {
-        min: 0,
-        max: Number.MAX_SAFE_INTEGER,
-        fallback: 0,
-      });
-      const limit = queryInt(url, 'limit', {
-        min: 1,
-        max: MAX_TRANSCRIPT_PAGE,
-        fallback: 50,
-      });
-      const { identity, store } = await openRun(context, routeParam(params, 'runRef'));
-      try {
-        const all = store.listTranscriptEntries(identity.runId);
-        const entries: TranscriptEntryView[] = all
-          .slice(offset, offset + limit)
-          .map((entry) => ({
-            seq: entry.seq,
-            tick: entry.tick,
-            phase: entry.phase,
-            round: entry.round,
-            toolCalls: [...entry.toolCalls],
-            errorCode: entry.errorCode,
-          }));
-        const transcript: TranscriptView = {
-          entries,
-          total: all.length,
-          providerTurnCount: store.listProviderTurns(identity.runId).length,
-        };
-        return ok(request, transcript);
-      } finally {
-        store.close();
-      }
-    })
-    .post('/api/runs/:runRef/verify', async ({ request, params }: RouteContext) => {
-      const { identity, directory, store } = await openRun(
-        context,
-        routeParam(params, 'runRef'),
-      );
-      try {
-        const latest = store.readLatestSnapshot(identity.runId);
-        const manifestOk =
-          latest === null
-            ? false
-            : await verifyRunManifest(
-                directory,
-                identity.runId,
-                latest,
-                context.catalog.hash,
-              );
-        const hasArchive = await pathExists(join(directory, 'archive.json'));
-        const archiveOk = hasArchive
-          ? await verifyRunArchiveManifest(directory, identity.runId)
-          : null;
-        return ok(request, {
-          ok: manifestOk && archiveOk !== false,
-          checks: {
-            manifest: manifestOk,
-            archive: archiveOk,
-            stateHash: latest === null ? null : canonicalHash(latest),
-          },
+    .get(
+      '/api/runs/:runRef/replay',
+      async ({ request, params }: RouteContext) => {
+        const url = new URL(request.url);
+        const offset = queryInt(url, 'offset', {
+          min: 0,
+          max: Number.MAX_SAFE_INTEGER,
+          fallback: 0,
         });
-      } finally {
-        store.close();
+        const limit = queryInt(url, 'limit', {
+          min: 1,
+          max: MAX_REPLAY_PAGE,
+          fallback: 100,
+        });
+        const diffFromRaw = url.searchParams.get('diffFrom');
+        const diffToRaw = url.searchParams.get('diffTo');
+        const { identity, store } = await openRun(
+          context,
+          routeParam(params, 'runRef'),
+        );
+        try {
+          if (diffFromRaw !== null && diffToRaw !== null) {
+            const all = store.listSnapshots(identity.runId);
+            const fromIndex = Number(diffFromRaw);
+            const toIndex = Number(diffToRaw);
+            if (
+              !Number.isSafeInteger(fromIndex) ||
+              !Number.isSafeInteger(toIndex) ||
+              fromIndex < 0 ||
+              toIndex < 0 ||
+              fromIndex >= all.length ||
+              toIndex >= all.length
+            ) {
+              throw badRequest(
+                'diffFrom and diffTo must be valid frame indices',
+              );
+            }
+            const from = store.readSnapshotStates(identity.runId, {
+              offset: fromIndex,
+              limit: 1,
+            })[0];
+            const to = store.readSnapshotStates(identity.runId, {
+              offset: toIndex,
+              limit: 1,
+            })[0];
+            if (from === undefined || to === undefined) {
+              throw notFound('Replay frame not found');
+            }
+            const diff: FrameDiffView = {
+              fromTick: from.tick,
+              toTick: to.tick,
+              fromHash: from.stateHash,
+              toHash: to.stateHash,
+              sections: diffStates(from.state, to.state),
+            };
+            return ok(request, { diff });
+          }
+          const total = store.listSnapshots(identity.runId).length;
+          const page = store.listSnapshots(identity.runId, { offset, limit });
+          const frames: ReplayFrameView[] = page.map((entry, index) => ({
+            index: offset + index,
+            tick: entry.tick,
+            day: entry.clock.day,
+            phase: entry.clock.phase,
+            stateHash: entry.stateHash,
+          }));
+          const replay: ReplayPage = {
+            frames,
+            total,
+            hasMore: offset + frames.length < total,
+          };
+          return ok(request, replay);
+        } finally {
+          store.close();
+        }
+      },
+    )
+    .get(
+      '/api/runs/:runRef/replay/state',
+      async ({ request, params }: RouteContext) => {
+        const url = new URL(request.url);
+        const tick = queryInt(url, 'tick', {
+          min: 0,
+          max: Number.MAX_SAFE_INTEGER,
+          fallback: 0,
+        });
+        const { identity, store } = await openRun(
+          context,
+          routeParam(params, 'runRef'),
+        );
+        try {
+          const snapshots = store.listSnapshots(identity.runId);
+          const index = snapshots.findIndex((entry) => entry.tick === tick);
+          if (index < 0) throw notFound('Replay frame not found');
+          const frame = store.readSnapshotStates(identity.runId, {
+            offset: index,
+            limit: 1,
+          })[0];
+          if (frame === undefined) throw notFound('Replay frame not found');
+          const observation = buildObservation(frame.state);
+          const view: ReplayStateView = {
+            tick: frame.tick,
+            day: frame.clock.day,
+            phase: frame.clock.phase,
+            stateHash: frame.stateHash,
+            cashCents: frame.state.finance.cashCents,
+            debtCents: frame.state.finance.debtCents,
+            navCents: terminalNavCents(frame.state, 'completed'),
+            observation,
+            ledger: atOrBeforeTick(ledgerEvidence(store, identity.runId), tick),
+            events: atOrBeforeTick(
+              (store.listEventEvidenceWithSeq?.(identity.runId) ?? []).map(
+                (row) => row.event,
+              ),
+              tick,
+            ),
+          };
+          return ok(request, view);
+        } finally {
+          store.close();
+        }
+      },
+    )
+    .get(
+      '/api/runs/:runRef/timeline',
+      async ({ request, params }: RouteContext) => {
+        const { identity, store } = await openRun(
+          context,
+          routeParam(params, 'runRef'),
+        );
+        try {
+          const entries: TimelineEntryView[] = [];
+          for (const log of store.listDayLogs(identity.runId)) {
+            entries.push({
+              seq: log.seq,
+              kind: 'day_log',
+              tick: log.tick,
+              day: log.day,
+              phase: log.phase,
+              summary: summarizePayload(log.payload),
+            });
+          }
+          for (const row of store.listEventEvidenceWithSeq?.(identity.runId) ??
+            []) {
+            const event = row.event as unknown as Record<string, unknown>;
+            const tick = event['tick'];
+            entries.push({
+              seq: row.seq,
+              kind: 'event',
+              tick: typeof tick === 'number' ? tick : 0,
+              summary: String(event['kind'] ?? event['type'] ?? 'event'),
+            });
+          }
+          entries.sort((left, right) =>
+            left.tick === right.tick
+              ? left.seq - right.seq
+              : left.tick - right.tick,
+          );
+          const timeline: TimelineView = {
+            entries: entries.slice(0, 1_000),
+            diagnostics: [],
+          };
+          return ok(request, timeline);
+        } finally {
+          store.close();
+        }
+      },
+    )
+    .get(
+      '/api/runs/:runRef/report',
+      async ({ request, params }: RouteContext) => {
+        const { identity, directory, store } = await openRun(
+          context,
+          routeParam(params, 'runRef'),
+        );
+        try {
+          const manifest = await readManifest(directory);
+          const record = (await resultRecords(context.dataDir)).get(
+            identity.runId,
+          );
+          const storedScore = store.readRunScore(identity.runId);
+          const provenance =
+            record === undefined ? undefined : provenanceView(record);
+          const report: RunReportView = {
+            item: runListItem({
+              identity,
+              ...(record === undefined ? {} : { record }),
+              hasManifest: manifest !== undefined,
+              hasArchive: await pathExists(join(directory, 'archive.json')),
+              ...(manifest === undefined
+                ? {}
+                : { createdAt: manifest.createdAt }),
+            }),
+            ...(manifest === undefined ? {} : { manifest }),
+            ...(storedScore !== null
+              ? { score: scoreView(storedScore) }
+              : record === undefined
+                ? {}
+                : { score: scoreView(record.score) }),
+            ...(provenance === undefined ? {} : { provenance }),
+          };
+          return ok(request, report);
+        } finally {
+          store.close();
+        }
+      },
+    )
+    .get(
+      '/api/runs/:runRef/transcript',
+      async ({ request, params }: RouteContext) => {
+        const url = new URL(request.url);
+        const offset = queryInt(url, 'offset', {
+          min: 0,
+          max: Number.MAX_SAFE_INTEGER,
+          fallback: 0,
+        });
+        const limit = queryInt(url, 'limit', {
+          min: 1,
+          max: MAX_TRANSCRIPT_PAGE,
+          fallback: 50,
+        });
+        const { identity, store } = await openRun(
+          context,
+          routeParam(params, 'runRef'),
+        );
+        try {
+          const all = store.listTranscriptEntries(identity.runId);
+          const entries: TranscriptEntryView[] = all
+            .slice(offset, offset + limit)
+            .map((entry) => ({
+              seq: entry.seq,
+              tick: entry.tick,
+              phase: entry.phase,
+              round: entry.round,
+              toolCalls: [...entry.toolCalls],
+              errorCode: entry.errorCode,
+            }));
+          const transcript: TranscriptView = {
+            entries,
+            total: all.length,
+            providerTurnCount: store.listProviderTurns(identity.runId).length,
+          };
+          return ok(request, transcript);
+        } finally {
+          store.close();
+        }
+      },
+    )
+    .post(
+      '/api/runs/:runRef/verify',
+      async ({ request, params }: RouteContext) => {
+        const { identity, directory, store } = await openRun(
+          context,
+          routeParam(params, 'runRef'),
+        );
+        try {
+          const latest = store.readLatestSnapshot(identity.runId);
+          const manifestOk =
+            latest === null
+              ? false
+              : await verifyRunManifest(
+                  directory,
+                  identity.runId,
+                  latest,
+                  context.catalog.hash,
+                );
+          const hasArchive = await pathExists(join(directory, 'archive.json'));
+          const archiveOk = hasArchive
+            ? await verifyRunArchiveManifest(directory, identity.runId)
+            : null;
+          return ok(request, {
+            ok: manifestOk && archiveOk !== false,
+            checks: {
+              manifest: manifestOk,
+              archive: archiveOk,
+              stateHash: latest === null ? null : canonicalHash(latest),
+            },
+          });
+        } finally {
+          store.close();
+        }
+      },
+    )
+    .get('/api/compare', async ({ request }: RequestContext) => {
+      const url = new URL(request.url);
+      const left = queryString(url, 'left', { maxLength: 1024 });
+      const right = queryString(url, 'right', { maxLength: 1024 });
+      if (left === undefined || right === undefined) {
+        throw badRequest('left and right run references are required');
       }
+      const [leftSide, rightSide] = await Promise.all([
+        loadCompareSide(context, left),
+        loadCompareSide(context, right),
+      ]);
+      const days = [
+        ...new Set([...leftSide.byDay.keys(), ...rightSide.byDay.keys()]),
+      ]
+        .sort((a, b) => a - b)
+        .slice(0, 3_650);
+      const series: CompareSeriesPoint[] = days.map((day) => {
+        const leftPoint = leftSide.byDay.get(day);
+        const rightPoint = rightSide.byDay.get(day);
+        return {
+          day,
+          ...(leftPoint === undefined
+            ? {}
+            : {
+                leftNavCents: leftPoint.navCents,
+                leftCashCents: leftPoint.cashCents,
+              }),
+          ...(rightPoint === undefined
+            ? {}
+            : {
+                rightNavCents: rightPoint.navCents,
+                rightCashCents: rightPoint.cashCents,
+              }),
+        };
+      });
+      const view: CompareView = {
+        left: leftSide.header,
+        right: rightSide.header,
+        sameSeed:
+          leftSide.seed === undefined || rightSide.seed === undefined
+            ? null
+            : leftSide.seed === rightSide.seed,
+        series,
+      };
+      return ok(request, view);
     });
 }

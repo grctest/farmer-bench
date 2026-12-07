@@ -3,20 +3,21 @@ import { access, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Elysia } from 'elysia';
 import { SignJWT } from 'jose';
+import { createServerApp } from './app.ts';
 import {
   createLogger,
   loadCatalogBundle,
   loadSettings,
   VERSION,
 } from './benchmark.ts';
-import { createServerApp } from './app.ts';
 import type { ServerContext } from './context.ts';
 import { JobRunner } from './jobs/runner.ts';
 import { repositoryRoot } from './paths.ts';
 import { parseServeArgs, SERVE_HELP } from './serve-args.ts';
+import { type SessionContext, SessionManager } from './sessions/manager.ts';
 
-export { parseServeArgs, SERVE_HELP };
 export type { ServeOptions } from './serve-args.ts';
+export { parseServeArgs, SERVE_HELP };
 
 export interface RunningServer {
   readonly url: string;
@@ -73,9 +74,7 @@ export async function runServeCommand(
   }
   const loopbackHosts = new Set(['127.0.0.1', 'localhost', '::1']);
   if (!loopbackHosts.has(options.host) && options.token === undefined) {
-    throw new Error(
-      'Binding a non-loopback interface requires --token.',
-    );
+    throw new Error('Binding a non-loopback interface requires --token.');
   }
   const env: Record<string, string | undefined> = { ...environment };
   if (options.dataDir !== undefined) {
@@ -108,11 +107,17 @@ export async function runServeCommand(
     maxConcurrent: 2,
     maxQueued: 8,
   });
-  const context: ServerContext = {
+  const base: SessionContext = {
     settings,
     dataDir: settings.dataDir,
     catalog,
+  };
+  const sessions = new SessionManager({ context: base, maxSessions: 4 });
+  await sessions.recover();
+  const context: ServerContext = {
+    ...base,
     jobs,
+    sessions,
     logger,
     startedAt: Date.now(),
     version: VERSION,
@@ -121,7 +126,10 @@ export async function runServeCommand(
     dev: options.dev,
     apiOnly: options.apiOnly,
     webDistDir,
-    metrics: { sseClients: 0, sessions: 0 },
+    metrics: {
+      sseClients: 0,
+      sessions: sessions.list().length,
+    },
   };
   const app = await createServerApp(
     context,

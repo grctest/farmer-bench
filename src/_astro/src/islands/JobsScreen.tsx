@@ -26,10 +26,7 @@ import { Input } from '@/components/ui/input';
 import { useEventStream } from '@/hooks/use-event-stream';
 import { useStore } from '@/hooks/use-store';
 import { shortTime } from '@/lib/format';
-import {
-  parseJobsQuery,
-  serializeJobsQuery,
-} from '@/lib/route-query';
+import { parseJobsQuery, serializeJobsQuery } from '@/lib/route-query';
 
 export function JobsScreen() {
   const jobs = useStore($jobs);
@@ -178,7 +175,7 @@ export function JobsScreen() {
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-end gap-2">
-            <label className="text-sm">
+            <div className="text-sm">
               <span className="mb-1 block text-muted-foreground">Kind</span>
               <select
                 className="rounded border bg-background px-2 py-1"
@@ -190,10 +187,10 @@ export function JobsScreen() {
                 <option value="season">Season</option>
                 <option value="run">Run</option>
               </select>
-            </label>
+            </div>
             {kind === 'run' ? (
               <>
-                <label className="text-sm">
+                <div className="text-sm">
                   <span className="mb-1 block text-muted-foreground">
                     Driver
                   </span>
@@ -202,7 +199,9 @@ export function JobsScreen() {
                     value={driver}
                     onChange={(event) =>
                       setDriver(
-                        event.target.value as 'noop_loop' | 'scripted_farm_year',
+                        event.target.value as
+                          | 'noop_loop'
+                          | 'scripted_farm_year',
                       )
                     }
                   >
@@ -211,27 +210,31 @@ export function JobsScreen() {
                     </option>
                     <option value="noop_loop">noop_loop</option>
                   </select>
-                </label>
-                <label className="text-sm">
+                </div>
+                <div className="text-sm">
                   <span className="mb-1 block text-muted-foreground">Seed</span>
                   <Input
+                    aria-label="Seed"
                     className="w-28"
                     value={seed}
                     onChange={(event) => setSeed(event.target.value)}
                   />
-                </label>
-                <label className="text-sm">
-                  <span className="mb-1 block text-muted-foreground">Years</span>
+                </div>
+                <div className="text-sm">
+                  <span className="mb-1 block text-muted-foreground">
+                    Years
+                  </span>
                   <Input
+                    aria-label="Years"
                     className="w-24"
                     value={years}
                     onChange={(event) => setYears(event.target.value)}
                   />
-                </label>
+                </div>
               </>
             ) : (
               <>
-                <label className="text-sm">
+                <div className="text-sm">
                   <span className="mb-1 block text-muted-foreground">
                     Provider
                   </span>
@@ -245,39 +248,42 @@ export function JobsScreen() {
                     <option value="openrouter">openrouter</option>
                     <option value="ollama">ollama</option>
                   </select>
-                </label>
-                <label className="text-sm">
+                </div>
+                <div className="text-sm">
                   <span className="mb-1 block text-muted-foreground">
                     Models (comma separated)
                   </span>
                   <Input
+                    aria-label="Models"
                     className="w-64"
                     value={models}
                     onChange={(event) => setModels(event.target.value)}
                   />
-                </label>
-                <label className="text-sm">
+                </div>
+                <div className="text-sm">
                   <span className="mb-1 block text-muted-foreground">Runs</span>
                   <Input
+                    aria-label="Runs"
                     className="w-24"
                     value={runs}
                     onChange={(event) => setRuns(event.target.value)}
                   />
-                </label>
-                <label className="text-sm">
+                </div>
+                <div className="text-sm">
                   <span className="mb-1 block text-muted-foreground">Days</span>
                   <Input
+                    aria-label="Days"
                     className="w-24"
                     value={days}
                     onChange={(event) => setDays(event.target.value)}
                   />
-                </label>
+                </div>
               </>
             )}
             <Button onClick={submit}>Start job</Button>
           </div>
           {submitError === undefined ? null : (
-            <p className="text-sm text-destructive">
+            <p role="alert" className="text-sm text-destructive">
               {submitError instanceof Error
                 ? submitError.message
                 : String(submitError)}
@@ -324,11 +330,15 @@ export function JobsScreen() {
                     type="button"
                     onClick={() => selectJob(job.jobId)}
                     className={`flex w-full flex-wrap items-center gap-2 rounded border px-3 py-2 text-left text-sm ${
-                      selectedJob === job.jobId ? 'bg-muted' : 'hover:bg-muted/40'
+                      selectedJob === job.jobId
+                        ? 'bg-muted'
+                        : 'hover:bg-muted/40'
                     }`}
                   >
                     <StatusBadge status={job.status} />
-                    <span className="font-mono text-xs">{job.jobId.slice(0, 8)}</span>
+                    <span className="font-mono text-xs">
+                      {job.jobId.slice(0, 8)}
+                    </span>
                     <Badge variant="outline">{job.kind}</Badge>
                     <span className="text-muted-foreground">
                       {job.argvSummary}
@@ -402,16 +412,14 @@ export function JobsScreen() {
                 />
                 Auto-scroll
               </label>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setLogs([])}
-              >
+              <Button size="sm" variant="outline" onClick={() => setLogs([])}>
                 Clear view
               </Button>
             </div>
             <pre
               ref={logRef}
+              role="log"
+              aria-label="Job log"
               className="max-h-96 overflow-auto rounded bg-muted p-3 text-xs"
             >
               {logs

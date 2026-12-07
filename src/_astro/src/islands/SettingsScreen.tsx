@@ -59,14 +59,19 @@ export function SettingsScreen() {
         <CardContent className="space-y-2 text-sm">
           {config.data === undefined ? (
             <p className="text-muted-foreground">
-              {config.loading ? 'Loading configuration…' : 'Configuration unavailable.'}
+              {config.loading
+                ? 'Loading configuration…'
+                : 'Configuration unavailable.'}
             </p>
           ) : (
             <>
               <Row label="Data directory" value={config.data.dataDir} mono />
               <Row label="Seed mode" value={config.data.seedMode} />
               <Row label="Log level" value={config.data.logLevel} />
-              <Row label="Max parallel runs" value={String(config.data.maxParallelRuns)} />
+              <Row
+                label="Max parallel runs"
+                value={String(config.data.maxParallelRuns)}
+              />
               <Row
                 label="OpenRouter"
                 value={
@@ -75,9 +80,19 @@ export function SettingsScreen() {
                     : 'not configured'
                 }
               />
-              <Row label="Ollama base URL" value={config.data.ollamaBaseUrl} mono />
-              <Row label="Observability" value={config.data.observability ?? 'default'} />
-              <Row label="Perturbation" value={config.data.perturbation ?? 'default'} />
+              <Row
+                label="Ollama base URL"
+                value={config.data.ollamaBaseUrl}
+                mono
+              />
+              <Row
+                label="Observability"
+                value={config.data.observability ?? 'default'}
+              />
+              <Row
+                label="Perturbation"
+                value={config.data.perturbation ?? 'default'}
+              />
               <Row label="Stance" value={config.data.stance ?? 'default'} />
               <Row label="Version" value={config.data.version} />
             </>
@@ -95,7 +110,9 @@ export function SettingsScreen() {
             label="Theme"
             value={theme}
             options={['light', 'dark', 'system']}
-            onChange={(value) => themeStore.set(value as 'light' | 'dark' | 'system')}
+            onChange={(value) =>
+              themeStore.set(value as 'light' | 'dark' | 'system')
+            }
           />
           <Choice
             label="Density"
@@ -133,7 +150,9 @@ function Row({
   return (
     <div className="flex items-baseline justify-between gap-4">
       <span className="text-muted-foreground">{label}</span>
-      <span className={`${mono ? 'font-mono text-xs ' : ''}break-all text-right`}>
+      <span
+        className={`${mono ? 'font-mono text-xs ' : ''}break-all text-right`}
+      >
         {value}
       </span>
     </div>
@@ -161,7 +180,9 @@ function Choice({
             type="button"
             onClick={() => onChange(option)}
             className={`rounded border px-2 py-1 text-xs capitalize ${
-              option === value ? 'bg-foreground text-background' : 'hover:bg-muted'
+              option === value
+                ? 'bg-foreground text-background'
+                : 'hover:bg-muted'
             }`}
           >
             {option}

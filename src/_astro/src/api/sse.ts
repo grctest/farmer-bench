@@ -1,4 +1,8 @@
-export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed';
+export type ConnectionStatus =
+  | 'connecting'
+  | 'open'
+  | 'reconnecting'
+  | 'closed';
 
 export interface SubscribeEventsOptions {
   readonly url: string;
@@ -14,7 +18,9 @@ export function subscribeEvents(options: SubscribeEventsOptions): () => void {
   options.onStatus?.('connecting');
   source.onopen = () => options.onStatus?.('open');
   source.onerror = () =>
-    options.onStatus?.(source.readyState === EventSource.CLOSED ? 'closed' : 'reconnecting');
+    options.onStatus?.(
+      source.readyState === EventSource.CLOSED ? 'closed' : 'reconnecting',
+    );
   for (const name of options.events) {
     const handler = (event: MessageEvent): void => {
       try {
@@ -28,7 +34,10 @@ export function subscribeEvents(options: SubscribeEventsOptions): () => void {
   }
   return () => {
     for (const listener of listeners) {
-      source.removeEventListener(listener.name, listener.handler as EventListener);
+      source.removeEventListener(
+        listener.name,
+        listener.handler as EventListener,
+      );
     }
     source.close();
     options.onStatus?.('closed');

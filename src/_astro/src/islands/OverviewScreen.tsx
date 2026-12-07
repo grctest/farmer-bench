@@ -1,3 +1,4 @@
+import { $catalog, $config, $runs, $seasons } from '@/api/queries';
 import { Badge } from '@/components/ui/badge';
 import {
   Card,
@@ -8,12 +9,6 @@ import {
 } from '@/components/ui/card';
 import { useStore } from '@/hooks/use-store';
 import { money, shortTime } from '@/lib/format';
-import {
-  $catalog,
-  $config,
-  $runs,
-  $seasons,
-} from '@/api/queries';
 
 function Loading({ label }: { label: string }) {
   return <p className="text-sm text-muted-foreground">{label}…</p>;
@@ -21,7 +16,7 @@ function Loading({ label }: { label: string }) {
 
 function ErrorText({ error }: { error: unknown }) {
   return (
-    <p className="text-sm text-destructive">
+    <p role="alert" className="text-sm text-destructive">
       {error instanceof Error ? error.message : String(error)}
     </p>
   );

@@ -2,12 +2,19 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 const MAX_SEGMENT_LENGTH = 128;
 const MAX_RUN_REF_LENGTH = 1024;
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
 export interface RunRefIdentity {
   readonly provider: string;
   readonly modelKey: string;
   readonly runId: string;
+}
+
+export function hasControlCharacters(value: string): boolean {
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
 }
 
 export function isValidSegment(segment: unknown): segment is string {
@@ -20,12 +27,8 @@ export function isValidSegment(segment: unknown): segment is string {
     segment !== '..' &&
     !segment.includes('/') &&
     !segment.includes('\\') &&
-    !CONTROL_CHARACTERS.test(segment)
+    !hasControlCharacters(segment)
   );
-}
-
-export function hasControlCharacters(value: string): boolean {
-  return CONTROL_CHARACTERS.test(value);
 }
 
 export function assertRunIdentity(value: unknown): RunRefIdentity {

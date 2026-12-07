@@ -27,9 +27,7 @@ function healthView(context: ServerContext): HealthView {
   };
 }
 
-function domainCounts(
-  tools: readonly CatalogToolView[],
-): CatalogDomainView[] {
+function domainCounts(tools: readonly CatalogToolView[]): CatalogDomainView[] {
   const counts = new Map<string, number>();
   for (const tool of tools) {
     counts.set(tool.domain, (counts.get(tool.domain) ?? 0) + 1);
@@ -53,7 +51,9 @@ export function createConfigRoutes(context: ServerContext) {
   const catalog = context.catalog;
 
   return new Elysia({ name: 'config-routes' })
-    .get('/api/health', ({ request }: RequestContext) => ok(request, healthView(context)))
+    .get('/api/health', ({ request }: RequestContext) =>
+      ok(request, healthView(context)),
+    )
     .get('/api/config', ({ request }: RequestContext) =>
       ok(request, configView(context.settings, context.version)),
     )

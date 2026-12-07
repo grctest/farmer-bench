@@ -4,6 +4,7 @@ import type {
   StructuredLogger,
 } from './benchmark.ts';
 import type { JobRunner } from './jobs/runner.ts';
+import type { SessionManager } from './sessions/manager.ts';
 
 export interface ServerMetrics {
   sseClients: number;
@@ -15,6 +16,7 @@ export interface ServerContext {
   readonly dataDir: string;
   readonly catalog: LoadedCatalogBundle;
   readonly jobs: JobRunner;
+  readonly sessions: SessionManager;
   readonly logger: StructuredLogger;
   readonly startedAt: number;
   readonly version: string;

@@ -4,17 +4,17 @@ import type {
   Leaderboard,
   RunResultRecord,
 } from './benchmark.ts';
-import {
-  type CatalogView,
-  type ConfigView,
-  type FarmOutcome,
-  type FarmScoreView,
-  type LeaderboardView,
-  type NavBreakdownView,
-  type RunListItem,
-  type RunManifestView,
-  type SeasonAttemptView,
-  type SeasonListItem,
+import type {
+  CatalogView,
+  ConfigView,
+  FarmOutcome,
+  FarmScoreView,
+  LeaderboardView,
+  NavBreakdownView,
+  RunListItem,
+  RunManifestView,
+  SeasonAttemptView,
+  SeasonListItem,
 } from './protocol.ts';
 import { encodeRunRef } from './run-ref.ts';
 

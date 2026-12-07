@@ -316,6 +316,7 @@
     "autoResumeDecision",
     "autoResumePlan",
     "availableCrewHours",
+    "availableTools",
     "bankruptcyReason",
     "beeFeedOrderEtaTicks",
     "beeFeedTicksRemaining",
@@ -1095,5 +1096,5 @@
     "writeSeasonReport",
     "yieldPotential"
   ],
-  "fingerprint": "f36df0010c551fd5f3b6898a6390e46778303aa87b626914421cf1fb8d6a7f65"
+  "fingerprint": "5bdfe316bcaa609ca515be8b78307d1a2c31ee59d378750e41e161933ccbdb8f"
 }

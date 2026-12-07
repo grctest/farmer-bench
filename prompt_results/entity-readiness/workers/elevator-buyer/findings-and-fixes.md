@@ -1,0 +1,58 @@
+# Findings and fixes - elevator buyer
+
+Counts: Critical 0, High 0, Medium 2, Low 2.
+
+## ELE-M1 - `get_elevator_slots` omits the farm's own bookings from available capacity
+
+- Severity: Medium
+- Evidence: source-verified
+- Symbol: `src/farmbench/tools/registry/foundation.ts#elevatorSlotReport` (965-984);
+  `competitor-arena.ts#elevatorSlots` (110-150)
+- Why it matters: each slot carries `bookedUnits` (NPC) and `farmBookedUnits`, but the report sums
+  only `capacityUnits` and `bookedUnits`, so `availableUnits = capacity - NPC`, not
+  `capacity - NPC - farm`. After the agent books 5,000 bu, the tool still reports 5,000 available,
+  while `schedule_delivery` rejects with `SLOT_FULL`. This is hidden state and misleading feedback.
+- Fix: include `farmBookedUnits` in the booked sum (and expose it separately) so `availableUnits`
+  matches the `schedule_delivery` capacity check.
+- Positive regression: with 2,000 bu farm-booked and 1,000 NPC, `availableUnits` is capacity-3,000
+  and matches a subsequent booking attempt. Negative: do not let a slot report positive availability
+  when `schedule_delivery` would return `SLOT_FULL` for the same day.
+
+## ELE-M2 - Buyer is an abstract key, with no named person entity
+
+- Severity: Medium
+- Evidence: source-verified
+- Symbol: `reputation.ts:18-42` (`elevator`, `elevatorStaff`); `registry/community.ts:129-148`
+- Why it matters: `spot_elevator.buyer_contact_id` is `elevator-staff`, and the display name is
+  synthesized as `"<channel name> buyer contact"`. There is no catalog person record, so an agent can
+  address a role id but cannot reason about a concrete buyer staff entity. The prompt treats this as
+  a reachability gap.
+- Fix: add a buyer-staff record (id, name, role, shifts) to the market/community catalog and resolve
+  `buyerStaffView` from it instead of string concatenation; keep `buyerStandingKey` collapsing to
+  `elevator`.
+- Positive: `get_reputation` returns the named contact and the elevator standing together.
+  Negative: an unknown contact id still falls back to the elevator key, never to another buyer.
+
+## ELE-L1 - `buyerDispositionForMoisture` alias has no live caller
+
+- Severity: Low
+- Evidence: source-verified
+- Symbol: `engine/elevator.ts:517-519`; live callers use `elevatorMoistureDisposition`
+  (`elevator.ts:394,499`; `markets-tool-sell-spot.ts:487`)
+- Why it matters: the prompt asks to verify `buyerDispositionForMoisture` gates acceptance, but the
+  alias is only re-exported. The behavior exists through the canonical function; the alias is dead
+  surface area that can drift.
+- Fix: delete the alias or make it the single exported name used by callers.
+- Positive: one exported name resolves to the gate. Negative: no second alias can diverge.
+
+## ELE-L2 - Handling fee is absent from the settlement ticket
+
+- Severity: Low
+- Evidence: source-verified
+- Symbol: `logistics.ts:1930-1941` (ticket input has no `handlingCents`); `crop-haul.ts:104-106`
+- Why it matters: the 3 c/bu handling is charged on the haul, but `settle_elevator`'s authoritative
+  receipt does not print it, so the ticket does not fully explain the day's elevator costs.
+- Fix: pass the already-posted haul handling into the ticket as a display line (or document that the
+  haul receipt is the handling receipt) without double-charging.
+- Positive: a settled ticket's lines sum to the net including handling. Negative: handling is never
+  posted twice between haul and settlement.

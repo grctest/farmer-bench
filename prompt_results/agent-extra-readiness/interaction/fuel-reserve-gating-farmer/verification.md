@@ -1,0 +1,51 @@
+# Verification
+
+## What was verified
+
+- Fuel burn is physical: `machineFuelBurnL` (engine/machinery.ts:1458-1489)
+  called at machinery-system.ts:414 and inputs.ts:968, with the tank written
+  back at machinery-system.ts:528-530.
+- Reserve floor is live: `FUEL_TANK_RESERVE_L` (machinery.ts:1298) consumed by
+  `fuelBurnAgainstReserve` (1410), `lowFuelReserveObservation` (1375-1391) and
+  the activation gate (scheduler/machine-capability.ts:285-300).
+- Work gating refuses dry tanks with `FUEL_EMPTY` and `enablingTool: 'refuel'`
+  (machine-capability.ts:285-300); a dry mid-pass pauses the order
+  (machinery-system.ts:514-520).
+- Cost is litres-based, not flat hourly: `postWorkOrderCosts`
+  (scheduler/index.ts:1924-2001), called by `runScheduler` (2375-2382).
+- Bulk tiers price deliveries (fuel-pricing.ts:15-55) and burn
+  (machinery.ts:1276-1287).
+- Refuel uses `refuelTank` (machinery-logistics.ts:899, 986) rather than
+  re-implementing the clamp.
+
+## What was not verified
+
+- No dispatcher probe, `bun test`, model provider or lat CLI; no fixed-seed run.
+- The economic magnitude of reserve management on throughput was not measured.
+- 12-F1 was proven by source arithmetic (fractional space vs integer-only
+  helper), not by executing a call.
+
+## Queries run
+
+- grep `machineFuelBurnL|refuelTank|FUEL_TANK_RESERVE_L|fuelDeliveryCostCents|runScheduler`
+  over `src/farmbench`.
+- grep `fuel_expense` and `fuel` over `src/farmbench`.
+- grep `function workOrderFuelBurnL|workOrderFuelBurnL`.
+- File reads of machinery.ts, machinery-system.ts, fuel-pricing.ts,
+  scheduler/index.ts, scheduler/capacity.ts, scheduler/machine-capability.ts,
+  machinery-logistics.ts, storage.ts, infrastructure.ts.
+
+## Evidence summary
+
+- `machineFuelBurnL` -> engine/machinery.ts:1458
+- `refuelTank` -> engine/machinery.ts:598-628
+- `FUEL_TANK_RESERVE_L` -> engine/machinery.ts:1298
+- `fuelDeliveryCostCents` -> engine/fuel-pricing.ts:42
+- `runScheduler` -> engine/scheduler/index.ts:663
+- `postWorkOrderCosts` -> engine/scheduler/index.ts:1924
+- `fuelConsumptionPosting` -> engine/machinery.ts:1243
+
+## Fixed setup
+
+Seed 42, current ruleset, opening scenario "standard diversified farm",
+horizon 365 days. Runtime: **not re-probed**.
