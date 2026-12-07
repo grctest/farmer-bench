@@ -50,18 +50,13 @@ import {
   ignoredLotOutletArgs,
   lotConsumptionBlock,
   lotGradeHoldQuarantineBlock,
-  refusedLotDisposal,
   type RefusedLotDisposal,
+  refusedLotDisposal,
 } from '../../engine/food-safety.ts';
 import { fuelLotOutletGate } from '../../engine/fuel-pricing.ts';
 import { flowerCoolingGate } from '../../engine/infrastructure-assets.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
-import {
-  disposePerennialFruitLot,
-  FRUIT_REFUSED_GRADES,
-  isPerennialCropId,
-} from '../../engine/perennial-blocks.ts';
 import {
   bushelOnlyLotBlock,
   hasOpenBuyerContract,
@@ -82,6 +77,11 @@ import {
   marketPriceUnit,
   sellSpotLot,
 } from '../../engine/markets.ts';
+import {
+  disposePerennialFruitLot,
+  FRUIT_REFUSED_GRADES,
+  isPerennialCropId,
+} from '../../engine/perennial-blocks.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   finishedGoodPriceCentsPerKg,
@@ -160,7 +160,11 @@ function disposeRefusedLotForForcedSale(
   state: FarmState,
   lotId: string,
 ):
-  | { readonly ok: true; readonly state: FarmState; readonly data: Record<string, unknown> }
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: Record<string, unknown>;
+    }
   | { readonly ok: false; readonly code: string }
   | null {
   const lot = state.inventory.find((candidate) => candidate.id === lotId);
@@ -178,7 +182,10 @@ function disposeRefusedLotForForcedSale(
     };
   }
   if (isFlowerLot(lot) && persistedFlowerSaleGrade(lot) === 'cull') {
-    const bunches = Math.max(1, Math.min(lot.quantity, Math.floor(lot.quantity)));
+    const bunches = Math.max(
+      1,
+      Math.min(lot.quantity, Math.floor(lot.quantity)),
+    );
     const disposed = disposeFlowerLot(state, lot.id, bunches);
     if (!disposed.ok) return { ok: false as const, code: disposed.code };
     return {
@@ -631,7 +638,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 crop,
                 lotId: lot.id,
                 detail: fuelGate.detail,
-                enablingTool: fuelGate.disposal?.enablingTool ?? 'get_inventory',
+                enablingTool:
+                  fuelGate.disposal?.enablingTool ?? 'get_inventory',
                 payableCents: 0,
                 disposalCostCents: fuelGate.disposal?.disposalCostCents ?? 0,
                 ignoredArgs: fuelGate.ignoredArgs,
@@ -654,8 +662,16 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             );
             if (refusedDisposal !== null) {
               return refusedDisposal.ok
-                ? { state: refusedDisposal.state, code: 'OK', data: refusedDisposal.data }
-                : { state, code: refusedDisposal.code, data: { lotId: refusedCandidate.id } };
+                ? {
+                    state: refusedDisposal.state,
+                    code: 'OK',
+                    data: refusedDisposal.data,
+                  }
+                : {
+                    state,
+                    code: refusedDisposal.code,
+                    data: { lotId: refusedCandidate.id },
+                  };
             }
           }
           const available = state.inventory
@@ -700,7 +716,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           const refusedDisposal = disposeRefusedLotForForcedSale(state, lot.id);
           if (refusedDisposal !== null) {
             return refusedDisposal.ok
-              ? { state: refusedDisposal.state, code: 'OK', data: refusedDisposal.data }
+              ? {
+                  state: refusedDisposal.state,
+                  code: 'OK',
+                  data: refusedDisposal.data,
+                }
               : { state, code: refusedDisposal.code, data: { lotId: lot.id } };
           }
           return {
@@ -1085,10 +1105,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             : {}),
           ...lotQualityPricingInputs(
             lot,
-            hasOpenBuyerContract(
-              state.market?.contracts,
-              lot.productId,
-            ),
+            hasOpenBuyerContract(state.market?.contracts, lot.productId),
           ),
           marketPriceCentsPerUnit: channelPrice,
           ...(priorSales?.counterpartyStanding?.[channelId] === undefined
@@ -1140,7 +1157,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             `Direct sale ${channel.name}: ${crop}`,
             'cash',
             true,
-            finishedPrice === undefined ? undefined : settledPrice,
+            finishedPrice !== undefined,
           );
           working = sale.state;
           if (labourCents > 0) {

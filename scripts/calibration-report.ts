@@ -59,11 +59,6 @@ import {
 import { MMP_CALIBRATED_FRAMEWORK } from '../src/farmbench/engine/manure-management.ts';
 import { cornMRTNNitrogenBand } from '../src/farmbench/engine/nutrient-recommendations.ts';
 import { FALL_ANHYDROUS_MAX_SOIL_TEMP_C } from '../src/farmbench/engine/nutrient-timing.ts';
-import {
-  createOwnerLifecycle,
-  ownerLaborFactor,
-  retireOwner,
-} from '../src/farmbench/engine/owner-lifecycle.ts';
 import { PARCEL_CLOSING_COST_PCT } from '../src/farmbench/engine/parcel-transfers.ts';
 import {
   createSoil,
@@ -1225,13 +1220,6 @@ export function buildDefaultCalibrationObservations(
       id: 'average-farm-wage',
       value: CALIBRATED_MACHINERY.averageWageCentsPerHour,
       unit: 'cents/hour',
-    },
-    {
-      id: 'retired-owner-labor-factor',
-      value: ownerLaborFactor(
-        retireOwner({ day: 1, current: createOwnerLifecycle() }),
-      ),
-      unit: 'labor factor',
     },
     {
       id: 'parcel-closing-cost',
