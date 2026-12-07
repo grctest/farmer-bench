@@ -53,6 +53,8 @@
     "function-size": "bun run scripts/check-function-length.ts"
   },
   "dependencies": {
+    "@elysia/jwt": "^1.4.2",
+    "@elysia/static": "^1.4.12",
     "@noble/hashes": "^2.4.0",
     "@openrouter/sdk": "^1.5.34",
     "@sinclair/typebox": "^0.34.52",
